@@ -12,7 +12,8 @@ ROOT=/Users/shibuka/Projetos/llm-homelab
 cd $ROOT
 LOG=$ROOT/docs/tasks/_logs/$SLICE-worker-$(date +%H%M%S).log
 echo "# worker $SLICE model=$MODEL start $(date)" > $LOG
-timeout 10800 pi -p --no-session --model "$MODEL" --thinking high --mode json \
-  "Você é o worker da fatia $SLICE. Raiz: $ROOT. Leia e siga docs/tasks/_worker_specs/COMMON.md e docs/tasks/_worker_specs/$SLICE.md. Execute a fatia até o gate passar e escreva docs/tasks/_worker_reports/$SLICE.md (inclua 'Modelo worker: $MODEL')." 2>&1 | grep --line-buffered -vE '"type":"(message_update|message_start)"' | cut -c1-2000 >> $LOG
-echo "# worker $SLICE exit=${pipestatus[1]} end $(date)" >> $LOG
+/Users/shibuka/Projetos/llm-homelab/docs/tasks/_runner/runpi.sh $LOG "worker da fatia $SLICE." "$MODEL" \
+  "Você é o worker da fatia $SLICE. Raiz: $ROOT. Leia e siga docs/tasks/_worker_specs/COMMON.md e docs/tasks/_worker_specs/$SLICE.md. Execute a fatia até o gate passar e escreva docs/tasks/_worker_reports/$SLICE.md (inclua 'Modelo worker: $MODEL')."
+RC=$?
+echo "# worker $SLICE exit=$RC end $(date)" >> $LOG
 tail -5 $LOG
