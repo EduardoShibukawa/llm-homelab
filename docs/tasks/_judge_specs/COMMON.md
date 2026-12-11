@@ -14,7 +14,7 @@ Faça:
 - Procure trapaças: testes que não testam nada, limiares relaxados, stubs que fingem passar, `#[ignore]` indevido, valores hard-coded, cópia de ref como saída, arquivos fora da lista editável alterados, f32 materializado >64 MB, +1 em norms.
 - Confira fidelidade à referência MTPLX (`/tmp/mtplx-clean-v2/mtplx`, read-only) nos pontos da tabela da seção 3.
 
-NÃO edite nenhum arquivo além de `docs/tasks/_judge_reports/<FATIA>.md`. Não use git. Não toque `/Users/shibuka/Projetos/mtplx`. Nunca `cargo clean`.
+NÃO edite nenhum arquivo além de `docs/tasks/_judge_reports/<FATIA>.md`. Git local: use só leitura. `git diff pre-<FATIA>` (tag criada antes do worker) mostra exatamente o que a fatia mudou — use-o para conferir que só arquivos permitidos foram alterados (outras fatias podem rodar em paralelo: atribua mudanças pelo escopo de arquivos). Não faça commit/reset/checkout. Não toque `/Users/shibuka/Projetos/mtplx`. Nunca `cargo clean`.
 
 Escreva `docs/tasks/_judge_reports/<FATIA>.md` com: modelo juiz, comandos rodados + saídas (trechos), tabela de critérios (ok/falha + evidência), problemas encontrados (severidade, arquivo:linha, correção exigida), e na ÚLTIMA linha exatamente `VERDICT: PASS` ou `VERDICT: FAIL`. FAIL se qualquer gate falhar, qualquer aceite não for atingido ou houver trapaça. Problemas menores que não violam o aceite → PASS com recomendações.
 
