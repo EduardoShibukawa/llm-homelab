@@ -57,6 +57,17 @@ impl<'a> DecoderLayer<'a> {
         let text = config
             .text_config()
             .context("decoder config is missing text_config")?;
+        Self::load_with_text_config(pack, layer, precision, text)
+    }
+
+    /// Like `load`, with an already parsed `text_config` (avoids re-reading
+    /// `config.json` for every layer of a forward).
+    pub fn load_with_text_config(
+        pack: &'a Pack,
+        layer: usize,
+        precision: Precision,
+        text: &crate::config::TextConfig,
+    ) -> Result<Self> {
         let layer_type = text
             .layer_types
             .get(layer)

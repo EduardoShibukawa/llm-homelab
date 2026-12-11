@@ -15,7 +15,7 @@
     321,
     660
   ],
-  "elapsed_seconds": 0.402713792,
+  "elapsed_seconds": 0.186200583,
   "elapsed_seconds_limit": 10.0,
   "head_thresholds": {
     "rel_l2": 0.005,

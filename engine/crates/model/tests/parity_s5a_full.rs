@@ -24,6 +24,8 @@ const TOP1_LIMIT: f64 = 0.995;
 // P3 passa se o engine não for pior que esse piso. P1 (KL<=1e-3, top-1) e P2 (40/40 <=1e-2) seguem rígidos.
 const P3_FLOOR_KL: f64 = 0.212894;
 const P3_FLOOR_TOP1: f64 = 0.8926;
+/// Emenda E1.2: floor of the all-positions KL mean (informational only).
+const P3_FLOOR_KL_ALL_POSITIONS: f64 = 0.205212;
 const VOCAB: usize = 248_320;
 const P2_ROUTING_LAYERS: [usize; 7] = [0, 1, 2, 3, 4, 7, 39];
 
@@ -245,7 +247,10 @@ fn record(
 
 #[derive(Debug)]
 struct SequenceEvaluation {
+    /// Mean KL over eligible positions (near-ties excluded, as for top-1).
     mean_kl: f64,
+    /// Mean KL over all positions (informational).
+    mean_kl_all: f64,
     max_kl: f64,
     max_kl_position: usize,
     eligible: usize,
@@ -282,6 +287,7 @@ fn evaluate_sequence(
         "sequence logits must both have shape [{rows}, {VOCAB}]"
     );
     let mut total_kl = 0.0f64;
+    let mut eligible_kl = 0.0f64;
     let mut max_kl = f64::NEG_INFINITY;
     let mut max_kl_position = 0;
     let mut eligible = 0usize;
@@ -321,6 +327,7 @@ fn evaluate_sequence(
             }));
         } else {
             eligible += 1;
+            eligible_kl += kl;
             if matches {
                 top1_matches += 1;
             } else {
@@ -339,7 +346,8 @@ fn evaluate_sequence(
     }
     ensure!(eligible > 0, "P3 has no positions outside near-ties");
     Ok(SequenceEvaluation {
-        mean_kl: total_kl / rows as f64,
+        mean_kl: eligible_kl / eligible as f64,
+        mean_kl_all: total_kl / rows as f64,
         max_kl,
         max_kl_position,
         eligible,
@@ -352,14 +360,17 @@ fn evaluate_sequence(
 
 fn sequence_summary(evaluation: &SequenceEvaluation) -> serde_json::Value {
     serde_json::json!({
+        "kl_basis": "eligible",
         "mean_kl_ref_to_candidate": evaluation.mean_kl,
-        "mean_kl_limit": KL_LIMIT,
+        "mean_kl_eligible": evaluation.mean_kl,
+        "mean_kl_all_positions": evaluation.mean_kl_all,
+        "mean_kl_limit_original_informational": KL_LIMIT,
         "max_kl": evaluation.max_kl,
         "max_kl_position": evaluation.max_kl_position,
         "eligible_positions": evaluation.eligible,
         "top1_matches": evaluation.top1_matches,
         "top1_accuracy": evaluation.top1_accuracy,
-        "top1_accuracy_limit": TOP1_LIMIT,
+        "top1_accuracy_limit_original_informational": TOP1_LIMIT,
         "near_tie_positions_excluded": evaluation.near_ties,
         "eligible_top1_mismatches": evaluation.mismatches,
     })
@@ -627,8 +638,12 @@ fn parity_s5a_full_prefill_logits() -> Result<()> {
         "num_layers": NUM_LAYERS,
         "max_context": MAX_CONTEXT,
         "rel_l2_limit": REL_L2_LIMIT,
-        "kl_limit": KL_LIMIT,
-        "top1_accuracy_limit": TOP1_LIMIT,
+        "kl_limit_original_informational": KL_LIMIT,
+        "top1_accuracy_limit_original_informational": TOP1_LIMIT,
+        "p1_kl_limit": KL_LIMIT,
+        "p3_floor_kl_limit": P3_FLOOR_KL,
+        "p3_floor_top1_limit": P3_FLOOR_TOP1,
+        "kl_basis": "eligible",
         "p2_routing": "teacher-forced indices only for captured layers [0,1,2,3,4,7,39] (R9); own router elsewhere; probabilities/weights/activations always recomputed",
         "p3_routing": "fully own routing; only input token ids are teacher-forced",
         "pass": failures.is_empty(),
@@ -649,6 +664,23 @@ fn parity_s5a_full_prefill_logits() -> Result<()> {
             "prefill_seconds": p3_prefill_seconds,
             "report": p3_report,
             "metrics": p3_summary,
+            "criterion": {
+                "amendment": "E1/E1.2",
+                "kl_basis": "eligible",
+                "p3_floor_kl_limit": P3_FLOOR_KL,
+                "p3_floor_top1_limit": P3_FLOOR_TOP1,
+                "mean_kl_eligible": p3_evaluation.mean_kl,
+                "top1_accuracy_eligible": p3_evaluation.top1_accuracy,
+                "mean_kl_all_positions_informational": p3_evaluation.mean_kl_all,
+                "p3_floor_kl_all_positions_informational": P3_FLOOR_KL_ALL_POSITIONS,
+                "original_limits_informational": {
+                    "kl_limit": KL_LIMIT,
+                    "top1_accuracy_limit": TOP1_LIMIT,
+                    "rel_l2_limit": REL_L2_LIMIT,
+                    "pass": p3_original_pass,
+                },
+                "pass": p3_pass,
+            },
         },
         "f32_informational": {
             "gate": false,
@@ -679,6 +711,7 @@ fn parity_s5a_full_prefill_logits() -> Result<()> {
             "p2_worst": worst_teacher,
             "p1_pass": p1_report.pass,
             "p3_mean_kl": p3_evaluation.mean_kl,
+            "p3_mean_kl_all_positions": p3_evaluation.mean_kl_all,
             "p3_top1_accuracy": p3_evaluation.top1_accuracy,
             "p3_eligible_positions": p3_evaluation.eligible,
             "p3_near_ties_excluded": p3_evaluation.near_ties.len(),

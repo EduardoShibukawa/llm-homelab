@@ -280,10 +280,17 @@ fn forward_layers_impl(
         );
     }
 
+    // `config.json` is parsed once per forward instead of once per layer.
+    let config_path = pack.root.join("config.json");
+    let config = ModelConfig::from_file(&config_path)
+        .with_context(|| format!("read model config {}", config_path.display()))?;
+    let text = config
+        .text_config()
+        .context("model config is missing text_config")?;
     let mut current = h.to_vec();
     let mut trace = Vec::with_capacity(layer_count);
     for (offset, layer_index) in layers.enumerate() {
-        let mut layer = DecoderLayer::load(pack, layer_index, precision)
+        let mut layer = DecoderLayer::load_with_text_config(pack, layer_index, precision, text)
             .with_context(|| format!("load decoder layer {layer_index}"))?;
         let mut state = layer.initial_state()?;
         current = if let Some(routing) = routing {

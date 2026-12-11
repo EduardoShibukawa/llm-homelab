@@ -2,7 +2,7 @@
   "description": "Ratchet de m\u00e9tricas do engine Rust Qwen4 (Emenda E1/E2). 'best' \u00e9 o limite atual: nunca piorar, sempre melhorar. Ponto de partida = piso do MLX (P3) e resultados aprovados por juiz. Atualizar s\u00f3 com `ratchet.py update` ap\u00f3s gate+juiz verdes.",
   "metrics": [
     {
-      "name": "S5a.P3.mean_kl_vs_mlx",
+      "name": "S5a.P3.mean_kl_eligible_vs_mlx",
       "file": "docs/tasks/TASK-002-artifacts/dumps/v2/compare_S5a.json",
       "kind": "path",
       "path": [
@@ -11,9 +11,31 @@
         "mean_kl_ref_to_candidate"
       ],
       "direction": "min",
+      "best": 0.1777126187962956,
+      "eps": 1e-06,
+      "baseline_mlx_floor": 0.212894,
+      "history": [
+        {
+          "date": "2026-12-11T19:45",
+          "rebase": "Emenda E1.2: base mudou de todas as posi\u00e7\u00f5es (0.172821) para posi\u00e7\u00f5es eleg\u00edveis; mesmo forward, sem piora",
+          "from": 0.172821,
+          "to": 0.1777126187962956
+        }
+      ]
+    },
+    {
+      "name": "S5a.P3.mean_kl_all_positions_vs_mlx",
+      "file": "docs/tasks/TASK-002-artifacts/dumps/v2/compare_S5a.json",
+      "kind": "path",
+      "path": [
+        "p3",
+        "metrics",
+        "mean_kl_all_positions"
+      ],
+      "direction": "min",
       "best": 0.172821,
       "eps": 1e-06,
-      "baseline_mlx_floor": 0.212894
+      "baseline_mlx_floor": 0.205212
     },
     {
       "name": "S5a.P3.top1_vs_mlx",

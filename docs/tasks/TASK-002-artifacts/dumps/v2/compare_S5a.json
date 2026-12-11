@@ -1,5 +1,5 @@
 {
-  "elapsed_seconds": 88.928411083,
+  "elapsed_seconds": 90.284459334,
   "embedding_results": [
     {
       "cos": 1.0,
@@ -485,10 +485,13 @@
         }
       ],
       "gate": false,
+      "kl_basis": "eligible",
       "max_kl": 7.0608197562009085,
       "max_kl_position": 137,
-      "mean_kl_limit": 0.001,
-      "mean_kl_ref_to_candidate": 0.18476732729776524,
+      "mean_kl_all_positions": 0.18476732729776524,
+      "mean_kl_eligible": 0.19095665486659463,
+      "mean_kl_limit_original_informational": 0.001,
+      "mean_kl_ref_to_candidate": 0.19095665486659463,
       "near_tie_positions_excluded": [
         {
           "bf16_ulp": 0.125,
@@ -547,9 +550,9 @@
           "top1_matches": false
         }
       ],
-      "prefill_seconds": 34.165458792,
+      "prefill_seconds": 34.431728708,
       "top1_accuracy": 0.9194630872483222,
-      "top1_accuracy_limit": 0.995,
+      "top1_accuracy_limit_original_informational": 0.995,
       "top1_matches": 137
     },
     "p3_report": {
@@ -562,7 +565,8 @@
     }
   },
   "failures": [],
-  "kl_limit": 0.001,
+  "kl_basis": "eligible",
+  "kl_limit_original_informational": 0.001,
   "max_context": 2048,
   "num_layers": 40,
   "own_routing_informational": {
@@ -645,6 +649,7 @@
       "test": "S5a.P1.logits.Bf16Emu"
     }
   },
+  "p1_kl_limit": 0.001,
   "p2_routing": "teacher-forced indices only for captured layers [0,1,2,3,4,7,39] (R9); own router elsewhere; probabilities/weights/activations always recomputed",
   "p2_teacher_forced": {
     "comparisons": 40,
@@ -981,6 +986,23 @@
     }
   },
   "p3": {
+    "criterion": {
+      "amendment": "E1/E1.2",
+      "kl_basis": "eligible",
+      "mean_kl_all_positions_informational": 0.17282125111503413,
+      "mean_kl_eligible": 0.1777126187962956,
+      "original_limits_informational": {
+        "kl_limit": 0.001,
+        "pass": false,
+        "rel_l2_limit": 0.01,
+        "top1_accuracy_limit": 0.995
+      },
+      "p3_floor_kl_all_positions_informational": 0.205212,
+      "p3_floor_kl_limit": 0.212894,
+      "p3_floor_top1_limit": 0.8926,
+      "pass": true,
+      "top1_accuracy_eligible": 0.8993288590604027
+    },
     "metrics": {
       "eligible_positions": 149,
       "eligible_top1_mismatches": [
@@ -1135,10 +1157,13 @@
           "reference_top1_logit": 19.0
         }
       ],
+      "kl_basis": "eligible",
       "max_kl": 5.96900031018227,
       "max_kl_position": 137,
-      "mean_kl_limit": 0.001,
-      "mean_kl_ref_to_candidate": 0.17282125111503413,
+      "mean_kl_all_positions": 0.17282125111503413,
+      "mean_kl_eligible": 0.1777126187962956,
+      "mean_kl_limit_original_informational": 0.001,
+      "mean_kl_ref_to_candidate": 0.1777126187962956,
       "near_tie_positions_excluded": [
         {
           "bf16_ulp": 0.125,
@@ -1198,10 +1223,10 @@
         }
       ],
       "top1_accuracy": 0.8993288590604027,
-      "top1_accuracy_limit": 0.995,
+      "top1_accuracy_limit_original_informational": 0.995,
       "top1_matches": 134
     },
-    "prefill_seconds": 38.008823792,
+    "prefill_seconds": 37.985961292,
     "report": {
       "cos": 0.9830669731994306,
       "max_abs": 10.171875,
@@ -1212,6 +1237,8 @@
     },
     "tokens": 156
   },
+  "p3_floor_kl_limit": 0.212894,
+  "p3_floor_top1_limit": 0.8926,
   "p3_routing": "fully own routing; only input token ids are teacher-forced",
   "pass": true,
   "precision": "Bf16Emu",
@@ -1290,5 +1317,5 @@
     "tolerance": "|ours - reference| <= bf16_ulp(reference) per cell, at most 8 non-bit-exact cells, identical top-8 sets"
   },
   "slice": "S5a",
-  "top1_accuracy_limit": 0.995
+  "top1_accuracy_limit_original_informational": 0.995
 }

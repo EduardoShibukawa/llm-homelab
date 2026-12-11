@@ -1,16 +1,73 @@
-# Worker S5a — 40 camadas, prefill, logits (rodada Bf16Emu bit-exato)
+# Worker S5a — 40 camadas, prefill, logits (rodada Bf16Emu bit-exato + rodada de correção E1)
 
 **Modelo worker: Claude (subagente do coordenador)**
 
-**Status: FAIL no gate oficial, só por P3.** P2 (40/40 camadas) e P1 passam; P1 ficou
-**bit-exato** (logits `rel_l2 = 0`). P3 (cadeia livre, 156 tokens) continua em KL 0.173 /
-top-1 89.9%. Demonstro abaixo, com o próprio MLX, que esse resultado é o **piso irredutível**
-de qualquer implementação que não reproduza bit a bit as transcendentais f32 do hardware
-Metal (`exp`, `exp2`, `cos`, `sin`): basta trocar **só** o `exp` de `compute_g` (GDN) do MLX
-por um `exp` corretamente arredondado para o **próprio MLX** dar KL 0.205 / top-1 89.3% em P3.
-Nenhum limiar foi relaxado; `cargo test --workspace` está verde.
+**Status vigente (sob a Emenda E1/E1.2): gate oficial PASS (exit 0).** P2 40/40 camadas
+(pior 1.26e-3), P1 bit-exato (logits `rel_l2 = 0`), P3 dentro do piso do próprio MLX:
+KL médio **elegível 0.177713 ≤ 0.212894** e top-1 elegível **0.899329 ≥ 0.8926**
+(média sobre as 156 posições, informativa: 0.172821 vs piso 0.205212). Gates S1/S3a/S3b/
+S3c/S3d/S4a/S4b/S4c verdes e `cargo test --workspace` verde. **`ratchet.py check` acusa
+REGRESSION em `S5a.P3.mean_kl_vs_mlx` apenas por mudança de semântica** do campo exigida
+pela E1.2 (ver §R.1): o valor sobre todas as posições é idêntico ao `best` (0.172821); o
+`best` registrado foi semeado na base "todas as posições" e precisa ser rebaseado pelo
+driver (não editei `docs/benchmarks/ratchet.json`).
 
-## Resumo dos números (gate oficial, código final)
+## Rodada de correção (veredito MiniMax, §4; Emendas E1, E1.1, E1.2, E2)
+
+**R.1 — itens 4.2 e 4.4 (base do KL e JSON).** `parity_s5a_full.rs`: `evaluate_sequence`
+acumula o KL só nas posições elegíveis (mesma exclusão de quase-empates < 2 ULP bf16 do
+top-1) e o gate compara `mean_kl_eligible ≤ P3_FLOOR_KL = 0.212894` e top-1 elegível
+`≥ P3_FLOOR_TOP1 = 0.8926`; a média sobre todas as posições é registrada como informativa
+com `P3_FLOOR_KL_ALL_POSITIONS = 0.205212`. No `compare_S5a.json`:
+- raiz: `p3_floor_kl_limit`, `p3_floor_top1_limit`, `kl_basis: "eligible"`, `p1_kl_limit`,
+  e os limites originais renomeados para `kl_limit_original_informational` /
+  `top1_accuracy_limit_original_informational`;
+- `p3.criterion`: emenda, base, limites efetivos, métricas elegíveis, média total informativa
+  com seu piso, bloco `original_limits_informational` (com `pass:false`) e `pass`;
+- `p3.metrics.mean_kl_ref_to_candidate` = **média elegível** (nova semântica, igual a
+  `mean_kl_eligible`), mais `mean_kl_all_positions`; `p3.metrics.top1_accuracy` inalterado.
+  Por isso o ratchet vê 0.177713 contra `best` 0.172821 (base antiga). Ação do driver:
+  rebasear esse `best` para 0.1777126187962956 (base elegível) **ou** apontar o caminho para
+  `p3.metrics.mean_kl_all_positions` (valor atual 0.17282125111503413 = `best`).
+- Números desta rodada: elegível 0.1777126187962956 (= medição independente do juiz),
+  todas 0.17282125111503413, top-1 0.8993288590604027 (134/149), 7 quase-empates.
+
+**R.2 — item 4.1 (escopo de arquivos).** Ratificado pela Emenda E1.1 (lista em §4 abaixo).
+Nesta rodada só toquei arquivos dessa lista (`parity_s5a_full.rs`, `parity_s3d_layer0.rs`,
+`model40.rs`, `decoder.rs`) e este relatório.
+
+**R.3 — item 4.3 (relatório).** Este documento: modelo efetivo, status sob E1, esta seção e a
+lista ratificada. Observação: a linha “Modelo worker” segue o que o coordenador pediu para
+esta rodada (o worker efetivo foi o subagente Claude, não o modelo citado no prompt antigo).
+
+**R.4 — item 4.5 (S3d).** `tests/parity_s3d_layer0.rs`: aposentada a premissa obsoleta
+“camada 1/PLE deve ser rejeitada”. A premissa vizinha “camada 3/QSA deve ser rejeitada”
+também foi invalidada pela mesma S4c (o `DecoderLayer` carrega os três tipos) e falharia logo
+em seguida; troquei as duas rejeições pela verificação positiva (camada 1 carrega com PLE,
+camada 3 carrega). O resto do teste (P2 teacher-forced e P1 a partir do embed da camada 0)
+ficou igual e passa: `test result: ok` (ratchet S3d: 0.00805814, melhor que o `best` 0.0090084).
+
+**R.5 — item 4.6 (recarga por camada).** `model40.rs` agora lê e parseia `config.json` uma vez
+por forward e chama o novo `DecoderLayer::load_with_text_config` (em `decoder.rs`;
+`DecoderLayer::load` delega a ele). Cache completo das `DecoderLayer` no `Qwen4Model` exige
+uma estrutura auto-referencial (as camadas emprestam o `Pack` do próprio modelo) e fica
+para a S5b (ex.: `Arc<Pack>` ou camadas com dono). Números inalterados (gate idêntico bit a
+bit nas métricas; prefill P3 38.0 s).
+
+**R.6 — gates desta rodada** (todos `lockf`, `--release`):
+
+```text
+parity_s5a_full: exit 0, "pass":true — p2_failures 0, p2_worst 1.2604e-3 (L26), p1_pass true,
+  p3_mean_kl (elegível) 0.1777126187962956, p3_mean_kl_all_positions 0.17282125111503413,
+  p3_top1_accuracy 0.8993288590604027, 149 elegíveis / 7 quase-empates,
+  {"test":"S5a.P3.original_criterion_informational","pass":false}
+  90.72 s real, pico RSS 32 558 022 656 bytes, prefill P3 37.99 s
+parity_s1_top_head / s3a_hc / s3b_moe / s3c_gdn / s3d_layer0 / s4a_ple / s4b_qsa / s4c_layers04: test result: ok (todos)
+cargo test --workspace: 38 blocos "test result: ok", 0 falhas
+ratchet.py check: tudo ok/improved exceto S5a.P3.mean_kl_vs_mlx (REGRESSION de semântica, R.1)
+```
+
+## Histórico: números da rodada Bf16Emu (critério original, antes da E1)
 
 ```bash
 cd engine && lockf -k /tmp/llmh-pack.lock cargo test --release -p model --test parity_s5a_full -- --ignored --nocapture
@@ -127,7 +184,7 @@ livre aparece já em L00 (GDN, via `g`).
    Alternativas razoáveis: P3 teacher-forced por camada (como P2), ou P3 com roteamento
    forçado, ou um limite estatístico calibrado no experimento de piso.
 
-## 4. Arquivos criados/alterados
+## 4. Arquivos criados/alterados (escopo ratificado pela Emenda E1.1)
 
 - `engine/crates/model/src/mlx_emu.rs` (**novo**, `pub mod mlx_emu` em `lib.rs`): módulos
   `qk` (quantized matmul / gather, movido de `qsa.rs` e tornado público), `emu` (rms_norm
@@ -146,7 +203,9 @@ livre aparece já em L00 (GDN, via `g`).
   original da S3c (o emulado é `load_with_precision(.., Bf16Emu)`).
 - `engine/crates/model/src/ple.rs`: `forward_embedding_bf16emu` e
   `PleLayer::load_with_precision` (`load` mantém o caminho `F32` da S4a).
-- `engine/crates/model/src/decoder.rs`: GDN e PLE carregados com a precisão da camada.
+- `engine/crates/model/src/decoder.rs`: GDN e PLE carregados com a precisão da camada;
+  `load_with_text_config` (rodada de correção, R.5).
+- `engine/crates/model/src/model40.rs`: config lida uma vez por forward (R.5).
 - `engine/crates/model/src/top_head.rs`: mixer via `mlx_emu::dense` em `Bf16Emu`.
 - `engine/crates/model/tests/parity_s5a_full.rs`: tolerância do bloco informativo de roteamento
   agora por célula = `bf16_ulp(referência)` (corrige o item MENOR 5 do juiz: o “2^-17 = 1 ULP”
@@ -156,6 +215,7 @@ livre aparece já em L00 (GDN, via `g`).
   `bf16emu_ple_stages.rs`, `bf16emu_qsa_stages.rs`, `bf16emu_elementwise.rs`,
   `bf16emu_chain_diag.rs` e `bf16emu_layer_stages.rs` (este substitui o diagnóstico
   temporário `s5a_stages_diag.rs` da tentativa anterior, removido).
+- `engine/crates/model/tests/parity_s3d_layer0.rs` (rodada de correção, só a premissa obsoleta; R.4).
 - `docs/tasks/TASK-002-artifacts/s5a_bf16emu_probes/` (probes + README) e
   `docs/tasks/TASK-002-artifacts/dumps/v2/compare_S5a.json` (regravado pelo gate).
 
@@ -170,7 +230,7 @@ livre aparece já em L00 (GDN, via `g`).
 | `parity_s4a_ple` | ok |
 | `parity_s4b_qsa` | ok (F32 L7 prefill 0.00974, Bf16Emu bit-exato em prefill nas duas camadas). Encontrei-o **falhando** ao assumir (F32 L7 1.17e-2) por mudança da tentativa anterior; restaurado |
 | `parity_s4c_layers04` | ok (11/11) |
-| `parity_s3d_layer0` | FAIL **pré-existente e fora da lista**: o teste exige que a camada 1 (PLE) seja rejeitada, o que deixou de valer quando a S4c (aprovada) estendeu o `DecoderLayer` |
+| `parity_s3d_layer0` | ok após a rodada de correção (R.4); antes falhava pela premissa obsoleta da camada 1/PLE |
 | `cargo test --workspace` | verde, 0 falhas |
 
 ## 6. Comandos principais
@@ -194,7 +254,7 @@ interpretador), sem escrita nos dumps oficiais, `qlinear.rs` intocado.
 
 ## 7. Desvios
 
-- Editei `lib.rs` só para `pub mod mlx_emu;` (autorizado na tarefa).
+- Editei `lib.rs` só para `pub mod mlx_emu;` (ratificado pela E1.1).
 - Removi `tests/s5a_stages_diag.rs` (diagnóstico temporário da tentativa anterior da própria
   S5a, marcado como “removido antes do gate final”); o conteúdo vive em `bf16emu_layer_stages.rs`.
 - Criei `docs/tasks/TASK-002-artifacts/s5a_bf16emu_probes/` para os probes serem reproduzíveis

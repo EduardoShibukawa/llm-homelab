@@ -90,20 +90,15 @@ fn parity_s3d_layer0_p2_teacher_forced_and_p1_from_embed() -> Result<()> {
     let dumps = dumps_path()?;
     let artifacts = artifact_root();
 
-    let ple_error = DecoderLayer::load(&pack, 1, Precision::Bf16Emu)
-        .err()
-        .context("layer 1 with PLE must be rejected by S3d")?;
+    // Retired premises (Emenda E1.1): S3d originally required `DecoderLayer`
+    // to reject layer 1 (PLE) and layer 3 (QSA). S4c (approved) extended
+    // `DecoderLayer` to all three layer types, so both loads now succeed;
+    // assert that instead of the obsolete rejection.
     ensure!(
-        ple_error.to_string().contains("PLE"),
-        "unexpected layer 1 error: {ple_error:#}"
+        DecoderLayer::load(&pack, 1, Precision::Bf16Emu)?.has_ple(),
+        "layer 1 must load with its PLE block (S4c)"
     );
-    let qsa_error = DecoderLayer::load(&pack, 3, Precision::Bf16Emu)
-        .err()
-        .context("layer 3 with QSA must be rejected by S3d")?;
-    ensure!(
-        qsa_error.to_string().contains("only GDN"),
-        "unexpected layer 3 error: {qsa_error:#}"
-    );
+    DecoderLayer::load(&pack, 3, Precision::Bf16Emu)?;
 
     let p2_ids = read_ids(&dumps.join("P2/ids.npy"))?;
     let p2_input = read_f32(
