@@ -202,5 +202,20 @@
         }
       ]
     }
-  ]
+  ],
+  "targets": {
+    "description": "Meta final (V1, gate oficial): tok_s_engine >= 0.95 x MTPLX no mesmo decode_bench (docs/benchmarks/2026-12-10-decode-referencia.md). N\u00e3o \u00e9 gate do MVP-\u03b1 (CPU); vira gate na rota GPU (Fase 4) + MTP (Fase 5). As m\u00e9tricas S8.* do ratchet medem o progresso rumo a estes alvos.",
+    "mtplx_reference": {
+      "decode_off_tok_s": 101.1,
+      "decode_thinking_low_tok_s": 88.9,
+      "decode_thinking_high_tok_s": 84.9,
+      "prefill_1k_tok_s": 1200,
+      "prefill_8k_tok_s": 1150,
+      "prefill_32k_tok_s": 900
+    },
+    "v1_goal": {
+      "decode_off_tok_s": 96.0,
+      "decode_thinking_high_tok_s": 80.7
+    }
+  }
 }
