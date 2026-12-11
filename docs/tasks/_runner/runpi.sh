@@ -3,7 +3,7 @@
 # Logs non-delta events to LOG; touches LOG.hb on every event; kills session after IDLE s without events.
 LOG=$1; TAG=$2; MODEL=$3; PROMPT=$4; IDLE=${IDLE:-1200}; HB=$LOG.hb
 touch $HB
-( timeout 10800 pi -p --no-session --model "$MODEL" --thinking high --mode json "$PROMPT" 2>&1 \
+( timeout 10800 pi -p --no-session --model "$MODEL" --thinking high --mode json "$PROMPT" < /dev/null 2>&1 \
   | awk -v hb="$HB" '{ if (NR % 20 == 0) system("touch " hb); if ($0 ~ /"type":"(message_update|message_start)"/) next; print substr($0,1,2000); fflush() }' >> $LOG ) &
 P=$!
 while kill -0 $P 2>/dev/null; do
