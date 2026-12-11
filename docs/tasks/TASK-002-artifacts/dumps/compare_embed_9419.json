@@ -1,0 +1,8 @@
+{
+  "component": "embed_tokens",
+  "token_id": 9419,
+  "max_abs_diff": 0.0001220703125,
+  "mean_abs_diff": 1.3445504009723663e-05,
+  "pass": true,
+  "note": "bf16 rounding; dequant 8-bit affine matches reference embed_out.npy"
+}

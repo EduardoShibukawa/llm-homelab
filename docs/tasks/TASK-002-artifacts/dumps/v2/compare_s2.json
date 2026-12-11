@@ -1,0 +1,954 @@
+{
+  "failures": [],
+  "manifest_files": 539,
+  "pass": true,
+  "results": [
+    {
+      "cos": 0.9999999999999998,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "greedy_margins",
+      "test": "P3"
+    },
+    {
+      "cos": 0.9999999999999998,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_00_out",
+      "test": "P1_vs_v1"
+    },
+    {
+      "cos": 1.0,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_01_out",
+      "test": "P1_vs_v1"
+    },
+    {
+      "cos": 1.0,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_02_out",
+      "test": "P1_vs_v1"
+    },
+    {
+      "cos": 1.0,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_03_out",
+      "test": "P1_vs_v1"
+    },
+    {
+      "cos": 1.0,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_04_out",
+      "test": "P1_vs_v1"
+    },
+    {
+      "cos": 1.0000000000000002,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_39_out",
+      "test": "P1_vs_v1"
+    },
+    {
+      "cos": 1.0000000000000002,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "final_mixed",
+      "test": "P1_vs_v1"
+    },
+    {
+      "cos": 0.9999999999999999,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "logits_last",
+      "test": "P1_vs_v1"
+    },
+    {
+      "cos": 1.0,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "embed_out",
+      "test": "P1_vs_v1"
+    },
+    {
+      "cos": 0.9999999999999998,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_chain_00_01",
+      "test": "P2_prefill"
+    },
+    {
+      "cos": 1.0,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_chain_01_02",
+      "test": "P2_prefill"
+    },
+    {
+      "cos": 1.0,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_chain_02_03",
+      "test": "P2_prefill"
+    },
+    {
+      "cos": 1.0,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_chain_03_04",
+      "test": "P2_prefill"
+    },
+    {
+      "cos": 1.0,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_chain_04_05",
+      "test": "P2_prefill"
+    },
+    {
+      "cos": 1.0,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_chain_05_06",
+      "test": "P2_prefill"
+    },
+    {
+      "cos": 1.0000000000000002,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_chain_06_07",
+      "test": "P2_prefill"
+    },
+    {
+      "cos": 0.9999999999999999,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_chain_07_08",
+      "test": "P2_prefill"
+    },
+    {
+      "cos": 1.0000000000000002,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_chain_08_09",
+      "test": "P2_prefill"
+    },
+    {
+      "cos": 1.0,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_chain_09_10",
+      "test": "P2_prefill"
+    },
+    {
+      "cos": 1.0000000000000002,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_chain_10_11",
+      "test": "P2_prefill"
+    },
+    {
+      "cos": 1.0000000000000002,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_chain_11_12",
+      "test": "P2_prefill"
+    },
+    {
+      "cos": 0.9999999999999999,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_chain_12_13",
+      "test": "P2_prefill"
+    },
+    {
+      "cos": 1.0,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_chain_13_14",
+      "test": "P2_prefill"
+    },
+    {
+      "cos": 1.0,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_chain_14_15",
+      "test": "P2_prefill"
+    },
+    {
+      "cos": 1.0,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_chain_15_16",
+      "test": "P2_prefill"
+    },
+    {
+      "cos": 1.0000000000000002,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_chain_16_17",
+      "test": "P2_prefill"
+    },
+    {
+      "cos": 1.0000000000000002,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_chain_17_18",
+      "test": "P2_prefill"
+    },
+    {
+      "cos": 0.9999999999999999,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_chain_18_19",
+      "test": "P2_prefill"
+    },
+    {
+      "cos": 0.9999999999999999,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_chain_19_20",
+      "test": "P2_prefill"
+    },
+    {
+      "cos": 1.0000000000000002,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_chain_20_21",
+      "test": "P2_prefill"
+    },
+    {
+      "cos": 1.0000000000000004,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_chain_21_22",
+      "test": "P2_prefill"
+    },
+    {
+      "cos": 1.0,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_chain_22_23",
+      "test": "P2_prefill"
+    },
+    {
+      "cos": 1.0,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_chain_23_24",
+      "test": "P2_prefill"
+    },
+    {
+      "cos": 0.9999999999999997,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_chain_24_25",
+      "test": "P2_prefill"
+    },
+    {
+      "cos": 1.0,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_chain_25_26",
+      "test": "P2_prefill"
+    },
+    {
+      "cos": 0.9999999999999999,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_chain_26_27",
+      "test": "P2_prefill"
+    },
+    {
+      "cos": 0.9999999999999999,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_chain_27_28",
+      "test": "P2_prefill"
+    },
+    {
+      "cos": 1.0,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_chain_28_29",
+      "test": "P2_prefill"
+    },
+    {
+      "cos": 0.9999999999999999,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_chain_29_30",
+      "test": "P2_prefill"
+    },
+    {
+      "cos": 1.0,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_chain_30_31",
+      "test": "P2_prefill"
+    },
+    {
+      "cos": 1.0,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_chain_31_32",
+      "test": "P2_prefill"
+    },
+    {
+      "cos": 1.0000000000000002,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_chain_32_33",
+      "test": "P2_prefill"
+    },
+    {
+      "cos": 1.0000000000000002,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_chain_33_34",
+      "test": "P2_prefill"
+    },
+    {
+      "cos": 1.0,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_chain_34_35",
+      "test": "P2_prefill"
+    },
+    {
+      "cos": 1.0000000000000002,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_chain_35_36",
+      "test": "P2_prefill"
+    },
+    {
+      "cos": 0.9999999999999998,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_chain_36_37",
+      "test": "P2_prefill"
+    },
+    {
+      "cos": 1.0000000000000002,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_chain_37_38",
+      "test": "P2_prefill"
+    },
+    {
+      "cos": 1.0,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_chain_38_39",
+      "test": "P2_prefill"
+    },
+    {
+      "cos": 1.0,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_00_hc_attn_in",
+      "test": "P2_prefill"
+    },
+    {
+      "cos": 0.9999976280850151,
+      "max_abs": 0.00439453125,
+      "pass": true,
+      "rel_l2": 0.002178058777985654,
+      "tensor": "layer_00_mlp_write",
+      "test": "P2_prefill"
+    },
+    {
+      "cos": 1.0000000000000002,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_01_hc_attn_in",
+      "test": "P2_prefill"
+    },
+    {
+      "cos": 0.9999986421239171,
+      "max_abs": 0.002956390380859375,
+      "pass": true,
+      "rel_l2": 0.0016482173955261292,
+      "tensor": "layer_01_mlp_write",
+      "test": "P2_prefill"
+    },
+    {
+      "cos": 1.0,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_02_hc_attn_in",
+      "test": "P2_prefill"
+    },
+    {
+      "cos": 0.9999985201962103,
+      "max_abs": 0.004241943359375,
+      "pass": true,
+      "rel_l2": 0.0017203629944842782,
+      "tensor": "layer_02_mlp_write",
+      "test": "P2_prefill"
+    },
+    {
+      "cos": 1.0,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_03_hc_attn_in",
+      "test": "P2_prefill"
+    },
+    {
+      "cos": 0.9999985526098094,
+      "max_abs": 0.0037689208984375,
+      "pass": true,
+      "rel_l2": 0.0017016007205619143,
+      "tensor": "layer_03_mlp_write",
+      "test": "P2_prefill"
+    },
+    {
+      "cos": 1.0,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_04_hc_attn_in",
+      "test": "P2_prefill"
+    },
+    {
+      "cos": 0.9999986310354649,
+      "max_abs": 0.0038671493530273438,
+      "pass": true,
+      "rel_l2": 0.0016546852605607888,
+      "tensor": "layer_04_mlp_write",
+      "test": "P2_prefill"
+    },
+    {
+      "cos": 1.0000000000000002,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_07_hc_attn_in",
+      "test": "P2_prefill"
+    },
+    {
+      "cos": 0.9999987653937406,
+      "max_abs": 0.010646820068359375,
+      "pass": true,
+      "rel_l2": 0.001571397394053621,
+      "tensor": "layer_07_mlp_write",
+      "test": "P2_prefill"
+    },
+    {
+      "cos": 1.0,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_39_hc_attn_in",
+      "test": "P2_prefill"
+    },
+    {
+      "cos": 0.9999983561141427,
+      "max_abs": 0.1357421875,
+      "pass": true,
+      "rel_l2": 0.0018132544443384357,
+      "tensor": "layer_39_mlp_write",
+      "test": "P2_prefill"
+    },
+    {
+      "cos": 1.0000000000000002,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_chain_00_01",
+      "test": "P2_decode"
+    },
+    {
+      "cos": 1.0000000000000002,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_chain_01_02",
+      "test": "P2_decode"
+    },
+    {
+      "cos": 1.0000000000000002,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_chain_02_03",
+      "test": "P2_decode"
+    },
+    {
+      "cos": 1.0000000000000002,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_chain_03_04",
+      "test": "P2_decode"
+    },
+    {
+      "cos": 1.0,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_chain_04_05",
+      "test": "P2_decode"
+    },
+    {
+      "cos": 0.9999999999999999,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_chain_05_06",
+      "test": "P2_decode"
+    },
+    {
+      "cos": 1.0000000000000002,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_chain_06_07",
+      "test": "P2_decode"
+    },
+    {
+      "cos": 0.9999999999999999,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_chain_07_08",
+      "test": "P2_decode"
+    },
+    {
+      "cos": 1.0,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_chain_08_09",
+      "test": "P2_decode"
+    },
+    {
+      "cos": 1.0000000000000002,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_chain_09_10",
+      "test": "P2_decode"
+    },
+    {
+      "cos": 1.0000000000000002,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_chain_10_11",
+      "test": "P2_decode"
+    },
+    {
+      "cos": 1.0,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_chain_11_12",
+      "test": "P2_decode"
+    },
+    {
+      "cos": 1.0,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_chain_12_13",
+      "test": "P2_decode"
+    },
+    {
+      "cos": 1.0,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_chain_13_14",
+      "test": "P2_decode"
+    },
+    {
+      "cos": 1.0000000000000002,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_chain_14_15",
+      "test": "P2_decode"
+    },
+    {
+      "cos": 0.9999999999999999,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_chain_15_16",
+      "test": "P2_decode"
+    },
+    {
+      "cos": 1.0,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_chain_16_17",
+      "test": "P2_decode"
+    },
+    {
+      "cos": 1.0,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_chain_17_18",
+      "test": "P2_decode"
+    },
+    {
+      "cos": 1.0,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_chain_18_19",
+      "test": "P2_decode"
+    },
+    {
+      "cos": 1.0,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_chain_19_20",
+      "test": "P2_decode"
+    },
+    {
+      "cos": 1.0000000000000002,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_chain_20_21",
+      "test": "P2_decode"
+    },
+    {
+      "cos": 0.9999999999999999,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_chain_21_22",
+      "test": "P2_decode"
+    },
+    {
+      "cos": 1.0,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_chain_22_23",
+      "test": "P2_decode"
+    },
+    {
+      "cos": 1.0,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_chain_23_24",
+      "test": "P2_decode"
+    },
+    {
+      "cos": 1.0000000000000002,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_chain_24_25",
+      "test": "P2_decode"
+    },
+    {
+      "cos": 1.0,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_chain_25_26",
+      "test": "P2_decode"
+    },
+    {
+      "cos": 0.9999999999999999,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_chain_26_27",
+      "test": "P2_decode"
+    },
+    {
+      "cos": 1.0000000000000002,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_chain_27_28",
+      "test": "P2_decode"
+    },
+    {
+      "cos": 1.0,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_chain_28_29",
+      "test": "P2_decode"
+    },
+    {
+      "cos": 1.0,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_chain_29_30",
+      "test": "P2_decode"
+    },
+    {
+      "cos": 1.0000000000000002,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_chain_30_31",
+      "test": "P2_decode"
+    },
+    {
+      "cos": 0.9999999999999999,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_chain_31_32",
+      "test": "P2_decode"
+    },
+    {
+      "cos": 1.0,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_chain_32_33",
+      "test": "P2_decode"
+    },
+    {
+      "cos": 1.0,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_chain_33_34",
+      "test": "P2_decode"
+    },
+    {
+      "cos": 1.0,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_chain_34_35",
+      "test": "P2_decode"
+    },
+    {
+      "cos": 1.0,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_chain_35_36",
+      "test": "P2_decode"
+    },
+    {
+      "cos": 1.0,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_chain_36_37",
+      "test": "P2_decode"
+    },
+    {
+      "cos": 1.0,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_chain_37_38",
+      "test": "P2_decode"
+    },
+    {
+      "cos": 0.9999999999999998,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_chain_38_39",
+      "test": "P2_decode"
+    },
+    {
+      "cos": 0.9999999999999999,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_00_hc_attn_in",
+      "test": "P2_decode"
+    },
+    {
+      "cos": 0.9999977454205146,
+      "max_abs": 0.001953125,
+      "pass": true,
+      "rel_l2": 0.0021300202697257446,
+      "tensor": "layer_00_mlp_write",
+      "test": "P2_decode"
+    },
+    {
+      "cos": 0.9999999999999998,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_01_hc_attn_in",
+      "test": "P2_decode"
+    },
+    {
+      "cos": 0.9999987146945961,
+      "max_abs": 0.00153350830078125,
+      "pass": true,
+      "rel_l2": 0.0016293954178160535,
+      "tensor": "layer_01_mlp_write",
+      "test": "P2_decode"
+    },
+    {
+      "cos": 1.0000000000000002,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_02_hc_attn_in",
+      "test": "P2_decode"
+    },
+    {
+      "cos": 0.9999986222103247,
+      "max_abs": 0.0018472075462341309,
+      "pass": true,
+      "rel_l2": 0.0016698804181458163,
+      "tensor": "layer_02_mlp_write",
+      "test": "P2_decode"
+    },
+    {
+      "cos": 1.0000000000000002,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_03_hc_attn_in",
+      "test": "P2_decode"
+    },
+    {
+      "cos": 0.9999987675526885,
+      "max_abs": 0.0019474029541015625,
+      "pass": true,
+      "rel_l2": 0.001583165749631455,
+      "tensor": "layer_03_mlp_write",
+      "test": "P2_decode"
+    },
+    {
+      "cos": 1.0000000000000002,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_04_hc_attn_in",
+      "test": "P2_decode"
+    },
+    {
+      "cos": 0.9999984873119856,
+      "max_abs": 0.001827239990234375,
+      "pass": true,
+      "rel_l2": 0.001741221007071199,
+      "tensor": "layer_04_mlp_write",
+      "test": "P2_decode"
+    },
+    {
+      "cos": 1.0000000000000002,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_07_hc_attn_in",
+      "test": "P2_decode"
+    },
+    {
+      "cos": 0.999998342053154,
+      "max_abs": 0.0034246444702148438,
+      "pass": true,
+      "rel_l2": 0.0018275814627308452,
+      "tensor": "layer_07_mlp_write",
+      "test": "P2_decode"
+    },
+    {
+      "cos": 0.9999999999999998,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_39_hc_attn_in",
+      "test": "P2_decode"
+    },
+    {
+      "cos": 0.9999983001698323,
+      "max_abs": 0.1162109375,
+      "pass": true,
+      "rel_l2": 0.0018513379628921549,
+      "tensor": "layer_39_mlp_write",
+      "test": "P2_decode"
+    },
+    {
+      "cos": 0.9999924495674504,
+      "kl": 0.00020625895719197435,
+      "max_abs": 0.06038665771484375,
+      "pass": true,
+      "rel_l2": 0.004397286201113579,
+      "tensor": "P2",
+      "test": "numpy_top_last_position"
+    },
+    {
+      "cos": 0.9999946972821494,
+      "kl": 9.251300693835605e-07,
+      "max_abs": 0.045108795166015625,
+      "pass": true,
+      "rel_l2": 0.0032837080111078176,
+      "tensor": "P3",
+      "test": "numpy_top_last_position"
+    }
+  ],
+  "test": "S2"
+}

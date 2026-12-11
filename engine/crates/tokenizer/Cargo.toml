@@ -1,0 +1,18 @@
+[package]
+name = "tokenizer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+serde.workspace = true
+serde_json = { workspace = true, features = ["preserve_order"] }
+thiserror.workspace = true
+base64 = "0.22"
+fancy-regex = "0.14"
+rustc-hash = "2"
+sha2 = "0.10"
+
+[dev-dependencies]
+# tiktoken-rs pode ser adicionado como oráculo diferencial se necessário

@@ -1,0 +1,194 @@
+[
+  {
+    "test": "S4b.P2.layer_03.prefill.F32",
+    "tensor": "q_post_rope",
+    "rel_l2": 0.002430101499085918,
+    "max_abs": 0.053383827209472656,
+    "cos": 0.999997047299021,
+    "pass": true
+  },
+  {
+    "test": "S4b.P2.layer_03.prefill.F32",
+    "tensor": "k_post_rope",
+    "rel_l2": 0.0024380637116906117,
+    "max_abs": 0.02308177947998047,
+    "cos": 0.9999970317866115,
+    "pass": true
+  },
+  {
+    "test": "S4b.P2.layer_03.prefill.F32",
+    "tensor": "qsa_out",
+    "rel_l2": 0.007292762724303209,
+    "max_abs": 0.01171875,
+    "cos": 0.9999734085412775,
+    "pass": true
+  },
+  {
+    "test": "S4b.P2.layer_03.decode.F32",
+    "tensor": "q_post_rope",
+    "rel_l2": 0.0027138974952054407,
+    "max_abs": 0.04255390167236328,
+    "cos": 0.9999963176597931,
+    "pass": true
+  },
+  {
+    "test": "S4b.P2.layer_03.decode.F32",
+    "tensor": "k_post_rope",
+    "rel_l2": 0.002446093503008219,
+    "max_abs": 0.02308177947998047,
+    "cos": 0.999997011362991,
+    "pass": true
+  },
+  {
+    "test": "S4b.P2.layer_03.decode.F32",
+    "tensor": "qsa_out",
+    "rel_l2": 0.00607290746794556,
+    "max_abs": 0.0029296875,
+    "cos": 0.9999815824511352,
+    "pass": true
+  },
+  {
+    "test": "S4b.P2.layer_03.prefill.Bf16Emu",
+    "tensor": "q_post_rope",
+    "rel_l2": 5.177181282273309e-6,
+    "max_abs": 0.001953125,
+    "cos": 0.9999999999865984,
+    "pass": true
+  },
+  {
+    "test": "S4b.P2.layer_03.prefill.Bf16Emu",
+    "tensor": "k_post_rope",
+    "rel_l2": 0.0,
+    "max_abs": 0.0,
+    "cos": 1.0,
+    "pass": true
+  },
+  {
+    "test": "S4b.P2.layer_03.prefill.Bf16Emu",
+    "tensor": "qsa_out",
+    "rel_l2": 0.0,
+    "max_abs": 0.0,
+    "cos": 0.9999999999999999,
+    "pass": true
+  },
+  {
+    "test": "S4b.P2.layer_03.decode.Bf16Emu",
+    "tensor": "q_post_rope",
+    "rel_l2": 0.0,
+    "max_abs": 0.0,
+    "cos": 1.0,
+    "pass": true
+  },
+  {
+    "test": "S4b.P2.layer_03.decode.Bf16Emu",
+    "tensor": "k_post_rope",
+    "rel_l2": 0.0,
+    "max_abs": 0.0,
+    "cos": 1.0,
+    "pass": true
+  },
+  {
+    "test": "S4b.P2.layer_03.decode.Bf16Emu",
+    "tensor": "qsa_out",
+    "rel_l2": 0.00006046257971696862,
+    "max_abs": 0.000244140625,
+    "cos": 0.9999999981723589,
+    "pass": true
+  },
+  {
+    "test": "S4b.P2.layer_07.prefill.F32",
+    "tensor": "q_post_rope",
+    "rel_l2": 0.0024512904136020437,
+    "max_abs": 0.03179740905761719,
+    "cos": 0.9999969960259564,
+    "pass": true
+  },
+  {
+    "test": "S4b.P2.layer_07.prefill.F32",
+    "tensor": "k_post_rope",
+    "rel_l2": 0.002399711969828038,
+    "max_abs": 0.024326801300048828,
+    "cos": 0.999997121652323,
+    "pass": true
+  },
+  {
+    "test": "S4b.P2.layer_07.prefill.F32",
+    "tensor": "qsa_out",
+    "rel_l2": 0.009736039403883205,
+    "max_abs": 0.01953125,
+    "cos": 0.9999527703718039,
+    "pass": true
+  },
+  {
+    "test": "S4b.P2.layer_07.decode.F32",
+    "tensor": "q_post_rope",
+    "rel_l2": 0.002420783332129534,
+    "max_abs": 0.024330615997314453,
+    "cos": 0.9999970703132194,
+    "pass": true
+  },
+  {
+    "test": "S4b.P2.layer_07.decode.F32",
+    "tensor": "k_post_rope",
+    "rel_l2": 0.0024014456491290217,
+    "max_abs": 0.024326801300048828,
+    "cos": 0.9999971180309744,
+    "pass": true
+  },
+  {
+    "test": "S4b.P2.layer_07.decode.F32",
+    "tensor": "qsa_out",
+    "rel_l2": 0.007342869906226897,
+    "max_abs": 0.010986328125,
+    "cos": 0.9999730584061576,
+    "pass": true
+  },
+  {
+    "test": "S4b.P2.layer_07.prefill.Bf16Emu",
+    "tensor": "q_post_rope",
+    "rel_l2": 0.0,
+    "max_abs": 0.0,
+    "cos": 1.0000000000000002,
+    "pass": true
+  },
+  {
+    "test": "S4b.P2.layer_07.prefill.Bf16Emu",
+    "tensor": "k_post_rope",
+    "rel_l2": 0.0,
+    "max_abs": 0.0,
+    "cos": 1.0,
+    "pass": true
+  },
+  {
+    "test": "S4b.P2.layer_07.prefill.Bf16Emu",
+    "tensor": "qsa_out",
+    "rel_l2": 0.0,
+    "max_abs": 0.0,
+    "cos": 1.0000000000000002,
+    "pass": true
+  },
+  {
+    "test": "S4b.P2.layer_07.decode.Bf16Emu",
+    "tensor": "q_post_rope",
+    "rel_l2": 0.0,
+    "max_abs": 0.0,
+    "cos": 0.9999999999999999,
+    "pass": true
+  },
+  {
+    "test": "S4b.P2.layer_07.decode.Bf16Emu",
+    "tensor": "k_post_rope",
+    "rel_l2": 0.0,
+    "max_abs": 0.0,
+    "cos": 1.0000000000000002,
+    "pass": true
+  },
+  {
+    "test": "S4b.P2.layer_07.decode.Bf16Emu",
+    "tensor": "qsa_out",
+    "rel_l2": 0.0,
+    "max_abs": 0.0,
+    "cos": 1.0,
+    "pass": true
+  }
+]

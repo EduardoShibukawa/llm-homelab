@@ -1,0 +1,184 @@
+{
+  "description": "Ratchet de m\u00e9tricas do engine Rust Qwen4 (Emenda E1/E2). 'best' \u00e9 o limite atual: nunca piorar, sempre melhorar. Ponto de partida = piso do MLX (P3) e resultados aprovados por juiz. Atualizar s\u00f3 com `ratchet.py update` ap\u00f3s gate+juiz verdes.",
+  "metrics": [
+    {
+      "name": "S5a.P3.mean_kl_vs_mlx",
+      "file": "docs/tasks/TASK-002-artifacts/dumps/v2/compare_S5a.json",
+      "kind": "path",
+      "path": [
+        "p3",
+        "metrics",
+        "mean_kl_ref_to_candidate"
+      ],
+      "direction": "min",
+      "best": 0.172821,
+      "eps": 1e-06,
+      "baseline_mlx_floor": 0.212894
+    },
+    {
+      "name": "S5a.P3.top1_vs_mlx",
+      "file": "docs/tasks/TASK-002-artifacts/dumps/v2/compare_S5a.json",
+      "kind": "path",
+      "path": [
+        "p3",
+        "metrics",
+        "top1_accuracy"
+      ],
+      "direction": "max",
+      "best": 0.8993288590604027,
+      "eps": 1e-06,
+      "baseline_mlx_floor": 0.8926,
+      "history": [
+        {
+          "date": "2026-12-11T19:16",
+          "from": 0.899328,
+          "to": 0.8993288590604027
+        }
+      ]
+    },
+    {
+      "name": "S5a.P1.kl_vs_mlx",
+      "file": "docs/tasks/TASK-002-artifacts/dumps/v2/compare_S5a.json",
+      "kind": "path",
+      "path": [
+        "p1",
+        "metrics",
+        "kl_ref_to_candidate"
+      ],
+      "direction": "min",
+      "best": 0.0,
+      "eps": 1e-09
+    },
+    {
+      "name": "S5a.P2.worst_layer_rel_l2",
+      "file": "docs/tasks/TASK-002-artifacts/dumps/v2/compare_S5a.json",
+      "kind": "max_rel_l2_sub",
+      "path": [
+        "p2_teacher_forced"
+      ],
+      "direction": "min",
+      "best": 0.00126042,
+      "eps": 1e-07
+    },
+    {
+      "name": "S1.max_rel_l2",
+      "file": "docs/tasks/TASK-002-artifacts/dumps/v2/compare_S1.json",
+      "kind": "max_rel_l2",
+      "direction": "min",
+      "best": 0.005,
+      "eps": 1e-07,
+      "history": [
+        {
+          "date": "2026-12-11T19:16",
+          "from": 1.0,
+          "to": 0.005
+        }
+      ]
+    },
+    {
+      "name": "S3a.max_rel_l2",
+      "file": "docs/tasks/TASK-002-artifacts/dumps/v2/compare_S3a.json",
+      "kind": "max_rel_l2",
+      "direction": "min",
+      "best": 0.0,
+      "eps": 1e-07,
+      "history": [
+        {
+          "date": "2026-12-11T19:16",
+          "from": 1.0,
+          "to": 0.0
+        }
+      ]
+    },
+    {
+      "name": "S3b.max_rel_l2",
+      "file": "docs/tasks/TASK-002-artifacts/dumps/v2/compare_S3b.json",
+      "kind": "max_rel_l2",
+      "direction": "min",
+      "best": 0.0882078430007042,
+      "eps": 1e-07,
+      "history": [
+        {
+          "date": "2026-12-11T19:16",
+          "from": 1.0,
+          "to": 0.0882078430007042
+        }
+      ]
+    },
+    {
+      "name": "S3c.max_rel_l2",
+      "file": "docs/tasks/TASK-002-artifacts/dumps/v2/compare_S3c.json",
+      "kind": "max_rel_l2",
+      "direction": "min",
+      "best": 0.006272074007507713,
+      "eps": 1e-07,
+      "history": [
+        {
+          "date": "2026-12-11T19:16",
+          "from": 1.0,
+          "to": 0.006272074007507713
+        }
+      ]
+    },
+    {
+      "name": "S3d.max_rel_l2",
+      "file": "docs/tasks/TASK-002-artifacts/dumps/v2/compare_S3d.json",
+      "kind": "max_rel_l2",
+      "direction": "min",
+      "best": 0.009008398316103413,
+      "eps": 1e-07,
+      "history": [
+        {
+          "date": "2026-12-11T19:16",
+          "from": 1.0,
+          "to": 0.009008398316103413
+        }
+      ]
+    },
+    {
+      "name": "S4a.max_rel_l2",
+      "file": "docs/tasks/TASK-002-artifacts/dumps/v2/compare_S4a.json",
+      "kind": "max_rel_l2",
+      "direction": "min",
+      "best": 0.0066003547900007585,
+      "eps": 1e-07,
+      "history": [
+        {
+          "date": "2026-12-11T19:16",
+          "from": 1.0,
+          "to": 0.0066003547900007585
+        }
+      ]
+    },
+    {
+      "name": "S4b.max_rel_l2",
+      "file": "docs/tasks/TASK-002-artifacts/dumps/v2/compare_S4b.json",
+      "kind": "max_rel_l2",
+      "direction": "min",
+      "best": 0.009736039403883205,
+      "eps": 1e-07,
+      "history": [
+        {
+          "date": "2026-12-11T19:16",
+          "from": 1.0,
+          "to": 0.009736039403883205
+        }
+      ]
+    },
+    {
+      "name": "S4c.max_rel_l2",
+      "file": "docs/tasks/TASK-002-artifacts/dumps/v2/compare_S4c.json",
+      "kind": "max_rel_l2",
+      "direction": "min",
+      "best": 0.01707421365161474,
+      "eps": 1e-07,
+      "history": [
+        {
+          "date": "2026-12-11T19:16",
+          "from": 1.0,
+          "to": 0.01707421365161474
+        }
+      ]
+    }
+  ]
+}

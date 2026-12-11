@@ -1,0 +1,142 @@
+use anyhow::{Result, bail};
+
+pub trait LmEngine: Send {
+    fn reset(&mut self);
+    /// Prefill a fresh sequence and return the logits for its last token.
+    fn prefill(&mut self, ids: &[u32]) -> Result<Vec<f32>>;
+    /// Append one token and return the logits for the new last position.
+    fn decode(&mut self, id: u32) -> Result<Vec<f32>>;
+    fn vocab(&self) -> usize;
+    fn max_context(&self) -> usize;
+}
+
+/// Deterministic in-memory engine for API and orchestration tests.
+#[derive(Debug, Clone)]
+pub struct MockEngine {
+    vocab: usize,
+    max_context: usize,
+    history: Vec<u32>,
+}
+
+impl MockEngine {
+    pub fn new(vocab: usize, max_context: usize) -> Self {
+        assert!(vocab > 0, "MockEngine vocabulary must be non-empty");
+        assert!(max_context > 0, "MockEngine context must be non-zero");
+        Self {
+            vocab,
+            max_context,
+            history: Vec::new(),
+        }
+    }
+
+    pub fn history(&self) -> &[u32] {
+        &self.history
+    }
+
+    fn validate_token(&self, id: u32) -> Result<()> {
+        if id as usize >= self.vocab {
+            bail!(
+                "token id {id} is outside MockEngine vocabulary {}",
+                self.vocab
+            );
+        }
+        Ok(())
+    }
+
+    fn deterministic_logits(&self) -> Vec<f32> {
+        let last = self.history.last().copied().unwrap_or(0) as u64;
+        let position = self.history.len() as u64;
+        (0..self.vocab)
+            .map(|index| {
+                let mixed = (index as u64)
+                    .wrapping_mul(31)
+                    .wrapping_add(last.wrapping_mul(17))
+                    .wrapping_add(position.wrapping_mul(13));
+                (mixed % 1009) as f32 / 1008.0
+            })
+            .collect()
+    }
+}
+
+impl Default for MockEngine {
+    fn default() -> Self {
+        Self::new(256, 2048)
+    }
+}
+
+impl LmEngine for MockEngine {
+    fn reset(&mut self) {
+        self.history.clear();
+    }
+
+    fn prefill(&mut self, ids: &[u32]) -> Result<Vec<f32>> {
+        if ids.is_empty() {
+            bail!("prefill requires at least one token");
+        }
+        if ids.len() > self.max_context {
+            bail!(
+                "prefill length {} exceeds maximum context {}",
+                ids.len(),
+                self.max_context
+            );
+        }
+        for &id in ids {
+            self.validate_token(id)?;
+        }
+        self.history.clear();
+        self.history.extend_from_slice(ids);
+        Ok(self.deterministic_logits())
+    }
+
+    fn decode(&mut self, id: u32) -> Result<Vec<f32>> {
+        self.validate_token(id)?;
+        if self.history.is_empty() {
+            bail!("decode requires a prior prefill or reset followed by prefill");
+        }
+        if self.history.len() == self.max_context {
+            bail!("decode would exceed maximum context {}", self.max_context);
+        }
+        self.history.push(id);
+        Ok(self.deterministic_logits())
+    }
+
+    fn vocab(&self) -> usize {
+        self.vocab
+    }
+
+    fn max_context(&self) -> usize {
+        self.max_context
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mock_is_deterministic_and_resettable() {
+        let mut engine = MockEngine::new(32, 8);
+        let prefill = engine.prefill(&[1, 2, 3]).unwrap();
+        let decode = engine.decode(4).unwrap();
+        assert_eq!(prefill.len(), 32);
+        assert_eq!(decode.len(), 32);
+        assert_eq!(engine.history(), &[1, 2, 3, 4]);
+        engine.reset();
+        assert!(engine.history().is_empty());
+        assert_eq!(engine.prefill(&[1, 2, 3]).unwrap(), prefill);
+        assert_eq!(engine.decode(4).unwrap(), decode);
+    }
+
+    #[test]
+    fn mock_rejects_invalid_sequences_without_mutating() {
+        let mut engine = MockEngine::new(4, 2);
+        assert!(engine.prefill(&[]).is_err());
+        assert!(engine.prefill(&[0, 1, 2]).is_err());
+        assert!(engine.prefill(&[4]).is_err());
+        assert!(engine.decode(0).is_err());
+        engine.prefill(&[0, 1]).unwrap();
+        let history = engine.history().to_vec();
+        assert!(engine.decode(2).is_err());
+        assert_eq!(engine.history(), history);
+    }
+}

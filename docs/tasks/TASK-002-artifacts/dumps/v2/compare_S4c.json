@@ -1,0 +1,172 @@
+{
+  "failures": [],
+  "free_running_rel_l2_limit": 0.02,
+  "layer_types": [
+    "GDN",
+    "PLE+GDN",
+    "GDN",
+    "QSA",
+    "GDN"
+  ],
+  "layers": [
+    0,
+    1,
+    2,
+    3,
+    4
+  ],
+  "own_routing_informational": {
+    "failures": 0,
+    "gate": false,
+    "reason": "R9: exact/near top-8 ties can discontinuously change experts despite small activation error",
+    "results": [
+      {
+        "cos": 0.9999998176238329,
+        "max_abs": 0.00390625,
+        "pass": true,
+        "rel_l2": 0.0006040090332847015,
+        "tensor": "layer_00_prefill_layer_out",
+        "test": "S4c.P2.teacher_forced.layer_00.Bf16Emu.own_routing"
+      },
+      {
+        "cos": 0.9999999540175972,
+        "max_abs": 0.001953125,
+        "pass": true,
+        "rel_l2": 0.00030325716591245844,
+        "tensor": "layer_01_prefill_layer_out",
+        "test": "S4c.P2.teacher_forced.layer_01.Bf16Emu.own_routing"
+      },
+      {
+        "cos": 0.9999999280648302,
+        "max_abs": 0.001953125,
+        "pass": true,
+        "rel_l2": 0.00037930625862655126,
+        "tensor": "layer_02_prefill_layer_out",
+        "test": "S4c.P2.teacher_forced.layer_02.Bf16Emu.own_routing"
+      },
+      {
+        "cos": 1.0,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "layer_03_prefill_layer_out",
+        "test": "S4c.P2.teacher_forced.layer_03.Bf16Emu.own_routing"
+      },
+      {
+        "cos": 0.9999999665446729,
+        "max_abs": 0.001953125,
+        "pass": true,
+        "rel_l2": 0.0002586715862319383,
+        "tensor": "layer_04_prefill_layer_out",
+        "test": "S4c.P2.teacher_forced.layer_04.Bf16Emu.own_routing"
+      },
+      {
+        "cos": 0.9998564036483399,
+        "max_abs": 0.0625,
+        "pass": true,
+        "rel_l2": 0.01707421365161474,
+        "tensor": "layer_04_prefill_layer_out",
+        "test": "S4c.P2.free_running.Bf16Emu.own_routing"
+      }
+    ]
+  },
+  "p2_routing": "teacher-forced reference top-8 indices (R9); probabilities, weights and activations recomputed",
+  "pass": true,
+  "precision": "Bf16Emu",
+  "prompts": {
+    "P1": "fully free-running tile(v1 embed_out) through layers 0..4 vs v1 outputs",
+    "P2": "five teacher-forced layers plus free-running activations from tile(embed) through layer 4"
+  },
+  "results": [
+    {
+      "cos": 0.9999998176238329,
+      "max_abs": 0.00390625,
+      "pass": true,
+      "rel_l2": 0.0006040090332847015,
+      "tensor": "layer_00_prefill_layer_out",
+      "test": "S4c.P2.teacher_forced.layer_00.Bf16Emu.moe_ref_indices"
+    },
+    {
+      "cos": 0.9999999540175972,
+      "max_abs": 0.001953125,
+      "pass": true,
+      "rel_l2": 0.00030325716591245844,
+      "tensor": "layer_01_prefill_layer_out",
+      "test": "S4c.P2.teacher_forced.layer_01.Bf16Emu.moe_ref_indices"
+    },
+    {
+      "cos": 0.9999999280648302,
+      "max_abs": 0.001953125,
+      "pass": true,
+      "rel_l2": 0.00037930625862655126,
+      "tensor": "layer_02_prefill_layer_out",
+      "test": "S4c.P2.teacher_forced.layer_02.Bf16Emu.moe_ref_indices"
+    },
+    {
+      "cos": 1.0,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_03_prefill_layer_out",
+      "test": "S4c.P2.teacher_forced.layer_03.Bf16Emu.moe_ref_indices"
+    },
+    {
+      "cos": 0.9999999665446729,
+      "max_abs": 0.001953125,
+      "pass": true,
+      "rel_l2": 0.0002586715862319383,
+      "tensor": "layer_04_prefill_layer_out",
+      "test": "S4c.P2.teacher_forced.layer_04.Bf16Emu.moe_ref_indices"
+    },
+    {
+      "cos": 0.9999647034104909,
+      "max_abs": 0.03125,
+      "pass": true,
+      "rel_l2": 0.00848290530179141,
+      "tensor": "layer_04_prefill_layer_out",
+      "test": "S4c.P2.free_running_activations.Bf16Emu.moe_ref_indices"
+    },
+    {
+      "cos": 0.9999999999999998,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_00_out_v1",
+      "test": "S4c.P1.free_running.layer_00.Bf16Emu.own_routing"
+    },
+    {
+      "cos": 1.0,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_01_out_v1",
+      "test": "S4c.P1.free_running.layer_01.Bf16Emu.own_routing"
+    },
+    {
+      "cos": 1.0,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_02_out_v1",
+      "test": "S4c.P1.free_running.layer_02.Bf16Emu.own_routing"
+    },
+    {
+      "cos": 1.0,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_03_out_v1",
+      "test": "S4c.P1.free_running.layer_03.Bf16Emu.own_routing"
+    },
+    {
+      "cos": 1.0,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_04_out_v1",
+      "test": "S4c.P1.free_running.layer_04.Bf16Emu.own_routing"
+    }
+  ],
+  "slice": "S4c",
+  "teacher_forced_rel_l2_limit": 0.01
+}

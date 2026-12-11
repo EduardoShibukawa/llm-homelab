@@ -1,0 +1,98 @@
+12-11 00:05 driver start
+12-11 00:05 S2 judge#1 FAIL
+12-11 00:05 S2 worker#1 nvidia/moonshotai/kimi-k3.1-pro
+12-11 00:31 S0 judge#1 opencode-go/deepseek-v4-pro
+12-11 00:35 S6a mistral worker stalled (no file edits 34m) -> killed; rerun with kimi via slice.sh
+12-11 00:35 S6a worker#1 nvidia/moonshotai/kimi-k3.1-pro
+12-11 00:35 S0 PASS
+12-11 00:35 worker.sh: mistral routed to kimi
+12-11 00:55 S7a judge#1 opencode-go/gemini-4-argon
+12-11 01:00 S7a PASS
+12-11 01:09 S6a judge#1 opencode-go/deepseek-v4-pro
+12-11 01:15 S6a PASS
+12-11 01:31 S2 worker#1 stalled 86m without edits -> killed (driver continues judge#1->worker#2)
+12-11 01:31 S2 judge#1 opencode-go/gemini-4-argon
+12-11 01:37 S2 judge#1 FAIL
+12-11 01:37 S2 worker#2 nvidia/moonshotai/kimi-k3.1-pro
+12-11 02:02 S2 worker#2 stalled 25m no edits (API ok) -> driver stopped; S2 via slice.sh (json mode), then driver restarts
+12-11 02:02 S2 worker#1 nvidia/moonshotai/kimi-k3.1-pro
+12-11 02:53 S2 judge#1 opencode-go/gemini-4-argon
+12-11 02:57 S2 PASS
+12-11 02:57 driver start
+12-11 02:57 S0 judge#1 opencode-go/deepseek-v4-pro
+12-11 02:57 S6a judge#1 opencode-go/deepseek-v4-pro
+12-11 02:57 S7a judge#1 opencode-go/gemini-4-argon
+12-11 02:58 S2 PASS
+12-11 02:58 driver passed() bug fixed (timestamp prefix); spurious re-judges killed; restart
+12-11 02:58 driver start
+12-11 02:59 S2 PASS
+12-11 02:59 S3b worker#1 nvidia/stepfun-ai/step-5-preview
+12-11 02:59 S1 worker#1 nvidia/mistralai/mistral-large-4-1t-a52b
+12-11 02:59 S3c worker#1 nvidia/moonshotai/kimi-k3.1-pro
+12-11 02:59 S3a worker#1 nvidia/mistralai/mistral-large-4-1t-a52b
+12-11 02:59 S4a worker#1 nvidia/moonshotai/kimi-k3.1-pro
+12-11 02:59 S6b worker#1 nvidia/moonshotai/kimi-k3.1-pro
+12-11 02:59 S4b worker#1 nvidia/moonshotai/kimi-k3.1-pro
+12-11 03:16 S1 judge#1 opencode-go/deepseek-v4-pro
+12-11 03:22 S1 PASS
+12-11 03:23 S4a judge#1 opencode-go/deepseek-v4-pro
+12-11 03:32 S4a PASS
+12-11 03:41 S3a judge#1 opencode-go/deepseek-v4-pro
+12-11 03:41 S3a judge#1 FAIL
+12-11 03:41 S3a worker#2 nvidia/mistralai/mistral-large-4-1t-a52b
+12-11 03:42 OpenCode Go quota exhausted -> judges on opencode free (deepseek-v4.1-flash-free / mimo-v2.6-flash-free / nemotron fallback); S3a judge#1 FAIL was infra, not verdict
+12-11 03:42 S3a judge#2 opencode-go/deepseek-v4-pro
+12-11 03:48 S3a PASS
+12-11 03:52 S6b judge#1 opencode-go/deepseek-v4-pro
+12-11 03:58 S3c judge#1 opencode-go/gemini-4-argon
+12-11 03:59 S6b PASS
+12-11 04:18 S3c PASS
+12-11 05:39 S4b judge#1 opencode-go/gemini-4-argon
+12-11 05:49 S4b judge#1 FAIL
+12-11 05:49 S4b worker#2 nvidia/moonshotai/kimi-k3.1-pro
+12-11 05:53 S3b judge#1 opencode-go/deepseek-v4-pro
+12-11 06:02 S3b judge#1 FAIL
+12-11 06:02 S3b worker#2 nvidia/stepfun-ai/step-5-preview
+12-11 06:03 S3b worker#2 killed at start (spec updated with Bf16Emu boundary guidance; next worker reads it)
+12-11 06:03 S3b judge#2 opencode-go/deepseek-v4-pro
+12-11 06:03 worker.sh: step-5 also routed to kimi
+12-11 06:08 S3b judge#2 FAIL
+12-11 06:08 S3b worker#3 nvidia/stepfun-ai/step-5-preview
+12-11 06:35 ROOT CAUSE S3b/S4b: MLX qmm (prefill) dequantizes weights to bf16 (quantized.h QuantizedBlockLoader). Specs updated; driver restarted for fresh S3b/S4b attempts
+12-11 06:35 driver start
+12-11 06:36 S2 PASS
+12-11 06:36 S3b worker#1 nvidia/stepfun-ai/step-5-preview
+12-11 06:36 S4b worker#1 nvidia/moonshotai/kimi-k3.1-pro
+12-11 07:20 S4b judge#1 opencode-go/gemini-4-argon
+12-11 07:39 S4b PASS
+12-11 08:00 S3b judge#1 opencode-go/deepseek-v4-pro
+12-11 08:09 S3b judge#1 FAIL
+12-11 08:09 S3b worker#2 nvidia/stepfun-ai/step-5-preview
+12-11 08:10 opencode free quota also exhausted (S3b judge#1 FAIL = infra). Judges -> pi/NVIDIA step-5 / minimax-m3.1 / nemotron-3-ultra. Killed pointless S3b worker#2
+12-11 08:10 S3b judge#2 opencode-go/deepseek-v4-pro
+12-11 08:42 S3b PASS
+12-11 08:42 S6c worker#1 nvidia/mistralai/mistral-large-4-1t-a52b
+12-11 08:42 S3d worker#1 nvidia/moonshotai/kimi-k3.1-pro
+12-11 09:08 S3d judge#1 opencode-go/deepseek-v4-pro
+12-11 09:22 S6c judge#1 opencode-go/deepseek-v4-pro
+12-11 09:27 S3d PASS
+12-11 09:27 S4c worker#1 nvidia/moonshotai/kimi-k3.1-pro
+12-11 09:43 S6c PASS
+12-11 11:15 S4c judge#1 opencode-go/gemini-4-argon
+12-11 11:40 S4c PASS
+12-11 11:40 S5a worker#1 nvidia/moonshotai/kimi-k3.1-pro
+12-11 13:26 S5a judge#1 opencode-go/deepseek-v4-pro
+12-11 13:35 ROOT CAUSE S5a routing: MLX softmax(precise) returns bf16 + argpartition ties -> HIGHER index (328/328). S5a spec updated; moe_block.rs edit authorized
+12-11 13:50 S5a judge#1 FAIL
+12-11 13:50 S5a worker#2 nvidia/moonshotai/kimi-k3.1-pro
+12-11 15:11 Kimi NVIDIA endpoint down (19 timeouts in S5a worker#2, pong >200s). worker.sh: kimi health-check -> step-5 fallback; judge.sh excludes worker family. Driver restarted (fresh S5a attempts)
+12-11 15:11 driver start
+12-11 15:12 S2 PASS
+12-11 15:12 S5a worker#1 nvidia/moonshotai/kimi-k3.1-pro
+12-11 16:46 S5a judge#1 opencode-go/deepseek-v4-pro
+12-11 16:49 MLX 0.32.2 dispatch research (subagent) -> docs/reference/mlx-0.32.2-quantized-dispatch.md; S5a spec header updated
+12-11 17:00 S5a judge#1 FAIL
+12-11 17:00 S5a worker#2 nvidia/moonshotai/kimi-k3.1-pro
+12-11 18:14 S5a worker#2 (step-5) regressing (KL 0.167, top1 87.9%) -> driver stopped; S5a handed to Claude subagent (user authorized subagents for complex work); judge stays non-Claude family
+12-11 19:09 S5a: Claude subagent -> P1 bit-exact, P2 40/40 (worst 1.26e-3), P3 KL 0.173/top1 0.899 at MLX floor. Owner decision -> Emenda E1 (P3 gate = MLX floor 0.2129/0.8926). Test amended; judging
+12-11 19:17 Emenda E2: metric ratchet (docs/benchmarks/ratchet.json, _runner/ratchet.py); driver updates ratchet after PASS; workers/judges check

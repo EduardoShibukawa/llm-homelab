@@ -1,0 +1,57 @@
+# ============================================================
+# llm-homelab — o que NÃO versionar
+# ============================================================
+# Os pesos (GGUF/safetensors) somam dezenas de GB e podem ser
+# baixados de novo via Ollama/HuggingFace. Versioná-los é o
+# maior desperdício deste repo.
+
+# --- Modelos / pesos (o asset real fica em cache local) ---
+/models/
+**/*.gguf
+
+# --- Venv ---
+.venv/
+__pycache__/
+*.pyc
+
+# --- Checkpoints e artefatos de treino (recriáveis) ---
+# checkpoints LoRA intermediários: os base já fundidos bastam
+# (mantidos versionados por serem base dos experimentos)
+
+# --- Resultados de run / UI (artefatos de experimentos) ---
+**/node_modules/
+**/results/**/*.log
+**/results/*_srv.log
+**/results/*.jsonl
+
+# --- Saídas de benchmark intermediárias ---
+bench/evalplus_out/*.log
+bench/evalplus_out/*.gen.log
+bench/*.log
+**/pull*.log
+**/plan.log
+**/plan2.log
+**/plan3.log
+
+# --- OS / editors ---
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# ============================================================
+# 2026-12-11: repo git LOCAL focado no engine (allowlist).
+# O homelab tem dezenas de GB (models/bench/train/spike/venvs);
+# só versionamos o engine + docs. Ampliar a allowlist conscientemente.
+# ============================================================
+/*
+!/.gitignore
+!/README.md
+!/HANDOFF.md
+!/engine/
+!/docs/
+/engine/target/
+**/target/
+# logs brutos dos workers/juízes (MBs, regeneráveis); relatórios ficam versionados
+/docs/tasks/_logs/
+**/__pycache__/

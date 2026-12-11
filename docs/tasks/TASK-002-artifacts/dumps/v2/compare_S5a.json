@@ -1,0 +1,1294 @@
+{
+  "elapsed_seconds": 88.928411083,
+  "embedding_results": [
+    {
+      "cos": 1.0,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "P2/global_prefill_embed_out",
+      "test": "S5a.P2.embedding.Bf16Emu"
+    },
+    {
+      "cos": 1.0,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "P3/global_prefill_embed_out",
+      "test": "S5a.P3.embedding.Bf16Emu"
+    }
+  ],
+  "f32_informational": {
+    "gate": false,
+    "p1_metrics": {
+      "candidate_top1": 11,
+      "gate": false,
+      "kl_limit": 0.001,
+      "kl_ref_to_candidate": 0.01292159578423253,
+      "pass": false,
+      "reference_top1": 11,
+      "required_top1": 11
+    },
+    "p1_report": {
+      "cos": 0.9981136787071695,
+      "max_abs": 0.8885903358459473,
+      "pass": false,
+      "rel_l2": 0.06462715410814046,
+      "tensor": "logits_last",
+      "test": "S5a.P1.logits.F32"
+    },
+    "p2_results": [
+      {
+        "cos": 0.9999769555101544,
+        "max_abs": 0.01171875,
+        "pass": true,
+        "rel_l2": 0.006821503062585808,
+        "tensor": "layer_00_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_00.F32.moe_ref_indices"
+      },
+      {
+        "cos": 0.9999952765118134,
+        "max_abs": 0.009765625,
+        "pass": true,
+        "rel_l2": 0.0030736051221057163,
+        "tensor": "layer_01_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_01.F32.moe_ref_indices"
+      },
+      {
+        "cos": 0.9999935742760498,
+        "max_abs": 0.0078125,
+        "pass": true,
+        "rel_l2": 0.0035975917926433926,
+        "tensor": "layer_02_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_02.F32.moe_ref_indices"
+      },
+      {
+        "cos": 0.9999954826004822,
+        "max_abs": 0.0078125,
+        "pass": true,
+        "rel_l2": 0.0030062806178400383,
+        "tensor": "layer_03_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_03.F32.moe_ref_indices"
+      },
+      {
+        "cos": 0.9999840480119147,
+        "max_abs": 0.015625,
+        "pass": true,
+        "rel_l2": 0.005649344093794131,
+        "tensor": "layer_04_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_04.F32.moe_ref_indices"
+      },
+      {
+        "cos": 0.9999693292249461,
+        "max_abs": 0.0234375,
+        "pass": true,
+        "rel_l2": 0.007837107605239195,
+        "tensor": "layer_05_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_05.F32.own_routing"
+      },
+      {
+        "cos": 0.9999885534753812,
+        "max_abs": 0.03125,
+        "pass": true,
+        "rel_l2": 0.004784808985395662,
+        "tensor": "layer_06_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_06.F32.own_routing"
+      },
+      {
+        "cos": 0.9999987908677216,
+        "max_abs": 0.0078125,
+        "pass": true,
+        "rel_l2": 0.0015552925197786316,
+        "tensor": "layer_07_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_07.F32.moe_ref_indices"
+      },
+      {
+        "cos": 0.9999884080578221,
+        "max_abs": 0.0098876953125,
+        "pass": true,
+        "rel_l2": 0.004814959056192663,
+        "tensor": "layer_08_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_08.F32.own_routing"
+      },
+      {
+        "cos": 0.999990541326816,
+        "max_abs": 0.03125,
+        "pass": true,
+        "rel_l2": 0.004351026837519332,
+        "tensor": "layer_09_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_09.F32.own_routing"
+      },
+      {
+        "cos": 0.9999482401649095,
+        "max_abs": 0.03125,
+        "pass": false,
+        "rel_l2": 0.010174370507620845,
+        "tensor": "layer_10_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_10.F32.own_routing"
+      },
+      {
+        "cos": 0.9998838671235509,
+        "max_abs": 0.125,
+        "pass": false,
+        "rel_l2": 0.015613565593643958,
+        "tensor": "layer_11_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_11.F32.own_routing"
+      },
+      {
+        "cos": 0.9996647769776393,
+        "max_abs": 0.10302734375,
+        "pass": false,
+        "rel_l2": 0.025896522233516742,
+        "tensor": "layer_12_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_12.F32.own_routing"
+      },
+      {
+        "cos": 0.9998480142175924,
+        "max_abs": 0.09716796875,
+        "pass": false,
+        "rel_l2": 0.01743411795795628,
+        "tensor": "layer_13_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_13.F32.own_routing"
+      },
+      {
+        "cos": 0.9999058897791647,
+        "max_abs": 0.0625,
+        "pass": false,
+        "rel_l2": 0.013719048444617283,
+        "tensor": "layer_14_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_14.F32.own_routing"
+      },
+      {
+        "cos": 0.9999720944348327,
+        "max_abs": 0.04296875,
+        "pass": true,
+        "rel_l2": 0.007470635497601769,
+        "tensor": "layer_15_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_15.F32.own_routing"
+      },
+      {
+        "cos": 0.9999120051188455,
+        "max_abs": 0.0546875,
+        "pass": false,
+        "rel_l2": 0.01326643993401998,
+        "tensor": "layer_16_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_16.F32.own_routing"
+      },
+      {
+        "cos": 0.999707280904669,
+        "max_abs": 0.173828125,
+        "pass": false,
+        "rel_l2": 0.02419799918603255,
+        "tensor": "layer_17_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_17.F32.own_routing"
+      },
+      {
+        "cos": 0.9998143305805562,
+        "max_abs": 0.130859375,
+        "pass": false,
+        "rel_l2": 0.019269265389037588,
+        "tensor": "layer_18_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_18.F32.own_routing"
+      },
+      {
+        "cos": 0.9999601006215172,
+        "max_abs": 0.0634765625,
+        "pass": true,
+        "rel_l2": 0.008932999290418136,
+        "tensor": "layer_19_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_19.F32.own_routing"
+      },
+      {
+        "cos": 0.999919664962281,
+        "max_abs": 0.078369140625,
+        "pass": false,
+        "rel_l2": 0.01267584041118004,
+        "tensor": "layer_20_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_20.F32.own_routing"
+      },
+      {
+        "cos": 0.9996273488097355,
+        "max_abs": 0.150390625,
+        "pass": false,
+        "rel_l2": 0.027301881230330397,
+        "tensor": "layer_21_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_21.F32.own_routing"
+      },
+      {
+        "cos": 0.9990697296202605,
+        "max_abs": 0.4013671875,
+        "pass": false,
+        "rel_l2": 0.04312431978377438,
+        "tensor": "layer_22_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_22.F32.own_routing"
+      },
+      {
+        "cos": 0.9990115608760294,
+        "max_abs": 0.41796875,
+        "pass": false,
+        "rel_l2": 0.04445786618121533,
+        "tensor": "layer_23_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_23.F32.own_routing"
+      },
+      {
+        "cos": 0.9998733953548671,
+        "max_abs": 0.16644287109375,
+        "pass": false,
+        "rel_l2": 0.015912056274283794,
+        "tensor": "layer_24_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_24.F32.own_routing"
+      },
+      {
+        "cos": 0.9998465033156684,
+        "max_abs": 0.1650390625,
+        "pass": false,
+        "rel_l2": 0.01752127293563186,
+        "tensor": "layer_25_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_25.F32.own_routing"
+      },
+      {
+        "cos": 0.9995824526553055,
+        "max_abs": 0.40234375,
+        "pass": false,
+        "rel_l2": 0.028898621680575637,
+        "tensor": "layer_26_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_26.F32.own_routing"
+      },
+      {
+        "cos": 0.9999752868859473,
+        "max_abs": 0.119140625,
+        "pass": true,
+        "rel_l2": 0.007030612668253966,
+        "tensor": "layer_27_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_27.F32.own_routing"
+      },
+      {
+        "cos": 0.9999273813694393,
+        "max_abs": 0.17578125,
+        "pass": false,
+        "rel_l2": 0.012051262210432673,
+        "tensor": "layer_28_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_28.F32.own_routing"
+      },
+      {
+        "cos": 0.9999680522744991,
+        "max_abs": 0.25,
+        "pass": true,
+        "rel_l2": 0.007995394540134529,
+        "tensor": "layer_29_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_29.F32.own_routing"
+      },
+      {
+        "cos": 0.9999722820732443,
+        "max_abs": 0.1640625,
+        "pass": true,
+        "rel_l2": 0.00744580714773758,
+        "tensor": "layer_30_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_30.F32.own_routing"
+      },
+      {
+        "cos": 0.9999273337656852,
+        "max_abs": 0.23046875,
+        "pass": false,
+        "rel_l2": 0.01205539728018688,
+        "tensor": "layer_31_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_31.F32.own_routing"
+      },
+      {
+        "cos": 0.9999588648979489,
+        "max_abs": 0.16796875,
+        "pass": true,
+        "rel_l2": 0.009070206824234314,
+        "tensor": "layer_32_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_32.F32.own_routing"
+      },
+      {
+        "cos": 0.9999414853048159,
+        "max_abs": 0.5,
+        "pass": false,
+        "rel_l2": 0.010820013483602547,
+        "tensor": "layer_33_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_33.F32.own_routing"
+      },
+      {
+        "cos": 0.9999775390254478,
+        "max_abs": 0.1796875,
+        "pass": true,
+        "rel_l2": 0.006702469533280058,
+        "tensor": "layer_34_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_34.F32.own_routing"
+      },
+      {
+        "cos": 0.9999685501313501,
+        "max_abs": 0.25,
+        "pass": true,
+        "rel_l2": 0.007930939506694485,
+        "tensor": "layer_35_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_35.F32.own_routing"
+      },
+      {
+        "cos": 0.9999358304925857,
+        "max_abs": 0.25,
+        "pass": false,
+        "rel_l2": 0.011328803305284805,
+        "tensor": "layer_36_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_36.F32.own_routing"
+      },
+      {
+        "cos": 0.9999511231457883,
+        "max_abs": 0.25,
+        "pass": true,
+        "rel_l2": 0.009886933059276522,
+        "tensor": "layer_37_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_37.F32.own_routing"
+      },
+      {
+        "cos": 0.9999695574465891,
+        "max_abs": 0.16015625,
+        "pass": true,
+        "rel_l2": 0.007802876484578716,
+        "tensor": "layer_38_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_38.F32.own_routing"
+      },
+      {
+        "cos": 0.9999923202525169,
+        "max_abs": 0.25,
+        "pass": true,
+        "rel_l2": 0.003919291387351666,
+        "tensor": "layer_39_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_39.F32.moe_ref_indices"
+      }
+    ],
+    "p2_teacher_forced_failures": 19,
+    "p3_metrics": {
+      "eligible_positions": 149,
+      "eligible_top1_mismatches": [
+        {
+          "bf16_ulp": 0.0625,
+          "candidate_top1": 82,
+          "candidate_top1_logit": 12.39497184753418,
+          "kl": 0.7275358679837184,
+          "position": 10,
+          "reference_margin": 1.75,
+          "reference_top1": 20,
+          "reference_top1_logit": 12.75
+        },
+        {
+          "bf16_ulp": 0.125,
+          "candidate_top1": 19382,
+          "candidate_top1_logit": 16.519357681274414,
+          "kl": 0.28814044970085784,
+          "position": 16,
+          "reference_margin": 1.0625,
+          "reference_top1": 20139,
+          "reference_top1_logit": 16.125
+        },
+        {
+          "bf16_ulp": 0.0625,
+          "candidate_top1": 36353,
+          "candidate_top1_logit": 10.676779747009277,
+          "kl": 1.6323084540230826,
+          "position": 25,
+          "reference_margin": 3.875,
+          "reference_top1": 248044,
+          "reference_top1_logit": 12.25
+        },
+        {
+          "bf16_ulp": 0.0625,
+          "candidate_top1": 248044,
+          "candidate_top1_logit": 12.043256759643555,
+          "kl": 3.191790302852516,
+          "position": 42,
+          "reference_margin": 1.75,
+          "reference_top1": 279,
+          "reference_top1_logit": 13.0625
+        },
+        {
+          "bf16_ulp": 0.0625,
+          "candidate_top1": 795,
+          "candidate_top1_logit": 15.931929588317871,
+          "kl": 0.20069491827014765,
+          "position": 53,
+          "reference_margin": 0.625,
+          "reference_top1": 264,
+          "reference_top1_logit": 15.875
+        },
+        {
+          "bf16_ulp": 0.0625,
+          "candidate_top1": 424,
+          "candidate_top1_logit": 15.015227317810059,
+          "kl": 0.0861669907112722,
+          "position": 69,
+          "reference_margin": 0.4375,
+          "reference_top1": 328,
+          "reference_top1_logit": 15.125
+        },
+        {
+          "bf16_ulp": 0.0625,
+          "candidate_top1": 13,
+          "candidate_top1_logit": 15.774221420288086,
+          "kl": 0.049014583421582575,
+          "position": 73,
+          "reference_margin": 0.25,
+          "reference_top1": 303,
+          "reference_top1_logit": 15.5
+        },
+        {
+          "bf16_ulp": 0.125,
+          "candidate_top1": 279,
+          "candidate_top1_logit": 17.038461685180664,
+          "kl": 0.0989228426288635,
+          "position": 93,
+          "reference_margin": 0.625,
+          "reference_top1": 328,
+          "reference_top1_logit": 17.0
+        },
+        {
+          "bf16_ulp": 0.0625,
+          "candidate_top1": 1928,
+          "candidate_top1_logit": 10.613117218017578,
+          "kl": 0.29495665980026153,
+          "position": 96,
+          "reference_margin": 0.1875,
+          "reference_top1": 6745,
+          "reference_top1_logit": 10.3125
+        },
+        {
+          "bf16_ulp": 0.0625,
+          "candidate_top1": 248044,
+          "candidate_top1_logit": 14.498348236083984,
+          "kl": 7.0608197562009085,
+          "position": 137,
+          "reference_margin": 2.125,
+          "reference_top1": 283,
+          "reference_top1_logit": 15.5
+        },
+        {
+          "bf16_ulp": 0.0625,
+          "candidate_top1": 430,
+          "candidate_top1_logit": 14.266097068786621,
+          "kl": 0.21400015961739507,
+          "position": 138,
+          "reference_margin": 1.0,
+          "reference_top1": 16155,
+          "reference_top1_logit": 14.8125
+        },
+        {
+          "bf16_ulp": 0.125,
+          "candidate_top1": 2,
+          "candidate_top1_logit": 19.69571876525879,
+          "kl": 5.6113727121670145,
+          "position": 152,
+          "reference_margin": 2.5,
+          "reference_top1": 248068,
+          "reference_top1_logit": 19.0
+        }
+      ],
+      "gate": false,
+      "max_kl": 7.0608197562009085,
+      "max_kl_position": 137,
+      "mean_kl_limit": 0.001,
+      "mean_kl_ref_to_candidate": 0.18476732729776524,
+      "near_tie_positions_excluded": [
+        {
+          "bf16_ulp": 0.125,
+          "candidate_top1": 1881,
+          "position": 31,
+          "reference_margin": 0.125,
+          "reference_top1": 13,
+          "top1_matches": false
+        },
+        {
+          "bf16_ulp": 0.125,
+          "candidate_top1": 7063,
+          "position": 40,
+          "reference_margin": 0.125,
+          "reference_top1": 22134,
+          "top1_matches": false
+        },
+        {
+          "bf16_ulp": 0.125,
+          "candidate_top1": 71802,
+          "position": 50,
+          "reference_margin": 0.125,
+          "reference_top1": 71802,
+          "top1_matches": true
+        },
+        {
+          "bf16_ulp": 0.0625,
+          "candidate_top1": 11,
+          "position": 66,
+          "reference_margin": 0.0625,
+          "reference_top1": 11,
+          "top1_matches": true
+        },
+        {
+          "bf16_ulp": 0.0625,
+          "candidate_top1": 18684,
+          "position": 88,
+          "reference_margin": 0.0,
+          "reference_top1": 18684,
+          "top1_matches": true
+        },
+        {
+          "bf16_ulp": 0.125,
+          "candidate_top1": 3759,
+          "position": 110,
+          "reference_margin": 0.0,
+          "reference_top1": 3759,
+          "top1_matches": true
+        },
+        {
+          "bf16_ulp": 0.125,
+          "candidate_top1": 321,
+          "position": 147,
+          "reference_margin": 0.125,
+          "reference_top1": 13,
+          "top1_matches": false
+        }
+      ],
+      "prefill_seconds": 34.165458792,
+      "top1_accuracy": 0.9194630872483222,
+      "top1_accuracy_limit": 0.995,
+      "top1_matches": 137
+    },
+    "p3_report": {
+      "cos": 0.9827237247456172,
+      "max_abs": 10.10783052444458,
+      "pass": false,
+      "rel_l2": 0.18756369966158834,
+      "tensor": "global_prefill_logits",
+      "test": "S5a.P3.logits.F32"
+    }
+  },
+  "failures": [],
+  "kl_limit": 0.001,
+  "max_context": 2048,
+  "num_layers": 40,
+  "own_routing_informational": {
+    "failures": 0,
+    "gate": false,
+    "results": [
+      {
+        "cos": 0.9999998176238329,
+        "max_abs": 0.00390625,
+        "pass": true,
+        "rel_l2": 0.0006040090332847015,
+        "tensor": "layer_00_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_00.Bf16Emu.own_routing"
+      },
+      {
+        "cos": 0.9999999540175972,
+        "max_abs": 0.001953125,
+        "pass": true,
+        "rel_l2": 0.00030325716591245844,
+        "tensor": "layer_01_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_01.Bf16Emu.own_routing"
+      },
+      {
+        "cos": 0.9999999280648302,
+        "max_abs": 0.001953125,
+        "pass": true,
+        "rel_l2": 0.00037930625862655126,
+        "tensor": "layer_02_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_02.Bf16Emu.own_routing"
+      },
+      {
+        "cos": 1.0,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "layer_03_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_03.Bf16Emu.own_routing"
+      },
+      {
+        "cos": 0.9999999665446729,
+        "max_abs": 0.001953125,
+        "pass": true,
+        "rel_l2": 0.0002586715862319383,
+        "tensor": "layer_04_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_04.Bf16Emu.own_routing"
+      },
+      {
+        "cos": 1.0,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "layer_07_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_07.Bf16Emu.own_routing"
+      },
+      {
+        "cos": 1.0,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "layer_39_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_39.Bf16Emu.own_routing"
+      }
+    ]
+  },
+  "p1": {
+    "metrics": {
+      "candidate_top1": 11,
+      "kl_limit": 0.001,
+      "kl_ref_to_candidate": 0.0,
+      "pass": true,
+      "reference_top1": 11,
+      "required_top1": 11
+    },
+    "report": {
+      "cos": 1.0000000000000002,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "logits_last",
+      "test": "S5a.P1.logits.Bf16Emu"
+    }
+  },
+  "p2_routing": "teacher-forced indices only for captured layers [0,1,2,3,4,7,39] (R9); own router elsewhere; probabilities/weights/activations always recomputed",
+  "p2_teacher_forced": {
+    "comparisons": 40,
+    "failures": 0,
+    "results": [
+      {
+        "cos": 0.9999998176238329,
+        "max_abs": 0.00390625,
+        "pass": true,
+        "rel_l2": 0.0006040090332847015,
+        "tensor": "layer_00_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_00.Bf16Emu.moe_ref_indices"
+      },
+      {
+        "cos": 0.9999999540175972,
+        "max_abs": 0.001953125,
+        "pass": true,
+        "rel_l2": 0.00030325716591245844,
+        "tensor": "layer_01_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_01.Bf16Emu.moe_ref_indices"
+      },
+      {
+        "cos": 0.9999999280648302,
+        "max_abs": 0.001953125,
+        "pass": true,
+        "rel_l2": 0.00037930625862655126,
+        "tensor": "layer_02_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_02.Bf16Emu.moe_ref_indices"
+      },
+      {
+        "cos": 1.0,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "layer_03_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_03.Bf16Emu.moe_ref_indices"
+      },
+      {
+        "cos": 0.9999999665446729,
+        "max_abs": 0.001953125,
+        "pass": true,
+        "rel_l2": 0.0002586715862319383,
+        "tensor": "layer_04_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_04.Bf16Emu.moe_ref_indices"
+      },
+      {
+        "cos": 0.9999999999999999,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "layer_05_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_05.Bf16Emu.own_routing"
+      },
+      {
+        "cos": 0.9999999798104928,
+        "max_abs": 0.00390625,
+        "pass": true,
+        "rel_l2": 0.00020094948665728033,
+        "tensor": "layer_06_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_06.Bf16Emu.own_routing"
+      },
+      {
+        "cos": 1.0,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "layer_07_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_07.Bf16Emu.moe_ref_indices"
+      },
+      {
+        "cos": 0.9999999592434581,
+        "max_abs": 0.00390625,
+        "pass": true,
+        "rel_l2": 0.0002855052050445468,
+        "tensor": "layer_08_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_08.Bf16Emu.own_routing"
+      },
+      {
+        "cos": 0.9999999842631841,
+        "max_abs": 0.001953125,
+        "pass": true,
+        "rel_l2": 0.00017740821558803524,
+        "tensor": "layer_09_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_09.Bf16Emu.own_routing"
+      },
+      {
+        "cos": 0.9999999141468848,
+        "max_abs": 0.00390625,
+        "pass": true,
+        "rel_l2": 0.0004143744982603511,
+        "tensor": "layer_10_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_10.Bf16Emu.own_routing"
+      },
+      {
+        "cos": 0.9999999213431648,
+        "max_abs": 0.0029296875,
+        "pass": true,
+        "rel_l2": 0.0003966444760011625,
+        "tensor": "layer_11_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_11.Bf16Emu.own_routing"
+      },
+      {
+        "cos": 0.9999999700456129,
+        "max_abs": 0.001953125,
+        "pass": true,
+        "rel_l2": 0.00024476300043067785,
+        "tensor": "layer_12_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_12.Bf16Emu.own_routing"
+      },
+      {
+        "cos": 0.9999998943074482,
+        "max_abs": 0.00390625,
+        "pass": true,
+        "rel_l2": 0.0004597664217859957,
+        "tensor": "layer_13_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_13.Bf16Emu.own_routing"
+      },
+      {
+        "cos": 0.9999997042132689,
+        "max_abs": 0.0078125,
+        "pass": true,
+        "rel_l2": 0.0007698580279910219,
+        "tensor": "layer_14_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_14.Bf16Emu.own_routing"
+      },
+      {
+        "cos": 1.0,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "layer_15_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_15.Bf16Emu.own_routing"
+      },
+      {
+        "cos": 0.9999998648114522,
+        "max_abs": 0.00390625,
+        "pass": true,
+        "rel_l2": 0.0005199782372406778,
+        "tensor": "layer_16_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_16.Bf16Emu.own_routing"
+      },
+      {
+        "cos": 0.9999998512062485,
+        "max_abs": 0.0078125,
+        "pass": true,
+        "rel_l2": 0.0005455428206384363,
+        "tensor": "layer_17_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_17.Bf16Emu.own_routing"
+      },
+      {
+        "cos": 0.9999999129597974,
+        "max_abs": 0.00390625,
+        "pass": true,
+        "rel_l2": 0.00041722953452089236,
+        "tensor": "layer_18_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_18.Bf16Emu.own_routing"
+      },
+      {
+        "cos": 0.9999999999999999,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "layer_19_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_19.Bf16Emu.own_routing"
+      },
+      {
+        "cos": 0.9999999816069708,
+        "max_abs": 0.00390625,
+        "pass": true,
+        "rel_l2": 0.00019179734547826102,
+        "tensor": "layer_20_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_20.Bf16Emu.own_routing"
+      },
+      {
+        "cos": 0.9999996250972265,
+        "max_abs": 0.0078125,
+        "pass": true,
+        "rel_l2": 0.0008659174791840402,
+        "tensor": "layer_21_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_21.Bf16Emu.own_routing"
+      },
+      {
+        "cos": 1.0000000000000002,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "layer_22_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_22.Bf16Emu.own_routing"
+      },
+      {
+        "cos": 0.9999999999999998,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "layer_23_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_23.Bf16Emu.own_routing"
+      },
+      {
+        "cos": 0.9999997619689956,
+        "max_abs": 0.015625,
+        "pass": true,
+        "rel_l2": 0.0006899815495736546,
+        "tensor": "layer_24_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_24.Bf16Emu.own_routing"
+      },
+      {
+        "cos": 1.0,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "layer_25_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_25.Bf16Emu.own_routing"
+      },
+      {
+        "cos": 0.9999992056768466,
+        "max_abs": 0.03125,
+        "pass": true,
+        "rel_l2": 0.0012604219938350805,
+        "tensor": "layer_26_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_26.Bf16Emu.own_routing"
+      },
+      {
+        "cos": 1.0,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "layer_27_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_27.Bf16Emu.own_routing"
+      },
+      {
+        "cos": 0.9999998803211398,
+        "max_abs": 0.015625,
+        "pass": true,
+        "rel_l2": 0.0004892485953858002,
+        "tensor": "layer_28_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_28.Bf16Emu.own_routing"
+      },
+      {
+        "cos": 0.9999999490803616,
+        "max_abs": 0.03125,
+        "pass": true,
+        "rel_l2": 0.00031912467177874743,
+        "tensor": "layer_29_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_29.Bf16Emu.own_routing"
+      },
+      {
+        "cos": 1.0,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "layer_30_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_30.Bf16Emu.own_routing"
+      },
+      {
+        "cos": 1.0,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "layer_31_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_31.Bf16Emu.own_routing"
+      },
+      {
+        "cos": 1.0,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "layer_32_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_32.Bf16Emu.own_routing"
+      },
+      {
+        "cos": 1.0000000000000002,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "layer_33_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_33.Bf16Emu.own_routing"
+      },
+      {
+        "cos": 0.999999978550575,
+        "max_abs": 0.03125,
+        "pass": true,
+        "rel_l2": 0.00020712124736587485,
+        "tensor": "layer_34_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_34.Bf16Emu.own_routing"
+      },
+      {
+        "cos": 1.0,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "layer_35_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_35.Bf16Emu.own_routing"
+      },
+      {
+        "cos": 1.0000000000000002,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "layer_36_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_36.Bf16Emu.own_routing"
+      },
+      {
+        "cos": 0.999999929727237,
+        "max_abs": 0.0625,
+        "pass": true,
+        "rel_l2": 0.00037490865145171014,
+        "tensor": "layer_37_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_37.Bf16Emu.own_routing"
+      },
+      {
+        "cos": 0.9999999999998138,
+        "max_abs": 0.00048828125,
+        "pass": true,
+        "rel_l2": 6.104644368990331e-7,
+        "tensor": "layer_38_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_38.Bf16Emu.own_routing"
+      },
+      {
+        "cos": 1.0,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "layer_39_prefill_layer_out",
+        "test": "S5a.P2.teacher_forced.layer_39.Bf16Emu.moe_ref_indices"
+      }
+    ],
+    "worst": {
+      "cos": 0.9999992056768466,
+      "max_abs": 0.03125,
+      "pass": true,
+      "rel_l2": 0.0012604219938350805,
+      "tensor": "layer_26_prefill_layer_out",
+      "test": "S5a.P2.teacher_forced.layer_26.Bf16Emu.own_routing"
+    }
+  },
+  "p3": {
+    "metrics": {
+      "eligible_positions": 149,
+      "eligible_top1_mismatches": [
+        {
+          "bf16_ulp": 0.0625,
+          "candidate_top1": 16,
+          "candidate_top1_logit": 12.8125,
+          "kl": 0.10298328369157933,
+          "position": 12,
+          "reference_margin": 0.25,
+          "reference_top1": 32,
+          "reference_top1_logit": 12.75
+        },
+        {
+          "bf16_ulp": 0.0625,
+          "candidate_top1": 2107,
+          "candidate_top1_logit": 10.25,
+          "kl": 1.3662567556382523,
+          "position": 25,
+          "reference_margin": 3.875,
+          "reference_top1": 248044,
+          "reference_top1_logit": 12.25
+        },
+        {
+          "bf16_ulp": 0.0625,
+          "candidate_top1": 64755,
+          "candidate_top1_logit": 10.5,
+          "kl": 0.43459375402065537,
+          "position": 33,
+          "reference_margin": 0.5,
+          "reference_top1": 17533,
+          "reference_top1_logit": 9.0625
+        },
+        {
+          "bf16_ulp": 0.0625,
+          "candidate_top1": 393,
+          "candidate_top1_logit": 12.9375,
+          "kl": 3.8736334784434474,
+          "position": 42,
+          "reference_margin": 1.75,
+          "reference_top1": 279,
+          "reference_top1_logit": 13.0625
+        },
+        {
+          "bf16_ulp": 0.0625,
+          "candidate_top1": 13,
+          "candidate_top1_logit": 15.5625,
+          "kl": 0.11785826565453901,
+          "position": 47,
+          "reference_margin": 0.5625,
+          "reference_top1": 11,
+          "reference_top1_logit": 15.75
+        },
+        {
+          "bf16_ulp": 0.0625,
+          "candidate_top1": 1928,
+          "candidate_top1_logit": 15.375,
+          "kl": 0.45900504610117415,
+          "position": 53,
+          "reference_margin": 0.625,
+          "reference_top1": 264,
+          "reference_top1_logit": 15.875
+        },
+        {
+          "bf16_ulp": 0.125,
+          "candidate_top1": 2450,
+          "candidate_top1_logit": 19.125,
+          "kl": 0.18397711076989195,
+          "position": 55,
+          "reference_margin": 0.5,
+          "reference_top1": 4055,
+          "reference_top1_logit": 19.25
+        },
+        {
+          "bf16_ulp": 0.125,
+          "candidate_top1": 869,
+          "candidate_top1_logit": 15.6875,
+          "kl": 0.11363014320584162,
+          "position": 71,
+          "reference_margin": 0.6875,
+          "reference_top1": 3010,
+          "reference_top1_logit": 16.25
+        },
+        {
+          "bf16_ulp": 0.0625,
+          "candidate_top1": 13,
+          "candidate_top1_logit": 15.5,
+          "kl": 0.01738014069334819,
+          "position": 73,
+          "reference_margin": 0.25,
+          "reference_top1": 303,
+          "reference_top1_logit": 15.5
+        },
+        {
+          "bf16_ulp": 0.0625,
+          "candidate_top1": 328,
+          "candidate_top1_logit": 14.5,
+          "kl": 0.36068635547722844,
+          "position": 90,
+          "reference_margin": 0.8125,
+          "reference_top1": 248044,
+          "reference_top1_logit": 15.25
+        },
+        {
+          "bf16_ulp": 0.0625,
+          "candidate_top1": 15440,
+          "candidate_top1_logit": 12.8125,
+          "kl": 0.9070960678016342,
+          "position": 96,
+          "reference_margin": 0.1875,
+          "reference_top1": 6745,
+          "reference_top1_logit": 10.3125
+        },
+        {
+          "bf16_ulp": 0.0625,
+          "candidate_top1": 44413,
+          "candidate_top1_logit": 11.0625,
+          "kl": 4.663039172694101,
+          "position": 126,
+          "reference_margin": 2.375,
+          "reference_top1": 248044,
+          "reference_top1_logit": 12.1875
+        },
+        {
+          "bf16_ulp": 0.0625,
+          "candidate_top1": 393,
+          "candidate_top1_logit": 11.4375,
+          "kl": 5.96900031018227,
+          "position": 137,
+          "reference_margin": 2.125,
+          "reference_top1": 283,
+          "reference_top1_logit": 15.5
+        },
+        {
+          "bf16_ulp": 0.0625,
+          "candidate_top1": 2288,
+          "candidate_top1_logit": 12.9375,
+          "kl": 0.40132608466527586,
+          "position": 151,
+          "reference_margin": 0.125,
+          "reference_top1": 248044,
+          "reference_top1_logit": 12.9375
+        },
+        {
+          "bf16_ulp": 0.125,
+          "candidate_top1": 2,
+          "candidate_top1_logit": 18.25,
+          "kl": 0.6859256385233823,
+          "position": 152,
+          "reference_margin": 2.5,
+          "reference_top1": 248068,
+          "reference_top1_logit": 19.0
+        }
+      ],
+      "max_kl": 5.96900031018227,
+      "max_kl_position": 137,
+      "mean_kl_limit": 0.001,
+      "mean_kl_ref_to_candidate": 0.17282125111503413,
+      "near_tie_positions_excluded": [
+        {
+          "bf16_ulp": 0.125,
+          "candidate_top1": 1881,
+          "position": 31,
+          "reference_margin": 0.125,
+          "reference_top1": 13,
+          "top1_matches": false
+        },
+        {
+          "bf16_ulp": 0.125,
+          "candidate_top1": 7063,
+          "position": 40,
+          "reference_margin": 0.125,
+          "reference_top1": 22134,
+          "top1_matches": false
+        },
+        {
+          "bf16_ulp": 0.125,
+          "candidate_top1": 71802,
+          "position": 50,
+          "reference_margin": 0.125,
+          "reference_top1": 71802,
+          "top1_matches": true
+        },
+        {
+          "bf16_ulp": 0.0625,
+          "candidate_top1": 11,
+          "position": 66,
+          "reference_margin": 0.0625,
+          "reference_top1": 11,
+          "top1_matches": true
+        },
+        {
+          "bf16_ulp": 0.0625,
+          "candidate_top1": 25969,
+          "position": 88,
+          "reference_margin": 0.0,
+          "reference_top1": 18684,
+          "top1_matches": false
+        },
+        {
+          "bf16_ulp": 0.125,
+          "candidate_top1": 3759,
+          "position": 110,
+          "reference_margin": 0.0,
+          "reference_top1": 3759,
+          "top1_matches": true
+        },
+        {
+          "bf16_ulp": 0.125,
+          "candidate_top1": 321,
+          "position": 147,
+          "reference_margin": 0.125,
+          "reference_top1": 13,
+          "top1_matches": false
+        }
+      ],
+      "top1_accuracy": 0.8993288590604027,
+      "top1_accuracy_limit": 0.995,
+      "top1_matches": 134
+    },
+    "prefill_seconds": 38.008823792,
+    "report": {
+      "cos": 0.9830669731994306,
+      "max_abs": 10.171875,
+      "pass": true,
+      "rel_l2": 0.18426179264566775,
+      "tensor": "global_prefill_logits",
+      "test": "S5a.P3.logits.Bf16Emu"
+    },
+    "tokens": 156
+  },
+  "p3_routing": "fully own routing; only input token ids are teacher-forced",
+  "pass": true,
+  "precision": "Bf16Emu",
+  "rel_l2_limit": 0.01,
+  "routing_fidelity": {
+    "description": "MoE router bit-exactness and top-8 set equality on the captured P2 layers (R9/Rota B)",
+    "failures": [],
+    "gate": false,
+    "informational": true,
+    "layers": [
+      {
+        "layer": 0,
+        "pass": true,
+        "router_bit_exact": 5888,
+        "router_max_abs": 0.0,
+        "router_values": 5888,
+        "rows": 23,
+        "topk_set_matches": 23
+      },
+      {
+        "layer": 1,
+        "pass": true,
+        "router_bit_exact": 5888,
+        "router_max_abs": 0.0,
+        "router_values": 5888,
+        "rows": 23,
+        "topk_set_matches": 23
+      },
+      {
+        "layer": 2,
+        "pass": true,
+        "router_bit_exact": 5888,
+        "router_max_abs": 0.0,
+        "router_values": 5888,
+        "rows": 23,
+        "topk_set_matches": 23
+      },
+      {
+        "layer": 3,
+        "pass": true,
+        "router_bit_exact": 5888,
+        "router_max_abs": 0.0,
+        "router_values": 5888,
+        "rows": 23,
+        "topk_set_matches": 23
+      },
+      {
+        "layer": 4,
+        "pass": true,
+        "router_bit_exact": 5888,
+        "router_max_abs": 0.0,
+        "router_values": 5888,
+        "rows": 23,
+        "topk_set_matches": 23
+      },
+      {
+        "layer": 7,
+        "pass": true,
+        "router_bit_exact": 5888,
+        "router_max_abs": 0.0,
+        "router_values": 5888,
+        "rows": 23,
+        "topk_set_matches": 23
+      },
+      {
+        "layer": 39,
+        "pass": true,
+        "router_bit_exact": 5888,
+        "router_max_abs": 0.0,
+        "router_values": 5888,
+        "rows": 23,
+        "topk_set_matches": 23
+      }
+    ],
+    "pass": true,
+    "tolerance": "|ours - reference| <= bf16_ulp(reference) per cell, at most 8 non-bit-exact cells, identical top-8 sets"
+  },
+  "slice": "S5a",
+  "top1_accuracy_limit": 0.995
+}

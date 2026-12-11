@@ -1,0 +1,58 @@
+[
+  {
+    "test": "S4a",
+    "tensor": "P1/ple_rows",
+    "rel_l2": 0.0,
+    "max_abs": 0.0,
+    "cos": 1.0000000000000002,
+    "pass": true
+  },
+  {
+    "test": "S4a",
+    "tensor": "P2/prefill/ple_rows",
+    "rel_l2": 0.0,
+    "max_abs": 0.0,
+    "cos": 1.0,
+    "pass": true
+  },
+  {
+    "test": "S4a",
+    "tensor": "P2/prefill/ple_emb",
+    "rel_l2": 0.0,
+    "max_abs": 0.0,
+    "cos": 1.0,
+    "pass": true
+  },
+  {
+    "test": "S4a",
+    "tensor": "P2/prefill/ple_out",
+    "rel_l2": 0.0066003547900007585,
+    "max_abs": 0.007923871278762817,
+    "cos": 0.9999783291660171,
+    "pass": true
+  },
+  {
+    "test": "S4a",
+    "tensor": "P2/decode/ple_rows",
+    "rel_l2": 0.0,
+    "max_abs": 0.0,
+    "cos": 1.0,
+    "pass": true
+  },
+  {
+    "test": "S4a",
+    "tensor": "P2/decode/ple_emb",
+    "rel_l2": 0.0,
+    "max_abs": 0.0,
+    "cos": 0.9999999999999998,
+    "pass": true
+  },
+  {
+    "test": "S4a",
+    "tensor": "P2/decode/ple_out",
+    "rel_l2": 0.005116753782568661,
+    "max_abs": 0.0021852850914001465,
+    "cos": 0.9999889873245194,
+    "pass": true
+  }
+]

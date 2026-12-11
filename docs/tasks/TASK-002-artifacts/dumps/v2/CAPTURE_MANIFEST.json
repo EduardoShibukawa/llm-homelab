@@ -1,0 +1,5158 @@
+{
+  "duration_seconds": 11.459031167032663,
+  "env_mtplx": {},
+  "eos_token_id": 248044,
+  "extraction_method": "verify existing git archive extraction; if absent: git -C /Users/shibuka/Projetos/mtplx archive --format=tar 3e6782b2 mtplx | tar -x -C /tmp/mtplx-clean-v2",
+  "files": [
+    {
+      "dtype": "float32",
+      "path": "P1/global_prefill_embed_out.npy",
+      "sha256": "284ddde4deead7af46b4b594a8258df026d5b6928d4c8de2db84213addd2577f",
+      "shape": [
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P1/global_prefill_final_mixed.npy",
+      "sha256": "f719386ed46c23f03c11127907874480bfa10989dfc70904c616432de51cef7b",
+      "shape": [
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P1/global_prefill_logits.npy",
+      "sha256": "dd6d76caf0cd7278ce2b4c7007b4d7989b76732ce5b710ecde669714ae6f038d",
+      "shape": [
+        248320
+      ]
+    },
+    {
+      "dtype": "int64",
+      "path": "P1/ids.npy",
+      "sha256": "c27387dc6f43744c118e94bf5f4a7d8897b9a5969fcdd4a6cde6f4b5269631b5",
+      "shape": [
+        1
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P1/layer_00_prefill_layer_out.npy",
+      "sha256": "46240c7cc4cf5c3bb2c3eb7058414745f3d892868da0739c8dd56f79d4551be1",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P1/layer_01_prefill_layer_out.npy",
+      "sha256": "697a615f6433cc6a616168fb000633c3790b88fcac90c96fab6f116add64cf80",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P1/layer_02_prefill_layer_out.npy",
+      "sha256": "5965b84cb0c944e995f0e2f6c3ff08778ce2e39548037717d679826b083abfcd",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P1/layer_03_prefill_layer_out.npy",
+      "sha256": "a74456e9c936b3e9bfc0961cc8d519129ab97192b9caf152d17208094b5bf505",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P1/layer_04_prefill_layer_out.npy",
+      "sha256": "0da00ebd01a851b289f605b5ac22c7e6aad8f757dff2976fe390cfeb8a33d2e6",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P1/layer_39_prefill_layer_out.npy",
+      "sha256": "473f18a3adc9c4ecbf01fd841056b9c499428d85e6645854b0f3f395c9f84270",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "int64",
+      "path": "P2/decode_ids.npy",
+      "sha256": "315afa472250fd186845903bb83206d55ad659af8b696ec6d43dab06878dc6b7",
+      "shape": [
+        1
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/global_decode_final_mixed.npy",
+      "sha256": "d5e492a33de5bb8c5c13a7521cea581972e49c83cb5a284270b33e37d64824ff",
+      "shape": [
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/global_decode_logits.npy",
+      "sha256": "788d4c34f9630ee6a8e621d03734aaa7fbcff2a7bb8ea4d195c21b9531d7ba7e",
+      "shape": [
+        248320
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/global_prefill_embed_out.npy",
+      "sha256": "5c1989ab0a742aa5cdfa0f2fa2339e46c2ed8030522d93b0e8c435d7b7f89ad5",
+      "shape": [
+        23,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/global_prefill_final_mixed.npy",
+      "sha256": "7c4bcdc5747345b330503d7a3b8d10b4484432a413c99418b86a0eb3e233e51e",
+      "shape": [
+        23,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/global_prefill_logits.npy",
+      "sha256": "b43a191b24f1a116c675f19c1719792c66247c68593589b39b7df58b5bb3a20d",
+      "shape": [
+        23,
+        248320
+      ]
+    },
+    {
+      "dtype": "int64",
+      "path": "P2/ids.npy",
+      "sha256": "d499352c565783b7dcd93d5c1d61006cbfa6ac20b8a4b68688dd7960b5268805",
+      "shape": [
+        23
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_00_decode_gdn_a.npy",
+      "sha256": "850a79f63c62c21d68f71438f901db727c94098eb6ec5d3596f7b545b79c5252",
+      "shape": [
+        1,
+        32
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_00_decode_gdn_b.npy",
+      "sha256": "e4193d76f1444fd09363ebaee328d99e15a39aca84f6cdff94dc5e279657f9a7",
+      "shape": [
+        1,
+        32
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_00_decode_gdn_conv_state.npy",
+      "sha256": "0ef3a7c3f8127158735ea9f64443b7c44f8ed8b4bf679178fa8e96067e71f11f",
+      "shape": [
+        3,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_00_decode_gdn_in.npy",
+      "sha256": "4b1e15b5ebd3dd4bd2c255f1c34af35cf11b82ae369c017ffd17efb6bd354ea1",
+      "shape": [
+        1,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_00_decode_gdn_k.npy",
+      "sha256": "e2f4389151ac85ac03ee60be27679be7392f4ddc1c281be1a29ca67a18ea9b8c",
+      "shape": [
+        1,
+        16,
+        128
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_00_decode_gdn_out.npy",
+      "sha256": "c6bb9376c2a1bc472d711e8c6c502576ac1724932b60b045cc653f105b4131df",
+      "shape": [
+        1,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_00_decode_gdn_q.npy",
+      "sha256": "63a87ac24ae0773f79073f78aa1a309c394f897bc0c579856ae4b756bed68797",
+      "shape": [
+        1,
+        16,
+        128
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_00_decode_gdn_rec_state.npy",
+      "sha256": "4a8b88ed04acd63fc456a195dd35307f336be4fe84f8f25487bc6b932d100941",
+      "shape": [
+        32,
+        128,
+        128
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_00_decode_gdn_v.npy",
+      "sha256": "5d0b6ee8e607d0e37a1bc9748231239bf479748b3b4c36fbfa84e3467a8b966d",
+      "shape": [
+        1,
+        32,
+        128
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_00_decode_gdn_y.npy",
+      "sha256": "84e90727b39a01533ed95830f43b948382186c0c47191b285321dfbce328930e",
+      "shape": [
+        1,
+        32,
+        128
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_00_decode_hc_attn_in.npy",
+      "sha256": "ceaa3db4deec2b1536a36bcbd5688da1036ee1924eb51ffb30bfc31d9cc51f85",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_00_decode_hc_attn_inject.npy",
+      "sha256": "761833e42fcc60cee06bb98e8761ea66e5da98f4f28f43ee85bac2709ceea08e",
+      "shape": [
+        1,
+        4
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_00_decode_hc_attn_mixed.npy",
+      "sha256": "4b1e15b5ebd3dd4bd2c255f1c34af35cf11b82ae369c017ffd17efb6bd354ea1",
+      "shape": [
+        1,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_00_decode_hc_mlp_in.npy",
+      "sha256": "53c5dc98836049a8ecee83cce222e3f1bef658997802cfc5650f7bd89bd2fe4a",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_00_decode_hc_mlp_inject.npy",
+      "sha256": "2e2b4cb0a8d01844403cb3ba71b042159dbda848248ce14d7f571db87f9e1db7",
+      "shape": [
+        1,
+        4
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_00_decode_hc_mlp_mixed.npy",
+      "sha256": "8edb578f0c94ab4e1177067e4111c592a39b5d23f232586312d070b1f26f6668",
+      "shape": [
+        1,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_00_decode_layer_in.npy",
+      "sha256": "ceaa3db4deec2b1536a36bcbd5688da1036ee1924eb51ffb30bfc31d9cc51f85",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_00_decode_layer_out.npy",
+      "sha256": "c15ee3d3660a62840d7284f86409a96ac123be6b1c67517ba1f4b6e196f0253d",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_00_decode_moe_in.npy",
+      "sha256": "8edb578f0c94ab4e1177067e4111c592a39b5d23f232586312d070b1f26f6668",
+      "shape": [
+        1,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_00_decode_moe_out.npy",
+      "sha256": "61ae28fb92554fb481f8c21d98eb008ddb7af7b694bff5e7deeef70aa0dd2e2e",
+      "shape": [
+        1,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_00_decode_moe_router_probs.npy",
+      "sha256": "104f5934a7f727bd2b122171aa093ebb3ed097486f292653f106d717e50ed17d",
+      "shape": [
+        1,
+        256
+      ]
+    },
+    {
+      "dtype": "int64",
+      "path": "P2/layer_00_decode_moe_topk_idx.npy",
+      "sha256": "ec51104cbb104c73d11d3cea944deb497fa8dc34bbbadeb4a8a603631929a8ce",
+      "shape": [
+        1,
+        8
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_00_decode_moe_topk_probs.npy",
+      "sha256": "4ba5a9b95970f2f391ebb939e737d7503958aa863c030ffb4ddb81f608f23847",
+      "shape": [
+        1,
+        8
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_00_prefill_gdn_a.npy",
+      "sha256": "b966a718c0d7f69d08747dec2721e8f36e9fd4c807648ef211ab5c735f7d7d96",
+      "shape": [
+        23,
+        32
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_00_prefill_gdn_b.npy",
+      "sha256": "0d28e4c374e6272998a6e3aa9dc2a1d4ef01c17b3980a3dae0ba0468349105a4",
+      "shape": [
+        23,
+        32
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_00_prefill_gdn_conv_state.npy",
+      "sha256": "6440f29bcb7348a00f47be09d4ec9b9779d195a0680e19c22032eb1cb0360add",
+      "shape": [
+        3,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_00_prefill_gdn_in.npy",
+      "sha256": "a5eb02d782d6dd47e68953f368be13201ca0d8d2f3e3b19de976271b9e29e530",
+      "shape": [
+        23,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_00_prefill_gdn_k.npy",
+      "sha256": "5f481e5549c67c26718a73fd69cca671667d457441d5b2f888437554243d741a",
+      "shape": [
+        23,
+        16,
+        128
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_00_prefill_gdn_out.npy",
+      "sha256": "e668413f756f9d6c96fcdb8dbe8c4da8f5ecb77bcc229c4035435e89fb8edb27",
+      "shape": [
+        23,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_00_prefill_gdn_q.npy",
+      "sha256": "6c2b9aed0a261e9c00a8e6b795ee23761c233d01504ebe4297cda688eda003bb",
+      "shape": [
+        23,
+        16,
+        128
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_00_prefill_gdn_rec_state.npy",
+      "sha256": "7654c0df6de5acfb008dac5f800c5f2d340e6122104fa266c100b32d48992e8c",
+      "shape": [
+        32,
+        128,
+        128
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_00_prefill_gdn_v.npy",
+      "sha256": "3cae4e42d812fca4a5e7c4bd6d1d68c62ab6d715aa7e37b42723fc1c18fff787",
+      "shape": [
+        23,
+        32,
+        128
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_00_prefill_gdn_y.npy",
+      "sha256": "af323c499d6ef2628d0669ca0eafd899a9b753e489567ed9750847438b912de1",
+      "shape": [
+        23,
+        32,
+        128
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_00_prefill_hc_attn_in.npy",
+      "sha256": "dca0eff157fe6f270ab3754faed241fbfe64bc6c58f2a0e8aed1fe449d42c6c1",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_00_prefill_hc_attn_inject.npy",
+      "sha256": "ab9c8d7992525e0c05a1b999b783dae30bb36ad45a42d98a8d1bc82eb3daaaea",
+      "shape": [
+        23,
+        4
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_00_prefill_hc_attn_mixed.npy",
+      "sha256": "a5eb02d782d6dd47e68953f368be13201ca0d8d2f3e3b19de976271b9e29e530",
+      "shape": [
+        23,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_00_prefill_hc_mlp_in.npy",
+      "sha256": "a8a0dbfe665178a229b001d99660fd8aed4883863aa8612e26da8a01af38db76",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_00_prefill_hc_mlp_inject.npy",
+      "sha256": "37e00afc47a30e52a88eb3a90c152f10052fb9e677dedfcbbd401b45c3019954",
+      "shape": [
+        23,
+        4
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_00_prefill_hc_mlp_mixed.npy",
+      "sha256": "77c92f18f5d00e1059acfb4ca957323021815614c1d85e33eecca0779792ae85",
+      "shape": [
+        23,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_00_prefill_layer_in.npy",
+      "sha256": "dca0eff157fe6f270ab3754faed241fbfe64bc6c58f2a0e8aed1fe449d42c6c1",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_00_prefill_layer_out.npy",
+      "sha256": "1b1e50764c260a906f48086b52c8c5f968c4b617871f0236c5d9c139eb01300e",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_00_prefill_moe_in.npy",
+      "sha256": "77c92f18f5d00e1059acfb4ca957323021815614c1d85e33eecca0779792ae85",
+      "shape": [
+        23,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_00_prefill_moe_out.npy",
+      "sha256": "6c0c44e1f4741849f996c28350a671ed68284698dc09e6b3b0fdf051afc39cff",
+      "shape": [
+        23,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_00_prefill_moe_router_probs.npy",
+      "sha256": "bfdfcaf8c14116eeb918bc5e9c38c82aedb4e3fd017cfe676c8aa08a2acbb905",
+      "shape": [
+        23,
+        256
+      ]
+    },
+    {
+      "dtype": "int64",
+      "path": "P2/layer_00_prefill_moe_topk_idx.npy",
+      "sha256": "17d60f524975a91607769d84ab532f26a815f75c94f4e37a5d800e0f2ffb2d44",
+      "shape": [
+        23,
+        8
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_00_prefill_moe_topk_probs.npy",
+      "sha256": "6c3e8ebede5d9e446473009f43a118ac1daed282f9c8840f7cc099feb2aae727",
+      "shape": [
+        23,
+        8
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_01_decode_gdn_a.npy",
+      "sha256": "0a6b377c96d52a8814107dda2bb8913eaa41f738d721a76d1a55709259c45a13",
+      "shape": [
+        1,
+        32
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_01_decode_gdn_b.npy",
+      "sha256": "1352087d8855fa4c6bc55838c98dbc804d40c656e0e4490ecee83742ecbd0b6b",
+      "shape": [
+        1,
+        32
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_01_decode_gdn_conv_state.npy",
+      "sha256": "676f792f32a947d40a00e7c1bdf6d4b28dd452e597b14e12e6930a34581895c2",
+      "shape": [
+        3,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_01_decode_gdn_in.npy",
+      "sha256": "cdfe4959905a875a0f96412e03bdc1b805b95bac4aa28bfa37994df85629eba9",
+      "shape": [
+        1,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_01_decode_gdn_k.npy",
+      "sha256": "4d62cbc74e48f320525592a41113ea7ee67dd55fb9051b47aef457eb3cb1bee7",
+      "shape": [
+        1,
+        16,
+        128
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_01_decode_gdn_out.npy",
+      "sha256": "ca18bd1ea75085908dac81731c6af0af23384d3dd092c66a61577c52dd17e64d",
+      "shape": [
+        1,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_01_decode_gdn_q.npy",
+      "sha256": "d95e1bffbae75b8501d0ce4097be02b64f5e933bbd6f5b8a1d7f7ab4d1b2872c",
+      "shape": [
+        1,
+        16,
+        128
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_01_decode_gdn_rec_state.npy",
+      "sha256": "246ab163cd89aa4f40502a7dd0a71defcb1d8072dc6794316159f49b8e229ddb",
+      "shape": [
+        32,
+        128,
+        128
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_01_decode_gdn_v.npy",
+      "sha256": "e336585835b966d3524acd355587572d1f5b2d346649d2a9474d7292dc51a270",
+      "shape": [
+        1,
+        32,
+        128
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_01_decode_gdn_y.npy",
+      "sha256": "8e2e664b30bcab629917e12396eb83b8c480377d3366b5c2dbb58d9fac75a62c",
+      "shape": [
+        1,
+        32,
+        128
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_01_decode_hc_attn_in.npy",
+      "sha256": "0ee2c6038f690a5134a68c8409497ca6619da2ed084aa01ec2c2a17d84c869c4",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_01_decode_hc_attn_inject.npy",
+      "sha256": "96437419461101073e65226ac43374aa7f82361bc3f4ad71e5cba58877d8a030",
+      "shape": [
+        1,
+        4
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_01_decode_hc_attn_mixed.npy",
+      "sha256": "cdfe4959905a875a0f96412e03bdc1b805b95bac4aa28bfa37994df85629eba9",
+      "shape": [
+        1,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_01_decode_hc_mlp_in.npy",
+      "sha256": "9378e43d10fe28d36dc2ac6d923af13f70c8866e935cda9ae7dba2e0869c2d41",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_01_decode_hc_mlp_inject.npy",
+      "sha256": "52fe38782cac92a744fa0862b8c0d0e8ca629a6d53bb5bae79ff3fdd9cabc031",
+      "shape": [
+        1,
+        4
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_01_decode_hc_mlp_mixed.npy",
+      "sha256": "6e7a47eeff1232a0396c239a7f09225d48805e92820f2604977161d7021e754a",
+      "shape": [
+        1,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_01_decode_layer_in.npy",
+      "sha256": "c15ee3d3660a62840d7284f86409a96ac123be6b1c67517ba1f4b6e196f0253d",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_01_decode_layer_out.npy",
+      "sha256": "2470e845a43eb8a1299f9011c36bfb8f40496183f24d185a1e29a4cdb8f77cfa",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_01_decode_moe_in.npy",
+      "sha256": "6e7a47eeff1232a0396c239a7f09225d48805e92820f2604977161d7021e754a",
+      "shape": [
+        1,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_01_decode_moe_out.npy",
+      "sha256": "ed68409431d6bd8fb42c4596e74327163da0577b77cd3e0f5562f381124da9f4",
+      "shape": [
+        1,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_01_decode_moe_router_probs.npy",
+      "sha256": "04686f1dafbfaa7ffabd30853cd2bcfa9209bad24223808eb98e84b4b16ab211",
+      "shape": [
+        1,
+        256
+      ]
+    },
+    {
+      "dtype": "int64",
+      "path": "P2/layer_01_decode_moe_topk_idx.npy",
+      "sha256": "bb0d7928ef27aed8129ed2e4c67630b7f105faf785b9ed0477cf10f17a160204",
+      "shape": [
+        1,
+        8
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_01_decode_moe_topk_probs.npy",
+      "sha256": "f7781c63cfef1ed18833ee417ecf788377b7bf2468b2cd0cf6b265c01f39a6d3",
+      "shape": [
+        1,
+        8
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_01_decode_ple_emb.npy",
+      "sha256": "dbf95f42e1f146d1d8adc0c220379ee0530cccc15bc3fa80be0579c48257137a",
+      "shape": [
+        1,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_01_decode_ple_in.npy",
+      "sha256": "c15ee3d3660a62840d7284f86409a96ac123be6b1c67517ba1f4b6e196f0253d",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_01_decode_ple_out.npy",
+      "sha256": "eeae46481ad8629659c8c51503f78e5c4fb06696211c9dd2a2f379e9528d4b22",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "int64",
+      "path": "P2/layer_01_decode_ple_rows.npy",
+      "sha256": "28a17108c39b67e00e09717c6d89e9c92ac35b33b727ae0b74a11681a37645be",
+      "shape": [
+        1,
+        16
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_01_prefill_gdn_a.npy",
+      "sha256": "b581a2a7089e9f1c57ed75f5094851e7a6811d9ec06ef102bed00ffef70475e0",
+      "shape": [
+        23,
+        32
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_01_prefill_gdn_b.npy",
+      "sha256": "fc8e5c7e98785a0c229b4e556db882b37a363e55ee5cc6418ca50318c2547fff",
+      "shape": [
+        23,
+        32
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_01_prefill_gdn_conv_state.npy",
+      "sha256": "73f0ebbfcd3bcfd0fb7ebfab5f9188911743b0f7042230ba3de734988fdab72d",
+      "shape": [
+        3,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_01_prefill_gdn_in.npy",
+      "sha256": "6616d64d4f5c2195e7168592c5cded675e30dfa4b5d47e2893cc8e549e74007c",
+      "shape": [
+        23,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_01_prefill_gdn_k.npy",
+      "sha256": "8f5005f3b02dfea75ae3488a04b59d03a8404afed4ee31995c94307aeda168b6",
+      "shape": [
+        23,
+        16,
+        128
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_01_prefill_gdn_out.npy",
+      "sha256": "73326b15b6e86e3cf1848926c29a4140ec06244c59587699c2879b03dba60a2a",
+      "shape": [
+        23,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_01_prefill_gdn_q.npy",
+      "sha256": "9b11d64e42df4faabb5d7da249f89da2d588ba66a023d3525ee9ad90c433e59e",
+      "shape": [
+        23,
+        16,
+        128
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_01_prefill_gdn_rec_state.npy",
+      "sha256": "82f8b7c65cea31bc44cb837e537f800e07a201dd2af609beb4b450ffaa15f462",
+      "shape": [
+        32,
+        128,
+        128
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_01_prefill_gdn_v.npy",
+      "sha256": "e8c6de9d0b8a08a699d5075fdcc656f65ed1dfc88dd6b076b005ce62888a089e",
+      "shape": [
+        23,
+        32,
+        128
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_01_prefill_gdn_y.npy",
+      "sha256": "f911a60ba5df4779bd341a93344e15754500ef864a952f72b6ef9b5e77b00353",
+      "shape": [
+        23,
+        32,
+        128
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_01_prefill_hc_attn_in.npy",
+      "sha256": "6b388e4eed22a458680e90658e0aa7cc0cb633236acc0cd4f83d93d20f55fb7d",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_01_prefill_hc_attn_inject.npy",
+      "sha256": "aa94feb7ad1a6eeb822d8c0990e921f83f29599323466534c5916c99512ddbe5",
+      "shape": [
+        23,
+        4
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_01_prefill_hc_attn_mixed.npy",
+      "sha256": "6616d64d4f5c2195e7168592c5cded675e30dfa4b5d47e2893cc8e549e74007c",
+      "shape": [
+        23,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_01_prefill_hc_mlp_in.npy",
+      "sha256": "dbc41086ac36c0afdc892fd34015dd32548de7a39c281cea41a44eab97e976fa",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_01_prefill_hc_mlp_inject.npy",
+      "sha256": "a260d96bef46e3987808d874acbbb7c9c4c4a5ea02bdd60ec2b62830c20b2804",
+      "shape": [
+        23,
+        4
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_01_prefill_hc_mlp_mixed.npy",
+      "sha256": "1ef3e163e17703fa6a263aeac936949a44e7d0c9457ee36365a13023d8f29927",
+      "shape": [
+        23,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_01_prefill_layer_in.npy",
+      "sha256": "1b1e50764c260a906f48086b52c8c5f968c4b617871f0236c5d9c139eb01300e",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_01_prefill_layer_out.npy",
+      "sha256": "6122657b26de9a09fb4952200659721f8b74d88c2c41b84456a73efaeea8df88",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_01_prefill_moe_in.npy",
+      "sha256": "1ef3e163e17703fa6a263aeac936949a44e7d0c9457ee36365a13023d8f29927",
+      "shape": [
+        23,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_01_prefill_moe_out.npy",
+      "sha256": "9aed1c1d355d5b27f8cb703db79815f6b698321ac8cfeaf7d420ce33d234f9fa",
+      "shape": [
+        23,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_01_prefill_moe_router_probs.npy",
+      "sha256": "8e99c4dc0027785711fae49684fbe564357c46deebd230fa0c60ddfa74a814cf",
+      "shape": [
+        23,
+        256
+      ]
+    },
+    {
+      "dtype": "int64",
+      "path": "P2/layer_01_prefill_moe_topk_idx.npy",
+      "sha256": "ca05b779f07d24a75b908bdd3012a22d594d3418c558533b17fa0894732c9556",
+      "shape": [
+        23,
+        8
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_01_prefill_moe_topk_probs.npy",
+      "sha256": "51532d71a5a1dd64c7b4a38308e8143e60dd5e7c0dcea5a52558d4c032d1a57b",
+      "shape": [
+        23,
+        8
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_01_prefill_ple_emb.npy",
+      "sha256": "e73e6e4338a8352531aaa2e75719f827e561cb64c082deeb8d9bfd7abed6b471",
+      "shape": [
+        23,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_01_prefill_ple_in.npy",
+      "sha256": "1b1e50764c260a906f48086b52c8c5f968c4b617871f0236c5d9c139eb01300e",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_01_prefill_ple_out.npy",
+      "sha256": "6c8e326bf1870a2e7c673d8122cc37931ffe8f224db0a9cef6896540bc4b0f82",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "int64",
+      "path": "P2/layer_01_prefill_ple_rows.npy",
+      "sha256": "6b133cac474344f7de0586eec953ddc3806816b0fad34062696b861a7a8c2c13",
+      "shape": [
+        23,
+        16
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_02_decode_gdn_a.npy",
+      "sha256": "d1c07c22ec316cc301095faa8e56835a44753dd487c210501b380e96b22f79e2",
+      "shape": [
+        1,
+        32
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_02_decode_gdn_b.npy",
+      "sha256": "7d3e8d8a566bb8cd7fa5c09b6f782552af2b1e788bfa12fa9cdf8b26631050a9",
+      "shape": [
+        1,
+        32
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_02_decode_gdn_conv_state.npy",
+      "sha256": "6b0a3eb841dbeb2bc495073ea56328dd53c924fc318bb3222689ac82419337ce",
+      "shape": [
+        3,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_02_decode_gdn_in.npy",
+      "sha256": "e2809d4289f221575c9f9cdd6f7201f15ce29b9b5d8100ef4d4e5fd1e5280ace",
+      "shape": [
+        1,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_02_decode_gdn_k.npy",
+      "sha256": "022b35d91fbe26b7e47c2e97769089c44a40ff7dfaf38e9158a648b1b8774568",
+      "shape": [
+        1,
+        16,
+        128
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_02_decode_gdn_out.npy",
+      "sha256": "e966897897affac1d036f6d5f5de6ea8dba0863b1c2695165c8110404198ce54",
+      "shape": [
+        1,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_02_decode_gdn_q.npy",
+      "sha256": "c61238a1cccaa59bd42830aafb779513042235d4bae6d1fd4b4fbea425012872",
+      "shape": [
+        1,
+        16,
+        128
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_02_decode_gdn_rec_state.npy",
+      "sha256": "7c0055fa4163c236003ecc3da89d3f96f479245f02f0db24a7585a8d6452b65f",
+      "shape": [
+        32,
+        128,
+        128
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_02_decode_gdn_v.npy",
+      "sha256": "0f17c0afe6aa61f4210afb336113563e873ddd95e46665a6d23bbbddeb2d52f8",
+      "shape": [
+        1,
+        32,
+        128
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_02_decode_gdn_y.npy",
+      "sha256": "af608295dc46ce4674f51204e063efecb485fa4ab9350e067951ec91cfc5e600",
+      "shape": [
+        1,
+        32,
+        128
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_02_decode_hc_attn_in.npy",
+      "sha256": "2470e845a43eb8a1299f9011c36bfb8f40496183f24d185a1e29a4cdb8f77cfa",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_02_decode_hc_attn_inject.npy",
+      "sha256": "0c5ce4dde59aa66ad116b86d7ce8c398d5983efb2172eef4a5ba348a99617da2",
+      "shape": [
+        1,
+        4
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_02_decode_hc_attn_mixed.npy",
+      "sha256": "e2809d4289f221575c9f9cdd6f7201f15ce29b9b5d8100ef4d4e5fd1e5280ace",
+      "shape": [
+        1,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_02_decode_hc_mlp_in.npy",
+      "sha256": "8eb93ca680d646bce18c5d6f5b0670915ab22eccd323a2655ad8a2700920d7ba",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_02_decode_hc_mlp_inject.npy",
+      "sha256": "23a37a90c35d3b0c524a49b184947ffb080dcc1d9bade4292b6168c32105f72a",
+      "shape": [
+        1,
+        4
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_02_decode_hc_mlp_mixed.npy",
+      "sha256": "34fb4f76c4e329f852b4981fdd3a734df44e87ce0344a7ab07771b018cf8791b",
+      "shape": [
+        1,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_02_decode_layer_in.npy",
+      "sha256": "2470e845a43eb8a1299f9011c36bfb8f40496183f24d185a1e29a4cdb8f77cfa",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_02_decode_layer_out.npy",
+      "sha256": "f2180c6382dd3dc9f2c2e389b302b2d2b3b80218e85f75a2afd0869186efa61c",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_02_decode_moe_in.npy",
+      "sha256": "34fb4f76c4e329f852b4981fdd3a734df44e87ce0344a7ab07771b018cf8791b",
+      "shape": [
+        1,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_02_decode_moe_out.npy",
+      "sha256": "8218900c2464170283266e21621d69200390a70706d781ccc89b9bd36756fe9f",
+      "shape": [
+        1,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_02_decode_moe_router_probs.npy",
+      "sha256": "08ce11edddac895654662b58a0a5343cf2ea57a96a9335f7a5ab689e74e36814",
+      "shape": [
+        1,
+        256
+      ]
+    },
+    {
+      "dtype": "int64",
+      "path": "P2/layer_02_decode_moe_topk_idx.npy",
+      "sha256": "ff73c0e7c159f36e83daa9af2514fd6f1aac0b318ada3903d0cff4a08ece7a0d",
+      "shape": [
+        1,
+        8
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_02_decode_moe_topk_probs.npy",
+      "sha256": "0a33fac67d051fe8fe3c31a1c9586048cc73d8bc082a93340d5c96bc00f0c515",
+      "shape": [
+        1,
+        8
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_02_prefill_gdn_a.npy",
+      "sha256": "ce0073d2aca5d01a4d550c16e075b1aa5393d989ef34fe68fd0570ac7e144dc1",
+      "shape": [
+        23,
+        32
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_02_prefill_gdn_b.npy",
+      "sha256": "05a126d38132b2d8861b59dcb666d49a2ce39d5718185ae3afed176a3cf7b4c2",
+      "shape": [
+        23,
+        32
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_02_prefill_gdn_conv_state.npy",
+      "sha256": "a7502a87b6c97a5d77fe0771be10b43b5dda50659333407e378bba8eaa6e991f",
+      "shape": [
+        3,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_02_prefill_gdn_in.npy",
+      "sha256": "06661c2b2e269344897b15ec234a5b6ad8bb67acb88386f33257acb9932333cf",
+      "shape": [
+        23,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_02_prefill_gdn_k.npy",
+      "sha256": "fe5b2fa918010389f21999819bccefa1a1f7a0b462c3a17ab35af68f646714f0",
+      "shape": [
+        23,
+        16,
+        128
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_02_prefill_gdn_out.npy",
+      "sha256": "79527db8d2faf208d706235ce0755f4dee72abe281b577858769e3df51902aed",
+      "shape": [
+        23,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_02_prefill_gdn_q.npy",
+      "sha256": "8aa9f3a73bf96d587e74850e295e6ae43d40211b635aeb95c79ff1c27525982c",
+      "shape": [
+        23,
+        16,
+        128
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_02_prefill_gdn_rec_state.npy",
+      "sha256": "84e5eb8f754523f6793583bcbfd228efbe754dca4468e4cebd45b0049432895c",
+      "shape": [
+        32,
+        128,
+        128
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_02_prefill_gdn_v.npy",
+      "sha256": "3f36fa862df159020a6361a1da7e936633843a67bc7460a9c79cad4675fc1847",
+      "shape": [
+        23,
+        32,
+        128
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_02_prefill_gdn_y.npy",
+      "sha256": "f0adcadd339e56e84b0e5ca8dee92372ff3addf19aa604f84eed07761d610148",
+      "shape": [
+        23,
+        32,
+        128
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_02_prefill_hc_attn_in.npy",
+      "sha256": "6122657b26de9a09fb4952200659721f8b74d88c2c41b84456a73efaeea8df88",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_02_prefill_hc_attn_inject.npy",
+      "sha256": "52608dbcd3a5154142a95bd40d2c9c96bcb9bbb4bddbdebc2dbc3c571cffdb2f",
+      "shape": [
+        23,
+        4
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_02_prefill_hc_attn_mixed.npy",
+      "sha256": "06661c2b2e269344897b15ec234a5b6ad8bb67acb88386f33257acb9932333cf",
+      "shape": [
+        23,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_02_prefill_hc_mlp_in.npy",
+      "sha256": "9fb73e181be6252359e0d38b65a77ab25d957aa07891ba63c9d00f054659a2c6",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_02_prefill_hc_mlp_inject.npy",
+      "sha256": "0201640315d24ed88f60850e3d269929dfed19bb8c656c23ae63998b535a3ebe",
+      "shape": [
+        23,
+        4
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_02_prefill_hc_mlp_mixed.npy",
+      "sha256": "00ca45e3238b4eeb0f1b0070a150c5be157c24ad1e2022e98663a61f5d327d5e",
+      "shape": [
+        23,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_02_prefill_layer_in.npy",
+      "sha256": "6122657b26de9a09fb4952200659721f8b74d88c2c41b84456a73efaeea8df88",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_02_prefill_layer_out.npy",
+      "sha256": "e803dad1b5e4e8b76756ce40197b29412e0b69dac5ee13bc66ae76b7036d2acc",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_02_prefill_moe_in.npy",
+      "sha256": "00ca45e3238b4eeb0f1b0070a150c5be157c24ad1e2022e98663a61f5d327d5e",
+      "shape": [
+        23,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_02_prefill_moe_out.npy",
+      "sha256": "f37c28620ee35aa14a1ef35926b4bbc8b5ae99afc268c983648f71f2a316ff4a",
+      "shape": [
+        23,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_02_prefill_moe_router_probs.npy",
+      "sha256": "c23465fa5597a7fc24ef1a31c8af9dcc2afbf46e090aace38467b4843a9d0846",
+      "shape": [
+        23,
+        256
+      ]
+    },
+    {
+      "dtype": "int64",
+      "path": "P2/layer_02_prefill_moe_topk_idx.npy",
+      "sha256": "b68a38effb9e2e4685f8b49d92f092e70d8951f30a597346600b19bd38833237",
+      "shape": [
+        23,
+        8
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_02_prefill_moe_topk_probs.npy",
+      "sha256": "018adafbb893fc6da6170d55745ebb71d4eb34de2a4ef480c1c6d53c11bff479",
+      "shape": [
+        23,
+        8
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_03_decode_hc_attn_in.npy",
+      "sha256": "f2180c6382dd3dc9f2c2e389b302b2d2b3b80218e85f75a2afd0869186efa61c",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_03_decode_hc_attn_inject.npy",
+      "sha256": "b51ca7d89b13d457948447453bdd7ef4917343d08325f9dbf340c5fbd04ebe86",
+      "shape": [
+        1,
+        4
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_03_decode_hc_attn_mixed.npy",
+      "sha256": "9ade878276ac3c47e9ccc81ef10becdc1068696acd45f0b017e9d1c604080340",
+      "shape": [
+        1,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_03_decode_hc_mlp_in.npy",
+      "sha256": "8b25c7ce6d79b1f177d4130d701af17613f3d0a9b9d2e3c652bd79291e8c8870",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_03_decode_hc_mlp_inject.npy",
+      "sha256": "04177cdc12179a5b0f798fa8b9499c3a3810a20bd43abc49ce40e0b60d29b831",
+      "shape": [
+        1,
+        4
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_03_decode_hc_mlp_mixed.npy",
+      "sha256": "4f9f2ffe95d4ce1941a72e2dd53ff05cf78c4e7f147e69b54ec2600fe6b8c7e1",
+      "shape": [
+        1,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_03_decode_layer_in.npy",
+      "sha256": "f2180c6382dd3dc9f2c2e389b302b2d2b3b80218e85f75a2afd0869186efa61c",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_03_decode_layer_out.npy",
+      "sha256": "c6dbd56b37fc72abb7b865d49c9efe7a23ca9eb82747ca12dc1c8e3fffe30753",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_03_decode_moe_in.npy",
+      "sha256": "4f9f2ffe95d4ce1941a72e2dd53ff05cf78c4e7f147e69b54ec2600fe6b8c7e1",
+      "shape": [
+        1,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_03_decode_moe_out.npy",
+      "sha256": "83810b7b3189e0fbb9f5b8d42ea8b6f84ce917462a559bd87184817d8cedae2c",
+      "shape": [
+        1,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_03_decode_moe_router_probs.npy",
+      "sha256": "c519f528178781175f6103cec287cd2fe61b51386b93a87a7e762c146a1f252e",
+      "shape": [
+        1,
+        256
+      ]
+    },
+    {
+      "dtype": "int64",
+      "path": "P2/layer_03_decode_moe_topk_idx.npy",
+      "sha256": "3f12b95876e9615cdfae8dc37af74db6734481e3478fbf289e1aeb1c94c6b7a3",
+      "shape": [
+        1,
+        8
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_03_decode_moe_topk_probs.npy",
+      "sha256": "63a15675ad31c7a0ecdcd6f68cdaf352c268a8680b0ee0f171b03aabee9d710b",
+      "shape": [
+        1,
+        8
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_03_decode_qsa_in.npy",
+      "sha256": "9ade878276ac3c47e9ccc81ef10becdc1068696acd45f0b017e9d1c604080340",
+      "shape": [
+        1,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_03_decode_qsa_k_post_rope.npy",
+      "sha256": "8951fdef07d28b0ea08f70fea124765a36725ce55cd13131c00e8ca91005916f",
+      "shape": [
+        1,
+        2,
+        24,
+        256
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_03_decode_qsa_out.npy",
+      "sha256": "9c6839faf66879677a082ba272824400802e7a8fc27e235a4fd52add94522a66",
+      "shape": [
+        1,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_03_decode_qsa_q_post_rope.npy",
+      "sha256": "cc262cb6ff0b94f54e9c8c387017ecfda9bbfef96f4faea5dada39497cfc074c",
+      "shape": [
+        1,
+        16,
+        1,
+        256
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_03_decode_qsa_v_post_rope.npy",
+      "sha256": "2302e41da64e9548bbb624b44c7f0631ee4e369bfdb1758ba71147be0e06e6dd",
+      "shape": [
+        1,
+        2,
+        24,
+        256
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_03_prefill_hc_attn_in.npy",
+      "sha256": "e803dad1b5e4e8b76756ce40197b29412e0b69dac5ee13bc66ae76b7036d2acc",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_03_prefill_hc_attn_inject.npy",
+      "sha256": "61385b79ee2591f33852aa74200e1e44dc44a2ad23d815adbd62ee0707ee44c7",
+      "shape": [
+        23,
+        4
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_03_prefill_hc_attn_mixed.npy",
+      "sha256": "8b63a9c1117c39f701b20ace40baec5b942f497441801c91ca3b6540953acd0f",
+      "shape": [
+        23,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_03_prefill_hc_mlp_in.npy",
+      "sha256": "32463514b97b639ca561f2f43217520f63286cff468bf0f7743a7e19f14983d1",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_03_prefill_hc_mlp_inject.npy",
+      "sha256": "ccd4d5332e45b8e3572e4377f5b062fe31872a166ac8d53ad4d7e3cb7581022a",
+      "shape": [
+        23,
+        4
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_03_prefill_hc_mlp_mixed.npy",
+      "sha256": "ed7bceb8e4108ea01fc1ed8d4f40764192506fe4212a1e70504521f3fa089f32",
+      "shape": [
+        23,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_03_prefill_layer_in.npy",
+      "sha256": "e803dad1b5e4e8b76756ce40197b29412e0b69dac5ee13bc66ae76b7036d2acc",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_03_prefill_layer_out.npy",
+      "sha256": "80747137b472397a9a27f66ca4ce4ca0464d73101b4cef98792d4c2e3aca00a1",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_03_prefill_moe_in.npy",
+      "sha256": "ed7bceb8e4108ea01fc1ed8d4f40764192506fe4212a1e70504521f3fa089f32",
+      "shape": [
+        23,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_03_prefill_moe_out.npy",
+      "sha256": "d0d2a864799c2c2cebeca4eb2c5f9f0a8bcfddd06b14f34c79534fecf7d91969",
+      "shape": [
+        23,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_03_prefill_moe_router_probs.npy",
+      "sha256": "d933ba44c3a38d6d0de34f13edc04eacd37ce65e102dbdabc820d015d0f10d13",
+      "shape": [
+        23,
+        256
+      ]
+    },
+    {
+      "dtype": "int64",
+      "path": "P2/layer_03_prefill_moe_topk_idx.npy",
+      "sha256": "c16869028c8f8394e28114b682a40d9e58ff22341d91256bdfaa18b41abb6300",
+      "shape": [
+        23,
+        8
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_03_prefill_moe_topk_probs.npy",
+      "sha256": "3921075c54b5ad77a7b9e13c4f1647bdd8fc6bf139c39fd82ed00cbe24206366",
+      "shape": [
+        23,
+        8
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_03_prefill_qsa_in.npy",
+      "sha256": "8b63a9c1117c39f701b20ace40baec5b942f497441801c91ca3b6540953acd0f",
+      "shape": [
+        23,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_03_prefill_qsa_k_post_rope.npy",
+      "sha256": "5880cbeb25ea53700639797746849ff856d897912d80e0c843837804cc0dc929",
+      "shape": [
+        1,
+        2,
+        23,
+        256
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_03_prefill_qsa_out.npy",
+      "sha256": "3cdf5a859b725fc6ae514d060d1557a592387e25385305e870355042c2e54d1b",
+      "shape": [
+        23,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_03_prefill_qsa_q_post_rope.npy",
+      "sha256": "9ec5eb23c6d9000c5544bb770080b6fe46ec9a1c0cabb78f8e4d6581d8ff4bc0",
+      "shape": [
+        1,
+        16,
+        23,
+        256
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_03_prefill_qsa_v_post_rope.npy",
+      "sha256": "9f1af82dab69cd7e35129ba8d0d4b4c7297802253cd6bc34a889849df097a554",
+      "shape": [
+        1,
+        2,
+        23,
+        256
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_04_decode_gdn_a.npy",
+      "sha256": "243692ed3d3126585e39e4c697faa63d8bfd527bd05c7c3f2f89c3c78b7d7a57",
+      "shape": [
+        1,
+        32
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_04_decode_gdn_b.npy",
+      "sha256": "f5da3e3ac1127bd32773dd7cd876eeaa6791f6f677b8d1251b373556339c55e4",
+      "shape": [
+        1,
+        32
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_04_decode_gdn_conv_state.npy",
+      "sha256": "d0338f36e1a60b077780452ed35f8744917f5ed4d8b99548864c0869638b0089",
+      "shape": [
+        3,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_04_decode_gdn_in.npy",
+      "sha256": "11afe4f14b434723a2a66e670faef459038b374b14b08bde295f5f84b5e60bcb",
+      "shape": [
+        1,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_04_decode_gdn_k.npy",
+      "sha256": "5aaaf7517318125299a467433347d1b9990ff7c650ebdd78cdf4deaf970f74f8",
+      "shape": [
+        1,
+        16,
+        128
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_04_decode_gdn_out.npy",
+      "sha256": "55682fd87bac2067964a2df54a392a75651659981edad1fc36848d6e7feead7d",
+      "shape": [
+        1,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_04_decode_gdn_q.npy",
+      "sha256": "f3405b45a9d0f32c661fa15378b64f2f2a6f64d5ce187f9522f3b5bd2d56d4fd",
+      "shape": [
+        1,
+        16,
+        128
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_04_decode_gdn_rec_state.npy",
+      "sha256": "97c9e32b41ddef0d974c08772662ebe072f09229a1cf8005f72cc5b4bd8b9369",
+      "shape": [
+        32,
+        128,
+        128
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_04_decode_gdn_v.npy",
+      "sha256": "775e58de9e05283b553692289040a7a6a161b054a99cf505b8a97aa6049de546",
+      "shape": [
+        1,
+        32,
+        128
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_04_decode_gdn_y.npy",
+      "sha256": "649eea992ec21bd8105cb5fbd28a4707b9cc59e5af48b8c2dd975710ad2a2a18",
+      "shape": [
+        1,
+        32,
+        128
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_04_decode_hc_attn_in.npy",
+      "sha256": "c6dbd56b37fc72abb7b865d49c9efe7a23ca9eb82747ca12dc1c8e3fffe30753",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_04_decode_hc_attn_inject.npy",
+      "sha256": "d52e25d28d71abd102bcec3bac8ba35f1a40f0b378bd7798eb90036c775e568f",
+      "shape": [
+        1,
+        4
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_04_decode_hc_attn_mixed.npy",
+      "sha256": "11afe4f14b434723a2a66e670faef459038b374b14b08bde295f5f84b5e60bcb",
+      "shape": [
+        1,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_04_decode_hc_mlp_in.npy",
+      "sha256": "cf8475c8ba727a84b8aa1ab391f857161f6a2f92e60dc5d6fdbe105a2aeeebc6",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_04_decode_hc_mlp_inject.npy",
+      "sha256": "842d0d1fe2cd4236e629b515ce1773a3c94ac347e7d7ab706892f0dc5c9279d0",
+      "shape": [
+        1,
+        4
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_04_decode_hc_mlp_mixed.npy",
+      "sha256": "df80e39f6b63481f67c4a5ed5af81f161246aea7027a87d16e59f0a3483f5df6",
+      "shape": [
+        1,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_04_decode_layer_in.npy",
+      "sha256": "c6dbd56b37fc72abb7b865d49c9efe7a23ca9eb82747ca12dc1c8e3fffe30753",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_04_decode_layer_out.npy",
+      "sha256": "e9b67760b4326fe75d9cbe58be83a7d09429dc82d642cad8aa215e9038a65bea",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_04_decode_moe_in.npy",
+      "sha256": "df80e39f6b63481f67c4a5ed5af81f161246aea7027a87d16e59f0a3483f5df6",
+      "shape": [
+        1,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_04_decode_moe_out.npy",
+      "sha256": "cfc00f1d2cdaa0a7c1213e7ab21946a67479348b5ffc0831d82271e0efd3b0bf",
+      "shape": [
+        1,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_04_decode_moe_router_probs.npy",
+      "sha256": "7c93dd06fbe2e60800cdffd12629e34e3e7878852c33f408901f47703b7165da",
+      "shape": [
+        1,
+        256
+      ]
+    },
+    {
+      "dtype": "int64",
+      "path": "P2/layer_04_decode_moe_topk_idx.npy",
+      "sha256": "ce2cd167acff29396b0bc73b530e307e412dfd890df5afbeb212b04a06909f49",
+      "shape": [
+        1,
+        8
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_04_decode_moe_topk_probs.npy",
+      "sha256": "16943aa667caad898aa79e9c1081f2542a1e1891cd8107edadc2f171f2d2d461",
+      "shape": [
+        1,
+        8
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_04_prefill_gdn_a.npy",
+      "sha256": "af28c3794806c7f975256d300f0d2a93ca5ea3ce2c887daf116fce7909e92011",
+      "shape": [
+        23,
+        32
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_04_prefill_gdn_b.npy",
+      "sha256": "df78ddcd20e562ec65a57d8af42ed9c3fd74af4b5720e1d7a4ac1714c1510999",
+      "shape": [
+        23,
+        32
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_04_prefill_gdn_conv_state.npy",
+      "sha256": "43f90a78d4f2b79c6b177802d847f39abc6bd15f7c7ce895a2839e524476b5c4",
+      "shape": [
+        3,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_04_prefill_gdn_in.npy",
+      "sha256": "4ffff3342fa0adcd1bae0d740b9eaafdebfa72a1da1fd6fb0e8d053fa8806110",
+      "shape": [
+        23,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_04_prefill_gdn_k.npy",
+      "sha256": "d65c6420cbcf6b5c55c43fecbf3bbbec5cba2d3bfd4bc151531a2f5cd37568c3",
+      "shape": [
+        23,
+        16,
+        128
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_04_prefill_gdn_out.npy",
+      "sha256": "2b8eca6e1fe34e6f78d2b78d558308cb746c95826b451a2b117ff5a34c9860d2",
+      "shape": [
+        23,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_04_prefill_gdn_q.npy",
+      "sha256": "b2d858069b8e297238898eec3b39acb63562c50d22b75df346d27afa55fa4277",
+      "shape": [
+        23,
+        16,
+        128
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_04_prefill_gdn_rec_state.npy",
+      "sha256": "9a1366a04855c557b0e908c8310933701c0599b6959137562aef9fc2f81ecc62",
+      "shape": [
+        32,
+        128,
+        128
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_04_prefill_gdn_v.npy",
+      "sha256": "344cceb46fc59d334357764c11450582c3d35a4a90cf2768e5a9ee56ceeec1db",
+      "shape": [
+        23,
+        32,
+        128
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_04_prefill_gdn_y.npy",
+      "sha256": "2b9b68030c7a30ed3bb087b2d975ba4707821e013f1d0aedc62490b6e9d5c62f",
+      "shape": [
+        23,
+        32,
+        128
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_04_prefill_hc_attn_in.npy",
+      "sha256": "80747137b472397a9a27f66ca4ce4ca0464d73101b4cef98792d4c2e3aca00a1",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_04_prefill_hc_attn_inject.npy",
+      "sha256": "ce38198d59a97cd8544e8c7dcd323d9569b6af4c69a2a79c7dd0f0f7ee3b32c5",
+      "shape": [
+        23,
+        4
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_04_prefill_hc_attn_mixed.npy",
+      "sha256": "4ffff3342fa0adcd1bae0d740b9eaafdebfa72a1da1fd6fb0e8d053fa8806110",
+      "shape": [
+        23,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_04_prefill_hc_mlp_in.npy",
+      "sha256": "546b87a94cf7ddd665e5bb7071473c8aa12522c50d15967786d7f0376583bb0e",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_04_prefill_hc_mlp_inject.npy",
+      "sha256": "91df040a5271d5515f17a4fba124bd0d54ecbfe750d5d7d00fdb825add5a2330",
+      "shape": [
+        23,
+        4
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_04_prefill_hc_mlp_mixed.npy",
+      "sha256": "d80cf99e3c8a457900a78dbb84512c4e5ded9bfbdc4e12e1aa50bc6de77cf48d",
+      "shape": [
+        23,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_04_prefill_layer_in.npy",
+      "sha256": "80747137b472397a9a27f66ca4ce4ca0464d73101b4cef98792d4c2e3aca00a1",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_04_prefill_layer_out.npy",
+      "sha256": "09372d44a1896a61d4b8c3830a60a549d59e13d575f1472c0a98d90eb19e9f97",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_04_prefill_moe_in.npy",
+      "sha256": "d80cf99e3c8a457900a78dbb84512c4e5ded9bfbdc4e12e1aa50bc6de77cf48d",
+      "shape": [
+        23,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_04_prefill_moe_out.npy",
+      "sha256": "1315e950e78da350d3205d70bc3a3f9673805efa1053b3c8b62074176951007f",
+      "shape": [
+        23,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_04_prefill_moe_router_probs.npy",
+      "sha256": "021dca6666a301dcec0209b15c714534ff533184d09f57ba0f0226519fd7723c",
+      "shape": [
+        23,
+        256
+      ]
+    },
+    {
+      "dtype": "int64",
+      "path": "P2/layer_04_prefill_moe_topk_idx.npy",
+      "sha256": "dd40d48062b735eb94685aa5cefe1b0b8650992333ae9e367d5791f49df23912",
+      "shape": [
+        23,
+        8
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_04_prefill_moe_topk_probs.npy",
+      "sha256": "adfbce6692170e1b5c90b11d9992a92338b2cbfd1dbb385049dc193f6d6ec386",
+      "shape": [
+        23,
+        8
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_05_decode_layer_in.npy",
+      "sha256": "e9b67760b4326fe75d9cbe58be83a7d09429dc82d642cad8aa215e9038a65bea",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_05_decode_layer_out.npy",
+      "sha256": "c5be43b7fe697ed255a592784cd2793df9554b009aec473fbcf2b13ec69d854d",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_05_prefill_layer_in.npy",
+      "sha256": "09372d44a1896a61d4b8c3830a60a549d59e13d575f1472c0a98d90eb19e9f97",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_05_prefill_layer_out.npy",
+      "sha256": "ebcf3e9aa1182f21e8d2fb9f78c93f26a6a895f3ad89a4885ffb6744d1f0d640",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_06_decode_layer_in.npy",
+      "sha256": "c5be43b7fe697ed255a592784cd2793df9554b009aec473fbcf2b13ec69d854d",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_06_decode_layer_out.npy",
+      "sha256": "7acf4c8ce0a0f18545e3225eacfdaa9b61a46efb1100cf6e5adaa3bd8ef8dd23",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_06_prefill_layer_in.npy",
+      "sha256": "ebcf3e9aa1182f21e8d2fb9f78c93f26a6a895f3ad89a4885ffb6744d1f0d640",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_06_prefill_layer_out.npy",
+      "sha256": "4dc4be172af1c1fa4c56f8af3df79ab0de99ce0917de31961bc83e058b94ffc3",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_07_decode_hc_attn_in.npy",
+      "sha256": "7acf4c8ce0a0f18545e3225eacfdaa9b61a46efb1100cf6e5adaa3bd8ef8dd23",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_07_decode_hc_attn_inject.npy",
+      "sha256": "8b54d1f7d1a0b872f458f0aa68cf62214cd0f8df413f69fbb73aca9cdbf31dde",
+      "shape": [
+        1,
+        4
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_07_decode_hc_attn_mixed.npy",
+      "sha256": "135161fdfbb5fd51478e6c974818d1fce1109f42c781de137e4d1e0eecafc1a6",
+      "shape": [
+        1,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_07_decode_hc_mlp_in.npy",
+      "sha256": "945028a5a72c1d039bfbb6c4b32172ae9bbd561a9b9f896d0df6fa9b63f81805",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_07_decode_hc_mlp_inject.npy",
+      "sha256": "c61197d92819f53a953c70a3f1f2ea13bd37633882195c57ec59dc05aa7ddf0a",
+      "shape": [
+        1,
+        4
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_07_decode_hc_mlp_mixed.npy",
+      "sha256": "4d021e02dc565e9ad665964a4a2460699e59acb2acf55b86bbae08ff99890080",
+      "shape": [
+        1,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_07_decode_layer_in.npy",
+      "sha256": "7acf4c8ce0a0f18545e3225eacfdaa9b61a46efb1100cf6e5adaa3bd8ef8dd23",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_07_decode_layer_out.npy",
+      "sha256": "634a780936fef55375946244299d7e1a1fdca9f49716ccd65460eecd4e9aa8ed",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_07_decode_moe_in.npy",
+      "sha256": "4d021e02dc565e9ad665964a4a2460699e59acb2acf55b86bbae08ff99890080",
+      "shape": [
+        1,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_07_decode_moe_out.npy",
+      "sha256": "ac1c6bd778ff8138cefc661d4653e622b7aae34098400fbf571f0a8ef8bda547",
+      "shape": [
+        1,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_07_decode_moe_router_probs.npy",
+      "sha256": "1a51cfbffb5301da7f7d76183f01db2f7d6c97d078a8350cd9fb213d69ba9749",
+      "shape": [
+        1,
+        256
+      ]
+    },
+    {
+      "dtype": "int64",
+      "path": "P2/layer_07_decode_moe_topk_idx.npy",
+      "sha256": "13469b8a457a9624a6659d5023ee583acdbfca729dbd6ddcc02d02656c558388",
+      "shape": [
+        1,
+        8
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_07_decode_moe_topk_probs.npy",
+      "sha256": "7f9c3a93fd16812ff745a17a3e3e2a871697d3e2e8df0bfd8d27ba4db5f9771a",
+      "shape": [
+        1,
+        8
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_07_decode_qsa_in.npy",
+      "sha256": "135161fdfbb5fd51478e6c974818d1fce1109f42c781de137e4d1e0eecafc1a6",
+      "shape": [
+        1,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_07_decode_qsa_k_post_rope.npy",
+      "sha256": "bf686f882243634ea7d540f4e3ea1e117f012e71b170054312299049c08c6572",
+      "shape": [
+        1,
+        2,
+        24,
+        256
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_07_decode_qsa_out.npy",
+      "sha256": "bf52d9dd8c256e8fd4a48f8c54e8f1d3db8c8294b031117acfffe7056693bced",
+      "shape": [
+        1,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_07_decode_qsa_q_post_rope.npy",
+      "sha256": "55ca606c9b8a90f0160352838c724989e506e577367f402b4341691358ca630e",
+      "shape": [
+        1,
+        16,
+        1,
+        256
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_07_decode_qsa_v_post_rope.npy",
+      "sha256": "42527f0f7cb8e01111b1450fbb4ab509408fe322d2e686f63ca74b6ac7ad9407",
+      "shape": [
+        1,
+        2,
+        24,
+        256
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_07_prefill_hc_attn_in.npy",
+      "sha256": "4dc4be172af1c1fa4c56f8af3df79ab0de99ce0917de31961bc83e058b94ffc3",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_07_prefill_hc_attn_inject.npy",
+      "sha256": "23efe3b42beb2a3a9e47e5087f247e66d6a6b5a59831e68321a1fa12e09cc061",
+      "shape": [
+        23,
+        4
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_07_prefill_hc_attn_mixed.npy",
+      "sha256": "029dbb739f2672b9832b9c3656883483cb7cea5b22f9fae47e374fcd9099774a",
+      "shape": [
+        23,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_07_prefill_hc_mlp_in.npy",
+      "sha256": "8a075c079b25fe5bdada0764ec66dab0a8b46bf95893598967bb1e957878c1ae",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_07_prefill_hc_mlp_inject.npy",
+      "sha256": "a47aec6151af103e95414bb1fb290f07b590978bf1ab6fc95cfbd7c555ef7750",
+      "shape": [
+        23,
+        4
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_07_prefill_hc_mlp_mixed.npy",
+      "sha256": "1d14bc0b49258f3d0d70bff9da6f34c173ceb0ad1593155a34d8e63ed412fadc",
+      "shape": [
+        23,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_07_prefill_layer_in.npy",
+      "sha256": "4dc4be172af1c1fa4c56f8af3df79ab0de99ce0917de31961bc83e058b94ffc3",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_07_prefill_layer_out.npy",
+      "sha256": "787b39c4f26dafcd69e1be3a1b2db8bd8bc40466fa0edd7b5bf5d5db7939ca81",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_07_prefill_moe_in.npy",
+      "sha256": "1d14bc0b49258f3d0d70bff9da6f34c173ceb0ad1593155a34d8e63ed412fadc",
+      "shape": [
+        23,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_07_prefill_moe_out.npy",
+      "sha256": "6024e966f697078adb17db51cac4edc333d7ffe050b15787725b137bb702ca43",
+      "shape": [
+        23,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_07_prefill_moe_router_probs.npy",
+      "sha256": "48b107336bbe732684aae3391467b0ac4cd9e9fb3054992a551cda35387cb3e2",
+      "shape": [
+        23,
+        256
+      ]
+    },
+    {
+      "dtype": "int64",
+      "path": "P2/layer_07_prefill_moe_topk_idx.npy",
+      "sha256": "c85d550e20cefb7938a75f7384179b37753670ec83c80bc5d306ee86afb7dbb1",
+      "shape": [
+        23,
+        8
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_07_prefill_moe_topk_probs.npy",
+      "sha256": "6b9abdae396c89c565e27f78c0ea00a80bed6c40eb73e7dd83cb1787d8b9605f",
+      "shape": [
+        23,
+        8
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_07_prefill_qsa_in.npy",
+      "sha256": "029dbb739f2672b9832b9c3656883483cb7cea5b22f9fae47e374fcd9099774a",
+      "shape": [
+        23,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_07_prefill_qsa_k_post_rope.npy",
+      "sha256": "30bb5aa41be46ad5098b8db3bedb0505b568770b0d1c7431a583151001b3ac4c",
+      "shape": [
+        1,
+        2,
+        23,
+        256
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_07_prefill_qsa_out.npy",
+      "sha256": "6f0661e129c2b8bb1fe3a8a0814ef64223dcdb9fe534e683ca8f20383a82aee1",
+      "shape": [
+        23,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_07_prefill_qsa_q_post_rope.npy",
+      "sha256": "06b25c9955f7a50d88845514cc0bb5fcf8caaedf8755d64ba30e53d6ecab7a17",
+      "shape": [
+        1,
+        16,
+        23,
+        256
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_07_prefill_qsa_v_post_rope.npy",
+      "sha256": "15f1627fa244b3ce33346dc0eba42fd06527d6aab09c61466b1e47bd26de344d",
+      "shape": [
+        1,
+        2,
+        23,
+        256
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_08_decode_layer_in.npy",
+      "sha256": "634a780936fef55375946244299d7e1a1fdca9f49716ccd65460eecd4e9aa8ed",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_08_decode_layer_out.npy",
+      "sha256": "7d87d7b525aa284e48d045c562f854940ed3adb805294c350928db8dec141cd3",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_08_prefill_layer_in.npy",
+      "sha256": "787b39c4f26dafcd69e1be3a1b2db8bd8bc40466fa0edd7b5bf5d5db7939ca81",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_08_prefill_layer_out.npy",
+      "sha256": "930d74e66c0182ddad2a3cbe3d10d81c277ba0d84688c4b388535bc8b7844bee",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_09_decode_layer_in.npy",
+      "sha256": "7d87d7b525aa284e48d045c562f854940ed3adb805294c350928db8dec141cd3",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_09_decode_layer_out.npy",
+      "sha256": "a677ccefc60bf352219775fb1c2d13322c44429758874d73dc5a78ba63623516",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_09_prefill_layer_in.npy",
+      "sha256": "930d74e66c0182ddad2a3cbe3d10d81c277ba0d84688c4b388535bc8b7844bee",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_09_prefill_layer_out.npy",
+      "sha256": "f9df4713f647e991e9c942b30b230893fe6c7ffc58fb73b8b2602dde9a0938a5",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_10_decode_layer_in.npy",
+      "sha256": "a677ccefc60bf352219775fb1c2d13322c44429758874d73dc5a78ba63623516",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_10_decode_layer_out.npy",
+      "sha256": "e28a1a83578b79352f45bb4dd65897c414d31818134acb2f71980b9aaed36867",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_10_prefill_layer_in.npy",
+      "sha256": "f9df4713f647e991e9c942b30b230893fe6c7ffc58fb73b8b2602dde9a0938a5",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_10_prefill_layer_out.npy",
+      "sha256": "8ff21f5e2acce2d7a93e3067f1d102b2461d096cc3304efac6f5303c6d038a2b",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_11_decode_layer_in.npy",
+      "sha256": "e28a1a83578b79352f45bb4dd65897c414d31818134acb2f71980b9aaed36867",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_11_decode_layer_out.npy",
+      "sha256": "cadc621dfdec5bd2a6b1cc5886eb840b9bbee1548060a7e649493db53ce4e1cf",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_11_prefill_layer_in.npy",
+      "sha256": "8ff21f5e2acce2d7a93e3067f1d102b2461d096cc3304efac6f5303c6d038a2b",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_11_prefill_layer_out.npy",
+      "sha256": "4bfbd88c7659ae2a8acbb640480f56dbb70e9dbc13ad6718e40109cd0af8f7e1",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_12_decode_layer_in.npy",
+      "sha256": "cadc621dfdec5bd2a6b1cc5886eb840b9bbee1548060a7e649493db53ce4e1cf",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_12_decode_layer_out.npy",
+      "sha256": "2ac18b2798509a9aca7ce15ace3f7ff987cd15c925c11acd36572ccba9508ea3",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_12_prefill_layer_in.npy",
+      "sha256": "4bfbd88c7659ae2a8acbb640480f56dbb70e9dbc13ad6718e40109cd0af8f7e1",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_12_prefill_layer_out.npy",
+      "sha256": "071468e8491d659761cb14d110faed3ee88521b4d2bdead3d770773596b3eef1",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_13_decode_layer_in.npy",
+      "sha256": "2ac18b2798509a9aca7ce15ace3f7ff987cd15c925c11acd36572ccba9508ea3",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_13_decode_layer_out.npy",
+      "sha256": "c6051250af97461233d6e86972bf6dc8da406c8541f2b23a279d1b6af370433e",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_13_prefill_layer_in.npy",
+      "sha256": "071468e8491d659761cb14d110faed3ee88521b4d2bdead3d770773596b3eef1",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_13_prefill_layer_out.npy",
+      "sha256": "cc9c7029ca310f84ab3e5b22a6c7a7f6e4c83d338cf895ec35e0088820b2407e",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_14_decode_layer_in.npy",
+      "sha256": "c6051250af97461233d6e86972bf6dc8da406c8541f2b23a279d1b6af370433e",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_14_decode_layer_out.npy",
+      "sha256": "739bf9165e6da3017b48eeb866c91f7efb5b8e1d1d32a92db0f8d54e9154c18f",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_14_prefill_layer_in.npy",
+      "sha256": "cc9c7029ca310f84ab3e5b22a6c7a7f6e4c83d338cf895ec35e0088820b2407e",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_14_prefill_layer_out.npy",
+      "sha256": "62f6397941508ddc47c8a4603a1cde8446899fe6c62f3acce55a09b1668d05f9",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_15_decode_layer_in.npy",
+      "sha256": "739bf9165e6da3017b48eeb866c91f7efb5b8e1d1d32a92db0f8d54e9154c18f",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_15_decode_layer_out.npy",
+      "sha256": "365360bd05fca59c08f33747deebea2b00d10a96a16d404b0d9da0f7fed53b80",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_15_prefill_layer_in.npy",
+      "sha256": "62f6397941508ddc47c8a4603a1cde8446899fe6c62f3acce55a09b1668d05f9",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_15_prefill_layer_out.npy",
+      "sha256": "a6a84457c01e5b90ff2ea196da6301225b9a21bdc140773805aa915d1eef6db1",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_16_decode_layer_in.npy",
+      "sha256": "365360bd05fca59c08f33747deebea2b00d10a96a16d404b0d9da0f7fed53b80",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_16_decode_layer_out.npy",
+      "sha256": "49e41e869b1449cc15693cb71414aee6c7cbd8e179e100c6c62afd01a0818282",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_16_prefill_layer_in.npy",
+      "sha256": "a6a84457c01e5b90ff2ea196da6301225b9a21bdc140773805aa915d1eef6db1",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_16_prefill_layer_out.npy",
+      "sha256": "8a4f21273170962c4357319dd6b5ebc7c35fe887dcbc0c88fc7abc71594f76e9",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_17_decode_layer_in.npy",
+      "sha256": "49e41e869b1449cc15693cb71414aee6c7cbd8e179e100c6c62afd01a0818282",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_17_decode_layer_out.npy",
+      "sha256": "9726e0ea434043235b1a14d1d8929589a4964c2265d9e32b27e4fad72d10083f",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_17_prefill_layer_in.npy",
+      "sha256": "8a4f21273170962c4357319dd6b5ebc7c35fe887dcbc0c88fc7abc71594f76e9",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_17_prefill_layer_out.npy",
+      "sha256": "dd9c7cc2147cb424d8e533ac46d8738b7acd90fe794b756ff082d33553b84fe9",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_18_decode_layer_in.npy",
+      "sha256": "9726e0ea434043235b1a14d1d8929589a4964c2265d9e32b27e4fad72d10083f",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_18_decode_layer_out.npy",
+      "sha256": "2e24a2126cb5df7e48c2d424456243e210603a97e6f4687a9b20405298cb07dc",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_18_prefill_layer_in.npy",
+      "sha256": "dd9c7cc2147cb424d8e533ac46d8738b7acd90fe794b756ff082d33553b84fe9",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_18_prefill_layer_out.npy",
+      "sha256": "c35f28be970e608c9d5bbab7770395f61cd319cea9fa724ef643b4e956dff3e6",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_19_decode_layer_in.npy",
+      "sha256": "2e24a2126cb5df7e48c2d424456243e210603a97e6f4687a9b20405298cb07dc",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_19_decode_layer_out.npy",
+      "sha256": "f82d9688ee01ee6d695ccbb680cf296dd9b723499bd7a69e0d73f8512ad89f27",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_19_prefill_layer_in.npy",
+      "sha256": "c35f28be970e608c9d5bbab7770395f61cd319cea9fa724ef643b4e956dff3e6",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_19_prefill_layer_out.npy",
+      "sha256": "78ab8b0fc970795a40777bc8b6ecd62e9a72a186b942eee64a7564d8c0e59733",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_20_decode_layer_in.npy",
+      "sha256": "f82d9688ee01ee6d695ccbb680cf296dd9b723499bd7a69e0d73f8512ad89f27",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_20_decode_layer_out.npy",
+      "sha256": "a2db53109d780f9b26ae68c18cd330d7ffcd776442799d703da157e5d44a962d",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_20_prefill_layer_in.npy",
+      "sha256": "78ab8b0fc970795a40777bc8b6ecd62e9a72a186b942eee64a7564d8c0e59733",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_20_prefill_layer_out.npy",
+      "sha256": "255fcfac717f82bc89a8eac1f93316258f6cbf7c22aab4dcc3350198b010bea2",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_21_decode_layer_in.npy",
+      "sha256": "a2db53109d780f9b26ae68c18cd330d7ffcd776442799d703da157e5d44a962d",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_21_decode_layer_out.npy",
+      "sha256": "88b76284f7597374c8bbbf8d59a5cb4f3a4ffc64cf3678cfd75fdef66fa48f94",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_21_prefill_layer_in.npy",
+      "sha256": "255fcfac717f82bc89a8eac1f93316258f6cbf7c22aab4dcc3350198b010bea2",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_21_prefill_layer_out.npy",
+      "sha256": "d4884d294e638d4a2f3148bd9ebddee4aabf609a2df9a1979178c58e59c21660",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_22_decode_layer_in.npy",
+      "sha256": "88b76284f7597374c8bbbf8d59a5cb4f3a4ffc64cf3678cfd75fdef66fa48f94",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_22_decode_layer_out.npy",
+      "sha256": "40fb95508fa2160fa0a322d4aaceff38e73a62cf17af01480b8582128c1f1bb2",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_22_prefill_layer_in.npy",
+      "sha256": "d4884d294e638d4a2f3148bd9ebddee4aabf609a2df9a1979178c58e59c21660",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_22_prefill_layer_out.npy",
+      "sha256": "49788d546054a4b606977b62c70d3881591936b3ec74dbedb7eeaabdbcc51206",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_23_decode_layer_in.npy",
+      "sha256": "40fb95508fa2160fa0a322d4aaceff38e73a62cf17af01480b8582128c1f1bb2",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_23_decode_layer_out.npy",
+      "sha256": "1ba7f34c95f9e58669705776db6a83cbcce1c62ca2432039b55f41c2f3269289",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_23_prefill_layer_in.npy",
+      "sha256": "49788d546054a4b606977b62c70d3881591936b3ec74dbedb7eeaabdbcc51206",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_23_prefill_layer_out.npy",
+      "sha256": "9723fbccb7ab27a4db2d1e205343f166a056d4d12ba10b724aa064a4ebb254cc",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_24_decode_layer_in.npy",
+      "sha256": "1ba7f34c95f9e58669705776db6a83cbcce1c62ca2432039b55f41c2f3269289",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_24_decode_layer_out.npy",
+      "sha256": "936b186ddf554885afc2724b09525afa825248151ec56d31649fe8bb4c5a397f",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_24_prefill_layer_in.npy",
+      "sha256": "9723fbccb7ab27a4db2d1e205343f166a056d4d12ba10b724aa064a4ebb254cc",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_24_prefill_layer_out.npy",
+      "sha256": "90e78b90fbafaafbc4615f1c2b3920ab5ede5ed0b5302dde04a5094fa6e4a1ac",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_25_decode_layer_in.npy",
+      "sha256": "936b186ddf554885afc2724b09525afa825248151ec56d31649fe8bb4c5a397f",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_25_decode_layer_out.npy",
+      "sha256": "768acc9b5f91e028d0c1de5c5ce5d134a547897256d0973b8987032cc5ace084",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_25_prefill_layer_in.npy",
+      "sha256": "90e78b90fbafaafbc4615f1c2b3920ab5ede5ed0b5302dde04a5094fa6e4a1ac",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_25_prefill_layer_out.npy",
+      "sha256": "e4a4413399e0ff9afaf9f87e842fe224795122149abde89930f997133034f6d2",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_26_decode_layer_in.npy",
+      "sha256": "768acc9b5f91e028d0c1de5c5ce5d134a547897256d0973b8987032cc5ace084",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_26_decode_layer_out.npy",
+      "sha256": "3b0c003480f390dac8206305ca9f59fd3d4dc9411bddfd0e6decc7ca337ae2fd",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_26_prefill_layer_in.npy",
+      "sha256": "e4a4413399e0ff9afaf9f87e842fe224795122149abde89930f997133034f6d2",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_26_prefill_layer_out.npy",
+      "sha256": "ebd91b936e0e4f1432116ee0c43a84e557f8adb025a1819ff2816e53671f5a57",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_27_decode_layer_in.npy",
+      "sha256": "3b0c003480f390dac8206305ca9f59fd3d4dc9411bddfd0e6decc7ca337ae2fd",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_27_decode_layer_out.npy",
+      "sha256": "16c9ea2cc12b020f50de6cf47ca2f885a40a9cf257cf917a9edde619c235c375",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_27_prefill_layer_in.npy",
+      "sha256": "ebd91b936e0e4f1432116ee0c43a84e557f8adb025a1819ff2816e53671f5a57",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_27_prefill_layer_out.npy",
+      "sha256": "e087a36cd260cb75663ab98d87ec74f36e18620f4cec6a358b4d12fa2940ac8c",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_28_decode_layer_in.npy",
+      "sha256": "16c9ea2cc12b020f50de6cf47ca2f885a40a9cf257cf917a9edde619c235c375",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_28_decode_layer_out.npy",
+      "sha256": "ebe3283270fb0f77e9f3bfb108f6965254a8d8616e55d8b18186a2ddf4cc875b",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_28_prefill_layer_in.npy",
+      "sha256": "e087a36cd260cb75663ab98d87ec74f36e18620f4cec6a358b4d12fa2940ac8c",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_28_prefill_layer_out.npy",
+      "sha256": "8ae2ef248b274661b961fc9ca5cede68167c28c98c7f24e15583f8c674405afc",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_29_decode_layer_in.npy",
+      "sha256": "ebe3283270fb0f77e9f3bfb108f6965254a8d8616e55d8b18186a2ddf4cc875b",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_29_decode_layer_out.npy",
+      "sha256": "0fa12a1911f428f29219666834661a37ccbb172fe9dc506380ce6c9cb21f6417",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_29_prefill_layer_in.npy",
+      "sha256": "8ae2ef248b274661b961fc9ca5cede68167c28c98c7f24e15583f8c674405afc",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_29_prefill_layer_out.npy",
+      "sha256": "b6b9d48430af1aa1c196000811928122a09a32322411909132e5f8146932ce70",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_30_decode_layer_in.npy",
+      "sha256": "0fa12a1911f428f29219666834661a37ccbb172fe9dc506380ce6c9cb21f6417",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_30_decode_layer_out.npy",
+      "sha256": "48f3cd1adb508fc3f378430f33bd0ffbab98a2ed810609d97e471be23a838141",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_30_prefill_layer_in.npy",
+      "sha256": "b6b9d48430af1aa1c196000811928122a09a32322411909132e5f8146932ce70",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_30_prefill_layer_out.npy",
+      "sha256": "4bfb29305e34a2f69ec16933421d70e086a7533b2c00399e1ec20d698bf2481d",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_31_decode_layer_in.npy",
+      "sha256": "48f3cd1adb508fc3f378430f33bd0ffbab98a2ed810609d97e471be23a838141",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_31_decode_layer_out.npy",
+      "sha256": "ab2019a325bc9854c878ee39825aa69c8d5cfd208ab30e7c0df996f66021aec6",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_31_prefill_layer_in.npy",
+      "sha256": "4bfb29305e34a2f69ec16933421d70e086a7533b2c00399e1ec20d698bf2481d",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_31_prefill_layer_out.npy",
+      "sha256": "c731ae5437d4fa92f9cff8dee8ba5221980a402f8a8f91110eebcd103a01acb7",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_32_decode_layer_in.npy",
+      "sha256": "ab2019a325bc9854c878ee39825aa69c8d5cfd208ab30e7c0df996f66021aec6",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_32_decode_layer_out.npy",
+      "sha256": "e667fb4ca5255f17a6af31f0a018f7cf02fbda7c97f3e465606754e6676d7b59",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_32_prefill_layer_in.npy",
+      "sha256": "c731ae5437d4fa92f9cff8dee8ba5221980a402f8a8f91110eebcd103a01acb7",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_32_prefill_layer_out.npy",
+      "sha256": "d41e3cc7e6762c38a9074d7531aca59c0c9dfb7ccfcc248b7bb3bbf5a0cd0177",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_33_decode_layer_in.npy",
+      "sha256": "e667fb4ca5255f17a6af31f0a018f7cf02fbda7c97f3e465606754e6676d7b59",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_33_decode_layer_out.npy",
+      "sha256": "6e793bf82871ab7609df14e97dfb51d3a9f01239777e0bde70492aaf8ffeaf0b",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_33_prefill_layer_in.npy",
+      "sha256": "d41e3cc7e6762c38a9074d7531aca59c0c9dfb7ccfcc248b7bb3bbf5a0cd0177",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_33_prefill_layer_out.npy",
+      "sha256": "a8887ddb737b1a2e2ca0e3c3f65123ae05fedf2d2e4f8a9aec8f6831627d115f",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_34_decode_layer_in.npy",
+      "sha256": "6e793bf82871ab7609df14e97dfb51d3a9f01239777e0bde70492aaf8ffeaf0b",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_34_decode_layer_out.npy",
+      "sha256": "656e27bb9d6f5310afc437e2c1d9fdc35acc49f40cd81d93f0941f2cec6211b6",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_34_prefill_layer_in.npy",
+      "sha256": "a8887ddb737b1a2e2ca0e3c3f65123ae05fedf2d2e4f8a9aec8f6831627d115f",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_34_prefill_layer_out.npy",
+      "sha256": "6ac458fbda44a6958584bf7e9e290ddc8ecd3dece476493d80d529900203c5e2",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_35_decode_layer_in.npy",
+      "sha256": "656e27bb9d6f5310afc437e2c1d9fdc35acc49f40cd81d93f0941f2cec6211b6",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_35_decode_layer_out.npy",
+      "sha256": "a482cf22b5fe2d3a20ee3ea10349d49943f4e4e1907d4927b4c06556128f883b",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_35_prefill_layer_in.npy",
+      "sha256": "6ac458fbda44a6958584bf7e9e290ddc8ecd3dece476493d80d529900203c5e2",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_35_prefill_layer_out.npy",
+      "sha256": "f5341720a0a0a4dfdf03c69684c3c719035b86e6ea4319f4bcddab25561812a3",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_36_decode_layer_in.npy",
+      "sha256": "a482cf22b5fe2d3a20ee3ea10349d49943f4e4e1907d4927b4c06556128f883b",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_36_decode_layer_out.npy",
+      "sha256": "3adf8dba3deca879bef598ca287519f7d8fbac89624944a4f2e830a3f61c32bb",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_36_prefill_layer_in.npy",
+      "sha256": "f5341720a0a0a4dfdf03c69684c3c719035b86e6ea4319f4bcddab25561812a3",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_36_prefill_layer_out.npy",
+      "sha256": "856bc7aba831d3bc87233cc5de072d2600cfa6074ca6183a6c835262d331fe96",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_37_decode_layer_in.npy",
+      "sha256": "3adf8dba3deca879bef598ca287519f7d8fbac89624944a4f2e830a3f61c32bb",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_37_decode_layer_out.npy",
+      "sha256": "c0d78934e8e082ce8c6ced9e9d6a54c6f69a626d57c348be850826975276a667",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_37_prefill_layer_in.npy",
+      "sha256": "856bc7aba831d3bc87233cc5de072d2600cfa6074ca6183a6c835262d331fe96",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_37_prefill_layer_out.npy",
+      "sha256": "4a9321cf4d0e3d103380407aa583806aca729dad363ebb6d54899cd32ec0943a",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_38_decode_layer_in.npy",
+      "sha256": "c0d78934e8e082ce8c6ced9e9d6a54c6f69a626d57c348be850826975276a667",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_38_decode_layer_out.npy",
+      "sha256": "15d6bddefeb2441fe0bf00ead7d4dce92eaadbee4f8adc1d58c20ecfceb3f97d",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_38_prefill_layer_in.npy",
+      "sha256": "4a9321cf4d0e3d103380407aa583806aca729dad363ebb6d54899cd32ec0943a",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_38_prefill_layer_out.npy",
+      "sha256": "dd4cb55282268ed91d8c9a32bf14a8832872630f79aebf715ff4ba5b62be127b",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_39_decode_hc_attn_in.npy",
+      "sha256": "15d6bddefeb2441fe0bf00ead7d4dce92eaadbee4f8adc1d58c20ecfceb3f97d",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_39_decode_hc_attn_inject.npy",
+      "sha256": "5990db6092ebce2ecdf7a2ee04c07de9ef3a535c563b9a60dfd74870e89e352d",
+      "shape": [
+        1,
+        4
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_39_decode_hc_attn_mixed.npy",
+      "sha256": "0c6da31428eec026ab6250765a5abfd8d8b84a2d8b94f4778122c8b175120b6f",
+      "shape": [
+        1,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_39_decode_hc_mlp_in.npy",
+      "sha256": "5b8e084950ec691af5425f72f8b52989b332e78ab9ffc556813aa9e30864e518",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_39_decode_hc_mlp_inject.npy",
+      "sha256": "0035ca22dca8b79b3c7ec9e2974d733bd65089d53413c6b847f5d81a8ab1742e",
+      "shape": [
+        1,
+        4
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_39_decode_hc_mlp_mixed.npy",
+      "sha256": "c0eaf69bf2854bd4e8aae26bdbf3805a1c264f370d9cba5668e6a5efc18af87d",
+      "shape": [
+        1,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_39_decode_layer_in.npy",
+      "sha256": "15d6bddefeb2441fe0bf00ead7d4dce92eaadbee4f8adc1d58c20ecfceb3f97d",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_39_decode_layer_out.npy",
+      "sha256": "7abe623e1332522741f86ef5ed20888dad31ec5f1e524deaee6c8ff1e7d50a17",
+      "shape": [
+        1,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_39_decode_moe_in.npy",
+      "sha256": "c0eaf69bf2854bd4e8aae26bdbf3805a1c264f370d9cba5668e6a5efc18af87d",
+      "shape": [
+        1,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_39_decode_moe_out.npy",
+      "sha256": "cc65daf6f5407edfc5aeb27be310b5d864d8e4e60067737c3267e5151363cd93",
+      "shape": [
+        1,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_39_decode_moe_router_probs.npy",
+      "sha256": "2958c5df2453c5f1eeabfb5059d92f9c98dabce6a4d685f2994ac4d5d093ec75",
+      "shape": [
+        1,
+        256
+      ]
+    },
+    {
+      "dtype": "int64",
+      "path": "P2/layer_39_decode_moe_topk_idx.npy",
+      "sha256": "95bcffb7842f7057e8ee504bd6e6fd9c0fee0fc7adc1f0dc1d203cc03639f7b0",
+      "shape": [
+        1,
+        8
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_39_decode_moe_topk_probs.npy",
+      "sha256": "85a6f9b477a5cc8e613582794b7973ca62d73c000aeb9165acfb4c48a3063260",
+      "shape": [
+        1,
+        8
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_39_decode_qsa_in.npy",
+      "sha256": "0c6da31428eec026ab6250765a5abfd8d8b84a2d8b94f4778122c8b175120b6f",
+      "shape": [
+        1,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_39_decode_qsa_k_post_rope.npy",
+      "sha256": "5bba0ea17f78b1c7d0174bc5d76e1a9f5c01a3970a54df943fd057d4148c67fc",
+      "shape": [
+        1,
+        2,
+        24,
+        256
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_39_decode_qsa_out.npy",
+      "sha256": "4bc05f2e9f3c328afbbaf44693aa38d257855209cf11db107bf199bd30fc397a",
+      "shape": [
+        1,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_39_decode_qsa_q_post_rope.npy",
+      "sha256": "031ade65c4e3cd66b0e9ec18e30bb7047c6d7df3f6a582eb1c636c6522b3dd17",
+      "shape": [
+        1,
+        16,
+        1,
+        256
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_39_decode_qsa_v_post_rope.npy",
+      "sha256": "382bd7ebd2291780fb421b6f6b166298ee5bdde03210f3eda8e01a7e21eb1343",
+      "shape": [
+        1,
+        2,
+        24,
+        256
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_39_prefill_hc_attn_in.npy",
+      "sha256": "dd4cb55282268ed91d8c9a32bf14a8832872630f79aebf715ff4ba5b62be127b",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_39_prefill_hc_attn_inject.npy",
+      "sha256": "7c23bbb18d91fb17a9c929f1337b7f4408e1b66daa6137b339dfad713898833b",
+      "shape": [
+        23,
+        4
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_39_prefill_hc_attn_mixed.npy",
+      "sha256": "8f7ff5b17d1ecf067fd9a83637d3e3a3aaabff0d92ce4c7696d5ce6d81b2ae6f",
+      "shape": [
+        23,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_39_prefill_hc_mlp_in.npy",
+      "sha256": "ba2c50a56656dbcb7da41eabfa2c57fccdc5167d6e36289bd015b8230a8d31f9",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_39_prefill_hc_mlp_inject.npy",
+      "sha256": "68ad81db67cd02026ee12228986a23d0804db2cb743487292a19666948985db5",
+      "shape": [
+        23,
+        4
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_39_prefill_hc_mlp_mixed.npy",
+      "sha256": "8fb51709eeb52e8a17b7ebac64d3c61f17e18051011a77d5100b16531d90095e",
+      "shape": [
+        23,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_39_prefill_layer_in.npy",
+      "sha256": "dd4cb55282268ed91d8c9a32bf14a8832872630f79aebf715ff4ba5b62be127b",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_39_prefill_layer_out.npy",
+      "sha256": "c9e9d1d18e9571bea5ebf0d418e1800fac050e5a3de8fefaa187be7d26bf029a",
+      "shape": [
+        23,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_39_prefill_moe_in.npy",
+      "sha256": "8fb51709eeb52e8a17b7ebac64d3c61f17e18051011a77d5100b16531d90095e",
+      "shape": [
+        23,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_39_prefill_moe_out.npy",
+      "sha256": "909bed9f5ebba82f2695c275fb1dc2b9a10f16e91166a10f3fd94c7e71ecfb02",
+      "shape": [
+        23,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_39_prefill_moe_router_probs.npy",
+      "sha256": "1716cf24c06b3d3b8e13af1c209f923c38dd9b01a5bb5055d3a4dc8d5a36a45a",
+      "shape": [
+        23,
+        256
+      ]
+    },
+    {
+      "dtype": "int64",
+      "path": "P2/layer_39_prefill_moe_topk_idx.npy",
+      "sha256": "f58760652e58bf2828cb7b31961ce2ede7ec164b2164b6b2944a2f515d6e3d50",
+      "shape": [
+        23,
+        8
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_39_prefill_moe_topk_probs.npy",
+      "sha256": "57aeb1d16c2799062a44b466e09e84322ee45c8152fc464f2f32bae923c33c32",
+      "shape": [
+        23,
+        8
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_39_prefill_qsa_in.npy",
+      "sha256": "8f7ff5b17d1ecf067fd9a83637d3e3a3aaabff0d92ce4c7696d5ce6d81b2ae6f",
+      "shape": [
+        23,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_39_prefill_qsa_k_post_rope.npy",
+      "sha256": "5df479505dc87251df8be3eee90c0037af01e785c18a49aa4ad4b0b227e6ae0b",
+      "shape": [
+        1,
+        2,
+        23,
+        256
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_39_prefill_qsa_out.npy",
+      "sha256": "033502655538ebce7898a1371001f4ae4243f8d627bdb4cf379ee27b5dcb818a",
+      "shape": [
+        23,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_39_prefill_qsa_q_post_rope.npy",
+      "sha256": "0750aaed13a1452b61b62299fd5f5f2ad75e83002962ebf065145745058d9eb0",
+      "shape": [
+        1,
+        16,
+        23,
+        256
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P2/layer_39_prefill_qsa_v_post_rope.npy",
+      "sha256": "95400278c63977d12b39fdc835a7e350ce574c6fd604229af30cf14d3234c4f3",
+      "shape": [
+        1,
+        2,
+        23,
+        256
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/global_prefill_embed_out.npy",
+      "sha256": "29856e2d05ced35710cd8a011508807d51055528caf4fdcbf1bb92448376711c",
+      "shape": [
+        156,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/global_prefill_final_mixed.npy",
+      "sha256": "b857364764bd7ad5b61a35a1af7c5a9ff89acc9fd76ee896fc3ff1e3f03dd80c",
+      "shape": [
+        156,
+        2048
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/global_prefill_logits.npy",
+      "sha256": "8fefe8385909cee654721ab4e897021d10c6e37ef1420d4a04d9127ab7065b7e",
+      "shape": [
+        156,
+        248320
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/greedy_margins.npy",
+      "sha256": "64d2581ee084aa299117727504e964de33ad024cd930950149375bf54a557a4b",
+      "shape": [
+        32
+      ]
+    },
+    {
+      "dtype": "int64",
+      "path": "P3/greedy_tokens.npy",
+      "sha256": "35dc0d4c80285499561a98285131385c9034f5af6bb904e40af75c6ede032d9c",
+      "shape": [
+        32
+      ]
+    },
+    {
+      "dtype": "int64",
+      "path": "P3/greedy_top1.npy",
+      "sha256": "35dc0d4c80285499561a98285131385c9034f5af6bb904e40af75c6ede032d9c",
+      "shape": [
+        32
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/greedy_top1_logits.npy",
+      "sha256": "3702c605f531a0b7e2bb21665886440076b1dcce24051c8e0d70d795a5c81411",
+      "shape": [
+        32
+      ]
+    },
+    {
+      "dtype": "int64",
+      "path": "P3/greedy_top2.npy",
+      "sha256": "ce1ed833b00245f30f796d04d352eb625b71b0bea74b059553a0e0b110beb895",
+      "shape": [
+        32
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/greedy_top2_logits.npy",
+      "sha256": "d1c0edc24aab2398cd2161982f5a26e7f3c5195a98017e5fe46929151c73dc56",
+      "shape": [
+        32
+      ]
+    },
+    {
+      "dtype": "int64",
+      "path": "P3/ids.npy",
+      "sha256": "785fb7a27223c1be43acd215492fd78274e4c9ee1c6727cd9ab9da1ca416d164",
+      "shape": [
+        156
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/layer_00_prefill_layer_in.npy",
+      "sha256": "a234c8761135c79826114107a4f9944dcdb599ac2c3934044c3f6cd6dfca77db",
+      "shape": [
+        156,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/layer_00_prefill_layer_out.npy",
+      "sha256": "a07fbd0c36b746d101db9168303f3a67ded0f6eaf64533c3d546dea368e53fb1",
+      "shape": [
+        156,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/layer_01_prefill_layer_in.npy",
+      "sha256": "a07fbd0c36b746d101db9168303f3a67ded0f6eaf64533c3d546dea368e53fb1",
+      "shape": [
+        156,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/layer_01_prefill_layer_out.npy",
+      "sha256": "46cac1543d7bdb7a281ff888896a159fd3e45606cd980d43a677293d4dff22e1",
+      "shape": [
+        156,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/layer_02_prefill_layer_in.npy",
+      "sha256": "46cac1543d7bdb7a281ff888896a159fd3e45606cd980d43a677293d4dff22e1",
+      "shape": [
+        156,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/layer_02_prefill_layer_out.npy",
+      "sha256": "0de7627b29089c29e1f3a7cc1fd4ad13cd1b58dac8f80a94cf99fceb93f546d0",
+      "shape": [
+        156,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/layer_03_prefill_layer_in.npy",
+      "sha256": "0de7627b29089c29e1f3a7cc1fd4ad13cd1b58dac8f80a94cf99fceb93f546d0",
+      "shape": [
+        156,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/layer_03_prefill_layer_out.npy",
+      "sha256": "d9820f248f6b451d6b095814f7d2b3142ec19117c342f2eb4e8be585cbb791b1",
+      "shape": [
+        156,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/layer_04_prefill_layer_in.npy",
+      "sha256": "d9820f248f6b451d6b095814f7d2b3142ec19117c342f2eb4e8be585cbb791b1",
+      "shape": [
+        156,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/layer_04_prefill_layer_out.npy",
+      "sha256": "24faeaad0a87dd332c5368c622eb6c3353d73d22cd34d6ecb6930163df680422",
+      "shape": [
+        156,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/layer_05_prefill_layer_in.npy",
+      "sha256": "24faeaad0a87dd332c5368c622eb6c3353d73d22cd34d6ecb6930163df680422",
+      "shape": [
+        156,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/layer_05_prefill_layer_out.npy",
+      "sha256": "fc56fc72b7e34fbe0d7770bb8148c9a760e95753ee417179b1d4d594b878dbad",
+      "shape": [
+        156,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/layer_06_prefill_layer_in.npy",
+      "sha256": "fc56fc72b7e34fbe0d7770bb8148c9a760e95753ee417179b1d4d594b878dbad",
+      "shape": [
+        156,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/layer_06_prefill_layer_out.npy",
+      "sha256": "af6d9c591e023247a231660e106e8d3a97f0f2cf902e9cbf1471d36af73aa570",
+      "shape": [
+        156,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/layer_07_prefill_layer_in.npy",
+      "sha256": "af6d9c591e023247a231660e106e8d3a97f0f2cf902e9cbf1471d36af73aa570",
+      "shape": [
+        156,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/layer_07_prefill_layer_out.npy",
+      "sha256": "9758c18639c5f0d3c486f92967eb00c10bfcc4ef47ccda3be844f01ed2f377e6",
+      "shape": [
+        156,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/layer_08_prefill_layer_in.npy",
+      "sha256": "9758c18639c5f0d3c486f92967eb00c10bfcc4ef47ccda3be844f01ed2f377e6",
+      "shape": [
+        156,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/layer_08_prefill_layer_out.npy",
+      "sha256": "496c07d3ebf6a04104b27de4c81443c98a56635d38c4e6df2031e3f00daca933",
+      "shape": [
+        156,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/layer_09_prefill_layer_in.npy",
+      "sha256": "496c07d3ebf6a04104b27de4c81443c98a56635d38c4e6df2031e3f00daca933",
+      "shape": [
+        156,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/layer_09_prefill_layer_out.npy",
+      "sha256": "0b78d05ec915ba02447f63210ff677e391ba72ea96a09b6704c10f8b87df9050",
+      "shape": [
+        156,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/layer_10_prefill_layer_in.npy",
+      "sha256": "0b78d05ec915ba02447f63210ff677e391ba72ea96a09b6704c10f8b87df9050",
+      "shape": [
+        156,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/layer_10_prefill_layer_out.npy",
+      "sha256": "f6a839ed311289f6970d36017283c8c335266f0f08a81fb4486af9a26f0bb691",
+      "shape": [
+        156,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/layer_11_prefill_layer_in.npy",
+      "sha256": "f6a839ed311289f6970d36017283c8c335266f0f08a81fb4486af9a26f0bb691",
+      "shape": [
+        156,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/layer_11_prefill_layer_out.npy",
+      "sha256": "988e0db043d3e83677731f0b45301f13d5682d390dff91f7d4dc0adc7df369cc",
+      "shape": [
+        156,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/layer_12_prefill_layer_in.npy",
+      "sha256": "988e0db043d3e83677731f0b45301f13d5682d390dff91f7d4dc0adc7df369cc",
+      "shape": [
+        156,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/layer_12_prefill_layer_out.npy",
+      "sha256": "098e7de5f18d935a264bddcad6bf3bcb35c3d3acba74e6ae4ac9105969247da6",
+      "shape": [
+        156,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/layer_13_prefill_layer_in.npy",
+      "sha256": "098e7de5f18d935a264bddcad6bf3bcb35c3d3acba74e6ae4ac9105969247da6",
+      "shape": [
+        156,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/layer_13_prefill_layer_out.npy",
+      "sha256": "01a7dcf2e640b0e57812c5d86ad834655b6a366cb46fd75193165b17bf116546",
+      "shape": [
+        156,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/layer_14_prefill_layer_in.npy",
+      "sha256": "01a7dcf2e640b0e57812c5d86ad834655b6a366cb46fd75193165b17bf116546",
+      "shape": [
+        156,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/layer_14_prefill_layer_out.npy",
+      "sha256": "a766cb1d5b313213248114cd4a4062fe70aabc3b534a6de735cfad004a49573b",
+      "shape": [
+        156,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/layer_15_prefill_layer_in.npy",
+      "sha256": "a766cb1d5b313213248114cd4a4062fe70aabc3b534a6de735cfad004a49573b",
+      "shape": [
+        156,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/layer_15_prefill_layer_out.npy",
+      "sha256": "974b7c6a8f186ed3c7c50c020515450271bf49ac0329a623031459afcfc77e4e",
+      "shape": [
+        156,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/layer_16_prefill_layer_in.npy",
+      "sha256": "974b7c6a8f186ed3c7c50c020515450271bf49ac0329a623031459afcfc77e4e",
+      "shape": [
+        156,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/layer_16_prefill_layer_out.npy",
+      "sha256": "1a36b91d941d5ff3d2e161636abd447e69c62c2f6472e16ef23e44e1872d1ceb",
+      "shape": [
+        156,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/layer_17_prefill_layer_in.npy",
+      "sha256": "1a36b91d941d5ff3d2e161636abd447e69c62c2f6472e16ef23e44e1872d1ceb",
+      "shape": [
+        156,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/layer_17_prefill_layer_out.npy",
+      "sha256": "c332b3ae3289337a6d65f4f2a392c61995c551ae6b1d75678fde95695a100e95",
+      "shape": [
+        156,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/layer_18_prefill_layer_in.npy",
+      "sha256": "c332b3ae3289337a6d65f4f2a392c61995c551ae6b1d75678fde95695a100e95",
+      "shape": [
+        156,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/layer_18_prefill_layer_out.npy",
+      "sha256": "4b590b2df153a9eb6aa002fc7ac81d94bf845542a6b1a5844835b967e5e5bae9",
+      "shape": [
+        156,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/layer_19_prefill_layer_in.npy",
+      "sha256": "4b590b2df153a9eb6aa002fc7ac81d94bf845542a6b1a5844835b967e5e5bae9",
+      "shape": [
+        156,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/layer_19_prefill_layer_out.npy",
+      "sha256": "137d41f2bcc0837e273d4cec0efe679589ffebc315941e7c02ff0c839c8dae47",
+      "shape": [
+        156,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/layer_20_prefill_layer_in.npy",
+      "sha256": "137d41f2bcc0837e273d4cec0efe679589ffebc315941e7c02ff0c839c8dae47",
+      "shape": [
+        156,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/layer_20_prefill_layer_out.npy",
+      "sha256": "ed777b10f750194da33202f0fe5932caa95b6c16fed1fc29cb5275d76319b567",
+      "shape": [
+        156,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/layer_21_prefill_layer_in.npy",
+      "sha256": "ed777b10f750194da33202f0fe5932caa95b6c16fed1fc29cb5275d76319b567",
+      "shape": [
+        156,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/layer_21_prefill_layer_out.npy",
+      "sha256": "897358f6e06cdab0bab577524ee94278765ba83cef40ebb89e028e075f300b0e",
+      "shape": [
+        156,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/layer_22_prefill_layer_in.npy",
+      "sha256": "897358f6e06cdab0bab577524ee94278765ba83cef40ebb89e028e075f300b0e",
+      "shape": [
+        156,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/layer_22_prefill_layer_out.npy",
+      "sha256": "8e2e2eabcdadfb14da742a5c80af800d817d04b374799fc7e783416fcacb8e34",
+      "shape": [
+        156,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/layer_23_prefill_layer_in.npy",
+      "sha256": "8e2e2eabcdadfb14da742a5c80af800d817d04b374799fc7e783416fcacb8e34",
+      "shape": [
+        156,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/layer_23_prefill_layer_out.npy",
+      "sha256": "63045cccaa8dd1768033fed8f813f9a96d10673059428b0f9c2289e43cd03132",
+      "shape": [
+        156,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/layer_24_prefill_layer_in.npy",
+      "sha256": "63045cccaa8dd1768033fed8f813f9a96d10673059428b0f9c2289e43cd03132",
+      "shape": [
+        156,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/layer_24_prefill_layer_out.npy",
+      "sha256": "3fe7809a9566a640a6270d62359f5cd3c5e851a97adfe0179ff15e6aa41913b8",
+      "shape": [
+        156,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/layer_25_prefill_layer_in.npy",
+      "sha256": "3fe7809a9566a640a6270d62359f5cd3c5e851a97adfe0179ff15e6aa41913b8",
+      "shape": [
+        156,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/layer_25_prefill_layer_out.npy",
+      "sha256": "7fdaec344124416921ce822e313d89dc4849ea576c9763533caeb3b77adb46c3",
+      "shape": [
+        156,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/layer_26_prefill_layer_in.npy",
+      "sha256": "7fdaec344124416921ce822e313d89dc4849ea576c9763533caeb3b77adb46c3",
+      "shape": [
+        156,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/layer_26_prefill_layer_out.npy",
+      "sha256": "a243a1b4747a382fd6f7ed71116f6ab6fc070a5be696db677803aec00b771832",
+      "shape": [
+        156,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/layer_27_prefill_layer_in.npy",
+      "sha256": "a243a1b4747a382fd6f7ed71116f6ab6fc070a5be696db677803aec00b771832",
+      "shape": [
+        156,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/layer_27_prefill_layer_out.npy",
+      "sha256": "32136e6fbb34aec43996f4938ce771379d5818b611c7decd318b46de863e113f",
+      "shape": [
+        156,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/layer_28_prefill_layer_in.npy",
+      "sha256": "32136e6fbb34aec43996f4938ce771379d5818b611c7decd318b46de863e113f",
+      "shape": [
+        156,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/layer_28_prefill_layer_out.npy",
+      "sha256": "b64de7f099a26363916dfc42f7c5eb8eb2f996c005a1fa65d3351be4fe07e8a6",
+      "shape": [
+        156,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/layer_29_prefill_layer_in.npy",
+      "sha256": "b64de7f099a26363916dfc42f7c5eb8eb2f996c005a1fa65d3351be4fe07e8a6",
+      "shape": [
+        156,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/layer_29_prefill_layer_out.npy",
+      "sha256": "8e680e8fb3eae9bb50640d4587ef2d71a4850f1fbc54e26c553f36c6104bc497",
+      "shape": [
+        156,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/layer_30_prefill_layer_in.npy",
+      "sha256": "8e680e8fb3eae9bb50640d4587ef2d71a4850f1fbc54e26c553f36c6104bc497",
+      "shape": [
+        156,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/layer_30_prefill_layer_out.npy",
+      "sha256": "7ba84857fbf10c930c4609b10d25fbc2e0142e038d00805b01521c0133e95032",
+      "shape": [
+        156,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/layer_31_prefill_layer_in.npy",
+      "sha256": "7ba84857fbf10c930c4609b10d25fbc2e0142e038d00805b01521c0133e95032",
+      "shape": [
+        156,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/layer_31_prefill_layer_out.npy",
+      "sha256": "b62f10b8ea79458a794f696a89d0c5939b512f1f1c330b6f5ac0eaaaf836ef43",
+      "shape": [
+        156,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/layer_32_prefill_layer_in.npy",
+      "sha256": "b62f10b8ea79458a794f696a89d0c5939b512f1f1c330b6f5ac0eaaaf836ef43",
+      "shape": [
+        156,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/layer_32_prefill_layer_out.npy",
+      "sha256": "b83d887fad92dc0b2229acabe7d4fbbec52f789d2a2f52e8ac72b75d63ed783a",
+      "shape": [
+        156,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/layer_33_prefill_layer_in.npy",
+      "sha256": "b83d887fad92dc0b2229acabe7d4fbbec52f789d2a2f52e8ac72b75d63ed783a",
+      "shape": [
+        156,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/layer_33_prefill_layer_out.npy",
+      "sha256": "ede84f3fc0cfebbc71f6100bf79cc88434e0b7763cef178628466f397e1572be",
+      "shape": [
+        156,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/layer_34_prefill_layer_in.npy",
+      "sha256": "ede84f3fc0cfebbc71f6100bf79cc88434e0b7763cef178628466f397e1572be",
+      "shape": [
+        156,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/layer_34_prefill_layer_out.npy",
+      "sha256": "35cfad7dabd5eba42785634631101e4151001b9c320970fb0fec8d741688482a",
+      "shape": [
+        156,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/layer_35_prefill_layer_in.npy",
+      "sha256": "35cfad7dabd5eba42785634631101e4151001b9c320970fb0fec8d741688482a",
+      "shape": [
+        156,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/layer_35_prefill_layer_out.npy",
+      "sha256": "8c937445fd0f29326d50282276001d1ae9204f4a54a022cb491206a65feac5fe",
+      "shape": [
+        156,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/layer_36_prefill_layer_in.npy",
+      "sha256": "8c937445fd0f29326d50282276001d1ae9204f4a54a022cb491206a65feac5fe",
+      "shape": [
+        156,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/layer_36_prefill_layer_out.npy",
+      "sha256": "04d8275abf49dfaf978778da5b10ba98c1837cac70b77fa77996250967a231f3",
+      "shape": [
+        156,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/layer_37_prefill_layer_in.npy",
+      "sha256": "04d8275abf49dfaf978778da5b10ba98c1837cac70b77fa77996250967a231f3",
+      "shape": [
+        156,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/layer_37_prefill_layer_out.npy",
+      "sha256": "75af8cd0728728f440ae73ee07e4c27ab9b299389d1a39f74088c370c26caa6f",
+      "shape": [
+        156,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/layer_38_prefill_layer_in.npy",
+      "sha256": "75af8cd0728728f440ae73ee07e4c27ab9b299389d1a39f74088c370c26caa6f",
+      "shape": [
+        156,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/layer_38_prefill_layer_out.npy",
+      "sha256": "392cd99f80e5172a0bd15ead8a7c9df6e3aeba8a2e95a603fa394dfdb1519598",
+      "shape": [
+        156,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/layer_39_prefill_layer_in.npy",
+      "sha256": "392cd99f80e5172a0bd15ead8a7c9df6e3aeba8a2e95a603fa394dfdb1519598",
+      "shape": [
+        156,
+        8192
+      ]
+    },
+    {
+      "dtype": "float32",
+      "path": "P3/layer_39_prefill_layer_out.npy",
+      "sha256": "d1787d20a1966f94af60176f68667986432c7f6b08aea47baf5f6c525695322c",
+      "shape": [
+        156,
+        8192
+      ]
+    }
+  ],
+  "manual_loop": "embed -> tile -> 40 layers(ssm_mask=None) -> mx.eval(h) per layer -> mixer -> lm_head",
+  "mlx_lm_version": "0.31.3",
+  "mlx_version": "0.32.2",
+  "mtplx_commit": "3e6782b28173969eeedf4de7210e49edbb83d4b5",
+  "mtplx_tree_sha": "ec17cb7a24a10be1a598846550c7e65a42379ff1",
+  "mx_default_device": "Device(gpu, 0)",
+  "numpy_version": "2.5.5",
+  "pack_config_sha256": "6124051a78cb815804851a9fad89e08dd6e0d2a1a6252386c8909d672f96fc5b",
+  "pack_index_sha256": "d7f0c1bfe4d8b53f666fcda5924831f41c2c25dce612b69e693d4dfb9dfb0a9d",
+  "pack_resolved_sha": "fb6fbb531aa02f02b471deb72026bd719ec4ba81",
+  "prompts": {
+    "P1": {
+      "capture_seconds": 2.2355611249804497,
+      "num_tokens": 1,
+      "prompt_text": "Hello",
+      "raw_prompt": true,
+      "token_ids": [
+        9419
+      ]
+    },
+    "P2": {
+      "capture_seconds": 0.5215939169866033,
+      "decode_token_ids": [
+        561
+      ],
+      "num_tokens": 23,
+      "prompt_text": "The quick brown fox jumps over the lazy dog. In 1492, Columbus sailed the ocean blue.",
+      "raw_prompt": true,
+      "token_ids": [
+        760,
+        3841,
+        13477,
+        37550,
+        33075,
+        888,
+        279,
+        15217,
+        5388,
+        13,
+        733,
+        220,
+        16,
+        19,
+        24,
+        17,
+        11,
+        30773,
+        73155,
+        279,
+        17415,
+        6105,
+        13
+      ]
+    },
+    "P3": {
+      "capture_seconds": 1.2644542080233805,
+      "enable_thinking": false,
+      "encoder": "Qwen4Tokenizer.apply_chat_template via mtplx.chat_encoding.encode_chat_messages",
+      "greedy_steps": 32,
+      "messages": [
+        {
+          "content": "Explain entropy in thermodynamics and information theory, highlighting the key differences and connections between the two definitions. Begin with the physical meaning of entropy in a closed system, then introduce Shannon entropy for a discrete probability distribution. Provide one concrete numerical example for each definition and explain what the numerical value means. Discuss disorder, uncertainty, reversible processes, heat, information content, and why the popular analogy between thermodynamic and informational disorder is useful but limited. Include the relevant formulas, define every symbol, and state the units involved. Finally, describe how statistical mechanics connects the two perspectives through microstates and probabilities. Organize the response into short sections so that the comparison is clear.",
+          "role": "user"
+        }
+      ],
+      "mtp": false,
+      "num_tokens": 156,
+      "prompt_text": "Explain entropy in thermodynamics and information theory, highlighting the key differences and connections between the two definitions. Begin with the physical meaning of entropy in a closed system, then introduce Shannon entropy for a discrete probability distribution. Provide one concrete numerical example for each definition and explain what the numerical value means. Discuss disorder, uncertainty, reversible processes, heat, information content, and why the popular analogy between thermodynamic and informational disorder is useful but limited. Include the relevant formulas, define every symbol, and state the units involved. Finally, describe how statistical mechanics connects the two perspectives through microstates and probabilities. Organize the response into short sections so that the comparison is clear.",
+      "raw_prompt": false,
+      "temperature": 0,
+      "token_ids": [
+        248045,
+        8678,
+        198,
+        24342,
+        286,
+        4879,
+        369,
+        716,
+        310,
+        974,
+        13,
+        248046,
+        198,
+        248045,
+        846,
+        198,
+        814,
+        20139,
+        45918,
+        303,
+        28868,
+        76214,
+        321,
+        1928,
+        9826,
+        11,
+        37306,
+        279,
+        1328,
+        11461,
+        321,
+        12850,
+        1881,
+        279,
+        1330,
+        16954,
+        13,
+        18037,
+        440,
+        279,
+        6745,
+        7063,
+        314,
+        45918,
+        303,
+        264,
+        7629,
+        1785,
+        11,
+        1179,
+        18553,
+        51862,
+        45918,
+        364,
+        264,
+        41755,
+        18356,
+        7731,
+        13,
+        38256,
+        799,
+        13769,
+        33625,
+        3010,
+        364,
+        1754,
+        7044,
+        321,
+        10033,
+        1092,
+        279,
+        33625,
+        869,
+        3254,
+        13,
+        63074,
+        18684,
+        11,
+        25969,
+        11,
+        77333,
+        11036,
+        11,
+        8364,
+        11,
+        1928,
+        2144,
+        11,
+        321,
+        3069,
+        279,
+        5243,
+        53253,
+        1881,
+        28868,
+        57880,
+        321,
+        45077,
+        18684,
+        369,
+        5222,
+        694,
+        6973,
+        13,
+        28763,
+        279,
+        9468,
+        52264,
+        11,
+        6762,
+        1396,
+        7489,
+        11,
+        321,
+        1528,
+        279,
+        7896,
+        6197,
+        13,
+        16864,
+        11,
+        7276,
+        1204,
+        27534,
+        28079,
+        31966,
+        279,
+        1330,
+        37178,
+        1472,
+        7752,
+        31012,
+        321,
+        46608,
+        13,
+        10446,
+        537,
+        279,
+        1965,
+        1083,
+        2716,
+        13753,
+        748,
+        421,
+        279,
+        11960,
+        369,
+        2708,
+        13,
+        248046,
+        198,
+        248045,
+        74455,
+        198,
+        248068,
+        248069
+      ]
+    }
+  },
+  "python_version": "3.13.18",
+  "script_sha256": "f4ca5b54e85fde306efb7b25c90e13ca4ba2375d9f1167543460025cf30c7c43",
+  "timestamp": "2026-12-11T05:56:39.708898+00:00",
+  "verified_source_blobs": {
+    "mtplx/chat_encoding.py": "3cd0083a845a378f43db0a5792e2953a8f539ad1",
+    "mtplx/models/qwen4_exp.py": "d60f3821dbe7fe348ad922c0a8d605d099df736d",
+    "mtplx/runtime.py": "2bf13c2ec30cf6cffc079a9c4a61a9b6c194c426"
+  }
+}

@@ -1,0 +1,134 @@
+{
+  "pass": true,
+  "results": [
+    {
+      "cos": 0.9999999999999536,
+      "max_abs": 2.682209014892578e-7,
+      "pass": true,
+      "rel_l2": 2.0994048674092767e-7,
+      "tensor": "layer_00_gdn_rec_state",
+      "test": "S3c_P2_prefill_isolated_recurrence"
+    },
+    {
+      "cos": 0.999998549050953,
+      "max_abs": 0.00022502243518829346,
+      "pass": true,
+      "rel_l2": 0.0017034964690857907,
+      "tensor": "layer_00_gdn_y",
+      "test": "S3c_P2_prefill_isolated_recurrence"
+    },
+    {
+      "cos": 0.9999808837791552,
+      "max_abs": 0.037462711334228516,
+      "pass": true,
+      "rel_l2": 0.0061927203244533475,
+      "tensor": "layer_00_gdn_out",
+      "test": "S3c_P2_prefill_full_block"
+    },
+    {
+      "cos": 0.9999972054533164,
+      "max_abs": 0.11104774475097656,
+      "pass": true,
+      "rel_l2": 0.0023641426321236608,
+      "tensor": "layer_00_gdn_conv_state",
+      "test": "S3c_P2_prefill_full_block"
+    },
+    {
+      "cos": 0.9999816286797879,
+      "max_abs": 0.019073545932769775,
+      "pass": true,
+      "rel_l2": 0.006205504303074137,
+      "tensor": "layer_00_gdn_out",
+      "test": "S3c_P2_decode_from_prefill_state"
+    },
+    {
+      "cos": 1.0000000000000002,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_00_gdn_out_first_16",
+      "test": "S3c_P2_self_consistency_15_plus_1"
+    },
+    {
+      "cos": 1.0,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_00_gdn_conv_state_first_16",
+      "test": "S3c_P2_self_consistency_15_plus_1"
+    },
+    {
+      "cos": 1.0000000000000002,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_00_gdn_rec_state_first_16",
+      "test": "S3c_P2_self_consistency_15_plus_1"
+    },
+    {
+      "cos": 0.9999999999999378,
+      "max_abs": 9.685754776000977e-8,
+      "pass": true,
+      "rel_l2": 2.1811611478608086e-7,
+      "tensor": "layer_02_gdn_rec_state",
+      "test": "S3c_P2_prefill_isolated_recurrence"
+    },
+    {
+      "cos": 0.9999985652557026,
+      "max_abs": 0.00006034038960933685,
+      "pass": true,
+      "rel_l2": 0.0016952072916461523,
+      "tensor": "layer_02_gdn_y",
+      "test": "S3c_P2_prefill_isolated_recurrence"
+    },
+    {
+      "cos": 0.9999803470634281,
+      "max_abs": 0.014019250869750977,
+      "pass": true,
+      "rel_l2": 0.006272074007507713,
+      "tensor": "layer_02_gdn_out",
+      "test": "S3c_P2_prefill_full_block"
+    },
+    {
+      "cos": 0.9999969764179533,
+      "max_abs": 0.04713726043701172,
+      "pass": true,
+      "rel_l2": 0.0024592175461781926,
+      "tensor": "layer_02_gdn_conv_state",
+      "test": "S3c_P2_prefill_full_block"
+    },
+    {
+      "cos": 0.9999811090563083,
+      "max_abs": 0.005574405193328857,
+      "pass": true,
+      "rel_l2": 0.006170020920832063,
+      "tensor": "layer_02_gdn_out",
+      "test": "S3c_P2_decode_from_prefill_state"
+    },
+    {
+      "cos": 1.0,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_02_gdn_out_first_16",
+      "test": "S3c_P2_self_consistency_15_plus_1"
+    },
+    {
+      "cos": 1.0000000000000002,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_02_gdn_conv_state_first_16",
+      "test": "S3c_P2_self_consistency_15_plus_1"
+    },
+    {
+      "cos": 1.0,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "layer_02_gdn_rec_state_first_16",
+      "test": "S3c_P2_self_consistency_15_plus_1"
+    }
+  ],
+  "slice": "S3c"
+}

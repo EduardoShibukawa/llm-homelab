@@ -1,0 +1,20 @@
+{
+  "ref_file": "docs/tasks/TASK-002-artifacts/dumps/logits_last.npy",
+  "prompt": "Hello",
+  "prompt_ids": [
+    9419
+  ],
+  "ref_argmax": 11,
+  "ref_top5": [
+    11,
+    4858,
+    0,
+    321,
+    660
+  ],
+  "cand_impl": "engine embed+norm_fallback_ones+lm_head (no transformer layers, no HC semantics)",
+  "cand_argmax": 2365,
+  "cand_logit": 3.6612988,
+  "top1_match": false,
+  "note": "Expected mismatch: only embedding+lm_head smoke, missing all 40 layers/HC/GDN/QSA/MoE/rope/kv cache."
+}

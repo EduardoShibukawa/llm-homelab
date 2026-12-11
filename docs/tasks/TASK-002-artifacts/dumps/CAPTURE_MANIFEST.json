@@ -1,0 +1,28 @@
+{
+  "prompt": "Hello",
+  "prompt_ids": [
+    9419
+  ],
+  "tokenizer_class": "Qwen4Tokenizer",
+  "logits_shape": [
+    1,
+    1,
+    248320
+  ],
+  "logits_dtype": "mlx.core.bfloat16",
+  "argmax": 11,
+  "argmax_logit": 14.4375,
+  "top5": [
+    11,
+    4858,
+    0,
+    321,
+    660
+  ],
+  "layer_captures": [],
+  "embed_shape": [
+    1,
+    1,
+    2048
+  ]
+}

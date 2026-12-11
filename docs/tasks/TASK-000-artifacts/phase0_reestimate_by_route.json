@@ -1,0 +1,85 @@
+{
+  "task": "TASK-000 item 20",
+  "scope": "Fase 0 only (PLANO_ENGINE.md:275-288). Fusão de kernels = Fase 4 (fora do escopo).",
+  "criterio_contagem_kernels_fundidos": "Uma função exportada em mtplx.kernels/* = 1 kernel fundido (critério: kernel_mtplx contém 'mtplx.kernels' no inventário). Não agrupa variantes do mesmo kernel.",
+  "routes": {
+    "mlx_c_hibrida": {
+      "premissa": "Reusa kernels Metal do MLX (quantized_matmul, rms_norm, conv1d, gather_qmm, matmul, softmax). Fase 0 = kernels individuais corretos e lentos. Fusão = Fase 4.",
+      "unidades_trabalho_fase_0": [
+        "91 ops individuais (kernels não fundidos) — MLX cobre ~80% via quantized_matmul, rms_norm, conv1d, gather_qmm, matmul, softmax",
+        "Loader + sidecar: safetensors streaming, n-gram SSD mmap",
+        "Tokenizer/Encoder: tiktoken.model, encoding_qwen4.py",
+        "Sampling/API + Paridade: top-k/p/temp, HTTP/SSE server, KL, top-1, erro relativo, golden tests"
+      ],
+      "total_kernels_fundidos_fase_4": 24,
+      "total_unidades_trabalho_fase_0": 95,
+      "fatores_esforco": "qualitativos (ops individuais x complexidade, integração MLX, paridade). Fusão (24 kernels) é trabalho Fase 4.",
+      "semanas_estimadas": null,
+      "observacao": "Não é possível derivar semanas sem base quantitativa (dias/op, taxa reuso MLX, margem risco, velocidade equipe). Inventário real dá 24 kernels mtplx.kernels (QSA 11, GDN 6, HC 4, MoE 3). Critério: kernels em mtplx.kernels/* com implementação Metal fundida."
+    },
+    "do_zero": {
+      "premissa": "Implementa todos os Metal shaders, dispatch, memory management sem MLX.",
+      "diferencial_vs_mlx_c": "+Metal shaders custom (91 ops Fase 0 + 24 kernels Fase 4), +dispatch pipeline, +memory mgmt, -MLX dependency",
+      "unidades_trabalho_adicionais_fase_0": [
+        "91 ops individuais: Metal shaders para quantized_matmul 4/8-bit, rms_norm, conv1d, gather_qmm, matmul, softmax (MLX não reusado)",
+        "Dispatch pipeline próprio (command buffers, synchronization)",
+        "Memory management próprio (allocators, pools, COW)"
+      ],
+      "unidades_trabalho_adicionais_fase_4": [
+        "Metal shaders custom para 24 kernels fundidos (mtplx.kernels)",
+        "Graph capture próprio (sem mx.compile)"
+      ],
+      "total_unidades_trabalho_fase_0": 95,
+      "total_unidades_trabalho_fase_4": 24,
+      "justificativa_mesmas_unidades_fase_0": "A Fase 0 em ambas rotas corresponde às mesmas 91 ops individuais + 4 integrações definidas no escopo da Fase 0 (PLANO_ENGINE.md:275-288). A diferença entre rotas está na IMPLEMENTAÇÃO dessas 95 unidades: mlx-c reusa kernels MLX (~80%), enquanto do zero exige escrever os Metal shaders correspondentes. As 95 unidades de TRABALHO são as mesmas; o ESFORÇO por unidade difere.",
+      "fatores_esforco": "qualitativos (shader effort, dispatch overhead, memory mgmt effort)",
+      "semanas_estimadas": null,
+      "observacao": "Não é possível derivar semanas sem base quantitativa (shader/semana, dispatch/semana, memory mgmt/semana). Fase 0 = 95 unidades (91 ops + 4 integrações); Fase 4 = 24 kernels fundidos."
+    }
+  },
+  "premissas_fatores_fonte": [
+    {"premissa": "24 kernels fundidos MTPLX (mtplx.kernels)", "fator": "Inventário corrigido (91 ops → 24 mtplx.kernels)", "fonte": "op_inventory_qwen4_exp.json"},
+    {"premissa": "MLX cobre 80%+ kernels individuais", "fator": "mx.quantized_matmul, rms_norm, conv1d, gather_qmm, matmul, softmax", "fonte": "qwen4_exp.py imports"},
+    {"premissa": "Quantized matmul 4/8-bit", "fator": "282 overrides 8-bit g64 no pack", "fonte": "config.json quantization"},
+    {"premissa": "Tokenizer real", "fator": "tiktoken.model, encoding_qwen4.py", "fonte": "Pack assets"},
+    {"premissa": "Encoder real", "fator": "encoding_qwen4.py (1.165 linhas)", "fonte": "Pack assets"},
+    {"premissa": "Paridade critérios", "fator": "KL<1e-3, top-1≥99.5%, rel_err<1e-2", "fonte": "PLANO_ENGINE.md"},
+    {"premissa": "Validação objetiva", "fator": "make test, pytest", "fonte": "CI scripts"}
+  ],
+  "reconciliacao_24_vs_27": {
+    "explicacao": "O número 27 (r6) vinha de contagem por componente que incluía itens fora de mtplx.kernels. A diferença real vem de: HC 6→4 (r6 contava hc_prefill_write e hc_fused_read_rows_v2, não são mtplx.kernels); MTP 1→0 (r6 contava mtp_attention; r8 corrige: usa DecoderLayer, não é kernel mtplx.kernels). QSA (11), GDN (6), HC (4), MoE (3) = 24. PLE/RoPE = 0.",
+    "detalhe_por_componente": {
+      "QSA": 11,
+      "GDN": 6,
+      "HC": 4,
+      "MoE": 3,
+      "MTP": 0,
+      "PLE": 0,
+      "RoPE": 0
+    },
+    "nota": "MTP (mtp_attention) usa DecoderLayer, não é kernel mtplx.kernels. PLE/RoPE não têm kernels em mtplx.kernels. A soma correta é 11+6+4+3 = 24 kernels mtplx.kernels."
+  },
+  "reconciliacao_estimativas_anteriores": {
+    "status": "TODAS REJEITADAS - não derivam da Fase 0 pura",
+    "estimativas_rejeitadas": [
+      {"estimativa": "6-10 semanas (mlx-c)", "motivo": "Inclui fusão kernels (Fase 4), graph capture"},
+      {"estimativa": "14-22 semanas (do zero)", "motivo": "Inclui fases 3, 4, 5"},
+      {"estimativa": "23 semanas (mlx-c híbrida)", "motivo": "Constante sem derivação, inclui Fase 4/5"},
+      {"estimativa": "54 semanas (do zero)", "motivo": "Constante sem derivação, inclui Fase 3/4/5"}
+    ],
+    "conclusao": "Fase 0 pura não permite derivação de semanas sem premissas quantitativas de produtividade"
+  },
+  "recomendacao": [
+    "Rastrear em unidades de trabalho Fase 0: 91 ops individuais + 4 integrações = 95 unidades",
+    "Rastrear em unidades de trabalho Fase 4: 24 kernels fundidos (mtplx.kernels: QSA 11, GDN 6, HC 4, MoE 3)",
+    "Medir velocidade empírica: concluir 1 op individual + integração → medir tempo real → extrapolar Fase 0; concluir 1 kernel fundido → medir Fase 4",
+    "Não fixar semanas a priori: sem medição empírica, qualquer número é especulativo",
+    "Marcar estimativas anteriores (6-10, 14-22, 23, 54) como REJEITADAS para planejamento"
+  ],
+  "compatibilidade_escopo": {
+    "kernels_fundidos_na_fase_0": false,
+    "justificativa": "PLANO_ENGINE.md:275-288 define Fase 0 como 'kernels corretos e lentos'. Fusão de kernels = Fase 4. Kernels fundidos do inventário são TRABALHO DA FASE 4, não Fase 0. A Fase 0 implementa kernels individuais (não fundidos) + integrações.",
+    "unidades_fase_0_real": "91 ops individuais (não fundidas) + 4 integrações = 95 unidades de trabalho Fase 0",
+    "contagem_dupla_resolvida": "As 24 ops fundidas do inventário são um subconjunto das 91 ops (24 ⊂ 91). Nas 91 aparecem como ops não fundidas; na Fase 4 a fusão é retrabalho sobre essas mesmas ops. Não há sobreposição na contagem de unidades de trabalho: Fase 0 = 91 ops individuais + 4 integrações = 95; Fase 4 = 24 kernels fundidos (retrabalho de fusão)."
+  }
+}

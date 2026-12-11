@@ -1,0 +1,75 @@
+{
+  "chain_kl_limit": 0.001,
+  "chain_kl_ref_to_candidate": 0.0,
+  "chain_top5": [
+    11,
+    4858,
+    0,
+    321,
+    660
+  ],
+  "direct_top5": [
+    11,
+    4858,
+    0,
+    321,
+    660
+  ],
+  "elapsed_seconds": 0.402713792,
+  "elapsed_seconds_limit": 10.0,
+  "head_thresholds": {
+    "rel_l2": 0.005,
+    "top5_equal": true
+  },
+  "hyper_shape": [
+    8192
+  ],
+  "logits_shape": [
+    248320
+  ],
+  "mixed_shape": [
+    2048
+  ],
+  "mixer_thresholds": {
+    "max_abs": 0.25,
+    "rel_l2": 0.005
+  },
+  "pass": true,
+  "precision": "f32",
+  "reference_top5": [
+    11,
+    4858,
+    0,
+    321,
+    660
+  ],
+  "reports": [
+    {
+      "cos": 1.0000000000000002,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "top_mixer(layer_39_out) vs final_mixed",
+      "test": "real_pack_plumbing_top_mixer"
+    },
+    {
+      "cos": 1.0000000000000002,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "lm_head(final_mixed) vs logits_last",
+      "test": "real_pack_plumbing_top_mixer"
+    },
+    {
+      "cos": 1.0000000000000002,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "lm_head(top_mixer(layer_39_out)) vs logits_last",
+      "test": "real_pack_plumbing_top_mixer"
+    }
+  ],
+  "slice": "S1",
+  "source": "docs/tasks/TASK-002-artifacts/dumps (v1)",
+  "test": "real_pack_plumbing_top_mixer"
+}
