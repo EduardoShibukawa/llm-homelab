@@ -1,0 +1,310 @@
+{
+  "test": "v0_infra",
+  "pack": "/Users/shibuka/.cache/llm-homelab/pack-aligned",
+  "pass": true,
+  "protocol": {
+    "processes": 3,
+    "chains_per_process": 23,
+    "median_of": [
+      "dispatch_encode_us",
+      "gemv_gbps_p50",
+      "gemv_us_per_dispatch",
+      "gemv_chain_gpu_ms_p50"
+    ]
+  },
+  "device": {
+    "name": "Apple M3 Max",
+    "max_buffer_length": 30150672384,
+    "recommended_max_working_set_size": 40200896512,
+    "has_unified_memory": true
+  },
+  "nocopy": {
+    "probe_file": "model-00002-of-00005.safetensors",
+    "probe_bytes": 4294885376,
+    "rss_before_bytes": 12959744,
+    "rss_after_bytes": 12992512,
+    "rss_delta_bytes": 32768,
+    "rss_limit_bytes": 52428800,
+    "pass": true
+  },
+  "pack_map": {
+    "mapped_bytes": 21652324352,
+    "files": [
+      "model-00001-of-00005.safetensors",
+      "model-00002-of-00005.safetensors",
+      "model-00003-of-00005.safetensors",
+      "model-00004-of-00005.safetensors",
+      "model-00005-of-00005.safetensors",
+      "mtp.safetensors"
+    ],
+    "skipped_files": [
+      "ngram-table.safetensors"
+    ],
+    "tensors": 2116,
+    "tensors_aligned_256b": 2116,
+    "largest_file_bytes": 4294885376
+  },
+  "dispatch": {
+    "trivial_dispatches": 1000,
+    "trivial_encode_us_per_dispatch": 0.16691499999999998,
+    "trivial_gpu_us_per_dispatch": 3.420499968342483,
+    "realistic_dispatches": 1000,
+    "realistic_encode_us_per_dispatch": 0.295625,
+    "realistic_gpu_us_per_dispatch": 11.52883330360055,
+    "encode_target_us": 5.0,
+    "encode_gate_us": 10.0,
+    "pass": true,
+    "notes": "dentro do alvo de 5 µs (marco V-M0)"
+  },
+  "gemv": {
+    "tensor": "language_model.model.layers.0.linear_attn.in_proj_qkv",
+    "rows": 8192,
+    "k": 2048,
+    "group_size": 64,
+    "bits": 4,
+    "bytes_per_dispatch": 9445376,
+    "tensors_per_chain": 30,
+    "repetitions": 21,
+    "chain_gpu_ms_p50": 0.8995416574180126,
+    "chain_gpu_us_per_dispatch": 29.98472191393375,
+    "chain_gbps_p50": 315.0062897735523,
+    "chain_gbps_min": 300.6751401993352,
+    "single_tensor_gpu_us_per_dispatch": 18.6951250070706,
+    "single_tensor_gbps": 505.2320322237859,
+    "gbps_target": 250.0,
+    "pass": true
+  },
+  "metrics": {
+    "V0.dispatch_encode_us": 0.16691499999999998,
+    "V0.gemv_spike_real_gbps": 315.0062897735523,
+    "V0.nocopy_rss_delta_bytes": 32768,
+    "V0.mapped_pack_bytes": 21652324352
+  },
+  "runs": [
+    {
+      "repetition": 0,
+      "device": {
+        "name": "Apple M3 Max",
+        "max_buffer_length": 30150672384,
+        "recommended_max_working_set_size": 40200896512,
+        "has_unified_memory": true
+      },
+      "pass": true,
+      "rss_before_bytes": 13123584,
+      "rss_after_bytes": 13156352,
+      "rss_delta_bytes": 32768,
+      "mapped_bytes": 21652324352,
+      "mapped_files": [
+        "model-00001-of-00005.safetensors",
+        "model-00002-of-00005.safetensors",
+        "model-00003-of-00005.safetensors",
+        "model-00004-of-00005.safetensors",
+        "model-00005-of-00005.safetensors",
+        "mtp.safetensors"
+      ],
+      "mapped_tensors": 2116,
+      "tensors_aligned_256b": 2116,
+      "skipped_files": [
+        "ngram-table.safetensors"
+      ],
+      "largest_file_bytes": 4294885376,
+      "gemv_rows": 8192,
+      "gemv_k": 2048,
+      "gemv_bytes_per_dispatch": 9445376,
+      "gemv_tensors_per_chain": 30,
+      "dispatch_encode_us": 0.178707,
+      "dispatch_encode_us_realistic": 0.295625,
+      "dispatch_gpu_us_trivial": 3.29670833889395,
+      "dispatch_gpu_us_realistic": 11.826000059954822,
+      "gemv_chain_gpu_ms_p50": 0.9248750284314156,
+      "gemv_us_per_dispatch": 30.82916761438052,
+      "gemv_gbps_p50": 306.3779119224136,
+      "gemv_gbps_min": 296.4934725528509,
+      "gemv_gbps_single": 472.50800924865587,
+      "gemv_single_us_per_dispatch": 19.989874912425876,
+      "determinism_bit_identical": true,
+      "parity_rows": [
+        {
+          "test": "V0b.gemv_spike_real",
+          "tensor": "language_model.model.layers.0.linear_attn.in_proj_qkv (N=8192, K=2048, q4/g64)",
+          "tier": "T1",
+          "mismatch_frac": 0.0,
+          "max_ulp_bf16": 0,
+          "rel_l2": 1.1616420637104401e-7,
+          "max_abs": 2.2351741790771484e-8,
+          "pass": true
+        },
+        {
+          "test": "V0b.gemv_naive_pack",
+          "tensor": "language_model.model.layers.0.linear_attn.in_proj_qkv (N=8192, K=2048, q4/g64) — caminho lento",
+          "tier": "T0",
+          "mismatch_frac": 0.0,
+          "max_ulp_bf16": 0,
+          "rel_l2": 4.144691484069618e-8,
+          "max_abs": 7.450580596923828e-9,
+          "pass": true
+        },
+        {
+          "test": "V0b.scale_f32",
+          "tensor": "activation",
+          "tier": "T0",
+          "mismatch_frac": 0.0,
+          "max_ulp_bf16": 0,
+          "rel_l2": 0.0,
+          "max_abs": 0.0,
+          "pass": true
+        }
+      ]
+    },
+    {
+      "repetition": 1,
+      "device": {
+        "name": "Apple M3 Max",
+        "max_buffer_length": 30150672384,
+        "recommended_max_working_set_size": 40200896512,
+        "has_unified_memory": true
+      },
+      "pass": true,
+      "rss_before_bytes": 12910592,
+      "rss_after_bytes": 12943360,
+      "rss_delta_bytes": 32768,
+      "mapped_bytes": 21652324352,
+      "mapped_files": [
+        "model-00001-of-00005.safetensors",
+        "model-00002-of-00005.safetensors",
+        "model-00003-of-00005.safetensors",
+        "model-00004-of-00005.safetensors",
+        "model-00005-of-00005.safetensors",
+        "mtp.safetensors"
+      ],
+      "mapped_tensors": 2116,
+      "tensors_aligned_256b": 2116,
+      "skipped_files": [
+        "ngram-table.safetensors"
+      ],
+      "largest_file_bytes": 4294885376,
+      "gemv_rows": 8192,
+      "gemv_k": 2048,
+      "gemv_bytes_per_dispatch": 9445376,
+      "gemv_tensors_per_chain": 30,
+      "dispatch_encode_us": 0.163047,
+      "dispatch_encode_us_realistic": 0.286673,
+      "dispatch_gpu_us_trivial": 3.420499968342483,
+      "dispatch_gpu_us_realistic": 9.541125036776066,
+      "gemv_chain_gpu_ms_p50": 0.8995416574180126,
+      "gemv_us_per_dispatch": 29.98472191393375,
+      "gemv_gbps_p50": 315.0062897735523,
+      "gemv_gbps_min": 300.6751401993352,
+      "gemv_gbps_single": 505.2320322237859,
+      "gemv_single_us_per_dispatch": 18.6951250070706,
+      "determinism_bit_identical": true,
+      "parity_rows": [
+        {
+          "test": "V0b.gemv_spike_real",
+          "tensor": "language_model.model.layers.0.linear_attn.in_proj_qkv (N=8192, K=2048, q4/g64)",
+          "tier": "T1",
+          "mismatch_frac": 0.0,
+          "max_ulp_bf16": 0,
+          "rel_l2": 1.1616420637104401e-7,
+          "max_abs": 2.2351741790771484e-8,
+          "pass": true
+        },
+        {
+          "test": "V0b.gemv_naive_pack",
+          "tensor": "language_model.model.layers.0.linear_attn.in_proj_qkv (N=8192, K=2048, q4/g64) — caminho lento",
+          "tier": "T0",
+          "mismatch_frac": 0.0,
+          "max_ulp_bf16": 0,
+          "rel_l2": 4.144691484069618e-8,
+          "max_abs": 7.450580596923828e-9,
+          "pass": true
+        },
+        {
+          "test": "V0b.scale_f32",
+          "tensor": "activation",
+          "tier": "T0",
+          "mismatch_frac": 0.0,
+          "max_ulp_bf16": 0,
+          "rel_l2": 0.0,
+          "max_abs": 0.0,
+          "pass": true
+        }
+      ]
+    },
+    {
+      "repetition": 2,
+      "device": {
+        "name": "Apple M3 Max",
+        "max_buffer_length": 30150672384,
+        "recommended_max_working_set_size": 40200896512,
+        "has_unified_memory": true
+      },
+      "pass": true,
+      "rss_before_bytes": 12959744,
+      "rss_after_bytes": 12992512,
+      "rss_delta_bytes": 32768,
+      "mapped_bytes": 21652324352,
+      "mapped_files": [
+        "model-00001-of-00005.safetensors",
+        "model-00002-of-00005.safetensors",
+        "model-00003-of-00005.safetensors",
+        "model-00004-of-00005.safetensors",
+        "model-00005-of-00005.safetensors",
+        "mtp.safetensors"
+      ],
+      "mapped_tensors": 2116,
+      "tensors_aligned_256b": 2116,
+      "skipped_files": [
+        "ngram-table.safetensors"
+      ],
+      "largest_file_bytes": 4294885376,
+      "gemv_rows": 8192,
+      "gemv_k": 2048,
+      "gemv_bytes_per_dispatch": 9445376,
+      "gemv_tensors_per_chain": 30,
+      "dispatch_encode_us": 0.16691499999999998,
+      "dispatch_encode_us_realistic": 0.298417,
+      "dispatch_gpu_us_trivial": 3.43300006352365,
+      "dispatch_gpu_us_realistic": 11.52883330360055,
+      "gemv_chain_gpu_ms_p50": 0.8979999693110585,
+      "gemv_us_per_dispatch": 29.933332310368616,
+      "gemv_gbps_p50": 315.54709318909386,
+      "gemv_gbps_min": 312.93348617600526,
+      "gemv_gbps_single": 506.78848827483034,
+      "gemv_single_us_per_dispatch": 18.637708271853626,
+      "determinism_bit_identical": true,
+      "parity_rows": [
+        {
+          "test": "V0b.gemv_spike_real",
+          "tensor": "language_model.model.layers.0.linear_attn.in_proj_qkv (N=8192, K=2048, q4/g64)",
+          "tier": "T1",
+          "mismatch_frac": 0.0,
+          "max_ulp_bf16": 0,
+          "rel_l2": 1.1616420637104401e-7,
+          "max_abs": 2.2351741790771484e-8,
+          "pass": true
+        },
+        {
+          "test": "V0b.gemv_naive_pack",
+          "tensor": "language_model.model.layers.0.linear_attn.in_proj_qkv (N=8192, K=2048, q4/g64) — caminho lento",
+          "tier": "T0",
+          "mismatch_frac": 0.0,
+          "max_ulp_bf16": 0,
+          "rel_l2": 4.144691484069618e-8,
+          "max_abs": 7.450580596923828e-9,
+          "pass": true
+        },
+        {
+          "test": "V0b.scale_f32",
+          "tensor": "activation",
+          "tier": "T0",
+          "mismatch_frac": 0.0,
+          "max_ulp_bf16": 0,
+          "rel_l2": 0.0,
+          "max_abs": 0.0,
+          "pass": true
+        }
+      ]
+    }
+  ]
+}

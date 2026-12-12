@@ -316,13 +316,18 @@
       "file": "docs/tasks/TASK-002-artifacts/dumps/v2/compare_S3b.json",
       "kind": "max_rel_l2",
       "direction": "min",
-      "best": 0.0882078430007042,
+      "best": 0.08820783394206468,
       "eps": 1e-07,
       "history": [
         {
           "date": "2026-12-11T19:16",
           "from": 1.0,
           "to": 0.0882078430007042
+        },
+        {
+          "date": "2026-12-12T07:21",
+          "from": 0.0882078430007042,
+          "to": 0.08820783394206468
         }
       ]
     },

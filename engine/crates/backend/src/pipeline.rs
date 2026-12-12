@@ -182,6 +182,50 @@ mod tests {
     use super::*;
 
     #[test]
+    fn cache_compiles_once_per_key_and_specializes() {
+        let ctx = match MetalContext::new() {
+            Ok(ctx) => ctx,
+            Err(error) => {
+                eprintln!("skip: no Metal device ({error})");
+                return;
+            }
+        };
+        // `SCALE` é uma function constant de escopo de arquivo: o nome da
+        // constante no PipelineKey tem de ser exatamente esse identificador.
+        const SOURCE: &str = r#"
+            #include <metal_stdlib>
+            using namespace metal;
+            constant uint SCALE [[function_constant(0)]];
+            kernel void unit_kernel(device float* out [[buffer(0)]],
+                                    constant uint& n [[buffer(1)]],
+                                    uint tid [[thread_position_in_grid]]) {
+                if (tid < n) out[tid] = float(tid);
+            }
+            kernel void unit_const(device float* out [[buffer(0)]],
+                                   constant uint& n [[buffer(1)]],
+                                   uint tid [[thread_position_in_grid]]) {
+                if (tid < n) out[tid] = float(tid) * float(SCALE);
+            }
+        "#;
+        let cache = PipelineCache::new(&ctx, SOURCE).expect("compile the unit library");
+        let plain = PipelineKey::new("unit_kernel");
+        cache.get(&plain).expect("plain pipeline");
+        cache.get(&plain).expect("plain pipeline (cached)");
+        assert_eq!(cache.compiled_count(), 1, "same key must be compiled once");
+
+        let scaled_a = PipelineKey::new("unit_const").with("SCALE", ConstValue::U32(1));
+        let scaled_b = PipelineKey::new("unit_const").with("SCALE", ConstValue::U32(2));
+        cache.get(&scaled_a).expect("scaled 1");
+        cache.get(&scaled_a).expect("scaled 1 (cached)");
+        cache.get(&scaled_b).expect("scaled 2");
+        assert_eq!(
+            cache.compiled_count(),
+            3,
+            "each distinct function-constant set is a different pipeline"
+        );
+    }
+
+    #[test]
     fn keys_differ_by_constants() {
         let plain = PipelineKey::new("k");
         let specialized = PipelineKey::new("k").with("BLOCK", ConstValue::U32(16));

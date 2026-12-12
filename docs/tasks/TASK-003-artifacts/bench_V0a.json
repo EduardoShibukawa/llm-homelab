@@ -2,12 +2,12 @@
   "pass": true,
   "report": {
     "aligned_files": 6,
-    "bytes_written": 21681475544,
+    "bytes_written": 0,
     "destination": "/Users/shibuka/.cache/llm-homelab/pack-aligned",
     "files": 32,
-    "generation_seconds": 251.223369458,
+    "generation_seconds": 0.002596792,
     "manifest": "/Users/shibuka/Projetos/llm-homelab/engine/crates/loader/../../../docs/tasks/TASK-003-artifacts/pack_aligned_manifest.json",
-    "reused": false,
+    "reused": true,
     "source": "/Users/shibuka/.mtplx/models/Youssofal--Qwen4-35B-A3B-MTPLX-Bare-Speed",
     "tensors": 2119
   },

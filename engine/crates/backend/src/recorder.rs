@@ -71,12 +71,12 @@ impl<'a> Recorder<'a> {
     /// Start a fresh command buffer (and encoder) for the next step.
     pub fn begin_step(&mut self) -> Result<()> {
         self.finish_encoding()?;
-        if let Some(previous) = self.buffer.take() {
-            if previous.status() != MTLCommandBufferStatus::Completed {
-                return Err(anyhow!(
-                    "previous command buffer was neither waited nor completed"
-                ));
-            }
+        if let Some(previous) = self.buffer.take()
+            && previous.status() != MTLCommandBufferStatus::Completed
+        {
+            return Err(anyhow!(
+                "previous command buffer was neither waited nor completed"
+            ));
         }
         self.buffer = Some(self.ctx.command_buffer()?);
         Ok(())
@@ -191,10 +191,9 @@ impl<'a> Recorder<'a> {
                 .ok_or_else(|| anyhow!("no compute encoder"))?;
             self.encoder = Some(encoder);
         }
-        Ok(self
-            .encoder
+        self.encoder
             .as_ref()
-            .ok_or_else(|| anyhow!("recorder lost its encoder"))?)
+            .ok_or_else(|| anyhow!("recorder lost its encoder"))
     }
 }
 

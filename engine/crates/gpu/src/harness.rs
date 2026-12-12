@@ -9,8 +9,10 @@
 //! ```
 //!
 //! Tiers are the ones fixed by the V1 plan, §2:
-//! - `T0` (exato): bit-identical at BF16 granularity (kernels that port the
-//!   MLX order of operations without transcendentals);
+//! - `T0` (exato): identical after rounding to BF16 — `mismatch_frac == 0` and
+//!   `max_ulp_bf16 == 0` (kernels that port the MLX order of operations without
+//!   transcendentais). `rel_l2` fica apenas informativo: dois f32 que caem no
+//!   mesmo BF16 são indistinguíveis para o engine;
 //! - `T1` (≤ 1 ULP BF16): `max_ulp_bf16 <= 1`, `mismatch_frac <= 1e-3` for
 //!   linear ops (or `<= 2e-2` with `exp/sigmoid/softplus/silu/cos/sin/rsqrt`),
 //!   `rel_l2 <= 3e-3`;
@@ -45,7 +47,8 @@ pub enum TierKind {
 pub struct Tier {
     pub kind: TierKind,
     pub mismatch_frac_limit: f64,
-    pub rel_l2_limit: f64,
+    /// `None` = `rel_l2` apenas informativo (T0 julga pelos bits de BF16).
+    pub rel_l2_limit: Option<f64>,
     pub max_ulp_bf16: u32,
 }
 
@@ -53,21 +56,21 @@ impl Tier {
     pub const T0: Tier = Tier {
         kind: TierKind::Exact,
         mismatch_frac_limit: 0.0,
-        rel_l2_limit: 0.0,
+        rel_l2_limit: None,
         max_ulp_bf16: 0,
     };
 
     pub const T1: Tier = Tier {
         kind: TierKind::Linear,
         mismatch_frac_limit: 1e-3,
-        rel_l2_limit: 3e-3,
+        rel_l2_limit: Some(3e-3),
         max_ulp_bf16: 1,
     };
 
     pub const T1_TRANSCENDENTAL: Tier = Tier {
         kind: TierKind::Transcendental,
         mismatch_frac_limit: 2e-2,
-        rel_l2_limit: 3e-3,
+        rel_l2_limit: Some(3e-3),
         max_ulp_bf16: 1,
     };
 
@@ -75,8 +78,9 @@ impl Tier {
     pub const fn t2(rel_l2_limit: f64) -> Tier {
         Tier {
             kind: TierKind::State,
-            mismatch_frac_limit: 1e-3,
-            rel_l2_limit,
+            // Estado f32: o critério é o rel_l2; BF16 não é a granularidade.
+            mismatch_frac_limit: f64::INFINITY,
+            rel_l2_limit: Some(rel_l2_limit),
             max_ulp_bf16: u32::MAX,
         }
     }
@@ -185,7 +189,9 @@ pub fn compare(
     let measured = metrics(reference, candidate);
     let pass = measured.max_ulp_bf16 <= tier.max_ulp_bf16
         && measured.mismatch_frac <= tier.mismatch_frac_limit + f64::EPSILON
-        && measured.rel_l2 <= tier.rel_l2_limit;
+        && tier
+            .rel_l2_limit
+            .is_none_or(|limit| measured.rel_l2 <= limit);
     ParityRow {
         test: test.into(),
         tensor: tensor.into(),
@@ -288,6 +294,23 @@ mod tests {
         let candidate = vec![1.5f32, 2.5, 3.5];
         let row = compare(Tier::T1, "unit", "c", &reference, &candidate);
         assert!(!row.pass);
-        assert!(row.rel_l2 > Tier::T1.rel_l2_limit);
+        assert!(row.rel_l2 > Tier::T1.rel_l2_limit.unwrap());
+    }
+
+    #[test]
+    fn t0_judges_bf16_bits_not_f32_bits() {
+        // O caminho lento da V0b é bit-idêntico em BF16 (mismatch 0, ULP 0) mas
+        // difere do oráculo em ~4e-8 de rel_l2 por contração FMA: T0 tem de
+        // passar, porque BF16 não vê a diferença.
+        let reference = vec![1.0f32; 64];
+        let mut candidate = reference.clone();
+        candidate[3] = f32::from_bits(1.0f32.to_bits() + 4);
+        let row = compare(Tier::T0, "unit", "f32-noise", &reference, &candidate);
+        assert!(row.pass, "{row:?}");
+        assert!(row.mismatch_frac == 0.0 && row.max_ulp_bf16 == 0);
+        // Um passo de BF16 inteiro, no entanto, quebra o T0.
+        candidate[3] = 1.0 + 2.0f32.powi(-7);
+        let row = compare(Tier::T0, "unit", "one-bf16-step", &reference, &candidate);
+        assert!(!row.pass);
     }
 }

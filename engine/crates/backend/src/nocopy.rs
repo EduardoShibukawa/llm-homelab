@@ -64,7 +64,7 @@ impl NoCopyRegion {
             return Err(anyhow!("cannot map empty file {}", path.display()));
         }
         let page = page_size();
-        if len % page != 0 {
+        if !len.is_multiple_of(page) {
             return Err(anyhow!(
                 "{} has {} bytes, not a multiple of the {page} B page size: \
                  pad the pack before using no-copy buffers",
@@ -76,7 +76,7 @@ impl NoCopyRegion {
             .with_context(|| format!("mmap {}", path.display()))?;
         let ptr = std::ptr::NonNull::new(mmap.as_ptr() as *mut std::ffi::c_void)
             .ok_or_else(|| anyhow!("null mapping for {}", path.display()))?;
-        if (ptr.as_ptr() as usize) % page != 0 {
+        if !(ptr.as_ptr() as usize).is_multiple_of(page) {
             return Err(anyhow!(
                 "mapping of {} is not page aligned",
                 path.display()

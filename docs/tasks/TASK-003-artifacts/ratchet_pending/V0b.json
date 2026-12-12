@@ -1,0 +1,40 @@
+{
+  "metrics": [
+    {
+      "name": "V0.dispatch_encode_us",
+      "file": "docs/tasks/TASK-003-artifacts/bench_V0b.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "V0.dispatch_encode_us"
+      ],
+      "direction": "min",
+      "best": 0.16691499999999998,
+      "eps": 0.0
+    },
+    {
+      "name": "V0.gemv_spike_real_gbps",
+      "file": "docs/tasks/TASK-003-artifacts/bench_V0b.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "V0.gemv_spike_real_gbps"
+      ],
+      "direction": "max",
+      "best": 315.0062897735523,
+      "eps": 0.0
+    },
+    {
+      "name": "V0.nocopy_rss_delta_bytes",
+      "file": "docs/tasks/TASK-003-artifacts/bench_V0b.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "V0.nocopy_rss_delta_bytes"
+      ],
+      "direction": "min",
+      "best": 32768.0,
+      "eps": 0.0
+    }
+  ]
+}

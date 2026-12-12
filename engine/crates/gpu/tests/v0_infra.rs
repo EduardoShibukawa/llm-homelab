@@ -11,31 +11,39 @@
 //! O que é medido e verificado:
 //! 1. `maxBufferLength` >= maior shard (4,29 GB) e working set do device;
 //! 2. buffer no-copy de 4,29 GB criado **sem cópia** (Δ RSS < 50 MB);
-//! 3. `GpuPack` mapeia o pack: ~1 buffer por arquivo, offsets dos tensores;
-//! 4. arena de ativações compartilhada (alloc/reset);
+//! 3. `GpuPack` mapeia o pack: um buffer por arquivo, offsets dos tensores;
+//! 4. arena de ativações compartilhada (alloc/offset/reset);
 //! 5. encode da CPU por dispatch (1.000 dispatches triviais num command buffer);
 //! 6. GEMV 4-bit do spike sobre tensor REAL do pack via no-copy: GB/s GPU p50;
-//! 7. paridade do GEMV real contra o oráculo CPU `QLinear::forward` no tier T1;
+//! 7. paridade do GEMV real contra o oráculo CPU `QLinear::forward` (T1) e do
+//!    caminho lento de referência (T0);
 //! 8. determinismo: duas execuções bit-idênticas;
 //! 9. artefatos `compare_V0b.json`, `bench_V0b.json` e `ratchet_pending/V0b.json`.
+//!
+//! Protocolo de tempo (plano V1 §2): **N = 3 processos, mediana**. O processo
+//! pai sobe 3 filhos (`LLMH_V0B_CHILD=1`), cada um com aquecimento próprio e
+//! `GEMV_REPETITIONS` amostras encadeadas; a mediana é o que vale para o gate.
+//! Esse protocolo não é decoração: a primeira medição, com o pack frio no page
+//! cache, deu 246 GB/s contra 335 GB/s com o pack quente.
 
 #![allow(clippy::too_many_arguments)]
 
 use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::time::Instant;
 
 use anyhow::{Context, Result, ensure};
 use backend::{DispatchShape, MetalContext, NoCopyRegion, Recorder};
 use gpu::arena::{Arena, BufView};
 use gpu::harness::{self, CompareArtifact, ParityRow, Tier, compare};
-use gpu::pack::GpuPack;
+use gpu::pack::{GpuPack, GpuTensor};
 use gpu::v0_infra::{self, gemv_shape, pipeline_cache};
 use harness_io::npy::read_npy_f32;
-use objc2::Message;
-use objc2_metal::MTLDevice;
 use model::qlinear::QLinear;
+use objc2::Message;
+use objc2_metal::{MTLDevice, MTLResidencySet};
 use serde::Serialize;
 
 /// Tamanho de grupo do tronco (64); a MTP usa 32.
@@ -51,8 +59,13 @@ const GEMV_BASE: &str = "language_model.model.layers.0.linear_attn.in_proj_qkv";
 const ACTIVATION_NPY: &str = "P3/global_prefill_embed_out.npy";
 const ACTIVATION_ROW: usize = 0;
 const TRIVIAL_DISPATCHES: usize = 1000;
-/// Repetições do experimento de GEMV (ímpar: a mediana é uma amostra real).
+/// Amostras encadeadas de GEMV dentro de um processo (ímpar: a mediana é uma
+/// amostra real).
 const GEMV_REPETITIONS: usize = 21;
+/// Cadeias de aquecimento antes de cronometrar (o pack esquenta no page cache).
+const GEMV_WARMUP_CHAINS: usize = 2;
+/// Processos independentes do protocolo de tempo do plano V1 §2.
+const RUN_REPETITIONS: usize = 3;
 const RSS_LIMIT_BYTES: u64 = 50 << 20;
 /// Gate do juiz JV1 (P2): <= 5 µs, ou <= 10 µs com causa investigada.
 const ENCODE_TARGET_US: f64 = 5.0;
@@ -62,6 +75,9 @@ const GEMV_GBPS_TARGET: f64 = 250.0;
 const MIN_TENSOR_ALIGNMENT: usize = 4;
 /// Alinhamento que a V0a promete (offset absoluto % 256 == 0).
 const PACK_ALIGNMENT: usize = 256;
+const CHILD_ENV: &str = "LLMH_V0B_CHILD";
+const REPETITION_ENV: &str = "LLMH_V0B_REPETITION";
+const CHILD_ARTIFACT_ENV: &str = "LLMH_V0B_CHILD_ARTIFACT";
 
 fn pack_path() -> Result<PathBuf> {
     if let Some(path) = std::env::var_os("LLMH_PACK").or_else(|| std::env::var_os("PACK")) {
@@ -80,16 +96,15 @@ fn dumps_path() -> Result<PathBuf> {
 }
 
 fn artifact(name: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../../docs/tasks/TASK-003-artifacts/{name}"))
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join(format!("../../../docs/tasks/TASK-003-artifacts/{name}"))
 }
 
 fn repo_relative(path: &Path) -> String {
-    path.strip_prefix(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.."),
-    )
-    .unwrap_or(path)
-    .display()
-    .to_string()
+    path.strip_prefix(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.."))
+        .unwrap_or(path)
+        .display()
+        .to_string()
 }
 
 /// Pico de RSS do processo (macOS: `ru_maxrss` em bytes).
@@ -113,20 +128,30 @@ fn median(values: &[f64]) -> f64 {
     }
 }
 
+// ------------------------------------------------------------ artefatos
 #[derive(Debug, Serialize)]
 struct BenchArtifact {
     test: String,
     pack: String,
     pass: bool,
+    protocol: ProtocolInfo,
     device: DeviceInfo,
     nocopy: NoCopyInfo,
     pack_map: PackMapInfo,
     dispatch: DispatchBench,
     gemv: GemvBench,
     metrics: Metrics,
+    runs: Vec<RunMeasurement>,
 }
 
 #[derive(Debug, Serialize)]
+struct ProtocolInfo {
+    processes: usize,
+    chains_per_process: usize,
+    median_of: Vec<String>,
+}
+
+#[derive(Debug, Serialize, serde::Deserialize, Clone)]
 struct DeviceInfo {
     name: String,
     max_buffer_length: u64,
@@ -151,7 +176,6 @@ struct PackMapInfo {
     files: Vec<String>,
     skipped_files: Vec<String>,
     tensors: usize,
-    unaligned_tensors_over_4b: usize,
     tensors_aligned_256b: usize,
     largest_file_bytes: u64,
 }
@@ -178,11 +202,12 @@ struct GemvBench {
     group_size: usize,
     bits: usize,
     bytes_per_dispatch: u64,
+    tensors_per_chain: usize,
     repetitions: usize,
-    tensors_per_repetition: usize,
     chain_gpu_ms_p50: f64,
     chain_gpu_us_per_dispatch: f64,
     chain_gbps_p50: f64,
+    chain_gbps_min: f64,
     single_tensor_gpu_us_per_dispatch: f64,
     single_tensor_gbps: f64,
     gbps_target: f64,
@@ -217,11 +242,41 @@ struct RatchetMetric {
     eps: f64,
 }
 
-fn library_source() -> &'static str {
-    v0_infra::KERNEL_SOURCE
+/// Medição de um processo (filho): tudo que precisa de GPU/pack.
+#[derive(Debug, Serialize, serde::Deserialize)]
+struct RunMeasurement {
+    repetition: usize,
+    device: DeviceInfo,
+    pass: bool,
+    rss_before_bytes: u64,
+    rss_after_bytes: u64,
+    rss_delta_bytes: u64,
+    mapped_bytes: u64,
+    mapped_files: Vec<String>,
+    mapped_tensors: usize,
+    tensors_aligned_256b: usize,
+    skipped_files: Vec<String>,
+    largest_file_bytes: u64,
+    gemv_rows: usize,
+    gemv_k: usize,
+    gemv_bytes_per_dispatch: u64,
+    gemv_tensors_per_chain: usize,
+    dispatch_encode_us: f64,
+    dispatch_encode_us_realistic: f64,
+    dispatch_gpu_us_trivial: f64,
+    dispatch_gpu_us_realistic: f64,
+    gemv_chain_gpu_ms_p50: f64,
+    gemv_us_per_dispatch: f64,
+    gemv_gbps_p50: f64,
+    gemv_gbps_min: f64,
+    gemv_gbps_single: f64,
+    gemv_single_us_per_dispatch: f64,
+    determinism_bit_identical: bool,
+    parity_rows: Vec<ParityRow>,
 }
 
-fn main_test() -> Result<()> {
+
+fn main_test(repetition: usize) -> Result<RunMeasurement> {
     let started = Instant::now();
     let pack_dir = pack_path()?;
     let dumps = dumps_path()?;
@@ -230,7 +285,7 @@ fn main_test() -> Result<()> {
         "pack not found at {} (LLMH_PACK): rode a V0a primeiro",
         pack_dir.display()
     );
-    println!("=== V0b gate ===");
+    println!("=== V0b processo {repetition} ===");
     println!("pack  : {}", pack_dir.display());
     println!("dumps : {}", dumps.display());
 
@@ -251,27 +306,10 @@ fn main_test() -> Result<()> {
     );
 
     // ------------------------------------------------- no-copy RSS (sem cópia)
-    let mut shards: Vec<(String, u64)> = std::fs::read_dir(&pack_dir)
-        .with_context(|| format!("read {}", pack_dir.display()))?
-        .filter_map(|entry| entry.ok())
-        .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "safetensors"))
-        .map(|entry| {
-            let path = entry.path();
-            let len = std::fs::metadata(&path).map(|meta| meta.len()).unwrap_or(0);
-            (
-                path.file_name()
-                    .map(|name| name.to_string_lossy().to_string())
-                    .unwrap_or_default(),
-                len,
-            )
-        })
-        .collect();
-    shards.sort_by(|a, b| b.1.cmp(&a.1));
-    let (probe_file, probe_bytes) = shards
-        .first()
-        .cloned()
-        .context("no .safetensors shard in the pack")?;
-    println!("noop probe: {probe_file} ({probe_bytes} B)");
+    let (probe_file, probe_bytes) =
+        GpuPack::largest_mappable_shard(&pack_dir)
+            .context("nenhum shard mapeável no-copy no pack")?;
+    println!("no-copy probe: {probe_file} ({probe_bytes} B)");
 
     let rss_before = peak_rss_bytes();
     {
@@ -307,19 +345,39 @@ fn main_test() -> Result<()> {
     );
 
     // ------------------------------------------------------- pack mapeado
-    let residency = ctx.new_residency_set(32)?;
+    // MTLResidencySet com todos os buffers de peso: o pack inteiro fica
+    // residente enquanto o engine roda (plano V0b, item 1).
+    let residency = ctx.new_residency_set(pack_file_count(&pack_dir)? + 1)?;
     let pack = GpuPack::open_with_residency(&ctx, &pack_dir, Some(&residency))?;
-    let largest_file = pack
-        .files()
-        .into_iter()
-        .filter_map(|file| pack.region(&file).map(|region| (file, region.len() as u64)))
-        .max_by_key(|(_, len)| *len)
-        .context("no mapped file")?;
+    let largest_file_bytes = pack
+        .regions()
+        .map(|region| region.len() as u64)
+        .max()
+        .unwrap_or(0);
+    println!(
+        "maior arquivo mapeado: {largest_file_bytes} B ({:.2} GiB)",
+        largest_file_bytes as f64 / (1 << 30) as f64
+    );
+    // As adições só valem depois de `requestResidency` + `commit`.
+    residency.requestResidency();
+    residency.commit();
+    let residency_bytes = residency.allocatedSize();
+    ensure!(
+        residency_bytes >= pack.mapped_bytes() as u64,
+        "residency set tem {residency_bytes} B alocados para {} B de pack mapeado: os buffers de peso não foram adicionados",
+        pack.mapped_bytes()
+    );
+    println!(
+        "residency set: {residency_bytes} B alocados ({:.2} GiB de pack residente)",
+        residency_bytes as f64 / (1 << 30) as f64
+    );
     let unaligned = pack.first_unaligned_error(MIN_TENSOR_ALIGNMENT);
     ensure!(
         unaligned.is_none(),
         "tensor {} is not {MIN_TENSOR_ALIGNMENT}-byte aligned: o pack precisa ser realinhado (V0a)",
-        unaligned.map(|(name, offset)| format!("{name} (+{offset})")).unwrap_or_default()
+        unaligned
+            .map(|(name, offset)| format!("{name} (+{offset})"))
+            .unwrap_or_default()
     );
     let aligned_256 = pack
         .tensors()
@@ -344,10 +402,6 @@ fn main_test() -> Result<()> {
 
     // ------------------------------------------------------------- pipelines
     let pipelines = pipeline_cache(&ctx)?;
-    ensure!(
-        !library_source().is_empty(),
-        "kernel source should be embedded"
-    );
 
     // ---------------------------------------------------------------- arena
     let device = ctx.device.clone();
@@ -378,7 +432,7 @@ fn main_test() -> Result<()> {
         "tensor alvo: N={rows} K={k} gs={GROUP_SIZE} bits={bits} bytes/dispatch={bytes_per_dispatch}"
     );
 
-    // ativação real: linha do dump P3 (entrada da camada 0)
+    // ativação real: linha do dump P3 (estado estreito na entrada da camada 0)
     let activation_path = dumps.join(ACTIVATION_NPY);
     let (values, shape) = read_npy_f32(&activation_path)
         .with_context(|| format!("read {}", activation_path.display()))?;
@@ -399,9 +453,28 @@ fn main_test() -> Result<()> {
     );
 
     // ------------------------------------------- microbench (a): encode CPU
-    let mut recorder = Recorder::new(&ctx, &pipelines);
-    recorder.reset_stats();
+    let y_gemv = arena.alloc_f32(rows)?;
     let y_probe = arena.alloc_f32(1)?;
+    let mut recorder = Recorder::new(&ctx, &pipelines);
+    // Aquecimento: a primeira chamada de cada kernel paga a compilação do
+    // MTLComputePipelineState, e o pack ainda não está no page cache.
+    recorder.begin_step()?;
+    v0_infra::noop(&mut recorder, &y_probe)?;
+    v0_infra::gemv_4bit(
+        &mut recorder,
+        &x_buffer,
+        &tensor_weight,
+        &tensor_scales,
+        &tensor_biases,
+        &y_gemv,
+        0,
+        k,
+        rows,
+        GROUP_SIZE,
+    )?;
+    recorder.commit_and_wait()?;
+    recorder.reset_stats();
+
     recorder.begin_step()?;
     for _ in 0..TRIVIAL_DISPATCHES {
         v0_infra::noop(&mut recorder, &y_probe)?;
@@ -420,7 +493,6 @@ fn main_test() -> Result<()> {
     // ------------------------- microbench (a2): encode com os args reais
     // Mesmos 8 argumentos do GEMV, com grade mínima: isola o custo de encode
     // do custo do kernel (é o que a V11a precisa atacar).
-    let y_gemv = arena.alloc_f32(rows)?;
     recorder.reset_stats();
     recorder.begin_step()?;
     for _ in 0..TRIVIAL_DISPATCHES {
@@ -449,31 +521,33 @@ fn main_test() -> Result<()> {
     );
 
     // -------------------------------------------- microbench (b): GEMV real
-    // Cadeia com os 30 tensores in_proj_qkv do tronco (dados distintos,
-    // ~283 MB de footprint, acima do que cabe em cache): mede GB/s real.
-    let layer_bases: Vec<String> = (0..30)
-        .map(|layer| {
-            format!("language_model.model.layers.{layer}.linear_attn.in_proj_qkv")
-        })
+    // A cadeia usa os tensores que existem de fato no pack: só as camadas GDN
+    // têm `linear_attn.in_proj_qkv` (as camadas QSA não têm). Dados distintos,
+    // ~283 MB de footprint, acima do que cabe em cache: mede GB/s real.
+    let layer_bases: Vec<String> = pack
+        .tensor_names()
+        .into_iter()
+        .filter(|name| name.ends_with(".linear_attn.in_proj_qkv.weight"))
+        .map(|name| name.trim_end_matches(".weight").to_string())
         .collect();
-    let chain: Vec<(&gpu::pack::GpuTensor, &gpu::pack::GpuTensor, &gpu::pack::GpuTensor)> =
-        layer_bases
-            .iter()
-            .map(|base| {
-                let weight = pack
-                    .tensor(&format!("{base}.weight"))
-                    .with_context(|| format!("missing {base}.weight"))?;
-                let scales = pack
-                    .tensor(&format!("{base}.scales"))
-                    .with_context(|| format!("missing {base}.scales"))?;
-                let biases = pack
-                    .tensor(&format!("{base}.biases"))
-                    .with_context(|| format!("missing {base}.biases"))?;
-                Ok((weight, scales, biases))
-            })
-            .collect::<Result<_>>()?;
-    let tensors_per_repetition = chain.len();
-    let chain_bytes_per_dispatch = chain
+    let chain: Vec<(&GpuTensor, &GpuTensor, &GpuTensor)> = layer_bases
+        .iter()
+        .map(|base| {
+            let weight = pack
+                .tensor(&format!("{base}.weight"))
+                .with_context(|| format!("missing {base}.weight"))?;
+            let scales = pack
+                .tensor(&format!("{base}.scales"))
+                .with_context(|| format!("missing {base}.scales"))?;
+            let biases = pack
+                .tensor(&format!("{base}.biases"))
+                .with_context(|| format!("missing {base}.biases"))?;
+            Ok((weight, scales, biases))
+        })
+        .collect::<Result<_>>()?;
+    let tensors_per_chain = chain.len();
+    // Bytes lidos por cadeia inteira (peso + escalas + viés + ativação).
+    let chain_bytes_per_chain = chain
         .iter()
         .map(|(weight, scales, biases)| {
             (weight.byte_len() + scales.byte_len() + biases.byte_len() + k * 4) as u64
@@ -481,8 +555,8 @@ fn main_test() -> Result<()> {
         .sum::<u64>();
 
     // uma saída por tensor da cadeia (evita corrida entre dispatches)
-    let chain_outputs = arena.alloc_f32(rows * tensors_per_repetition)?;
-    let determinism_outputs = arena.alloc_f32(rows * tensors_per_repetition)?;
+    let chain_outputs = arena.alloc_f32(rows * tensors_per_chain)?;
+    let determinism_outputs = arena.alloc_f32(rows * tensors_per_chain)?;
     let run_chain = |recorder: &mut Recorder<'_>, outputs: &BufView| -> Result<f64> {
         recorder.begin_step()?;
         for (index, (weight, scales, biases)) in chain.iter().enumerate() {
@@ -511,20 +585,27 @@ fn main_test() -> Result<()> {
             .context("command buffer sem timestamps de GPU")
     };
 
+    for _ in 0..GEMV_WARMUP_CHAINS {
+        run_chain(&mut recorder, &chain_outputs)?;
+    }
     let mut chain_gpu_seconds = Vec::with_capacity(GEMV_REPETITIONS);
     for _ in 0..GEMV_REPETITIONS {
         chain_gpu_seconds.push(run_chain(&mut recorder, &chain_outputs)?);
     }
     let chain_ms_p50 = median(&chain_gpu_seconds) * 1000.0;
-    let chain_us_per_dispatch =
-        median(&chain_gpu_seconds) * 1e6 / tensors_per_repetition as f64;
-    let chain_gbps_p50 = chain_bytes_per_dispatch as f64
-        / tensors_per_repetition as f64
-        / (median(&chain_gpu_seconds) / tensors_per_repetition as f64)
-        / 1e9;
+    let chain_us_per_dispatch = median(&chain_gpu_seconds) * 1e6 / tensors_per_chain as f64;
+    let chain_gbps_samples: Vec<f64> = chain_gpu_seconds
+        .iter()
+        .map(|seconds| chain_bytes_per_chain as f64 / *seconds / 1e9)
+        .collect();
+    let chain_gbps_p50 = median(&chain_gbps_samples);
+    let chain_gbps_min = chain_gbps_samples
+        .iter()
+        .copied()
+        .fold(f64::INFINITY, f64::min);
     println!(
-        "GEMV cadeia ({} tensores x {} reps): {chain_ms_p50:.3} ms/cadeia, {chain_us_per_dispatch:.2} µs/dispatch, {chain_gbps_p50:.1} GB/s p50",
-        tensors_per_repetition, GEMV_REPETITIONS
+        "GEMV cadeia ({} tensores x {} reps): {chain_ms_p50:.3} ms/cadeia, {chain_us_per_dispatch:.2} µs/dispatch, {chain_gbps_p50:.1} GB/s p50 ({chain_gbps_min:.1} mín.)",
+        tensors_per_chain, GEMV_REPETITIONS
     );
 
     // um único tensor repetido (cache-friendly): limite superior informativo
@@ -581,15 +662,6 @@ fn main_test() -> Result<()> {
         "determinismo: A vs B (buffers distintos) = {diff_ab} diferenças, A vs C (mesmo buffer) = {diff_ac} diferenças, de {} valores",
         run_a.len()
     );
-    if diff_ab > 0 {
-        let shown = run_a
-            .iter()
-            .zip(&run_b)
-            .enumerate()
-            .find(|(_, (a, b))| a.to_bits() != b.to_bits())
-            .map(|(index, (a, b))| format!("[{index}] {a} vs {b}"));
-        println!("  primeira diferença: {}", shown.unwrap_or_default());
-    }
     let identical = diff_ab == 0;
     ensure!(
         identical,
@@ -598,8 +670,6 @@ fn main_test() -> Result<()> {
     println!("determinismo: duas execuções bit-idênticas ({} valores)", run_a.len());
 
     // ------------------------------------------------ paridade vs oráculo CPU
-    // y da camada 0 da corrida de determinismo é o último tensor da cadeia;
-    // refaz o dispatch isolado para comparação direta.
     recorder.begin_step()?;
     v0_infra::gemv_4bit(
         &mut recorder,
@@ -615,11 +685,6 @@ fn main_test() -> Result<()> {
     )?;
     recorder.commit_and_wait()?;
     let gpu_output = y_gemv.as_f32().to_vec();
-    println!(
-        "  gpu: {}/{} valores não-finitos",
-        gpu_output.iter().filter(|v| !v.is_finite()).count(),
-        gpu_output.len()
-    );
 
     let cpu_pack = loader::Pack::open(&pack_dir)
         .with_context(|| format!("open CPU pack {}", pack_dir.display()))?;
@@ -634,57 +699,56 @@ fn main_test() -> Result<()> {
         k
     );
     let reference = qlinear.forward(x_row, 1);
-    println!(
-        "  cpu: {}/{} valores não-finitos",
-        reference.iter().filter(|v| !v.is_finite()).count(),
-        reference.len()
-    );
-    let row_gemv = compare(
-        Tier::T1,
-        "V0b.gemv_spike_real",
-        format!("{GEMV_BASE} (N={rows}, K={k}, q4/g{GROUP_SIZE})"),
-        &reference,
-        &gpu_output,
-    );
-    // Tier T0 de controle: escala exata em f32, mesmo kernel de infraestrutura.
-    let mut scaled = arena.alloc_f32(gpu_output.len().min(1024))?;
-    scaled.fill_f32(&gpu_output[..scaled.elements()]);
-    let scale_reference: Vec<f32> = scaled
-        .as_f32()
-        .iter()
-        .map(|value| value * 2.0)
-        .collect();
+
+    // A/B: o caminho de referência lento sobre os mesmos tensores (T0).
+    let y_naive_pack = arena.alloc_f32(rows)?;
+    recorder.begin_step()?;
+    v0_infra::gemv_naive(
+        &mut recorder,
+        &x_buffer,
+        &tensor_weight,
+        &tensor_scales,
+        &tensor_biases,
+        &y_naive_pack,
+        k,
+        rows,
+        GROUP_SIZE,
+    )?;
+    recorder.commit_and_wait()?;
+
+    // Tier T0 de controle: escala exata em f32.
+    let scaled = arena.alloc_f32(gpu_output.len().min(1024))?;
     let scaled_out = arena.alloc_f32(scaled.elements())?;
+    let scale_reference: Vec<f32> =
+        scaled.as_f32().iter().map(|value| value * 2.0).collect();
     recorder.begin_step()?;
     v0_infra::scale_f32(&mut recorder, &scaled, &scaled_out)?;
     recorder.commit_and_wait()?;
-    let row_scale = compare(
-        Tier::T0,
-        "V0b.scale_f32",
-        "activation",
-        &scale_reference,
-        scaled_out.as_f32(),
-    );
-    println!(
-        "paridade: {} tier={} mismatch_frac={:.3e} max_ulp_bf16={} rel_l2={:.3e} max_abs={:.3e} pass={}",
-        row_gemv.tensor,
-        row_gemv.tier,
-        row_gemv.mismatch_frac,
-        row_gemv.max_ulp_bf16,
-        row_gemv.rel_l2,
-        row_gemv.max_abs,
-        row_gemv.pass
-    );
-    println!(
-        "paridade: {} tier={} mismatch_frac={:.3e} max_ulp_bf16={} rel_l2={:.3e} pass={}",
-        row_scale.tensor,
-        row_scale.tier,
-        row_scale.mismatch_frac,
-        row_scale.max_ulp_bf16,
-        row_scale.rel_l2,
-        row_scale.pass
-    );
-    let rows_all = vec![row_gemv.clone(), row_scale.clone()];
+
+    let tensor_label = format!("{GEMV_BASE} (N={rows}, K={k}, q4/g{GROUP_SIZE})");
+    let rows_all = vec![
+        compare(Tier::T1, "V0b.gemv_spike_real", &tensor_label, &reference, &gpu_output),
+        compare(
+            Tier::T0,
+            "V0b.gemv_naive_pack",
+            format!("{tensor_label} — caminho lento"),
+            &reference,
+            y_naive_pack.as_f32(),
+        ),
+        compare(Tier::T0, "V0b.scale_f32", "activation", &scale_reference, scaled_out.as_f32()),
+    ];
+    for row in &rows_all {
+        println!(
+            "paridade: {} tier={} mismatch_frac={:.3e} max_ulp_bf16={} rel_l2={:.3e} max_abs={:.3e} pass={}",
+            row.tensor,
+            row.tier,
+            row.mismatch_frac,
+            row.max_ulp_bf16,
+            row.rel_l2,
+            row.max_abs,
+            row.pass
+        );
+    }
     ensure!(
         harness::all_pass(&rows_all),
         "paridade fora do tier: {:?}",
@@ -694,21 +758,23 @@ fn main_test() -> Result<()> {
     // ------------------------------------------------------------- vereditos
     let dispatch_pass = trivial_encode_us <= ENCODE_GATE_US;
     let gemv_pass = chain_gbps_p50 >= GEMV_GBPS_TARGET;
-    let encode_note = if trivial_encode_us <= ENCODE_TARGET_US {
-        "dentro do alvo de 5 µs (marco V-M0)".to_string()
-    } else if dispatch_pass {
-        format!(
-            "acima de {ENCODE_TARGET_US} µs e dentro do gate de {ENCODE_GATE_US} µs do juiz JV1 (P2); causa investigada e registrada em ratchet_pending/V0b.json para a V11a fechar"
-        )
-    } else {
-        format!("acima do gate de {ENCODE_GATE_US} µs")
-    };
     if trivial_encode_us > ENCODE_TARGET_US {
-        println!("ATENÇÃO: encode {trivial_encode_us:.3} µs > alvo {ENCODE_TARGET_US} µs — {encode_note}");
+        let note = if dispatch_pass {
+            format!(
+                "acima do alvo de {ENCODE_TARGET_US} µs e dentro do gate de {ENCODE_GATE_US} µs do juiz JV1 (P2): o custo é de host/encode (encoder único, setBytes), a ser fechado na V11a"
+            )
+        } else {
+            format!("acima do gate de {ENCODE_GATE_US} µs")
+        };
+        println!("ATENÇÃO: encode {trivial_encode_us:.3} µs/dispatch — {note}");
     }
     println!(
         "vereditos: no_copy={} encode={} gemv={} paridade={} determinismo={}",
-        nocopy_pass, dispatch_pass, gemv_pass, harness::all_pass(&rows_all), identical
+        nocopy_pass,
+        dispatch_pass,
+        gemv_pass,
+        harness::all_pass(&rows_all),
+        identical
     );
     ensure!(dispatch_pass, "encode por dispatch acima do gate de {ENCODE_GATE_US} µs");
     ensure!(
@@ -717,83 +783,218 @@ fn main_test() -> Result<()> {
     );
     ensure!(identical, "determinismo violado");
 
-    // ------------------------------------------------------------- artefatos
-    let compare_rows: Vec<ParityRow> = rows_all.clone();
-    harness::write_compare_json(
-        artifact("compare_V0b.json"),
-        &CompareArtifact {
-            test: "v0_infra".to_string(),
-            pass: harness::all_pass(&compare_rows),
-            rows: compare_rows,
-        },
-    )?;
-
-    let metrics = Metrics {
-        dispatch_encode_us: trivial_encode_us,
-        gemv_spike_real_gbps: chain_gbps_p50,
-        nocopy_rss_delta_bytes: rss_delta,
-        mapped_pack_bytes: pack.mapped_bytes() as u64,
-    };
-    let bench = BenchArtifact {
-        test: "v0_infra".to_string(),
-        pack: repo_relative(&pack_dir),
-        pass: nocopy_pass && dispatch_pass && gemv_pass && harness::all_pass(&rows_all) && identical,
+    println!(
+        "processo {repetition}: PASS em {:.1}s (encode {:.3} µs, gemv {:.1} GB/s p50, Δ RSS {} KiB)",
+        started.elapsed().as_secs_f64(),
+        trivial_encode_us,
+        chain_gbps_p50,
+        rss_delta >> 10
+    );
+    Ok(RunMeasurement {
+        repetition,
         device: DeviceInfo {
             name: device_name,
             max_buffer_length,
             recommended_max_working_set_size: working_set,
             has_unified_memory: ctx.has_unified_memory(),
         },
+        pass: nocopy_pass && dispatch_pass && gemv_pass && harness::all_pass(&rows_all) && identical,
+        rss_before_bytes: rss_before,
+        rss_after_bytes: rss_after,
+        rss_delta_bytes: rss_delta,
+        mapped_bytes: pack.mapped_bytes() as u64,
+        mapped_files: pack.files(),
+        mapped_tensors: pack.tensors().len(),
+        tensors_aligned_256b: aligned_256,
+        skipped_files: pack.skipped_files().to_vec(),
+        largest_file_bytes: largest_file_bytes,
+        gemv_rows: rows,
+        gemv_k: k,
+        gemv_bytes_per_dispatch: bytes_per_dispatch,
+        gemv_tensors_per_chain: tensors_per_chain,
+        dispatch_encode_us: trivial_encode_us,
+        dispatch_encode_us_realistic: realistic_encode_us,
+        dispatch_gpu_us_trivial: trivial_gpu_us,
+        dispatch_gpu_us_realistic: realistic_gpu_us,
+        gemv_chain_gpu_ms_p50: chain_ms_p50,
+        gemv_us_per_dispatch: chain_us_per_dispatch,
+        gemv_gbps_p50: chain_gbps_p50,
+        gemv_gbps_min: chain_gbps_min,
+        gemv_gbps_single: single_gbps,
+        gemv_single_us_per_dispatch: single_gpu_us,
+        determinism_bit_identical: identical,
+        parity_rows: rows_all,
+    })
+}
+
+/// Processo filho: mede e devolve o resultado ao pai por JSON em /tmp.
+fn run_child() -> Result<()> {
+    let repetition = std::env::var(REPETITION_ENV)
+        .context("repetição do filho ausente")?
+        .parse::<usize>()
+        .context("repetição do filho não é inteira")?;
+    let output = PathBuf::from(
+        std::env::var_os(CHILD_ARTIFACT_ENV).context("caminho do artefato do filho ausente")?,
+    );
+    let measurement = main_test(repetition)?;
+    harness::write_json(&output, &measurement)?;
+    println!("filho {repetition}: {}", output.display());
+    Ok(())
+}
+
+/// Processo pai: N = 3 filhos, mediana do protocolo, e só então os artefatos.
+fn run_parent() -> Result<()> {
+    let executable = std::env::current_exe().context("localizar o executável do teste")?;
+    let temporary = std::env::temp_dir();
+    let process_id = std::process::id();
+    let mut runs = Vec::with_capacity(RUN_REPETITIONS);
+    for repetition in 0..RUN_REPETITIONS {
+        let run_path = temporary.join(format!("llmh-v0b-{process_id}-{repetition}.json"));
+        let _ = std::fs::remove_file(&run_path);
+        let output = Command::new(&executable)
+            .arg("v0_infra_gate")
+            .arg("--exact")
+            .arg("--ignored")
+            .arg("--nocapture")
+            .env(CHILD_ENV, "1")
+            .env(REPETITION_ENV, repetition.to_string())
+            .env(CHILD_ARTIFACT_ENV, &run_path)
+            .output()
+            .with_context(|| format!("spawn V0b repetição {repetition}"))?;
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        print!("{stdout}");
+        eprint!("{stderr}");
+        ensure!(
+            output.status.success(),
+            "V0b repetição {repetition} falhou com {}",
+            output.status
+        );
+        let bytes = std::fs::read(&run_path)
+            .with_context(|| format!("ler medição {}", run_path.display()))?;
+        let measurement: RunMeasurement = serde_json::from_slice(&bytes)
+            .with_context(|| format!("parsear medição {}", run_path.display()))?;
+        std::fs::remove_file(&run_path)
+            .with_context(|| format!("remover medição temporária {}", run_path.display()))?;
+        ensure!(measurement.repetition == repetition);
+        ensure!(measurement.pass, "medição {repetition} reportou falha");
+        runs.push(measurement);
+    }
+
+    let pick = |select: &dyn Fn(&RunMeasurement) -> f64| -> f64 {
+        median(&runs.iter().map(select).collect::<Vec<f64>>())
+    };
+    let dispatch_encode_us = pick(&|run| run.dispatch_encode_us);
+    let gemv_gbps_p50 = pick(&|run| run.gemv_gbps_p50);
+    let gemv_us_per_dispatch = pick(&|run| run.gemv_us_per_dispatch);
+    let chain_gpu_ms_p50 = pick(&|run| run.gemv_chain_gpu_ms_p50);
+    // O pior caso entre processos é o honesto para um limite de RSS.
+    let rss_delta = runs.iter().map(|run| run.rss_delta_bytes).max().unwrap_or(0);
+    let determinism = runs.iter().all(|run| run.determinism_bit_identical);
+    let last = runs.last().context("sem medições")?;
+    let parity_rows = last.parity_rows.clone();
+    let device = last.device.clone();
+    let dispatch_pass = dispatch_encode_us <= ENCODE_GATE_US;
+    let gemv_pass = gemv_gbps_p50 >= GEMV_GBPS_TARGET;
+    let nocopy_pass = rss_delta < RSS_LIMIT_BYTES;
+    println!(
+        "=== V0b gate (N = {RUN_REPETITIONS} processos, mediana) ===\n\
+         encode  {dispatch_encode_us:.3} µs/dispatch (alvo {ENCODE_TARGET_US} µs, gate {ENCODE_GATE_US} µs)\n\
+         GEMV    {gemv_gbps_p50:.1} GB/s p50 ({gemv_us_per_dispatch:.2} µs/dispatch, alvo {GEMV_GBPS_TARGET} GB/s)\n\
+         no-copy Δ RSS {rss_delta} B (limite {RSS_LIMIT_BYTES} B)\n\
+         determinismo bit-idêntico: {determinism}"
+    );
+    ensure!(dispatch_pass, "encode {dispatch_encode_us:.3} µs acima do gate {ENCODE_GATE_US} µs");
+    ensure!(gemv_pass, "GEMV {gemv_gbps_p50:.1} GB/s abaixo do alvo {GEMV_GBPS_TARGET} GB/s");
+    ensure!(nocopy_pass, "no-copy Δ RSS {rss_delta} B acima do limite {RSS_LIMIT_BYTES}");
+    ensure!(determinism, "determinismo violado em algum processo");
+
+    let pack_dir = pack_path()?;
+    let bench = BenchArtifact {
+        test: "v0_infra".to_string(),
+        pack: repo_relative(&pack_dir),
+        pass: dispatch_pass && gemv_pass && nocopy_pass && determinism && harness::all_pass(&parity_rows),
+        protocol: ProtocolInfo {
+            processes: RUN_REPETITIONS,
+            chains_per_process: GEMV_REPETITIONS + GEMV_WARMUP_CHAINS,
+            median_of: vec![
+                "dispatch_encode_us".to_string(),
+                "gemv_gbps_p50".to_string(),
+                "gemv_us_per_dispatch".to_string(),
+                "gemv_chain_gpu_ms_p50".to_string(),
+            ],
+        },
+        device,
         nocopy: NoCopyInfo {
-            probe_file: probe_file.clone(),
-            probe_bytes,
-            rss_before_bytes: rss_before,
-            rss_after_bytes: rss_after,
+            probe_file: probe_file_of(&pack_dir)?,
+            probe_bytes: probe_bytes_of(&pack_dir)?,
+            rss_before_bytes: last.rss_before_bytes,
+            rss_after_bytes: last.rss_after_bytes,
             rss_delta_bytes: rss_delta,
             rss_limit_bytes: RSS_LIMIT_BYTES,
             pass: nocopy_pass,
         },
         pack_map: PackMapInfo {
-            mapped_bytes: pack.mapped_bytes() as u64,
-            files: pack.files(),
-            skipped_files: pack.skipped_files().to_vec(),
-            tensors: pack.tensors().len(),
-            unaligned_tensors_over_4b: 0,
-            tensors_aligned_256b: aligned_256,
-            largest_file_bytes: largest_file.1,
+            mapped_bytes: last.mapped_bytes,
+            files: last.mapped_files.clone(),
+            skipped_files: last.skipped_files.clone(),
+            tensors: last.mapped_tensors,
+            tensors_aligned_256b: last.tensors_aligned_256b,
+            largest_file_bytes: last.largest_file_bytes,
         },
         dispatch: DispatchBench {
             trivial_dispatches: TRIVIAL_DISPATCHES,
-            trivial_encode_us_per_dispatch: trivial_encode_us,
-            trivial_gpu_us_per_dispatch: trivial_gpu_us,
+            trivial_encode_us_per_dispatch: dispatch_encode_us,
+            trivial_gpu_us_per_dispatch: pick(&|run| run.dispatch_gpu_us_trivial),
             realistic_dispatches: TRIVIAL_DISPATCHES,
-            realistic_encode_us_per_dispatch: realistic_encode_us,
-            realistic_gpu_us_per_dispatch: realistic_gpu_us,
+            realistic_encode_us_per_dispatch: pick(&|run| run.dispatch_encode_us_realistic),
+            realistic_gpu_us_per_dispatch: pick(&|run| run.dispatch_gpu_us_realistic),
             encode_target_us: ENCODE_TARGET_US,
             encode_gate_us: ENCODE_GATE_US,
             pass: dispatch_pass,
-            notes: encode_note.clone(),
+            notes: if dispatch_encode_us <= ENCODE_TARGET_US {
+                "dentro do alvo de 5 µs (marco V-M0)".to_string()
+            } else {
+                format!(
+                    "dentro do gate de {ENCODE_GATE_US} µs do juiz JV1 (P2); custo de host/encode a fechar na V11a"
+                )
+            },
         },
         gemv: GemvBench {
             tensor: GEMV_BASE.to_string(),
-            rows,
-            k,
+            rows: last.gemv_rows,
+            k: last.gemv_k,
             group_size: GROUP_SIZE,
-            bits,
-            bytes_per_dispatch,
+            bits: 4,
+            bytes_per_dispatch: last.gemv_bytes_per_dispatch,
+            tensors_per_chain: last.gemv_tensors_per_chain,
             repetitions: GEMV_REPETITIONS,
-            tensors_per_repetition,
-            chain_gpu_ms_p50: chain_ms_p50,
-            chain_gpu_us_per_dispatch: chain_us_per_dispatch,
-            chain_gbps_p50,
-            single_tensor_gpu_us_per_dispatch: single_gpu_us,
-            single_tensor_gbps: single_gbps,
+            chain_gpu_ms_p50,
+            chain_gpu_us_per_dispatch: gemv_us_per_dispatch,
+            chain_gbps_p50: gemv_gbps_p50,
+            chain_gbps_min: pick(&|run| run.gemv_gbps_min),
+            single_tensor_gpu_us_per_dispatch: pick(&|run| run.gemv_single_us_per_dispatch),
+            single_tensor_gbps: pick(&|run| run.gemv_gbps_single),
             gbps_target: GEMV_GBPS_TARGET,
             pass: gemv_pass,
         },
-        metrics,
+        metrics: Metrics {
+            dispatch_encode_us,
+            gemv_spike_real_gbps: gemv_gbps_p50,
+            nocopy_rss_delta_bytes: rss_delta,
+            mapped_pack_bytes: last.mapped_bytes,
+        },
+        runs,
     };
     harness::write_json(artifact("bench_V0b.json"), &bench)?;
+    harness::write_compare_json(
+        artifact("compare_V0b.json"),
+        &CompareArtifact {
+            test: "v0_infra".to_string(),
+            pass: harness::all_pass(&parity_rows),
+            rows: parity_rows,
+        },
+    )?;
 
     let bench_rel = repo_relative(&artifact("bench_V0b.json"));
     harness::write_json(
@@ -806,7 +1007,7 @@ fn main_test() -> Result<()> {
                     kind: "path".to_string(),
                     path: vec!["metrics".to_string(), "V0.dispatch_encode_us".to_string()],
                     direction: "min".to_string(),
-                    best: trivial_encode_us,
+                    best: dispatch_encode_us,
                     eps: 0.0,
                 },
                 RatchetMetric {
@@ -815,7 +1016,7 @@ fn main_test() -> Result<()> {
                     kind: "path".to_string(),
                     path: vec!["metrics".to_string(), "V0.gemv_spike_real_gbps".to_string()],
                     direction: "max".to_string(),
-                    best: chain_gbps_p50,
+                    best: gemv_gbps_p50,
                     eps: 0.0,
                 },
                 RatchetMetric {
@@ -830,7 +1031,6 @@ fn main_test() -> Result<()> {
             ],
         },
     )?;
-
     println!(
         "artefatos: {} {} {}",
         artifact("compare_V0b.json").display(),
@@ -838,19 +1038,44 @@ fn main_test() -> Result<()> {
         artifact("ratchet_pending/V0b.json").display()
     );
     println!(
-        "V0b gate: PASS em {:.1}s (encode {:.3} µs, gemv {:.1} GB/s, RSS delta {} KiB)",
-        started.elapsed().as_secs_f64(),
-        trivial_encode_us,
-        chain_gbps_p50,
-        rss_delta >> 10
+        "V0b gate: PASS (encode {dispatch_encode_us:.3} µs/dispatch, GEMV {gemv_gbps_p50:.1} GB/s p50, Δ RSS {rss_delta} B)"
     );
     Ok(())
+}
+
+/// Número de shards `.safetensors` no diretório (para dimensionar o residency set).
+fn pack_file_count(pack_dir: &Path) -> Result<usize> {
+    let count = std::fs::read_dir(pack_dir)
+        .with_context(|| format!("read {}", pack_dir.display()))?
+        .filter_map(|entry| entry.ok())
+        .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "safetensors"))
+        .count();
+    ensure!(count > 0, "nenhum shard em {}", pack_dir.display());
+    Ok(count)
+}
+
+fn probe_file_of(pack_dir: &Path) -> Result<String> {
+    GpuPack::largest_mappable_shard(pack_dir)
+        .map(|(name, _)| name)
+        .context("nenhum shard mapeável no pack")
+}
+
+fn probe_bytes_of(pack_dir: &Path) -> Result<u64> {
+    GpuPack::largest_mappable_shard(pack_dir)
+        .map(|(_, len)| len)
+        .context("nenhum shard mapeável no pack")
 }
 
 #[test]
 #[ignore = "precisa do pack realinhado (V0a), GPU e dumps; roda sob lockf com --ignored"]
 fn v0_infra_gate() {
-    if let Err(error) = main_test() {
+    if std::env::var_os(CHILD_ENV).is_some() {
+        if let Err(error) = run_child() {
+            panic!("V0b gate FAIL: {error:#}");
+        }
+        return;
+    }
+    if let Err(error) = run_parent() {
         panic!("V0b gate FAIL: {error:#}");
     }
 }
@@ -863,10 +1088,11 @@ fn library_and_shapes_are_sane() {
     assert_eq!(gemv_shape(8192).threadgroups.width, 1024);
     assert_eq!(gemv_shape(8192).threads_per_threadgroup.width, 64);
     let source = v0_infra::KERNEL_SOURCE;
-    for kernel in ["v0_noop", "v0_scale_f32", "v0_gemv_4bit"] {
+    for kernel in ["v0_noop", "v0_scale_f32", "v0_gemv_4bit", "v0_gemv_naive"] {
         assert!(source.contains(kernel), "kernel {kernel} ausente do MSL");
     }
 }
+
 /// GEMV 4-bit sobre tensor **sintético** (sem pack): valida o kernel e o
 /// harness de ponta a ponta em poucos KB.
 #[test]

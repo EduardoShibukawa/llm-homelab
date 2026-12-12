@@ -1,0 +1,36 @@
+{
+  "test": "v0_infra",
+  "pass": true,
+  "rows": [
+    {
+      "test": "V0b.gemv_spike_real",
+      "tensor": "language_model.model.layers.0.linear_attn.in_proj_qkv (N=8192, K=2048, q4/g64)",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 1.1616420637104401e-7,
+      "max_abs": 2.2351741790771484e-8,
+      "pass": true
+    },
+    {
+      "test": "V0b.gemv_naive_pack",
+      "tensor": "language_model.model.layers.0.linear_attn.in_proj_qkv (N=8192, K=2048, q4/g64) — caminho lento",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 4.144691484069618e-8,
+      "max_abs": 7.450580596923828e-9,
+      "pass": true
+    },
+    {
+      "test": "V0b.scale_f32",
+      "tensor": "activation",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    }
+  ]
+}

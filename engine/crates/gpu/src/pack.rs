@@ -23,8 +23,13 @@ use backend::{MetalContext, NoCopyRegion};
 
 /// Extra files that live outside the safetensors index.
 const EXTRA_FILES: [&str; 1] = ["mtp.safetensors"];
-/// Files read only by the CPU and, in the original pack, not page aligned.
+/// Files read only by the CPU (PLE sidecar): mapped by the pack original, lido
+/// pela CPU e, por não ser múltiplo da página, nunca vai para a GPU.
 const CPU_ONLY_FILES: [&str; 1] = ["ngram-table.safetensors"];
+
+fn is_cpu_only(name: &str) -> bool {
+    CPU_ONLY_FILES.contains(&name)
+}
 
 #[derive(Debug, Clone)]
 pub struct GpuTensor {
@@ -212,6 +217,40 @@ impl GpuPack {
         &self.root
     }
 
+    /// Maior shard de `root` que pode ser mapeado no-copy (ignora arquivos só de
+    /// CPU, como o sidecar n-gram, e arquivos que não são múltiplos da página).
+    /// Usado pelo teste da V0b para medir o RSS da criação do buffer.
+    pub fn largest_mappable_shard(root: impl AsRef<Path>) -> Option<(String, u64)> {
+        let root = root.as_ref();
+        let page = backend::page_size();
+        let mut best: Option<(String, u64)> = None;
+        let entries = std::fs::read_dir(root).ok()?;
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|ext| ext.to_str()) != Some("safetensors") {
+                continue;
+            }
+            let name = match path.file_name().and_then(|name| name.to_str()) {
+                Some(name) => name.to_string(),
+                None => continue,
+            };
+            if is_cpu_only(&name) {
+                continue;
+            }
+            let len = match std::fs::metadata(&path) {
+                Ok(meta) => meta.len(),
+                Err(_) => continue,
+            };
+            if len == 0 || len % page as u64 != 0 {
+                continue;
+            }
+            if best.as_ref().is_none_or(|(_, current)| len > *current) {
+                best = Some((name, len));
+            }
+        }
+        best
+    }
+
     pub fn tensor(&self, name: &str) -> Option<&GpuTensor> {
         self.tensors.get(name)
     }
@@ -230,6 +269,11 @@ impl GpuPack {
 
     pub fn files(&self) -> Vec<String> {
         self.regions.keys().cloned().collect()
+    }
+
+    /// Iterador sobre as regiões mapeadas (uma por arquivo).
+    pub fn regions(&self) -> impl Iterator<Item = &NoCopyRegion> {
+        self.regions.values()
     }
 
     pub fn skipped_files(&self) -> &[String] {
@@ -259,8 +303,9 @@ impl GpuPack {
 
 /// Read the safetensors header of `path` without mapping it.
 ///
-/// Returns `(name, dtype, shape, data_offset, byte_len)` relative to the start
-/// of the data area; the data area starts right after the JSON header.
+/// Returns `(name, dtype, shape, offset, byte_len)` with `offset` **absolute**
+/// (from the first byte of the file): `8 + len(header) + data_offsets[0]`, which
+/// is exactly what a no-copy buffer needs.
 fn read_header(path: &Path) -> Result<Vec<(String, DType, Vec<usize>, usize, usize)>> {
     let mut file = File::open(path).with_context(|| format!("open {}", path.display()))?;
     let mut length_bytes = [0u8; 8];
@@ -273,6 +318,7 @@ fn read_header(path: &Path) -> Result<Vec<(String, DType, Vec<usize>, usize, usi
     let header: BTreeMap<String, serde_json::Value> =
         serde_json::from_slice(&header_bytes)
             .with_context(|| format!("parse header of {}", path.display()))?;
+    let data_start = 8 + header_len;
     let mut out = Vec::with_capacity(header.len());
     for (name, value) in header {
         if name == "__metadata__" {
@@ -299,7 +345,7 @@ fn read_header(path: &Path) -> Result<Vec<(String, DType, Vec<usize>, usize, usi
             Some(size) => elements * size,
             None => data_offsets[1] - data_offsets[0],
         };
-        out.push((name, dtype, shape, data_offsets[0], byte_len));
+        out.push((name, dtype, shape, data_start + data_offsets[0], byte_len));
     }
     Ok(out)
 }
@@ -322,8 +368,9 @@ mod tests {
             "__metadata__": {"format":"mlx"}
         });
         let header_bytes = serde_json::to_vec(&header).unwrap();
+        let header_len = header_bytes.len();
         let mut file = File::create(&path).unwrap();
-        file.write_all(&(header_bytes.len() as u64).to_le_bytes()).unwrap();
+        file.write_all(&(header_len as u64).to_le_bytes()).unwrap();
         file.write_all(&header_bytes).unwrap();
         file.write_all(&payload).unwrap();
         drop(file);
@@ -334,7 +381,8 @@ mod tests {
         assert_eq!(name, "a");
         assert_eq!(*dtype, DType::U32);
         assert_eq!(shape, &vec![2usize]);
-        assert_eq!(*offset, 0);
+        // offset absoluto = 8 (len do header) + data_offsets[0]
+        assert_eq!(*offset, 8 + header_bytes.len() as u64 as usize);
         assert_eq!(*len, 8);
         let _ = std::fs::remove_dir_all(&dir);
     }

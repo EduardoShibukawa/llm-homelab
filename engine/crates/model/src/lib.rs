@@ -15,6 +15,7 @@ pub mod model40;
 pub mod moe;
 pub mod moe_block;
 pub mod ops;
+pub mod oracle64;
 pub mod ple;
 pub mod precision;
 pub mod qlinear;
