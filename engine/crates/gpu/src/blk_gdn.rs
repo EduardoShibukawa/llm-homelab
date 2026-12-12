@@ -34,11 +34,16 @@ pub const GDN_CHECKPOINT_LEN: usize = GDN_CONV_STATE_LEN + GDN_REC_STATE_LEN;
 
 pub const REC_KERNEL_SOURCE: &str = include_str!("../kernels/k_gdn_rec.metal");
 pub const KERNEL_RECURRENCE: &str = "k_gdn_recurrence";
+pub const KERNEL_COMPUTE_G_PRECISE: &str = "k_gdn_compute_g_precise";
 pub const KERNEL_CONV_CHECKPOINTS: &str = "k_gdn_conv_checkpoints";
 pub const KERNEL_SIGMOID_GATE: &str = "k_gdn_sigmoid_gate";
 
 pub fn recurrence_key() -> PipelineKey {
     PipelineKey::new(KERNEL_RECURRENCE)
+}
+
+pub fn compute_g_precise_key() -> PipelineKey {
+    PipelineKey::new(KERNEL_COMPUTE_G_PRECISE)
 }
 
 pub fn conv_checkpoints_key() -> PipelineKey {
@@ -201,6 +206,7 @@ impl BlkGdn {
             &a_plus,
             &softplus,
         )?;
+        compute_g_precise(rec, &softplus, &self.a_log, &g, &a_plus, &a, &b, &q_l2)?;
 
         let y = prefix_f32(&ws.y, rows * GDN_VALUE_DIM)?;
         recurrence(rec, &q, &k, &v, &g, &beta, &state.rec, &y, rows, ckpt)?;
@@ -310,6 +316,52 @@ impl GdnWorkspace {
     pub fn capacity(&self) -> usize {
         self.capacity
     }
+}
+
+/// Precise f32 `compute_g` from V5a's BF16 softplus and the no-copy A_log.
+/// This prevents small default-exp differences from accumulating in T2 state.
+pub fn compute_g_precise(
+    rec: &mut Recorder<'_>,
+    softplus: &BufView,
+    a_log: &GpuTensor,
+    g: &BufView,
+    alt_exp: &BufView,
+    alt_pexp2: &BufView,
+    alt_exp2: &BufView,
+    alt_df: &BufView,
+) -> Result<()> {
+    ensure_f32(softplus, "GDN precise compute_g softplus")?;
+    ensure_f32_len(g, softplus.elements(), "GDN precise compute_g output")?;
+    ensure_f32_len(alt_exp, softplus.elements(), "GDN compute_g exp alternative")?;
+    ensure_f32_len(alt_pexp2, softplus.elements(), "GDN compute_g pexp2 alternative")?;
+    ensure_f32_len(alt_exp2, softplus.elements(), "GDN compute_g exp2 alternative")?;
+    ensure!(alt_df.elements() >= softplus.elements(), "GDN compute_g df scratch is too short");
+    ensure!(
+        !softplus.as_f32().is_empty()
+            && softplus.elements().is_multiple_of(GDN_VALUE_HEADS),
+        "GDN precise compute_g needs complete 32-head rows"
+    );
+    ensure!(
+        a_log.dtype == DType::BF16
+            && a_log.elements() == GDN_VALUE_HEADS
+            && a_log.offset % 4 == 0,
+        "GDN precise compute_g A_log must be aligned BF16 [32]"
+    );
+    rec.dispatch(
+        &compute_g_precise_key(),
+        &[
+            (softplus.buffer(), softplus.offset()),
+            (a_log.buffer(), a_log.offset),
+            (g.buffer(), g.offset()),
+            (alt_exp.buffer(), alt_exp.offset()),
+            (alt_pexp2.buffer(), alt_pexp2.offset()),
+            (alt_exp2.buffer(), alt_exp2.offset()),
+            (alt_df.buffer(), alt_df.offset()),
+        ],
+        &[softplus.elements() as u32],
+        7,
+        DispatchShape::linear(softplus.elements().div_ceil(GATE_THREADS), GATE_THREADS),
+    )
 }
 
 /// Delta-rule scan over one to four rows, with optional per-row recurrent
@@ -541,6 +593,7 @@ mod tests {
             k_gdn::KERNEL_GATES,
             k_elem::KERNEL_RMS_NORM_ROW,
             KERNEL_RECURRENCE,
+            KERNEL_COMPUTE_G_PRECISE,
             KERNEL_CONV_CHECKPOINTS,
             KERNEL_SIGMOID_GATE,
         ] {

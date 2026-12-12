@@ -1122,5 +1122,8 @@ fn bad_shapes_fail_before_dispatch() -> Result<()> {
     assert!(blk_ple::conv1d(&mut recorder, &key, &weight, &short_state, &convolution).is_err());
     assert!(blk_ple::conv1d(&mut recorder, &key, &weight, &state, &bad_value).is_err());
     assert!(blk_ple::gate(&mut recorder, &key, &query, &value, &gated, &gates).is_ok());
+    // The valid call above creates an encoder; close it before dropping the
+    // recorder (Metal traps on an encoder released without endEncoding).
+    recorder.finish_encoding()?;
     Ok(())
 }

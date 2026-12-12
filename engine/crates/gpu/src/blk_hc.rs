@@ -709,7 +709,7 @@ mod tests {
             })
             .collect();
         let block_out: Vec<f32> = (0..rows * hidden)
-            .map(|index| (next() as i32 as f32) / 2147483648.0 / 32.0)
+            .map(|_index| (next() as i32 as f32) / 2147483648.0 / 32.0)
             .collect();
 
         let expected_mix: Vec<f32> = lowrank_in

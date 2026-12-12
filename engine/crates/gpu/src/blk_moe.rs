@@ -15,7 +15,7 @@
 //! hidden  = round(silu(gate) * up)            [V3]  swiglu bf16
 //! experts = gather_qmv(switch.down_proj)      [V2a] q4/g64, 2048 x 512
 //! shared  = down(silu(gate) * up)             [V1+V3] shared expert q8/g64
-//! gain    = sigmoid(qmv(shared_expert_gate)) [ [V1+V3] gate sigmoidal
+//! gain    = sigmoid(qmv(shared_expert_gate))   [V1+V3] gate sigmoidal
 //! y       = Σ_slot round(w * experts_slot) + round(gain * shared)   [V2b]
 //! ```
 //!
@@ -66,7 +66,8 @@ pub const DISPATCHES_PER_STEP: usize = 18;
 /// Uma projeção densa (router, shared expert) ou 3-D (experts roteados).
 macro_rules! open_dense {
     ($pack:expr, $base:expr, $group:expr, $out:expr, $input:expr, $bits:expr, $label:expr) => {{
-        let mat = Qmat::open($pack, $base, $group).with_context(|| format!("{}: {}", $label, $base))?;
+        let mat =
+            Qmat::open($pack, $base, $group).with_context(|| format!("{}: {}", $label, $base))?;
         ensure!(
             mat.out == $out && mat.input == $input && mat.bits == $bits,
             "{}: {} é {}x{} {}-bit, esperado {}x{} {}-bit",
@@ -85,8 +86,8 @@ macro_rules! open_dense {
 
 macro_rules! open_gather {
     ($pack:expr, $base:expr, $group:expr, $out:expr, $input:expr, $bits:expr, $label:expr) => {{
-        let mat =
-            GatherMat::open($pack, $base, $group).with_context(|| format!("{}: {}", $label, $base))?;
+        let mat = GatherMat::open($pack, $base, $group)
+            .with_context(|| format!("{}: {}", $label, $base))?;
         ensure!(
             mat.out == $out && mat.input == $input && mat.bits == $bits,
             "{}: {} é {}x{} {}-bit, esperado {}x{} {}-bit",
@@ -406,7 +407,12 @@ impl MoeBlock {
     fn route(&self, rec: &mut Recorder<'_>, ws: &mut MoeWorkspace, x: &BufView) -> Result<()> {
         self.router_probs(rec, ws, x)?;
         router_topk(
-            rec, &ws.probs, &ws.idx_desc, &ws.idx_asc, NUM_EXPERTS, TOP_K,
+            rec,
+            &ws.probs,
+            &ws.idx_desc,
+            &ws.idx_asc,
+            NUM_EXPERTS,
+            TOP_K,
         )?;
         router_normalize(
             rec,
@@ -433,14 +439,35 @@ impl MoeBlock {
         // 1. a linha do token replicada nos `pairs` pares (K do gate/up).
         repeat_row(rec, x, &ws.x_pairs, self.expert_gate.input, pairs)?;
         // 2. gate e up dos 8 experts selecionados (índices lidos do buffer GPU).
-        gather_qmv(rec, &self.expert_gate, &ws.x_pairs, &ws.idx_asc, &ws.gate, pairs)?;
-        gather_qmv(rec, &self.expert_up, &ws.x_pairs, &ws.idx_asc, &ws.up, pairs)?;
+        gather_qmv(
+            rec,
+            &self.expert_gate,
+            &ws.x_pairs,
+            &ws.idx_asc,
+            &ws.gate,
+            pairs,
+        )?;
+        gather_qmv(
+            rec,
+            &self.expert_up,
+            &ws.x_pairs,
+            &ws.idx_asc,
+            &ws.up,
+            pairs,
+        )?;
         // 3. swiglu bf16: `round_bf16(silu(gate) * up)` — dois produtos na
         //    referência, e é por isso que são dois kernels (silu e mul_rp).
         silu(rec, &ws.gate, &ws.gate)?;
         mul_rp(rec, &ws.gate, &ws.up, &ws.hidden)?;
         // 4. down dos experts: K = INTERMEDIATE, e a ativação já é [pairs, K].
-        gather_qmv(rec, &self.expert_down, &ws.hidden, &ws.idx_asc, &ws.expert_out, pairs)?;
+        gather_qmv(
+            rec,
+            &self.expert_down,
+            &ws.hidden,
+            &ws.idx_asc,
+            &ws.expert_out,
+            pairs,
+        )?;
         // 5. shared expert (q8) com gate sigmoidal.
         qmv(rec, &self.shared_gate, x, &ws.shared_gate)?;
         qmv(rec, &self.shared_up, x, &ws.shared_up)?;
@@ -593,6 +620,11 @@ impl MoeWorkspace {
     }
 
     /// Roteamento decidido pelo passo (requer o command buffer já comitado).
+    ///
+    /// Só tem sentido depois de [`MoeBlock::decode`] ou de
+    /// [`MoeBlock::decode_forced`] com `weights = None`: o caminho com pesos
+    /// explícitos não codifica o roteador, e as visões ficam com o valor do
+    /// passo anterior.
     pub fn routing(&self) -> MoeRouting {
         MoeRouting {
             topk_idx: self.idx_desc.as_u32().to_vec(),
@@ -638,7 +670,10 @@ pub fn repeat_row(
     width: usize,
     pairs: usize,
 ) -> Result<()> {
-    ensure!(width > 0 && pairs > 0, "repeat_row: width/pairs devem ser > 0");
+    ensure!(
+        width > 0 && pairs > 0,
+        "repeat_row: width/pairs devem ser > 0"
+    );
     ensure!(
         x.elements() >= width,
         "repeat_row: entrada com {} elementos < {width}",
@@ -682,7 +717,10 @@ pub fn moe_combine(
     slots: usize,
     hidden: usize,
 ) -> Result<()> {
-    ensure!(slots > 0 && hidden > 0, "moe_combine: slots/hidden devem ser > 0");
+    ensure!(
+        slots > 0 && hidden > 0,
+        "moe_combine: slots/hidden devem ser > 0"
+    );
     ensure!(
         experts.elements() == slots * hidden,
         "moe_combine: experts com {} elementos != {slots} x {hidden}",
@@ -717,7 +755,7 @@ pub fn moe_combine(
     ] {
         ensure!(
             view.offset() % 4 == 0,
-                "moe_combine: vista {label} desalinhada (+{})",
+            "moe_combine: vista {label} desalinhada (+{})",
             view.offset()
         );
     }
@@ -792,7 +830,11 @@ const KELEM_FILE_SCOPE: &[&str] = &[
 pub fn kernel_source() -> String {
     let regions: [(&str, &str, &[&str]); 4] = [
         ("kqmv", crate::k_qmv::KERNEL_SOURCE, KQMV_FILE_SCOPE),
-        ("kgather", crate::k_gather::KERNEL_SOURCE, KGATHER_FILE_SCOPE),
+        (
+            "kgather",
+            crate::k_gather::KERNEL_SOURCE,
+            KGATHER_FILE_SCOPE,
+        ),
         ("kelem", crate::k_elem::KERNEL_SOURCE, KELEM_FILE_SCOPE),
         // `blk_moe.metal` já usa prefixos `moe_`: nada a renomear.
         ("blkmoe", KERNEL_SOURCE, &[]),
@@ -933,12 +975,20 @@ mod tests {
     }
 
     #[test]
-    fn bad_geometry_is_rejected() {
-        // Um bloco cuja entrada é curta demais tem de falhar em Rust, sem
-        // dispatch: `MoeBlock` não pode ser construída sem pack, então o caminho
-        // de erro é testado pelo gate (ver `v2b_moe_block`).
-        let shape = linear_shape(HIDDEN);
-        assert_eq!(shape.threadgroups.width, HIDDEN.div_ceil(MOE_THREADS));
-        assert_eq!(shape.threads_per_threadgroup.width, MOE_THREADS);
+    fn grids_cover_every_element() {
+        // Combine: um thread por coluna da largura oculta (a grade cobre
+        // exatamente `hidden` threads, sem sobra nem falta).
+        let combine = linear_shape(HIDDEN);
+        assert_eq!(
+            combine.threadgroups.width * combine.threads_per_threadgroup.width,
+            HIDDEN
+        );
+        assert_eq!(combine.threads_per_threadgroup.width, MOE_THREADS);
+        // Réplica: um thread por elemento replicado (`pairs` x K).
+        let repeat = linear_shape(TOP_K * HIDDEN);
+        assert_eq!(
+            repeat.threadgroups.width * repeat.threads_per_threadgroup.width,
+            TOP_K * HIDDEN
+        );
     }
 }

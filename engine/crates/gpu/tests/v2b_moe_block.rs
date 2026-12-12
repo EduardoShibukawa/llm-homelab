@@ -42,15 +42,14 @@ use anyhow::{Context, Result, bail, ensure};
 use backend::{MetalContext, Recorder};
 use gpu::arena::{Arena, BufView};
 use gpu::blk_moe::{
-    DISPATCHES_PER_STEP, HIDDEN, INTERMEDIATE, NUM_EXPERTS, TOP_K, MoeBlock, MoeWorkspace,
+    DISPATCHES_PER_STEP, HIDDEN, INTERMEDIATE, MoeBlock, MoeWorkspace, NUM_EXPERTS, TOP_K,
     kernel_source, moe_combine, pipeline_cache, repeat_row,
 };
-use gpu::harness::{CompareArtifact, ParityRow, Tier, TierKind, compare, self};
+use gpu::harness::{self, CompareArtifact, ParityRow, Tier, TierKind, compare};
 use gpu::pack::GpuPack;
 use harness_io::metrics::rel_l2;
 use harness_io::npy::{read_npy_f32, read_npy_i64};
 use loader::Pack;
-use objc2_metal::MTLDevice;
 use model::config::{LayerType, ModelConfig};
 use model::decoder::{DECODER_FLAT_HIDDEN, HC_STREAMS};
 use model::gdn::{GDN_HIDDEN, GdnState, GdnWeights};
@@ -60,6 +59,7 @@ use model::moe_block::{MoeWeights, TOP_K as ORACLE_TOP_K};
 use model::ple::PleLayer;
 use model::precision::{Precision, round_bf16, rp};
 use model::qsa::{HEAD_DIM, NUM_KV_HEADS, Qsa};
+use objc2_metal::MTLDevice;
 use serde::Serialize;
 
 /// Camadas do tronco e posições do P3.
@@ -149,8 +149,8 @@ fn prefill_ids_from_manifest(dumps: &Path, pass: &str) -> Result<Option<Vec<u32>
     if !path.exists() {
         return Ok(None);
     }
-    let text = std::fs::read_to_string(&path)
-        .with_context(|| format!("read {}", path.display()))?;
+    let text =
+        std::fs::read_to_string(&path).with_context(|| format!("read {}", path.display()))?;
     let manifest: serde_json::Value = serde_json::from_str(&text).context("parse manifest")?;
     let ids = manifest
         .get("prompts")
@@ -168,8 +168,7 @@ fn prefill_ids_from_manifest(dumps: &Path, pass: &str) -> Result<Option<Vec<u32>
 
 /// Lê um dump f32 `[rows, columns]` (verifica o shape).
 fn read_matrix(path: &Path, rows: usize, columns: usize) -> Result<Vec<f32>> {
-    let (values, shape) =
-        read_npy_f32(path).with_context(|| format!("read {}", path.display()))?;
+    let (values, shape) = read_npy_f32(path).with_context(|| format!("read {}", path.display()))?;
     ensure!(
         shape.len() == 2 && shape[0] == rows && shape[1] == columns,
         "{} tem shape {shape:?}, esperado [{rows}, {columns}]",
@@ -299,7 +298,9 @@ fn read_ids(path: &Path) -> Result<Vec<u32>> {
 fn build_teacher_forced(pack: &Pack, dumps: &Path) -> Result<TeacherForced> {
     let config = ModelConfig::from_file(&pack.root.join("config.json"))
         .context("read decoder config.json")?;
-    let text = config.text_config().context("config is missing text_config")?;
+    let text = config
+        .text_config()
+        .context("config is missing text_config")?;
     ensure!(
         text.layer_types.len() == LAYERS,
         "config tem {} camadas, esperado {LAYERS}",
@@ -345,7 +346,9 @@ fn build_teacher_forced(pack: &Pack, dumps: &Path) -> Result<TeacherForced> {
 fn validate_mixed_against_p2(pack: &Pack, dumps: &Path) -> Result<Vec<(usize, f64)>> {
     let config = ModelConfig::from_file(&pack.root.join("config.json"))
         .context("read decoder config.json")?;
-    let text = config.text_config().context("config is missing text_config")?;
+    let text = config
+        .text_config()
+        .context("config is missing text_config")?;
     // Os ids do prefill do P2 não foram dumpados em .npy; a fonte autoritativa
     // é o manifesto da captura (`prompts.P2.token_ids`) — os mesmos tokens que
     // geraram `P2/layer_XX_prefill_layer_in.npy`.
@@ -359,7 +362,10 @@ fn validate_mixed_against_p2(pack: &Pack, dumps: &Path) -> Result<Vec<(usize, f6
         })
         .context("ids do prefill do P2 indisponíveis (manifesto sem prompts.P2.token_ids)")?;
     let rows = prefill.len();
-    ensure!(rows == 23, "prefill do P2 deveria ter 23 tokens, tem {rows}");
+    ensure!(
+        rows == 23,
+        "prefill do P2 deveria ter 23 tokens, tem {rows}"
+    );
     let mut report = Vec::new();
     for &layer in P2_LAYERS.iter() {
         let h = read_matrix(
@@ -400,14 +406,11 @@ fn tf_cache_path() -> PathBuf {
 fn write_tf_cache(path: &Path, tf: &TeacherForced) -> Result<()> {
     let mut bytes = Vec::new();
     bytes.extend_from_slice(TF_MAGIC);
-    for value in [
-        tf.layers as u32,
-        tf.rows as u32,
-        tf.sampled.len() as u32,
-    ] {
+    for value in [tf.layers as u32, tf.rows as u32, tf.sampled.len() as u32] {
         bytes.extend_from_slice(&value.to_le_bytes());
     }
     let payload_start = bytes.len();
+    debug_assert_eq!(payload_start, TF_MAGIC.len() + 3 * 4);
     for value in &tf.mixed {
         bytes.extend_from_slice(&value.to_bits().to_le_bytes());
     }
@@ -424,7 +427,11 @@ fn write_tf_cache(path: &Path, tf: &TeacherForced) -> Result<()> {
 
 fn read_tf_cache(path: &Path) -> Result<TeacherForced> {
     let bytes = std::fs::read(path).with_context(|| format!("read {}", path.display()))?;
-    ensure!(bytes.len() >= 32, "cache TF curto demais: {} B", bytes.len());
+    ensure!(
+        bytes.len() >= 32,
+        "cache TF curto demais: {} B",
+        bytes.len()
+    );
     ensure!(bytes[..8] == TF_MAGIC[..], "cache TF com magic inválido");
     let header = |offset: usize| -> u32 {
         u32::from_le_bytes(
@@ -433,16 +440,14 @@ fn read_tf_cache(path: &Path) -> Result<TeacherForced> {
                 .expect("4 bytes"),
         )
     };
-    let (layers, rows, sampled) = (
-        header(0) as usize,
-        header(1) as usize,
-        header(2) as usize,
-    );
+    let (layers, rows, sampled) = (header(0) as usize, header(1) as usize, header(2) as usize);
     ensure!(
         layers == LAYERS && rows == ROWS,
         "cache TF com geometria {layers}x{rows}"
     );
-    let expected = 24 + layers * rows * HIDDEN * 4 + sampled * 4 + 8;
+    // Cabeçalho: 8 B de magic + 3 u32 (layers, rows, amostradas) = 20 B.
+    let payload_start = TF_MAGIC.len() + 3 * 4;
+    let expected = payload_start + layers * rows * HIDDEN * 4 + sampled * 4 + 8;
     ensure!(
         bytes.len() == expected,
         "cache TF com tamanho inesperado: {} B (esperado {expected})",
@@ -450,11 +455,11 @@ fn read_tf_cache(path: &Path) -> Result<TeacherForced> {
     );
     let checksum_offset = bytes.len() - 8;
     ensure!(
-        fnv1a(&bytes[24..checksum_offset])
+        fnv1a(&bytes[payload_start..checksum_offset])
             == u64::from_le_bytes(bytes[checksum_offset..].try_into().expect("8 bytes")),
         "cache TF corrompido (checksum)"
     );
-    let mut cursor = 24usize;
+    let mut cursor = payload_start;
     let mixed = bytes[cursor..cursor + layers * rows * HIDDEN * 4]
         .chunks_exact(4)
         .map(|chunk| f32::from_bits(u32::from_le_bytes(chunk.try_into().expect("4 bytes"))))
@@ -583,6 +588,8 @@ struct LayerTiming {
     layer: usize,
     /// Mediana das amostras de tempo de GPU de um passo completo, em µs.
     us_p50: f64,
+    /// Mínimo das amostras (o teto da camada sem ramp-up de clock).
+    us_min: f64,
     bytes_per_step: usize,
     dispatches: usize,
 }
@@ -943,8 +950,14 @@ fn determinism_check(
     Ok((differences == 0, values))
 }
 
-/// Tempo de GPU de um passo completo em cada camada (mediana das amostras).
-/// Métrica do ratchet: `V2b.moe_decode_layer_us` (µs por camada).
+/// Tempo de GPU de um passo completo em cada camada.
+///
+/// Métrica do ratchet: `V2b.moe_decode_layer_us` = mediana entre as 40 camadas
+/// da mediana das `SAMPLES` amostras de cada camada. Um sweep completo de
+/// aquecimento vem antes: o clock da GPU sobe em ondas de ~10 camadas, e a
+/// mediana entre camadas é o número que não depende da fase da onda. A mediana
+/// dos mínimos por camada (`us_min`) fica registrada como informativo — é o
+/// teto da camada com o clock alto.
 fn layer_timings(
     recorder: &mut Recorder<'_>,
     arena: &mut Arena,
@@ -952,51 +965,67 @@ fn layer_timings(
     blocks: &[MoeBlock],
 ) -> Result<Vec<LayerTiming>> {
     let row = tf.sampled[ROWS_PER_LAYER / 2];
+    let run_step = |recorder: &mut Recorder<'_>,
+                    block: &MoeBlock,
+                    ws: &mut MoeWorkspace,
+                    x: &BufView,
+                    y: &mut BufView|
+     -> Result<f64> {
+        recorder.begin_step()?;
+        block.decode(recorder, ws, x, y)?;
+        recorder.commit_and_wait()?;
+        recorder
+            .gpu_seconds()
+            .context("command buffer sem timestamps de GPU")
+    };
+
+    // Aquecimento: um passo em cada camada, fora do cronômetro.
+    for (layer, block) in blocks.iter().enumerate() {
+        let mut ws = block.workspace(arena, TOP_K)?;
+        let mut x_view = arena.alloc_f32(HIDDEN)?;
+        let mut y_view = arena.alloc_f32(HIDDEN)?;
+        x_view.fill_f32(tf.mixed(layer, row));
+        let _ = run_step(recorder, block, &mut ws, &x_view, &mut y_view)?;
+        arena.reset();
+    }
+
     let mut timings = Vec::with_capacity(LAYERS);
     for (layer, block) in blocks.iter().enumerate() {
         let mut ws = block.workspace(arena, TOP_K)?;
         let mut x_view = arena.alloc_f32(HIDDEN)?;
         let mut y_view = arena.alloc_f32(HIDDEN)?;
         x_view.fill_f32(tf.mixed(layer, row));
-        let run_step = |recorder: &mut Recorder<'_>,
-                        ws: &mut MoeWorkspace,
-                        x: &BufView,
-                        y: &mut BufView|
-         -> Result<f64> {
-            recorder.begin_step()?;
-            block.decode(recorder, ws, x, y)?;
-            recorder.commit_and_wait()?;
-            recorder
-                .gpu_seconds()
-                .context("command buffer sem timestamps de GPU")
-        };
         // Uma execução fora do cronômetro descobre os experts realmente
         // roteados desta linha (a contagem de bytes depende deles).
         recorder.reset_stats();
-        run_step(recorder, &mut ws, &x_view, &mut y_view)?;
+        let _ = run_step(recorder, block, &mut ws, &x_view, &mut y_view)?;
         let routing = ws.routing();
         let bytes = block.bytes_per_step(&routing.execution_idx);
         let dispatches = recorder.stats().dispatches;
         let mut samples = Vec::with_capacity(SAMPLES);
         for _ in 0..WARMUP {
-            let _ = run_step(recorder, &mut ws, &x_view, &mut y_view)?;
+            let _ = run_step(recorder, block, &mut ws, &x_view, &mut y_view)?;
         }
         for _ in 0..SAMPLES {
-            samples.push(run_step(recorder, &mut ws, &x_view, &mut y_view)?);
+            samples.push(run_step(recorder, block, &mut ws, &x_view, &mut y_view)?);
         }
         let us_p50 = median(&samples) * 1e6;
+        let us_min = samples.iter().copied().fold(f64::INFINITY, f64::min) * 1e6;
         timings.push(LayerTiming {
             layer,
             us_p50,
+            us_min,
             bytes_per_step: bytes,
             dispatches,
         });
         arena.reset();
     }
     let us: Vec<f64> = timings.iter().map(|timing| timing.us_p50).collect();
+    let us_min: Vec<f64> = timings.iter().map(|timing| timing.us_min).collect();
     println!(
-        "tempo por camada: mediana {:.1} µs (mín {:.1}, máx {:.1}) em {} camadas, {} dispatches/passo",
+        "tempo por camada: mediana {:.1} µs (mediana dos mínimos {:.1}, mín {:.1}, máx {:.1}) em {} camadas, {} dispatches/passo",
         median(&us),
+        median(&us_min),
         us.iter().copied().fold(f64::INFINITY, f64::min),
         us.iter().copied().fold(f64::NEG_INFINITY, f64::max),
         timings.len(),
@@ -1083,7 +1112,9 @@ fn run_parent() -> Result<()> {
     let worst_mlx_own = worst_of("mlx_own");
     let worst_router_probs = worst_of("mlx_router_probs");
     let layer_us: Vec<f64> = runs[0].timings.iter().map(|timing| timing.us_p50).collect();
+    let layer_us_min: Vec<f64> = runs[0].timings.iter().map(|timing| timing.us_min).collect();
     let moe_decode_layer_us = median(&layer_us);
+    let moe_decode_layer_us_min = median(&layer_us_min);
     let deterministic = runs
         .iter()
         .all(|run| run.determinism_bit_identical && run.one_command_buffer);
@@ -1094,7 +1125,7 @@ fn run_parent() -> Result<()> {
          GPU × MLX forçado: pior rel_l2={worst_mlx_forced:.3e} (tol {MLX_TOLERANCE:.0e})\n\
          GPU × MLX próprio:  pior rel_l2={worst_mlx_own:.3e}\n\
          roteador GPU × MLX: pior rel_l2={worst_router_probs:.3e}\n\
-         tempo por camada: {moe_decode_layer_us:.1} µs (mediana de {LAYERS} camadas)\n\
+         tempo por camada: {moe_decode_layer_us:.1} µs (mediana de {LAYERS} camadas; mediana dos mínimos {moe_decode_layer_us_min:.1} µs)\n\
          composição: {} dispatches/passo, 1 command buffer/passo\n\
          determinismo: {}",
         runs[0].dispatches_per_step,
@@ -1129,7 +1160,9 @@ fn run_parent() -> Result<()> {
                 "dispatches_per_step": runs[0].dispatches_per_step,
                 "command_buffers_per_step": 1,
                 "layer_us_p50": layer_us,
+                "layer_us_min": layer_us_min,
                 "layer_us_median": moe_decode_layer_us,
+                "layer_us_min_median": moe_decode_layer_us_min,
                 "bytes_per_step": runs[0].timings.iter().map(|t| t.bytes_per_step).collect::<Vec<_>>(),
             },
             "parity": {

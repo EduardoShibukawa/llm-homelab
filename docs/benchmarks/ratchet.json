@@ -1021,6 +1021,46 @@
       },
       "kind_class": "correctness",
       "best_global_informational": 1.9422716438895076
+    },
+    {
+      "direction": "min",
+      "eps": 0.0,
+      "file": "docs/tasks/TASK-003-artifacts/bench_V2b.json",
+      "kind": "path",
+      "name": "V2b.moe_decode_layer_us",
+      "path": [
+        "metrics",
+        "V2b.moe_decode_layer_us"
+      ],
+      "scope": "machine",
+      "by_machine": {
+        "05f31e0b530b": {
+          "best": 139.24995437264442,
+          "history": []
+        }
+      },
+      "kind_class": "perf",
+      "best_global_informational": 139.24995437264442
+    },
+    {
+      "direction": "min",
+      "eps": 0.0,
+      "file": "docs/tasks/TASK-003-artifacts/bench_V2b.json",
+      "kind": "path",
+      "name": "V2b.moe.rel_l2_vs_cpu",
+      "path": [
+        "metrics",
+        "V2b.moe.rel_l2_vs_cpu"
+      ],
+      "scope": "machine",
+      "by_machine": {
+        "05f31e0b530b": {
+          "best": 0.0001744848457948313,
+          "history": []
+        }
+      },
+      "kind_class": "correctness",
+      "best_global_informational": 0.0001744848457948313
     }
   ],
   "targets": {

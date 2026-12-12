@@ -1,0 +1,28 @@
+{
+  "metrics": [
+    {
+      "best": 139.24995437264442,
+      "direction": "min",
+      "eps": 0.0,
+      "file": "docs/tasks/TASK-003-artifacts/bench_V2b.json",
+      "kind": "path",
+      "name": "V2b.moe_decode_layer_us",
+      "path": [
+        "metrics",
+        "V2b.moe_decode_layer_us"
+      ]
+    },
+    {
+      "best": 0.0001744848457948313,
+      "direction": "min",
+      "eps": 0.0,
+      "file": "docs/tasks/TASK-003-artifacts/bench_V2b.json",
+      "kind": "path",
+      "name": "V2b.moe.rel_l2_vs_cpu",
+      "path": [
+        "metrics",
+        "V2b.moe.rel_l2_vs_cpu"
+      ]
+    }
+  ]
+}

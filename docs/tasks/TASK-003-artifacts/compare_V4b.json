@@ -1,0 +1,2566 @@
+{
+  "test": "v4b_hc_top",
+  "pass": true,
+  "rows": [
+    {
+      "test": "V4b.hc_read",
+      "tensor": "camada 0 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.000037560096153846156,
+      "max_ulp_bf16": 4,
+      "rel_l2": 6.258158743571327e-8,
+      "max_abs": 7.62939453125e-6,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_inject",
+      "tensor": "camada 0 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_write",
+      "tensor": "camada 0 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 4.6950120192307695e-6,
+      "max_ulp_bf16": 1,
+      "rel_l2": 2.6119988279013534e-7,
+      "max_abs": 0.000030517578125,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_read",
+      "tensor": "camada 0 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.00005321013621794872,
+      "max_ulp_bf16": 1,
+      "rel_l2": 0.000021041170589635253,
+      "max_abs": 0.001953125,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_inject",
+      "tensor": "camada 0 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_write",
+      "tensor": "camada 0 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.000014085036057692308,
+      "max_ulp_bf16": 1,
+      "rel_l2": 0.000017263679779902223,
+      "max_abs": 0.0009765625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_read",
+      "tensor": "camada 1 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.00007512019230769231,
+      "max_ulp_bf16": 13952,
+      "rel_l2": 3.1072108276387053e-6,
+      "max_abs": 0.00048828125,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_inject",
+      "tensor": "camada 1 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_write",
+      "tensor": "camada 1 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 6.2600160256410254e-6,
+      "max_ulp_bf16": 160,
+      "rel_l2": 1.8568881700357692e-6,
+      "max_abs": 0.0001220703125,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_read",
+      "tensor": "camada 1 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 6.2600160256410254e-6,
+      "max_ulp_bf16": 2,
+      "rel_l2": 1.621987134106552e-6,
+      "max_abs": 0.0001220703125,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_inject",
+      "tensor": "camada 1 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_write",
+      "tensor": "camada 1 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 7.825020032051282e-7,
+      "max_ulp_bf16": 1,
+      "rel_l2": 8.410836395054333e-7,
+      "max_abs": 0.0001220703125,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_read",
+      "tensor": "camada 2 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.000031300080128205125,
+      "max_ulp_bf16": 2,
+      "rel_l2": 1.0561353333740227e-6,
+      "max_abs": 0.000244140625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_inject",
+      "tensor": "camada 2 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0016025641025641025,
+      "max_ulp_bf16": 1,
+      "rel_l2": 0.000020577690481174146,
+      "max_abs": 0.0000152587890625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_write",
+      "tensor": "camada 2 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.00009781275040064103,
+      "max_ulp_bf16": 32,
+      "rel_l2": 0.000016426018911961798,
+      "max_abs": 0.00048828125,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_read",
+      "tensor": "camada 2 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.00003443008814102564,
+      "max_ulp_bf16": 2,
+      "rel_l2": 6.099403462379079e-6,
+      "max_abs": 0.00048828125,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_inject",
+      "tensor": "camada 2 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_write",
+      "tensor": "camada 2 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.000010955028044871795,
+      "max_ulp_bf16": 8,
+      "rel_l2": 6.873819228629697e-6,
+      "max_abs": 0.00048828125,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_read",
+      "tensor": "camada 3 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0004976712740384615,
+      "max_ulp_bf16": 128,
+      "rel_l2": 0.00009011129968890446,
+      "max_abs": 0.00390625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_inject",
+      "tensor": "camada 3 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0016025641025641025,
+      "max_ulp_bf16": 1,
+      "rel_l2": 8.645758254359242e-6,
+      "max_abs": 0.0000152587890625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_write",
+      "tensor": "camada 3 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0003458658854166667,
+      "max_ulp_bf16": 160,
+      "rel_l2": 0.00006389325575676904,
+      "max_abs": 0.001953125,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_read",
+      "tensor": "camada 3 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.00006260016025641025,
+      "max_ulp_bf16": 6,
+      "rel_l2": 0.00004298695425425157,
+      "max_abs": 0.00390625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_inject",
+      "tensor": "camada 3 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_write",
+      "tensor": "camada 3 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.00003286508413461538,
+      "max_ulp_bf16": 40,
+      "rel_l2": 0.00006090240282093305,
+      "max_abs": 0.00390625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_read",
+      "tensor": "camada 4 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 3.1300080128205127e-6,
+      "max_ulp_bf16": 1,
+      "rel_l2": 7.639354710534116e-8,
+      "max_abs": 0.0000152587890625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_inject",
+      "tensor": "camada 4 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.00641025641025641,
+      "max_ulp_bf16": 1,
+      "rel_l2": 0.000011975637666750321,
+      "max_abs": 0.0000152587890625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_write",
+      "tensor": "camada 4 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0008928347856570513,
+      "max_ulp_bf16": 128,
+      "rel_l2": 0.000017954821311810216,
+      "max_abs": 0.0009765625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_read",
+      "tensor": "camada 4 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 9.390024038461539e-6,
+      "max_ulp_bf16": 16,
+      "rel_l2": 5.890021564859614e-6,
+      "max_abs": 0.0009765625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_inject",
+      "tensor": "camada 4 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_write",
+      "tensor": "camada 4 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 6.2600160256410254e-6,
+      "max_ulp_bf16": 3,
+      "rel_l2": 6.919297276183268e-6,
+      "max_abs": 0.0009765625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_read",
+      "tensor": "camada 5 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.000012520032051282051,
+      "max_ulp_bf16": 8,
+      "rel_l2": 4.63304694668773e-7,
+      "max_abs": 0.0001220703125,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_inject",
+      "tensor": "camada 5 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0016025641025641025,
+      "max_ulp_bf16": 1,
+      "rel_l2": 5.685124886884073e-6,
+      "max_abs": 0.0000152587890625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_write",
+      "tensor": "camada 5 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.00005947015224358974,
+      "max_ulp_bf16": 64,
+      "rel_l2": 0.00001878136136643935,
+      "max_abs": 0.0009765625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_read",
+      "tensor": "camada 5 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_inject",
+      "tensor": "camada 5 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.003205128205128205,
+      "max_ulp_bf16": 1,
+      "rel_l2": 3.1975272640648214e-6,
+      "max_abs": 0.0000152587890625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_write",
+      "tensor": "camada 5 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.00006416516426282052,
+      "max_ulp_bf16": 4,
+      "rel_l2": 0.000026640242734405715,
+      "max_abs": 0.001953125,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_read",
+      "tensor": "camada 6 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.000015650040064102563,
+      "max_ulp_bf16": 1,
+      "rel_l2": 6.457945362491052e-7,
+      "max_abs": 0.0001220703125,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_inject",
+      "tensor": "camada 6 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.004807692307692308,
+      "max_ulp_bf16": 1,
+      "rel_l2": 0.0000401215443322852,
+      "max_abs": 0.0000152587890625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_write",
+      "tensor": "camada 6 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.00012833032852564103,
+      "max_ulp_bf16": 16,
+      "rel_l2": 0.000032812663546833,
+      "max_abs": 0.0009765625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_read",
+      "tensor": "camada 6 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 3.1300080128205127e-6,
+      "max_ulp_bf16": 1,
+      "rel_l2": 9.451786163567368e-9,
+      "max_abs": 1.9073486328125e-6,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_inject",
+      "tensor": "camada 6 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_write",
+      "tensor": "camada 6 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_read",
+      "tensor": "camada 7 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.00013459034455128206,
+      "max_ulp_bf16": 16,
+      "rel_l2": 1.5344784975123202e-6,
+      "max_abs": 0.000244140625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_inject",
+      "tensor": "camada 7 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.004807692307692308,
+      "max_ulp_bf16": 1,
+      "rel_l2": 0.000021563742891975116,
+      "max_abs": 0.0000152587890625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_write",
+      "tensor": "camada 7 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.00034038837139423075,
+      "max_ulp_bf16": 64,
+      "rel_l2": 0.000028951009903165074,
+      "max_abs": 0.001953125,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_read",
+      "tensor": "camada 7 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 3.1300080128205127e-6,
+      "max_ulp_bf16": 1,
+      "rel_l2": 2.0168801896005605e-6,
+      "max_abs": 0.00048828125,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_inject",
+      "tensor": "camada 7 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_write",
+      "tensor": "camada 7 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_read",
+      "tensor": "camada 8 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 9.390024038461539e-6,
+      "max_ulp_bf16": 1,
+      "rel_l2": 7.281625394328568e-6,
+      "max_abs": 0.001953125,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_inject",
+      "tensor": "camada 8 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0016025641025641025,
+      "max_ulp_bf16": 1,
+      "rel_l2": 9.464577354309272e-6,
+      "max_abs": 0.0000152587890625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_write",
+      "tensor": "camada 8 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.00014789287860576922,
+      "max_ulp_bf16": 64,
+      "rel_l2": 0.00001587652818249811,
+      "max_abs": 0.00048828125,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_read",
+      "tensor": "camada 8 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_inject",
+      "tensor": "camada 8 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_write",
+      "tensor": "camada 8 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_read",
+      "tensor": "camada 9 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 9.390024038461539e-6,
+      "max_ulp_bf16": 8,
+      "rel_l2": 8.384869191269751e-7,
+      "max_abs": 0.000244140625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_inject",
+      "tensor": "camada 9 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0016025641025641025,
+      "max_ulp_bf16": 1,
+      "rel_l2": 6.097250454958985e-6,
+      "max_abs": 0.0000152587890625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_write",
+      "tensor": "camada 9 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.00008842272636217948,
+      "max_ulp_bf16": 32,
+      "rel_l2": 0.000018860485225237983,
+      "max_abs": 0.0009765625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_read",
+      "tensor": "camada 9 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 3.1300080128205127e-6,
+      "max_ulp_bf16": 1,
+      "rel_l2": 0.000011092816436407328,
+      "max_abs": 0.001953125,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_inject",
+      "tensor": "camada 9 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.003205128205128205,
+      "max_ulp_bf16": 1,
+      "rel_l2": 2.1612900840056315e-6,
+      "max_abs": 0.0000152587890625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_write",
+      "tensor": "camada 9 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.00010876777844551283,
+      "max_ulp_bf16": 12,
+      "rel_l2": 0.00002146514639905305,
+      "max_abs": 0.001953125,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_read",
+      "tensor": "camada 10 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 9.390024038461539e-6,
+      "max_ulp_bf16": 1,
+      "rel_l2": 0.000014238199512527794,
+      "max_abs": 0.00390625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_inject",
+      "tensor": "camada 10 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0016025641025641025,
+      "max_ulp_bf16": 1,
+      "rel_l2": 6.373455282799096e-6,
+      "max_abs": 0.0000152587890625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_write",
+      "tensor": "camada 10 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.000052427634214743586,
+      "max_ulp_bf16": 8,
+      "rel_l2": 0.00001907484153940633,
+      "max_abs": 0.0009765625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_read",
+      "tensor": "camada 10 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 6.2600160256410254e-6,
+      "max_ulp_bf16": 1,
+      "rel_l2": 5.293824302425803e-6,
+      "max_abs": 0.0009765625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_inject",
+      "tensor": "camada 10 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0016025641025641025,
+      "max_ulp_bf16": 1,
+      "rel_l2": 1.4460104843044793e-6,
+      "max_abs": 0.0000152587890625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_write",
+      "tensor": "camada 10 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.00011189778645833333,
+      "max_ulp_bf16": 16,
+      "rel_l2": 6.98733780239259e-6,
+      "max_abs": 0.0009765625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_read",
+      "tensor": "camada 11 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.00008138020833333333,
+      "max_ulp_bf16": 64,
+      "rel_l2": 3.514181324970912e-7,
+      "max_abs": 0.00006103515625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_inject",
+      "tensor": "camada 11 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0016025641025641025,
+      "max_ulp_bf16": 1,
+      "rel_l2": 5.1004003408366935e-6,
+      "max_abs": 0.0000152587890625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_write",
+      "tensor": "camada 11 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.000041472606169871797,
+      "max_ulp_bf16": 32,
+      "rel_l2": 0.00004689779178319152,
+      "max_abs": 0.00390625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_read",
+      "tensor": "camada 11 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 3.1300080128205127e-6,
+      "max_ulp_bf16": 1,
+      "rel_l2": 9.448890504750049e-8,
+      "max_abs": 0.0000152587890625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_inject",
+      "tensor": "camada 11 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.008012820512820512,
+      "max_ulp_bf16": 1,
+      "rel_l2": 1.809697282420204e-6,
+      "max_abs": 0.0000152587890625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_write",
+      "tensor": "camada 11 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.00027935321514423075,
+      "max_ulp_bf16": 14080,
+      "rel_l2": 9.546848627718815e-6,
+      "max_abs": 0.0009765625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_read",
+      "tensor": "camada 12 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 6.2600160256410254e-6,
+      "max_ulp_bf16": 1,
+      "rel_l2": 1.1820163336912525e-7,
+      "max_abs": 0.000030517578125,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_inject",
+      "tensor": "camada 12 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0016025641025641025,
+      "max_ulp_bf16": 1,
+      "rel_l2": 3.996989998940654e-6,
+      "max_abs": 0.0000152587890625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_write",
+      "tensor": "camada 12 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.00009390024038461539,
+      "max_ulp_bf16": 16,
+      "rel_l2": 0.000012003822063369098,
+      "max_abs": 0.0009765625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_read",
+      "tensor": "camada 12 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_inject",
+      "tensor": "camada 12 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0016025641025641025,
+      "max_ulp_bf16": 1,
+      "rel_l2": 7.641299968658532e-7,
+      "max_abs": 0.0000152587890625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_write",
+      "tensor": "camada 12 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.00008216271033653847,
+      "max_ulp_bf16": 8,
+      "rel_l2": 7.843264073738829e-6,
+      "max_abs": 0.001953125,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_read",
+      "tensor": "camada 13 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 3.1300080128205127e-6,
+      "max_ulp_bf16": 1,
+      "rel_l2": 1.8327396657901276e-9,
+      "max_abs": 4.76837158203125e-7,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_inject",
+      "tensor": "camada 13 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.00641025641025641,
+      "max_ulp_bf16": 1,
+      "rel_l2": 3.5191957168407868e-6,
+      "max_abs": 0.0000152587890625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_write",
+      "tensor": "camada 13 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.000311435797275641,
+      "max_ulp_bf16": 14080,
+      "rel_l2": 0.000015761414544244513,
+      "max_abs": 0.001953125,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_read",
+      "tensor": "camada 13 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_inject",
+      "tensor": "camada 13 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0016025641025641025,
+      "max_ulp_bf16": 1,
+      "rel_l2": 6.70237445052976e-7,
+      "max_abs": 0.0000152587890625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_write",
+      "tensor": "camada 13 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.00006338266225961539,
+      "max_ulp_bf16": 24,
+      "rel_l2": 6.792143594206746e-6,
+      "max_abs": 0.001953125,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_read",
+      "tensor": "camada 14 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_inject",
+      "tensor": "camada 14 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.004807692307692308,
+      "max_ulp_bf16": 1,
+      "rel_l2": 2.935984924698362e-6,
+      "max_abs": 0.0000152587890625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_write",
+      "tensor": "camada 14 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.00026526817908653844,
+      "max_ulp_bf16": 13696,
+      "rel_l2": 0.0000156718388622902,
+      "max_abs": 0.001953125,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_read",
+      "tensor": "camada 14 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 3.1300080128205127e-6,
+      "max_ulp_bf16": 1,
+      "rel_l2": 1.1641930293998265e-6,
+      "max_abs": 0.000244140625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_inject",
+      "tensor": "camada 14 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_write",
+      "tensor": "camada 14 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 7.825020032051282e-7,
+      "max_ulp_bf16": 1,
+      "rel_l2": 3.2058596921685296e-8,
+      "max_abs": 0.0000152587890625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_read",
+      "tensor": "camada 15 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.00007825020032051283,
+      "max_ulp_bf16": 32,
+      "rel_l2": 2.9402748176968007e-6,
+      "max_abs": 0.00048828125,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_inject",
+      "tensor": "camada 15 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.00641025641025641,
+      "max_ulp_bf16": 1,
+      "rel_l2": 3.6370839735171836e-6,
+      "max_abs": 0.0000152587890625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_write",
+      "tensor": "camada 15 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.00010172526041666667,
+      "max_ulp_bf16": 32,
+      "rel_l2": 0.00001842198394698855,
+      "max_abs": 0.00390625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_read",
+      "tensor": "camada 15 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 6.2600160256410254e-6,
+      "max_ulp_bf16": 1,
+      "rel_l2": 2.9825102743062364e-7,
+      "max_abs": 0.00006103515625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_inject",
+      "tensor": "camada 15 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_write",
+      "tensor": "camada 15 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 1.5650040064102564e-6,
+      "max_ulp_bf16": 1,
+      "rel_l2": 1.0443480144477007e-6,
+      "max_abs": 0.00048828125,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_read",
+      "tensor": "camada 16 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 6.2600160256410254e-6,
+      "max_ulp_bf16": 1,
+      "rel_l2": 1.7211923300250345e-6,
+      "max_abs": 0.00048828125,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_inject",
+      "tensor": "camada 16 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_write",
+      "tensor": "camada 16 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 1.5650040064102564e-6,
+      "max_ulp_bf16": 1,
+      "rel_l2": 1.1515367285208183e-6,
+      "max_abs": 0.00048828125,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_read",
+      "tensor": "camada 16 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 6.2600160256410254e-6,
+      "max_ulp_bf16": 1,
+      "rel_l2": 9.710683486574943e-6,
+      "max_abs": 0.001953125,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_inject",
+      "tensor": "camada 16 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_write",
+      "tensor": "camada 16 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 2.3475060096153847e-6,
+      "max_ulp_bf16": 2,
+      "rel_l2": 9.687864424823334e-6,
+      "max_abs": 0.00390625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_read",
+      "tensor": "camada 17 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_inject",
+      "tensor": "camada 17 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_write",
+      "tensor": "camada 17 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_read",
+      "tensor": "camada 17 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 3.1300080128205127e-6,
+      "max_ulp_bf16": 1,
+      "rel_l2": 4.955355208842064e-7,
+      "max_abs": 0.0001220703125,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_inject",
+      "tensor": "camada 17 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_write",
+      "tensor": "camada 17 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_read",
+      "tensor": "camada 18 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 3.1300080128205127e-6,
+      "max_ulp_bf16": 1,
+      "rel_l2": 1.1628271157332891e-7,
+      "max_abs": 0.000030517578125,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_inject",
+      "tensor": "camada 18 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_write",
+      "tensor": "camada 18 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 7.825020032051282e-7,
+      "max_ulp_bf16": 1,
+      "rel_l2": 9.84813797764224e-8,
+      "max_abs": 0.00006103515625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_read",
+      "tensor": "camada 18 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_inject",
+      "tensor": "camada 18 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0016025641025641025,
+      "max_ulp_bf16": 1,
+      "rel_l2": 5.729117953992564e-7,
+      "max_abs": 0.0000152587890625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_write",
+      "tensor": "camada 18 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.000052427634214743586,
+      "max_ulp_bf16": 4,
+      "rel_l2": 1.5973901324726428e-6,
+      "max_abs": 0.00048828125,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_read",
+      "tensor": "camada 19 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.000025040064102564102,
+      "max_ulp_bf16": 64,
+      "rel_l2": 1.7864621749572376e-6,
+      "max_abs": 0.000244140625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_inject",
+      "tensor": "camada 19 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0016025641025641025,
+      "max_ulp_bf16": 1,
+      "rel_l2": 1.627871122564373e-6,
+      "max_abs": 0.0000152587890625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_write",
+      "tensor": "camada 19 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.000025040064102564102,
+      "max_ulp_bf16": 8,
+      "rel_l2": 9.164888708167159e-6,
+      "max_abs": 0.001953125,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_read",
+      "tensor": "camada 19 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.000015650040064102563,
+      "max_ulp_bf16": 32,
+      "rel_l2": 4.862764473155905e-7,
+      "max_abs": 0.0001220703125,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_inject",
+      "tensor": "camada 19 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_write",
+      "tensor": "camada 19 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 3.1300080128205127e-6,
+      "max_ulp_bf16": 2,
+      "rel_l2": 4.0223061093652845e-7,
+      "max_abs": 0.000244140625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_read",
+      "tensor": "camada 20 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.000012520032051282051,
+      "max_ulp_bf16": 2,
+      "rel_l2": 9.017919736588288e-6,
+      "max_abs": 0.001953125,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_inject",
+      "tensor": "camada 20 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0016025641025641025,
+      "max_ulp_bf16": 1,
+      "rel_l2": 1.828629998697604e-6,
+      "max_abs": 0.0000152587890625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_write",
+      "tensor": "camada 20 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.000018780048076923078,
+      "max_ulp_bf16": 2,
+      "rel_l2": 0.000011694613958947242,
+      "max_abs": 0.00390625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_read",
+      "tensor": "camada 20 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.000012520032051282051,
+      "max_ulp_bf16": 1,
+      "rel_l2": 4.1914273499305125e-6,
+      "max_abs": 0.0009765625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_inject",
+      "tensor": "camada 20 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.017628205128205128,
+      "max_ulp_bf16": 1,
+      "rel_l2": 2.0794777416082414e-6,
+      "max_abs": 0.0000152587890625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_write",
+      "tensor": "camada 20 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0005094088040865385,
+      "max_ulp_bf16": 128,
+      "rel_l2": 0.000017346053692195793,
+      "max_abs": 0.00390625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_read",
+      "tensor": "camada 21 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_inject",
+      "tensor": "camada 21 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0016025641025641025,
+      "max_ulp_bf16": 1,
+      "rel_l2": 6.809641277314042e-7,
+      "max_abs": 0.0000152587890625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_write",
+      "tensor": "camada 21 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.00006494766626602564,
+      "max_ulp_bf16": 96,
+      "rel_l2": 4.0476866147693255e-6,
+      "max_abs": 0.001953125,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_read",
+      "tensor": "camada 21 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.000012520032051282051,
+      "max_ulp_bf16": 2,
+      "rel_l2": 1.7746602079837988e-7,
+      "max_abs": 0.000030517578125,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_inject",
+      "tensor": "camada 21 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.003205128205128205,
+      "max_ulp_bf16": 1,
+      "rel_l2": 6.713912456456903e-7,
+      "max_abs": 0.0000152587890625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_write",
+      "tensor": "camada 21 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.00006573016826923077,
+      "max_ulp_bf16": 16,
+      "rel_l2": 9.594538439138184e-6,
+      "max_abs": 0.00390625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_read",
+      "tensor": "camada 22 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 6.2600160256410254e-6,
+      "max_ulp_bf16": 4,
+      "rel_l2": 2.77422342249395e-8,
+      "max_abs": 7.62939453125e-6,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_inject",
+      "tensor": "camada 22 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0016025641025641025,
+      "max_ulp_bf16": 1,
+      "rel_l2": 6.669446755630885e-7,
+      "max_abs": 0.0000152587890625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_write",
+      "tensor": "camada 22 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.000014085036057692308,
+      "max_ulp_bf16": 2,
+      "rel_l2": 6.483898709046669e-6,
+      "max_abs": 0.00390625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_read",
+      "tensor": "camada 22 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_inject",
+      "tensor": "camada 22 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_write",
+      "tensor": "camada 22 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_read",
+      "tensor": "camada 23 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.000025040064102564102,
+      "max_ulp_bf16": 16,
+      "rel_l2": 5.493843389012388e-7,
+      "max_abs": 0.0001220703125,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_inject",
+      "tensor": "camada 23 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.003205128205128205,
+      "max_ulp_bf16": 1,
+      "rel_l2": 1.2916981794652946e-6,
+      "max_abs": 0.0000152587890625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_write",
+      "tensor": "camada 23 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.00005164513221153846,
+      "max_ulp_bf16": 4,
+      "rel_l2": 7.472846843631476e-6,
+      "max_abs": 0.00390625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_read",
+      "tensor": "camada 23 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 9.390024038461539e-6,
+      "max_ulp_bf16": 1,
+      "rel_l2": 2.775180545631627e-6,
+      "max_abs": 0.0009765625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_inject",
+      "tensor": "camada 23 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_write",
+      "tensor": "camada 23 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 1.5650040064102564e-6,
+      "max_ulp_bf16": 1,
+      "rel_l2": 1.7292251728362768e-6,
+      "max_abs": 0.001953125,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_read",
+      "tensor": "camada 24 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_inject",
+      "tensor": "camada 24 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0016025641025641025,
+      "max_ulp_bf16": 1,
+      "rel_l2": 1.0600125567295485e-6,
+      "max_abs": 0.0000152587890625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_write",
+      "tensor": "camada 24 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 7.825020032051281e-6,
+      "max_ulp_bf16": 2,
+      "rel_l2": 1.9646536298095575e-6,
+      "max_abs": 0.0009765625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_read",
+      "tensor": "camada 24 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_inject",
+      "tensor": "camada 24 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.004807692307692308,
+      "max_ulp_bf16": 1,
+      "rel_l2": 1.0643525384449523e-6,
+      "max_abs": 0.0000152587890625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_write",
+      "tensor": "camada 24 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.00015963040865384616,
+      "max_ulp_bf16": 24,
+      "rel_l2": 8.981032210419418e-6,
+      "max_abs": 0.00390625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_read",
+      "tensor": "camada 25 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0006447816506410256,
+      "max_ulp_bf16": 64,
+      "rel_l2": 0.00012073946614796383,
+      "max_abs": 0.0078125,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_inject",
+      "tensor": "camada 25 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.004807692307692308,
+      "max_ulp_bf16": 1,
+      "rel_l2": 1.1194030412083262e-6,
+      "max_abs": 0.0000152587890625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_write",
+      "tensor": "camada 25 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0002167530548878205,
+      "max_ulp_bf16": 128,
+      "rel_l2": 0.00009436121106056582,
+      "max_abs": 0.03125,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_read",
+      "tensor": "camada 25 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.000025040064102564102,
+      "max_ulp_bf16": 2,
+      "rel_l2": 0.00002299717262148555,
+      "max_abs": 0.00390625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_inject",
+      "tensor": "camada 25 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0016025641025641025,
+      "max_ulp_bf16": 1,
+      "rel_l2": 5.370483073591385e-7,
+      "max_abs": 0.0000152587890625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_write",
+      "tensor": "camada 25 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.00008451021634615384,
+      "max_ulp_bf16": 128,
+      "rel_l2": 0.000018091449062176577,
+      "max_abs": 0.015625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_read",
+      "tensor": "camada 26 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_inject",
+      "tensor": "camada 26 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0016025641025641025,
+      "max_ulp_bf16": 1,
+      "rel_l2": 6.21118271149915e-7,
+      "max_abs": 0.0000152587890625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_write",
+      "tensor": "camada 26 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0000359950921474359,
+      "max_ulp_bf16": 8,
+      "rel_l2": 4.498759754361618e-6,
+      "max_abs": 0.00390625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_read",
+      "tensor": "camada 26 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 3.1300080128205127e-6,
+      "max_ulp_bf16": 2,
+      "rel_l2": 4.630277532131305e-6,
+      "max_abs": 0.001953125,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_inject",
+      "tensor": "camada 26 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0016025641025641025,
+      "max_ulp_bf16": 1,
+      "rel_l2": 5.933134179615962e-7,
+      "max_abs": 0.0000152587890625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_write",
+      "tensor": "camada 26 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.000037560096153846156,
+      "max_ulp_bf16": 8,
+      "rel_l2": 3.46234633892878e-6,
+      "max_abs": 0.00390625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_read",
+      "tensor": "camada 27 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.00011894030448717948,
+      "max_ulp_bf16": 16,
+      "rel_l2": 2.5511374815968155e-6,
+      "max_abs": 0.00048828125,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_inject",
+      "tensor": "camada 27 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0016025641025641025,
+      "max_ulp_bf16": 1,
+      "rel_l2": 7.368690673460582e-7,
+      "max_abs": 0.0000152587890625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_write",
+      "tensor": "camada 27 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.000037560096153846156,
+      "max_ulp_bf16": 128,
+      "rel_l2": 2.7972554362742854e-6,
+      "max_abs": 0.001953125,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_read",
+      "tensor": "camada 27 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.000018780048076923078,
+      "max_ulp_bf16": 1,
+      "rel_l2": 2.093838053759283e-6,
+      "max_abs": 0.00048828125,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_inject",
+      "tensor": "camada 27 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0016025641025641025,
+      "max_ulp_bf16": 1,
+      "rel_l2": 5.651058547598899e-7,
+      "max_abs": 0.0000152587890625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_write",
+      "tensor": "camada 27 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.00004225510817307692,
+      "max_ulp_bf16": 8,
+      "rel_l2": 5.482109583088401e-6,
+      "max_abs": 0.00390625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_read",
+      "tensor": "camada 28 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 3.1300080128205127e-6,
+      "max_ulp_bf16": 1,
+      "rel_l2": 9.013962753843306e-8,
+      "max_abs": 0.000030517578125,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_inject",
+      "tensor": "camada 28 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0016025641025641025,
+      "max_ulp_bf16": 1,
+      "rel_l2": 5.590767803226956e-7,
+      "max_abs": 0.0000152587890625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_write",
+      "tensor": "camada 28 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.000046950120192307695,
+      "max_ulp_bf16": 2,
+      "rel_l2": 4.736683338573242e-6,
+      "max_abs": 0.00390625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_read",
+      "tensor": "camada 28 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_inject",
+      "tensor": "camada 28 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_write",
+      "tensor": "camada 28 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_read",
+      "tensor": "camada 29 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 3.1300080128205127e-6,
+      "max_ulp_bf16": 1,
+      "rel_l2": 2.663744114321721e-6,
+      "max_abs": 0.0009765625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_inject",
+      "tensor": "camada 29 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_write",
+      "tensor": "camada 29 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_read",
+      "tensor": "camada 29 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 6.2600160256410254e-6,
+      "max_ulp_bf16": 1,
+      "rel_l2": 3.9290900474265427e-7,
+      "max_abs": 0.0001220703125,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_inject",
+      "tensor": "camada 29 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.003205128205128205,
+      "max_ulp_bf16": 1,
+      "rel_l2": 7.521878487761665e-7,
+      "max_abs": 0.0000152587890625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_write",
+      "tensor": "camada 29 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.00010642027243589744,
+      "max_ulp_bf16": 32,
+      "rel_l2": 3.8068647534978435e-6,
+      "max_abs": 0.00390625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_read",
+      "tensor": "camada 30 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 3.1300080128205127e-6,
+      "max_ulp_bf16": 1,
+      "rel_l2": 4.675599640914361e-8,
+      "max_abs": 0.0000152587890625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_inject",
+      "tensor": "camada 30 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0016025641025641025,
+      "max_ulp_bf16": 1,
+      "rel_l2": 7.652024925297222e-7,
+      "max_abs": 0.0000152587890625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_write",
+      "tensor": "camada 30 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.000025040064102564102,
+      "max_ulp_bf16": 32,
+      "rel_l2": 4.089500235198711e-6,
+      "max_abs": 0.00390625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_read",
+      "tensor": "camada 30 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_inject",
+      "tensor": "camada 30 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_write",
+      "tensor": "camada 30 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_read",
+      "tensor": "camada 31 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.000050080128205128203,
+      "max_ulp_bf16": 89,
+      "rel_l2": 4.7726932006986505e-6,
+      "max_abs": 0.0009765625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_inject",
+      "tensor": "camada 31 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_write",
+      "tensor": "camada 31 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_read",
+      "tensor": "camada 31 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.000012520032051282051,
+      "max_ulp_bf16": 2,
+      "rel_l2": 4.397875536667355e-6,
+      "max_abs": 0.0009765625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_inject",
+      "tensor": "camada 31 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0016025641025641025,
+      "max_ulp_bf16": 1,
+      "rel_l2": 4.944873276655088e-7,
+      "max_abs": 0.0000152587890625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_write",
+      "tensor": "camada 31 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 4.6950120192307695e-6,
+      "max_ulp_bf16": 1,
+      "rel_l2": 2.541737830111075e-6,
+      "max_abs": 0.00390625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_read",
+      "tensor": "camada 32 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_inject",
+      "tensor": "camada 32 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_write",
+      "tensor": "camada 32 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_read",
+      "tensor": "camada 32 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 9.390024038461539e-6,
+      "max_ulp_bf16": 2,
+      "rel_l2": 4.685817410748176e-6,
+      "max_abs": 0.001953125,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_inject",
+      "tensor": "camada 32 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_write",
+      "tensor": "camada 32 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 1.5650040064102564e-6,
+      "max_ulp_bf16": 2,
+      "rel_l2": 3.7833903035784127e-6,
+      "max_abs": 0.0078125,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_read",
+      "tensor": "camada 33 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.000018780048076923078,
+      "max_ulp_bf16": 2,
+      "rel_l2": 2.1140406852697293e-6,
+      "max_abs": 0.00048828125,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_inject",
+      "tensor": "camada 33 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0016025641025641025,
+      "max_ulp_bf16": 1,
+      "rel_l2": 6.355224898231816e-7,
+      "max_abs": 0.0000152587890625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_write",
+      "tensor": "camada 33 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.00004773262219551282,
+      "max_ulp_bf16": 96,
+      "rel_l2": 1.6131155811403419e-6,
+      "max_abs": 0.001953125,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_read",
+      "tensor": "camada 33 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 6.2600160256410254e-6,
+      "max_ulp_bf16": 1,
+      "rel_l2": 5.476015164167863e-7,
+      "max_abs": 0.000244140625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_inject",
+      "tensor": "camada 33 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.00641025641025641,
+      "max_ulp_bf16": 1,
+      "rel_l2": 9.049588743571291e-7,
+      "max_abs": 0.0000152587890625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_write",
+      "tensor": "camada 33 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0002222305689102564,
+      "max_ulp_bf16": 64,
+      "rel_l2": 5.1104998853917205e-6,
+      "max_abs": 0.0078125,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_read",
+      "tensor": "camada 34 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 3.1300080128205127e-6,
+      "max_ulp_bf16": 1,
+      "rel_l2": 2.1209917526138723e-8,
+      "max_abs": 7.62939453125e-6,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_inject",
+      "tensor": "camada 34 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_write",
+      "tensor": "camada 34 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_read",
+      "tensor": "camada 34 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_inject",
+      "tensor": "camada 34 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_write",
+      "tensor": "camada 34 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_read",
+      "tensor": "camada 35 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0002910907451923077,
+      "max_ulp_bf16": 48,
+      "rel_l2": 1.83951397606745e-6,
+      "max_abs": 0.000244140625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_inject",
+      "tensor": "camada 35 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0016025641025641025,
+      "max_ulp_bf16": 1,
+      "rel_l2": 8.997046023694599e-7,
+      "max_abs": 0.0000152587890625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_write",
+      "tensor": "camada 35 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.00002973507612179487,
+      "max_ulp_bf16": 4,
+      "rel_l2": 2.101898028235602e-6,
+      "max_abs": 0.00390625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_read",
+      "tensor": "camada 35 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_inject",
+      "tensor": "camada 35 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_write",
+      "tensor": "camada 35 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_read",
+      "tensor": "camada 36 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.000012520032051282051,
+      "max_ulp_bf16": 2,
+      "rel_l2": 1.3439234846018207e-6,
+      "max_abs": 0.00048828125,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_inject",
+      "tensor": "camada 36 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.004807692307692308,
+      "max_ulp_bf16": 1,
+      "rel_l2": 1.3502670244999127e-6,
+      "max_abs": 0.0000152587890625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_write",
+      "tensor": "camada 36 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.000014085036057692308,
+      "max_ulp_bf16": 2,
+      "rel_l2": 4.621237179364698e-6,
+      "max_abs": 0.0078125,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_read",
+      "tensor": "camada 36 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_inject",
+      "tensor": "camada 36 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_write",
+      "tensor": "camada 36 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_read",
+      "tensor": "camada 37 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 6.2600160256410254e-6,
+      "max_ulp_bf16": 1,
+      "rel_l2": 1.4343203959563192e-6,
+      "max_abs": 0.00048828125,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_inject",
+      "tensor": "camada 37 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_write",
+      "tensor": "camada 37 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 7.825020032051282e-7,
+      "max_ulp_bf16": 1,
+      "rel_l2": 3.53390280419733e-7,
+      "max_abs": 0.0009765625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_read",
+      "tensor": "camada 37 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_inject",
+      "tensor": "camada 37 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_write",
+      "tensor": "camada 37 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_read",
+      "tensor": "camada 38 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 6.2600160256410254e-6,
+      "max_ulp_bf16": 2,
+      "rel_l2": 5.444593182498125e-7,
+      "max_abs": 0.0001220703125,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_inject",
+      "tensor": "camada 38 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_write",
+      "tensor": "camada 38 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_read",
+      "tensor": "camada 38 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_inject",
+      "tensor": "camada 38 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_write",
+      "tensor": "camada 38 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_read",
+      "tensor": "camada 39 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.00007825020032051283,
+      "max_ulp_bf16": 13824,
+      "rel_l2": 4.7939159165959195e-6,
+      "max_abs": 0.0009765625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_inject",
+      "tensor": "camada 39 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_write",
+      "tensor": "camada 39 attn rows=156",
+      "tier": "T1",
+      "mismatch_frac": 3.1300080128205127e-6,
+      "max_ulp_bf16": 1,
+      "rel_l2": 2.128291859149083e-6,
+      "max_abs": 0.00390625,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_read",
+      "tensor": "camada 39 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_inject",
+      "tensor": "camada 39 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_write",
+      "tensor": "camada 39 mlp rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_read",
+      "tensor": "camada 0 attn rows=1",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_inject",
+      "tensor": "camada 0 attn rows=1",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_write",
+      "tensor": "camada 0 attn rows=1",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_read",
+      "tensor": "camada 0 mlp rows=1",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_inject",
+      "tensor": "camada 0 mlp rows=1",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.hc_write",
+      "tensor": "camada 0 mlp rows=1",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.top_mixer",
+      "tensor": "mixer [256/8192] rows=156",
+      "tier": "T1",
+      "mismatch_frac": 3.1300080128205127e-6,
+      "max_ulp_bf16": 4,
+      "rel_l2": 3.330241664997394e-6,
+      "max_abs": 0.00390625,
+      "pass": true
+    },
+    {
+      "test": "V4b.top_mixer",
+      "tensor": "mixer [256/8192] rows=1",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.lm_head",
+      "tensor": "lm_head q8 [248320x2048] rows=1 (k_qmv_fast_q8)",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.lm_head",
+      "tensor": "lm_head q8 [248320x2048] rows=2 (k_qmv_wide_q8_m2)",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.lm_head",
+      "tensor": "lm_head q8 [248320x2048] rows=3 (k_qmv_wide_q8_m3)",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.lm_head",
+      "tensor": "lm_head q8 [248320x2048] rows=12 (k_qmv_wide_q8_m12)",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.lm_head",
+      "tensor": "lm_head q8 [248320x2048] rows=13 (k_qsa_qmm)",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.lm_head",
+      "tensor": "lm_head q8 [248320x2048] rows=156 (k_qsa_qmm)",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V4b.top_chain",
+      "tensor": "mixer+lm_head rows=156",
+      "tier": "T1",
+      "mismatch_frac": 0.0000865043863996828,
+      "max_ulp_bf16": 214,
+      "rel_l2": 0.000027270568262310263,
+      "max_abs": 0.03125,
+      "pass": true
+    },
+    {
+      "test": "V4b.argmax",
+      "tensor": "argmax GPU vs CPU [156 posições]",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    }
+  ]
+}

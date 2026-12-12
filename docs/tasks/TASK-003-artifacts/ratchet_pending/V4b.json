@@ -1,0 +1,65 @@
+{
+  "metrics": [
+    {
+      "name": "V4b.top_head_us",
+      "file": "docs/tasks/TASK-003-artifacts/bench_V4b.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "V4b.top_head_us"
+      ],
+      "direction": "min",
+      "best": 1414.9999478831887,
+      "eps": 0.0
+    },
+    {
+      "name": "V4b.top.rel_l2_vs_cpu",
+      "file": "docs/tasks/TASK-003-artifacts/bench_V4b.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "V4b.top.rel_l2_vs_cpu"
+      ],
+      "direction": "min",
+      "best": 3.330241664997394e-6,
+      "eps": 0.0
+    },
+    {
+      "name": "V4b.hc.rel_l2_vs_cpu",
+      "file": "docs/tasks/TASK-003-artifacts/bench_V4b.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "V4b.hc.rel_l2_vs_cpu"
+      ],
+      "direction": "min",
+      "best": 0.00012073946614796383,
+      "eps": 0.0
+    },
+    {
+      "name": "V4b.top.rel_l2_vs_mlx",
+      "file": "docs/tasks/TASK-003-artifacts/bench_V4b.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "V4b.top.rel_l2_vs_mlx"
+      ],
+      "direction": "min",
+      "best": 0.000027270568262310263,
+      "eps": 0.0,
+      "note": "informativo: GPU × dumps MLX (global_prefill_logits)"
+    },
+    {
+      "name": "V4b.argmax_matched_vs_cpu",
+      "file": "docs/tasks/TASK-003-artifacts/bench_V4b.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "V4b.argmax_matched_vs_cpu"
+      ],
+      "direction": "max",
+      "best": 156.0,
+      "eps": 0.0
+    }
+  ]
+}

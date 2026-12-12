@@ -11,6 +11,85 @@
 
 constant constexpr uint GDN_REC_CONV_STATE_LEN = (GDN_CONV_KERNEL - 1u) * GDN_CONV_DIM;
 
+// Double-single arithmetic (~48 significand bits) for the few scalar gates.
+// Explicit FMA is used only for the exact product residual; the file-wide
+// no-contract pragma keeps every other operation discrete.
+struct GdnDf { float hi; float lo; };
+
+inline GdnDf gdn_df_two_sum(float a, float b) {
+    const float s = a + b;
+    const float bb = s - a;
+    const float err = (a - (s - bb)) + (b - bb);
+    return {s, err};
+}
+
+inline GdnDf gdn_df_normalize(float hi, float lo) {
+    const GdnDf sum = gdn_df_two_sum(hi, lo);
+    return {sum.hi + sum.lo, sum.hi - (sum.hi + sum.lo) + sum.lo};
+}
+
+inline GdnDf gdn_df_add(GdnDf a, GdnDf b) {
+    const GdnDf sum = gdn_df_two_sum(a.hi, b.hi);
+    return gdn_df_normalize(sum.hi, sum.lo + a.lo + b.lo);
+}
+
+inline GdnDf gdn_df_neg(GdnDf a) {
+    return {-a.hi, -a.lo};
+}
+
+inline GdnDf gdn_df_mul(GdnDf a, GdnDf b) {
+    const float hi = a.hi * b.hi;
+    const float residual = fma(a.hi, b.hi, -hi)
+        + a.hi * b.lo + a.lo * b.hi + a.lo * b.lo;
+    return gdn_df_normalize(hi, residual);
+}
+
+inline GdnDf gdn_df_mul_float(GdnDf a, float b) {
+    return gdn_df_mul(a, {b, 0.0f});
+}
+
+/// exp(x) evaluated in double-single precision and rounded once to f32.
+/// The gate arguments are ordinary finite floats; the power-of-two scale also
+/// covers gradual underflow through Metal's exp2 of an integral exponent.
+inline float gdn_exp_df(float x) {
+    const float nf = round(x * 1.4426950216293335f);
+    const GdnDf ln2 = {0.6931471824645996f, -1.9046542121259336e-9f};
+    const GdnDf reduced = gdn_df_add({x, 0.0f}, gdn_df_neg(gdn_df_mul_float(ln2, nf)));
+    GdnDf sum = {1.0f, 0.0f};
+    GdnDf term = {1.0f, 0.0f};
+    #pragma unroll
+    for (uint i = 1u; i <= 14u; ++i) {
+        term = gdn_df_mul_float(gdn_df_mul(term, reduced), 1.0f / (float)i);
+        sum = gdn_df_add(sum, term);
+    }
+    return gdn_df_mul_float(sum, exp2(nf)).hi;
+}
+
+/// Recompute compute_g with the precise f32 transcendental used by the CPU
+/// oracle. V5a's BF16 materializations (a+dt_bias and softplus) are reused;
+/// this only removes f32 exp drift before the long recurrent chain.
+kernel void k_gdn_compute_g_precise(
+    device const float*    softplus [[buffer(0)]],
+    device const uint32_t* a_log    [[buffer(1)]],
+    device float*          g        [[buffer(2)]],
+    device float*          alt_exp  [[buffer(3)]],
+    device float*          alt_pexp2 [[buffer(4)]],
+    device float*          alt_exp2 [[buffer(5)]],
+    device float*          alt_df   [[buffer(6)]],
+    constant uint&         n        [[buffer(7)]],
+    uint tid [[thread_position_in_grid]])
+{
+    if (tid >= n) return;
+    const uint head = tid % GDN_VALUE_HEADS;
+    const float log_decay = gdn_bf16_element(a_log, head);
+    const float sp = softplus[tid];
+    g[tid] = precise::exp((-precise::exp(log_decay)) * sp);
+    alt_exp[tid] = exp((-exp(log_decay)) * sp);
+    alt_pexp2[tid] = precise::exp2((-precise::exp(log_decay)) * sp * 1.4426950408889634f);
+    alt_exp2[tid] = exp2((-exp(log_decay)) * sp * 1.4426950408889634f);
+    alt_df[tid] = gdn_exp_df((-gdn_exp_df(log_decay)) * sp);
+}
+
 /// Optional checkpoint layout, in f32 elements, per input row:
 ///   [conv: 3*8192 | recurrent: 32*128*128].
 /// This kernel writes the recurrent part after each row. The convolution part
@@ -113,7 +192,7 @@ kernel void k_gdn_sigmoid_gate(
 {
     if (tid >= n) return;
     const float gate = z[tid];
-    const float reciprocal = 1.0f / (1.0f + exp(abs(gate)));
+    const float reciprocal = 1.0f / (1.0f + precise::exp(abs(gate)));
     const float sigmoid = gate < 0.0f ? reciprocal : 1.0f - reciprocal;
     out[tid] = gdn_round_bf16(sigmoid * normed[tid]);
 }
