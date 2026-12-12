@@ -1,5 +1,5 @@
 {
-  "elapsed_seconds": 185.331888042,
+  "elapsed_seconds": 120.540683458,
   "embedding_results": [
     {
       "cos": 1.0,
@@ -24,337 +24,337 @@
       "candidate_top1": 11,
       "gate": false,
       "kl_limit": 0.001,
-      "kl_ref_to_candidate": 0.01292159578423253,
+      "kl_ref_to_candidate": 0.012493180961589564,
       "pass": false,
       "reference_top1": 11,
       "required_top1": 11
     },
     "p1_report": {
-      "cos": 0.9981136787071695,
-      "max_abs": 0.8885903358459473,
+      "cos": 0.9981459324317413,
+      "max_abs": 0.8834760189056396,
       "pass": false,
-      "rel_l2": 0.06462715410814046,
+      "rel_l2": 0.06330509560870594,
       "tensor": "logits_last",
       "test": "S5a.P1.logits.F32"
     },
     "p2_results": [
       {
-        "cos": 0.9999769555101544,
+        "cos": 0.9999769515408979,
         "max_abs": 0.01171875,
         "pass": true,
-        "rel_l2": 0.006821503062585808,
+        "rel_l2": 0.006822859410593666,
         "tensor": "layer_00_prefill_layer_out",
         "test": "S5a.P2.teacher_forced.layer_00.F32.moe_ref_indices"
       },
       {
-        "cos": 0.9999952765118134,
+        "cos": 0.9999952821043686,
         "max_abs": 0.009765625,
         "pass": true,
-        "rel_l2": 0.0030736051221057163,
+        "rel_l2": 0.00307178202238321,
         "tensor": "layer_01_prefill_layer_out",
         "test": "S5a.P2.teacher_forced.layer_01.F32.moe_ref_indices"
       },
       {
-        "cos": 0.9999935742760498,
+        "cos": 0.9999936080739348,
         "max_abs": 0.0078125,
         "pass": true,
-        "rel_l2": 0.0035975917926433926,
+        "rel_l2": 0.003587936060282432,
         "tensor": "layer_02_prefill_layer_out",
         "test": "S5a.P2.teacher_forced.layer_02.F32.moe_ref_indices"
       },
       {
-        "cos": 0.9999954826004822,
+        "cos": 0.9999954826798175,
         "max_abs": 0.0078125,
         "pass": true,
-        "rel_l2": 0.0030062806178400383,
+        "rel_l2": 0.0030062551617001626,
         "tensor": "layer_03_prefill_layer_out",
         "test": "S5a.P2.teacher_forced.layer_03.F32.moe_ref_indices"
       },
       {
-        "cos": 0.9999840480119147,
+        "cos": 0.9999840305135308,
         "max_abs": 0.015625,
         "pass": true,
-        "rel_l2": 0.005649344093794131,
+        "rel_l2": 0.005652315400640072,
         "tensor": "layer_04_prefill_layer_out",
         "test": "S5a.P2.teacher_forced.layer_04.F32.moe_ref_indices"
       },
       {
-        "cos": 0.9999693292249461,
+        "cos": 0.9999693241667582,
         "max_abs": 0.0234375,
         "pass": true,
-        "rel_l2": 0.007837107605239195,
+        "rel_l2": 0.007837868686106305,
         "tensor": "layer_05_prefill_layer_out",
         "test": "S5a.P2.teacher_forced.layer_05.F32.own_routing"
       },
       {
-        "cos": 0.9999885534753812,
+        "cos": 0.9999885492621101,
         "max_abs": 0.03125,
         "pass": true,
-        "rel_l2": 0.004784808985395662,
+        "rel_l2": 0.004785697648818079,
         "tensor": "layer_06_prefill_layer_out",
         "test": "S5a.P2.teacher_forced.layer_06.F32.own_routing"
       },
       {
-        "cos": 0.9999987908677216,
+        "cos": 0.9999987908076685,
         "max_abs": 0.0078125,
         "pass": true,
-        "rel_l2": 0.0015552925197786316,
+        "rel_l2": 0.0015553308507184611,
         "tensor": "layer_07_prefill_layer_out",
         "test": "S5a.P2.teacher_forced.layer_07.F32.moe_ref_indices"
       },
       {
-        "cos": 0.9999884080578221,
+        "cos": 0.9999884125238953,
         "max_abs": 0.0098876953125,
         "pass": true,
-        "rel_l2": 0.004814959056192663,
+        "rel_l2": 0.004814032133138977,
         "tensor": "layer_08_prefill_layer_out",
         "test": "S5a.P2.teacher_forced.layer_08.F32.own_routing"
       },
       {
-        "cos": 0.999990541326816,
+        "cos": 0.9999905287958991,
         "max_abs": 0.03125,
         "pass": true,
-        "rel_l2": 0.004351026837519332,
+        "rel_l2": 0.004353887270869177,
         "tensor": "layer_09_prefill_layer_out",
         "test": "S5a.P2.teacher_forced.layer_09.F32.own_routing"
       },
       {
-        "cos": 0.9999482401649095,
+        "cos": 0.9999482452714327,
         "max_abs": 0.03125,
         "pass": false,
-        "rel_l2": 0.010174370507620845,
+        "rel_l2": 0.010173865972357029,
         "tensor": "layer_10_prefill_layer_out",
         "test": "S5a.P2.teacher_forced.layer_10.F32.own_routing"
       },
       {
-        "cos": 0.9998838671235509,
+        "cos": 0.9998838682206076,
         "max_abs": 0.125,
         "pass": false,
-        "rel_l2": 0.015613565593643958,
+        "rel_l2": 0.015613499279393784,
         "tensor": "layer_11_prefill_layer_out",
         "test": "S5a.P2.teacher_forced.layer_11.F32.own_routing"
       },
       {
-        "cos": 0.9996647769776393,
+        "cos": 0.9996647356417506,
         "max_abs": 0.10302734375,
         "pass": false,
-        "rel_l2": 0.025896522233516742,
+        "rel_l2": 0.025898129088097476,
         "tensor": "layer_12_prefill_layer_out",
         "test": "S5a.P2.teacher_forced.layer_12.F32.own_routing"
       },
       {
-        "cos": 0.9998480142175924,
-        "max_abs": 0.09716796875,
+        "cos": 0.9998479871061537,
+        "max_abs": 0.09619140625,
         "pass": false,
-        "rel_l2": 0.01743411795795628,
+        "rel_l2": 0.01743567270991717,
         "tensor": "layer_13_prefill_layer_out",
         "test": "S5a.P2.teacher_forced.layer_13.F32.own_routing"
       },
       {
-        "cos": 0.9999058897791647,
+        "cos": 0.9999059205936953,
         "max_abs": 0.0625,
         "pass": false,
-        "rel_l2": 0.013719048444617283,
+        "rel_l2": 0.013716779740079945,
         "tensor": "layer_14_prefill_layer_out",
         "test": "S5a.P2.teacher_forced.layer_14.F32.own_routing"
       },
       {
-        "cos": 0.9999720944348327,
+        "cos": 0.9999720943761319,
         "max_abs": 0.04296875,
         "pass": true,
-        "rel_l2": 0.007470635497601769,
+        "rel_l2": 0.007470643371138018,
         "tensor": "layer_15_prefill_layer_out",
         "test": "S5a.P2.teacher_forced.layer_15.F32.own_routing"
       },
       {
-        "cos": 0.9999120051188455,
+        "cos": 0.9999120112504255,
         "max_abs": 0.0546875,
         "pass": false,
-        "rel_l2": 0.01326643993401998,
+        "rel_l2": 0.013265990811808492,
         "tensor": "layer_16_prefill_layer_out",
         "test": "S5a.P2.teacher_forced.layer_16.F32.own_routing"
       },
       {
-        "cos": 0.999707280904669,
+        "cos": 0.9997072018247191,
         "max_abs": 0.173828125,
         "pass": false,
-        "rel_l2": 0.02419799918603255,
+        "rel_l2": 0.02420122249716627,
         "tensor": "layer_17_prefill_layer_out",
         "test": "S5a.P2.teacher_forced.layer_17.F32.own_routing"
       },
       {
-        "cos": 0.9998143305805562,
+        "cos": 0.9997783686296939,
         "max_abs": 0.130859375,
         "pass": false,
-        "rel_l2": 0.019269265389037588,
+        "rel_l2": 0.0210529923132766,
         "tensor": "layer_18_prefill_layer_out",
         "test": "S5a.P2.teacher_forced.layer_18.F32.own_routing"
       },
       {
-        "cos": 0.9999601006215172,
+        "cos": 0.9999600987401548,
         "max_abs": 0.0634765625,
         "pass": true,
-        "rel_l2": 0.008932999290418136,
+        "rel_l2": 0.008933208674631906,
         "tensor": "layer_19_prefill_layer_out",
         "test": "S5a.P2.teacher_forced.layer_19.F32.own_routing"
       },
       {
-        "cos": 0.999919664962281,
+        "cos": 0.9999196285443936,
         "max_abs": 0.078369140625,
         "pass": false,
-        "rel_l2": 0.01267584041118004,
+        "rel_l2": 0.012678703806337373,
         "tensor": "layer_20_prefill_layer_out",
         "test": "S5a.P2.teacher_forced.layer_20.F32.own_routing"
       },
       {
-        "cos": 0.9996273488097355,
+        "cos": 0.9997065991988604,
         "max_abs": 0.150390625,
         "pass": false,
-        "rel_l2": 0.027301881230330397,
+        "rel_l2": 0.024226523045754355,
         "tensor": "layer_21_prefill_layer_out",
         "test": "S5a.P2.teacher_forced.layer_21.F32.own_routing"
       },
       {
-        "cos": 0.9990697296202605,
+        "cos": 0.9990698598353849,
         "max_abs": 0.4013671875,
         "pass": false,
-        "rel_l2": 0.04312431978377438,
+        "rel_l2": 0.04312132800857275,
         "tensor": "layer_22_prefill_layer_out",
         "test": "S5a.P2.teacher_forced.layer_22.F32.own_routing"
       },
       {
-        "cos": 0.9990115608760294,
+        "cos": 0.9990115712869757,
         "max_abs": 0.41796875,
         "pass": false,
-        "rel_l2": 0.04445786618121533,
+        "rel_l2": 0.04445762764796019,
         "tensor": "layer_23_prefill_layer_out",
         "test": "S5a.P2.teacher_forced.layer_23.F32.own_routing"
       },
       {
-        "cos": 0.9998733953548671,
-        "max_abs": 0.16644287109375,
+        "cos": 0.9998733308691052,
+        "max_abs": 0.16741943359375,
         "pass": false,
-        "rel_l2": 0.015912056274283794,
+        "rel_l2": 0.015916110211697847,
         "tensor": "layer_24_prefill_layer_out",
         "test": "S5a.P2.teacher_forced.layer_24.F32.own_routing"
       },
       {
-        "cos": 0.9998465033156684,
+        "cos": 0.9998465283066801,
         "max_abs": 0.1650390625,
         "pass": false,
-        "rel_l2": 0.01752127293563186,
+        "rel_l2": 0.017519875276458898,
         "tensor": "layer_25_prefill_layer_out",
         "test": "S5a.P2.teacher_forced.layer_25.F32.own_routing"
       },
       {
-        "cos": 0.9995824526553055,
+        "cos": 0.9995824892397414,
         "max_abs": 0.40234375,
         "pass": false,
-        "rel_l2": 0.028898621680575637,
+        "rel_l2": 0.028897376538698564,
         "tensor": "layer_26_prefill_layer_out",
         "test": "S5a.P2.teacher_forced.layer_26.F32.own_routing"
       },
       {
-        "cos": 0.9999752868859473,
+        "cos": 0.9999752871814216,
         "max_abs": 0.119140625,
         "pass": true,
-        "rel_l2": 0.007030612668253966,
+        "rel_l2": 0.007030570424899295,
         "tensor": "layer_27_prefill_layer_out",
         "test": "S5a.P2.teacher_forced.layer_27.F32.own_routing"
       },
       {
-        "cos": 0.9999273813694393,
+        "cos": 0.9999273760755141,
         "max_abs": 0.17578125,
         "pass": false,
-        "rel_l2": 0.012051262210432673,
+        "rel_l2": 0.012051700002645426,
         "tensor": "layer_28_prefill_layer_out",
         "test": "S5a.P2.teacher_forced.layer_28.F32.own_routing"
       },
       {
-        "cos": 0.9999680522744991,
+        "cos": 0.9999680619983151,
         "max_abs": 0.25,
         "pass": true,
-        "rel_l2": 0.007995394540134529,
+        "rel_l2": 0.007994235085984576,
         "tensor": "layer_29_prefill_layer_out",
         "test": "S5a.P2.teacher_forced.layer_29.F32.own_routing"
       },
       {
-        "cos": 0.9999722820732443,
+        "cos": 0.9999690573495637,
         "max_abs": 0.1640625,
         "pass": true,
-        "rel_l2": 0.00744580714773758,
+        "rel_l2": 0.00786698727694275,
         "tensor": "layer_30_prefill_layer_out",
         "test": "S5a.P2.teacher_forced.layer_30.F32.own_routing"
       },
       {
-        "cos": 0.9999273337656852,
+        "cos": 0.9999273338512478,
         "max_abs": 0.23046875,
         "pass": false,
-        "rel_l2": 0.01205539728018688,
+        "rel_l2": 0.012055390027347294,
         "tensor": "layer_31_prefill_layer_out",
         "test": "S5a.P2.teacher_forced.layer_31.F32.own_routing"
       },
       {
-        "cos": 0.9999588648979489,
+        "cos": 0.9999588643749348,
         "max_abs": 0.16796875,
         "pass": true,
-        "rel_l2": 0.009070206824234314,
+        "rel_l2": 0.009070263954582308,
         "tensor": "layer_32_prefill_layer_out",
         "test": "S5a.P2.teacher_forced.layer_32.F32.own_routing"
       },
       {
-        "cos": 0.9999414853048159,
+        "cos": 0.9999414706654891,
         "max_abs": 0.5,
         "pass": false,
-        "rel_l2": 0.010820013483602547,
+        "rel_l2": 0.010821381392868673,
         "tensor": "layer_33_prefill_layer_out",
         "test": "S5a.P2.teacher_forced.layer_33.F32.own_routing"
       },
       {
-        "cos": 0.9999775390254478,
+        "cos": 0.9999775370329844,
         "max_abs": 0.1796875,
         "pass": true,
-        "rel_l2": 0.006702469533280058,
+        "rel_l2": 0.006702757021358357,
         "tensor": "layer_34_prefill_layer_out",
         "test": "S5a.P2.teacher_forced.layer_34.F32.own_routing"
       },
       {
-        "cos": 0.9999685501313501,
+        "cos": 0.9999685503549346,
         "max_abs": 0.25,
         "pass": true,
-        "rel_l2": 0.007930939506694485,
+        "rel_l2": 0.007930911671561519,
         "tensor": "layer_35_prefill_layer_out",
         "test": "S5a.P2.teacher_forced.layer_35.F32.own_routing"
       },
       {
-        "cos": 0.9999358304925857,
+        "cos": 0.9999357785665841,
         "max_abs": 0.25,
         "pass": false,
-        "rel_l2": 0.011328803305284805,
+        "rel_l2": 0.011333354052147684,
         "tensor": "layer_36_prefill_layer_out",
         "test": "S5a.P2.teacher_forced.layer_36.F32.own_routing"
       },
       {
-        "cos": 0.9999511231457883,
+        "cos": 0.9999511076523123,
         "max_abs": 0.25,
         "pass": true,
-        "rel_l2": 0.009886933059276522,
+        "rel_l2": 0.009888500353337677,
         "tensor": "layer_37_prefill_layer_out",
         "test": "S5a.P2.teacher_forced.layer_37.F32.own_routing"
       },
       {
-        "cos": 0.9999695574465891,
+        "cos": 0.9999695705697125,
         "max_abs": 0.16015625,
         "pass": true,
-        "rel_l2": 0.007802876484578716,
+        "rel_l2": 0.007801189844664114,
         "tensor": "layer_38_prefill_layer_out",
         "test": "S5a.P2.teacher_forced.layer_38.F32.own_routing"
       },
       {
-        "cos": 0.9999923202525169,
+        "cos": 0.9999923204879766,
         "max_abs": 0.25,
         "pass": true,
-        "rel_l2": 0.003919291387351666,
+        "rel_l2": 0.003919230696525083,
         "tensor": "layer_39_prefill_layer_out",
         "test": "S5a.P2.teacher_forced.layer_39.F32.moe_ref_indices"
       }
@@ -366,28 +366,18 @@
         {
           "bf16_ulp": 0.0625,
           "candidate_top1": 82,
-          "candidate_top1_logit": 12.715751647949219,
-          "kl": 0.5395674031183667,
+          "candidate_top1_logit": 12.13998031616211,
+          "kl": 0.6693058661429616,
           "position": 10,
           "reference_margin": 1.75,
           "reference_top1": 20,
           "reference_top1_logit": 12.75
         },
         {
-          "bf16_ulp": 0.0625,
-          "candidate_top1": 6065,
-          "candidate_top1_logit": 13.242863655090332,
-          "kl": 0.10844060912710711,
-          "position": 12,
-          "reference_margin": 0.25,
-          "reference_top1": 32,
-          "reference_top1_logit": 12.75
-        },
-        {
           "bf16_ulp": 0.125,
           "candidate_top1": 19382,
-          "candidate_top1_logit": 16.799657821655273,
-          "kl": 0.28456154878558393,
+          "candidate_top1_logit": 16.78084945678711,
+          "kl": 0.2785151418853375,
           "position": 16,
           "reference_margin": 1.0625,
           "reference_top1": 20139,
@@ -395,39 +385,39 @@
         },
         {
           "bf16_ulp": 0.0625,
-          "candidate_top1": 248044,
-          "candidate_top1_logit": 12.38871955871582,
-          "kl": 3.596963992679816,
-          "position": 42,
-          "reference_margin": 1.75,
-          "reference_top1": 279,
-          "reference_top1_logit": 13.0625
+          "candidate_top1": 2107,
+          "candidate_top1_logit": 10.711444854736328,
+          "kl": 1.5229745409928348,
+          "position": 25,
+          "reference_margin": 3.875,
+          "reference_top1": 248044,
+          "reference_top1_logit": 12.25
         },
         {
           "bf16_ulp": 0.0625,
-          "candidate_top1": 7752,
-          "candidate_top1_logit": 12.27847671508789,
-          "kl": 0.15074417031942966,
+          "candidate_top1": 393,
+          "candidate_top1_logit": 10.900028228759766,
+          "kl": 0.08047595170166975,
+          "position": 27,
+          "reference_margin": 0.1875,
+          "reference_top1": 45918,
+          "reference_top1_logit": 10.8125
+        },
+        {
+          "bf16_ulp": 0.0625,
+          "candidate_top1": 248044,
+          "candidate_top1_logit": 11.429771423339844,
+          "kl": 0.07697917772496744,
           "position": 45,
           "reference_margin": 0.5625,
           "reference_top1": 1324,
           "reference_top1_logit": 12.1875
         },
         {
-          "bf16_ulp": 0.125,
-          "candidate_top1": 45918,
-          "candidate_top1_logit": 21.757200241088867,
-          "kl": 0.0878735267397199,
-          "position": 51,
-          "reference_margin": 0.875,
-          "reference_top1": 579,
-          "reference_top1_logit": 22.25
-        },
-        {
           "bf16_ulp": 0.0625,
           "candidate_top1": 795,
-          "candidate_top1_logit": 15.20769214630127,
-          "kl": 0.11928959081337581,
+          "candidate_top1_logit": 15.616097450256348,
+          "kl": 0.13511164039732515,
           "position": 53,
           "reference_margin": 0.625,
           "reference_top1": 264,
@@ -436,8 +426,8 @@
         {
           "bf16_ulp": 0.0625,
           "candidate_top1": 424,
-          "candidate_top1_logit": 14.939785957336426,
-          "kl": 0.0651679338519481,
+          "candidate_top1_logit": 14.992756843566895,
+          "kl": 0.054155705382937624,
           "position": 69,
           "reference_margin": 0.4375,
           "reference_top1": 328,
@@ -446,8 +436,8 @@
         {
           "bf16_ulp": 0.0625,
           "candidate_top1": 13,
-          "candidate_top1_logit": 15.528698921203613,
-          "kl": 0.056801007623532955,
+          "candidate_top1_logit": 15.659893035888672,
+          "kl": 0.04062536858582299,
           "position": 73,
           "reference_margin": 0.25,
           "reference_top1": 303,
@@ -456,8 +446,8 @@
         {
           "bf16_ulp": 0.0625,
           "candidate_top1": 328,
-          "candidate_top1_logit": 14.625816345214844,
-          "kl": 0.12441836535230387,
+          "candidate_top1_logit": 14.969613075256348,
+          "kl": 0.3584834049872022,
           "position": 90,
           "reference_margin": 0.8125,
           "reference_top1": 248044,
@@ -466,8 +456,8 @@
         {
           "bf16_ulp": 0.125,
           "candidate_top1": 279,
-          "candidate_top1_logit": 16.677827835083008,
-          "kl": 0.09292688226321452,
+          "candidate_top1_logit": 16.927932739257812,
+          "kl": 0.13428053135762644,
           "position": 93,
           "reference_margin": 0.625,
           "reference_top1": 328,
@@ -475,9 +465,9 @@
         },
         {
           "bf16_ulp": 0.0625,
-          "candidate_top1": 1928,
-          "candidate_top1_logit": 12.218846321105957,
-          "kl": 0.5677734277755707,
+          "candidate_top1": 27534,
+          "candidate_top1_logit": 12.483524322509766,
+          "kl": 0.844149147824102,
           "position": 96,
           "reference_margin": 0.1875,
           "reference_top1": 6745,
@@ -485,19 +475,9 @@
         },
         {
           "bf16_ulp": 0.0625,
-          "candidate_top1": 283,
-          "candidate_top1_logit": 14.878558158874512,
-          "kl": 1.4720616188551583,
-          "position": 126,
-          "reference_margin": 2.375,
-          "reference_top1": 248044,
-          "reference_top1_logit": 12.1875
-        },
-        {
-          "bf16_ulp": 0.0625,
           "candidate_top1": 220,
-          "candidate_top1_logit": 14.44204044342041,
-          "kl": 6.679589288438736,
+          "candidate_top1_logit": 13.815420150756836,
+          "kl": 6.523191153716833,
           "position": 137,
           "reference_margin": 2.125,
           "reference_top1": 283,
@@ -505,19 +485,19 @@
         },
         {
           "bf16_ulp": 0.0625,
-          "candidate_top1": 11040,
-          "candidate_top1_logit": 15.029435157775879,
-          "kl": 0.23915674339824322,
-          "position": 138,
-          "reference_margin": 1.0,
-          "reference_top1": 16155,
-          "reference_top1_logit": 14.8125
+          "candidate_top1": 28868,
+          "candidate_top1_logit": 9.333271980285645,
+          "kl": 1.9461487199648257,
+          "position": 143,
+          "reference_margin": 0.5625,
+          "reference_top1": 248044,
+          "reference_top1_logit": 11.125
         },
         {
           "bf16_ulp": 0.0625,
-          "candidate_top1": 44,
-          "candidate_top1_logit": 13.441553115844727,
-          "kl": 0.37186886449443,
+          "candidate_top1": 6164,
+          "candidate_top1_logit": 12.377665519714355,
+          "kl": 0.4908372211232273,
           "position": 151,
           "reference_margin": 0.125,
           "reference_top1": 248044,
@@ -526,8 +506,8 @@
         {
           "bf16_ulp": 0.125,
           "candidate_top1": 2,
-          "candidate_top1_logit": 18.704769134521484,
-          "kl": 1.7323887503659408,
+          "candidate_top1_logit": 19.275222778320312,
+          "kl": 2.686697332332588,
           "position": 152,
           "reference_margin": 2.5,
           "reference_top1": 248068,
@@ -536,12 +516,12 @@
       ],
       "gate": false,
       "kl_basis": "eligible",
-      "max_kl": 6.679589288438736,
+      "max_kl": 6.523191153716833,
       "max_kl_position": 137,
-      "mean_kl_all_positions": 0.14978697418547743,
-      "mean_kl_eligible": 0.1537006265077643,
+      "mean_kl_all_positions": 0.1708760362236459,
+      "mean_kl_eligible": 0.1762578538483176,
       "mean_kl_limit_original_informational": 0.001,
-      "mean_kl_ref_to_candidate": 0.1537006265077643,
+      "mean_kl_ref_to_candidate": 0.1762578538483176,
       "near_tie_positions_excluded": [
         {
           "bf16_ulp": 0.125,
@@ -593,23 +573,23 @@
         },
         {
           "bf16_ulp": 0.125,
-          "candidate_top1": 13,
+          "candidate_top1": 321,
           "position": 147,
           "reference_margin": 0.125,
           "reference_top1": 13,
-          "top1_matches": true
+          "top1_matches": false
         }
       ],
-      "prefill_seconds": 106.719905708,
-      "top1_accuracy": 0.8859060402684564,
+      "prefill_seconds": 67.625932375,
+      "top1_accuracy": 0.8993288590604027,
       "top1_accuracy_limit_original_informational": 0.995,
-      "top1_matches": 132
+      "top1_matches": 134
     },
     "p3_report": {
-      "cos": 0.984425264432375,
-      "max_abs": 9.127080917358398,
+      "cos": 0.9826360746383548,
+      "max_abs": 10.145102500915527,
       "pass": false,
-      "rel_l2": 0.17772803234294676,
+      "rel_l2": 0.186699806234025,
       "tensor": "global_prefill_logits",
       "test": "S5a.P3.logits.F32"
     }
@@ -1276,7 +1256,7 @@
       "top1_accuracy_limit_original_informational": 0.995,
       "top1_matches": 134
     },
-    "prefill_seconds": 48.402598125,
+    "prefill_seconds": 38.046016959,
     "report": {
       "cos": 0.9830669731994306,
       "max_abs": 10.171875,

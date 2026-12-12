@@ -51,6 +51,14 @@ def better(m, v):
 def main():
     cmd = sys.argv[1] if len(sys.argv) > 1 else 'check'
     reg = json.loads(REG.read_text())
+    if cmd == 'merge':  # merge pending metrics file (list or {"metrics":[...]}) without touching existing bests
+        pend = json.loads(pathlib.Path(sys.argv[2]).read_text())
+        items = pend['metrics'] if isinstance(pend, dict) else pend
+        names = {m['name'] for m in reg['metrics']}
+        added = [m for m in items if m['name'] not in names]
+        reg['metrics'].extend(added)
+        REG.write_text(json.dumps(reg, indent=2) + '\n')
+        print('merged', [m['name'] for m in added]); return
     bad = []
     for m in reg['metrics']:
         v = extract(m)

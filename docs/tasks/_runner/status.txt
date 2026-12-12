@@ -109,3 +109,6 @@
 12-11 23:51 S7b worker#1 nvidia/moonshotai/kimi-k3.1-pro
 12-12 01:03 S7b judge#1 opencode-go/gemini-4-argon
 12-12 01:24 S7b PASS
+12-12 01:24 S8 worker#1 nvidia/moonshotai/kimi-k3.1-pro
+12-12 02:34 S8 judge#1 opencode-go/deepseek-v4-pro
+12-12 03:11 S8 PASS

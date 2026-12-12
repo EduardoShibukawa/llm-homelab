@@ -1,0 +1,130 @@
+{
+  "kind": "performance_benchmark",
+  "modes": {
+    "Bf16Emu": {
+      "median": {
+        "decode_tok_s": 1.57816579993937,
+        "peak_rss_gb": 13.724368896,
+        "prefill_tok_s_P3": 4.08034742017042,
+        "startup_s": 0.006048833,
+        "time_to_first_token_s": 38.857387833
+      },
+      "runs": [
+        {
+          "decode_s_total": 39.278444082,
+          "decode_steps": 64,
+          "decode_tok_s": 1.6293924440181444,
+          "mode": "Bf16Emu",
+          "peak_rss_bytes": 13723582464,
+          "peak_rss_gb": 13.723582464,
+          "prefill_s": 38.302857833,
+          "prefill_tok_s_p3": 4.072803149053738,
+          "prompt_tokens": 156,
+          "repetition": 0,
+          "startup_s": 0.02263875,
+          "time_to_first_token_s": 38.941127958,
+          "warmup_decode_s": 0.615631375
+        },
+        {
+          "decode_s_total": 40.553407001,
+          "decode_steps": 64,
+          "decode_tok_s": 1.57816579993937,
+          "mode": "Bf16Emu",
+          "peak_rss_bytes": 13724368896,
+          "peak_rss_gb": 13.724368896,
+          "prefill_s": 38.232038583,
+          "prefill_tok_s_p3": 4.08034742017042,
+          "prompt_tokens": 156,
+          "repetition": 1,
+          "startup_s": 0.006048833,
+          "time_to_first_token_s": 38.857387833,
+          "warmup_decode_s": 0.619300417
+        },
+        {
+          "decode_s_total": 41.29846757999999,
+          "decode_steps": 64,
+          "decode_tok_s": 1.5496943046621394,
+          "mode": "Bf16Emu",
+          "peak_rss_bytes": 13724385280,
+          "peak_rss_gb": 13.72438528,
+          "prefill_s": 38.184042916,
+          "prefill_tok_s_p3": 4.085476237892881,
+          "prompt_tokens": 156,
+          "repetition": 2,
+          "startup_s": 0.005322708,
+          "time_to_first_token_s": 38.816810957,
+          "warmup_decode_s": 0.627445333
+        }
+      ]
+    },
+    "F32": {
+      "median": {
+        "decode_tok_s": 2.0559770842418414,
+        "peak_rss_gb": 13.812498432,
+        "prefill_tok_s_P3": 2.2766196308690674,
+        "startup_s": 0.0066165,
+        "time_to_first_token_s": 69.00403012500001
+      },
+      "runs": [
+        {
+          "decode_s_total": 29.974409620000007,
+          "decode_steps": 64,
+          "decode_tok_s": 2.1351546472927656,
+          "mode": "F32",
+          "peak_rss_bytes": 13812498432,
+          "peak_rss_gb": 13.812498432,
+          "prefill_s": 68.14889,
+          "prefill_tok_s_p3": 2.289105515878542,
+          "prompt_tokens": 156,
+          "repetition": 0,
+          "startup_s": 0.005945709,
+          "time_to_first_token_s": 68.623177043,
+          "warmup_decode_s": 0.468341334
+        },
+        {
+          "decode_s_total": 31.128751623999996,
+          "decode_steps": 64,
+          "decode_tok_s": 2.0559770842418414,
+          "mode": "F32",
+          "peak_rss_bytes": 13780582400,
+          "peak_rss_gb": 13.7805824,
+          "prefill_s": 68.522645542,
+          "prefill_tok_s_p3": 2.2766196308690674,
+          "prompt_tokens": 156,
+          "repetition": 1,
+          "startup_s": 0.0066165,
+          "time_to_first_token_s": 69.00403012500001,
+          "warmup_decode_s": 0.474768083
+        },
+        {
+          "decode_s_total": 31.456095166,
+          "decode_steps": 64,
+          "decode_tok_s": 2.0345818405704654,
+          "mode": "F32",
+          "peak_rss_bytes": 13817593856,
+          "peak_rss_gb": 13.817593856,
+          "prefill_s": 70.493873167,
+          "prefill_tok_s_p3": 2.2129582755431234,
+          "prompt_tokens": 156,
+          "repetition": 2,
+          "startup_s": 0.00694625,
+          "time_to_first_token_s": 70.987963834,
+          "warmup_decode_s": 0.487144417
+        }
+      ]
+    }
+  },
+  "pass": true,
+  "protocol": {
+    "aggregate": "median",
+    "decode_steps": 64,
+    "fresh_process_per_run": true,
+    "pack_lock": "/tmp/llmh-pack.lock",
+    "prompt": "P3",
+    "prompt_tokens": 156,
+    "repetitions": 3,
+    "rss_unit": "decimal_GB_bytes_divided_by_1e9",
+    "warmup_decode_steps": 1
+  },
+  "test": "S8"
+}

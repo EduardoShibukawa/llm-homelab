@@ -148,7 +148,7 @@
       ],
       "direction": "min",
       "best": 0.049435416,
-      "eps": 0.05,
+      "eps": 0.01,
       "history": [
         {
           "date": "2026-12-11T23:51",
@@ -168,6 +168,118 @@
       "direction": "max",
       "best": 1.0,
       "eps": 0.0
+    },
+    {
+      "name": "S8.Bf16Emu.decode_tok_s",
+      "file": "docs/tasks/TASK-002-artifacts/dumps/v2/compare_S8.json",
+      "kind": "path",
+      "path": [
+        "modes",
+        "Bf16Emu",
+        "median",
+        "decode_tok_s"
+      ],
+      "direction": "max",
+      "best": 1.57816579993937,
+      "eps": 0.05
+    },
+    {
+      "name": "S8.Bf16Emu.prefill_tok_s_P3",
+      "file": "docs/tasks/TASK-002-artifacts/dumps/v2/compare_S8.json",
+      "kind": "path",
+      "path": [
+        "modes",
+        "Bf16Emu",
+        "median",
+        "prefill_tok_s_P3"
+      ],
+      "direction": "max",
+      "best": 4.08034742017042,
+      "eps": 0.05
+    },
+    {
+      "name": "S8.Bf16Emu.startup_s",
+      "file": "docs/tasks/TASK-002-artifacts/dumps/v2/compare_S8.json",
+      "kind": "path",
+      "path": [
+        "modes",
+        "Bf16Emu",
+        "median",
+        "startup_s"
+      ],
+      "direction": "min",
+      "best": 0.006048833,
+      "eps": 0.005
+    },
+    {
+      "name": "S8.Bf16Emu.peak_rss_gb",
+      "file": "docs/tasks/TASK-002-artifacts/dumps/v2/compare_S8.json",
+      "kind": "path",
+      "path": [
+        "modes",
+        "Bf16Emu",
+        "median",
+        "peak_rss_gb"
+      ],
+      "direction": "min",
+      "best": 13.724368896,
+      "eps": 0.1
+    },
+    {
+      "name": "S8.F32.decode_tok_s",
+      "file": "docs/tasks/TASK-002-artifacts/dumps/v2/compare_S8.json",
+      "kind": "path",
+      "path": [
+        "modes",
+        "F32",
+        "median",
+        "decode_tok_s"
+      ],
+      "direction": "max",
+      "best": 2.0559770842418414,
+      "eps": 0.05
+    },
+    {
+      "name": "S8.F32.prefill_tok_s_P3",
+      "file": "docs/tasks/TASK-002-artifacts/dumps/v2/compare_S8.json",
+      "kind": "path",
+      "path": [
+        "modes",
+        "F32",
+        "median",
+        "prefill_tok_s_P3"
+      ],
+      "direction": "max",
+      "best": 2.2766196308690674,
+      "eps": 0.05
+    },
+    {
+      "name": "S8.F32.startup_s",
+      "file": "docs/tasks/TASK-002-artifacts/dumps/v2/compare_S8.json",
+      "kind": "path",
+      "path": [
+        "modes",
+        "F32",
+        "median",
+        "startup_s"
+      ],
+      "direction": "min",
+      "best": 0.0066165,
+      "eps": 0.005
+    },
+    {
+      "name": "S8.F32.peak_rss_gb",
+      "file": "docs/tasks/TASK-002-artifacts/dumps/v2/compare_S8.json",
+      "kind": "path",
+      "path": [
+        "modes",
+        "F32",
+        "median",
+        "peak_rss_gb"
+      ],
+      "direction": "min",
+      "best": 13.812498432,
+      "eps": 0.1
     },
     {
       "name": "S1.max_rel_l2",

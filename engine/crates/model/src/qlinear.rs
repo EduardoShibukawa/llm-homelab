@@ -2,6 +2,8 @@ use anyhow::{Context, Result, bail};
 use loader::{DType, Pack, TensorMeta};
 use rayon::prelude::*;
 
+const RAYON_OUTPUT_ROWS: usize = 64;
+
 /// Affine-quantized matrix stored as packed U32 words and BF16 scales/biases.
 /// Weight rows are read directly from the pack's memory maps.
 pub struct QLinear<'a> {
@@ -274,49 +276,124 @@ impl<'a> QLinear<'a> {
             "QLinear input length does not match [rows, in_features]"
         );
         let mut columns = vec![0.0f32; self.out * rows];
-        columns.par_chunks_mut(rows).enumerate().for_each_init(
-            || Vec::with_capacity(self.input),
-            |decoded, (output_row, column)| {
-                self.decode_row(output_row, decoded);
-                for (input_row, output) in column.iter_mut().enumerate() {
-                    let x = &x[input_row * self.input..(input_row + 1) * self.input];
-                    let mut accumulator = 0.0f32;
-                    for (&weight, &input) in decoded.iter().zip(x) {
-                        accumulator += weight * input;
+        let rayon_chunk_len = rows
+            .checked_mul(RAYON_OUTPUT_ROWS)
+            .expect("QLinear Rayon chunk length overflow");
+        columns
+            .par_chunks_mut(rayon_chunk_len)
+            .enumerate()
+            .for_each_init(
+                || Vec::with_capacity(self.input),
+                |decoded, (chunk_index, output_rows)| {
+                    let first_output_row = chunk_index * RAYON_OUTPUT_ROWS;
+                    for (offset, column) in output_rows.chunks_mut(rows).enumerate() {
+                        let output_row = first_output_row + offset;
+                        self.decode_row(output_row, decoded);
+                        for (input_row, output) in column.iter_mut().enumerate() {
+                            let x = &x[input_row * self.input..(input_row + 1) * self.input];
+                            *output = dot_f32x4(decoded, x);
+                        }
                     }
-                    *output = accumulator;
-                }
-            },
-        );
+                },
+            );
         columns_to_rows(columns, rows, self.out)
     }
 
     fn decode_row(&self, row: usize, decoded: &mut Vec<f32>) {
+        match self.bits {
+            4 => self.decode_row_packed::<8>(row, decoded),
+            8 => self.decode_row_packed::<4>(row, decoded),
+            _ => unreachable!("QLinear validates 4-bit or 8-bit weights"),
+        }
+    }
+
+    fn decode_row_packed<const VALUES_PER_WORD: usize>(&self, row: usize, decoded: &mut Vec<f32>) {
         decoded.clear();
         let row_start = row * self.kpacked * 4;
-        let values_per_word = 32 / self.bits as usize;
-        let mask = (1u32 << self.bits) - 1;
+        let bits = 32 / VALUES_PER_WORD;
+        let mask = (1u32 << bits) - 1;
         for group in 0..self.groups {
             let scale_index = (row * self.groups + group) * 2;
             let scale = bf16_at(self.scales, scale_index);
             let bias = bf16_at(self.biases, scale_index);
             let group_start = group * self.group_size;
-            let group_end = group_start + self.group_size;
-            for column in group_start..group_end {
-                let word_index = column / values_per_word;
-                let offset = row_start + word_index * 4;
-                let word = u32::from_le_bytes([
-                    self.weight[offset],
-                    self.weight[offset + 1],
-                    self.weight[offset + 2],
-                    self.weight[offset + 3],
-                ]);
-                let shift = (column % values_per_word) * self.bits as usize;
-                let quantized = ((word >> shift) & mask) as f32;
-                decoded.push(quantized * scale + bias);
+            if self.group_size % VALUES_PER_WORD == 0 {
+                let first_word = group_start / VALUES_PER_WORD;
+                for word_offset in 0..self.group_size / VALUES_PER_WORD {
+                    let offset = row_start + (first_word + word_offset) * 4;
+                    let word = u32::from_le_bytes([
+                        self.weight[offset],
+                        self.weight[offset + 1],
+                        self.weight[offset + 2],
+                        self.weight[offset + 3],
+                    ]);
+                    if VALUES_PER_WORD == 8 {
+                        decode_word_4bit(word, scale, bias, decoded);
+                    } else {
+                        decode_word_8bit(word, scale, bias, decoded);
+                    }
+                }
+            } else {
+                // Preserve support for synthetic tensors whose group boundary
+                // is not aligned to a packed word. Model tensors use g64.
+                for column in group_start..group_start + self.group_size {
+                    let word_index = column / VALUES_PER_WORD;
+                    let offset = row_start + word_index * 4;
+                    let word = u32::from_le_bytes([
+                        self.weight[offset],
+                        self.weight[offset + 1],
+                        self.weight[offset + 2],
+                        self.weight[offset + 3],
+                    ]);
+                    let shift = (column % VALUES_PER_WORD) * bits;
+                    let quantized = ((word >> shift) & mask) as f32;
+                    decoded.push(quantized * scale + bias);
+                }
             }
         }
     }
+}
+
+#[inline(always)]
+fn dot_f32x4(weights: &[f32], inputs: &[f32]) -> f32 {
+    debug_assert_eq!(weights.len(), inputs.len());
+    let mut accumulators = [0.0f32; 4];
+    let mut weight_chunks = weights.chunks_exact(4);
+    let mut input_chunks = inputs.chunks_exact(4);
+    for (weight, input) in weight_chunks.by_ref().zip(input_chunks.by_ref()) {
+        for lane in 0..4 {
+            accumulators[lane] += weight[lane] * input[lane];
+        }
+    }
+    let mut sum = (accumulators[0] + accumulators[1]) + (accumulators[2] + accumulators[3]);
+    for (&weight, &input) in weight_chunks
+        .remainder()
+        .iter()
+        .zip(input_chunks.remainder())
+    {
+        sum += weight * input;
+    }
+    sum
+}
+
+#[inline(always)]
+fn decode_word_4bit(word: u32, scale: f32, bias: f32, decoded: &mut Vec<f32>) {
+    decoded.push((word & 0xf) as f32 * scale + bias);
+    decoded.push(((word >> 4) & 0xf) as f32 * scale + bias);
+    decoded.push(((word >> 8) & 0xf) as f32 * scale + bias);
+    decoded.push(((word >> 12) & 0xf) as f32 * scale + bias);
+    decoded.push(((word >> 16) & 0xf) as f32 * scale + bias);
+    decoded.push(((word >> 20) & 0xf) as f32 * scale + bias);
+    decoded.push(((word >> 24) & 0xf) as f32 * scale + bias);
+    decoded.push(((word >> 28) & 0xf) as f32 * scale + bias);
+}
+
+#[inline(always)]
+fn decode_word_8bit(word: u32, scale: f32, bias: f32, decoded: &mut Vec<f32>) {
+    decoded.push((word & 0xff) as f32 * scale + bias);
+    decoded.push(((word >> 8) & 0xff) as f32 * scale + bias);
+    decoded.push(((word >> 16) & 0xff) as f32 * scale + bias);
+    decoded.push(((word >> 24) & 0xff) as f32 * scale + bias);
 }
 
 /// BF16 matrix read directly from a pack memory map.

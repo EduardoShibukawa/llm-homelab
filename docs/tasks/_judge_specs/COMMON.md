@@ -21,3 +21,5 @@ Escreva `docs/tasks/_judge_reports/<FATIA>.md` com: modelo juiz, comandos rodado
 Emendas aprovadas pelo owner (`docs/reviews/*emenda*.md`) prevalecem sobre o plano J1 nos pontos que alteram. Verifique que o teste implementa a emenda fielmente (constantes = números medidos citados), que os critérios rígidos remanescentes continuam aplicados, e reproduza o experimento de piso se tiver dúvida.
 
 Rode também `python3 docs/tasks/_runner/ratchet.py check`: qualquer REGRESSION em métrica rastreada (docs/benchmarks/ratchet.json) = VERDICT: FAIL.
+
+Para fatias **V*** (V1/GPU): o plano autoritativo é `docs/reviews/2026-12-12-plano-v1-fatias.md` (§2 convenções e tiers de paridade, seção da fatia, §4) + correções de `docs/reviews/2026-12-12-juiz-plano-v1.md`; artefatos em `docs/tasks/TASK-003-artifacts/`; métricas novas em `TASK-003-artifacts/ratchet_pending/<FATIA>.json` (confira que existem e batem com o medido).

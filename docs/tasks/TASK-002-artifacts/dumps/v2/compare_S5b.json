@@ -1,7 +1,7 @@
 {
   "cache": {
     "logits": {
-      "cos": 1.0000000000000002,
+      "cos": 1.0,
       "max_abs": 0.0,
       "pass": true,
       "rel_l2": 0.0,
@@ -27,7 +27,7 @@
     "rel_l2_limit": 0.00001,
     "states": [
       {
-        "cos": 0.9999999999999999,
+        "cos": 1.0,
         "layer": 0,
         "max_abs": 0.0,
         "pass": true,
@@ -35,24 +35,8 @@
         "tensor": "gdn_conv"
       },
       {
-        "cos": 1.0000000000000002,
+        "cos": 1.0,
         "layer": 0,
-        "max_abs": 0.0,
-        "pass": true,
-        "rel_l2": 0.0,
-        "tensor": "gdn_rec"
-      },
-      {
-        "cos": 1.0000000000000002,
-        "layer": 1,
-        "max_abs": 0.0,
-        "pass": true,
-        "rel_l2": 0.0,
-        "tensor": "gdn_conv"
-      },
-      {
-        "cos": 1.0000000000000002,
-        "layer": 1,
         "max_abs": 0.0,
         "pass": true,
         "rel_l2": 0.0,
@@ -60,6 +44,22 @@
       },
       {
         "cos": 1.0,
+        "layer": 1,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "gdn_conv"
+      },
+      {
+        "cos": 1.0,
+        "layer": 1,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "gdn_rec"
+      },
+      {
+        "cos": 1.0000000000000002,
         "layer": 2,
         "max_abs": 0.0,
         "pass": true,
@@ -83,7 +83,7 @@
         "tensor": "qsa_keys"
       },
       {
-        "cos": 0.9999999999999999,
+        "cos": 1.0,
         "layer": 3,
         "max_abs": 0.0,
         "pass": true,
@@ -99,8 +99,40 @@
         "tensor": "gdn_conv"
       },
       {
-        "cos": 1.0000000000000002,
+        "cos": 1.0,
         "layer": 4,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "gdn_rec"
+      },
+      {
+        "cos": 1.0,
+        "layer": 5,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "gdn_conv"
+      },
+      {
+        "cos": 0.9999999999999999,
+        "layer": 5,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "gdn_rec"
+      },
+      {
+        "cos": 1.0,
+        "layer": 6,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "gdn_conv"
+      },
+      {
+        "cos": 1.0,
+        "layer": 6,
         "max_abs": 0.0,
         "pass": true,
         "rel_l2": 0.0,
@@ -108,38 +140,6 @@
       },
       {
         "cos": 0.9999999999999998,
-        "layer": 5,
-        "max_abs": 0.0,
-        "pass": true,
-        "rel_l2": 0.0,
-        "tensor": "gdn_conv"
-      },
-      {
-        "cos": 1.0,
-        "layer": 5,
-        "max_abs": 0.0,
-        "pass": true,
-        "rel_l2": 0.0,
-        "tensor": "gdn_rec"
-      },
-      {
-        "cos": 1.0000000000000002,
-        "layer": 6,
-        "max_abs": 0.0,
-        "pass": true,
-        "rel_l2": 0.0,
-        "tensor": "gdn_conv"
-      },
-      {
-        "cos": 1.0,
-        "layer": 6,
-        "max_abs": 0.0,
-        "pass": true,
-        "rel_l2": 0.0,
-        "tensor": "gdn_rec"
-      },
-      {
-        "cos": 1.0,
         "layer": 7,
         "max_abs": 0.0,
         "pass": true,
@@ -155,7 +155,7 @@
         "tensor": "qsa_values"
       },
       {
-        "cos": 1.0,
+        "cos": 0.9999999999999999,
         "layer": 8,
         "max_abs": 0.0,
         "pass": true,
@@ -163,12 +163,20 @@
         "tensor": "gdn_conv"
       },
       {
-        "cos": 0.9999999999999999,
+        "cos": 1.0,
         "layer": 8,
         "max_abs": 0.0,
         "pass": true,
         "rel_l2": 0.0,
         "tensor": "gdn_rec"
+      },
+      {
+        "cos": 1.0,
+        "layer": 9,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "gdn_conv"
       },
       {
         "cos": 1.0000000000000002,
@@ -176,18 +184,10 @@
         "max_abs": 0.0,
         "pass": true,
         "rel_l2": 0.0,
-        "tensor": "gdn_conv"
-      },
-      {
-        "cos": 0.9999999999999999,
-        "layer": 9,
-        "max_abs": 0.0,
-        "pass": true,
-        "rel_l2": 0.0,
         "tensor": "gdn_rec"
       },
       {
-        "cos": 1.0,
+        "cos": 0.9999999999999999,
         "layer": 10,
         "max_abs": 0.0,
         "pass": true,
@@ -195,7 +195,7 @@
         "tensor": "gdn_conv"
       },
       {
-        "cos": 1.0000000000000002,
+        "cos": 1.0,
         "layer": 10,
         "max_abs": 0.0,
         "pass": true,
@@ -211,7 +211,7 @@
         "tensor": "qsa_keys"
       },
       {
-        "cos": 1.0000000000000002,
+        "cos": 1.0,
         "layer": 11,
         "max_abs": 0.0,
         "pass": true,
@@ -227,7 +227,7 @@
         "tensor": "gdn_conv"
       },
       {
-        "cos": 1.0000000000000002,
+        "cos": 0.9999999999999999,
         "layer": 12,
         "max_abs": 0.0,
         "pass": true,
@@ -259,7 +259,7 @@
         "tensor": "gdn_conv"
       },
       {
-        "cos": 0.9999999999999998,
+        "cos": 1.0,
         "layer": 14,
         "max_abs": 0.0,
         "pass": true,
@@ -267,7 +267,7 @@
         "tensor": "gdn_rec"
       },
       {
-        "cos": 1.0,
+        "cos": 0.9999999999999999,
         "layer": 15,
         "max_abs": 0.0,
         "pass": true,
@@ -275,7 +275,7 @@
         "tensor": "qsa_keys"
       },
       {
-        "cos": 0.9999999999999999,
+        "cos": 1.0,
         "layer": 15,
         "max_abs": 0.0,
         "pass": true,
@@ -283,40 +283,8 @@
         "tensor": "qsa_values"
       },
       {
-        "cos": 0.9999999999999999,
-        "layer": 16,
-        "max_abs": 0.0,
-        "pass": true,
-        "rel_l2": 0.0,
-        "tensor": "gdn_conv"
-      },
-      {
         "cos": 1.0000000000000002,
         "layer": 16,
-        "max_abs": 0.0,
-        "pass": true,
-        "rel_l2": 0.0,
-        "tensor": "gdn_rec"
-      },
-      {
-        "cos": 1.0,
-        "layer": 17,
-        "max_abs": 0.0,
-        "pass": true,
-        "rel_l2": 0.0,
-        "tensor": "gdn_conv"
-      },
-      {
-        "cos": 1.0,
-        "layer": 17,
-        "max_abs": 0.0,
-        "pass": true,
-        "rel_l2": 0.0,
-        "tensor": "gdn_rec"
-      },
-      {
-        "cos": 1.0000000000000002,
-        "layer": 18,
         "max_abs": 0.0,
         "pass": true,
         "rel_l2": 0.0,
@@ -324,39 +292,23 @@
       },
       {
         "cos": 0.9999999999999999,
-        "layer": 18,
+        "layer": 16,
         "max_abs": 0.0,
         "pass": true,
         "rel_l2": 0.0,
         "tensor": "gdn_rec"
-      },
-      {
-        "cos": 1.0000000000000002,
-        "layer": 19,
-        "max_abs": 0.0,
-        "pass": true,
-        "rel_l2": 0.0,
-        "tensor": "qsa_keys"
-      },
-      {
-        "cos": 1.0,
-        "layer": 19,
-        "max_abs": 0.0,
-        "pass": true,
-        "rel_l2": 0.0,
-        "tensor": "qsa_values"
-      },
-      {
-        "cos": 1.0,
-        "layer": 20,
-        "max_abs": 0.0,
-        "pass": true,
-        "rel_l2": 0.0,
-        "tensor": "gdn_conv"
       },
       {
         "cos": 0.9999999999999998,
-        "layer": 20,
+        "layer": 17,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "gdn_conv"
+      },
+      {
+        "cos": 1.0000000000000002,
+        "layer": 17,
         "max_abs": 0.0,
         "pass": true,
         "rel_l2": 0.0,
@@ -364,6 +316,54 @@
       },
       {
         "cos": 1.0000000000000002,
+        "layer": 18,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "gdn_conv"
+      },
+      {
+        "cos": 1.0,
+        "layer": 18,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "gdn_rec"
+      },
+      {
+        "cos": 1.0000000000000002,
+        "layer": 19,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "qsa_keys"
+      },
+      {
+        "cos": 0.9999999999999998,
+        "layer": 19,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "qsa_values"
+      },
+      {
+        "cos": 1.0000000000000002,
+        "layer": 20,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "gdn_conv"
+      },
+      {
+        "cos": 1.0,
+        "layer": 20,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "gdn_rec"
+      },
+      {
+        "cos": 1.0,
         "layer": 21,
         "max_abs": 0.0,
         "pass": true,
@@ -371,7 +371,7 @@
         "tensor": "gdn_conv"
       },
       {
-        "cos": 0.9999999999999999,
+        "cos": 1.0,
         "layer": 21,
         "max_abs": 0.0,
         "pass": true,
@@ -411,7 +411,7 @@
         "tensor": "qsa_values"
       },
       {
-        "cos": 0.9999999999999999,
+        "cos": 1.0000000000000002,
         "layer": 24,
         "max_abs": 0.0,
         "pass": true,
@@ -435,7 +435,7 @@
         "tensor": "gdn_conv"
       },
       {
-        "cos": 1.0000000000000002,
+        "cos": 1.0,
         "layer": 25,
         "max_abs": 0.0,
         "pass": true,
@@ -459,7 +459,7 @@
         "tensor": "gdn_rec"
       },
       {
-        "cos": 1.0,
+        "cos": 0.9999999999999999,
         "layer": 27,
         "max_abs": 0.0,
         "pass": true,
@@ -491,7 +491,7 @@
         "tensor": "gdn_rec"
       },
       {
-        "cos": 1.0,
+        "cos": 1.0000000000000002,
         "layer": 29,
         "max_abs": 0.0,
         "pass": true,
@@ -499,20 +499,12 @@
         "tensor": "gdn_conv"
       },
       {
-        "cos": 1.0,
+        "cos": 0.9999999999999998,
         "layer": 29,
         "max_abs": 0.0,
         "pass": true,
         "rel_l2": 0.0,
         "tensor": "gdn_rec"
-      },
-      {
-        "cos": 1.0,
-        "layer": 30,
-        "max_abs": 0.0,
-        "pass": true,
-        "rel_l2": 0.0,
-        "tensor": "gdn_conv"
       },
       {
         "cos": 1.0000000000000002,
@@ -520,10 +512,18 @@
         "max_abs": 0.0,
         "pass": true,
         "rel_l2": 0.0,
+        "tensor": "gdn_conv"
+      },
+      {
+        "cos": 0.9999999999999998,
+        "layer": 30,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
         "tensor": "gdn_rec"
       },
       {
-        "cos": 1.0,
+        "cos": 0.9999999999999999,
         "layer": 31,
         "max_abs": 0.0,
         "pass": true,
@@ -531,7 +531,7 @@
         "tensor": "qsa_keys"
       },
       {
-        "cos": 1.0000000000000002,
+        "cos": 0.9999999999999999,
         "layer": 31,
         "max_abs": 0.0,
         "pass": true,
@@ -539,7 +539,7 @@
         "tensor": "qsa_values"
       },
       {
-        "cos": 1.0000000000000002,
+        "cos": 1.0,
         "layer": 32,
         "max_abs": 0.0,
         "pass": true,
@@ -547,7 +547,7 @@
         "tensor": "gdn_conv"
       },
       {
-        "cos": 1.0,
+        "cos": 1.0000000000000002,
         "layer": 32,
         "max_abs": 0.0,
         "pass": true,
@@ -563,7 +563,7 @@
         "tensor": "gdn_conv"
       },
       {
-        "cos": 0.9999999999999998,
+        "cos": 1.0,
         "layer": 33,
         "max_abs": 0.0,
         "pass": true,
@@ -571,7 +571,7 @@
         "tensor": "gdn_rec"
       },
       {
-        "cos": 1.0,
+        "cos": 0.9999999999999999,
         "layer": 34,
         "max_abs": 0.0,
         "pass": true,
@@ -579,7 +579,7 @@
         "tensor": "gdn_conv"
       },
       {
-        "cos": 1.0000000000000002,
+        "cos": 0.9999999999999999,
         "layer": 34,
         "max_abs": 0.0,
         "pass": true,
@@ -595,7 +595,7 @@
         "tensor": "qsa_keys"
       },
       {
-        "cos": 1.0,
+        "cos": 1.0000000000000002,
         "layer": 35,
         "max_abs": 0.0,
         "pass": true,
@@ -603,24 +603,8 @@
         "tensor": "qsa_values"
       },
       {
-        "cos": 0.9999999999999998,
-        "layer": 36,
-        "max_abs": 0.0,
-        "pass": true,
-        "rel_l2": 0.0,
-        "tensor": "gdn_conv"
-      },
-      {
         "cos": 1.0,
         "layer": 36,
-        "max_abs": 0.0,
-        "pass": true,
-        "rel_l2": 0.0,
-        "tensor": "gdn_rec"
-      },
-      {
-        "cos": 1.0,
-        "layer": 37,
         "max_abs": 0.0,
         "pass": true,
         "rel_l2": 0.0,
@@ -628,6 +612,22 @@
       },
       {
         "cos": 1.0000000000000002,
+        "layer": 36,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "gdn_rec"
+      },
+      {
+        "cos": 1.0000000000000002,
+        "layer": 37,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "gdn_conv"
+      },
+      {
+        "cos": 0.9999999999999999,
         "layer": 37,
         "max_abs": 0.0,
         "pass": true,
@@ -635,7 +635,7 @@
         "tensor": "gdn_rec"
       },
       {
-        "cos": 0.9999999999999999,
+        "cos": 1.0,
         "layer": 38,
         "max_abs": 0.0,
         "pass": true,
@@ -651,7 +651,7 @@
         "tensor": "gdn_rec"
       },
       {
-        "cos": 0.9999999999999999,
+        "cos": 1.0,
         "layer": 39,
         "max_abs": 0.0,
         "pass": true,
@@ -659,7 +659,7 @@
         "tensor": "qsa_keys"
       },
       {
-        "cos": 0.9999999999999999,
+        "cos": 1.0,
         "layer": 39,
         "max_abs": 0.0,
         "pass": true,
@@ -671,7 +671,7 @@
     "top1_pass": true,
     "top1_reference": 2
   },
-  "elapsed_seconds": 263.18062175,
+  "elapsed_seconds": 194.395870167,
   "failures": [],
   "greedy": {
     "candidate_tokens": [
@@ -1206,43 +1206,43 @@
   "test": "S5b",
   "timing": {
     "decode_seconds_per_step": [
-      0.615680334,
-      0.612540417,
-      0.613685417,
-      0.621600917,
-      0.615609542,
-      0.615110125,
-      0.619302041,
-      0.630038,
-      0.621728042,
-      0.624941666,
-      0.614518583,
-      0.615057584,
-      0.624036625,
-      0.622778208,
-      0.615442958,
-      0.6191685,
-      0.620651208,
-      0.6244605,
-      0.618494417,
-      0.614706083,
-      0.617263875,
-      0.620115458,
-      0.622562916,
-      0.63837675,
-      0.627450625,
-      0.626366583,
-      0.629408625,
-      0.630154708,
-      0.642645042,
-      0.627678917,
-      0.627621083,
-      0.630589125
+      0.624905292,
+      0.614130709,
+      0.614312792,
+      0.61842675,
+      0.619011958,
+      0.620108375,
+      0.615913291,
+      0.628705916,
+      0.6187335,
+      0.621817583,
+      0.628347875,
+      0.632200875,
+      0.634994125,
+      0.634034375,
+      0.63081875,
+      0.634994084,
+      0.639986125,
+      0.625714792,
+      0.633880916,
+      0.638754708,
+      0.651096542,
+      0.631229542,
+      0.635154833,
+      0.635582625,
+      0.641975417,
+      0.642670584,
+      0.643487125,
+      0.634200708,
+      0.645123917,
+      0.640905458,
+      0.648428416,
+      0.645890458
     ],
-    "decode_seconds_per_token": 0.6224932773125001,
-    "decode_seconds_total": 19.919784874000005,
+    "decode_seconds_per_token": 0.6320480755000001,
+    "decode_seconds_total": 20.225538416000003,
     "decode_steps": 32,
-    "decode_tokens_per_second": 1.6064430515897545,
-    "prefill_seconds": 38.433977041
+    "decode_tokens_per_second": 1.5821581280963806,
+    "prefill_seconds": 38.129282083
   }
 }
