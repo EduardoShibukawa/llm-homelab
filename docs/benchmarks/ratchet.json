@@ -158,6 +158,18 @@
       ]
     },
     {
+      "name": "S7b.api.get_weather_smoke",
+      "file": "docs/tasks/TASK-002-artifacts/dumps/v2/compare_S7b.json",
+      "kind": "path",
+      "path": [
+        "smoke",
+        "matched"
+      ],
+      "direction": "max",
+      "best": 1.0,
+      "eps": 0.0
+    },
+    {
       "name": "S1.max_rel_l2",
       "file": "docs/tasks/TASK-002-artifacts/dumps/v2/compare_S1.json",
       "kind": "max_rel_l2",

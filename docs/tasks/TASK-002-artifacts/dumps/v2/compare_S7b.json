@@ -1,0 +1,95 @@
+{
+  "test": "S7b.toolcalls_real",
+  "kind": "behavioral_tool_call_smoke_not_tensor_parity",
+  "thinking": "off",
+  "sampling": {
+    "temperature": 0.0,
+    "top_k": 1,
+    "seed": 7
+  },
+  "request": {
+    "model": "qwen4-mtplx",
+    "messages": [
+      {
+        "role": "user",
+        "content": "What is the weather in Paris right now? Use the get_weather tool exactly once, with city set to \"Paris\". Do not answer from your own knowledge."
+      }
+    ],
+    "tools": [
+      {
+        "type": "function",
+        "function": {
+          "name": "get_weather",
+          "description": "Get the current weather for a city.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "city": {
+                "type": "string",
+                "description": "City name, for example Paris"
+              }
+            },
+            "required": [
+              "city"
+            ],
+            "additionalProperties": false
+          }
+        }
+      }
+    ],
+    "tool_choice": "auto",
+    "temperature": 0,
+    "top_k": 1,
+    "seed": 7,
+    "max_tokens": 128,
+    "enable_thinking": false,
+    "stream": false
+  },
+  "http_status": 200,
+  "response": {
+    "id": "chatcmpl-1",
+    "object": "chat.completion",
+    "created": 1797049051,
+    "model": "qwen4-mtplx",
+    "choices": [
+      {
+        "index": 0,
+        "message": {
+          "role": "assistant",
+          "content": null,
+          "tool_calls": [
+            {
+              "id": "call_chatcmpl-1_0",
+              "type": "function",
+              "function": {
+                "name": "get_weather",
+                "arguments": "{\"city\":\"Paris\"}"
+              }
+            }
+          ]
+        },
+        "finish_reason": "tool_calls"
+      }
+    ],
+    "usage": {
+      "prompt_tokens": 216,
+      "completion_tokens": 26,
+      "total_tokens": 242,
+      "completion_tokens_details": {
+        "reasoning_tokens": 0
+      }
+    }
+  },
+  "smoke": {
+    "tool_call_count": 1,
+    "name": "get_weather",
+    "arguments": {
+      "city": "Paris"
+    },
+    "arguments_parseable": true,
+    "finish_reason": "tool_calls",
+    "raw_tool_markup_hidden": true,
+    "matched": 1
+  },
+  "pass": true
+}

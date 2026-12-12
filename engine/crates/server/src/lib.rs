@@ -19,15 +19,20 @@ use tokenizer::Tokenizer;
 use tokenizer::chat::encode_messages;
 
 use crate::engine_thread::{
-    EngineEvent, EngineHandle, FinishReason, GenerationOutput, GenerationRequest, SubmitError,
+    EngineEvent, EngineHandle, GenerationOutput, GenerationRequest, SubmitError,
 };
 use crate::thinking::{
     ThinkingEngine, ThinkingPolicy, ThinkingRegistry, ThinkingSplitter, TokenChannel,
+};
+use crate::toolcalls::{
+    StreamItem, StreamingToolCalls, TOOL_CALLS_FINISH_REASON, non_stream_response,
+    prepare_tool_request,
 };
 
 pub mod detok;
 pub mod engine_thread;
 pub mod thinking;
+pub mod toolcalls;
 
 pub const DEFAULT_MODEL_ID: &str = "qwen4-mtplx";
 pub const DEFAULT_MAX_TOKENS: usize = 256;
@@ -62,6 +67,21 @@ impl Default for ServerConfig {
 pub trait ChatCodec: Send + Sync {
     fn encode_chat(&self, request: &ChatCompletionRequest) -> Result<Vec<u32>>;
     fn decode_token(&self, token: u32) -> Result<Vec<u8>>;
+
+    /// Tokenization hook used by the S7a parser at control-token boundaries.
+    /// Codecs serving requests without tools do not need to implement it.
+    fn tokenize_segment(&self, _text: &str, _allow_special: bool) -> Result<Vec<u32>> {
+        bail!("this chat codec does not support tool-call parsing")
+    }
+
+    /// Decode a complete ID span, joining split UTF-8 bytes before validation.
+    fn decode_tokens(&self, ids: &[u32]) -> Result<String> {
+        let mut bytes = Vec::new();
+        for &id in ids {
+            bytes.extend(self.decode_token(id)?);
+        }
+        String::from_utf8(bytes).context("tokenizer produced invalid UTF-8 in assistant response")
+    }
 }
 
 /// Adapter around the tokenizer crate's Qwen4 chat encoder and BPE decoder.
@@ -111,6 +131,14 @@ impl ChatCodec for Qwen4ChatEncoder {
 
     fn decode_token(&self, token: u32) -> Result<Vec<u8>> {
         self.tokenizer.decode_bytes(&[token])
+    }
+
+    fn tokenize_segment(&self, text: &str, allow_special: bool) -> Result<Vec<u32>> {
+        self.tokenizer.encode(text, allow_special)
+    }
+
+    fn decode_tokens(&self, ids: &[u32]) -> Result<String> {
+        self.tokenizer.decode(ids)
     }
 }
 
@@ -175,6 +203,8 @@ pub struct ChatCompletionRequest {
     pub stream_options: Option<StreamOptions>,
     #[serde(default)]
     pub tools: Option<Vec<Value>>,
+    #[serde(default)]
+    pub tool_choice: Option<Value>,
     pub reasoning_effort: Option<Value>,
     pub enable_thinking: Option<bool>,
     pub thinking: Option<String>,
@@ -258,7 +288,7 @@ fn error_response(
         .into_response()
 }
 
-fn chunk(meta: &ResponseMeta, delta: Value, finish_reason: Option<FinishReason>) -> Value {
+fn chunk(meta: &ResponseMeta, delta: Value, finish_reason: Option<&str>) -> Value {
     json!({
         "id": meta.id,
         "object": "chat.completion.chunk",
@@ -267,7 +297,7 @@ fn chunk(meta: &ResponseMeta, delta: Value, finish_reason: Option<FinishReason>)
         "choices": [{
             "index": 0,
             "delta": delta,
-            "finish_reason": finish_reason.map(FinishReason::as_str)
+            "finish_reason": finish_reason
         }]
     })
 }
@@ -289,11 +319,26 @@ fn non_stream_chunk(
     reasoning_content: Option<String>,
     output: &GenerationOutput,
     reasoning_tokens: Option<usize>,
+    tool_calls: Vec<Value>,
 ) -> Value {
+    let has_tool_calls = !tool_calls.is_empty();
+    let content = if has_tool_calls && content.is_empty() {
+        Value::Null
+    } else {
+        Value::String(content)
+    };
     let mut message = json!({"role": "assistant", "content": content});
     if let Some(reasoning_content) = reasoning_content {
         message["reasoning_content"] = Value::String(reasoning_content);
     }
+    if has_tool_calls {
+        message["tool_calls"] = Value::Array(tool_calls);
+    }
+    let finish_reason = if has_tool_calls {
+        TOOL_CALLS_FINISH_REASON
+    } else {
+        output.finish_reason.as_str()
+    };
     json!({
         "id": meta.id,
         "object": "chat.completion",
@@ -302,7 +347,7 @@ fn non_stream_chunk(
         "choices": [{
             "index": 0,
             "message": message,
-            "finish_reason": output.finish_reason.as_str()
+            "finish_reason": finish_reason
         }],
         "usage": Usage::from_output(output, reasoning_tokens)
     })
@@ -314,8 +359,9 @@ fn usage_reasoning_tokens(requested: bool, reasoning_tokens: usize) -> Option<us
 
 async fn chat_completions(
     State(state): State<AppState>,
-    Json(request): Json<ChatCompletionRequest>,
+    Json(mut request): Json<ChatCompletionRequest>,
 ) -> Response {
+    let tools_active = prepare_tool_request(&mut request);
     let policy = match ThinkingPolicy::from_request(&request) {
         Ok(policy) => policy,
         Err(error) => {
@@ -400,15 +446,31 @@ async fn chat_completions(
 
     if !request.stream {
         let mut content = String::new();
+        let mut content_ids = Vec::new();
         let mut reasoning_content = String::new();
         while let Some(event) = receiver.recv().await {
             match event {
                 EngineEvent::Token(token) => match splitter.observe(token.id) {
                     TokenChannel::Reasoning => reasoning_content.push_str(&token.text),
+                    TokenChannel::Content if tools_active => content_ids.push(token.id),
                     TokenChannel::Content => content.push_str(&token.text),
                     TokenChannel::Marker => {}
                 },
                 EngineEvent::Finished(output) => {
+                    let (content, tool_calls) = if tools_active {
+                        match non_stream_response(state.codec.as_ref(), &meta.id, &content_ids) {
+                            Ok((content, calls)) => (content.unwrap_or_default(), calls),
+                            Err(error) => {
+                                return error_response(
+                                    axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                                    format!("failed to parse assistant tool calls: {error}"),
+                                    "server_error",
+                                );
+                            }
+                        }
+                    } else {
+                        (content, Vec::new())
+                    };
                     let reasoning_tokens = usage_reasoning_tokens(
                         usage_details_requested,
                         splitter.reasoning_tokens(),
@@ -419,6 +481,7 @@ async fn chat_completions(
                         reasoning_content_enabled.then_some(reasoning_content),
                         &output,
                         reasoning_tokens,
+                        tool_calls,
                     ))
                     .into_response();
                 }
@@ -438,6 +501,17 @@ async fn chat_completions(
         );
     }
 
+    let mut tool_call_stream =
+        match StreamingToolCalls::new(Arc::clone(&state.codec), &meta.id, tools_active) {
+            Ok(stream) => stream,
+            Err(error) => {
+                return error_response(
+                    axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                    format!("failed to initialize tool-call streaming: {error}"),
+                    "server_error",
+                );
+            }
+        };
     let stream = async_stream::stream! {
         yield Ok::<Event, Infallible>(Event::default().data(
             chunk(&meta, json!({"role": "assistant"}), None).to_string()
@@ -448,18 +522,44 @@ async fn chat_completions(
                 EngineEvent::Token(token) => {
                     let delta = match splitter.observe(token.id) {
                         TokenChannel::Reasoning => json!({"reasoning_content": token.text}),
-                        TokenChannel::Content => json!({"content": token.text}),
+                        TokenChannel::Content => match tool_call_stream.observe(token) {
+                            Ok(Some(StreamItem::Content(text))) => json!({"content": text}),
+                            Ok(Some(StreamItem::ToolCall(call))) => json!({"tool_calls": [call]}),
+                            Ok(None) => continue,
+                            Err(error) => {
+                                yield Ok(Event::default().data(json!({
+                                    "error": {"message": error.to_string(), "type": "server_error"}
+                                }).to_string()));
+                                yield Ok(Event::default().data("[DONE]"));
+                                terminated = true;
+                                break;
+                            }
+                        },
                         TokenChannel::Marker => continue,
                     };
-                    if !token.text.is_empty() {
-                        yield Ok(Event::default().data(
-                            chunk(&meta, delta, None).to_string()
-                        ));
-                    }
+                    yield Ok(Event::default().data(
+                        chunk(&meta, delta, None).to_string()
+                    ));
                 }
                 EngineEvent::Finished(output) => {
+                    let emitted = match tool_call_stream.finish() {
+                        Ok(emitted) => emitted,
+                        Err(error) => {
+                            yield Ok(Event::default().data(json!({
+                                "error": {"message": error.to_string(), "type": "server_error"}
+                            }).to_string()));
+                            yield Ok(Event::default().data("[DONE]"));
+                            terminated = true;
+                            break;
+                        }
+                    };
+                    let finish_reason = if emitted > 0 {
+                        TOOL_CALLS_FINISH_REASON
+                    } else {
+                        output.finish_reason.as_str()
+                    };
                     yield Ok(Event::default().data(
-                        chunk(&meta, json!({}), Some(output.finish_reason)).to_string()
+                        chunk(&meta, json!({}), Some(finish_reason)).to_string()
                     ));
                     if include_usage {
                         let reasoning_tokens = usage_reasoning_tokens(
