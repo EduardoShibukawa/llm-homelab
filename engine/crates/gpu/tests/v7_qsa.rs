@@ -2136,28 +2136,33 @@ fn bad_shapes_fail_before_dispatch() {
     let _ = heads;
 }
 
+
 #[cfg(test)]
 mod debug_tmp {
     use super::*;
+
 #[test]
-fn debug_attn_bench() {
+fn debug_bw_floor() {
+    use backend::{DispatchShape, PipelineCache, PipelineKey};
     let ctx = MetalContext::new().unwrap();
     let device = ctx.device.clone();
-    let pipelines = k_attn::pipeline_cache(&ctx).unwrap();
-    let mut recorder = Recorder::new(&ctx, &pipelines);
+    let src = std::fs::read_to_string("/tmp/bw.metal").unwrap();
+    let kattn = k_attn::pipeline_cache(&ctx).unwrap();
+    let mut filler = Recorder::new(&ctx, &kattn);
+    let cache = PipelineCache::new(&ctx, &src).unwrap();
+    let mut recorder = Recorder::new(&ctx, &cache);
     let mut arena = Arena::new(&device);
     for key_lens in [156usize, 1024, 2048] {
-        let (cache, _k, _v) = synthetic_kv_cache(&ctx, &mut recorder, key_lens, SEED).unwrap();
-        let q = synthetic_heads(QSA_HEADS, SEED);
-        let mut q_view = arena.alloc_f32(q.len()).unwrap();
-        q_view.fill_f32(&q);
-        let mut out_view = arena.alloc_f32(q.len()).unwrap();
-        let args = SdpaArgs { q: &q_view, keys: cache.keys(), values: cache.values(), out: &out_view,
-            heads: QSA_HEADS, kv_heads: QSA_KV_HEADS, kv_len: key_lens, pos0: key_lens - 1, rows: 1 };
-        let us = timed(&mut recorder, 3, 10, |rec| sdpa_vector(rec, &args)).unwrap();
-        let kv_bytes = (key_lens * QSA_KV_HEADS * QSA_HEAD_DIM * 2 * 2) as f64;
-        println!("sdpa_vector kL={key_lens}: {us:.1} µs, KV único {:.1} KB (lido 16x = {:.1} MB) -> {:.0} GB/s",
-            kv_bytes / 1024.0, kv_bytes * 16.0 / 1e6, kv_bytes / (us * 1e-6) / 1e9);
+        let (kv, _k, _v) = synthetic_kv_cache(&ctx, &mut filler, key_lens, SEED).unwrap();
+        let strings = 16usize;
+        let mut out = arena.alloc_f32(strings * 256).unwrap();
+        let us = timed(&mut recorder, 3, 10, |rec| {
+            rec.dispatch(&PipelineKey::new("bw_read"),
+                &[(kv.keys().buffer(), kv.keys().offset), (kv.values().buffer(), kv.values().offset), (out.buffer(), out.offset())],
+                &[key_lens as u32], 3, DispatchShape::linear(strings, 32))
+        }).unwrap();
+        let bytes = (key_lens * 2 * 256 * 2 * 16) as f64;
+        println!("bw piso kL={key_lens}: {us:.1} µs, {:.1} MB lidos -> {:.0} GB/s", bytes / 1e6, bytes / (us * 1e-6) / 1e9);
     }
 }
 
