@@ -132,10 +132,13 @@ kernel void v0_gemv_4bit(
         }
     }
 
+    // ATENÇÃO: `simd_sum` TEM de correr em todas as lanes do simdgroup — é uma
+    // redução coletiva. Só a escrita é condicionada a `lane == 0`.
     #pragma unroll
     for (uint r = 0; r < ROWS_PER_SIMDGROUP; ++r) {
+        const float v = simd_sum(acc[r]);
         if (lane == 0u) {
-            y[row0 + r] = simd_sum(acc[r]);
+            y[row0 + r] = v;
         }
     }
 }
