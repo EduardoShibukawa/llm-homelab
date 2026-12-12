@@ -170,3 +170,8 @@
 12-12 18:05 V7 judge#2
 12-12 18:22 V7 judge#2 FAIL
 12-12 18:22 V7 worker#3 nvidia/moonshotai/kimi-k3.1-pro
+12-12 18:29 V2b worker#1 nvidia/moonshotai/kimi-k3.1-pro
+12-12 18:29 V5b worker#1 nvidia/moonshotai/kimi-k3.1-pro
+12-12 18:29 V6 worker#1 nvidia/moonshotai/kimi-k3.1-pro
+12-12 18:29 V4b worker#1 nvidia/moonshotai/kimi-k3.1-pro
+12-12 18:29 V7 failed 2x with pi workers -> removed from driver_v1, handed to Claude subagent (rule: 2 pi failures)
