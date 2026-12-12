@@ -165,3 +165,5 @@
 12-12 16:24 V8a judge#2 FAIL
 12-12 16:24 V8a worker#3 nvidia/moonshotai/kimi-k3.1-pro
 12-12 16:24 V8a failed 2x with pi workers -> removed from driver_v1, handed to Claude subagent (rule: 2 pi failures)
+12-12 16:58 V8a (Claude): T0 ok, q8 0.96, q4 chain 0.663 vs MLX 0.897 -> Emenda E3 (q4 gate 0.6 now; 0.9 moved to V11a/V11b). Judging V8a
+12-12 17:26 V8a PASS

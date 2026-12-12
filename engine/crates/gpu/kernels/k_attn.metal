@@ -100,6 +100,13 @@ inline void attn_load8(
     out[7] = as_type<float>(w3 & 0xFFFF0000u);
 }
 
+/// Dois elementos f32 (valores BF16) numa word: metade baixa = 2p, alta = 2p+1.
+inline uint attn_pack_bf16_pair(float low, float high) {
+    const uint lo = as_type<uint>(attn_round_to_bf16(low)) >> 16;
+    const uint hi = as_type<uint>(attn_round_to_bf16(high)) >> 16;
+    return lo | (hi << 16);
+}
+
 /// Quatro palavras (8 elementos BF16) de `packed` a partir do elemento `base`.
 inline void attn_store8(
     device uint32_t* packed,
@@ -110,13 +117,6 @@ inline void attn_store8(
     words[1] = attn_pack_bf16_pair(value[2], value[3]);
     words[2] = attn_pack_bf16_pair(value[4], value[5]);
     words[3] = attn_pack_bf16_pair(value[6], value[7]);
-}
-
-/// Dois elementos f32 (valores BF16) numa word: metade baixa = 2p, alta = 2p+1.
-inline uint attn_pack_bf16_pair(float low, float high) {
-    const uint lo = as_type<uint>(attn_round_to_bf16(low)) >> 16;
-    const uint hi = as_type<uint>(attn_round_to_bf16(high)) >> 16;
-    return lo | (hi << 16);
 }
 
 /// `mlx_emu::emu::sigmoid_bf16`: `1/(1+exp(|x|))`, cada passo arredondado.
@@ -444,7 +444,7 @@ kernel void k_sdpa_vector_2pass_2(
     uint lane [[thread_index_in_simdgroup]]) {
     const uint row_head = tgid;
     const uint q_base = row_head * QSA_HEAD_DIM;
-    const uint dim0 = lane * QSA_DIMS_PER_LINE;
+    const uint dim0 = lane * QSA_DIMS_PER_LANE;
     const uint base = row_head * QSA_ATTN_BLOCKS;
     float maximum = -INFINITY;
     for (uint b = 0u; b < QSA_ATTN_BLOCKS; ++b) maximum = max(maximum, maxs[base + b]);

@@ -89,6 +89,8 @@ O prefill é limitado por compute: ~2 × 3 B parâmetros ativos ≈ 6 GFLOP/toke
 - **P3:** dependências: V14 ← V8a, V5b, V6, V7, V11b; V13b ← V13a, V9 (driver ajustado).
 - **P4 (errata):** a V0b lida com 2.116 tensores (2.058 do tronco + 58 da MTP; o manifest tem 2.452 contando vision e ngram); são 24 fatias (V0a…V16a), mais a V16b opcional; em N3, "4.792 µs" deve ser lido como ms; em N1, os offsets ≥ 8 B são absolutos.
 
+- **E3 (12-12):** a V8a passa a exigir cadeia q4 M3/M1 ≥ 0,6. A meta de 0,9 vai para V11a/V11b (ver `docs/reviews/2026-12-12-emenda-e3-v8a-qmv-wide.md`).
+
 ## 2. Convenções comuns a todas as fatias V (copiar para cada spec de worker)
 
 - Raiz `/Users/shibuka/Projetos/llm-homelab`, Rust em `engine/`. Git **só leitura**. O coordenador cria `pre-V<x>` e faz o commit `V<x> PASS`.

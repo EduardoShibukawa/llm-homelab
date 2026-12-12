@@ -5,6 +5,15 @@
 //! lanes, accumulates sequential eight-value subchunks, and reduces with the
 //! `shuffle_down(4/2/1)` ladder. It deliberately does not fall back to qmm.
 //!
+//! Performance layout (does not change the per-(row, vector) arithmetic):
+//! one threadgroup carries ALL M vectors, so each quantized weight is read
+//! from memory once per dispatch; each lane carries `WIDE_ROWS_PER_LANE`
+//! rows; inputs are BF16-rounded once per threadgroup into double-buffered
+//! threadgroup memory with a register prefetch of the next chunk. The
+//! sub-block MAC uses `fma` only for groups whose products `x*w` are proven
+//! exact (then it is bit-identical to the oracle's rounded mul + add); other
+//! groups run the literal mul + add (`#pragma METAL fp contract(off)`).
+//!
 //! `gather_qmv` handles the SwitchGLU verify regime `R = tokens*top_k < 64`:
 //! each `tid.z` is one `(token, expert)` pair, reads both indices on the GPU,
 //! and uses the exact M=1 qmv/qmv_fast arithmetic from V1. No index readback
@@ -24,48 +33,64 @@ pub const KERNEL_GATHER_FAST_Q8: &str = "k_gather_qmv_fast_q8";
 pub const KERNEL_GATHER_SLOW_Q4: &str = "k_gather_qmv_slow_q4";
 pub const KERNEL_GATHER_SLOW_Q8: &str = "k_gather_qmv_slow_q8";
 
+/// gather_qmv threadgroup: 2 simdgroups (MLX qmv layout).
 pub const THREADS_PER_THREADGROUP: usize = 64;
-pub const WIDE_ROWS_PER_THREADGROUP: usize = 8;
-pub const MAX_VECS_PER_THREADGROUP: usize = 5;
+/// qmv_wide simdgroups per threadgroup (`V8A_WIDE_SIMDGROUPS` in the MSL).
+pub const WIDE_SIMDGROUPS: usize = 4;
+pub const WIDE_THREADS_PER_THREADGROUP: usize = WIDE_SIMDGROUPS * 32;
+/// Output rows per lane slot (`V8A_WIDE_ROWS_PER_LANE` in the MSL).
+pub const WIDE_ROWS_PER_LANE: usize = 2;
+/// 4 simdgroups x 4 slots of 8 k-lanes x 2 rows per lane.
+pub const WIDE_ROWS_PER_THREADGROUP: usize = WIDE_SIMDGROUPS * 4 * WIDE_ROWS_PER_LANE;
+/// Widest M with a compiled kernel: VL is 13 or 15 on generation 15, so M
+/// never exceeds 14 in qmv_wide.
+pub const MAX_WIDE_ROWS: usize = 14;
 
 /// MLX `get_qmv_batch_limit` for generation 15, non-'d' architecture.
 pub fn batch_limit(input: usize, output: usize) -> usize {
     model::mlx_emu::qk::batch_limit(input, output)
 }
 
-/// `n_tiles=ceil(M/5)`, then the smallest equal vector tile that fills them.
-/// This is the dispatch in MLX `quantized.cpp:558-562`.
-pub fn tile_layout(rows: usize) -> (usize, usize) {
+/// MLX splits M into tiles of at most five vectors (`quantized.cpp:558-562`).
+/// The tiling does not change the per-vector arithmetic, so this port keeps
+/// all M vectors in one threadgroup and reads each quantized weight once per
+/// dispatch. The MLX layout is kept here for documentation/tests only.
+pub fn mlx_tile_layout(rows: usize) -> (usize, usize) {
     assert!(rows > 0, "qmv_wide tile layout needs at least one row");
-    let tiles = rows.div_ceil(MAX_VECS_PER_THREADGROUP);
+    let tiles = rows.div_ceil(5);
     let vecs_per_threadgroup = rows.div_ceil(tiles);
     (tiles, vecs_per_threadgroup)
 }
 
-pub fn kernel_name(bits: u8, vecs_per_threadgroup: usize) -> &'static str {
-    match (bits, vecs_per_threadgroup) {
-        (4, 2) => "k_qmv_wide_q4_v2",
-        (4, 3) => "k_qmv_wide_q4_v3",
-        (4, 4) => "k_qmv_wide_q4_v4",
-        (4, 5) => "k_qmv_wide_q4_v5",
-        (8, 2) => "k_qmv_wide_q8_v2",
-        (8, 3) => "k_qmv_wide_q8_v3",
-        (8, 4) => "k_qmv_wide_q8_v4",
-        (8, 5) => "k_qmv_wide_q8_v5",
-        _ => "<bits/vecs não suportados>",
+pub fn kernel_name(bits: u8, rows: usize) -> &'static str {
+    const Q4: [&str; 13] = [
+        "k_qmv_wide_q4_m2", "k_qmv_wide_q4_m3", "k_qmv_wide_q4_m4", "k_qmv_wide_q4_m5",
+        "k_qmv_wide_q4_m6", "k_qmv_wide_q4_m7", "k_qmv_wide_q4_m8", "k_qmv_wide_q4_m9",
+        "k_qmv_wide_q4_m10", "k_qmv_wide_q4_m11", "k_qmv_wide_q4_m12", "k_qmv_wide_q4_m13",
+        "k_qmv_wide_q4_m14",
+    ];
+    const Q8: [&str; 13] = [
+        "k_qmv_wide_q8_m2", "k_qmv_wide_q8_m3", "k_qmv_wide_q8_m4", "k_qmv_wide_q8_m5",
+        "k_qmv_wide_q8_m6", "k_qmv_wide_q8_m7", "k_qmv_wide_q8_m8", "k_qmv_wide_q8_m9",
+        "k_qmv_wide_q8_m10", "k_qmv_wide_q8_m11", "k_qmv_wide_q8_m12", "k_qmv_wide_q8_m13",
+        "k_qmv_wide_q8_m14",
+    ];
+    match (bits, rows) {
+        (4, 2..=MAX_WIDE_ROWS) => Q4[rows - 2],
+        (8, 2..=MAX_WIDE_ROWS) => Q8[rows - 2],
+        _ => "<bits/M não suportados>",
     }
 }
 
-pub fn qmv_wide_shape(rows: usize, out: usize) -> DispatchShape {
-    let (tiles, _) = tile_layout(rows);
+pub fn qmv_wide_shape(out: usize) -> DispatchShape {
     DispatchShape {
         threadgroups: MTLSize {
-            width: tiles,
+            width: 1,
             height: out.div_ceil(WIDE_ROWS_PER_THREADGROUP),
             depth: 1,
         },
         threads_per_threadgroup: MTLSize {
-            width: THREADS_PER_THREADGROUP,
+            width: WIDE_THREADS_PER_THREADGROUP,
             height: 1,
             depth: 1,
         },
@@ -85,10 +110,13 @@ fn validate_wide(mat: &Qmat, x: &BufView, y: &BufView, rows: usize) -> Result<()
         mat.weight.name
     );
     ensure!(
-        mat.input % mat.group_size == 0
-            && mat.group_size % 8 == 0
-            && mat.group_size <= 64,
-        "{}: K={} e group_size={} incompatíveis com sub-blocos de 8/tile compartilhado (máx. 64)",
+        rows <= MAX_WIDE_ROWS,
+        "{}: qmv_wide compilado até M={MAX_WIDE_ROWS}, recebeu M={rows}",
+        mat.weight.name
+    );
+    ensure!(
+        mat.input % mat.group_size == 0 && matches!(mat.group_size, 32 | 64),
+        "{}: K={} e group_size={} incompatíveis (group_size 32/64, K múltiplo do grupo)",
         mat.weight.name,
         mat.input,
         mat.group_size
@@ -113,8 +141,8 @@ fn validate_wide(mat: &Qmat, x: &BufView, y: &BufView, rows: usize) -> Result<()
         "qmv_wide usa views f32 para x/y"
     );
     ensure!(
-        x.offset() % 4 == 0 && y.offset() % 4 == 0,
-        "qmv_wide: ativação/saída desalinhadas"
+        x.offset() % 16 == 0 && y.offset() % 4 == 0,
+        "qmv_wide: ativação (16 B, lida em float4) ou saída (4 B) desalinhadas"
     );
     for tensor in [&mat.weight, &mat.scales, &mat.biases] {
         ensure!(
@@ -124,6 +152,13 @@ fn validate_wide(mat: &Qmat, x: &BufView, y: &BufView, rows: usize) -> Result<()
             tensor.offset
         );
     }
+    // The kernel reads whole groups with 16-byte vector loads.
+    ensure!(
+        mat.weight.offset % 16 == 0,
+        "{}: offset {} do peso não alinhado a 16 B (qmv_wide lê o grupo em uint4)",
+        mat.weight.name,
+        mat.weight.offset
+    );
     ensure!(
         u32::try_from(mat.input).is_ok()
             && u32::try_from(mat.out).is_ok()
@@ -144,8 +179,7 @@ pub fn qmv_wide(
     rows: usize,
 ) -> Result<()> {
     validate_wide(mat, x, y, rows)?;
-    let (_, vecs_per_threadgroup) = tile_layout(rows);
-    let key = PipelineKey::new(kernel_name(mat.bits, vecs_per_threadgroup))
+    let key = PipelineKey::new(kernel_name(mat.bits, rows))
         .with("V8A_GROUP_SIZE", ConstValue::U32(mat.group_size as u32));
     rec.dispatch(
         &key,
@@ -158,7 +192,7 @@ pub fn qmv_wide(
         ],
         &[mat.input as u32, mat.out as u32, rows as u32],
         5,
-        qmv_wide_shape(rows, mat.out),
+        qmv_wide_shape(mat.out),
     )
 }
 
@@ -400,30 +434,44 @@ mod tests {
             (12, (3, 4)),
         ];
         for (rows, layout) in expected {
-            assert_eq!(tile_layout(rows), layout, "M={rows}");
+            assert_eq!(mlx_tile_layout(rows), layout, "M={rows}");
         }
     }
 
     #[test]
-    fn grids_cover_output_and_input_tiles() {
-        let shape = qmv_wide_shape(8, 8192);
-        assert_eq!(shape.threadgroups.width, 2);
-        assert_eq!(shape.threadgroups.height, 1024);
-        assert_eq!(shape.threads_per_threadgroup.width, 64);
-        let tail = qmv_wide_shape(12, 1);
-        assert_eq!(tail.threadgroups.width, 3);
+    fn grids_cover_output_rows() {
+        let shape = qmv_wide_shape(8192);
+        assert_eq!(shape.threadgroups.width, 1);
+        assert_eq!(shape.threadgroups.height, 8192 / WIDE_ROWS_PER_THREADGROUP);
+        assert_eq!(shape.threads_per_threadgroup.width, WIDE_THREADS_PER_THREADGROUP);
+        let tail = qmv_wide_shape(1);
+        assert_eq!(tail.threadgroups.width, 1);
         assert_eq!(tail.threadgroups.height, 1);
         let gather = gather_qmv_shape(512, 24);
+        assert_eq!(gather.threads_per_threadgroup.width, 64);
         assert_eq!(gather.threadgroups.depth, 24);
         assert_eq!(gather.threadgroups.height, 64);
     }
 
     #[test]
+    fn every_wide_width_has_a_kernel() {
+        // VL is at most 15, so M in 2..=14 must all resolve.
+        for (k, n) in [(2048, 2048), (2048, 8192), (4096, 2048), (4096, 4096)] {
+            assert!(batch_limit(k, n) - 1 <= MAX_WIDE_ROWS);
+        }
+        for bits in [4u8, 8] {
+            for rows in 2..=MAX_WIDE_ROWS {
+                assert!(kernel_name(bits, rows).starts_with("k_qmv_wide_q"), "M={rows}");
+            }
+        }
+    }
+
+    #[test]
     fn kernel_source_has_wide_and_all_gather_variants() {
         for bits in [4, 8] {
-            for vecs in 2..=MAX_VECS_PER_THREADGROUP {
-                let name = kernel_name(bits, vecs);
-                assert!(KERNEL_SOURCE.contains(name), "kernel {name} ausente");
+            for rows in 2..=MAX_WIDE_ROWS {
+                let name = kernel_name(bits, rows);
+                assert!(KERNEL_SOURCE.contains(&format!("{name},")), "kernel {name} ausente");
             }
         }
         for name in [
@@ -436,12 +484,17 @@ mod tests {
         }
         for helper in [
             "v8a_dequantize_8",
-            "simd_shuffle_down(result[v], 4)",
+            "simd_shuffle_down(result[r][v], 4)",
             "v8a_qdot_full",
             "v8a_qdot_partial",
         ] {
             assert!(KERNEL_SOURCE.contains(helper), "helper {helper} ausente");
         }
         assert!(!KERNEL_SOURCE.contains("atomic_"), "reduções não podem usar atomics");
+        assert!(
+            KERNEL_SOURCE.contains("#pragma METAL fp contract(off)")
+                && !KERNEL_SOURCE.contains("fp contract(on)"),
+            "qmv_wide precisa de mul e add arredondados separadamente (sem FMA implícita)"
+        );
     }
 }

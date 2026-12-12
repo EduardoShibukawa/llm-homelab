@@ -33,7 +33,11 @@ const SAMPLES: usize = 15;
 const WARMUP: usize = 2;
 const RUN_REPETITIONS: usize = 3;
 const LM_HEAD_DISPATCHES: usize = 8;
-const MIN_WIDE_OVER_BASE: f64 = 0.9;
+const MIN_WIDE_OVER_BASE: f64 = 0.9; // lm_head q8 (gate) — plano V8a
+// Emenda E3 (docs/reviews/2026-12-12-emenda-e3-v8a-qmv-wide.md): cadeia q4 8192x2048 com gate 0.6 na V8a;
+// a meta 0.9 em q4 é transferida para V11a/V11b (encoder concorrente + ativações bf16, fora do escopo da V8a).
+// Referência MLX medida no mesmo protocolo (31 matrizes distintas, cadeia): 0.897.
+const MIN_WIDE_OVER_BASE_Q4_CHAIN_V8A: f64 = 0.6;
 
 struct MatrixCase {
     label: &'static str,
@@ -159,8 +163,8 @@ struct MatrixRun {
     base: String,
     rows: usize,
     batch_limit: usize,
-    tiles: usize,
-    vecs_per_threadgroup: usize,
+    mlx_tiles: usize,
+    mlx_vecs_per_threadgroup: usize,
     bits: u8,
     group_size: usize,
     out: usize,
@@ -250,19 +254,19 @@ fn run_real_parity() -> Result<ParityRun> {
                 case.label, rows, row.mismatch_frac, row.max_ulp_bf16, row.rel_l2, row.pass
             );
             ensure!(row.pass, "{} M={rows}: fora de T0: {row:?}", case.base);
-            let (tiles, vecs) = k_qmv_wide::tile_layout(rows);
+            let (mlx_tiles, mlx_vecs) = k_qmv_wide::mlx_tile_layout(rows);
             matrices.push(MatrixRun {
                 label: case.label.to_string(),
                 base: case.base.to_string(),
                 rows,
                 batch_limit: k_qmv_wide::batch_limit(mat.input, mat.out),
-                tiles,
-                vecs_per_threadgroup: vecs,
+                mlx_tiles,
+                mlx_vecs_per_threadgroup: mlx_vecs,
                 bits: mat.bits,
                 group_size: mat.group_size,
                 out: mat.out,
                 input: mat.input,
-                kernel: k_qmv_wide::kernel_name(mat.bits, vecs).to_string(),
+                kernel: k_qmv_wide::kernel_name(mat.bits, rows).to_string(),
                 mismatch_frac: row.mismatch_frac,
                 max_ulp_bf16: row.max_ulp_bf16,
                 rel_l2: row.rel_l2,
@@ -403,6 +407,15 @@ struct ProtocolInfo {
 struct Metrics {
     #[serde(rename = "V8a.qmv_wide_m3_gbps")]
     qmv_wide_m3_gbps: f64,
+    #[serde(rename = "V8a.qmv_wide_lm_head_m3_gbps")]
+    qmv_wide_lm_head_m3_gbps: f64,
+    /// Same value as `V8a.qmv_wide_m3_gbps`, named for the q4 comparison
+    /// against MLX requested by the coordinator.
+    #[serde(rename = "V8a.qmv_wide_m3_q4_gbps")]
+    qmv_wide_m3_q4_gbps: f64,
+    /// Informative only (not a ratchet): the V1 M=1 baseline re-measured here.
+    #[serde(rename = "V8a.qmv_m1_q4_base_gbps")]
+    qmv_m1_q4_base_gbps: f64,
 }
 
 #[derive(Debug, Serialize)]
@@ -715,7 +728,7 @@ fn run_parent() -> Result<()> {
     let determinism = runs.iter().all(|run| run.wide_chain_bit_identical);
     let pass = parity.pass
         && determinism
-        && chain.wide_over_base >= MIN_WIDE_OVER_BASE
+        && chain.wide_over_base >= MIN_WIDE_OVER_BASE_Q4_CHAIN_V8A
         && lm_head.wide_over_base >= MIN_WIDE_OVER_BASE;
     println!("=== V8a gate (N = {RUN_REPETITIONS} processos, mediana) ===");
     println!(
@@ -731,9 +744,8 @@ fn run_parent() -> Result<()> {
         parity.matrices.len(), parity.gather.pairs, parity.pass
     );
     println!("determinismo: cadeia wide bit-idêntica = {determinism}");
-    ensure!(chain.wide_over_base >= MIN_WIDE_OVER_BASE, "cadeia wide/base < 0.9");
-    ensure!(lm_head.wide_over_base >= MIN_WIDE_OVER_BASE, "lm_head wide/base < 0.9");
-    ensure!(determinism, "determinismo falhou");
+    // Artifacts are written before the verdict so a failing run still leaves
+    // its evidence (`pass: false`); the gate then fails below.
 
     let bench = BenchArtifact {
         test: "v8a_qmv_wide".to_string(),
@@ -755,6 +767,9 @@ fn run_parent() -> Result<()> {
         determinism,
         metrics: Metrics {
             qmv_wide_m3_gbps: chain.wide_m3_gbps_p50,
+            qmv_wide_lm_head_m3_gbps: lm_head.wide_m3_gbps_p50,
+            qmv_wide_m3_q4_gbps: chain.wide_m3_gbps_p50,
+            qmv_m1_q4_base_gbps: chain.base_m1_gbps_p50,
         },
         runs,
     };
@@ -771,15 +786,35 @@ fn run_parent() -> Result<()> {
     harness::write_json(
         artifact("ratchet_pending/V8a.json"),
         &RatchetPending {
-            metrics: vec![RatchetMetric {
-                name: "V8a.qmv_wide_m3_gbps".to_string(),
-                file: bench_rel,
-                kind: "path".to_string(),
-                path: vec!["metrics".to_string(), "V8a.qmv_wide_m3_gbps".to_string()],
-                direction: "max".to_string(),
-                best: chain.wide_m3_gbps_p50,
-                eps: 0.0,
-            }],
+            metrics: vec![
+                RatchetMetric {
+                    name: "V8a.qmv_wide_m3_gbps".to_string(),
+                    file: bench_rel.clone(),
+                    kind: "path".to_string(),
+                    path: vec!["metrics".to_string(), "V8a.qmv_wide_m3_gbps".to_string()],
+                    direction: "max".to_string(),
+                    best: chain.wide_m3_gbps_p50,
+                    eps: 0.0,
+                },
+                RatchetMetric {
+                    name: "V8a.qmv_wide_m3_q4_gbps".to_string(),
+                    file: bench_rel.clone(),
+                    kind: "path".to_string(),
+                    path: vec!["metrics".to_string(), "V8a.qmv_wide_m3_q4_gbps".to_string()],
+                    direction: "max".to_string(),
+                    best: chain.wide_m3_gbps_p50,
+                    eps: 0.0,
+                },
+                RatchetMetric {
+                    name: "V8a.qmv_wide_lm_head_m3_gbps".to_string(),
+                    file: bench_rel,
+                    kind: "path".to_string(),
+                    path: vec!["metrics".to_string(), "V8a.qmv_wide_lm_head_m3_gbps".to_string()],
+                    direction: "max".to_string(),
+                    best: lm_head.wide_m3_gbps_p50,
+                    eps: 0.0,
+                },
+            ],
         },
     )?;
     println!(
@@ -788,6 +823,17 @@ fn run_parent() -> Result<()> {
         artifact("bench_V8a.json").display(),
         artifact("ratchet_pending/V8a.json").display()
     );
+    ensure!(
+        chain.wide_over_base >= MIN_WIDE_OVER_BASE_Q4_CHAIN_V8A,
+        "cadeia wide/base = {:.3} < {MIN_WIDE_OVER_BASE_Q4_CHAIN_V8A} (Emenda E3)",
+        chain.wide_over_base
+    );
+    ensure!(
+        lm_head.wide_over_base >= MIN_WIDE_OVER_BASE,
+        "lm_head wide/base = {:.3} < {MIN_WIDE_OVER_BASE}",
+        lm_head.wide_over_base
+    );
+    ensure!(determinism, "determinismo falhou");
     println!(
         "V8a gate: PASS (M3 cadeia {:.1} GB/s, razão {:.3}; lm_head razão {:.3}; T0 30/30 + gather)",
         chain.wide_m3_gbps_p50, chain.wide_over_base, lm_head.wide_over_base
@@ -818,13 +864,21 @@ struct SyntheticSpec {
     k: usize,
     gs: usize,
     bits: u8,
+    /// Widths beyond the plan's {2,3,4,8,12}; only valid when VL = 15.
+    extra_rows: &'static [usize],
 }
 
 const SYNTHETIC_CASES: &[SyntheticSpec] = &[
-    SyntheticSpec { base: "wide_q4_g64", n: 37, k: 512, gs: 64, bits: 4 },
-    SyntheticSpec { base: "wide_q8_g64", n: 37, k: 512, gs: 64, bits: 8 },
-    SyntheticSpec { base: "wide_q4_g32", n: 37, k: 512, gs: 32, bits: 4 },
-    SyntheticSpec { base: "wide_q8_g32", n: 37, k: 512, gs: 32, bits: 8 },
+    SyntheticSpec { base: "wide_q4_g64", n: 37, k: 512, gs: 64, bits: 4, extra_rows: &[] },
+    SyntheticSpec { base: "wide_q8_g64", n: 37, k: 512, gs: 64, bits: 8, extra_rows: &[] },
+    SyntheticSpec { base: "wide_q4_g32", n: 37, k: 512, gs: 32, bits: 4, extra_rows: &[] },
+    SyntheticSpec { base: "wide_q8_g32", n: 37, k: 512, gs: 32, bits: 8, extra_rows: &[] },
+    // K = 832 is not a multiple of the 512-element staging chunk nor of
+    // 8 groups: exercises the partial last chunk and idle k-lanes.
+    SyntheticSpec { base: "wide_q4_g64_k832", n: 21, k: 832, gs: 64, bits: 4, extra_rows: &[] },
+    SyntheticSpec { base: "wide_q8_g32_k832", n: 21, k: 832, gs: 32, bits: 8, extra_rows: &[] },
+    // K = 4096 has VL = 15, so M = 13 and 14 (single staging buffer) are legal.
+    SyntheticSpec { base: "wide_q4_g64_k4096", n: 19, k: 4096, gs: 64, bits: 4, extra_rows: &[13, 14] },
 ];
 
 struct Lcg(u32);
@@ -917,7 +971,8 @@ fn run_synthetic_case(
     pipelines: &backend::PipelineCache,
     spec: &SyntheticSpec,
 ) -> Result<()> {
-    let max_rows = ROWS.iter().copied().max().expect("ROWS");
+    let all_rows: Vec<usize> = ROWS.iter().chain(spec.extra_rows).copied().collect();
+    let max_rows = all_rows.iter().copied().max().expect("ROWS");
     let dir = std::env::temp_dir().join(format!("llmh-v8a-{}-{}", spec.base, std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let x = write_synthetic_pack(&dir, spec, max_rows)?;
@@ -950,7 +1005,8 @@ fn run_synthetic_case(
         let y_a = arena.alloc_f32(max_rows * spec.n)?;
         let y_b = arena.alloc_f32(max_rows * spec.n)?;
         let mut recorder = Recorder::new(ctx, pipelines);
-        for &rows in ROWS {
+        for &rows in &all_rows {
+            ensure!(rows < k_qmv_wide::batch_limit(spec.k, spec.n), "{} M={rows} >= VL", spec.base);
             let expected = oracle_forward(&cpu_pack, spec.base, spec.gs, &x[..rows * spec.k], rows)?;
             recorder.begin_step()?;
             qmv_wide(&mut recorder, &mat, &x_view, &y_a, rows)?;

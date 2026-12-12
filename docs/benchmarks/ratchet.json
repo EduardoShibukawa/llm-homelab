@@ -901,6 +901,66 @@
       },
       "kind_class": "perf",
       "best_global_informational": 253.56593558231015
+    },
+    {
+      "name": "V8a.qmv_wide_m3_gbps",
+      "file": "docs/tasks/TASK-003-artifacts/bench_V8a.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "V8a.qmv_wide_m3_gbps"
+      ],
+      "direction": "max",
+      "eps": 0.0,
+      "scope": "machine",
+      "by_machine": {
+        "05f31e0b530b": {
+          "best": 203.90554591648632,
+          "history": []
+        }
+      },
+      "kind_class": "perf",
+      "best_global_informational": 203.90554591648632
+    },
+    {
+      "name": "V8a.qmv_wide_m3_q4_gbps",
+      "file": "docs/tasks/TASK-003-artifacts/bench_V8a.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "V8a.qmv_wide_m3_q4_gbps"
+      ],
+      "direction": "max",
+      "eps": 0.0,
+      "scope": "machine",
+      "by_machine": {
+        "05f31e0b530b": {
+          "best": 203.90554591648632,
+          "history": []
+        }
+      },
+      "kind_class": "perf",
+      "best_global_informational": 203.90554591648632
+    },
+    {
+      "name": "V8a.qmv_wide_lm_head_m3_gbps",
+      "file": "docs/tasks/TASK-003-artifacts/bench_V8a.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "V8a.qmv_wide_lm_head_m3_gbps"
+      ],
+      "direction": "max",
+      "eps": 0.0,
+      "scope": "machine",
+      "by_machine": {
+        "05f31e0b530b": {
+          "best": 384.6569555807994,
+          "history": []
+        }
+      },
+      "kind_class": "perf",
+      "best_global_informational": 384.6569555807994
     }
   ],
   "targets": {

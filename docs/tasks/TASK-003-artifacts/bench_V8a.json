@@ -1,0 +1,128 @@
+{
+  "test": "v8a_qmv_wide",
+  "pack": "/Users/shibuka/.cache/llm-homelab/pack-aligned",
+  "pass": true,
+  "protocol": {
+    "processes": 3,
+    "samples_per_process": 15,
+    "warmup_steps": 2,
+    "lm_head_dispatches_per_sample": 8,
+    "timing": "GPUStartTime/GPUEndTime; mediana de p50 por processo; M1 remediado no mesmo processo"
+  },
+  "parity_cases": 30,
+  "parity_pass": true,
+  "gather": {
+    "base": "language_model.model.layers.0.mlp.switch_mlp.gate_proj",
+    "pairs": 24,
+    "experts": 256,
+    "out": 512,
+    "input": 2048,
+    "kernel": "k_gather_qmv_fast_q4",
+    "command_buffers_first_run": 1,
+    "deterministic": true,
+    "mismatch_frac": 0.0,
+    "max_ulp_bf16": 0,
+    "rel_l2": 0.0,
+    "pass": true
+  },
+  "chain": {
+    "wide_m3_gbps_p50": 203.90554591648632,
+    "base_m1_gbps_p50": 309.78324628175443,
+    "wide_over_base": 0.6582200566489961,
+    "wide_ms_p50": 1.4436249621212482,
+    "base_ms_p50": 0.9485833579674364,
+    "wide_bytes_per_step": 294363136,
+    "base_bytes_per_step": 293855232
+  },
+  "lm_head": {
+    "wide_m3_gbps_p50": 384.6569555807994,
+    "base_m1_gbps_p50": 400.4001449747277,
+    "wide_over_base": 0.960681359406296,
+    "wide_ms_p50": 11.238458333536984,
+    "base_ms_p50": 10.796250076964498,
+    "wide_bytes_per_step": 4322951168,
+    "base_bytes_per_step": 4322820096
+  },
+  "ratio_target": 0.9,
+  "determinism": true,
+  "metrics": {
+    "V8a.qmv_wide_m3_gbps": 203.90554591648632,
+    "V8a.qmv_wide_lm_head_m3_gbps": 384.6569555807994,
+    "V8a.qmv_wide_m3_q4_gbps": 203.90554591648632,
+    "V8a.qmv_m1_q4_base_gbps": 309.78324628175443
+  },
+  "runs": [
+    {
+      "repetition": 0,
+      "chain": {
+        "wide_m3_gbps_p50": 203.90554591648632,
+        "base_m1_gbps_p50": 309.78324628175443,
+        "wide_over_base": 0.6582200566489961,
+        "wide_ms_p50": 1.4436249621212482,
+        "base_ms_p50": 0.9485833579674364,
+        "wide_bytes_per_step": 294363136,
+        "base_bytes_per_step": 293855232
+      },
+      "lm_head": {
+        "wide_m3_gbps_p50": 384.4844749580945,
+        "base_m1_gbps_p50": 400.3553387509515,
+        "wide_over_base": 0.9603580563147436,
+        "wide_ms_p50": 11.243499931879342,
+        "base_ms_p50": 10.79745835158974,
+        "wide_bytes_per_step": 4322951168,
+        "base_bytes_per_step": 4322820096
+      },
+      "wide_chain_bit_identical": true,
+      "wide_chain_values": 761856,
+      "pass": true
+    },
+    {
+      "repetition": 1,
+      "chain": {
+        "wide_m3_gbps_p50": 186.2910357893524,
+        "base_m1_gbps_p50": 309.8649310999659,
+        "wide_over_base": 0.6012007719881436,
+        "wide_ms_p50": 1.5801250701770186,
+        "base_ms_p50": 0.948333297856152,
+        "wide_bytes_per_step": 294363136,
+        "base_bytes_per_step": 293855232
+      },
+      "lm_head": {
+        "wide_m3_gbps_p50": 384.6997462129825,
+        "base_m1_gbps_p50": 400.590308467396,
+        "wide_over_base": 0.9603321350553672,
+        "wide_ms_p50": 11.237208265811203,
+        "base_ms_p50": 10.791125008836389,
+        "wide_bytes_per_step": 4322951168,
+        "base_bytes_per_step": 4322820096
+      },
+      "wide_chain_bit_identical": true,
+      "wide_chain_values": 761856,
+      "pass": true
+    },
+    {
+      "repetition": 2,
+      "chain": {
+        "wide_m3_gbps_p50": 205.37559444900467,
+        "base_m1_gbps_p50": 308.5499204173295,
+        "wide_over_base": 0.6656154510467017,
+        "wide_ms_p50": 1.433291705325246,
+        "base_ms_p50": 0.9523750049993396,
+        "wide_bytes_per_step": 294363136,
+        "base_bytes_per_step": 293855232
+      },
+      "lm_head": {
+        "wide_m3_gbps_p50": 384.6569555807994,
+        "base_m1_gbps_p50": 400.4001449747277,
+        "wide_over_base": 0.960681359406296,
+        "wide_ms_p50": 11.238458333536984,
+        "base_ms_p50": 10.796250076964498,
+        "wide_bytes_per_step": 4322951168,
+        "base_bytes_per_step": 4322820096
+      },
+      "wide_chain_bit_identical": true,
+      "wide_chain_values": 761856,
+      "pass": true
+    }
+  ]
+}
