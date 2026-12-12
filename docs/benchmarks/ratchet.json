@@ -147,13 +147,18 @@
       "file": "docs/tasks/TASK-002-artifacts/dumps/v2/compare_S3d.json",
       "kind": "max_rel_l2",
       "direction": "min",
-      "best": 0.009008398316103413,
+      "best": 0.008058137051174395,
       "eps": 1e-07,
       "history": [
         {
           "date": "2026-12-11T19:16",
           "from": 1.0,
           "to": 0.009008398316103413
+        },
+        {
+          "date": "2026-12-11T21:12",
+          "from": 0.009008398316103413,
+          "to": 0.008058137051174395
         }
       ]
     },

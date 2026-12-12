@@ -97,3 +97,4 @@
 12-11 19:09 S5a: Claude subagent -> P1 bit-exact, P2 40/40 (worst 1.26e-3), P3 KL 0.173/top1 0.899 at MLX floor. Owner decision -> Emenda E1 (P3 gate = MLX floor 0.2129/0.8926). Test amended; judging
 12-11 19:17 Emenda E2: metric ratchet (docs/benchmarks/ratchet.json, _runner/ratchet.py); driver updates ratchet after PASS; workers/judges check
 12-11 20:35 S5a judge#2 (minimax) hung 55m w/o events -> killed. Added runpi.sh heartbeat watchdog (20m idle) + judge.sh archives stale verdict. Kimi endpoint back.
+12-11 21:12 S5a PASS
