@@ -1,0 +1,5014 @@
+{
+  "elapsed_seconds": 289.242834125,
+  "metric_policy": "mean KL(oracle||candidate) and top-1 over all positions",
+  "num_layers": 40,
+  "oracle": "independent sequential f64 forward",
+  "pack": "/Users/shibuka/.cache/llm-homelab/pack-aligned",
+  "pass": true,
+  "prompts": {
+    "P1": {
+      "engine_bf16emu": {
+        "candidate_top1_ids": [
+          11
+        ],
+        "kl_oracle": 0.0003402394321835654,
+        "oracle_top1_ids": [
+          11
+        ],
+        "per_position": [
+          {
+            "candidate_top1": 11,
+            "kl": 0.0003402394321835654,
+            "oracle_top1": 11,
+            "position": 0,
+            "top1_match": true
+          }
+        ],
+        "positions": 1,
+        "top1_accuracy_vs_oracle": 1.0,
+        "top1_matches": 1
+      },
+      "engine_bf16emu_seconds": 0.643401125,
+      "engine_f32": {
+        "candidate_top1_ids": [
+          11
+        ],
+        "kl_oracle": 0.013028238106942959,
+        "oracle_top1_ids": [
+          11
+        ],
+        "per_position": [
+          {
+            "candidate_top1": 11,
+            "kl": 0.013028238106942959,
+            "oracle_top1": 11,
+            "position": 0,
+            "top1_match": true
+          }
+        ],
+        "positions": 1,
+        "top1_accuracy_vs_oracle": 1.0,
+        "top1_matches": 1
+      },
+      "engine_f32_not_worse_than_mlx": false,
+      "engine_f32_seconds": 0.494551292,
+      "kl_oracle_engine_bf16emu": 0.0003402394321835654,
+      "kl_oracle_engine_f32": 0.013028238106942959,
+      "kl_oracle_mlx": 0.0003402394321835654,
+      "mlx": {
+        "candidate_top1_ids": [
+          11
+        ],
+        "kl_oracle": 0.0003402394321835654,
+        "oracle_top1_ids": [
+          11
+        ],
+        "per_position": [
+          {
+            "candidate_top1": 11,
+            "kl": 0.0003402394321835654,
+            "oracle_top1": 11,
+            "position": 0,
+            "top1_match": true
+          }
+        ],
+        "positions": 1,
+        "top1_accuracy_vs_oracle": 1.0,
+        "top1_matches": 1
+      },
+      "oracle_logits": "/Users/shibuka/.cache/llm-homelab/oracle64/P1_logits.npy",
+      "oracle_seconds": 0.445568291,
+      "tokens": 1
+    },
+    "P2": {
+      "engine_bf16emu": {
+        "candidate_top1_ids": [
+          2614,
+          4087,
+          37550,
+          33075,
+          888,
+          279,
+          15217,
+          5388,
+          13,
+          198,
+          411,
+          16,
+          24,
+          24,
+          17,
+          11,
+          30773,
+          73155,
+          279,
+          17415,
+          6105,
+          13,
+          561
+        ],
+        "kl_oracle": 0.07614676596017735,
+        "oracle_top1_ids": [
+          2614,
+          4087,
+          37550,
+          33075,
+          888,
+          279,
+          15217,
+          5388,
+          13,
+          198,
+          411,
+          16,
+          24,
+          24,
+          17,
+          11,
+          24194,
+          73155,
+          279,
+          17415,
+          6105,
+          13,
+          561
+        ],
+        "per_position": [
+          {
+            "candidate_top1": 2614,
+            "kl": 0.001968380569142473,
+            "oracle_top1": 2614,
+            "position": 0,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 4087,
+            "kl": 0.02098579565652147,
+            "oracle_top1": 4087,
+            "position": 1,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 37550,
+            "kl": 0.0019365618979170145,
+            "oracle_top1": 37550,
+            "position": 2,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 33075,
+            "kl": 0.0040531935651579734,
+            "oracle_top1": 33075,
+            "position": 3,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 888,
+            "kl": 0.00045751317453970256,
+            "oracle_top1": 888,
+            "position": 4,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 279,
+            "kl": 0.0015114836412570183,
+            "oracle_top1": 279,
+            "position": 5,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 15217,
+            "kl": 0.0013891154797756428,
+            "oracle_top1": 15217,
+            "position": 6,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 5388,
+            "kl": 0.0006868327256506854,
+            "oracle_top1": 5388,
+            "position": 7,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 13,
+            "kl": 0.015275243402160181,
+            "oracle_top1": 13,
+            "position": 8,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 198,
+            "kl": 0.032957373737256476,
+            "oracle_top1": 198,
+            "position": 9,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 411,
+            "kl": 0.057124337401413795,
+            "oracle_top1": 411,
+            "position": 10,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 16,
+            "kl": 0.01176692890368933,
+            "oracle_top1": 16,
+            "position": 11,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 24,
+            "kl": 0.014476225585537395,
+            "oracle_top1": 24,
+            "position": 12,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 24,
+            "kl": 0.4454970460233011,
+            "oracle_top1": 24,
+            "position": 13,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 17,
+            "kl": 0.5113631103811245,
+            "oracle_top1": 17,
+            "position": 14,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 11,
+            "kl": 0.18075648198140104,
+            "oracle_top1": 11,
+            "position": 15,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 30773,
+            "kl": 0.3919217846337032,
+            "oracle_top1": 24194,
+            "position": 16,
+            "top1_match": false
+          },
+          {
+            "candidate_top1": 73155,
+            "kl": 0.016578878016710114,
+            "oracle_top1": 73155,
+            "position": 17,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 279,
+            "kl": 0.00303738371081225,
+            "oracle_top1": 279,
+            "position": 18,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 17415,
+            "kl": 0.0002077546615069799,
+            "oracle_top1": 17415,
+            "position": 19,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 6105,
+            "kl": 0.0003257756806303854,
+            "oracle_top1": 6105,
+            "position": 20,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 13,
+            "kl": 0.002804148078347929,
+            "oracle_top1": 13,
+            "position": 21,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 561,
+            "kl": 0.0342942681765221,
+            "oracle_top1": 561,
+            "position": 22,
+            "top1_match": true
+          }
+        ],
+        "positions": 23,
+        "top1_accuracy_vs_oracle": 0.9565217391304348,
+        "top1_matches": 22
+      },
+      "engine_bf16emu_seconds": 7.9848704999999995,
+      "engine_f32": {
+        "candidate_top1_ids": [
+          2614,
+          4087,
+          37550,
+          33075,
+          888,
+          279,
+          15217,
+          5388,
+          13,
+          198,
+          411,
+          16,
+          24,
+          15,
+          17,
+          11,
+          30773,
+          73155,
+          279,
+          17415,
+          6105,
+          13,
+          561
+        ],
+        "kl_oracle": 0.036780570177241775,
+        "oracle_top1_ids": [
+          2614,
+          4087,
+          37550,
+          33075,
+          888,
+          279,
+          15217,
+          5388,
+          13,
+          198,
+          411,
+          16,
+          24,
+          24,
+          17,
+          11,
+          24194,
+          73155,
+          279,
+          17415,
+          6105,
+          13,
+          561
+        ],
+        "per_position": [
+          {
+            "candidate_top1": 2614,
+            "kl": 0.002235804214485754,
+            "oracle_top1": 2614,
+            "position": 0,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 4087,
+            "kl": 0.027256646499662245,
+            "oracle_top1": 4087,
+            "position": 1,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 37550,
+            "kl": 0.0023443528163752726,
+            "oracle_top1": 37550,
+            "position": 2,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 33075,
+            "kl": 0.0026041003906641298,
+            "oracle_top1": 33075,
+            "position": 3,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 888,
+            "kl": 0.0015915804700215243,
+            "oracle_top1": 888,
+            "position": 4,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 279,
+            "kl": 0.000490884849760302,
+            "oracle_top1": 279,
+            "position": 5,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 15217,
+            "kl": 0.0015658569841154964,
+            "oracle_top1": 15217,
+            "position": 6,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 5388,
+            "kl": 0.00030914445351715424,
+            "oracle_top1": 5388,
+            "position": 7,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 13,
+            "kl": 0.0074896863142160435,
+            "oracle_top1": 13,
+            "position": 8,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 198,
+            "kl": 0.0031909494506525437,
+            "oracle_top1": 198,
+            "position": 9,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 411,
+            "kl": 0.023608391593320108,
+            "oracle_top1": 411,
+            "position": 10,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 16,
+            "kl": 0.024178654969318775,
+            "oracle_top1": 16,
+            "position": 11,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 24,
+            "kl": 0.03082134951269052,
+            "oracle_top1": 24,
+            "position": 12,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 15,
+            "kl": 0.16452932817380075,
+            "oracle_top1": 24,
+            "position": 13,
+            "top1_match": false
+          },
+          {
+            "candidate_top1": 17,
+            "kl": 0.20222309309271588,
+            "oracle_top1": 17,
+            "position": 14,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 11,
+            "kl": 0.06621370603120212,
+            "oracle_top1": 11,
+            "position": 15,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 30773,
+            "kl": 0.2540927246970588,
+            "oracle_top1": 24194,
+            "position": 16,
+            "top1_match": false
+          },
+          {
+            "candidate_top1": 73155,
+            "kl": 0.0016817514737798708,
+            "oracle_top1": 73155,
+            "position": 17,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 279,
+            "kl": 0.0031168537068525545,
+            "oracle_top1": 279,
+            "position": 18,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 17415,
+            "kl": 0.00010152844866115007,
+            "oracle_top1": 17415,
+            "position": 19,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 6105,
+            "kl": 0.000505016000225339,
+            "oracle_top1": 6105,
+            "position": 20,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 13,
+            "kl": 0.001298789234662404,
+            "oracle_top1": 13,
+            "position": 21,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 561,
+            "kl": 0.024502920698801948,
+            "oracle_top1": 561,
+            "position": 22,
+            "top1_match": true
+          }
+        ],
+        "positions": 23,
+        "top1_accuracy_vs_oracle": 0.9130434782608695,
+        "top1_matches": 21
+      },
+      "engine_f32_not_worse_than_mlx": false,
+      "engine_f32_seconds": 10.138122625,
+      "kl_oracle_engine_bf16emu": 0.07614676596017735,
+      "kl_oracle_engine_f32": 0.036780570177241775,
+      "kl_oracle_mlx": 0.024880617150819104,
+      "mlx": {
+        "candidate_top1_ids": [
+          2614,
+          4087,
+          37550,
+          33075,
+          888,
+          279,
+          15217,
+          5388,
+          13,
+          198,
+          411,
+          16,
+          24,
+          24,
+          17,
+          11,
+          24194,
+          73155,
+          279,
+          17415,
+          6105,
+          13,
+          561
+        ],
+        "kl_oracle": 0.024880617150819104,
+        "oracle_top1_ids": [
+          2614,
+          4087,
+          37550,
+          33075,
+          888,
+          279,
+          15217,
+          5388,
+          13,
+          198,
+          411,
+          16,
+          24,
+          24,
+          17,
+          11,
+          24194,
+          73155,
+          279,
+          17415,
+          6105,
+          13,
+          561
+        ],
+        "per_position": [
+          {
+            "candidate_top1": 2614,
+            "kl": 0.001968380569142473,
+            "oracle_top1": 2614,
+            "position": 0,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 4087,
+            "kl": 0.02098579565652147,
+            "oracle_top1": 4087,
+            "position": 1,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 37550,
+            "kl": 0.0004968051336292473,
+            "oracle_top1": 37550,
+            "position": 2,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 33075,
+            "kl": 0.0021295726114601756,
+            "oracle_top1": 33075,
+            "position": 3,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 888,
+            "kl": 0.0009837836032002194,
+            "oracle_top1": 888,
+            "position": 4,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 279,
+            "kl": 0.0008346464120753843,
+            "oracle_top1": 279,
+            "position": 5,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 15217,
+            "kl": 0.0013712783759602476,
+            "oracle_top1": 15217,
+            "position": 6,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 5388,
+            "kl": 0.00031977474995061874,
+            "oracle_top1": 5388,
+            "position": 7,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 13,
+            "kl": 0.009418517032554011,
+            "oracle_top1": 13,
+            "position": 8,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 198,
+            "kl": 0.013824642095315922,
+            "oracle_top1": 198,
+            "position": 9,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 411,
+            "kl": 0.04563585380106429,
+            "oracle_top1": 411,
+            "position": 10,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 16,
+            "kl": 0.009203259992802646,
+            "oracle_top1": 16,
+            "position": 11,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 24,
+            "kl": 0.01139025275834757,
+            "oracle_top1": 24,
+            "position": 12,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 24,
+            "kl": 0.10317908619381637,
+            "oracle_top1": 24,
+            "position": 13,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 17,
+            "kl": 0.1876646985997791,
+            "oracle_top1": 17,
+            "position": 14,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 11,
+            "kl": 0.060163193186355025,
+            "oracle_top1": 11,
+            "position": 15,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 24194,
+            "kl": 0.03731906640819976,
+            "oracle_top1": 24194,
+            "position": 16,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 73155,
+            "kl": 0.01667083369249202,
+            "oracle_top1": 73155,
+            "position": 17,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 279,
+            "kl": 0.0063729984862573134,
+            "oracle_top1": 279,
+            "position": 18,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 17415,
+            "kl": 0.00020917446830578213,
+            "oracle_top1": 17415,
+            "position": 19,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 6105,
+            "kl": 0.000428872575585129,
+            "oracle_top1": 6105,
+            "position": 20,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 13,
+            "kl": 0.0014949634124078203,
+            "oracle_top1": 13,
+            "position": 21,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 561,
+            "kl": 0.04018874465361672,
+            "oracle_top1": 561,
+            "position": 22,
+            "top1_match": true
+          }
+        ],
+        "positions": 23,
+        "top1_accuracy_vs_oracle": 1.0,
+        "top1_matches": 23
+      },
+      "oracle_logits": "/Users/shibuka/.cache/llm-homelab/oracle64/P2_logits.npy",
+      "oracle_seconds": 10.809506625000001,
+      "tokens": 23
+    },
+    "P3": {
+      "engine_bf16emu": {
+        "candidate_top1_ids": [
+          25,
+          271,
+          6065,
+          3296,
+          198,
+          198,
+          198,
+          198,
+          198,
+          198,
+          20,
+          198,
+          16,
+          248069,
+          29,
+          6065,
+          20139,
+          279,
+          303,
+          279,
+          76214,
+          11,
+          45918,
+          9826,
+          13,
+          2107,
+          279,
+          45918,
+          11461,
+          1881,
+          1328,
+          1881,
+          279,
+          64755,
+          18369,
+          13,
+          248044,
+          678,
+          264,
+          248044,
+          7063,
+          314,
+          393,
+          303,
+          28868,
+          1324,
+          1785,
+          13,
+          248044,
+          6745,
+          71802,
+          579,
+          11,
+          1928,
+          248044,
+          2450,
+          7731,
+          13,
+          248044,
+          264,
+          13769,
+          3010,
+          3010,
+          25456,
+          1754,
+          11,
+          11,
+          248044,
+          3069,
+          328,
+          248044,
+          869,
+          314,
+          13,
+          248044,
+          279,
+          76709,
+          248044,
+          11,
+          321,
+          5972,
+          11,
+          248044,
+          8059,
+          8364,
+          8457,
+          314,
+          1928,
+          25969,
+          264,
+          328,
+          328,
+          328,
+          328,
+          57880,
+          45918,
+          15440,
+          45918,
+          369,
+          328,
+          694,
+          35978,
+          13,
+          248044,
+          279,
+          198,
+          36655,
+          11,
+          248044,
+          660,
+          3759,
+          11,
+          248044,
+          248044,
+          279,
+          248044,
+          13,
+          13,
+          248044,
+          11,
+          248044,
+          279,
+          11098,
+          28079,
+          37683,
+          279,
+          44413,
+          13,
+          13,
+          279,
+          31012,
+          321,
+          7752,
+          13,
+          248044,
+          248044,
+          430,
+          393,
+          16155,
+          264,
+          13753,
+          440,
+          2716,
+          248044,
+          248044,
+          369,
+          11960,
+          321,
+          248044,
+          248044,
+          248044,
+          2288,
+          2,
+          248068,
+          248069,
+          2
+        ],
+        "kl_oracle": 0.155248058501907,
+        "oracle_top1_ids": [
+          25,
+          271,
+          6065,
+          3296,
+          198,
+          198,
+          198,
+          198,
+          198,
+          198,
+          35,
+          198,
+          6065,
+          248069,
+          29,
+          6065,
+          19382,
+          279,
+          303,
+          279,
+          76214,
+          11,
+          45918,
+          9826,
+          13,
+          2107,
+          279,
+          45918,
+          11461,
+          1881,
+          1328,
+          1881,
+          279,
+          64755,
+          18369,
+          13,
+          248044,
+          678,
+          264,
+          248044,
+          7063,
+          314,
+          248044,
+          303,
+          28868,
+          1324,
+          1785,
+          13,
+          248044,
+          6745,
+          71802,
+          579,
+          11,
+          1928,
+          248044,
+          4055,
+          7731,
+          13,
+          248044,
+          264,
+          13769,
+          3010,
+          3010,
+          25456,
+          1754,
+          11,
+          11,
+          248044,
+          3069,
+          424,
+          248044,
+          3010,
+          314,
+          13,
+          248044,
+          279,
+          76709,
+          248044,
+          11,
+          321,
+          5972,
+          11,
+          248044,
+          8059,
+          8364,
+          8457,
+          314,
+          1928,
+          18684,
+          264,
+          248044,
+          328,
+          328,
+          18684,
+          57880,
+          45918,
+          1928,
+          45918,
+          369,
+          328,
+          694,
+          35978,
+          13,
+          248044,
+          279,
+          198,
+          36655,
+          11,
+          248044,
+          660,
+          3759,
+          11,
+          248044,
+          248044,
+          279,
+          248044,
+          13,
+          13,
+          248044,
+          11,
+          248044,
+          279,
+          11098,
+          28079,
+          37683,
+          279,
+          248044,
+          13,
+          13,
+          279,
+          31012,
+          321,
+          7752,
+          13,
+          248044,
+          248044,
+          430,
+          220,
+          16155,
+          264,
+          13753,
+          440,
+          2716,
+          248044,
+          248044,
+          369,
+          11960,
+          13,
+          248044,
+          248044,
+          248044,
+          248044,
+          2,
+          248068,
+          248069,
+          2
+        ],
+        "per_position": [
+          {
+            "candidate_top1": 25,
+            "kl": 0.0008622792859477869,
+            "oracle_top1": 25,
+            "position": 0,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 271,
+            "kl": 0.004435982234707824,
+            "oracle_top1": 271,
+            "position": 1,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 6065,
+            "kl": 0.007497035151532006,
+            "oracle_top1": 6065,
+            "position": 2,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 3296,
+            "kl": 0.012319031814677075,
+            "oracle_top1": 3296,
+            "position": 3,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 198,
+            "kl": 0.011265143154512464,
+            "oracle_top1": 198,
+            "position": 4,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 198,
+            "kl": 0.007335305110438911,
+            "oracle_top1": 198,
+            "position": 5,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 198,
+            "kl": 0.0031764912060583436,
+            "oracle_top1": 198,
+            "position": 6,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 198,
+            "kl": 0.02396079035090662,
+            "oracle_top1": 198,
+            "position": 7,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 198,
+            "kl": 0.0026223924338830795,
+            "oracle_top1": 198,
+            "position": 8,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 198,
+            "kl": 0.08341619225634457,
+            "oracle_top1": 198,
+            "position": 9,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 20,
+            "kl": 0.5450242052982288,
+            "oracle_top1": 35,
+            "position": 10,
+            "top1_match": false
+          },
+          {
+            "candidate_top1": 198,
+            "kl": 0.06848569875326713,
+            "oracle_top1": 198,
+            "position": 11,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 16,
+            "kl": 0.7532809826020238,
+            "oracle_top1": 6065,
+            "position": 12,
+            "top1_match": false
+          },
+          {
+            "candidate_top1": 248069,
+            "kl": 0.02982912268041162,
+            "oracle_top1": 248069,
+            "position": 13,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 29,
+            "kl": 0.006933928585794223,
+            "oracle_top1": 29,
+            "position": 14,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 6065,
+            "kl": 0.03462833002413948,
+            "oracle_top1": 6065,
+            "position": 15,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 20139,
+            "kl": 0.1648354760209007,
+            "oracle_top1": 19382,
+            "position": 16,
+            "top1_match": false
+          },
+          {
+            "candidate_top1": 279,
+            "kl": 0.007579374497654929,
+            "oracle_top1": 279,
+            "position": 17,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 303,
+            "kl": 0.04487826415209504,
+            "oracle_top1": 303,
+            "position": 18,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 279,
+            "kl": 0.020708173857401677,
+            "oracle_top1": 279,
+            "position": 19,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 76214,
+            "kl": 6.444758292352803e-6,
+            "oracle_top1": 76214,
+            "position": 20,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 11,
+            "kl": 0.018778016528487228,
+            "oracle_top1": 11,
+            "position": 21,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 45918,
+            "kl": 0.11919978984969683,
+            "oracle_top1": 45918,
+            "position": 22,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 9826,
+            "kl": 0.00013969596112668303,
+            "oracle_top1": 9826,
+            "position": 23,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 13,
+            "kl": 0.003459470893506651,
+            "oracle_top1": 13,
+            "position": 24,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 2107,
+            "kl": 0.17620787854980655,
+            "oracle_top1": 2107,
+            "position": 25,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 279,
+            "kl": 0.001033595380263148,
+            "oracle_top1": 279,
+            "position": 26,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 45918,
+            "kl": 0.1334613362201334,
+            "oracle_top1": 45918,
+            "position": 27,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 11461,
+            "kl": 0.0034322261383180953,
+            "oracle_top1": 11461,
+            "position": 28,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 1881,
+            "kl": 0.004250082025908159,
+            "oracle_top1": 1881,
+            "position": 29,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 1328,
+            "kl": 0.23509774478721163,
+            "oracle_top1": 1328,
+            "position": 30,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 1881,
+            "kl": 0.022429139963217094,
+            "oracle_top1": 1881,
+            "position": 31,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 279,
+            "kl": 0.261054441572723,
+            "oracle_top1": 279,
+            "position": 32,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 64755,
+            "kl": 0.1151710162497974,
+            "oracle_top1": 64755,
+            "position": 33,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 18369,
+            "kl": 0.06695106337488455,
+            "oracle_top1": 18369,
+            "position": 34,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 13,
+            "kl": 0.0010314069182066764,
+            "oracle_top1": 13,
+            "position": 35,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 248044,
+            "kl": 0.11373714813474486,
+            "oracle_top1": 248044,
+            "position": 36,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 678,
+            "kl": 0.04481458127773226,
+            "oracle_top1": 678,
+            "position": 37,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 264,
+            "kl": 0.03629100322940098,
+            "oracle_top1": 264,
+            "position": 38,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 248044,
+            "kl": 0.09532054316580553,
+            "oracle_top1": 248044,
+            "position": 39,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 7063,
+            "kl": 0.05594600947765029,
+            "oracle_top1": 7063,
+            "position": 40,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 314,
+            "kl": 0.008724319465477338,
+            "oracle_top1": 314,
+            "position": 41,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 393,
+            "kl": 2.7146888330497663,
+            "oracle_top1": 248044,
+            "position": 42,
+            "top1_match": false
+          },
+          {
+            "candidate_top1": 303,
+            "kl": 0.011770759577474286,
+            "oracle_top1": 303,
+            "position": 43,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 28868,
+            "kl": 0.003951216889757192,
+            "oracle_top1": 28868,
+            "position": 44,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 1324,
+            "kl": 0.1919054334366949,
+            "oracle_top1": 1324,
+            "position": 45,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 1785,
+            "kl": 0.007798918626060751,
+            "oracle_top1": 1785,
+            "position": 46,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 13,
+            "kl": 0.02821185533625898,
+            "oracle_top1": 13,
+            "position": 47,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 248044,
+            "kl": 0.15771562315213492,
+            "oracle_top1": 248044,
+            "position": 48,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 6745,
+            "kl": 0.026363730564101493,
+            "oracle_top1": 6745,
+            "position": 49,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 71802,
+            "kl": 0.2042039684850175,
+            "oracle_top1": 71802,
+            "position": 50,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 579,
+            "kl": 0.016180516877896407,
+            "oracle_top1": 579,
+            "position": 51,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 11,
+            "kl": 0.020076663694227274,
+            "oracle_top1": 11,
+            "position": 52,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 1928,
+            "kl": 0.13276253654816977,
+            "oracle_top1": 1928,
+            "position": 53,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 248044,
+            "kl": 0.053129100738013045,
+            "oracle_top1": 248044,
+            "position": 54,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 2450,
+            "kl": 0.1431208553067558,
+            "oracle_top1": 4055,
+            "position": 55,
+            "top1_match": false
+          },
+          {
+            "candidate_top1": 7731,
+            "kl": 0.0004097768383323336,
+            "oracle_top1": 7731,
+            "position": 56,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 13,
+            "kl": 0.009277448688986336,
+            "oracle_top1": 13,
+            "position": 57,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 248044,
+            "kl": 0.08352204493972723,
+            "oracle_top1": 248044,
+            "position": 58,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 264,
+            "kl": 0.018089913583580666,
+            "oracle_top1": 264,
+            "position": 59,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 13769,
+            "kl": 0.0021110105593734213,
+            "oracle_top1": 13769,
+            "position": 60,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 3010,
+            "kl": 0.09681395618426544,
+            "oracle_top1": 3010,
+            "position": 61,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 3010,
+            "kl": 0.0017275177625099057,
+            "oracle_top1": 3010,
+            "position": 62,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 25456,
+            "kl": 0.0167647158074158,
+            "oracle_top1": 25456,
+            "position": 63,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 1754,
+            "kl": 0.02919482280875089,
+            "oracle_top1": 1754,
+            "position": 64,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 11,
+            "kl": 0.019710765833558724,
+            "oracle_top1": 11,
+            "position": 65,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 11,
+            "kl": 0.08072013223876101,
+            "oracle_top1": 11,
+            "position": 66,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 248044,
+            "kl": 0.004439597499343926,
+            "oracle_top1": 248044,
+            "position": 67,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 3069,
+            "kl": 0.006669915139890628,
+            "oracle_top1": 3069,
+            "position": 68,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 328,
+            "kl": 0.08811196185875692,
+            "oracle_top1": 424,
+            "position": 69,
+            "top1_match": false
+          },
+          {
+            "candidate_top1": 248044,
+            "kl": 0.03697088929134723,
+            "oracle_top1": 248044,
+            "position": 70,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 869,
+            "kl": 0.21702441264790204,
+            "oracle_top1": 3010,
+            "position": 71,
+            "top1_match": false
+          },
+          {
+            "candidate_top1": 314,
+            "kl": 0.07294501746032579,
+            "oracle_top1": 314,
+            "position": 72,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 13,
+            "kl": 0.007787537967104143,
+            "oracle_top1": 13,
+            "position": 73,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 248044,
+            "kl": 0.19014277833302082,
+            "oracle_top1": 248044,
+            "position": 74,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 279,
+            "kl": 0.015615689288699866,
+            "oracle_top1": 279,
+            "position": 75,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 76709,
+            "kl": 0.14302123818784998,
+            "oracle_top1": 76709,
+            "position": 76,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 248044,
+            "kl": 0.021344930244744965,
+            "oracle_top1": 248044,
+            "position": 77,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 11,
+            "kl": 0.0178550813987466,
+            "oracle_top1": 11,
+            "position": 78,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 321,
+            "kl": 0.12285877454262689,
+            "oracle_top1": 321,
+            "position": 79,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 5972,
+            "kl": 0.0022500453224875983,
+            "oracle_top1": 5972,
+            "position": 80,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 11,
+            "kl": 0.00015858118667099445,
+            "oracle_top1": 11,
+            "position": 81,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 248044,
+            "kl": 0.06076744716663511,
+            "oracle_top1": 248044,
+            "position": 82,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 8059,
+            "kl": 0.12521797060183237,
+            "oracle_top1": 8059,
+            "position": 83,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 8364,
+            "kl": 0.0281078331546202,
+            "oracle_top1": 8364,
+            "position": 84,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 8457,
+            "kl": 0.15619061880300203,
+            "oracle_top1": 8457,
+            "position": 85,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 314,
+            "kl": 0.13359316116888864,
+            "oracle_top1": 314,
+            "position": 86,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 1928,
+            "kl": 0.04574552625055578,
+            "oracle_top1": 1928,
+            "position": 87,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 25969,
+            "kl": 0.08171034544589957,
+            "oracle_top1": 18684,
+            "position": 88,
+            "top1_match": false
+          },
+          {
+            "candidate_top1": 264,
+            "kl": 0.225609318058528,
+            "oracle_top1": 264,
+            "position": 89,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 328,
+            "kl": 0.1727504746789287,
+            "oracle_top1": 248044,
+            "position": 90,
+            "top1_match": false
+          },
+          {
+            "candidate_top1": 328,
+            "kl": 0.05518564791255584,
+            "oracle_top1": 328,
+            "position": 91,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 328,
+            "kl": 0.010159402445260098,
+            "oracle_top1": 328,
+            "position": 92,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 328,
+            "kl": 0.10655562217761218,
+            "oracle_top1": 18684,
+            "position": 93,
+            "top1_match": false
+          },
+          {
+            "candidate_top1": 57880,
+            "kl": 0.00003902797940900336,
+            "oracle_top1": 57880,
+            "position": 94,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 45918,
+            "kl": 0.018624516517711194,
+            "oracle_top1": 45918,
+            "position": 95,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 15440,
+            "kl": 0.5489802881158072,
+            "oracle_top1": 1928,
+            "position": 96,
+            "top1_match": false
+          },
+          {
+            "candidate_top1": 45918,
+            "kl": 0.00071954001046406,
+            "oracle_top1": 45918,
+            "position": 97,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 369,
+            "kl": 0.09279914572165603,
+            "oracle_top1": 369,
+            "position": 98,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 328,
+            "kl": 0.1801764774306726,
+            "oracle_top1": 328,
+            "position": 99,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 694,
+            "kl": 0.0012756397652953929,
+            "oracle_top1": 694,
+            "position": 100,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 35978,
+            "kl": 0.07219369211580558,
+            "oracle_top1": 35978,
+            "position": 101,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 13,
+            "kl": 0.0037546320895807937,
+            "oracle_top1": 13,
+            "position": 102,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 248044,
+            "kl": 0.017336786095154485,
+            "oracle_top1": 248044,
+            "position": 103,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 279,
+            "kl": 0.029515863491896416,
+            "oracle_top1": 279,
+            "position": 104,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 198,
+            "kl": 0.014078292622475558,
+            "oracle_top1": 198,
+            "position": 105,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 36655,
+            "kl": 0.024024994868338367,
+            "oracle_top1": 36655,
+            "position": 106,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 11,
+            "kl": 0.007766607306734223,
+            "oracle_top1": 11,
+            "position": 107,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 248044,
+            "kl": 0.005703427027178802,
+            "oracle_top1": 248044,
+            "position": 108,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 660,
+            "kl": 0.0016591164751946592,
+            "oracle_top1": 660,
+            "position": 109,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 3759,
+            "kl": 0.026566318197653267,
+            "oracle_top1": 3759,
+            "position": 110,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 11,
+            "kl": 0.004203164273815645,
+            "oracle_top1": 11,
+            "position": 111,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 248044,
+            "kl": 0.38859010476008554,
+            "oracle_top1": 248044,
+            "position": 112,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 248044,
+            "kl": 0.0012739193218667237,
+            "oracle_top1": 248044,
+            "position": 113,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 279,
+            "kl": 0.014905218858010688,
+            "oracle_top1": 279,
+            "position": 114,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 248044,
+            "kl": 0.0861367604251454,
+            "oracle_top1": 248044,
+            "position": 115,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 13,
+            "kl": 0.12738598358073358,
+            "oracle_top1": 13,
+            "position": 116,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 13,
+            "kl": 0.0006240422170231965,
+            "oracle_top1": 13,
+            "position": 117,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 248044,
+            "kl": 0.028716740349628202,
+            "oracle_top1": 248044,
+            "position": 118,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 11,
+            "kl": 0.0010124653751681775,
+            "oracle_top1": 11,
+            "position": 119,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 248044,
+            "kl": 0.024593935979614925,
+            "oracle_top1": 248044,
+            "position": 120,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 279,
+            "kl": 0.041883405419607035,
+            "oracle_top1": 279,
+            "position": 121,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 11098,
+            "kl": 0.15786725426695739,
+            "oracle_top1": 11098,
+            "position": 122,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 28079,
+            "kl": 0.00037694122052583993,
+            "oracle_top1": 28079,
+            "position": 123,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 37683,
+            "kl": 0.12187729106111642,
+            "oracle_top1": 37683,
+            "position": 124,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 279,
+            "kl": 0.017943623718336476,
+            "oracle_top1": 279,
+            "position": 125,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 44413,
+            "kl": 6.439601521270988,
+            "oracle_top1": 248044,
+            "position": 126,
+            "top1_match": false
+          },
+          {
+            "candidate_top1": 13,
+            "kl": 0.05388275392735989,
+            "oracle_top1": 13,
+            "position": 127,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 13,
+            "kl": 0.01806417876758722,
+            "oracle_top1": 13,
+            "position": 128,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 279,
+            "kl": 0.15858001573348277,
+            "oracle_top1": 279,
+            "position": 129,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 31012,
+            "kl": 0.00004265007864090652,
+            "oracle_top1": 31012,
+            "position": 130,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 321,
+            "kl": 0.02973999312794138,
+            "oracle_top1": 321,
+            "position": 131,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 7752,
+            "kl": 0.014234292097085837,
+            "oracle_top1": 7752,
+            "position": 132,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 13,
+            "kl": 0.01006582428042871,
+            "oracle_top1": 13,
+            "position": 133,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 248044,
+            "kl": 0.011931679967416483,
+            "oracle_top1": 248044,
+            "position": 134,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 248044,
+            "kl": 0.0017592299101913962,
+            "oracle_top1": 248044,
+            "position": 135,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 430,
+            "kl": 0.00347096023944673,
+            "oracle_top1": 430,
+            "position": 136,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 393,
+            "kl": 4.050698375013825,
+            "oracle_top1": 220,
+            "position": 137,
+            "top1_match": false
+          },
+          {
+            "candidate_top1": 16155,
+            "kl": 0.14990481856820792,
+            "oracle_top1": 16155,
+            "position": 138,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 264,
+            "kl": 0.11691715752387057,
+            "oracle_top1": 264,
+            "position": 139,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 13753,
+            "kl": 0.02035755273266705,
+            "oracle_top1": 13753,
+            "position": 140,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 440,
+            "kl": 0.003854577400983672,
+            "oracle_top1": 440,
+            "position": 141,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 2716,
+            "kl": 0.04349156885645967,
+            "oracle_top1": 2716,
+            "position": 142,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 248044,
+            "kl": 0.43192572080757297,
+            "oracle_top1": 248044,
+            "position": 143,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 248044,
+            "kl": 0.20592505819253332,
+            "oracle_top1": 248044,
+            "position": 144,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 369,
+            "kl": 0.021328857047504587,
+            "oracle_top1": 369,
+            "position": 145,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 11960,
+            "kl": 0.07085507357975603,
+            "oracle_top1": 11960,
+            "position": 146,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 321,
+            "kl": 0.02875899314963737,
+            "oracle_top1": 13,
+            "position": 147,
+            "top1_match": false
+          },
+          {
+            "candidate_top1": 248044,
+            "kl": 0.00005922280224106683,
+            "oracle_top1": 248044,
+            "position": 148,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 248044,
+            "kl": 0.030991719465032028,
+            "oracle_top1": 248044,
+            "position": 149,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 248044,
+            "kl": 0.0016098006288542144,
+            "oracle_top1": 248044,
+            "position": 150,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 2288,
+            "kl": 0.3295390419706262,
+            "oracle_top1": 248044,
+            "position": 151,
+            "top1_match": false
+          },
+          {
+            "candidate_top1": 2,
+            "kl": 0.3392752851169613,
+            "oracle_top1": 2,
+            "position": 152,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 248068,
+            "kl": 2.886663648053599e-11,
+            "oracle_top1": 248068,
+            "position": 153,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 248069,
+            "kl": 0.00046602051518853424,
+            "oracle_top1": 248069,
+            "position": 154,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 2,
+            "kl": 0.00013687768272701683,
+            "oracle_top1": 2,
+            "position": 155,
+            "top1_match": true
+          }
+        ],
+        "positions": 156,
+        "top1_accuracy_vs_oracle": 0.9038461538461539,
+        "top1_matches": 141
+      },
+      "engine_bf16emu_seconds": 40.115815958,
+      "engine_f32": {
+        "candidate_top1_ids": [
+          25,
+          271,
+          6065,
+          3296,
+          198,
+          198,
+          198,
+          198,
+          198,
+          198,
+          82,
+          198,
+          32,
+          248069,
+          29,
+          6065,
+          19382,
+          279,
+          303,
+          279,
+          76214,
+          11,
+          45918,
+          9826,
+          13,
+          2107,
+          279,
+          393,
+          11461,
+          1881,
+          1328,
+          1881,
+          279,
+          17533,
+          18369,
+          13,
+          248044,
+          678,
+          264,
+          248044,
+          7063,
+          314,
+          279,
+          303,
+          28868,
+          248044,
+          1785,
+          11,
+          248044,
+          6745,
+          71802,
+          579,
+          11,
+          795,
+          248044,
+          4055,
+          7731,
+          13,
+          248044,
+          264,
+          13769,
+          3010,
+          3010,
+          25456,
+          1754,
+          11,
+          11,
+          248044,
+          3069,
+          424,
+          248044,
+          3010,
+          314,
+          13,
+          248044,
+          279,
+          76709,
+          248044,
+          11,
+          321,
+          5972,
+          11,
+          248044,
+          8059,
+          8364,
+          8457,
+          314,
+          1928,
+          18684,
+          264,
+          328,
+          328,
+          328,
+          279,
+          57880,
+          45918,
+          27534,
+          45918,
+          369,
+          328,
+          694,
+          35978,
+          13,
+          248044,
+          279,
+          198,
+          36655,
+          11,
+          248044,
+          660,
+          3759,
+          11,
+          248044,
+          248044,
+          279,
+          248044,
+          13,
+          13,
+          248044,
+          11,
+          248044,
+          279,
+          11098,
+          28079,
+          37683,
+          279,
+          248044,
+          13,
+          13,
+          279,
+          31012,
+          321,
+          7752,
+          13,
+          248044,
+          248044,
+          430,
+          220,
+          16155,
+          264,
+          13753,
+          440,
+          2716,
+          28868,
+          248044,
+          369,
+          11960,
+          321,
+          248044,
+          248044,
+          248044,
+          6164,
+          2,
+          248068,
+          248069,
+          2
+        ],
+        "kl_oracle": 0.10123243983629299,
+        "oracle_top1_ids": [
+          25,
+          271,
+          6065,
+          3296,
+          198,
+          198,
+          198,
+          198,
+          198,
+          198,
+          35,
+          198,
+          6065,
+          248069,
+          29,
+          6065,
+          19382,
+          279,
+          303,
+          279,
+          76214,
+          11,
+          45918,
+          9826,
+          13,
+          2107,
+          279,
+          45918,
+          11461,
+          1881,
+          1328,
+          1881,
+          279,
+          64755,
+          18369,
+          13,
+          248044,
+          678,
+          264,
+          248044,
+          7063,
+          314,
+          248044,
+          303,
+          28868,
+          1324,
+          1785,
+          13,
+          248044,
+          6745,
+          71802,
+          579,
+          11,
+          1928,
+          248044,
+          4055,
+          7731,
+          13,
+          248044,
+          264,
+          13769,
+          3010,
+          3010,
+          25456,
+          1754,
+          11,
+          11,
+          248044,
+          3069,
+          424,
+          248044,
+          3010,
+          314,
+          13,
+          248044,
+          279,
+          76709,
+          248044,
+          11,
+          321,
+          5972,
+          11,
+          248044,
+          8059,
+          8364,
+          8457,
+          314,
+          1928,
+          18684,
+          264,
+          248044,
+          328,
+          328,
+          18684,
+          57880,
+          45918,
+          1928,
+          45918,
+          369,
+          328,
+          694,
+          35978,
+          13,
+          248044,
+          279,
+          198,
+          36655,
+          11,
+          248044,
+          660,
+          3759,
+          11,
+          248044,
+          248044,
+          279,
+          248044,
+          13,
+          13,
+          248044,
+          11,
+          248044,
+          279,
+          11098,
+          28079,
+          37683,
+          279,
+          248044,
+          13,
+          13,
+          279,
+          31012,
+          321,
+          7752,
+          13,
+          248044,
+          248044,
+          430,
+          220,
+          16155,
+          264,
+          13753,
+          440,
+          2716,
+          248044,
+          248044,
+          369,
+          11960,
+          13,
+          248044,
+          248044,
+          248044,
+          248044,
+          2,
+          248068,
+          248069,
+          2
+        ],
+        "per_position": [
+          {
+            "candidate_top1": 25,
+            "kl": 0.0007240809182913503,
+            "oracle_top1": 25,
+            "position": 0,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 271,
+            "kl": 0.00008438266909275293,
+            "oracle_top1": 271,
+            "position": 1,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 6065,
+            "kl": 0.00042083859727564136,
+            "oracle_top1": 6065,
+            "position": 2,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 3296,
+            "kl": 0.001583906117205234,
+            "oracle_top1": 3296,
+            "position": 3,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 198,
+            "kl": 0.006710678766464181,
+            "oracle_top1": 198,
+            "position": 4,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 198,
+            "kl": 0.049643460228637686,
+            "oracle_top1": 198,
+            "position": 5,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 198,
+            "kl": 0.015205429340235346,
+            "oracle_top1": 198,
+            "position": 6,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 198,
+            "kl": 0.02359116239353645,
+            "oracle_top1": 198,
+            "position": 7,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 198,
+            "kl": 0.0035270426456612053,
+            "oracle_top1": 198,
+            "position": 8,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 198,
+            "kl": 0.044514608699179156,
+            "oracle_top1": 198,
+            "position": 9,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 82,
+            "kl": 0.35331921236781483,
+            "oracle_top1": 35,
+            "position": 10,
+            "top1_match": false
+          },
+          {
+            "candidate_top1": 198,
+            "kl": 0.02135530988372581,
+            "oracle_top1": 198,
+            "position": 11,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 32,
+            "kl": 1.0002947448595978,
+            "oracle_top1": 6065,
+            "position": 12,
+            "top1_match": false
+          },
+          {
+            "candidate_top1": 248069,
+            "kl": 0.06750704954608197,
+            "oracle_top1": 248069,
+            "position": 13,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 29,
+            "kl": 0.12060697199901904,
+            "oracle_top1": 29,
+            "position": 14,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 6065,
+            "kl": 0.03182778245837475,
+            "oracle_top1": 6065,
+            "position": 15,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 19382,
+            "kl": 0.005027210738876823,
+            "oracle_top1": 19382,
+            "position": 16,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 279,
+            "kl": 0.0022298779719226182,
+            "oracle_top1": 279,
+            "position": 17,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 303,
+            "kl": 0.01994443005444381,
+            "oracle_top1": 303,
+            "position": 18,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 279,
+            "kl": 0.004133248091228923,
+            "oracle_top1": 279,
+            "position": 19,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 76214,
+            "kl": 0.00004413143276354774,
+            "oracle_top1": 76214,
+            "position": 20,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 11,
+            "kl": 0.003194309400844711,
+            "oracle_top1": 11,
+            "position": 21,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 45918,
+            "kl": 0.17061030079786246,
+            "oracle_top1": 45918,
+            "position": 22,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 9826,
+            "kl": 0.000521165223131007,
+            "oracle_top1": 9826,
+            "position": 23,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 13,
+            "kl": 0.015278007355030763,
+            "oracle_top1": 13,
+            "position": 24,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 2107,
+            "kl": 0.03045908365697828,
+            "oracle_top1": 2107,
+            "position": 25,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 279,
+            "kl": 0.0010043565795687592,
+            "oracle_top1": 279,
+            "position": 26,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 393,
+            "kl": 0.25640751926483074,
+            "oracle_top1": 45918,
+            "position": 27,
+            "top1_match": false
+          },
+          {
+            "candidate_top1": 11461,
+            "kl": 0.0013736064410006478,
+            "oracle_top1": 11461,
+            "position": 28,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 1881,
+            "kl": 0.004464524234440614,
+            "oracle_top1": 1881,
+            "position": 29,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 1328,
+            "kl": 0.010607634407653218,
+            "oracle_top1": 1328,
+            "position": 30,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 1881,
+            "kl": 0.003169169033947221,
+            "oracle_top1": 1881,
+            "position": 31,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 279,
+            "kl": 0.020938063195897437,
+            "oracle_top1": 279,
+            "position": 32,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 17533,
+            "kl": 0.32032298032645,
+            "oracle_top1": 64755,
+            "position": 33,
+            "top1_match": false
+          },
+          {
+            "candidate_top1": 18369,
+            "kl": 0.04966891104826519,
+            "oracle_top1": 18369,
+            "position": 34,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 13,
+            "kl": 0.00018276412689576782,
+            "oracle_top1": 13,
+            "position": 35,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 248044,
+            "kl": 0.108469337511377,
+            "oracle_top1": 248044,
+            "position": 36,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 678,
+            "kl": 0.05089874265856607,
+            "oracle_top1": 678,
+            "position": 37,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 264,
+            "kl": 0.005738306093020828,
+            "oracle_top1": 264,
+            "position": 38,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 248044,
+            "kl": 0.008768145459522609,
+            "oracle_top1": 248044,
+            "position": 39,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 7063,
+            "kl": 0.014959975360669205,
+            "oracle_top1": 7063,
+            "position": 40,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 314,
+            "kl": 0.0008748973575544518,
+            "oracle_top1": 314,
+            "position": 41,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 279,
+            "kl": 4.624544779360564,
+            "oracle_top1": 248044,
+            "position": 42,
+            "top1_match": false
+          },
+          {
+            "candidate_top1": 303,
+            "kl": 0.058663854349974356,
+            "oracle_top1": 303,
+            "position": 43,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 28868,
+            "kl": 0.006667999199312795,
+            "oracle_top1": 28868,
+            "position": 44,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 248044,
+            "kl": 0.37587341907026134,
+            "oracle_top1": 1324,
+            "position": 45,
+            "top1_match": false
+          },
+          {
+            "candidate_top1": 1785,
+            "kl": 0.0008362771573562986,
+            "oracle_top1": 1785,
+            "position": 46,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 11,
+            "kl": 0.06099679595688494,
+            "oracle_top1": 13,
+            "position": 47,
+            "top1_match": false
+          },
+          {
+            "candidate_top1": 248044,
+            "kl": 0.0765212591121821,
+            "oracle_top1": 248044,
+            "position": 48,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 6745,
+            "kl": 0.028502506516092686,
+            "oracle_top1": 6745,
+            "position": 49,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 71802,
+            "kl": 0.17607236281422833,
+            "oracle_top1": 71802,
+            "position": 50,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 579,
+            "kl": 0.0017314036420207877,
+            "oracle_top1": 579,
+            "position": 51,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 11,
+            "kl": 0.05027889316014854,
+            "oracle_top1": 11,
+            "position": 52,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 795,
+            "kl": 0.02434089553305597,
+            "oracle_top1": 1928,
+            "position": 53,
+            "top1_match": false
+          },
+          {
+            "candidate_top1": 248044,
+            "kl": 0.03954858396129456,
+            "oracle_top1": 248044,
+            "position": 54,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 4055,
+            "kl": 0.007088339711813374,
+            "oracle_top1": 4055,
+            "position": 55,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 7731,
+            "kl": 0.00004023609198049258,
+            "oracle_top1": 7731,
+            "position": 56,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 13,
+            "kl": 0.04669914008057575,
+            "oracle_top1": 13,
+            "position": 57,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 248044,
+            "kl": 0.1993208239249293,
+            "oracle_top1": 248044,
+            "position": 58,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 264,
+            "kl": 0.0322812769013003,
+            "oracle_top1": 264,
+            "position": 59,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 13769,
+            "kl": 0.006399114100853872,
+            "oracle_top1": 13769,
+            "position": 60,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 3010,
+            "kl": 0.0036856711349076486,
+            "oracle_top1": 3010,
+            "position": 61,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 3010,
+            "kl": 0.02102439259921076,
+            "oracle_top1": 3010,
+            "position": 62,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 25456,
+            "kl": 0.008826395551565796,
+            "oracle_top1": 25456,
+            "position": 63,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 1754,
+            "kl": 0.01489834313688571,
+            "oracle_top1": 1754,
+            "position": 64,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 11,
+            "kl": 0.007284501312836952,
+            "oracle_top1": 11,
+            "position": 65,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 11,
+            "kl": 0.012697536925773903,
+            "oracle_top1": 11,
+            "position": 66,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 248044,
+            "kl": 0.007670479317983559,
+            "oracle_top1": 248044,
+            "position": 67,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 3069,
+            "kl": 0.006156648167146226,
+            "oracle_top1": 3069,
+            "position": 68,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 424,
+            "kl": 0.06505390676352531,
+            "oracle_top1": 424,
+            "position": 69,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 248044,
+            "kl": 0.00861914801947142,
+            "oracle_top1": 248044,
+            "position": 70,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 3010,
+            "kl": 0.07245821791561162,
+            "oracle_top1": 3010,
+            "position": 71,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 314,
+            "kl": 0.006471254486846828,
+            "oracle_top1": 314,
+            "position": 72,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 13,
+            "kl": 0.007878762887465215,
+            "oracle_top1": 13,
+            "position": 73,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 248044,
+            "kl": 0.0649824095155658,
+            "oracle_top1": 248044,
+            "position": 74,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 279,
+            "kl": 0.014999110113753288,
+            "oracle_top1": 279,
+            "position": 75,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 76709,
+            "kl": 0.01573125023078843,
+            "oracle_top1": 76709,
+            "position": 76,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 248044,
+            "kl": 0.005380765820648732,
+            "oracle_top1": 248044,
+            "position": 77,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 11,
+            "kl": 0.0015674066546603957,
+            "oracle_top1": 11,
+            "position": 78,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 321,
+            "kl": 0.018674964123974687,
+            "oracle_top1": 321,
+            "position": 79,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 5972,
+            "kl": 0.031566813810542306,
+            "oracle_top1": 5972,
+            "position": 80,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 11,
+            "kl": 0.00015570584782401926,
+            "oracle_top1": 11,
+            "position": 81,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 248044,
+            "kl": 0.054154910319726066,
+            "oracle_top1": 248044,
+            "position": 82,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 8059,
+            "kl": 0.07874447467402043,
+            "oracle_top1": 8059,
+            "position": 83,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 8364,
+            "kl": 0.0304423718993767,
+            "oracle_top1": 8364,
+            "position": 84,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 8457,
+            "kl": 0.14241048421481964,
+            "oracle_top1": 8457,
+            "position": 85,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 314,
+            "kl": 0.0014013888430231536,
+            "oracle_top1": 314,
+            "position": 86,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 1928,
+            "kl": 0.015051392517965348,
+            "oracle_top1": 1928,
+            "position": 87,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 18684,
+            "kl": 0.024629349610100743,
+            "oracle_top1": 18684,
+            "position": 88,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 264,
+            "kl": 0.09961496228985685,
+            "oracle_top1": 264,
+            "position": 89,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 328,
+            "kl": 0.175018687412127,
+            "oracle_top1": 248044,
+            "position": 90,
+            "top1_match": false
+          },
+          {
+            "candidate_top1": 328,
+            "kl": 0.021982603893974682,
+            "oracle_top1": 328,
+            "position": 91,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 328,
+            "kl": 0.007864574135231917,
+            "oracle_top1": 328,
+            "position": 92,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 279,
+            "kl": 0.06434196215666803,
+            "oracle_top1": 18684,
+            "position": 93,
+            "top1_match": false
+          },
+          {
+            "candidate_top1": 57880,
+            "kl": 0.000026877281797236584,
+            "oracle_top1": 57880,
+            "position": 94,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 45918,
+            "kl": 0.0028634319146419373,
+            "oracle_top1": 45918,
+            "position": 95,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 27534,
+            "kl": 0.4562307372148179,
+            "oracle_top1": 1928,
+            "position": 96,
+            "top1_match": false
+          },
+          {
+            "candidate_top1": 45918,
+            "kl": 0.0008491550335579359,
+            "oracle_top1": 45918,
+            "position": 97,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 369,
+            "kl": 0.03644889972229732,
+            "oracle_top1": 369,
+            "position": 98,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 328,
+            "kl": 0.059011437364697286,
+            "oracle_top1": 328,
+            "position": 99,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 694,
+            "kl": 0.00022013360250411844,
+            "oracle_top1": 694,
+            "position": 100,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 35978,
+            "kl": 0.09326760335066715,
+            "oracle_top1": 35978,
+            "position": 101,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 13,
+            "kl": 0.006906141497481337,
+            "oracle_top1": 13,
+            "position": 102,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 248044,
+            "kl": 0.015394704379635986,
+            "oracle_top1": 248044,
+            "position": 103,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 279,
+            "kl": 0.025181164848839758,
+            "oracle_top1": 279,
+            "position": 104,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 198,
+            "kl": 0.0022835868565844433,
+            "oracle_top1": 198,
+            "position": 105,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 36655,
+            "kl": 0.034199613297396486,
+            "oracle_top1": 36655,
+            "position": 106,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 11,
+            "kl": 0.0016760180014545607,
+            "oracle_top1": 11,
+            "position": 107,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 248044,
+            "kl": 0.0023520034741428297,
+            "oracle_top1": 248044,
+            "position": 108,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 660,
+            "kl": 0.0029041759865898165,
+            "oracle_top1": 660,
+            "position": 109,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 3759,
+            "kl": 0.0012268748824729283,
+            "oracle_top1": 3759,
+            "position": 110,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 11,
+            "kl": 0.0014219001316030711,
+            "oracle_top1": 11,
+            "position": 111,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 248044,
+            "kl": 0.5154239178997235,
+            "oracle_top1": 248044,
+            "position": 112,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 248044,
+            "kl": 0.0021346336764194412,
+            "oracle_top1": 248044,
+            "position": 113,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 279,
+            "kl": 0.09881272357041819,
+            "oracle_top1": 279,
+            "position": 114,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 248044,
+            "kl": 0.05823880227978162,
+            "oracle_top1": 248044,
+            "position": 115,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 13,
+            "kl": 0.042803858956116575,
+            "oracle_top1": 13,
+            "position": 116,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 13,
+            "kl": 0.00016227640667082558,
+            "oracle_top1": 13,
+            "position": 117,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 248044,
+            "kl": 0.021669225990992674,
+            "oracle_top1": 248044,
+            "position": 118,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 11,
+            "kl": 0.00007503393638378735,
+            "oracle_top1": 11,
+            "position": 119,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 248044,
+            "kl": 0.007255004920666242,
+            "oracle_top1": 248044,
+            "position": 120,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 279,
+            "kl": 0.007176721424481971,
+            "oracle_top1": 279,
+            "position": 121,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 11098,
+            "kl": 0.07810070777193698,
+            "oracle_top1": 11098,
+            "position": 122,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 28079,
+            "kl": 0.00011022305941634153,
+            "oracle_top1": 28079,
+            "position": 123,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 37683,
+            "kl": 0.14657477862434806,
+            "oracle_top1": 37683,
+            "position": 124,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 279,
+            "kl": 0.0007190393587178414,
+            "oracle_top1": 279,
+            "position": 125,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 248044,
+            "kl": 0.036132518392283736,
+            "oracle_top1": 248044,
+            "position": 126,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 13,
+            "kl": 0.029569798168093013,
+            "oracle_top1": 13,
+            "position": 127,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 13,
+            "kl": 0.03272495112297679,
+            "oracle_top1": 13,
+            "position": 128,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 279,
+            "kl": 0.029698343943346153,
+            "oracle_top1": 279,
+            "position": 129,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 31012,
+            "kl": 0.000012081887581509077,
+            "oracle_top1": 31012,
+            "position": 130,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 321,
+            "kl": 0.0004953708819989499,
+            "oracle_top1": 321,
+            "position": 131,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 7752,
+            "kl": 0.003058780660590562,
+            "oracle_top1": 7752,
+            "position": 132,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 13,
+            "kl": 0.011284156824484746,
+            "oracle_top1": 13,
+            "position": 133,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 248044,
+            "kl": 0.01420492877920318,
+            "oracle_top1": 248044,
+            "position": 134,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 248044,
+            "kl": 0.004643952137681061,
+            "oracle_top1": 248044,
+            "position": 135,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 430,
+            "kl": 0.03576104242974546,
+            "oracle_top1": 430,
+            "position": 136,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 220,
+            "kl": 0.24538465388268998,
+            "oracle_top1": 220,
+            "position": 137,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 16155,
+            "kl": 0.06684882481793956,
+            "oracle_top1": 16155,
+            "position": 138,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 264,
+            "kl": 0.022153778728045758,
+            "oracle_top1": 264,
+            "position": 139,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 13753,
+            "kl": 0.02031385231891699,
+            "oracle_top1": 13753,
+            "position": 140,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 440,
+            "kl": 0.01677608892070649,
+            "oracle_top1": 440,
+            "position": 141,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 2716,
+            "kl": 0.005265648786826998,
+            "oracle_top1": 2716,
+            "position": 142,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 28868,
+            "kl": 3.1194106829124784,
+            "oracle_top1": 248044,
+            "position": 143,
+            "top1_match": false
+          },
+          {
+            "candidate_top1": 248044,
+            "kl": 0.046665329920341225,
+            "oracle_top1": 248044,
+            "position": 144,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 369,
+            "kl": 0.008280666484678931,
+            "oracle_top1": 369,
+            "position": 145,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 11960,
+            "kl": 0.008599357301424611,
+            "oracle_top1": 11960,
+            "position": 146,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 321,
+            "kl": 0.03804743255439757,
+            "oracle_top1": 13,
+            "position": 147,
+            "top1_match": false
+          },
+          {
+            "candidate_top1": 248044,
+            "kl": 0.000015133673407196974,
+            "oracle_top1": 248044,
+            "position": 148,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 248044,
+            "kl": 0.005554445983680919,
+            "oracle_top1": 248044,
+            "position": 149,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 248044,
+            "kl": 0.002744078224951202,
+            "oracle_top1": 248044,
+            "position": 150,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 6164,
+            "kl": 0.4530147211846341,
+            "oracle_top1": 248044,
+            "position": 151,
+            "top1_match": false
+          },
+          {
+            "candidate_top1": 2,
+            "kl": 0.035404917536409335,
+            "oracle_top1": 2,
+            "position": 152,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 248068,
+            "kl": 1.8057331124959908e-11,
+            "oracle_top1": 248068,
+            "position": 153,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 248069,
+            "kl": 0.0002636536489702638,
+            "oracle_top1": 248069,
+            "position": 154,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 2,
+            "kl": 0.00015384935627460624,
+            "oracle_top1": 2,
+            "position": 155,
+            "top1_match": true
+          }
+        ],
+        "positions": 156,
+        "top1_accuracy_vs_oracle": 0.9102564102564102,
+        "top1_matches": 142
+      },
+      "engine_f32_not_worse_than_mlx": true,
+      "engine_f32_seconds": 68.870581,
+      "kl_oracle_engine_bf16emu": 0.155248058501907,
+      "kl_oracle_engine_f32": 0.10123243983629299,
+      "kl_oracle_mlx": 0.14187457420096825,
+      "mlx": {
+        "candidate_top1_ids": [
+          25,
+          271,
+          6065,
+          3296,
+          198,
+          198,
+          198,
+          198,
+          198,
+          198,
+          20,
+          198,
+          32,
+          248069,
+          29,
+          6065,
+          20139,
+          279,
+          303,
+          279,
+          76214,
+          11,
+          45918,
+          9826,
+          13,
+          248044,
+          279,
+          45918,
+          11461,
+          1881,
+          1328,
+          13,
+          279,
+          17533,
+          18369,
+          13,
+          248044,
+          678,
+          264,
+          248044,
+          22134,
+          314,
+          279,
+          303,
+          28868,
+          1324,
+          1785,
+          11,
+          248044,
+          6745,
+          71802,
+          579,
+          11,
+          264,
+          248044,
+          4055,
+          7731,
+          13,
+          248044,
+          264,
+          13769,
+          3010,
+          3010,
+          25456,
+          1754,
+          11,
+          11,
+          248044,
+          3069,
+          328,
+          248044,
+          3010,
+          314,
+          303,
+          248044,
+          279,
+          76709,
+          248044,
+          11,
+          321,
+          5972,
+          11,
+          248044,
+          8059,
+          8364,
+          8457,
+          314,
+          1928,
+          18684,
+          264,
+          248044,
+          328,
+          328,
+          328,
+          57880,
+          45918,
+          6745,
+          45918,
+          369,
+          328,
+          694,
+          35978,
+          13,
+          248044,
+          279,
+          198,
+          36655,
+          11,
+          248044,
+          660,
+          3759,
+          11,
+          248044,
+          248044,
+          279,
+          248044,
+          13,
+          13,
+          248044,
+          11,
+          248044,
+          279,
+          11098,
+          28079,
+          37683,
+          279,
+          248044,
+          13,
+          13,
+          279,
+          31012,
+          321,
+          7752,
+          13,
+          248044,
+          248044,
+          430,
+          283,
+          16155,
+          264,
+          13753,
+          440,
+          2716,
+          248044,
+          248044,
+          369,
+          11960,
+          13,
+          248044,
+          248044,
+          248044,
+          248044,
+          248068,
+          248068,
+          248069,
+          2
+        ],
+        "kl_oracle": 0.14187457420096825,
+        "oracle_top1_ids": [
+          25,
+          271,
+          6065,
+          3296,
+          198,
+          198,
+          198,
+          198,
+          198,
+          198,
+          35,
+          198,
+          6065,
+          248069,
+          29,
+          6065,
+          19382,
+          279,
+          303,
+          279,
+          76214,
+          11,
+          45918,
+          9826,
+          13,
+          2107,
+          279,
+          45918,
+          11461,
+          1881,
+          1328,
+          1881,
+          279,
+          64755,
+          18369,
+          13,
+          248044,
+          678,
+          264,
+          248044,
+          7063,
+          314,
+          248044,
+          303,
+          28868,
+          1324,
+          1785,
+          13,
+          248044,
+          6745,
+          71802,
+          579,
+          11,
+          1928,
+          248044,
+          4055,
+          7731,
+          13,
+          248044,
+          264,
+          13769,
+          3010,
+          3010,
+          25456,
+          1754,
+          11,
+          11,
+          248044,
+          3069,
+          424,
+          248044,
+          3010,
+          314,
+          13,
+          248044,
+          279,
+          76709,
+          248044,
+          11,
+          321,
+          5972,
+          11,
+          248044,
+          8059,
+          8364,
+          8457,
+          314,
+          1928,
+          18684,
+          264,
+          248044,
+          328,
+          328,
+          18684,
+          57880,
+          45918,
+          1928,
+          45918,
+          369,
+          328,
+          694,
+          35978,
+          13,
+          248044,
+          279,
+          198,
+          36655,
+          11,
+          248044,
+          660,
+          3759,
+          11,
+          248044,
+          248044,
+          279,
+          248044,
+          13,
+          13,
+          248044,
+          11,
+          248044,
+          279,
+          11098,
+          28079,
+          37683,
+          279,
+          248044,
+          13,
+          13,
+          279,
+          31012,
+          321,
+          7752,
+          13,
+          248044,
+          248044,
+          430,
+          220,
+          16155,
+          264,
+          13753,
+          440,
+          2716,
+          248044,
+          248044,
+          369,
+          11960,
+          13,
+          248044,
+          248044,
+          248044,
+          248044,
+          2,
+          248068,
+          248069,
+          2
+        ],
+        "per_position": [
+          {
+            "candidate_top1": 25,
+            "kl": 0.0008622792859477869,
+            "oracle_top1": 25,
+            "position": 0,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 271,
+            "kl": 0.004435982234707824,
+            "oracle_top1": 271,
+            "position": 1,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 6065,
+            "kl": 0.007497035151532006,
+            "oracle_top1": 6065,
+            "position": 2,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 3296,
+            "kl": 0.0009219211220998343,
+            "oracle_top1": 3296,
+            "position": 3,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 198,
+            "kl": 0.006580941882893183,
+            "oracle_top1": 198,
+            "position": 4,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 198,
+            "kl": 0.09604492011524947,
+            "oracle_top1": 198,
+            "position": 5,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 198,
+            "kl": 0.018438369858059838,
+            "oracle_top1": 198,
+            "position": 6,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 198,
+            "kl": 0.011850084515780474,
+            "oracle_top1": 198,
+            "position": 7,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 198,
+            "kl": 0.0009903494219287807,
+            "oracle_top1": 198,
+            "position": 8,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 198,
+            "kl": 0.051899230527306696,
+            "oracle_top1": 198,
+            "position": 9,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 20,
+            "kl": 0.6930304826240679,
+            "oracle_top1": 35,
+            "position": 10,
+            "top1_match": false
+          },
+          {
+            "candidate_top1": 198,
+            "kl": 0.031190555637481677,
+            "oracle_top1": 198,
+            "position": 11,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 32,
+            "kl": 1.0158676385722067,
+            "oracle_top1": 6065,
+            "position": 12,
+            "top1_match": false
+          },
+          {
+            "candidate_top1": 248069,
+            "kl": 0.024572589477859223,
+            "oracle_top1": 248069,
+            "position": 13,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 29,
+            "kl": 0.06564197059613598,
+            "oracle_top1": 29,
+            "position": 14,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 6065,
+            "kl": 0.09228491151476102,
+            "oracle_top1": 6065,
+            "position": 15,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 20139,
+            "kl": 0.20966021740320837,
+            "oracle_top1": 19382,
+            "position": 16,
+            "top1_match": false
+          },
+          {
+            "candidate_top1": 279,
+            "kl": 0.003695686739424586,
+            "oracle_top1": 279,
+            "position": 17,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 303,
+            "kl": 0.01969536127555098,
+            "oracle_top1": 303,
+            "position": 18,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 279,
+            "kl": 0.016029105040234845,
+            "oracle_top1": 279,
+            "position": 19,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 76214,
+            "kl": 0.000025343586659328136,
+            "oracle_top1": 76214,
+            "position": 20,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 11,
+            "kl": 0.0029352019655066535,
+            "oracle_top1": 11,
+            "position": 21,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 45918,
+            "kl": 0.03058380123326832,
+            "oracle_top1": 45918,
+            "position": 22,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 9826,
+            "kl": 0.00015400223123000314,
+            "oracle_top1": 9826,
+            "position": 23,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 13,
+            "kl": 0.011024005426327727,
+            "oracle_top1": 13,
+            "position": 24,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 248044,
+            "kl": 1.5914596293402614,
+            "oracle_top1": 2107,
+            "position": 25,
+            "top1_match": false
+          },
+          {
+            "candidate_top1": 279,
+            "kl": 0.0065697613641269555,
+            "oracle_top1": 279,
+            "position": 26,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 45918,
+            "kl": 0.18636908481830444,
+            "oracle_top1": 45918,
+            "position": 27,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 11461,
+            "kl": 0.002041374441961226,
+            "oracle_top1": 11461,
+            "position": 28,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 1881,
+            "kl": 0.031201044680148927,
+            "oracle_top1": 1881,
+            "position": 29,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 1328,
+            "kl": 0.12062985789393287,
+            "oracle_top1": 1328,
+            "position": 30,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 13,
+            "kl": 0.07923174189944873,
+            "oracle_top1": 1881,
+            "position": 31,
+            "top1_match": false
+          },
+          {
+            "candidate_top1": 279,
+            "kl": 0.40581501533278297,
+            "oracle_top1": 279,
+            "position": 32,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 17533,
+            "kl": 0.6360793990150385,
+            "oracle_top1": 64755,
+            "position": 33,
+            "top1_match": false
+          },
+          {
+            "candidate_top1": 18369,
+            "kl": 0.061578219589182956,
+            "oracle_top1": 18369,
+            "position": 34,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 13,
+            "kl": 0.00041408977505486217,
+            "oracle_top1": 13,
+            "position": 35,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 248044,
+            "kl": 0.016570207913806777,
+            "oracle_top1": 248044,
+            "position": 36,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 678,
+            "kl": 0.017480444955628182,
+            "oracle_top1": 678,
+            "position": 37,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 264,
+            "kl": 0.055221439984869024,
+            "oracle_top1": 264,
+            "position": 38,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 248044,
+            "kl": 0.09289582951597365,
+            "oracle_top1": 248044,
+            "position": 39,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 22134,
+            "kl": 0.03666959081679588,
+            "oracle_top1": 7063,
+            "position": 40,
+            "top1_match": false
+          },
+          {
+            "candidate_top1": 314,
+            "kl": 0.009761176098320126,
+            "oracle_top1": 314,
+            "position": 41,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 279,
+            "kl": 1.6201531776119302,
+            "oracle_top1": 248044,
+            "position": 42,
+            "top1_match": false
+          },
+          {
+            "candidate_top1": 303,
+            "kl": 0.024741302131597205,
+            "oracle_top1": 303,
+            "position": 43,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 28868,
+            "kl": 0.007051109387639672,
+            "oracle_top1": 28868,
+            "position": 44,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 1324,
+            "kl": 0.23779496752206783,
+            "oracle_top1": 1324,
+            "position": 45,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 1785,
+            "kl": 0.006214051904521192,
+            "oracle_top1": 1785,
+            "position": 46,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 11,
+            "kl": 0.07013541020363369,
+            "oracle_top1": 13,
+            "position": 47,
+            "top1_match": false
+          },
+          {
+            "candidate_top1": 248044,
+            "kl": 0.03478534778962386,
+            "oracle_top1": 248044,
+            "position": 48,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 6745,
+            "kl": 0.02142348149895473,
+            "oracle_top1": 6745,
+            "position": 49,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 71802,
+            "kl": 0.05522345142747706,
+            "oracle_top1": 71802,
+            "position": 50,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 579,
+            "kl": 0.0003531405525995781,
+            "oracle_top1": 579,
+            "position": 51,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 11,
+            "kl": 0.059234087638874555,
+            "oracle_top1": 11,
+            "position": 52,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 264,
+            "kl": 0.10482251600549675,
+            "oracle_top1": 1928,
+            "position": 53,
+            "top1_match": false
+          },
+          {
+            "candidate_top1": 248044,
+            "kl": 0.09195829408548364,
+            "oracle_top1": 248044,
+            "position": 54,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 4055,
+            "kl": 0.022750762530456693,
+            "oracle_top1": 4055,
+            "position": 55,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 7731,
+            "kl": 0.0002450962667127493,
+            "oracle_top1": 7731,
+            "position": 56,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 13,
+            "kl": 0.04996240753720173,
+            "oracle_top1": 13,
+            "position": 57,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 248044,
+            "kl": 0.044457101979271434,
+            "oracle_top1": 248044,
+            "position": 58,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 264,
+            "kl": 0.02877279274757543,
+            "oracle_top1": 264,
+            "position": 59,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 13769,
+            "kl": 0.0036589627848800203,
+            "oracle_top1": 13769,
+            "position": 60,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 3010,
+            "kl": 0.031712685576381204,
+            "oracle_top1": 3010,
+            "position": 61,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 3010,
+            "kl": 0.04673792324916256,
+            "oracle_top1": 3010,
+            "position": 62,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 25456,
+            "kl": 0.008516321737889482,
+            "oracle_top1": 25456,
+            "position": 63,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 1754,
+            "kl": 0.007275316490120827,
+            "oracle_top1": 1754,
+            "position": 64,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 11,
+            "kl": 0.006728390932352388,
+            "oracle_top1": 11,
+            "position": 65,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 11,
+            "kl": 0.0691869390633062,
+            "oracle_top1": 11,
+            "position": 66,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 248044,
+            "kl": 0.012670104761771894,
+            "oracle_top1": 248044,
+            "position": 67,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 3069,
+            "kl": 0.07577739193686268,
+            "oracle_top1": 3069,
+            "position": 68,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 328,
+            "kl": 0.10454898104438115,
+            "oracle_top1": 424,
+            "position": 69,
+            "top1_match": false
+          },
+          {
+            "candidate_top1": 248044,
+            "kl": 0.00629996580297782,
+            "oracle_top1": 248044,
+            "position": 70,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 3010,
+            "kl": 0.026430076451571704,
+            "oracle_top1": 3010,
+            "position": 71,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 314,
+            "kl": 0.23778963398055333,
+            "oracle_top1": 314,
+            "position": 72,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 303,
+            "kl": 0.02561661829249622,
+            "oracle_top1": 13,
+            "position": 73,
+            "top1_match": false
+          },
+          {
+            "candidate_top1": 248044,
+            "kl": 0.3023761871594348,
+            "oracle_top1": 248044,
+            "position": 74,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 279,
+            "kl": 0.024376826161116843,
+            "oracle_top1": 279,
+            "position": 75,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 76709,
+            "kl": 0.08896637656804292,
+            "oracle_top1": 76709,
+            "position": 76,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 248044,
+            "kl": 0.034394951274727754,
+            "oracle_top1": 248044,
+            "position": 77,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 11,
+            "kl": 0.014406395511187631,
+            "oracle_top1": 11,
+            "position": 78,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 321,
+            "kl": 0.10755006657232018,
+            "oracle_top1": 321,
+            "position": 79,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 5972,
+            "kl": 0.007231958112077652,
+            "oracle_top1": 5972,
+            "position": 80,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 11,
+            "kl": 0.0005446004022475959,
+            "oracle_top1": 11,
+            "position": 81,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 248044,
+            "kl": 0.036875510886027876,
+            "oracle_top1": 248044,
+            "position": 82,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 8059,
+            "kl": 0.024747117577950405,
+            "oracle_top1": 8059,
+            "position": 83,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 8364,
+            "kl": 0.04386224732190911,
+            "oracle_top1": 8364,
+            "position": 84,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 8457,
+            "kl": 0.08438773244612027,
+            "oracle_top1": 8457,
+            "position": 85,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 314,
+            "kl": 0.10662860096113479,
+            "oracle_top1": 314,
+            "position": 86,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 1928,
+            "kl": 0.06626284671789796,
+            "oracle_top1": 1928,
+            "position": 87,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 18684,
+            "kl": 0.027331492496290025,
+            "oracle_top1": 18684,
+            "position": 88,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 264,
+            "kl": 0.19549121603846345,
+            "oracle_top1": 264,
+            "position": 89,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 248044,
+            "kl": 0.11437375810810481,
+            "oracle_top1": 248044,
+            "position": 90,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 328,
+            "kl": 0.014697305575781687,
+            "oracle_top1": 328,
+            "position": 91,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 328,
+            "kl": 0.035977870075045944,
+            "oracle_top1": 328,
+            "position": 92,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 328,
+            "kl": 0.08843780200288853,
+            "oracle_top1": 18684,
+            "position": 93,
+            "top1_match": false
+          },
+          {
+            "candidate_top1": 57880,
+            "kl": 6.384790251753056e-6,
+            "oracle_top1": 57880,
+            "position": 94,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 45918,
+            "kl": 0.002422431327785195,
+            "oracle_top1": 45918,
+            "position": 95,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 6745,
+            "kl": 0.33112597245532904,
+            "oracle_top1": 1928,
+            "position": 96,
+            "top1_match": false
+          },
+          {
+            "candidate_top1": 45918,
+            "kl": 0.0026508855189765934,
+            "oracle_top1": 45918,
+            "position": 97,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 369,
+            "kl": 0.17695411130635616,
+            "oracle_top1": 369,
+            "position": 98,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 328,
+            "kl": 0.277296003858551,
+            "oracle_top1": 328,
+            "position": 99,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 694,
+            "kl": 0.0021965549189254235,
+            "oracle_top1": 694,
+            "position": 100,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 35978,
+            "kl": 0.038881382269074914,
+            "oracle_top1": 35978,
+            "position": 101,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 13,
+            "kl": 0.004286487746367284,
+            "oracle_top1": 13,
+            "position": 102,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 248044,
+            "kl": 0.05789593448332635,
+            "oracle_top1": 248044,
+            "position": 103,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 279,
+            "kl": 0.08059591089508138,
+            "oracle_top1": 279,
+            "position": 104,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 198,
+            "kl": 0.0038598417781299187,
+            "oracle_top1": 198,
+            "position": 105,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 36655,
+            "kl": 0.03355478200142568,
+            "oracle_top1": 36655,
+            "position": 106,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 11,
+            "kl": 0.011824448884842027,
+            "oracle_top1": 11,
+            "position": 107,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 248044,
+            "kl": 0.01940057214521769,
+            "oracle_top1": 248044,
+            "position": 108,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 660,
+            "kl": 0.0033433376888888167,
+            "oracle_top1": 660,
+            "position": 109,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 3759,
+            "kl": 0.0014386201661383017,
+            "oracle_top1": 3759,
+            "position": 110,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 11,
+            "kl": 0.00997112700341561,
+            "oracle_top1": 11,
+            "position": 111,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 248044,
+            "kl": 0.27285923049391897,
+            "oracle_top1": 248044,
+            "position": 112,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 248044,
+            "kl": 0.002749972696669141,
+            "oracle_top1": 248044,
+            "position": 113,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 279,
+            "kl": 0.05334202042618126,
+            "oracle_top1": 279,
+            "position": 114,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 248044,
+            "kl": 0.02427251435762331,
+            "oracle_top1": 248044,
+            "position": 115,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 13,
+            "kl": 0.07500541524319196,
+            "oracle_top1": 13,
+            "position": 116,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 13,
+            "kl": 0.00015552173988993588,
+            "oracle_top1": 13,
+            "position": 117,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 248044,
+            "kl": 0.01854162168981309,
+            "oracle_top1": 248044,
+            "position": 118,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 11,
+            "kl": 0.0005541785032782124,
+            "oracle_top1": 11,
+            "position": 119,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 248044,
+            "kl": 0.018406944544271105,
+            "oracle_top1": 248044,
+            "position": 120,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 279,
+            "kl": 0.02081534256655448,
+            "oracle_top1": 279,
+            "position": 121,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 11098,
+            "kl": 0.07056881311391874,
+            "oracle_top1": 11098,
+            "position": 122,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 28079,
+            "kl": 0.00007535857926490586,
+            "oracle_top1": 28079,
+            "position": 123,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 37683,
+            "kl": 0.039333308874261244,
+            "oracle_top1": 37683,
+            "position": 124,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 279,
+            "kl": 0.008108973296403622,
+            "oracle_top1": 279,
+            "position": 125,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 248044,
+            "kl": 0.20690799391474593,
+            "oracle_top1": 248044,
+            "position": 126,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 13,
+            "kl": 0.09943316935786418,
+            "oracle_top1": 13,
+            "position": 127,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 13,
+            "kl": 0.018202011601315835,
+            "oracle_top1": 13,
+            "position": 128,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 279,
+            "kl": 0.06630193635137445,
+            "oracle_top1": 279,
+            "position": 129,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 31012,
+            "kl": 0.0001592696462042143,
+            "oracle_top1": 31012,
+            "position": 130,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 321,
+            "kl": 0.02262511025915063,
+            "oracle_top1": 321,
+            "position": 131,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 7752,
+            "kl": 0.003009369703766788,
+            "oracle_top1": 7752,
+            "position": 132,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 13,
+            "kl": 0.04184400538571841,
+            "oracle_top1": 13,
+            "position": 133,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 248044,
+            "kl": 0.005275941634488604,
+            "oracle_top1": 248044,
+            "position": 134,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 248044,
+            "kl": 0.015350498696876262,
+            "oracle_top1": 248044,
+            "position": 135,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 430,
+            "kl": 0.046544903937308084,
+            "oracle_top1": 430,
+            "position": 136,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 283,
+            "kl": 5.707278133369898,
+            "oracle_top1": 220,
+            "position": 137,
+            "top1_match": false
+          },
+          {
+            "candidate_top1": 16155,
+            "kl": 0.03421859436456526,
+            "oracle_top1": 16155,
+            "position": 138,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 264,
+            "kl": 0.08801747629170792,
+            "oracle_top1": 264,
+            "position": 139,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 13753,
+            "kl": 0.03601350998526253,
+            "oracle_top1": 13753,
+            "position": 140,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 440,
+            "kl": 0.01391013351511592,
+            "oracle_top1": 440,
+            "position": 141,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 2716,
+            "kl": 0.044865185091991104,
+            "oracle_top1": 2716,
+            "position": 142,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 248044,
+            "kl": 0.23279942907331888,
+            "oracle_top1": 248044,
+            "position": 143,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 248044,
+            "kl": 0.5376102831426904,
+            "oracle_top1": 248044,
+            "position": 144,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 369,
+            "kl": 0.008029066747390443,
+            "oracle_top1": 369,
+            "position": 145,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 11960,
+            "kl": 0.018770852115827314,
+            "oracle_top1": 11960,
+            "position": 146,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 13,
+            "kl": 0.012918759647252543,
+            "oracle_top1": 13,
+            "position": 147,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 248044,
+            "kl": 0.000048535206261050566,
+            "oracle_top1": 248044,
+            "position": 148,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 248044,
+            "kl": 0.28521681626422,
+            "oracle_top1": 248044,
+            "position": 149,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 248044,
+            "kl": 0.005358885035166598,
+            "oracle_top1": 248044,
+            "position": 150,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 248044,
+            "kl": 0.31752251498207157,
+            "oracle_top1": 248044,
+            "position": 151,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 248068,
+            "kl": 2.273472557839902,
+            "oracle_top1": 2,
+            "position": 152,
+            "top1_match": false
+          },
+          {
+            "candidate_top1": 248068,
+            "kl": 5.446222905848026e-11,
+            "oracle_top1": 248068,
+            "position": 153,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 248069,
+            "kl": 0.000012795128810493842,
+            "oracle_top1": 248069,
+            "position": 154,
+            "top1_match": true
+          },
+          {
+            "candidate_top1": 2,
+            "kl": 0.00037326387333510707,
+            "oracle_top1": 2,
+            "position": 155,
+            "top1_match": true
+          }
+        ],
+        "positions": 156,
+        "top1_accuracy_vs_oracle": 0.8974358974358975,
+        "top1_matches": 140
+      },
+      "oracle_logits": "/Users/shibuka/.cache/llm-homelab/oracle64/P3_logits.npy",
+      "oracle_seconds": 68.023035708,
+      "tokens": 156
+    }
+  },
+  "slice": "S9",
+  "vocab": 248320,
+  "weight_policy": "scale*q+bias in f64, on-the-fly per output row; no BF16 rounding"
+}

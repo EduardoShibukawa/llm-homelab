@@ -29,7 +29,7 @@
 #![allow(clippy::too_many_arguments)]
 
 use std::fs::File;
-use std::io::Read;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Instant;
@@ -50,6 +50,11 @@ use serde::Serialize;
 const GROUP_SIZE: usize = 64;
 /// Tensor real usado no microbench de GEMV (plano V0b, critério 2).
 const GEMV_BASE: &str = "language_model.model.layers.0.linear_attn.in_proj_qkv";
+/// Tensor da MTP (g32) usado na prova de lifetime: o handle escapa do pack e
+/// continua legível pela CPU e pela GPU depois de o dono do mmap cair.
+const ESCAPED_BASE: &str = "mtp.layers.0.self_attn.q_proj";
+/// Group size da MTP (`mtplx_runtime.json -> mtp_quant_group_size`).
+const MTP_GROUP_SIZE: usize = 32;
 /// Ativação real usada como entrada do GEMV.
 ///
 /// `layer_*_prefill_layer_in` é o estado **alargado** (4 substreams × 2048 =
@@ -75,6 +80,8 @@ const GEMV_GBPS_TARGET: f64 = 250.0;
 const MIN_TENSOR_ALIGNMENT: usize = 4;
 /// Alinhamento que a V0a promete (offset absoluto % 256 == 0).
 const PACK_ALIGNMENT: usize = 256;
+/// Únicos arquivos que podem falhar o mapeamento sem derrubar o gate (P2).
+const CPU_ONLY_TEST_FILES: [&str; 1] = ["ngram-table.safetensors"];
 const CHILD_ENV: &str = "LLMH_V0B_CHILD";
 const REPETITION_ENV: &str = "LLMH_V0B_REPETITION";
 const CHILD_ARTIFACT_ENV: &str = "LLMH_V0B_CHILD_ARTIFACT";
@@ -175,9 +182,22 @@ struct PackMapInfo {
     mapped_bytes: u64,
     files: Vec<String>,
     skipped_files: Vec<String>,
+    skipped_non_cpu_only: Vec<String>,
     tensors: usize,
+    index_tensors: usize,
+    missing_index_tensors: usize,
     tensors_aligned_256b: usize,
     largest_file_bytes: u64,
+}
+
+/// Prova de lifetime (P1 do juiz): tensor clonado sobrevive ao dono do mmap.
+#[derive(Debug, Serialize, serde::Deserialize)]
+struct LifetimeInfo {
+    escaped_tensor: String,
+    escaped_bytes: usize,
+    bytes_match_file_after_owner_drop: bool,
+    gpu_read_after_owner_drop: String,
+    owner_dropped_before_dispatch: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -254,9 +274,13 @@ struct RunMeasurement {
     mapped_bytes: u64,
     mapped_files: Vec<String>,
     mapped_tensors: usize,
+    index_tensors: usize,
+    missing_index_tensors: usize,
     tensors_aligned_256b: usize,
     skipped_files: Vec<String>,
+    skipped_non_cpu_only: Vec<String>,
     largest_file_bytes: u64,
+    lifetime: LifetimeInfo,
     gemv_rows: usize,
     gemv_k: usize,
     gemv_bytes_per_dispatch: u64,
@@ -395,6 +419,54 @@ fn main_test(repetition: usize) -> Result<RunMeasurement> {
     for file in pack.skipped_files() {
         println!("  pulado (só CPU ou desalinhado): {file}");
     }
+    // Nenhum tensor do índice pode faltar e nenhum shard de peso pode ter sido
+    // pulado: só os arquivos explicitamente só de CPU são skipáveis.
+    let index_path = pack_dir.join("model.safetensors.index.json");
+    let mut index_tensors = 0usize;
+    let mut missing_index_tensors = 0usize;
+    if index_path.exists() {
+        let index: loader::IndexJson = loader::load_index(&index_path)
+            .with_context(|| format!("read index {}", index_path.display()))?;
+        for (tensor_name, file) in &index.weight_map {
+            index_tensors += 1;
+            ensure!(
+                pack.files().iter().any(|mapped| mapped == file),
+                "shard {file} do índice não foi mapeado no-copy"
+            );
+            if pack.tensor(tensor_name).is_none() {
+                missing_index_tensors += 1;
+            }
+        }
+    }
+    ensure!(
+        missing_index_tensors == 0,
+        "{missing_index_tensors} de {index_tensors} tensores do índice estão ausentes do pack mapeado"
+    );
+    ensure!(
+        pack.files().iter().any(|file| file == "mtp.safetensors"),
+        "mtp.safetensors não foi mapeado no-copy (a cabeça MTP ficaria inacessível)"
+    );
+    let skipped_non_cpu_only: Vec<String> = pack
+        .skipped_files()
+        .iter()
+        .filter(|file| !CPU_ONLY_TEST_FILES.contains(&file.as_str()))
+        .cloned()
+        .collect();
+    ensure!(
+        skipped_non_cpu_only.is_empty(),
+        "arquivos de peso pulados sem erro explícito: {skipped_non_cpu_only:?}"
+    );
+    ensure!(
+        aligned_256 == pack.tensors().len(),
+        "apenas {aligned_256} de {} tensores estão alinhados em {PACK_ALIGNMENT} B",
+        pack.tensors().len()
+    );
+    println!(
+        "pack completo: {index_tensors} tensores no índice, {} mapeados, {} faltando, {} pulado(s) só de CPU",
+        pack.tensors().len(),
+        missing_index_tensors,
+        pack.skipped_files().len()
+    );
     ensure!(
         pack.tensor(&format!("{GEMV_BASE}.weight")).is_some(),
         "tensor {GEMV_BASE}.weight ausente no pack"
@@ -452,10 +524,120 @@ fn main_test(repetition: usize) -> Result<RunMeasurement> {
         x_row.iter().fold(0.0f32, |acc, v| acc.max(v.abs()))
     );
 
+    // ------------------------------------------------------------- recorder
+    let mut recorder = Recorder::new(&ctx, &pipelines);
+
+    // ------------------------------- P1 do juiz: lifetime do buffer no-copy
+    // Um tensor clonado continua legível — CPU **e** GPU — depois de o dono do
+    // mapeamento ser destruído. Sem o `BufferHandle` (Arc do mmap dentro do
+    // tensor), a leitura abaixo seria um access-after-unmap.
+    let cpu_pack = loader::Pack::open(&pack_dir)
+        .with_context(|| format!("open CPU pack {}", pack_dir.display()))?;
+    let escaped_pack = GpuPack::open(&ctx, &pack_dir)?;
+    let escaped_weight = escaped_pack
+        .tensor(&format!("{ESCAPED_BASE}.weight"))
+        .context("tensor da MTP ausente")?
+        .clone();
+    let escaped_scales = escaped_pack
+        .tensor(&format!("{ESCAPED_BASE}.scales"))
+        .context("scales da MTP ausentes")?
+        .clone();
+    let escaped_biases = escaped_pack
+        .tensor(&format!("{ESCAPED_BASE}.biases"))
+        .context("biases da MTP ausentes")?
+        .clone();
+    drop(escaped_pack); // dono do mmap destruído: só os handles sobrevivem
+    ensure!(
+        escaped_weight.is_no_copy(),
+        "o tensor escapado deveria apontar para o mmap do pack"
+    );
+    let escaped_rows = escaped_weight.shape[0];
+    let escaped_k = escaped_weight.shape[1] * 8;
+    ensure!(
+        escaped_k == k,
+        "K do tensor escapado ({escaped_k}) != K da ativação ({k})"
+    );
+    ensure!(
+        escaped_scales.shape[1] * MTP_GROUP_SIZE == escaped_k,
+        "scales [{}, {}] com gs={MTP_GROUP_SIZE} não fecham K={escaped_k}",
+        escaped_scales.shape[0],
+        escaped_scales.shape[1]
+    );
+    // (a) os bytes continuam sendo os do arquivo, sem o pack dono
+    let mut escaped_file = File::open(pack_dir.join(&escaped_weight.file))
+        .with_context(|| format!("open {}", escaped_weight.file))?;
+    escaped_file
+        .seek(SeekFrom::Start(escaped_weight.offset as u64))
+        .context("seek no shard da MTP")?;
+    let mut escaped_bytes = vec![0u8; escaped_weight.byte_len()];
+    escaped_file
+        .read_exact(&mut escaped_bytes)
+        .context("read do shard da MTP")?;
+    let escaped_bytes_match = escaped_weight.bytes() == escaped_bytes.as_slice();
+    println!(
+        "lifetime: tensor {} sobreviveu ao drop do pack (bytes == arquivo: {escaped_bytes_match}, {} B)",
+        escaped_weight.name, escaped_bytes.len()
+    );
+    ensure!(
+        escaped_bytes_match,
+        "tensor escapado não corresponde mais ao arquivo: o mmap foi desmontado cedo demais"
+    );
+    // (b) a GPU ainda consegue ler: GEMV real sobre o tensor escapado
+    let y_escaped = arena.alloc_f32(escaped_rows)?;
+    recorder.begin_step()?;
+    v0_infra::gemv_4bit(
+        &mut recorder,
+        &x_buffer,
+        &escaped_weight,
+        &escaped_scales,
+        &escaped_biases,
+        &y_escaped,
+        0,
+        escaped_k,
+        escaped_rows,
+        MTP_GROUP_SIZE,
+    )?;
+    recorder.commit_and_wait()?;
+    let escaped_reference = QLinear::new(&cpu_pack, ESCAPED_BASE, MTP_GROUP_SIZE)
+        .with_context(|| format!("QLinear sobre {ESCAPED_BASE}"))?
+        .forward(x_row, 1);
+    let escaped_row = compare(
+        Tier::T1,
+        "V0b.gemv_escaped_after_pack_drop",
+        format!(
+            "{ESCAPED_BASE} (g{MTP_GROUP_SIZE}, dono do mmap destruído antes do dispatch)"
+        ),
+        &escaped_reference,
+        y_escaped.as_f32(),
+    );
+    println!(
+        "paridade: {} tier={} mismatch_frac={:.3e} max_ulp_bf16={} rel_l2={:.3e} pass={}",
+        escaped_row.tensor,
+        escaped_row.tier,
+        escaped_row.mismatch_frac,
+        escaped_row.max_ulp_bf16,
+        escaped_row.rel_l2,
+        escaped_row.pass
+    );
+    ensure!(escaped_row.pass, "leitura do tensor escapado falhou");
+    let lifetime_gpu_read = format!(
+        "mismatch_frac={:.3e} max_ulp_bf16={} rel_l2={:.3e} pass={}",
+        escaped_row.mismatch_frac,
+        escaped_row.max_ulp_bf16,
+        escaped_row.rel_l2,
+        escaped_row.pass
+    );
+    let lifetime = LifetimeInfo {
+        escaped_tensor: escaped_weight.name.clone(),
+        escaped_bytes: escaped_bytes.len(),
+        bytes_match_file_after_owner_drop: escaped_bytes_match,
+        gpu_read_after_owner_drop: lifetime_gpu_read,
+        owner_dropped_before_dispatch: true,
+    };
+
     // ------------------------------------------- microbench (a): encode CPU
     let y_gemv = arena.alloc_f32(rows)?;
     let y_probe = arena.alloc_f32(1)?;
-    let mut recorder = Recorder::new(&ctx, &pipelines);
     // Aquecimento: a primeira chamada de cada kernel paga a compilação do
     // MTLComputePipelineState, e o pack ainda não está no page cache.
     recorder.begin_step()?;
@@ -686,8 +868,8 @@ fn main_test(repetition: usize) -> Result<RunMeasurement> {
     recorder.commit_and_wait()?;
     let gpu_output = y_gemv.as_f32().to_vec();
 
-    let cpu_pack = loader::Pack::open(&pack_dir)
-        .with_context(|| format!("open CPU pack {}", pack_dir.display()))?;
+    // `cpu_pack` foi aberto antes da prova de lifetime (o tensor escapado
+    // precisa do oráculo CPU depois de o pack dono ser destruído).
     let qlinear = QLinear::new(&cpu_pack, GEMV_BASE, GROUP_SIZE)
         .with_context(|| format!("QLinear sobre {GEMV_BASE}"))?;
     ensure!(
@@ -726,7 +908,7 @@ fn main_test(repetition: usize) -> Result<RunMeasurement> {
     recorder.commit_and_wait()?;
 
     let tensor_label = format!("{GEMV_BASE} (N={rows}, K={k}, q4/g{GROUP_SIZE})");
-    let rows_all = vec![
+    let mut rows_all = vec![
         compare(Tier::T1, "V0b.gemv_spike_real", &tensor_label, &reference, &gpu_output),
         compare(
             Tier::T0,
@@ -737,6 +919,7 @@ fn main_test(repetition: usize) -> Result<RunMeasurement> {
         ),
         compare(Tier::T0, "V0b.scale_f32", "activation", &scale_reference, scaled_out.as_f32()),
     ];
+    rows_all.push(escaped_row);
     for row in &rows_all {
         println!(
             "paridade: {} tier={} mismatch_frac={:.3e} max_ulp_bf16={} rel_l2={:.3e} max_abs={:.3e} pass={}",
@@ -805,9 +988,13 @@ fn main_test(repetition: usize) -> Result<RunMeasurement> {
         mapped_bytes: pack.mapped_bytes() as u64,
         mapped_files: pack.files(),
         mapped_tensors: pack.tensors().len(),
+        index_tensors,
+        missing_index_tensors,
         tensors_aligned_256b: aligned_256,
         skipped_files: pack.skipped_files().to_vec(),
+        skipped_non_cpu_only,
         largest_file_bytes: largest_file_bytes,
+        lifetime,
         gemv_rows: rows,
         gemv_k: k,
         gemv_bytes_per_dispatch: bytes_per_dispatch,
@@ -902,7 +1089,10 @@ fn run_parent() -> Result<()> {
          encode  {dispatch_encode_us:.3} µs/dispatch (alvo {ENCODE_TARGET_US} µs, gate {ENCODE_GATE_US} µs)\n\
          GEMV    {gemv_gbps_p50:.1} GB/s p50 ({gemv_us_per_dispatch:.2} µs/dispatch, alvo {GEMV_GBPS_TARGET} GB/s)\n\
          no-copy Δ RSS {rss_delta} B (limite {RSS_LIMIT_BYTES} B)\n\
-         determinismo bit-idêntico: {determinism}"
+         determinismo bit-idêntico: {determinism}\n\
+         lifetime: tensor {} sobrevive ao drop do dono do mmap ({} B, bytes == arquivo, leitura GPU ok)",
+        last.lifetime.escaped_tensor,
+        last.lifetime.escaped_bytes
     );
     ensure!(dispatch_pass, "encode {dispatch_encode_us:.3} µs acima do gate {ENCODE_GATE_US} µs");
     ensure!(gemv_pass, "GEMV {gemv_gbps_p50:.1} GB/s abaixo do alvo {GEMV_GBPS_TARGET} GB/s");
@@ -938,7 +1128,10 @@ fn run_parent() -> Result<()> {
             mapped_bytes: last.mapped_bytes,
             files: last.mapped_files.clone(),
             skipped_files: last.skipped_files.clone(),
+            skipped_non_cpu_only: last.skipped_non_cpu_only.clone(),
             tensors: last.mapped_tensors,
+            index_tensors: last.index_tensors,
+            missing_index_tensors: last.missing_index_tensors,
             tensors_aligned_256b: last.tensors_aligned_256b,
             largest_file_bytes: last.largest_file_bytes,
         },
@@ -1166,32 +1359,32 @@ fn gemv_4bit_matches_cpu_on_synthetic_tensor() {
     biases_view.as_bytes_mut().copy_from_slice(&biases_bytes);
     let y_view = arena.alloc_f32(n).expect("y");
 
-    // GpuTensor sobre as views da arena (os campos são públicos justamente para
-    // permitir este tipo de teste sintético sem o pack).
-    let weight_tensor = gpu::pack::GpuTensor {
-        name: "synthetic.weight".to_string(),
-        file: "arena".to_string(),
-        buffer: weight_view.buffer().retain(),
-        offset: weight_view.offset(),
-        shape: vec![n, kpacked],
-        dtype: loader::DType::U32,
-    };
-    let scales_tensor = gpu::pack::GpuTensor {
-        name: "synthetic.scales".to_string(),
-        file: "arena".to_string(),
-        buffer: scales_view.buffer().retain(),
-        offset: scales_view.offset(),
-        shape: vec![n, groups],
-        dtype: loader::DType::BF16,
-    };
-    let biases_tensor = gpu::pack::GpuTensor {
-        name: "synthetic.biases".to_string(),
-        file: "arena".to_string(),
-        buffer: biases_view.buffer().retain(),
-        offset: biases_view.offset(),
-        shape: vec![n, groups],
-        dtype: loader::DType::BF16,
-    };
+    // GpuTensor sintético sobre as views da arena (`detached`: a arena é dona da
+    // memória do buffer, não há mmap a manter vivo).
+    let weight_tensor = gpu::pack::GpuTensor::detached(
+        "synthetic.weight",
+        "arena",
+        weight_view.buffer().retain(),
+        weight_view.offset(),
+        vec![n, kpacked],
+        loader::DType::U32,
+    );
+    let scales_tensor = gpu::pack::GpuTensor::detached(
+        "synthetic.scales",
+        "arena",
+        scales_view.buffer().retain(),
+        scales_view.offset(),
+        vec![n, groups],
+        loader::DType::BF16,
+    );
+    let biases_tensor = gpu::pack::GpuTensor::detached(
+        "synthetic.biases",
+        "arena",
+        biases_view.buffer().retain(),
+        biases_view.offset(),
+        vec![n, groups],
+        loader::DType::BF16,
+    );
 
     let mut recorder = Recorder::new(&ctx, &pipelines);
     // A/B: o caminho de referência lento precisa bater com o oráculo CPU antes

@@ -1,7 +1,7 @@
-use anyhow::{ensure, Result};
-use loader::Pack;
 use super::dequant::{float_tensor, Linear64};
 use super::ops::{dot, rms_norm, sigmoid, softmax};
+use anyhow::{ensure, Result};
+use loader::Pack;
 
 const HIDDEN: usize = 2048;
 const HEADS: usize = 16;
@@ -10,15 +10,27 @@ const DIM: usize = 256;
 const ROTARY: usize = 64;
 
 #[derive(Default)]
-pub struct QsaState64 { keys: Vec<f64>, values: Vec<f64> }
+pub struct QsaState64 {
+    keys: Vec<f64>,
+    values: Vec<f64>,
+}
 impl QsaState64 {
-    pub fn reset(&mut self) { self.keys.clear(); self.values.clear(); }
-    pub fn len(&self) -> usize { self.keys.len() / (KV_HEADS * DIM) }
+    pub fn reset(&mut self) {
+        self.keys.clear();
+        self.values.clear();
+    }
+    pub fn len(&self) -> usize {
+        self.keys.len() / (KV_HEADS * DIM)
+    }
 }
 
 pub struct Qsa64<'a> {
-    q: Linear64<'a>, k: Linear64<'a>, v: Linear64<'a>, out: Linear64<'a>,
-    q_norm: Vec<f64>, k_norm: Vec<f64>,
+    q: Linear64<'a>,
+    k: Linear64<'a>,
+    v: Linear64<'a>,
+    out: Linear64<'a>,
+    q_norm: Vec<f64>,
+    k_norm: Vec<f64>,
 }
 
 impl<'a> Qsa64<'a> {
@@ -28,13 +40,23 @@ impl<'a> Qsa64<'a> {
         let k = Linear64::new(pack, &format!("{base}.k_proj"), 64)?;
         let v = Linear64::new(pack, &format!("{base}.v_proj"), 64)?;
         let out = Linear64::new(pack, &format!("{base}.o_proj"), 64)?;
-        ensure!(q.dims() == (HEADS * DIM * 2, HIDDEN, 8)
-            && k.dims() == (KV_HEADS * DIM, HIDDEN, 8)
-            && v.dims() == (KV_HEADS * DIM, HIDDEN, 8)
-            && out.dims() == (HIDDEN, HEADS * DIM, 8), "invalid QSA projection shapes");
+        ensure!(
+            q.dims() == (HEADS * DIM * 2, HIDDEN, 8)
+                && k.dims() == (KV_HEADS * DIM, HIDDEN, 8)
+                && v.dims() == (KV_HEADS * DIM, HIDDEN, 8)
+                && out.dims() == (HIDDEN, HEADS * DIM, 8),
+            "invalid QSA projection shapes"
+        );
         let q_norm = float_tensor(pack, &format!("{base}.q_norm.weight"), &[DIM])?;
         let k_norm = float_tensor(pack, &format!("{base}.k_norm.weight"), &[DIM])?;
-        Ok(Self { q, k, v, out, q_norm, k_norm })
+        Ok(Self {
+            q,
+            k,
+            v,
+            out,
+            q_norm,
+            k_norm,
+        })
     }
 
     pub fn forward(&self, x: &[f64], state: &mut QsaState64) -> Result<Vec<f64>> {
@@ -95,8 +117,11 @@ fn rope(x: &mut [f64], position: usize) {
         let frequency = index % (ROTARY / 2);
         let inverse = 1.0 / 10_000_000f64.powf((2 * frequency) as f64 / ROTARY as f64);
         let angle = position as f64 * inverse;
-        let rotated = if index < ROTARY / 2 { -original[index + ROTARY / 2] }
-            else { original[index - ROTARY / 2] };
+        let rotated = if index < ROTARY / 2 {
+            -original[index + ROTARY / 2]
+        } else {
+            original[index - ROTARY / 2]
+        };
         x[index] = original[index] * angle.cos() + rotated * angle.sin();
     }
 }

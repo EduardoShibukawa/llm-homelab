@@ -595,7 +595,11 @@ def run_p3_greedy(
             draft_hidden = hidden
             next_token = primary
             for depth in range(DRAFT_DEPTH):
-                cache_offsets.append(int(mtp_cache[0].kv.offset))
+                # The row this draft call writes is the one at the PRE-call
+                # offset: the KV buffers are pre-allocated (step-aligned, 256
+                # rows), so the last capacity slot is still zero padding.
+                offset_before = int(mtp_cache[0].kv.offset)
+                cache_offsets.append(offset_before)
                 widened_rows.append(_to_numpy(draft_hidden).reshape(-1))
                 draft_logits, draft_hidden = model.mtp_forward(
                     draft_hidden,
@@ -608,10 +612,14 @@ def run_p3_greedy(
                 draft_row = np.asarray(draft_logits[0, -1, :].astype(mx.float32))
                 proposal = int(np.argmax(draft_row))
                 cache_keys.append(
-                    np.asarray(mtp_cache[0].kv.keys[:, :, -1, :].astype(mx.float32))
+                    np.asarray(
+                        mtp_cache[0].kv.keys[:, :, offset_before, :].astype(mx.float32)
+                    ).reshape(NUM_KV_HEADS, HEAD_DIM)
                 )
                 cache_values.append(
-                    np.asarray(mtp_cache[0].kv.values[:, :, -1, :].astype(mx.float32))
+                    np.asarray(
+                        mtp_cache[0].kv.values[:, :, offset_before, :].astype(mx.float32)
+                    ).reshape(NUM_KV_HEADS, HEAD_DIM)
                 )
                 # `recorded` holds the intermediates of THIS draft call.
                 prepared_rows.append(_to_numpy(recorded["mtp_layer_in"]).reshape(-1))
@@ -636,8 +644,17 @@ def run_p3_greedy(
     finally:
         remove_patches(mtp)
 
-    keys = np.stack(cache_keys, axis=2) if cache_keys else np.zeros((1, NUM_KV_HEADS, 0, HEAD_DIM), np.float32)
-    values = np.stack(cache_values, axis=2) if cache_values else np.zeros((1, NUM_KV_HEADS, 0, HEAD_DIM), np.float32)
+    # [kv_heads, calls, head_dim]: one row per draft call, in call order.
+    keys = (
+        np.stack(cache_keys, axis=1)
+        if cache_keys
+        else np.zeros((NUM_KV_HEADS, 0, HEAD_DIM), np.float32)
+    )
+    values = (
+        np.stack(cache_values, axis=1)
+        if cache_values
+        else np.zeros((NUM_KV_HEADS, 0, HEAD_DIM), np.float32)
+    )
     tensors: Dict[str, np.ndarray] = {
         "ids": np.asarray(ids, dtype=np.int64),
         "greedy_trunk_tokens": np.asarray(trunk_ids, dtype=np.int64),
@@ -651,8 +668,8 @@ def run_p3_greedy(
         "greedy_draft1_token_ids": np.asarray(draft1_ids, dtype=np.int64),
         "greedy_draft2_token_ids": np.asarray(draft2_ids, dtype=np.int64),
         "greedy_mtp_cache_offset": np.asarray(cache_offsets, dtype=np.int64),
-        "greedy_mtp_cache_keys": keys[0],
-        "greedy_mtp_cache_values": values[0],
+        "greedy_mtp_cache_keys": keys,
+        "greedy_mtp_cache_values": values,
     }
     manifest = {
         "prompt_text": P3_PROMPT,

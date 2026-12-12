@@ -157,18 +157,29 @@ fn normalize_weights_with(
 ///
 /// The router, shared expert and routed experts all run through this wrapper;
 /// only the SwitchGLU gather path needs the pair-count criterion below.
+/// Which quantized-matmul emulation reads this projection.
+///
+/// The trunk is uniformly group-64 and goes through the validated
+/// `mlx_emu::qk`; explicit non-64 groups (the MTP head's group-32 experts)
+/// go through the group-parameterized port in `crate::mtp::qk32`, proven
+/// bit-identical to `qk` on the trunk tensors by `parity_v13a_mtp`.
+enum MoeMat<'a> {
+    Group64(qk::QMat<'a>),
+    Grouped(crate::mtp::qk32::Mat<'a>),
+}
+
 struct MoeLinear<'a> {
     base: QLinear<'a>,
-    matrix: QMat<'a>,
+    matrix: MoeMat<'a>,
 }
 
 impl<'a> MoeLinear<'a> {
     fn new(pack: &'a Pack, base: &str, group_size: usize) -> Result<Self> {
         let linear = QLinear::new(pack, base, group_size)?;
-        let matrix = QMat::from_pack(pack, base)?;
+        let matrix = qk::QMat::from_pack(pack, base)?;
         Ok(Self {
             base: linear,
-            matrix,
+            matrix: MoeMat::Group64(matrix),
         })
     }
 
@@ -177,7 +188,23 @@ impl<'a> MoeLinear<'a> {
         let matrix = QMat::expert_from_pack(pack, base, expert)?;
         Ok(Self {
             base: linear,
-            matrix,
+            matrix: MoeMat::Group64(matrix),
+        })
+    }
+
+    /// Select expert `expert` with an explicit group size (MTP head: group-32
+    /// experts, while its router/shared expert stay group-64).
+    fn expert_with_group_size(
+        pack: &'a Pack,
+        base: &str,
+        expert: usize,
+        group_size: usize,
+    ) -> Result<Self> {
+        let linear = QLinear::expert_with_group_size(pack, base, expert, group_size)?;
+        let matrix = crate::mtp::qk32::Mat::expert_from_pack(pack, base, expert, group_size)?;
+        Ok(Self {
+            base: linear,
+            matrix: MoeMat::Grouped(matrix),
         })
     }
 
@@ -196,7 +223,10 @@ impl<'a> MoeLinear<'a> {
     /// Router/shared path: MLX `quantized_matmul` over all `rows` tokens.
     fn forward(&self, x: &[f32], rows: usize, precision: Precision) -> Vec<f32> {
         if precision == Precision::Bf16Emu {
-            qk::forward(&self.matrix, x, rows)
+            match &self.matrix {
+                MoeMat::Group64(matrix) => qk::forward(matrix, x, rows),
+                MoeMat::Grouped(matrix) => matrix.forward(x, rows),
+            }
         } else {
             self.base.forward(x, rows)
         }
@@ -216,7 +246,14 @@ impl<'a> MoeLinear<'a> {
         total_pairs: usize,
     ) -> Vec<f32> {
         if precision == Precision::Bf16Emu {
-            qk::gather(&self.matrix, x, rows, total_pairs, NUM_EXPERTS)
+            match &self.matrix {
+                MoeMat::Group64(matrix) => {
+                    qk::gather(matrix, x, rows, total_pairs, NUM_EXPERTS)
+                }
+                MoeMat::Grouped(matrix) => {
+                    matrix.gather(x, rows, total_pairs, NUM_EXPERTS)
+                }
+            }
         } else {
             self.base.forward(x, rows)
         }
@@ -234,7 +271,27 @@ pub struct MoeWeights<'a> {
     expert_gate_base: String,
     expert_up_base: String,
     expert_down_base: String,
+    /// Group size of the routed experts (`MOE_GROUP_SIZE` for the trunk; the
+    /// MTP head's experts are group-32 while its router/shared stay group-64).
+    expert_group_size: usize,
     precision: Precision,
+}
+
+/// Read expert `expert` of a 3-D projection with the block's expert group size.
+/// The trunk's uniform group-64 keeps using `MoeLinear::expert`; any other
+/// group size (the MTP head's group-32 experts) goes through the
+/// group-parameterized emulation.
+fn expert_linear<'a>(
+    pack: &'a Pack,
+    base: &str,
+    expert: usize,
+    group_size: usize,
+) -> Result<MoeLinear<'a>> {
+    if group_size == MOE_GROUP_SIZE {
+        MoeLinear::expert(pack, base, expert)
+    } else {
+        MoeLinear::expert_with_group_size(pack, base, expert, group_size)
+    }
 }
 
 impl<'a> MoeWeights<'a> {
@@ -249,38 +306,62 @@ impl<'a> MoeWeights<'a> {
 
     /// Como `open`, com precisão explícita.
     pub fn open_with_precision(pack: &'a Pack, layer: usize, precision: Precision) -> Result<Self> {
-        let prefix = format!("language_model.model.layers.{layer}.mlp");
-        let router = MoeLinear::new(pack, &format!("{prefix}.gate"), MOE_GROUP_SIZE)
-            .with_context(|| format!("layer {layer} MoE router"))?;
+        Self::open_with_prefix(
+            pack,
+            &format!("language_model.model.layers.{layer}.mlp"),
+            MOE_GROUP_SIZE,
+            MOE_GROUP_SIZE,
+            precision,
+        )
+    }
+
+    /// Open the MoE of any layer prefix with explicit group sizes.
+    ///
+    /// `expert_group_size` is the quantization group of the routed experts and
+    /// `dense_group_size` the group of the router and shared expert. The trunk
+    /// is uniformly group-64; the MTP head (`mtp.layers.0.mlp`) ships group-32
+    /// experts on a group-64 router/shared expert, so both are parameters.
+    /// Shapes, routing and arithmetic are identical to `open_with_precision`.
+    pub fn open_with_prefix(
+        pack: &'a Pack,
+        prefix: &str,
+        expert_group_size: usize,
+        dense_group_size: usize,
+        precision: Precision,
+    ) -> Result<Self> {
+        let label = prefix.to_string();
+        let context = |what: &str| format!("{label} MoE {what}");
+        let router = MoeLinear::new(pack, &format!("{prefix}.gate"), dense_group_size)
+            .with_context(|| context("router"))?;
         expect_dims(&router, "router", NUM_EXPERTS, HIDDEN, 8)?;
 
         let shared_gate = MoeLinear::new(
             pack,
             &format!("{prefix}.shared_expert.gate_proj"),
-            MOE_GROUP_SIZE,
+            dense_group_size,
         )
-        .with_context(|| format!("layer {layer} shared expert gate"))?;
+        .with_context(|| context("shared expert gate"))?;
         expect_dims(&shared_gate, "shared expert gate", INTERMEDIATE, HIDDEN, 8)?;
         let shared_up = MoeLinear::new(
             pack,
             &format!("{prefix}.shared_expert.up_proj"),
-            MOE_GROUP_SIZE,
+            dense_group_size,
         )
-        .with_context(|| format!("layer {layer} shared expert up"))?;
+        .with_context(|| context("shared expert up"))?;
         expect_dims(&shared_up, "shared expert up", INTERMEDIATE, HIDDEN, 8)?;
         let shared_down = MoeLinear::new(
             pack,
             &format!("{prefix}.shared_expert.down_proj"),
-            MOE_GROUP_SIZE,
+            dense_group_size,
         )
-        .with_context(|| format!("layer {layer} shared expert down"))?;
+        .with_context(|| context("shared expert down"))?;
         expect_dims(&shared_down, "shared expert down", HIDDEN, INTERMEDIATE, 8)?;
         let shared_switch = MoeLinear::new(
             pack,
             &format!("{prefix}.shared_expert_gate"),
-            MOE_GROUP_SIZE,
+            dense_group_size,
         )
-        .with_context(|| format!("layer {layer} shared expert gate projection"))?;
+        .with_context(|| context("shared expert gate projection"))?;
         expect_dims(
             &shared_switch,
             "shared expert gate projection",
@@ -293,14 +374,14 @@ impl<'a> MoeWeights<'a> {
         let expert_up_base = format!("{prefix}.switch_mlp.up_proj");
         let expert_down_base = format!("{prefix}.switch_mlp.down_proj");
         // Falha rápida em erro de shape: abre o expert 0 de cada projeção.
-        let probe_gate = MoeLinear::expert(pack, &expert_gate_base, 0)
-            .with_context(|| format!("layer {layer} expert gate"))?;
+        let probe_gate = expert_linear(pack, &expert_gate_base, 0, expert_group_size)
+            .with_context(|| context("expert gate"))?;
         expect_dims(&probe_gate, "expert gate", INTERMEDIATE, HIDDEN, 4)?;
-        let probe_up = MoeLinear::expert(pack, &expert_up_base, 0)
-            .with_context(|| format!("layer {layer} expert up"))?;
+        let probe_up = expert_linear(pack, &expert_up_base, 0, expert_group_size)
+            .with_context(|| context("expert up"))?;
         expect_dims(&probe_up, "expert up", INTERMEDIATE, HIDDEN, 4)?;
-        let probe_down = MoeLinear::expert(pack, &expert_down_base, 0)
-            .with_context(|| format!("layer {layer} expert down"))?;
+        let probe_down = expert_linear(pack, &expert_down_base, 0, expert_group_size)
+            .with_context(|| context("expert down"))?;
         expect_dims(&probe_down, "expert down", HIDDEN, INTERMEDIATE, 4)?;
 
         Ok(Self {
@@ -313,6 +394,7 @@ impl<'a> MoeWeights<'a> {
             expert_gate_base,
             expert_up_base,
             expert_down_base,
+            expert_group_size,
             precision,
         })
     }
@@ -501,12 +583,27 @@ impl<'a> MoeWeights<'a> {
         }
         let pack = self.pack;
         for (expert, members) in by_expert {
-            let gate = MoeLinear::expert(pack, &self.expert_gate_base, expert)
-                .with_context(|| format!("expert {expert} gate"))?;
-            let up = MoeLinear::expert(pack, &self.expert_up_base, expert)
-                .with_context(|| format!("expert {expert} up"))?;
-            let down = MoeLinear::expert(pack, &self.expert_down_base, expert)
-                .with_context(|| format!("expert {expert} down"))?;
+            let gate = expert_linear(
+                pack,
+                &self.expert_gate_base,
+                expert,
+                self.expert_group_size,
+            )
+            .with_context(|| format!("expert {expert} gate"))?;
+            let up = expert_linear(
+                pack,
+                &self.expert_up_base,
+                expert,
+                self.expert_group_size,
+            )
+            .with_context(|| format!("expert {expert} up"))?;
+            let down = expert_linear(
+                pack,
+                &self.expert_down_base,
+                expert,
+                self.expert_group_size,
+            )
+            .with_context(|| format!("expert {expert} down"))?;
             let batch_rows = members.len();
             let mut batch = vec![0.0f32; batch_rows * HIDDEN];
             for (local, &(row, _, _)) in members.iter().enumerate() {

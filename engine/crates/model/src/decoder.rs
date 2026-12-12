@@ -5,7 +5,9 @@ use crate::config::{LayerType, ModelConfig};
 use crate::gdn::{GDN_HIDDEN, GdnState, GdnWeights};
 use crate::hc::{HcWeights, hc_read, hc_write};
 use crate::kvcache::KvCache;
-use crate::moe_block::{MoeWeights, NUM_EXPERTS, TOP_K};
+use crate::moe_block::MoeWeights;
+use crate::moe_block::{NUM_EXPERTS, TOP_K};
+use crate::mtp::{MtpLayer, MTP_GROUP_SIZE};
 use crate::ple::PleLayer;
 use crate::precision::{Precision, rp};
 use crate::qsa::{HEAD_DIM, NUM_KV_HEADS, Qsa};
@@ -306,6 +308,36 @@ impl<'a> DecoderLayer<'a> {
         // normal forward path never reads reference indices or activations.
         self.moe.forward_forced(mixed, rows, &indices)
     }
+}
+
+/// Load the MTP head's single decoder layer (`mtp.layers.0.*`, fatia V13a).
+///
+/// The head reuses the trunk's `DecoderLayer` wiring — QSA + MoE + both
+/// hyper-connections, no PLE — but ships its own tensors in **group-32**
+/// quantized projections and experts, while its router and shared expert
+/// stay group-64. Positions come from the head's own QSA cache offset
+/// (`mtp_position_mode="cache"`), so no token ids are needed.
+pub fn load_mtp<'a>(pack: &'a Pack, precision: Precision) -> Result<MtpLayer<'a>> {
+    let layer_prefix = "mtp.layers.0";
+    let attn_hc = HcWeights::load_with_prefix(pack, layer_prefix, "attn")
+        .with_context(|| format!("load {layer_prefix} attention hyper-connection"))?;
+    let qsa = Qsa::new_with_prefix(
+        pack,
+        &format!("{layer_prefix}.self_attn"),
+        MTP_GROUP_SIZE,
+    )
+    .with_context(|| format!("load {layer_prefix} QSA"))?;
+    let mlp_hc = HcWeights::load_with_prefix(pack, layer_prefix, "mlp")
+        .with_context(|| format!("load {layer_prefix} MLP hyper-connection"))?;
+    let moe = MoeWeights::open_with_prefix(
+        pack,
+        &format!("{layer_prefix}.mlp"),
+        MTP_GROUP_SIZE,
+        crate::mtp::MTP_DENSE_GROUP_SIZE,
+        precision,
+    )
+    .with_context(|| format!("load {layer_prefix} MoE"))?;
+    Ok(MtpLayer::new(precision, attn_hc, qsa, mlp_hc, moe))
 }
 
 /// Match `mx.argpartition(probs, kth=-8)[..., -8:]` on the reference backend:

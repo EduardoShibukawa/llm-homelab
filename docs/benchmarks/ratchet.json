@@ -410,6 +410,83 @@
           "to": 0.01707421365161474
         }
       ]
+    },
+    {
+      "name": "S9.P3.kl_oracle_engine_f32",
+      "file": "docs/tasks/TASK-002-artifacts/dumps/v2/compare_S9.json",
+      "kind": "path",
+      "path": [
+        "prompts",
+        "P3",
+        "kl_oracle_engine_f32"
+      ],
+      "direction": "min",
+      "best": 0.10123243983629299,
+      "eps": 1e-06
+    },
+    {
+      "name": "S9.P3.kl_oracle_engine_bf16emu",
+      "file": "docs/tasks/TASK-002-artifacts/dumps/v2/compare_S9.json",
+      "kind": "path",
+      "path": [
+        "prompts",
+        "P3",
+        "kl_oracle_engine_bf16emu"
+      ],
+      "direction": "min",
+      "best": 0.155248058501907,
+      "eps": 1e-06
+    },
+    {
+      "name": "S9.P3.kl_oracle_mlx",
+      "file": "docs/tasks/TASK-002-artifacts/dumps/v2/compare_S9.json",
+      "kind": "path",
+      "path": [
+        "prompts",
+        "P3",
+        "kl_oracle_mlx"
+      ],
+      "direction": "min",
+      "best": 0.14187457420096825,
+      "eps": 1e-06,
+      "baseline_mlx": 0.14187457420096825,
+      "reference_only": true
+    },
+    {
+      "name": "V0.dispatch_encode_us",
+      "file": "docs/tasks/TASK-003-artifacts/bench_V0b.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "V0.dispatch_encode_us"
+      ],
+      "direction": "min",
+      "best": 0.206993,
+      "eps": 0.0
+    },
+    {
+      "name": "V0.gemv_spike_real_gbps",
+      "file": "docs/tasks/TASK-003-artifacts/bench_V0b.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "V0.gemv_spike_real_gbps"
+      ],
+      "direction": "max",
+      "best": 341.75944596136884,
+      "eps": 0.0
+    },
+    {
+      "name": "V0.nocopy_rss_delta_bytes",
+      "file": "docs/tasks/TASK-003-artifacts/bench_V0b.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "V0.nocopy_rss_delta_bytes"
+      ],
+      "direction": "min",
+      "best": 32768.0,
+      "eps": 0.0
     }
   ],
   "targets": {

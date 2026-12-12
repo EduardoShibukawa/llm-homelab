@@ -14,6 +14,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, anyhow, bail};
+use backend::BufferHandle;
 use loader::{DType, IndexJson};
 use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
@@ -23,8 +24,9 @@ use backend::{MetalContext, NoCopyRegion};
 
 /// Extra files that live outside the safetensors index.
 const EXTRA_FILES: [&str; 1] = ["mtp.safetensors"];
-/// Files read only by the CPU (PLE sidecar): mapped by the pack original, lido
-/// pela CPU e, por não ser múltiplo da página, nunca vai para a GPU.
+/// Files read only by the CPU (PLE sidecar): mapeado pelo pack original, lido
+/// pela CPU e, por não ser múltiplo da página, nunca vai para a GPU. É o único
+/// caso em que um arquivo pode falhar o mapeamento sem derrubar o pack.
 const CPU_ONLY_FILES: [&str; 1] = ["ngram-table.safetensors"];
 
 fn is_cpu_only(name: &str) -> bool {
@@ -35,7 +37,10 @@ fn is_cpu_only(name: &str) -> bool {
 pub struct GpuTensor {
     pub name: String,
     pub file: String,
-    pub buffer: Retained<ProtocolObject<dyn MTLBuffer>>,
+    /// Buffer + dono da memória (o `mmap` do pack). O handle mantém o
+    /// mapeamento vivo enquanto o tensor existir, inclusive depois de o
+    /// `GpuPack` ser destruído (correção P1 do juiz da V0b).
+    pub buffer: BufferHandle,
     /// Byte offset inside `buffer` (equals the offset inside the file).
     pub offset: usize,
     pub shape: Vec<usize>,
@@ -43,9 +48,35 @@ pub struct GpuTensor {
 }
 
 impl GpuTensor {
-    /// Handle do buffer (o campo `buffer` continua público para construção).
+    /// Tensor sobre um buffer que **não** vem do pack: ativações da arena,
+    /// buffers copiados e tensores sintéticos de teste. Não há mapeamento a
+    /// manter vivo, então o handle é `detached`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn detached(
+        name: impl Into<String>,
+        file: impl Into<String>,
+        buffer: Retained<ProtocolObject<dyn MTLBuffer>>,
+        offset: usize,
+        shape: Vec<usize>,
+        dtype: DType,
+    ) -> Self {
+        Self {
+            name: name.into(),
+            file: file.into(),
+            buffer: BufferHandle::detached(buffer),
+            offset,
+            shape,
+            dtype,
+        }
+    }
+
     pub fn buffer(&self) -> &ProtocolObject<dyn MTLBuffer> {
-        &self.buffer
+        self.buffer.buffer()
+    }
+
+    /// True quando o tensor lê direto do mmap do pack (sem cópia).
+    pub fn is_no_copy(&self) -> bool {
+        self.buffer.is_no_copy()
     }
 
     pub fn elements(&self) -> usize {
@@ -96,17 +127,22 @@ impl GpuTensor {
 
 pub struct GpuPack {
     root: PathBuf,
-    regions: BTreeMap<String, NoCopyRegion>,
+    // `tensors` antes de `regions`: cada tensor carrega o `Arc` do mapeamento,
+    // então a ordem já não decide a vida do mmap — mas destruir os handles
+    // antes das regiões é a ordem defensiva correta (drop em ordem de
+    // declaração).
     tensors: BTreeMap<String, GpuTensor>,
+    regions: BTreeMap<String, NoCopyRegion>,
     skipped_files: Vec<String>,
 }
 
 impl GpuPack {
     /// Map every shard listed in the index (plus `mtp.safetensors`).
     ///
-    /// Files that are not page aligned are skipped with a note in
-    /// [`Self::skipped_files`]; the aligned pack never triggers this, the
-    /// original pack triggers it everywhere.
+    /// **Nenhum shard de peso é silenciosamente omitido** (correção P2 do juiz
+    /// da V0b): falha de mapeamento de arquivo obrigatório aborta com erro.
+    /// [`Self::skipped_files`] reserva-se aos arquivos explicitamente só de CPU
+    /// (`ngram-table.safetensors`), que ficam na CPU mesmo.
     pub fn open(ctx: &MetalContext, root: impl AsRef<Path>) -> Result<Self> {
         Self::open_with_residency(ctx, root, None)
     }
@@ -146,15 +182,10 @@ impl GpuPack {
             if !path.exists() {
                 bail!("pack shard {} is listed but missing", path.display());
             }
-            match NoCopyRegion::open_with_residency(ctx, &path, residency) {
-                Ok(region) => {
-                    regions.insert(name.clone(), region);
-                }
-                Err(error) => {
-                    skipped_files.push(name.clone());
-                    eprintln!("gpu pack: skipping {}: {error}", path.display());
-                }
-            }
+            // Obrigatório: qualquer falha aqui é fatal (nada de skip silencioso).
+            let region = NoCopyRegion::open_with_residency(ctx, &path, residency)
+                .with_context(|| format!("cannot map pack shard {}", path.display()))?;
+            regions.insert(name.clone(), region);
         }
         for name in CPU_ONLY_FILES {
             let path = root.join(name);
@@ -166,8 +197,13 @@ impl GpuPack {
                     regions.insert(name.to_string(), region);
                 }
                 Err(error) => {
+                    // Único skip permitido: arquivo só de CPU (o sidecar n-gram
+                    // não é múltiplo da página e continua na CPU).
                     skipped_files.push(name.to_string());
-                    eprintln!("gpu pack: skipping {}: {error}", path.display());
+                    eprintln!(
+                        "gpu pack: skipping CPU-only {}: {error}",
+                        path.display()
+                    );
                 }
             }
         }
@@ -207,8 +243,8 @@ impl GpuPack {
 
         Ok(Self {
             root,
-            regions,
             tensors,
+            regions,
             skipped_files,
         })
     }
@@ -384,6 +420,94 @@ mod tests {
         // offset absoluto = 8 (len do header) + data_offsets[0]
         assert_eq!(*offset, 8 + header_bytes.len() as u64 as usize);
         assert_eq!(*len, 8);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Pack minúsculo (16 KiB, múltiplo da página) em diretório temporário.
+    /// O header é preenchido com espaços até que o início dos dados fique
+    /// alinhado em 4 B (a V0a alinha em 256 B no pack real).
+    fn tiny_pack(dir: &Path) -> Vec<u8> {
+        let mut header = br#"{"w":{"dtype":"U32","shape":[4],"data_offsets":[0,16]}}"#.to_vec();
+        while (8 + header.len()) % 4 != 0 {
+            header.push(b' ');
+        }
+        let payload: Vec<u8> = (0..4u32).flat_map(|v| v.to_le_bytes()).collect();
+        assert!(8 + header.len() + payload.len() <= 16_384);
+        let mut file = Vec::with_capacity(16_384);
+        file.extend_from_slice(&(header.len() as u64).to_le_bytes());
+        file.extend_from_slice(&header);
+        file.extend_from_slice(&payload);
+        file.resize(16_384, b' ');
+        std::fs::write(dir.join("model.safetensors"), &file).unwrap();
+        file
+    }
+
+    /// Regressão P1 do juiz: um `GpuTensor` clonado continua legível **depois**
+    /// de o `GpuPack` (dono do mmap) ser destruído. Sem o handle, a leitura
+    /// abaixo seria um access-after-unmap.
+    #[test]
+    fn cloned_tensor_outlives_the_pack() {
+        let ctx = match MetalContext::new() {
+            Ok(ctx) => ctx,
+            Err(error) => {
+                eprintln!("skip: no Metal device ({error})");
+                return;
+            }
+        };
+        let dir = std::env::temp_dir().join(format!("gpu-pack-life-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = tiny_pack(&dir);
+
+        let tensor = {
+            let pack = GpuPack::open(&ctx, &dir).unwrap();
+            let tensor = pack.tensor("w").unwrap().clone();
+            drop(pack); // dono do mapeamento destruído antes do tensor
+            tensor
+        };
+        assert!(tensor.is_no_copy());
+        assert_eq!(tensor.shape, vec![4usize]);
+        assert_eq!(tensor.byte_len(), 16);
+        // Os 4 u32 do header continuam sendo os que estão no arquivo.
+        assert_eq!(tensor.as_u32(), &[0u32, 1, 2, 3]);
+        // E o inicio do buffer é o começo do arquivo (offset 0 do tensor).
+        let visible =
+            unsafe { std::slice::from_raw_parts(tensor.buffer().contents().as_ptr() as *const u8, 8) };
+        assert_eq!(visible, &file[..8]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Regressão P2 do juiz: shard obrigatório que não pode ser mapeado é erro
+    /// fatal, não skip silencioso.
+    #[test]
+    fn required_shard_failure_is_fatal() {
+        let ctx = match MetalContext::new() {
+            Ok(ctx) => ctx,
+            Err(error) => {
+                eprintln!("skip: no Metal device ({error})");
+                return;
+            }
+        };
+        let dir = std::env::temp_dir().join(format!("gpu-pack-bad-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // índice aponta para um shard que existe mas não é múltiplo da página
+        std::fs::write(dir.join("model.safetensors"), vec![0u8; 999]).unwrap();
+        let index = serde_json::json!({
+            "metadata": {"total_size": 999},
+            "weight_map": {"w.weight": "model.safetensors"}
+        });
+        std::fs::write(
+            dir.join("model.safetensors.index.json"),
+            serde_json::to_vec(&index).unwrap(),
+        )
+        .unwrap();
+        let error = GpuPack::open(&ctx, &dir)
+            .err()
+            .expect("shard obrigatório desalinhado não pode ser silenciosamente omitido");
+        let message = format!("{error:#}");
+        assert!(
+            message.contains("cannot map pack shard"),
+            "erro inesperado: {message}"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

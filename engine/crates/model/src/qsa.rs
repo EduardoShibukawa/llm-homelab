@@ -40,6 +40,8 @@ pub struct QsaOutput {
 pub struct Qsa<'a> {
     pack: &'a Pack,
     layer: usize,
+    base: String,
+    group_size: usize,
     q_proj: QLinear<'a>,
     k_proj: QLinear<'a>,
     v_proj: QLinear<'a>,
@@ -50,11 +52,27 @@ pub struct Qsa<'a> {
 
 impl<'a> Qsa<'a> {
     pub fn new(pack: &'a Pack, layer: usize) -> Result<Self> {
-        let base = format!("language_model.model.layers.{layer}.self_attn");
-        let q_proj = QLinear::new(pack, &format!("{base}.q_proj"), GROUP_SIZE)?;
-        let k_proj = QLinear::new(pack, &format!("{base}.k_proj"), GROUP_SIZE)?;
-        let v_proj = QLinear::new(pack, &format!("{base}.v_proj"), GROUP_SIZE)?;
-        let o_proj = QLinear::new(pack, &format!("{base}.o_proj"), GROUP_SIZE)?;
+        let mut qsa = Self::new_with_prefix(
+            pack,
+            &format!("language_model.model.layers.{layer}.self_attn"),
+            GROUP_SIZE,
+        )
+        .with_context(|| format!("load layer {layer} QSA"))?;
+        qsa.layer = layer;
+        Ok(qsa)
+    }
+
+    /// Load the QSA of any tensor prefix with an explicit quantization group
+    /// size. The trunk layers are uniformly group-64; the MTP head's own
+    /// layer (`mtp.layers.0.self_attn`) ships group-32, so its prefix and
+    /// group size are parameters. Shapes and norms are validated exactly as
+    /// `new` does.
+    pub fn new_with_prefix(pack: &'a Pack, prefix: &str, group_size: usize) -> Result<Self> {
+        let base = prefix.to_string();
+        let q_proj = QLinear::new(pack, &format!("{base}.q_proj"), group_size)?;
+        let k_proj = QLinear::new(pack, &format!("{base}.k_proj"), group_size)?;
+        let v_proj = QLinear::new(pack, &format!("{base}.v_proj"), group_size)?;
+        let o_proj = QLinear::new(pack, &format!("{base}.o_proj"), group_size)?;
         let (q_norm, q_norm_shape) = read_f32_tensor(pack, &format!("{base}.q_norm.weight"))?;
         let (k_norm, k_norm_shape) = read_f32_tensor(pack, &format!("{base}.k_norm.weight"))?;
 
@@ -82,19 +100,21 @@ impl<'a> Qsa<'a> {
         ];
         for (actual, expected, label) in expected {
             if actual != expected {
-                bail!("layer {layer} {label} is {actual}, expected {expected}");
+                bail!("{base} {label} is {actual}, expected {expected}");
             }
         }
         if q_norm_shape != [HEAD_DIM] || k_norm_shape != [HEAD_DIM] {
             bail!(
-                "layer {layer} q/k norm shapes must be [{HEAD_DIM}], got {:?} and {:?}",
+                "{base} q/k norm shapes must be [{HEAD_DIM}], got {:?} and {:?}",
                 q_norm_shape,
                 k_norm_shape
             );
         }
         Ok(Self {
             pack,
-            layer,
+            layer: 0,
+            base,
+            group_size,
             q_proj,
             k_proj,
             v_proj,
@@ -106,6 +126,16 @@ impl<'a> Qsa<'a> {
 
     pub fn layer(&self) -> usize {
         self.layer
+    }
+
+    /// Tensor prefix this QSA was loaded from (`...self_attn`).
+    pub fn prefix(&self) -> &str {
+        &self.base
+    }
+
+    /// Quantization group size of the loaded projections.
+    pub fn group_size(&self) -> usize {
+        self.group_size
     }
 
     /// Run dense QSA with f32 norms/RoPE and native MLX kernel boundaries.
@@ -130,15 +160,15 @@ impl<'a> Qsa<'a> {
             .context("QSA input size overflow")?;
         if x.len() != expected_input {
             bail!(
-                "layer {} QSA input length mismatch: got {}, expected {expected_input} for [rows={rows}, hidden={HIDDEN_SIZE}]",
-                self.layer,
+                "{} QSA input length mismatch: got {}, expected {expected_input} for [rows={rows}, hidden={HIDDEN_SIZE}]",
+                self.base,
                 x.len()
             );
         }
         if cache.kv_heads() != NUM_KV_HEADS || cache.head_dim() != HEAD_DIM {
             bail!(
-                "layer {} QSA cache geometry mismatch: got [{}, {}], expected [{NUM_KV_HEADS}, {HEAD_DIM}]",
-                self.layer,
+                "{} QSA cache geometry mismatch: got [{}, {}], expected [{NUM_KV_HEADS}, {HEAD_DIM}]",
+                self.base,
                 cache.kv_heads(),
                 cache.head_dim()
             );
@@ -271,17 +301,28 @@ impl<'a> Qsa<'a> {
         rows: usize,
         precision: Precision,
     ) -> Result<Vec<f32>> {
-        let base = format!(
-            "language_model.model.layers.{}.self_attn.{name}",
-            self.layer
-        );
-        quantized_projection_with_precision(self.pack, projection, &base, x, rows, Some(precision))
+        let base = format!("{}.{name}", self.base);
+        quantized_projection_with_precision(
+            self.pack,
+            projection,
+            &base,
+            x,
+            rows,
+            Some(precision),
+            self.group_size,
+        )
     }
 }
 
 /// Quantized projection honoring the MLX 0.32.2 dispatch in both modes:
 /// `Bf16Emu` reproduces `qmv`/`qmv_wide`/`qmm(_splitk)` bit-for-bit, `F32`
 /// keeps the scalar float path of `QLinear::forward`.
+///
+/// `group_size` selects the emulation: the trunk (and everything else with the
+/// pack's uniform group-64) goes through `mlx_emu::qk::QMat`, while explicit
+/// non-64 groups (the MTP head's group-32 projections) go through the
+/// group-parameterized port in `crate::mtp::qk32`, which `parity_v13a_mtp`
+/// proves bit-identical to `qk` on the group-64 trunk tensors.
 fn quantized_projection_with_precision(
     pack: &Pack,
     projection: &QLinear<'_>,
@@ -289,14 +330,20 @@ fn quantized_projection_with_precision(
     x: &[f32],
     rows: usize,
     precision: Option<Precision>,
+    group_size: usize,
 ) -> Result<Vec<f32>> {
     let _ = (projection.group_size(), projection.bits());
     // As approved in S4b, the MLX kernel boundaries of the projections
     // (qmv/qmv_wide/qmm with BF16 split-k partials) are physical and apply
     // to both modes; `F32` only keeps norms/RoPE in f32.
     let _ = precision;
-    let matrix = qk::QMat::from_pack(pack, base)?;
-    Ok(qk::forward(&matrix, x, rows))
+    if group_size == GROUP_SIZE {
+        let matrix = qk::QMat::from_pack(pack, base)?;
+        Ok(qk::forward(&matrix, x, rows))
+    } else {
+        let matrix = crate::mtp::qk32::Mat::from_pack(pack, base, group_size)?;
+        Ok(matrix.forward(x, rows))
+    }
 }
 
 fn sigmoid_f32(value: f32) -> f32 {

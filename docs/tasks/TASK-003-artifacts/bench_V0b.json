@@ -21,8 +21,8 @@
   "nocopy": {
     "probe_file": "model-00002-of-00005.safetensors",
     "probe_bytes": 4294885376,
-    "rss_before_bytes": 12926976,
-    "rss_after_bytes": 12959744,
+    "rss_before_bytes": 12910592,
+    "rss_after_bytes": 12943360,
     "rss_delta_bytes": 32768,
     "rss_limit_bytes": 52428800,
     "pass": true
@@ -40,17 +40,20 @@
     "skipped_files": [
       "ngram-table.safetensors"
     ],
+    "skipped_non_cpu_only": [],
     "tensors": 2116,
+    "index_tensors": 2058,
+    "missing_index_tensors": 0,
     "tensors_aligned_256b": 2116,
     "largest_file_bytes": 4294885376
   },
   "dispatch": {
     "trivial_dispatches": 1000,
-    "trivial_encode_us_per_dispatch": 0.176506,
-    "trivial_gpu_us_per_dispatch": 3.4287084126845,
+    "trivial_encode_us_per_dispatch": 0.206993,
+    "trivial_gpu_us_per_dispatch": 2.8271249029785395,
     "realistic_dispatches": 1000,
-    "realistic_encode_us_per_dispatch": 0.29124099999999997,
-    "realistic_gpu_us_per_dispatch": 11.064999969676135,
+    "realistic_encode_us_per_dispatch": 0.312359,
+    "realistic_gpu_us_per_dispatch": 10.689083370380104,
     "encode_target_us": 5.0,
     "encode_gate_us": 10.0,
     "pass": true,
@@ -65,18 +68,18 @@
     "bytes_per_dispatch": 9445376,
     "tensors_per_chain": 30,
     "repetitions": 21,
-    "chain_gpu_ms_p50": 0.8917499799281359,
-    "chain_gpu_us_per_dispatch": 29.724999330937862,
-    "chain_gbps_p50": 317.7586614836094,
-    "chain_gbps_min": 283.4439575693025,
-    "single_tensor_gpu_us_per_dispatch": 18.59108335338533,
-    "single_tensor_gbps": 508.05947240724146,
+    "chain_gpu_ms_p50": 0.8291249396279454,
+    "chain_gpu_us_per_dispatch": 27.63749798759818,
+    "chain_gbps_p50": 341.75944596136884,
+    "chain_gbps_min": 329.489849275382,
+    "single_tensor_gpu_us_per_dispatch": 16.102666617371142,
+    "single_tensor_gbps": 586.5721637564409,
     "gbps_target": 250.0,
     "pass": true
   },
   "metrics": {
-    "V0.dispatch_encode_us": 0.176506,
-    "V0.gemv_spike_real_gbps": 317.7586614836094,
+    "V0.dispatch_encode_us": 0.206993,
+    "V0.gemv_spike_real_gbps": 341.75944596136884,
     "V0.nocopy_rss_delta_bytes": 32768,
     "V0.mapped_pack_bytes": 21652324352
   },
@@ -90,8 +93,8 @@
         "has_unified_memory": true
       },
       "pass": true,
-      "rss_before_bytes": 12976128,
-      "rss_after_bytes": 13008896,
+      "rss_before_bytes": 12861440,
+      "rss_after_bytes": 12894208,
       "rss_delta_bytes": 32768,
       "mapped_bytes": 21652324352,
       "mapped_files": [
@@ -103,25 +106,35 @@
         "mtp.safetensors"
       ],
       "mapped_tensors": 2116,
+      "index_tensors": 2058,
+      "missing_index_tensors": 0,
       "tensors_aligned_256b": 2116,
       "skipped_files": [
         "ngram-table.safetensors"
       ],
+      "skipped_non_cpu_only": [],
       "largest_file_bytes": 4294885376,
+      "lifetime": {
+        "escaped_tensor": "mtp.layers.0.self_attn.q_proj.weight",
+        "escaped_bytes": 8388608,
+        "bytes_match_file_after_owner_drop": true,
+        "gpu_read_after_owner_drop": "mismatch_frac=1.221e-4 max_ulp_bf16=1 rel_l2=1.639e-7 pass=true",
+        "owner_dropped_before_dispatch": true
+      },
       "gemv_rows": 8192,
       "gemv_k": 2048,
       "gemv_bytes_per_dispatch": 9445376,
       "gemv_tensors_per_chain": 30,
-      "dispatch_encode_us": 0.228217,
-      "dispatch_encode_us_realistic": 0.369178,
-      "dispatch_gpu_us_trivial": 2.720583346672356,
-      "dispatch_gpu_us_realistic": 11.064999969676135,
-      "gemv_chain_gpu_ms_p50": 0.9930833475664258,
-      "gemv_us_per_dispatch": 33.10277825221419,
-      "gemv_gbps_p50": 285.3348419288104,
-      "gemv_gbps_min": 262.0278584135634,
-      "gemv_gbps_single": 460.8268537606889,
-      "gemv_single_us_per_dispatch": 20.496583310887218,
+      "dispatch_encode_us": 0.206993,
+      "dispatch_encode_us_realistic": 0.312359,
+      "dispatch_gpu_us_trivial": 2.8271249029785395,
+      "dispatch_gpu_us_realistic": 10.689083370380104,
+      "gemv_chain_gpu_ms_p50": 0.8523749420419335,
+      "gemv_us_per_dispatch": 28.41249806806445,
+      "gemv_gbps_p50": 332.43736532327546,
+      "gemv_gbps_min": 267.5322978182208,
+      "gemv_gbps_single": 555.9878246950872,
+      "gemv_single_us_per_dispatch": 16.988458344712853,
       "determinism_bit_identical": true,
       "parity_rows": [
         {
@@ -152,6 +165,16 @@
           "max_ulp_bf16": 0,
           "rel_l2": 0.0,
           "max_abs": 0.0,
+          "pass": true
+        },
+        {
+          "test": "V0b.gemv_escaped_after_pack_drop",
+          "tensor": "mtp.layers.0.self_attn.q_proj (g32, dono do mmap destruído antes do dispatch)",
+          "tier": "T1",
+          "mismatch_frac": 0.0001220703125,
+          "max_ulp_bf16": 1,
+          "rel_l2": 1.6386070538836646e-7,
+          "max_abs": 1.4901161193847656e-8,
           "pass": true
         }
       ]
@@ -165,8 +188,8 @@
         "has_unified_memory": true
       },
       "pass": true,
-      "rss_before_bytes": 12894208,
-      "rss_after_bytes": 12926976,
+      "rss_before_bytes": 12910592,
+      "rss_after_bytes": 12943360,
       "rss_delta_bytes": 32768,
       "mapped_bytes": 21652324352,
       "mapped_files": [
@@ -178,25 +201,35 @@
         "mtp.safetensors"
       ],
       "mapped_tensors": 2116,
+      "index_tensors": 2058,
+      "missing_index_tensors": 0,
       "tensors_aligned_256b": 2116,
       "skipped_files": [
         "ngram-table.safetensors"
       ],
+      "skipped_non_cpu_only": [],
       "largest_file_bytes": 4294885376,
+      "lifetime": {
+        "escaped_tensor": "mtp.layers.0.self_attn.q_proj.weight",
+        "escaped_bytes": 8388608,
+        "bytes_match_file_after_owner_drop": true,
+        "gpu_read_after_owner_drop": "mismatch_frac=1.221e-4 max_ulp_bf16=1 rel_l2=1.639e-7 pass=true",
+        "owner_dropped_before_dispatch": true
+      },
       "gemv_rows": 8192,
       "gemv_k": 2048,
       "gemv_bytes_per_dispatch": 9445376,
       "gemv_tensors_per_chain": 30,
-      "dispatch_encode_us": 0.168827,
-      "dispatch_encode_us_realistic": 0.29124099999999997,
-      "dispatch_gpu_us_trivial": 3.4287084126845,
-      "dispatch_gpu_us_realistic": 9.340249933302402,
-      "gemv_chain_gpu_ms_p50": 0.8917499799281359,
-      "gemv_us_per_dispatch": 29.724999330937862,
-      "gemv_gbps_p50": 317.7586614836094,
-      "gemv_gbps_min": 303.26291343937714,
-      "gemv_gbps_single": 508.05947240724146,
-      "gemv_single_us_per_dispatch": 18.59108335338533,
+      "dispatch_encode_us": 0.207123,
+      "dispatch_encode_us_realistic": 0.302095,
+      "dispatch_gpu_us_trivial": 2.8309583431109786,
+      "dispatch_gpu_us_realistic": 10.845249984413384,
+      "gemv_chain_gpu_ms_p50": 0.8291249396279454,
+      "gemv_us_per_dispatch": 27.63749798759818,
+      "gemv_gbps_p50": 341.75944596136884,
+      "gemv_gbps_min": 329.489849275382,
+      "gemv_gbps_single": 586.5721637564409,
+      "gemv_single_us_per_dispatch": 16.102666617371142,
       "determinism_bit_identical": true,
       "parity_rows": [
         {
@@ -227,6 +260,16 @@
           "max_ulp_bf16": 0,
           "rel_l2": 0.0,
           "max_abs": 0.0,
+          "pass": true
+        },
+        {
+          "test": "V0b.gemv_escaped_after_pack_drop",
+          "tensor": "mtp.layers.0.self_attn.q_proj (g32, dono do mmap destruído antes do dispatch)",
+          "tier": "T1",
+          "mismatch_frac": 0.0001220703125,
+          "max_ulp_bf16": 1,
+          "rel_l2": 1.6386070538836646e-7,
+          "max_abs": 1.4901161193847656e-8,
           "pass": true
         }
       ]
@@ -240,8 +283,8 @@
         "has_unified_memory": true
       },
       "pass": true,
-      "rss_before_bytes": 12926976,
-      "rss_after_bytes": 12959744,
+      "rss_before_bytes": 12910592,
+      "rss_after_bytes": 12943360,
       "rss_delta_bytes": 32768,
       "mapped_bytes": 21652324352,
       "mapped_files": [
@@ -253,25 +296,35 @@
         "mtp.safetensors"
       ],
       "mapped_tensors": 2116,
+      "index_tensors": 2058,
+      "missing_index_tensors": 0,
       "tensors_aligned_256b": 2116,
       "skipped_files": [
         "ngram-table.safetensors"
       ],
+      "skipped_non_cpu_only": [],
       "largest_file_bytes": 4294885376,
+      "lifetime": {
+        "escaped_tensor": "mtp.layers.0.self_attn.q_proj.weight",
+        "escaped_bytes": 8388608,
+        "bytes_match_file_after_owner_drop": true,
+        "gpu_read_after_owner_drop": "mismatch_frac=1.221e-4 max_ulp_bf16=1 rel_l2=1.639e-7 pass=true",
+        "owner_dropped_before_dispatch": true
+      },
       "gemv_rows": 8192,
       "gemv_k": 2048,
       "gemv_bytes_per_dispatch": 9445376,
       "gemv_tensors_per_chain": 30,
-      "dispatch_encode_us": 0.176506,
-      "dispatch_encode_us_realistic": 0.286254,
-      "dispatch_gpu_us_trivial": 3.44437500461936,
-      "dispatch_gpu_us_realistic": 12.341583264060318,
-      "gemv_chain_gpu_ms_p50": 0.891083269380033,
-      "gemv_us_per_dispatch": 29.7027756460011,
-      "gemv_gbps_p50": 317.9964092437144,
-      "gemv_gbps_min": 283.4439575693025,
-      "gemv_gbps_single": 574.7868210854508,
-      "gemv_single_us_per_dispatch": 16.43283327575773,
+      "dispatch_encode_us": 0.206255,
+      "dispatch_encode_us_realistic": 0.316635,
+      "dispatch_gpu_us_trivial": 2.824625000357628,
+      "dispatch_gpu_us_realistic": 8.834666688926518,
+      "gemv_chain_gpu_ms_p50": 0.7971250452101231,
+      "gemv_us_per_dispatch": 26.570834840337437,
+      "gemv_gbps_p50": 355.47908286497966,
+      "gemv_gbps_min": 334.2017065192163,
+      "gemv_gbps_single": 613.3643168330857,
+      "gemv_single_us_per_dispatch": 15.399291645735502,
       "determinism_bit_identical": true,
       "parity_rows": [
         {
@@ -302,6 +355,16 @@
           "max_ulp_bf16": 0,
           "rel_l2": 0.0,
           "max_abs": 0.0,
+          "pass": true
+        },
+        {
+          "test": "V0b.gemv_escaped_after_pack_drop",
+          "tensor": "mtp.layers.0.self_attn.q_proj (g32, dono do mmap destruído antes do dispatch)",
+          "tier": "T1",
+          "mismatch_frac": 0.0001220703125,
+          "max_ulp_bf16": 1,
+          "rel_l2": 1.6386070538836646e-7,
+          "max_abs": 1.4901161193847656e-8,
           "pass": true
         }
       ]

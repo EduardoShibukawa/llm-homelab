@@ -1,0 +1,24 @@
+{
+ "metrics": [
+  {
+   "name": "V13a.mtp.draft1_top1_vs_mtplx",
+   "file": "docs/tasks/TASK-003-artifacts/compare_V13a.json",
+   "kind": "path",
+   "path": ["draft1", "top1_agreement"],
+   "direction": "max",
+   "best": 1.0,
+   "eps": 1e-06,
+   "note": "Concordância de top-1 dos logits de draft depth 1 (teacher-forced, P3, 156 posições) contra a captura MTPLX eager, nas 139 posições elegíveis (margem >= 2 ULP bf16). Piso da fatia: 0.97."
+  },
+  {
+   "name": "V13a.mtp.draft1_mean_kl_vs_mtplx",
+   "file": "docs/tasks/TASK-003-artifacts/compare_V13a.json",
+   "kind": "path",
+   "path": ["draft1", "mean_kl"],
+   "direction": "min",
+   "best": 8.810925115398772e-06,
+   "eps": 1e-06,
+   "note": "KL médio (referência -> candidato) dos logits de draft depth 1 teacher-forced contra a captura MTPLX eager. Limite da fatia: 1e-2."
+  }
+ ]
+}

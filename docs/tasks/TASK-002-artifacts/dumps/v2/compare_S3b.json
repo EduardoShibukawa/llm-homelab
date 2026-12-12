@@ -116,7 +116,7 @@
       "prompt": "P2",
       "rel_l2": 0.0,
       "rows": 23,
-      "seconds": 0.586472125,
+      "seconds": 0.592248209,
       "slice": "S3b",
       "tensor": "moe_out_own",
       "test": "parity_s3b_moe"
@@ -227,7 +227,7 @@
       "prompt": "P2",
       "rel_l2": 0.0,
       "rows": 1,
-      "seconds": 0.019813417,
+      "seconds": 0.020711875,
       "slice": "S3b",
       "tensor": "moe_out_own",
       "test": "parity_s3b_moe"
@@ -360,7 +360,7 @@
       "prompt": "P2",
       "rel_l2": 0.0,
       "rows": 23,
-      "seconds": 0.44057675,
+      "seconds": 0.442630667,
       "slice": "S3b",
       "tensor": "moe_out_own",
       "test": "parity_s3b_moe"
@@ -471,7 +471,7 @@
       "prompt": "P2",
       "rel_l2": 0.0,
       "rows": 1,
-      "seconds": 0.028041167,
+      "seconds": 0.027086,
       "slice": "S3b",
       "tensor": "moe_out_own",
       "test": "parity_s3b_moe"
@@ -604,7 +604,7 @@
       "prompt": "P2",
       "rel_l2": 0.0,
       "rows": 23,
-      "seconds": 0.336517709,
+      "seconds": 0.565597166,
       "slice": "S3b",
       "tensor": "moe_out_own",
       "test": "parity_s3b_moe"
@@ -715,7 +715,7 @@
       "prompt": "P2",
       "rel_l2": 0.0,
       "rows": 1,
-      "seconds": 0.020179,
+      "seconds": 0.020046292,
       "slice": "S3b",
       "tensor": "moe_out_own",
       "test": "parity_s3b_moe"
@@ -945,7 +945,7 @@
       "prompt": "P2",
       "rel_l2": 0.01012943485022632,
       "rows": 23,
-      "seconds": 0.203240459,
+      "seconds": 0.203088042,
       "slice": "S3b",
       "tensor": "moe_out_own",
       "test": "parity_s3b_moe"
@@ -1056,7 +1056,7 @@
       "prompt": "P2",
       "rel_l2": 0.0044984970463784685,
       "rows": 1,
-      "seconds": 0.016423958,
+      "seconds": 0.016241042,
       "slice": "S3b",
       "tensor": "moe_out_own",
       "test": "parity_s3b_moe"
@@ -1310,7 +1310,7 @@
       "prompt": "P2",
       "rel_l2": 0.08820783394206468,
       "rows": 23,
-      "seconds": 0.140049209,
+      "seconds": 0.140063,
       "slice": "S3b",
       "tensor": "moe_out_own",
       "test": "parity_s3b_moe"
@@ -1421,7 +1421,7 @@
       "prompt": "P2",
       "rel_l2": 0.012689240467982197,
       "rows": 1,
-      "seconds": 0.016245375,
+      "seconds": 0.016521167,
       "slice": "S3b",
       "tensor": "moe_out_own",
       "test": "parity_s3b_moe"
@@ -1675,7 +1675,7 @@
       "prompt": "P2",
       "rel_l2": 0.027991112753274504,
       "rows": 23,
-      "seconds": 0.187158583,
+      "seconds": 0.187785041,
       "slice": "S3b",
       "tensor": "moe_out_own",
       "test": "parity_s3b_moe"
@@ -1786,7 +1786,7 @@
       "prompt": "P2",
       "rel_l2": 0.006978757768718886,
       "rows": 1,
-      "seconds": 0.016303833,
+      "seconds": 0.016828542,
       "slice": "S3b",
       "tensor": "moe_out_own",
       "test": "parity_s3b_moe"

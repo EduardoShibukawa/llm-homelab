@@ -4,7 +4,7 @@ pub mod pipeline;
 pub mod recorder;
 
 pub use metal::{DispatchShape, MetalContext, Pipeline};
-pub use nocopy::{MACOS_PAGE_SIZE, NoCopyRegion, page_size};
+pub use nocopy::{BufferHandle, MACOS_PAGE_SIZE, NoCopyRegion, page_size};
 pub use pipeline::{ConstValue, PipelineCache, PipelineKey};
 pub use recorder::{Recorder, RecorderStats};
 

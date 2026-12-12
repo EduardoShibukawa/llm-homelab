@@ -67,7 +67,7 @@ pub mod prefill;
 pub mod spec;
 pub mod verify;
 
-pub use backend::{MetalContext, NoCopyRegion};
+pub use backend::{BufferHandle, MetalContext, NoCopyRegion};
 pub use harness::{ParityRow, Tier, compare};
 pub use pack::{GpuPack, GpuTensor};
 

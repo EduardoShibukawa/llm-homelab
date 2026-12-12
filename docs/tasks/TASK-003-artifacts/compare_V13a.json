@@ -1,0 +1,131 @@
+{
+  "determinism": {
+    "bit_identical": true
+  },
+  "draft1": {
+    "mean_kl": 8.810925115398772e-6,
+    "near_tie_positions": 17,
+    "pass": true,
+    "top1_agreement": 1.0,
+    "top1_eligible": 139,
+    "top1_matched": 139
+  },
+  "draft2": {
+    "layer_rel_l2": 0.011919637575039737,
+    "mean_kl": 0.00018310157742247162,
+    "pass": true,
+    "top1_agreement": 1.0
+  },
+  "dumps": "/Users/shibuka/.cache/llm-homelab/dumps/v2/MTP",
+  "elapsed_seconds": 40.446709834,
+  "failures": [],
+  "greedy_replay": {
+    "calls": 64,
+    "draft1_mean_kl": 0.0021443688916596036,
+    "draft1_top1_agreement": 1.0,
+    "draft2_mean_kl": 0.0056282505494656574,
+    "draft2_top1_agreement": 1.0,
+    "replay_failures": 0,
+    "worst_cache_key_rel_l2": 0.011323669081737448,
+    "worst_layer_rel_l2": 0.1581008034019874
+  },
+  "limits": {
+    "cache": 0.0001,
+    "kl": 0.01,
+    "rel_l2": 0.01,
+    "top1": 0.97
+  },
+  "mtp_cache": {
+    "keys_rel_l2": 1.7979736133260961e-6,
+    "pass": true,
+    "values_rel_l2": 0.0
+  },
+  "mtp_layer": {
+    "pass": true,
+    "teacher_forced_rel_l2": 0.0008240007961793676
+  },
+  "pack": "/Users/shibuka/.cache/llm-homelab/pack-aligned",
+  "pass": true,
+  "prepare": [
+    {
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "prepare_hidden_norm"
+    },
+    {
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "prepare_embedding_norm"
+    },
+    {
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "prepare_embedding_proj"
+    },
+    {
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "prepare_hidden_proj"
+    },
+    {
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "prepared"
+    }
+  ],
+  "prompt_tokens": 156,
+  "qk32_vs_qk": [
+    {
+      "bits": 8,
+      "group_size": 64,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "rows": 1,
+      "tensor": "lm_head",
+      "test": "V13a.qk32_vs_qk"
+    },
+    {
+      "bits": 8,
+      "group_size": 64,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "rows": 156,
+      "tensor": "lm_head",
+      "test": "V13a.qk32_vs_qk"
+    },
+    {
+      "bits": 8,
+      "group_size": 64,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "rows": 1,
+      "tensor": "trunk_qsa_q_proj",
+      "test": "V13a.qk32_vs_qk"
+    },
+    {
+      "bits": 8,
+      "group_size": 64,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "rows": 156,
+      "tensor": "trunk_qsa_q_proj",
+      "test": "V13a.qk32_vs_qk"
+    }
+  ],
+  "test": "V13a",
+  "timing": {
+    "draft_seconds_per_call_median": 0.080025625,
+    "greedy_seconds": 10.850478792,
+    "teacher_forced_seconds": 5.286243959,
+    "teacher_forced_seconds_per_position": 0.03388617922435898
+  }
+}

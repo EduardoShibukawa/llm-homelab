@@ -155,10 +155,23 @@ pub struct HcWeights<'a> {
 impl<'a> HcWeights<'a> {
     /// Load `attn` or `mlp` hyper-connection weights directly from the pack.
     pub fn load(pack: &'a Pack, layer: usize, which: &str) -> Result<Self> {
+        Self::load_with_prefix(
+            pack,
+            &format!("language_model.model.layers.{layer}"),
+            which,
+        )
+    }
+
+    /// Load the `attn`/`mlp` hyper-connection of any layer prefix with an
+    /// explicit tensor prefix. The trunk layers live under
+    /// `language_model.model.layers.{layer}`; the MTP head's own layer lives
+    /// under `mtp.layers.0`, so the prefix is a parameter. Everything else
+    /// (geometry validation, weight reading) is unchanged.
+    pub fn load_with_prefix(pack: &'a Pack, prefix: &str, which: &str) -> Result<Self> {
         if !matches!(which, "attn" | "mlp") {
             bail!("hc weights: which must be 'attn' or 'mlp', got {which:?}");
         }
-        let base = format!("language_model.model.layers.{layer}.{which}_hyper_connection");
+        let base = format!("{prefix}.{which}_hyper_connection");
         let down = DenseBf16::new(pack, &format!("{base}.input_mix_weight_down"))?;
         let up = DenseBf16::new(pack, &format!("{base}.input_mix_weight_up"))?;
         let block_inject = DenseBf16::new(pack, &format!("{base}.block_inject_weight"))?;

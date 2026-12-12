@@ -1,5 +1,5 @@
 {
-  "elapsed_seconds": 131.5596355,
+  "elapsed_seconds": 120.959939875,
   "embedding_results": [
     {
       "cos": 1.0,
@@ -580,7 +580,7 @@
           "top1_matches": false
         }
       ],
-      "prefill_seconds": 68.127940334,
+      "prefill_seconds": 67.869860208,
       "top1_accuracy": 0.8993288590604027,
       "top1_accuracy_limit_original_informational": 0.995,
       "top1_matches": 134
@@ -1256,7 +1256,7 @@
       "top1_accuracy_limit_original_informational": 0.995,
       "top1_matches": 134
     },
-    "prefill_seconds": 43.59492425,
+    "prefill_seconds": 38.479190208,
     "report": {
       "cos": 0.9830669731994306,
       "max_abs": 10.171875,

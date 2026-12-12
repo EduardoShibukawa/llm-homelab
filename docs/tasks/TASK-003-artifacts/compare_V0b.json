@@ -31,6 +31,16 @@
       "rel_l2": 0.0,
       "max_abs": 0.0,
       "pass": true
+    },
+    {
+      "test": "V0b.gemv_escaped_after_pack_drop",
+      "tensor": "mtp.layers.0.self_attn.q_proj (g32, dono do mmap destruído antes do dispatch)",
+      "tier": "T1",
+      "mismatch_frac": 0.0001220703125,
+      "max_ulp_bf16": 1,
+      "rel_l2": 1.6386070538836646e-7,
+      "max_abs": 1.4901161193847656e-8,
+      "pass": true
     }
   ]
 }

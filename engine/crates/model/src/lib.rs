@@ -14,6 +14,7 @@ pub mod mlx_emu;
 pub mod model40;
 pub mod moe;
 pub mod moe_block;
+pub mod mtp;
 pub mod ops;
 pub mod oracle64;
 pub mod ple;
