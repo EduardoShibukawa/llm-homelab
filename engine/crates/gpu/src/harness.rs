@@ -1,0 +1,280 @@
+//! Parity harness shared by every GPU slice.
+//!
+//! Each kernel test prints one JSON line per tensor and writes
+//! `docs/tasks/TASK-003-artifacts/compare_V<x>.json`, so the judge (and the
+//! ratchet) can compare numbers across slices without reading the logs:
+//!
+//! ```text
+//! {"test","tensor","tier","mismatch_frac","max_ulp_bf16","rel_l2","max_abs","pass"}
+//! ```
+//!
+//! Tiers are the ones fixed by the V1 plan, §2:
+//! - `T0` (exato): bit-identical at BF16 granularity (kernels that port the
+//!   MLX order of operations without transcendentals);
+//! - `T1` (≤ 1 ULP BF16): `max_ulp_bf16 <= 1`, `mismatch_frac <= 1e-3` for
+//!   linear ops (or `<= 2e-2` with `exp/sigmoid/softplus/silu/cos/sin/rsqrt`),
+//!   `rel_l2 <= 3e-3`;
+//! - `T2` (estado f32): recurrent state, `rel_l2 <= 1e-5` per step and
+//!   `<= 1e-4` after 156 steps (P3).
+//!
+//! Definitions used here:
+//! `mismatch_frac` — fraction of elements whose BF16-rounded values differ;
+//! `max_ulp_bf16`  — largest distance in BF16 ULP between the rounded values
+//! (absolute difference of the bit patterns, with `-0.0` normalised to `0.0`);
+//! `rel_l2` / `max_abs` / `cos` — the metrics of `harness_io`.
+
+use std::path::Path;
+
+use anyhow::{Context, Result};
+use harness_io::metrics::{bf16_ulp, cosine, max_abs, rel_l2};
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TierKind {
+    /// T0: identical at BF16 granularity.
+    Exact,
+    /// T1, linear ops (mismatch_frac <= 1e-3).
+    Linear,
+    /// T1, ops with exp/sigmoid/softplus/silu/cos/sin/rsqrt (<= 2e-2).
+    Transcendental,
+    /// T2: recurrent f32 state.
+    State,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Tier {
+    pub kind: TierKind,
+    pub mismatch_frac_limit: f64,
+    pub rel_l2_limit: f64,
+    pub max_ulp_bf16: u32,
+}
+
+impl Tier {
+    pub const T0: Tier = Tier {
+        kind: TierKind::Exact,
+        mismatch_frac_limit: 0.0,
+        rel_l2_limit: 0.0,
+        max_ulp_bf16: 0,
+    };
+
+    pub const T1: Tier = Tier {
+        kind: TierKind::Linear,
+        mismatch_frac_limit: 1e-3,
+        rel_l2_limit: 3e-3,
+        max_ulp_bf16: 1,
+    };
+
+    pub const T1_TRANSCENDENTAL: Tier = Tier {
+        kind: TierKind::Transcendental,
+        mismatch_frac_limit: 2e-2,
+        rel_l2_limit: 3e-3,
+        max_ulp_bf16: 1,
+    };
+
+    /// T2 with an explicit `rel_l2` limit (1e-5 per step, 1e-4 after P3).
+    pub const fn t2(rel_l2_limit: f64) -> Tier {
+        Tier {
+            kind: TierKind::State,
+            mismatch_frac_limit: 1e-3,
+            rel_l2_limit,
+            max_ulp_bf16: u32::MAX,
+        }
+    }
+
+    pub fn label(&self) -> &'static str {
+        match self.kind {
+            TierKind::Exact => "T0",
+            TierKind::Linear | TierKind::Transcendental => "T1",
+            TierKind::State => "T2",
+        }
+    }
+}
+
+/// Round-to-nearest-even to BF16 and return the 16-bit pattern.
+pub fn bf16_bits(value: f32) -> u16 {
+    let bits = value.to_bits();
+    let lsb = (bits >> 16) & 1;
+    let rounded = bits.wrapping_add(0x7FFF + lsb) & 0xFFFF_0000;
+    (rounded >> 16) as u16
+}
+
+/// Distance in BF16 ULP (absolute difference of the rounded bit patterns).
+///
+/// Values that cross zero are reported in BF16 ULP of the larger magnitude,
+/// because the bit-pattern difference of `+x` and `-x` is not a linear measure.
+pub fn ulp_distance(a: f32, b: f32) -> u32 {
+    if a.is_nan() || b.is_nan() {
+        return u32::MAX;
+    }
+    if a == b {
+        return 0;
+    }
+    let (left, right) = (bf16_bits(a) as i32, bf16_bits(b) as i32);
+    if left == right {
+        return 0;
+    }
+    if (left & 0x8000) == (right & 0x8000) {
+        (left - right).unsigned_abs()
+    } else {
+        let magnitude = a.abs().max(b.abs());
+        if magnitude == 0.0 {
+            return 0;
+        }
+        (((a - b).abs() / bf16_ulp(magnitude)) as u32).max(1)
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ParityRow {
+    pub test: String,
+    pub tensor: String,
+    pub tier: String,
+    pub mismatch_frac: f64,
+    pub max_ulp_bf16: u32,
+    pub rel_l2: f64,
+    pub max_abs: f64,
+    pub pass: bool,
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ParityMetrics {
+    pub mismatch_frac: f64,
+    pub max_ulp_bf16: u32,
+    pub rel_l2: f64,
+    pub max_abs: f64,
+    pub cos: f64,
+}
+
+pub fn metrics(reference: &[f32], candidate: &[f32]) -> ParityMetrics {
+    assert_eq!(
+        reference.len(),
+        candidate.len(),
+        "parity metrics need equal lengths"
+    );
+    let mut mismatches = 0usize;
+    let mut max_ulp = 0u32;
+    for (&a, &b) in reference.iter().zip(candidate) {
+        if bf16_bits(a) != bf16_bits(b) {
+            mismatches += 1;
+        }
+        max_ulp = max_ulp.max(ulp_distance(a, b));
+    }
+    ParityMetrics {
+        mismatch_frac: mismatches as f64 / reference.len() as f64,
+        max_ulp_bf16: max_ulp,
+        rel_l2: rel_l2(reference, candidate),
+        max_abs: max_abs(reference, candidate),
+        cos: cosine(reference, candidate),
+    }
+}
+
+/// Compare `candidate` against `reference` under `tier`, producing one row.
+pub fn compare(
+    tier: Tier,
+    test: impl Into<String>,
+    tensor: impl Into<String>,
+    reference: &[f32],
+    candidate: &[f32],
+) -> ParityRow {
+    let measured = metrics(reference, candidate);
+    let pass = measured.max_ulp_bf16 <= tier.max_ulp_bf16
+        && measured.mismatch_frac <= tier.mismatch_frac_limit + f64::EPSILON
+        && measured.rel_l2 <= tier.rel_l2_limit;
+    ParityRow {
+        test: test.into(),
+        tensor: tensor.into(),
+        tier: tier.label().to_string(),
+        mismatch_frac: measured.mismatch_frac,
+        max_ulp_bf16: measured.max_ulp_bf16,
+        rel_l2: measured.rel_l2,
+        max_abs: measured.max_abs,
+        pass,
+    }
+}
+
+pub fn all_pass(rows: &[ParityRow]) -> bool {
+    !rows.is_empty() && rows.iter().all(|row| row.pass)
+}
+
+/// BF16 ULP of a value, re-exported from `harness_io` for convenience.
+pub fn ulp_bf16(value: f32) -> f32 {
+    bf16_ulp(value)
+}
+
+#[derive(Debug, Serialize)]
+pub struct CompareArtifact {
+    pub test: String,
+    pub pass: bool,
+    pub rows: Vec<ParityRow>,
+}
+
+pub fn write_compare_json(path: impl AsRef<Path>, artifact: &CompareArtifact) -> Result<()> {
+    let path = path.as_ref();
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)
+            .with_context(|| format!("create {}", parent.display()))?;
+    }
+    let json = serde_json::to_string_pretty(artifact)
+        .context("serialize compare artifact")?;
+    std::fs::write(path, format!("{json}\n")).with_context(|| format!("write {}", path.display()))
+}
+
+pub fn write_json(path: impl AsRef<Path>, value: &impl Serialize) -> Result<()> {
+    let path = path.as_ref();
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)
+            .with_context(|| format!("create {}", parent.display()))?;
+    }
+    let json = serde_json::to_string_pretty(value).context("serialize json")?;
+    std::fs::write(path, format!("{json}\n")).with_context(|| format!("write {}", path.display()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bf16_rounding_matches_expected_patterns() {
+        assert_eq!(bf16_bits(1.0), 0x3F80);
+        assert_eq!(bf16_bits(2.0), 0x4000);
+        assert_eq!(bf16_bits(-1.0), 0xBF80);
+        // round-to-nearest-even: 1.0 + half ULP rounds to 1.0 (even mantissa)
+        let half_ulp = 2.0f32.powi(-9);
+        assert_eq!(bf16_bits(1.0 + half_ulp), 0x3F80);
+        assert_eq!(bf16_bits(1.0 + half_ulp * 2.0), 0x3F81);
+    }
+
+    #[test]
+    fn ulp_distance_counts_bf16_steps() {
+        assert_eq!(ulp_distance(1.0, 1.0), 0);
+        assert_eq!(ulp_distance(1.0, 1.0 + 2.0f32.powi(-7)), 1);
+        assert_eq!(ulp_distance(1.0, 1.0 + 2.0f32.powi(-6)), 2);
+        assert_eq!(ulp_distance(0.0, -0.0), 0);
+        assert_eq!(ulp_distance(f32::NAN, f32::NAN), 0);
+        assert_eq!(ulp_distance(f32::NAN, 1.0), u32::MAX);
+    }
+
+    #[test]
+    fn tiers_apply_their_thresholds() {
+        let reference = vec![1.0f32, 2.0, 3.0];
+        let identical = reference.clone();
+        let row = compare(Tier::T0, "unit", "a", &reference, &identical);
+        assert!(row.pass && row.mismatch_frac == 0.0 && row.max_ulp_bf16 == 0);
+
+        let one_ulp = vec![1.0 + 2.0f32.powi(-7), 2.0, 3.0];
+        let t0 = compare(Tier::T0, "unit", "b", &reference, &one_ulp);
+        let t1 = compare(Tier::T1, "unit", "b", &reference, &one_ulp);
+        assert!(!t0.pass, "T0 must reject a 1 ULP difference");
+        assert!(t1.pass, "T1 accepts 1 ULP");
+        assert_eq!(t1.max_ulp_bf16, 1);
+    }
+
+    #[test]
+    fn rel_l2_violations_fail_even_without_mismatches() {
+        let reference = vec![1.0f32, 2.0, 3.0];
+        let candidate = vec![1.5f32, 2.5, 3.5];
+        let row = compare(Tier::T1, "unit", "c", &reference, &candidate);
+        assert!(!row.pass);
+        assert!(row.rel_l2 > Tier::T1.rel_l2_limit);
+    }
+}

@@ -1,0 +1,17 @@
+[package]
+name = "gpu"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+libc = "0.2"
+half = "2"
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+backend = { path = "../backend" }
+loader = { path = "../loader" }
+harness-io = { path = "../harness_io" }
+model = { path = "../model" }

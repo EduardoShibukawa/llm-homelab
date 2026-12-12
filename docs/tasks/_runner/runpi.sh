@@ -8,6 +8,17 @@ touch $HB
 P=$!
 while kill -0 $P 2>/dev/null; do
   sleep 60
+  # a running tool (descendant of the pi process that is not bun/node/pi) counts as activity
+  busy=0; q=($(pgrep -lf "$TAG" 2>/dev/null | awk '$2 ~ /bun$/ {print $1}'))
+  while (( ${#q} > 0 )); do
+    p=${q[1]}; q=(${q[2,-1]})
+    while read -r cp cn; do
+      [[ -z $cp ]] && continue
+      [[ $cn != (bun|node|pi|timeout) ]] && busy=1
+      q+=($cp)
+    done < <(pgrep -lP $p 2>/dev/null)
+  done
+  (( busy )) && touch $HB
   idle=$(( $(date +%s) - $(stat -f %m $HB) ))
   if (( idle > IDLE )); then
     echo "# WATCHDOG: no events for ${idle}s -> killing ($TAG)" >> $LOG

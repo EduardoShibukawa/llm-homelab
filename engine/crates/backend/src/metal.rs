@@ -1,13 +1,21 @@
+//! Thin, explicit wrappers over the Metal objects the engine needs.
+//!
+//! Conventions used by every crate of the engine (plano V1, §2):
+//! - weights are never copied into a `MTLBuffer`; they are mapped no-copy
+//!   (`crate::nocopy::NoCopyRegion`) from the aligned pack;
+//! - activations use `StorageModeShared`;
+//! - the context only creates long-lived objects (device, queue, libraries).
+
 use anyhow::{Result, anyhow};
 use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
 use objc2_foundation::NSString;
 use objc2_metal::{
-    MTLBuffer, MTLCommandBuffer, MTLCommandEncoder, MTLCommandQueue, MTLComputeCommandEncoder,
-    MTLComputePipelineState, MTLCreateSystemDefaultDevice, MTLDevice, MTLLibrary,
-    MTLResourceOptions, MTLSize,
+    MTLBuffer, MTLCommandBuffer, MTLCommandQueue, MTLComputePipelineState, MTLCreateSystemDefaultDevice,
+    MTLDevice, MTLLibrary, MTLResidencySet, MTLResourceOptions, MTLSize,
 };
 
+/// Device plus a single command queue. One per process.
 pub struct MetalContext {
     pub device: Retained<ProtocolObject<dyn MTLDevice>>,
     pub queue: Retained<ProtocolObject<dyn MTLCommandQueue>>,
@@ -32,6 +40,52 @@ impl MetalContext {
             .map_err(|e| anyhow!("compile metallib: {e}"))
     }
 
+    /// Largest single buffer the device accepts (V0b must be >= 4.3 GB).
+    pub fn max_buffer_length(&self) -> usize {
+        self.device.maxBufferLength()
+    }
+
+    /// Budget the OS suggests for GPU-resident memory; reported in artifacts.
+    pub fn recommended_max_working_set_size(&self) -> u64 {
+        self.device.recommendedMaxWorkingSetSize()
+    }
+
+    pub fn has_unified_memory(&self) -> bool {
+        self.device.hasUnifiedMemory()
+    }
+
+    /// Fail early and loudly instead of crashing inside Metal.
+    pub fn ensure_buffer_capacity(&self, needed: usize) -> Result<()> {
+        let limit = self.max_buffer_length();
+        if limit < needed {
+            return Err(anyhow!(
+                "MTLBuffer of {needed} bytes exceeds maxBufferLength {limit}"
+            ));
+        }
+        Ok(())
+    }
+
+    /// Residency set used to keep the mapped pack resident (best effort:
+    /// `MTLResidencySet` is not available on every macOS release).
+    pub fn new_residency_set(
+        &self,
+        capacity: usize,
+    ) -> Result<Retained<ProtocolObject<dyn MTLResidencySet>>> {
+        let descriptor = objc2_metal::MTLResidencySetDescriptor::new();
+        unsafe { descriptor.setInitialCapacity(capacity) };
+        self.device
+            .newResidencySetWithDescriptor_error(&descriptor)
+            .map_err(|e| anyhow!("newResidencySetWithDescriptor: {e}"))
+    }
+
+    pub fn command_buffer(
+        &self,
+    ) -> Result<Retained<ProtocolObject<dyn MTLCommandBuffer>>> {
+        self.queue
+            .commandBuffer()
+            .ok_or_else(|| anyhow!("no command buffer"))
+    }
+
     pub fn buffer_from_bytes(
         &self,
         bytes: &[u8],
@@ -51,6 +105,12 @@ impl MetalContext {
     pub fn buffer_zeros(&self, len: usize) -> Result<Retained<ProtocolObject<dyn MTLBuffer>>> {
         self.device
             .newBufferWithLength_options(len, MTLResourceOptions::StorageModeShared)
+            .ok_or_else(|| anyhow!("newBufferWithLength failed"))
+    }
+
+    pub fn buffer_zeros_private(&self, len: usize) -> Result<Retained<ProtocolObject<dyn MTLBuffer>>> {
+        self.device
+            .newBufferWithLength_options(len, MTLResourceOptions::StorageModePrivate)
             .ok_or_else(|| anyhow!("newBufferWithLength failed"))
     }
 }
@@ -76,5 +136,51 @@ impl Pipeline {
             .map_err(|e| anyhow!("pipeline {name}: {e}"))?;
         let max_threads = state.maxTotalThreadsPerThreadgroup();
         Ok(Self { state, max_threads })
+    }
+}
+
+/// Grid/threadgroup pair, kept explicit to avoid silent magic in call sites.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DispatchShape {
+    pub threadgroups: MTLSize,
+    pub threads_per_threadgroup: MTLSize,
+}
+
+impl DispatchShape {
+    pub fn linear(threadgroups: usize, threads_per_threadgroup: usize) -> Self {
+        Self {
+            threadgroups: MTLSize {
+                width: threadgroups,
+                height: 1,
+                depth: 1,
+            },
+            threads_per_threadgroup: MTLSize {
+                width: threads_per_threadgroup,
+                height: 1,
+                depth: 1,
+            },
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn context_reports_a_usable_device() {
+        let ctx = match MetalContext::new() {
+            Ok(ctx) => ctx,
+            Err(error) => {
+                eprintln!("skip: no Metal device ({error})");
+                return;
+            }
+        };
+        assert!(ctx.max_buffer_length() >= 1 << 30, "maxBufferLength too small");
+        assert!(ctx.has_unified_memory(), "engine assumes unified memory");
+        let buf = ctx.buffer_zeros(4096).expect("buffer_zeros");
+        assert_eq!(buf.length(), 4096);
+        let residency = ctx.new_residency_set(4);
+        assert!(residency.is_ok(), "residency set should build");
     }
 }

@@ -1,4 +1,13 @@
 pub mod metal;
+pub mod nocopy;
+pub mod pipeline;
+pub mod recorder;
+
+pub use metal::{DispatchShape, MetalContext, Pipeline};
+pub use nocopy::{MACOS_PAGE_SIZE, NoCopyRegion, page_size};
+pub use pipeline::{ConstValue, PipelineCache, PipelineKey};
+pub use recorder::{Recorder, RecorderStats};
+
 pub fn scaffold_ready() -> bool {
     true
 }
@@ -9,5 +18,10 @@ mod tests {
     #[test]
     fn scaffold_smoke() {
         assert!(scaffold_ready());
+    }
+
+    #[test]
+    fn page_size_is_16kib() {
+        assert_eq!(page_size(), 16_384);
     }
 }
