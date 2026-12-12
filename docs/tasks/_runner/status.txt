@@ -114,3 +114,5 @@
 12-12 03:11 S8 PASS
 12-12 03:11 S9 worker#1 nvidia/moonshotai/kimi-k3.1-pro
 12-12 04:42 JV1 plan judge (kimi) died after 12 retries (stream ended) w/o report -> rerun with step-5
+12-12 05:01 JV1 plan PASS (step-5) w/ corrections applied; starting driver_v1
+12-12 05:01 driver_v1 start
