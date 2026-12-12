@@ -154,3 +154,5 @@
 12-12 13:56 V2a judge#1
 12-12 13:58 V5a judge#1
 12-12 14:04 V8a judge#1 FAIL
+12-12 14:04 V8a worker#2 nvidia/moonshotai/kimi-k3.1-pro
+12-12 14:04 V8a judge#1 FAIL = worker killed by NVIDIA 503/429 (4 parallel kimi). worker.sh: max 2 concurrent kimi, rest step-5

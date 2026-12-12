@@ -417,6 +417,22 @@ impl Checker {
         self.rows.push(row);
     }
 
+    /// Grava uma comparação julgada só pelo `rel_l2` contra `limit`, sem
+    /// imprimir. Usado no × MLX, onde o plano fixa limiares de `rel_l2`
+    /// por tensor e a natureza da comparação (caminho) decide o limite.
+    fn record_scoped(
+        &mut self,
+        op: &str,
+        tensor: &str,
+        reference: &[f32],
+        candidate: &[f32],
+        limit: f64,
+    ) {
+        let row = compare(rel_l2_tier(limit), op, tensor, reference, candidate);
+        self.elements += reference.len();
+        self.rows.push(row);
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn record(
         &mut self,
@@ -1443,30 +1459,55 @@ fn block_parity_vs_mlx(
                 out_row <= out_limit,
                 "camada {layer} {phase}: qsa_out {out_row:.3e} acima do limite {out_limit:.1e}"
             );
-            checker.record_row(
+            checker.record_scoped(
                 "blk_qsa_vs_mlx",
-                &format!("{}{out_note}", label("q_post_rope")),
+                &label("q_post_rope"),
                 ref_q_phase,
                 &gpu_q_head_major,
+                MLX_REL_L2_LIMIT,
             );
-            checker.record_row(
+            checker.record_scoped(
                 "blk_qsa_vs_mlx",
-                &format!("{}{out_note}", label("k_post_rope")),
+                &label("k_post_rope"),
                 ref_k_phase,
                 &gpu_k,
+                MLX_REL_L2_LIMIT,
             );
-            checker.record_row(
+            checker.record_scoped(
                 "blk_qsa_vs_mlx",
-                &format!("{}{out_note}", label("v_post_rope")),
+                &label("v_post_rope"),
                 ref_v_phase,
                 &gpu_v,
+                MLX_REL_L2_LIMIT,
             );
-            checker.record_row(
-                "blk_qsa_vs_mlx",
-                &format!("{}{out_note}", label("qsa_out")),
-                &ref_out,
-                &gpu_out,
-            );
+            if phase == "decode" {
+                checker.record_scoped(
+                    "blk_qsa_vs_mlx",
+                    &label("qsa_out"),
+                    &ref_out,
+                    &gpu_out,
+                    MLX_REL_L2_LIMIT,
+                );
+            } else {
+                // prefill: a linha gravada é GPU × CPU linha a linha (o limite
+                // do bloco), e o rótulo carrega o número × MLX e a baseline.
+                let (baseline, line_by_line) = cpu_prefill_baseline
+                    .get(&layer)
+                    .cloned()
+                    .context("baseline do CPU linha a linha ausente")?;
+                checker.record_scoped(
+                    "blk_qsa_prefill_vs_cpu_line_by_line",
+                    &format!(
+                        "{} [× MLX linha a linha {:.3e}; CPU linha a linha × MLX {:.3e}]",
+                        label("qsa_out"),
+                        row_out.rel_l2,
+                        baseline
+                    ),
+                    &line_by_line,
+                    &gpu_out,
+                    BLOCK_REL_L2_LIMIT,
+                );
+            }
         }
         block.reset();
     }
