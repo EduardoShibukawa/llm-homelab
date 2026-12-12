@@ -10,3 +10,5 @@ Avalie e verifique com evidência (rode comandos de leitura/medição baratos; N
 5. Riscos (memória no-copy, precisão, determinismo, indexer >2048) estão tratados?
 
 Escreva `docs/reviews/2026-12-12-juiz-plano-v1.md` com: 'Modelo juiz: <modelo>', evidências, problemas (severidade + correção exigida no plano), e na ÚLTIMA linha `VERDICT: PASS` (GO, possivelmente com correções menores listadas) ou `VERDICT: FAIL` (precisa revisão antes de executar). Não edite nenhum outro arquivo.
+
+IMPORTANTE: escreva o arquivo de saída CEDO (esqueleto com as 5 seções e "VERDICT: PENDENTE") e atualize-o a cada seção verificada, para não perder trabalho se a sessão cair. Limite-se a ~60 min: priorize os itens 1, 3 e 4; para o resto, amostragem.

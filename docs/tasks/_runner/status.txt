@@ -112,3 +112,5 @@
 12-12 01:24 S8 worker#1 nvidia/moonshotai/kimi-k3.1-pro
 12-12 02:34 S8 judge#1 opencode-go/deepseek-v4-pro
 12-12 03:11 S8 PASS
+12-12 03:11 S9 worker#1 nvidia/moonshotai/kimi-k3.1-pro
+12-12 04:42 JV1 plan judge (kimi) died after 12 retries (stream ended) w/o report -> rerun with step-5

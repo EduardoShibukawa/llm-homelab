@@ -43,10 +43,10 @@ deps V2b V4b V5b V6 V7 && run_slice V9 $K
 # F: server/sync/fusions || prefill || MTP head
 ( deps V9 && run_slice V10 $K && run_slice V11a $K && run_slice V11b $K ) &
 ( deps V8a && run_slice V8b $K && deps V9 && run_slice V12 $K ) &
-( deps V13a V1 V4a && run_slice V13b $K ) &
+( deps V13a V9 && run_slice V13b $K ) &
 wait
 # G: speculative
-deps V8a V5b V7 && run_slice V14 $K
+deps V8a V5b V6 V7 V11b && run_slice V14 $K
 deps V13b V14 V11b && run_slice V15 $K
 deps V15 && run_slice V16a $K
 log "driver_v1 end"

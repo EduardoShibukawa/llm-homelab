@@ -83,6 +83,12 @@ O prefill é limitado por compute: ~2 × 3 B parâmetros ativos ≈ 6 GFLOP/toke
 
 ---
 
+## 1.9 Correções do juiz JV1 (aplicadas pelo coordenador em 12-12 05:05; prevalecem sobre o texto abaixo)
+- **P1:** a V0b reserva, além dos 17 módulos, `pub mod prefill;` e `pub mod k_fused;` em `engine/crates/gpu/src/lib.rs`, com stubs `prefill.rs`/`k_fused.rs` (`// owned by V12` / `// owned by V11b`).
+- **P2:** gate de encode da V0b = **≤ 5 µs/dispatch, OU ≤ 10 µs com causa raiz investigada no relatório** e `V0.dispatch_encode_us` registrado em `ratchet_pending/V0b.json`. A meta de 5 µs continua sendo do marco V-M0 e é fechada na V11a.
+- **P3:** dependências: V14 ← V8a, V5b, V6, V7, V11b; V13b ← V13a, V9 (driver ajustado).
+- **P4 (errata):** a V0b lida com 2.116 tensores (2.058 do tronco + 58 da MTP; o manifest tem 2.452 contando vision e ngram); são 24 fatias (V0a…V16a), mais a V16b opcional; em N3, "4.792 µs" deve ser lido como ms; em N1, os offsets ≥ 8 B são absolutos.
+
 ## 2. Convenções comuns a todas as fatias V (copiar para cada spec de worker)
 
 - Raiz `/Users/shibuka/Projetos/llm-homelab`, Rust em `engine/`. Git **só leitura**. O coordenador cria `pre-V<x>` e faz o commit `V<x> PASS`.
