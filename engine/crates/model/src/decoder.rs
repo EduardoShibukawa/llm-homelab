@@ -1,14 +1,14 @@
-use anyhow::{bail, ensure, Context, Result};
+use anyhow::{Context, Result, bail, ensure};
 use loader::Pack;
 
 use crate::config::{LayerType, ModelConfig};
-use crate::gdn::{GdnState, GdnWeights, GDN_HIDDEN};
-use crate::hc::{hc_read, hc_write, HcWeights};
+use crate::gdn::{GDN_HIDDEN, GdnState, GdnWeights};
+use crate::hc::{HcWeights, hc_read, hc_write};
 use crate::kvcache::KvCache;
 use crate::moe_block::{MoeWeights, NUM_EXPERTS, TOP_K};
 use crate::ple::PleLayer;
-use crate::precision::{rp, Precision};
-use crate::qsa::{Qsa, HEAD_DIM, NUM_KV_HEADS};
+use crate::precision::{Precision, rp};
+use crate::qsa::{HEAD_DIM, NUM_KV_HEADS, Qsa};
 
 pub const HC_STREAMS: usize = 4;
 pub const DECODER_FLAT_HIDDEN: usize = HC_STREAMS * GDN_HIDDEN;
@@ -80,7 +80,8 @@ impl<'a> DecoderLayer<'a> {
             .with_context(|| format!("load layer {layer} attention hyper-connection"))?;
         let attention = match layer_type {
             LayerType::LinearAttention => AttentionWeights::Gdn(
-                GdnWeights::load_with_precision(pack, layer, precision).with_context(|| format!("load layer {layer} GDN"))?,
+                GdnWeights::load_with_precision(pack, layer, precision)
+                    .with_context(|| format!("load layer {layer} GDN"))?,
             ),
             LayerType::FullAttention => {
                 ensure!(
@@ -96,7 +97,10 @@ impl<'a> DecoderLayer<'a> {
             }
         };
         let ple = if has_ple {
-            Some(PleLayer::load_with_precision(pack, layer, precision).with_context(|| format!("load layer {layer} PLE"))?)
+            Some(
+                PleLayer::load_with_precision(pack, layer, precision)
+                    .with_context(|| format!("load layer {layer} PLE"))?,
+            )
         } else {
             None
         };
@@ -156,6 +160,25 @@ impl<'a> DecoderLayer<'a> {
 
     pub fn has_ple(&self) -> bool {
         self.ple.is_some()
+    }
+
+    pub fn ple_state(&self) -> Option<&crate::ple::PleState> {
+        self.ple.as_ref().map(|ple| &ple.state)
+    }
+
+    /// Reset all mutable state while retaining mmap-backed weights and the
+    /// allocations owned by recurrent caches.
+    pub fn reset_state(&mut self, state: &mut LayerState) {
+        if let Some(ple) = self.ple.as_mut() {
+            ple.reset();
+        }
+        match state {
+            LayerState::Gdn(state) => {
+                state.conv.fill(0.0);
+                state.rec.fill(0.0);
+            }
+            LayerState::Qsa(cache) => cache.clear(),
+        }
     }
 
     /// Forward `h[S, 8192]`, advancing PLE (when present) and GDN/QSA state.

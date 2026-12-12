@@ -1,0 +1,1248 @@
+{
+  "cache": {
+    "logits": {
+      "cos": 1.0000000000000002,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "prefill(n)_vs_prefill(n-1)+decode",
+      "test": "S5b.cache.F32.logits"
+    },
+    "pass": true,
+    "ple": {
+      "conv_rel_l2": 0.0,
+      "history_candidate": [
+        248068,
+        248069
+      ],
+      "history_reference": [
+        248068,
+        248069
+      ],
+      "layer": 1,
+      "pass": true
+    },
+    "precision": "F32",
+    "prompt_tokens": 156,
+    "rel_l2_limit": 0.00001,
+    "states": [
+      {
+        "cos": 0.9999999999999999,
+        "layer": 0,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "gdn_conv"
+      },
+      {
+        "cos": 1.0000000000000002,
+        "layer": 0,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "gdn_rec"
+      },
+      {
+        "cos": 1.0000000000000002,
+        "layer": 1,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "gdn_conv"
+      },
+      {
+        "cos": 1.0000000000000002,
+        "layer": 1,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "gdn_rec"
+      },
+      {
+        "cos": 1.0,
+        "layer": 2,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "gdn_conv"
+      },
+      {
+        "cos": 1.0,
+        "layer": 2,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "gdn_rec"
+      },
+      {
+        "cos": 1.0,
+        "layer": 3,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "qsa_keys"
+      },
+      {
+        "cos": 0.9999999999999999,
+        "layer": 3,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "qsa_values"
+      },
+      {
+        "cos": 1.0,
+        "layer": 4,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "gdn_conv"
+      },
+      {
+        "cos": 1.0000000000000002,
+        "layer": 4,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "gdn_rec"
+      },
+      {
+        "cos": 0.9999999999999998,
+        "layer": 5,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "gdn_conv"
+      },
+      {
+        "cos": 1.0,
+        "layer": 5,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "gdn_rec"
+      },
+      {
+        "cos": 1.0000000000000002,
+        "layer": 6,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "gdn_conv"
+      },
+      {
+        "cos": 1.0,
+        "layer": 6,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "gdn_rec"
+      },
+      {
+        "cos": 1.0,
+        "layer": 7,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "qsa_keys"
+      },
+      {
+        "cos": 1.0,
+        "layer": 7,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "qsa_values"
+      },
+      {
+        "cos": 1.0,
+        "layer": 8,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "gdn_conv"
+      },
+      {
+        "cos": 0.9999999999999999,
+        "layer": 8,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "gdn_rec"
+      },
+      {
+        "cos": 1.0000000000000002,
+        "layer": 9,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "gdn_conv"
+      },
+      {
+        "cos": 0.9999999999999999,
+        "layer": 9,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "gdn_rec"
+      },
+      {
+        "cos": 1.0,
+        "layer": 10,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "gdn_conv"
+      },
+      {
+        "cos": 1.0000000000000002,
+        "layer": 10,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "gdn_rec"
+      },
+      {
+        "cos": 1.0,
+        "layer": 11,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "qsa_keys"
+      },
+      {
+        "cos": 1.0000000000000002,
+        "layer": 11,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "qsa_values"
+      },
+      {
+        "cos": 0.9999999999999999,
+        "layer": 12,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "gdn_conv"
+      },
+      {
+        "cos": 1.0000000000000002,
+        "layer": 12,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "gdn_rec"
+      },
+      {
+        "cos": 1.0,
+        "layer": 13,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "gdn_conv"
+      },
+      {
+        "cos": 0.9999999999999998,
+        "layer": 13,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "gdn_rec"
+      },
+      {
+        "cos": 1.0,
+        "layer": 14,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "gdn_conv"
+      },
+      {
+        "cos": 0.9999999999999998,
+        "layer": 14,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "gdn_rec"
+      },
+      {
+        "cos": 1.0,
+        "layer": 15,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "qsa_keys"
+      },
+      {
+        "cos": 0.9999999999999999,
+        "layer": 15,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "qsa_values"
+      },
+      {
+        "cos": 0.9999999999999999,
+        "layer": 16,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "gdn_conv"
+      },
+      {
+        "cos": 1.0000000000000002,
+        "layer": 16,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "gdn_rec"
+      },
+      {
+        "cos": 1.0,
+        "layer": 17,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "gdn_conv"
+      },
+      {
+        "cos": 1.0,
+        "layer": 17,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "gdn_rec"
+      },
+      {
+        "cos": 1.0000000000000002,
+        "layer": 18,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "gdn_conv"
+      },
+      {
+        "cos": 0.9999999999999999,
+        "layer": 18,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "gdn_rec"
+      },
+      {
+        "cos": 1.0000000000000002,
+        "layer": 19,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "qsa_keys"
+      },
+      {
+        "cos": 1.0,
+        "layer": 19,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "qsa_values"
+      },
+      {
+        "cos": 1.0,
+        "layer": 20,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "gdn_conv"
+      },
+      {
+        "cos": 0.9999999999999998,
+        "layer": 20,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "gdn_rec"
+      },
+      {
+        "cos": 1.0000000000000002,
+        "layer": 21,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "gdn_conv"
+      },
+      {
+        "cos": 0.9999999999999999,
+        "layer": 21,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "gdn_rec"
+      },
+      {
+        "cos": 1.0,
+        "layer": 22,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "gdn_conv"
+      },
+      {
+        "cos": 1.0,
+        "layer": 22,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "gdn_rec"
+      },
+      {
+        "cos": 1.0,
+        "layer": 23,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "qsa_keys"
+      },
+      {
+        "cos": 1.0,
+        "layer": 23,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "qsa_values"
+      },
+      {
+        "cos": 0.9999999999999999,
+        "layer": 24,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "gdn_conv"
+      },
+      {
+        "cos": 0.9999999999999998,
+        "layer": 24,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "gdn_rec"
+      },
+      {
+        "cos": 0.9999999999999999,
+        "layer": 25,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "gdn_conv"
+      },
+      {
+        "cos": 1.0000000000000002,
+        "layer": 25,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "gdn_rec"
+      },
+      {
+        "cos": 1.0,
+        "layer": 26,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "gdn_conv"
+      },
+      {
+        "cos": 0.9999999999999999,
+        "layer": 26,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "gdn_rec"
+      },
+      {
+        "cos": 1.0,
+        "layer": 27,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "qsa_keys"
+      },
+      {
+        "cos": 1.0,
+        "layer": 27,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "qsa_values"
+      },
+      {
+        "cos": 0.9999999999999999,
+        "layer": 28,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "gdn_conv"
+      },
+      {
+        "cos": 1.0000000000000002,
+        "layer": 28,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "gdn_rec"
+      },
+      {
+        "cos": 1.0,
+        "layer": 29,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "gdn_conv"
+      },
+      {
+        "cos": 1.0,
+        "layer": 29,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "gdn_rec"
+      },
+      {
+        "cos": 1.0,
+        "layer": 30,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "gdn_conv"
+      },
+      {
+        "cos": 1.0000000000000002,
+        "layer": 30,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "gdn_rec"
+      },
+      {
+        "cos": 1.0,
+        "layer": 31,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "qsa_keys"
+      },
+      {
+        "cos": 1.0000000000000002,
+        "layer": 31,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "qsa_values"
+      },
+      {
+        "cos": 1.0000000000000002,
+        "layer": 32,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "gdn_conv"
+      },
+      {
+        "cos": 1.0,
+        "layer": 32,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "gdn_rec"
+      },
+      {
+        "cos": 1.0,
+        "layer": 33,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "gdn_conv"
+      },
+      {
+        "cos": 0.9999999999999998,
+        "layer": 33,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "gdn_rec"
+      },
+      {
+        "cos": 1.0,
+        "layer": 34,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "gdn_conv"
+      },
+      {
+        "cos": 1.0000000000000002,
+        "layer": 34,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "gdn_rec"
+      },
+      {
+        "cos": 1.0,
+        "layer": 35,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "qsa_keys"
+      },
+      {
+        "cos": 1.0,
+        "layer": 35,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "qsa_values"
+      },
+      {
+        "cos": 0.9999999999999998,
+        "layer": 36,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "gdn_conv"
+      },
+      {
+        "cos": 1.0,
+        "layer": 36,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "gdn_rec"
+      },
+      {
+        "cos": 1.0,
+        "layer": 37,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "gdn_conv"
+      },
+      {
+        "cos": 1.0000000000000002,
+        "layer": 37,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "gdn_rec"
+      },
+      {
+        "cos": 0.9999999999999999,
+        "layer": 38,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "gdn_conv"
+      },
+      {
+        "cos": 1.0,
+        "layer": 38,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "gdn_rec"
+      },
+      {
+        "cos": 0.9999999999999999,
+        "layer": 39,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "qsa_keys"
+      },
+      {
+        "cos": 0.9999999999999999,
+        "layer": 39,
+        "max_abs": 0.0,
+        "pass": true,
+        "rel_l2": 0.0,
+        "tensor": "qsa_values"
+      }
+    ],
+    "top1_candidate": 2,
+    "top1_pass": true,
+    "top1_reference": 2
+  },
+  "elapsed_seconds": 263.18062175,
+  "failures": [],
+  "greedy": {
+    "candidate_tokens": [
+      2,
+      4707,
+      17234,
+      25,
+      65004,
+      76214,
+      321,
+      7831,
+      29445,
+      271,
+      4277,
+      271,
+      550,
+      220,
+      16,
+      13,
+      65004,
+      57880,
+      4707,
+      17234,
+      303,
+      264,
+      43197,
+      717,
+      271,
+      13962,
+      19107,
+      321,
+      29815,
+      271,
+      623,
+      27882
+    ],
+    "first_divergence": null,
+    "matched_prefix": 32,
+    "mlx_floor_first_divergence": null,
+    "mlx_floor_tokens_match_stock": true,
+    "mlx_floor_variant": "B_compute_g_CR_exp",
+    "pass": true,
+    "precision": "Bf16Emu",
+    "reference_near_tie_steps": [],
+    "reference_tokens": [
+      2,
+      4707,
+      17234,
+      25,
+      65004,
+      76214,
+      321,
+      7831,
+      29445,
+      271,
+      4277,
+      271,
+      550,
+      220,
+      16,
+      13,
+      65004,
+      57880,
+      4707,
+      17234,
+      303,
+      264,
+      43197,
+      717,
+      271,
+      13962,
+      19107,
+      321,
+      29815,
+      271,
+      623,
+      27882
+    ],
+    "steps": 32,
+    "steps_detail": [
+      {
+        "candidate_token": 2,
+        "candidate_top1_logit": 25.125,
+        "candidate_top2": 653,
+        "candidate_top2_logit": 17.75,
+        "matches": true,
+        "reference_margin": 7.625,
+        "reference_near_tie": false,
+        "reference_token": 2,
+        "reference_top1_logit": 26.125,
+        "reference_top2": 653,
+        "reference_top2_logit": 18.5,
+        "step": 0
+      },
+      {
+        "candidate_token": 4707,
+        "candidate_top1_logit": 26.125,
+        "candidate_top2": 65004,
+        "candidate_top2_logit": 20.25,
+        "matches": true,
+        "reference_margin": 6.625,
+        "reference_near_tie": false,
+        "reference_token": 4707,
+        "reference_top1_logit": 26.75,
+        "reference_top2": 65004,
+        "reference_top2_logit": 20.125,
+        "step": 1
+      },
+      {
+        "candidate_token": 17234,
+        "candidate_top1_logit": 31.0,
+        "candidate_top2": 47500,
+        "candidate_top2_logit": 17.375,
+        "matches": true,
+        "reference_margin": 13.75,
+        "reference_near_tie": false,
+        "reference_token": 17234,
+        "reference_top1_logit": 31.875,
+        "reference_top2": 47500,
+        "reference_top2_logit": 18.125,
+        "step": 2
+      },
+      {
+        "candidate_token": 25,
+        "candidate_top1_logit": 25.375,
+        "candidate_top2": 303,
+        "candidate_top2_logit": 23.5,
+        "matches": true,
+        "reference_margin": 0.875,
+        "reference_near_tie": false,
+        "reference_token": 25,
+        "reference_top1_logit": 25.25,
+        "reference_top2": 303,
+        "reference_top2_logit": 24.375,
+        "step": 3
+      },
+      {
+        "candidate_token": 65004,
+        "candidate_top1_logit": 25.625,
+        "candidate_top2": 5369,
+        "candidate_top2_logit": 23.75,
+        "matches": true,
+        "reference_margin": 1.5,
+        "reference_near_tie": false,
+        "reference_token": 65004,
+        "reference_top1_logit": 25.5,
+        "reference_top2": 5369,
+        "reference_top2_logit": 24.0,
+        "step": 4
+      },
+      {
+        "candidate_token": 76214,
+        "candidate_top1_logit": 29.625,
+        "candidate_top2": 57880,
+        "candidate_top2_logit": 24.75,
+        "matches": true,
+        "reference_margin": 4.625,
+        "reference_near_tie": false,
+        "reference_token": 76214,
+        "reference_top1_logit": 29.375,
+        "reference_top2": 57880,
+        "reference_top2_logit": 24.75,
+        "step": 5
+      },
+      {
+        "candidate_token": 321,
+        "candidate_top1_logit": 25.625,
+        "candidate_top2": 11,
+        "candidate_top2_logit": 23.25,
+        "matches": true,
+        "reference_margin": 2.375,
+        "reference_near_tie": false,
+        "reference_token": 321,
+        "reference_top1_logit": 25.625,
+        "reference_top2": 11,
+        "reference_top2_logit": 23.25,
+        "step": 6
+      },
+      {
+        "candidate_token": 7831,
+        "candidate_top1_logit": 31.375,
+        "candidate_top2": 14443,
+        "candidate_top2_logit": 19.625,
+        "matches": true,
+        "reference_margin": 11.875,
+        "reference_near_tie": false,
+        "reference_token": 7831,
+        "reference_top1_logit": 31.125,
+        "reference_top2": 14443,
+        "reference_top2_logit": 19.25,
+        "step": 7
+      },
+      {
+        "candidate_token": 29445,
+        "candidate_top1_logit": 29.75,
+        "candidate_top2": 271,
+        "candidate_top2_logit": 20.5,
+        "matches": true,
+        "reference_margin": 9.25,
+        "reference_near_tie": false,
+        "reference_token": 29445,
+        "reference_top1_logit": 30.0,
+        "reference_top2": 271,
+        "reference_top2_logit": 20.75,
+        "step": 8
+      },
+      {
+        "candidate_token": 271,
+        "candidate_top1_logit": 26.0,
+        "candidate_top2": 56728,
+        "candidate_top2_logit": 21.25,
+        "matches": true,
+        "reference_margin": 5.5,
+        "reference_near_tie": false,
+        "reference_token": 271,
+        "reference_top1_logit": 26.75,
+        "reference_top2": 56728,
+        "reference_top2_logit": 21.25,
+        "step": 9
+      },
+      {
+        "candidate_token": 4277,
+        "candidate_top1_logit": 24.25,
+        "candidate_top2": 550,
+        "candidate_top2_logit": 23.375,
+        "matches": true,
+        "reference_margin": 1.875,
+        "reference_near_tie": false,
+        "reference_token": 4277,
+        "reference_top1_logit": 25.375,
+        "reference_top2": 550,
+        "reference_top2_logit": 23.5,
+        "step": 10
+      },
+      {
+        "candidate_token": 271,
+        "candidate_top1_logit": 26.125,
+        "candidate_top2": 550,
+        "candidate_top2_logit": 13.375,
+        "matches": true,
+        "reference_margin": 13.0625,
+        "reference_near_tie": false,
+        "reference_token": 271,
+        "reference_top1_logit": 26.875,
+        "reference_top2": 550,
+        "reference_top2_logit": 13.8125,
+        "step": 11
+      },
+      {
+        "candidate_token": 550,
+        "candidate_top1_logit": 30.75,
+        "candidate_top2": 4277,
+        "candidate_top2_logit": 18.5,
+        "matches": true,
+        "reference_margin": 11.875,
+        "reference_near_tie": false,
+        "reference_token": 550,
+        "reference_top1_logit": 31.5,
+        "reference_top2": 4277,
+        "reference_top2_logit": 19.625,
+        "step": 12
+      },
+      {
+        "candidate_token": 220,
+        "candidate_top1_logit": 26.625,
+        "candidate_top2": 353,
+        "candidate_top2_logit": 22.25,
+        "matches": true,
+        "reference_margin": 4.0,
+        "reference_near_tie": false,
+        "reference_token": 220,
+        "reference_top1_logit": 26.625,
+        "reference_top2": 353,
+        "reference_top2_logit": 22.625,
+        "step": 13
+      },
+      {
+        "candidate_token": 16,
+        "candidate_top1_logit": 27.5,
+        "candidate_top2": 68086,
+        "candidate_top2_logit": 13.4375,
+        "matches": true,
+        "reference_margin": 13.875,
+        "reference_near_tie": false,
+        "reference_token": 16,
+        "reference_top1_logit": 27.75,
+        "reference_top2": 68086,
+        "reference_top2_logit": 13.875,
+        "step": 14
+      },
+      {
+        "candidate_token": 13,
+        "candidate_top1_logit": 24.25,
+        "candidate_top2": 9306,
+        "candidate_top2_logit": 15.5625,
+        "matches": true,
+        "reference_margin": 9.25,
+        "reference_near_tie": false,
+        "reference_token": 13,
+        "reference_top1_logit": 24.625,
+        "reference_top2": 9306,
+        "reference_top2_logit": 15.375,
+        "step": 15
+      },
+      {
+        "candidate_token": 65004,
+        "candidate_top1_logit": 24.25,
+        "candidate_top2": 4707,
+        "candidate_top2_logit": 23.75,
+        "matches": true,
+        "reference_margin": 1.125,
+        "reference_near_tie": false,
+        "reference_token": 65004,
+        "reference_top1_logit": 24.375,
+        "reference_top2": 4707,
+        "reference_top2_logit": 23.25,
+        "step": 16
+      },
+      {
+        "candidate_token": 57880,
+        "candidate_top1_logit": 30.0,
+        "candidate_top2": 76214,
+        "candidate_top2_logit": 18.625,
+        "matches": true,
+        "reference_margin": 11.25,
+        "reference_near_tie": false,
+        "reference_token": 57880,
+        "reference_top1_logit": 29.875,
+        "reference_top2": 76214,
+        "reference_top2_logit": 18.625,
+        "step": 17
+      },
+      {
+        "candidate_token": 4707,
+        "candidate_top1_logit": 28.875,
+        "candidate_top2": 318,
+        "candidate_top2_logit": 20.125,
+        "matches": true,
+        "reference_margin": 9.75,
+        "reference_near_tie": false,
+        "reference_token": 4707,
+        "reference_top1_logit": 29.0,
+        "reference_top2": 318,
+        "reference_top2_logit": 19.25,
+        "step": 18
+      },
+      {
+        "candidate_token": 17234,
+        "candidate_top1_logit": 34.0,
+        "candidate_top2": 859,
+        "candidate_top2_logit": 19.0,
+        "matches": true,
+        "reference_margin": 14.75,
+        "reference_near_tie": false,
+        "reference_token": 17234,
+        "reference_top1_logit": 33.75,
+        "reference_top2": 859,
+        "reference_top2_logit": 19.0,
+        "step": 19
+      },
+      {
+        "candidate_token": 303,
+        "candidate_top1_logit": 24.875,
+        "candidate_top2": 1892,
+        "candidate_top2_logit": 22.625,
+        "matches": true,
+        "reference_margin": 2.375,
+        "reference_near_tie": false,
+        "reference_token": 303,
+        "reference_top1_logit": 25.125,
+        "reference_top2": 1892,
+        "reference_top2_logit": 22.75,
+        "step": 20
+      },
+      {
+        "candidate_token": 264,
+        "candidate_top1_logit": 26.5,
+        "candidate_top2": 65157,
+        "candidate_top2_logit": 18.25,
+        "matches": true,
+        "reference_margin": 9.25,
+        "reference_near_tie": false,
+        "reference_token": 264,
+        "reference_top1_logit": 26.625,
+        "reference_top2": 65157,
+        "reference_top2_logit": 17.375,
+        "step": 21
+      },
+      {
+        "candidate_token": 43197,
+        "candidate_top1_logit": 27.375,
+        "candidate_top2": 65157,
+        "candidate_top2_logit": 20.375,
+        "matches": true,
+        "reference_margin": 8.625,
+        "reference_near_tie": false,
+        "reference_token": 43197,
+        "reference_top1_logit": 27.375,
+        "reference_top2": 65157,
+        "reference_top2_logit": 18.75,
+        "step": 22
+      },
+      {
+        "candidate_token": 717,
+        "candidate_top1_logit": 28.875,
+        "candidate_top2": 318,
+        "candidate_top2_logit": 17.375,
+        "matches": true,
+        "reference_margin": 11.5,
+        "reference_near_tie": false,
+        "reference_token": 717,
+        "reference_top1_logit": 29.875,
+        "reference_top2": 2244,
+        "reference_top2_logit": 18.375,
+        "step": 23
+      },
+      {
+        "candidate_token": 271,
+        "candidate_top1_logit": 25.625,
+        "candidate_top2": 318,
+        "candidate_top2_logit": 16.875,
+        "matches": true,
+        "reference_margin": 8.375,
+        "reference_near_tie": false,
+        "reference_token": 271,
+        "reference_top1_logit": 25.875,
+        "reference_top2": 318,
+        "reference_top2_logit": 17.5,
+        "step": 24
+      },
+      {
+        "candidate_token": 13962,
+        "candidate_top1_logit": 22.25,
+        "candidate_top2": 623,
+        "candidate_top2_logit": 22.0,
+        "matches": true,
+        "reference_margin": 0.25,
+        "reference_near_tie": false,
+        "reference_token": 13962,
+        "reference_top1_logit": 22.75,
+        "reference_top2": 623,
+        "reference_top2_logit": 22.5,
+        "step": 25
+      },
+      {
+        "candidate_token": 19107,
+        "candidate_top1_logit": 21.875,
+        "candidate_top2": 26492,
+        "candidate_top2_logit": 21.5,
+        "matches": true,
+        "reference_margin": 0.25,
+        "reference_near_tie": false,
+        "reference_token": 19107,
+        "reference_top1_logit": 21.875,
+        "reference_top2": 26492,
+        "reference_top2_logit": 21.625,
+        "step": 26
+      },
+      {
+        "candidate_token": 321,
+        "candidate_top1_logit": 25.125,
+        "candidate_top2": 271,
+        "candidate_top2_logit": 23.5,
+        "matches": true,
+        "reference_margin": 1.625,
+        "reference_near_tie": false,
+        "reference_token": 321,
+        "reference_top1_logit": 25.25,
+        "reference_top2": 271,
+        "reference_top2_logit": 23.625,
+        "step": 27
+      },
+      {
+        "candidate_token": 29815,
+        "candidate_top1_logit": 23.75,
+        "candidate_top2": 14377,
+        "candidate_top2_logit": 21.625,
+        "matches": true,
+        "reference_margin": 1.25,
+        "reference_near_tie": false,
+        "reference_token": 29815,
+        "reference_top1_logit": 23.25,
+        "reference_top2": 14377,
+        "reference_top2_logit": 22.0,
+        "step": 28
+      },
+      {
+        "candidate_token": 271,
+        "candidate_top1_logit": 25.0,
+        "candidate_top2": 318,
+        "candidate_top2_logit": 17.0,
+        "matches": true,
+        "reference_margin": 7.75,
+        "reference_near_tie": false,
+        "reference_token": 271,
+        "reference_top1_logit": 25.0,
+        "reference_top2": 318,
+        "reference_top2_logit": 17.25,
+        "step": 29
+      },
+      {
+        "candidate_token": 623,
+        "candidate_top1_logit": 24.75,
+        "candidate_top2": 49,
+        "candidate_top2_logit": 20.0,
+        "matches": true,
+        "reference_margin": 4.0,
+        "reference_near_tie": false,
+        "reference_token": 623,
+        "reference_top1_logit": 24.875,
+        "reference_top2": 35944,
+        "reference_top2_logit": 20.875,
+        "step": 30
+      },
+      {
+        "candidate_token": 27882,
+        "candidate_top1_logit": 25.875,
+        "candidate_top2": 279,
+        "candidate_top2_logit": 21.125,
+        "matches": true,
+        "reference_margin": 3.875,
+        "reference_near_tie": false,
+        "reference_token": 27882,
+        "reference_top1_logit": 25.375,
+        "reference_top2": 264,
+        "reference_top2_logit": 21.5,
+        "step": 31
+      }
+    ]
+  },
+  "pass": true,
+  "test": "S5b",
+  "timing": {
+    "decode_seconds_per_step": [
+      0.615680334,
+      0.612540417,
+      0.613685417,
+      0.621600917,
+      0.615609542,
+      0.615110125,
+      0.619302041,
+      0.630038,
+      0.621728042,
+      0.624941666,
+      0.614518583,
+      0.615057584,
+      0.624036625,
+      0.622778208,
+      0.615442958,
+      0.6191685,
+      0.620651208,
+      0.6244605,
+      0.618494417,
+      0.614706083,
+      0.617263875,
+      0.620115458,
+      0.622562916,
+      0.63837675,
+      0.627450625,
+      0.626366583,
+      0.629408625,
+      0.630154708,
+      0.642645042,
+      0.627678917,
+      0.627621083,
+      0.630589125
+    ],
+    "decode_seconds_per_token": 0.6224932773125001,
+    "decode_seconds_total": 19.919784874000005,
+    "decode_steps": 32,
+    "decode_tokens_per_second": 1.6064430515897545,
+    "prefill_seconds": 38.433977041
+  }
+}

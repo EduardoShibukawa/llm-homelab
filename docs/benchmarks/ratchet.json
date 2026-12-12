@@ -83,6 +83,50 @@
       "eps": 1e-07
     },
     {
+      "name": "S5b.cache.logits_rel_l2",
+      "file": "docs/tasks/TASK-002-artifacts/dumps/v2/compare_S5b.json",
+      "kind": "path",
+      "path": [
+        "cache",
+        "logits",
+        "rel_l2"
+      ],
+      "direction": "min",
+      "best": 0.0,
+      "eps": 1e-09
+    },
+    {
+      "name": "S5b.greedy.matched_prefix",
+      "file": "docs/tasks/TASK-002-artifacts/dumps/v2/compare_S5b.json",
+      "kind": "path",
+      "path": [
+        "greedy",
+        "matched_prefix"
+      ],
+      "direction": "max",
+      "best": 32.0,
+      "eps": 0.0
+    },
+    {
+      "name": "S5b.decode.seconds_per_token",
+      "file": "docs/tasks/TASK-002-artifacts/dumps/v2/compare_S5b.json",
+      "kind": "path",
+      "path": [
+        "timing",
+        "decode_seconds_per_token"
+      ],
+      "direction": "min",
+      "best": 0.6224932773125001,
+      "eps": 0.05,
+      "history": [
+        {
+          "date": "2026-12-11T23:00",
+          "from": 0.699036836,
+          "to": 0.6224932773125001
+        }
+      ]
+    },
+    {
       "name": "S1.max_rel_l2",
       "file": "docs/tasks/TASK-002-artifacts/dumps/v2/compare_S1.json",
       "kind": "max_rel_l2",

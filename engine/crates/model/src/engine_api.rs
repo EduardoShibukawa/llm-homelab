@@ -10,6 +10,32 @@ pub trait LmEngine: Send {
     fn max_context(&self) -> usize;
 }
 
+impl LmEngine for crate::model40::Qwen4Model {
+    fn reset(&mut self) {
+        crate::model40::Qwen4Model::reset(self);
+    }
+
+    fn prefill(&mut self, ids: &[u32]) -> Result<Vec<f32>> {
+        // The inherent S5a API returns `[S,V]`; the engine trait intentionally
+        // narrows that result to the final row without another forward pass.
+        let logits = crate::model40::Qwen4Model::prefill(self, ids)?;
+        let vocab = crate::model40::Qwen4Model::vocab(self);
+        Ok(logits[logits.len() - vocab..].to_vec())
+    }
+
+    fn decode(&mut self, id: u32) -> Result<Vec<f32>> {
+        crate::model40::Qwen4Model::decode(self, id)
+    }
+
+    fn vocab(&self) -> usize {
+        crate::model40::Qwen4Model::vocab(self)
+    }
+
+    fn max_context(&self) -> usize {
+        crate::model40::Qwen4Model::max_context(self)
+    }
+}
+
 /// Deterministic in-memory engine for API and orchestration tests.
 #[derive(Debug, Clone)]
 pub struct MockEngine {

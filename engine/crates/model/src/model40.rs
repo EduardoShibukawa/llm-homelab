@@ -1,26 +1,50 @@
 use std::ops::Range;
 use std::path::Path;
+use std::sync::Arc;
 
-use anyhow::{ensure, Context, Result};
+use anyhow::{Context, Result, ensure};
 use loader::{DType, Pack};
 
 use crate::config::ModelConfig;
-use crate::decoder::{tile_embed, DecoderLayer};
+use crate::decoder::{DecoderLayer, LayerState, tile_embed};
 use crate::gdn::GDN_HIDDEN;
-use crate::precision::{round_bf16, rp, Precision};
+use crate::ple::PleState;
+use crate::precision::{Precision, round_bf16, rp};
 use crate::top_head::{lm_head_with_precision, top_mixer_with_precision};
 
 pub const NUM_LAYERS: usize = 40;
 pub const MAX_CONTEXT: usize = 2048;
 const EMBED_BASE: &str = "language_model.model.embed_tokens";
 
-/// Complete Qwen4 prefill model. Quantized weights remain borrowed from the
-/// pack's memory maps for the duration of each forward; no large f32 weight
-/// tensor is materialized.
+/// Errors which callers can match without parsing an `anyhow` message.
+#[derive(Debug, thiserror::Error)]
+pub enum EngineError {
+    #[error("prefill requires at least one token")]
+    EmptyPrefill,
+    #[error("token id {id} is outside model vocabulary {vocab_size}")]
+    TokenOutOfVocabulary { id: u32, vocab_size: usize },
+    #[error("{operation} would reach {new_len} tokens, above maximum context {max_context}")]
+    ContextOverflow {
+        operation: &'static str,
+        new_len: usize,
+        max_context: usize,
+    },
+    #[error("decode requires a prior prefill or reset followed by prefill")]
+    DecodeWithoutPrefill,
+}
+
+/// Complete Qwen4 model with persistent decoder weights and per-layer state.
+/// Quantized weights remain borrowed from the pack's stable `Arc` allocation;
+/// no large f32 weight tensor is materialized.
 pub struct Qwen4Model {
-    pack: Pack,
+    // These layers borrow `pack`. The Arc allocation never moves, and `Drop`
+    // clears layers/states before releasing the final Arc strong reference.
+    layers: Vec<DecoderLayer<'static>>,
+    states: Vec<LayerState>,
+    pack: Arc<Pack>,
     precision: Precision,
     vocab_size: usize,
+    history: Vec<u32>,
 }
 
 impl Qwen4Model {
@@ -31,7 +55,7 @@ impl Qwen4Model {
 
     /// Open the pack with an explicit arithmetic precision mode.
     pub fn open_with_precision(pack: impl AsRef<Path>, precision: Precision) -> Result<Self> {
-        let pack = Pack::open(pack)?;
+        let pack = Arc::new(Pack::open(pack)?);
         let config_path = pack.root.join("config.json");
         let config = ModelConfig::from_file(&config_path)
             .with_context(|| format!("read model config {}", config_path.display()))?;
@@ -54,10 +78,29 @@ impl Qwen4Model {
             text.layer_types.len()
         );
         ensure!(text.vocab_size > 0, "model vocabulary must be non-empty");
+        // SAFETY: `Arc::as_ptr` points to a stable heap allocation. The model
+        // owns the only strong reference for at least as long as every layer,
+        // and its `Drop` implementation destroys all borrowed layers before
+        // the Arc is released. No method exposes a longer-lived pack borrow.
+        let pack_ref: &'static Pack = unsafe { &*Arc::as_ptr(&pack) };
+        let mut layers = Vec::with_capacity(NUM_LAYERS);
+        for layer in 0..NUM_LAYERS {
+            layers.push(
+                DecoderLayer::load_with_text_config(pack_ref, layer, precision, text)
+                    .with_context(|| format!("load decoder layer {layer}"))?,
+            );
+        }
+        let states = layers
+            .iter()
+            .map(DecoderLayer::initial_state)
+            .collect::<Result<Vec<_>>>()?;
         Ok(Self {
+            layers,
+            states,
             pack,
             precision,
             vocab_size: text.vocab_size,
+            history: Vec::new(),
         })
     }
 
@@ -75,36 +118,139 @@ impl Qwen4Model {
 
     /// Run embed -> tile(x4) -> 40 decoder layers -> top mixer -> lm_head.
     /// The returned row-major tensor has shape `[ids.len(), vocab_size]`.
+    /// Every prefill starts a fresh sequence and resets GDN, PLE and QSA state.
     pub fn prefill(&mut self, ids: &[u32]) -> Result<Vec<f32>> {
         validate_prefill_ids(ids, self.vocab_size)?;
+        self.reset();
+        let logits = self.forward_persistent(ids)?;
+        self.history.extend_from_slice(ids);
+        Ok(logits)
+    }
+
+    /// Append one token and return only the new last-position logits.
+    pub fn decode(&mut self, id: u32) -> Result<Vec<f32>> {
+        validate_decode_id(id, self.history.len(), self.vocab_size)?;
+        let logits = self.forward_persistent(&[id])?;
+        self.history.push(id);
+        Ok(last_logits(&logits, 1, self.vocab_size)?.to_vec())
+    }
+
+    /// Clear sequence state without rebuilding or remapping model weights.
+    pub fn reset(&mut self) {
+        self.history.clear();
+        for (layer, state) in self.layers.iter_mut().zip(&mut self.states) {
+            layer.reset_state(state);
+        }
+    }
+
+    pub fn history(&self) -> &[u32] {
+        &self.history
+    }
+
+    pub fn layer_states(&self) -> &[LayerState] {
+        &self.states
+    }
+
+    pub fn ple_state(&self, layer: usize) -> Option<&PleState> {
+        self.layers.get(layer)?.ple_state()
+    }
+
+    fn forward_persistent(&mut self, ids: &[u32]) -> Result<Vec<f32>> {
         let rows = ids.len();
-        let embedded = embed_tokens(&self.pack, ids)?;
-        let hyper = tile_embed(&embedded)?;
-        let widened = forward_layers(&self.pack, 0..NUM_LAYERS, &hyper, ids, self.precision)?;
+        let current = if self.precision == Precision::F32 && rows > 1 {
+            // The F32 engine contract is chunk-invariant cache arithmetic.
+            // Running the decoder one token at a time avoids switching QSA
+            // between its width-dependent physical MLX kernels. Bf16Emu keeps
+            // the reference's batched dispatch (which, like MLX itself, is not
+            // required to be chunk-invariant).
+            let mut widened = Vec::with_capacity(rows * crate::decoder::DECODER_FLAT_HIDDEN);
+            for &id in ids {
+                widened.extend(self.forward_decoder_chunk(&[id])?);
+            }
+            widened
+        } else {
+            self.forward_decoder_chunk(ids)?
+        };
         let mut mixed =
-            top_mixer_with_precision(&self.pack, &widened, rows, self.precision)?;
+            top_mixer_with_precision(self.pack.as_ref(), &current, rows, self.precision)?;
         // The mixer and quantized head materialize BF16 tensors in MLX. The
         // individual blocks retain their validated arithmetic; these are the
         // tensor boundaries between them.
         rp(&mut mixed, self.precision);
-        let mut logits = lm_head_with_precision(&self.pack, &mixed, rows, self.precision)?;
+        let mut logits = lm_head_with_precision(self.pack.as_ref(), &mixed, rows, self.precision)?;
         rp(&mut logits, self.precision);
         Ok(logits)
     }
+
+    fn forward_decoder_chunk(&mut self, ids: &[u32]) -> Result<Vec<f32>> {
+        let embedded = embed_tokens(self.pack.as_ref(), ids)?;
+        let mut current = tile_embed(&embedded)?;
+        for (index, (layer, state)) in self.layers.iter_mut().zip(&mut self.states).enumerate() {
+            current = layer
+                .forward(&current, ids, state)
+                .with_context(|| format!("forward decoder layer {index}"))?;
+        }
+        Ok(current)
+    }
+}
+
+impl Drop for Qwen4Model {
+    fn drop(&mut self) {
+        // End every `'static` borrow before `pack` can release its mmap owner.
+        self.states.clear();
+        self.layers.clear();
+    }
+}
+
+fn last_logits(logits: &[f32], rows: usize, vocab_size: usize) -> Result<&[f32]> {
+    let expected = rows
+        .checked_mul(vocab_size)
+        .context("logits tensor length overflow")?;
+    ensure!(
+        rows > 0 && logits.len() == expected,
+        "logits length {} does not match [{rows}, {vocab_size}]",
+        logits.len()
+    );
+    Ok(&logits[(rows - 1) * vocab_size..rows * vocab_size])
+}
+
+fn validate_decode_id(id: u32, history_len: usize, vocab_size: usize) -> Result<()> {
+    if history_len == 0 {
+        return Err(EngineError::DecodeWithoutPrefill.into());
+    }
+    if id as usize >= vocab_size {
+        return Err(EngineError::TokenOutOfVocabulary { id, vocab_size }.into());
+    }
+    let new_len = history_len
+        .checked_add(1)
+        .context("context length overflow")?;
+    if new_len > MAX_CONTEXT {
+        return Err(EngineError::ContextOverflow {
+            operation: "decode",
+            new_len,
+            max_context: MAX_CONTEXT,
+        }
+        .into());
+    }
+    Ok(())
 }
 
 fn validate_prefill_ids(ids: &[u32], vocab_size: usize) -> Result<()> {
-    ensure!(!ids.is_empty(), "prefill requires at least one token");
-    ensure!(
-        ids.len() <= MAX_CONTEXT,
-        "prefill length {} exceeds maximum context {MAX_CONTEXT}",
-        ids.len()
-    );
+    if ids.is_empty() {
+        return Err(EngineError::EmptyPrefill.into());
+    }
+    if ids.len() > MAX_CONTEXT {
+        return Err(EngineError::ContextOverflow {
+            operation: "prefill",
+            new_len: ids.len(),
+            max_context: MAX_CONTEXT,
+        }
+        .into());
+    }
     for &id in ids {
-        ensure!(
-            (id as usize) < vocab_size,
-            "token id {id} is outside model vocabulary {vocab_size}"
-        );
+        if id as usize >= vocab_size {
+            return Err(EngineError::TokenOutOfVocabulary { id, vocab_size }.into());
+        }
     }
     Ok(())
 }
@@ -337,6 +483,18 @@ mod tests {
         assert!(validate_prefill_ids(&[], 8).is_err());
         assert!(validate_prefill_ids(&[8], 8).is_err());
         assert!(validate_prefill_ids(&[0, 7], 8).is_ok());
+        assert!(validate_decode_id(0, 0, 8).is_err());
+        assert!(validate_decode_id(8, 1, 8).is_err());
+        let overflow = validate_decode_id(0, MAX_CONTEXT, 8).unwrap_err();
+        assert!(matches!(
+            overflow.downcast_ref::<EngineError>(),
+            Some(EngineError::ContextOverflow {
+                operation: "decode",
+                new_len: 2049,
+                max_context: MAX_CONTEXT,
+            })
+        ));
+        assert!(validate_decode_id(0, MAX_CONTEXT - 1, 8).is_ok());
         let overlong = vec![0u32; MAX_CONTEXT + 1];
         let error = validate_prefill_ids(&overlong, 8).unwrap_err();
         assert!(error.to_string().contains("2048"));
