@@ -840,11 +840,12 @@ mod tests {
             assert!(KERNEL_SOURCE.contains(kernel), "kernel {kernel} ausente");
         }
         assert!(KERNEL_SOURCE.contains("moe_round_bf16_f32"));
-        // Nome único: não colide com os helpers das outras fatias.
+        // Nome único: nenhuma *definição* de helper das outras fatias aqui (o
+        // nome aparece em comentários, e é isso que este teste não pode olhar).
         for foreign in ["round_to_bf16", "round_bf16_f32", "bf16_element"] {
             assert!(
-                !KERNEL_SOURCE.contains(foreign),
-                "{foreign} não deveria existir em blk_moe.metal"
+                !KERNEL_SOURCE.contains(&format!("float {foreign}(")),
+                "definição de {foreign} não deveria existir em blk_moe.metal"
             );
         }
     }
@@ -852,12 +853,26 @@ mod tests {
     #[test]
     fn combined_source_renames_every_file_scope_identifier() {
         let source = kernel_source();
-        for region in ["kqmv", "kgather", "kelem", "blkmoe"] {
-            assert!(
-                source.contains(&format!("// {region}_")),
-                "região {region} ausente do combinado"
+        // Cada região aparece exatamente uma vez, com um rename em volta.
+        for (label, text) in [
+            ("kqmv", crate::k_qmv::KERNEL_SOURCE),
+            ("kgather", crate::k_gather::KERNEL_SOURCE),
+            ("kelem", crate::k_elem::KERNEL_SOURCE),
+            ("blkmoe", KERNEL_SOURCE),
+        ] {
+            assert_eq!(
+                source.matches(text).count(),
+                1,
+                "região {label} deveria aparecer exatamente uma vez"
             );
         }
+        let renames = KQMV_FILE_SCOPE.len() + KGATHER_FILE_SCOPE.len() + KELEM_FILE_SCOPE.len();
+        assert_eq!(
+            source.matches("#define ").count(),
+            renames,
+            "cada identificador de escopo de arquivo deveria ser renomeado uma vez"
+        );
+        assert_eq!(source.matches("#undef ").count(), renames);
         for name in KQMV_FILE_SCOPE {
             assert!(source.contains(&format!("#define {name} kqmv_{name}\n")));
             assert!(source.contains(&format!("#undef {name}\n")));

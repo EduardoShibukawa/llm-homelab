@@ -1,0 +1,16 @@
+{
+  "metrics": [
+    {
+      "name": "V6.ple_decode_us",
+      "file": "docs/tasks/TASK-003-artifacts/bench_V6.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "V6.ple_decode_us"
+      ],
+      "direction": "min",
+      "best": 457.625,
+      "eps": 0.0
+    }
+  ]
+}

@@ -1,0 +1,4826 @@
+{
+  "test": "v6_ple",
+  "pass": true,
+  "rows": [
+    {
+      "test": "V6.P1",
+      "tensor": "ple_rows",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P2.prefill",
+      "tensor": "ple_rows_vs_mlx",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P2.prefill",
+      "tensor": "ple_embedding_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P2.prefill",
+      "tensor": "ple_embedding_vs_mlx",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P2.prefill",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P2.prefill",
+      "tensor": "ple_out_vs_mlx",
+      "tier": "MLX",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P2.prefill",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P2.decode",
+      "tensor": "ple_rows_vs_mlx",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P2.decode",
+      "tensor": "ple_embedding_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P2.decode",
+      "tensor": "ple_embedding_vs_mlx",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P2.decode",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P2.decode",
+      "tensor": "ple_out_vs_mlx",
+      "tier": "MLX",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P2.decode",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_000",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_000",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_000",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_001",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_001",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_001",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_002",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_002",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_002",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_003",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_003",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_003",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_004",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_004",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_004",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_005",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_005",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_005",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_006",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_006",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_006",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_007",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_007",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_007",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_008",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_008",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_008",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_009",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_009",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_009",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_010",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_010",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_010",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_011",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_011",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_011",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_012",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_012",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_012",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_013",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_013",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_013",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_014",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_014",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_014",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_015",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_015",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_015",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_016",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_016",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_016",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_017",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_017",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_017",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_018",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_018",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_018",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_019",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_019",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_019",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_020",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_020",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_020",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_021",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_021",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_021",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_022",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_022",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_022",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_023",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_023",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_023",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_024",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_024",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_024",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_025",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_025",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_025",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_026",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_026",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_026",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_027",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_027",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_027",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_028",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_028",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_028",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_029",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_029",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_029",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_030",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_030",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_030",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_031",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_031",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_031",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_032",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_032",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_032",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_033",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_033",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_033",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_034",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_034",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_034",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_035",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_035",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_035",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_036",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_036",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_036",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_037",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_037",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_037",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_038",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_038",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_038",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_039",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_039",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_039",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_040",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_040",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_040",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_041",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_041",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_041",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_042",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_042",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_042",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_043",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_043",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_043",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_044",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_044",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_044",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_045",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_045",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_045",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_046",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_046",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_046",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_047",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_047",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_047",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_048",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_048",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_048",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_049",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_049",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_049",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_050",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_050",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_050",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_051",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_051",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_051",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_052",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_052",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_052",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_053",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_053",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_053",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_054",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_054",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_054",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_055",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_055",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_055",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_056",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_056",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_056",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_057",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_057",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_057",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_058",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_058",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_058",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_059",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_059",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_059",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_060",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_060",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_060",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_061",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_061",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_061",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_062",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_062",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_062",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_063",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_063",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_063",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_064",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_064",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_064",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_065",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_065",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_065",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_066",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_066",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_066",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_067",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_067",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_067",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_068",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_068",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_068",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_069",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_069",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_069",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_070",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_070",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_070",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_071",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_071",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_071",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_072",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_072",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_072",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_073",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_073",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_073",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_074",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_074",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_074",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_075",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_075",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_075",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_076",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_076",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_076",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_077",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_077",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_077",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_078",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_078",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_078",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_079",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_079",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_079",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_080",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_080",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_080",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_081",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_081",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_081",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_082",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_082",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_082",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_083",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_083",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_083",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_084",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_084",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_084",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_085",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_085",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_085",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_086",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_086",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_086",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_087",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_087",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_087",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_088",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_088",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_088",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_089",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_089",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_089",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_090",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_090",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_090",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_091",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_091",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_091",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_092",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_092",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_092",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_093",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_093",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_093",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_094",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_094",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_094",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_095",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_095",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_095",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_096",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_096",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_096",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_097",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_097",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_097",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_098",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_098",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_098",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_099",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_099",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_099",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_100",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_100",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_100",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_101",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_101",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_101",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_102",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_102",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_102",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_103",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_103",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_103",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_104",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_104",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_104",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_105",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_105",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_105",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_106",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_106",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_106",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_107",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_107",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_107",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_108",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_108",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_108",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_109",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_109",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_109",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_110",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_110",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_110",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_111",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_111",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_111",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_112",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_112",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_112",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_113",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_113",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_113",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_114",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_114",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_114",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_115",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_115",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_115",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_116",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_116",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_116",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_117",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_117",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_117",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_118",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_118",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_118",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_119",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_119",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_119",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_120",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_120",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_120",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_121",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_121",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_121",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_122",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_122",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_122",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_123",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_123",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_123",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_124",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_124",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_124",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_125",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_125",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_125",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_126",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_126",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_126",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_127",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_127",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_127",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_128",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_128",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_128",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_129",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_129",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_129",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_130",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_130",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_130",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_131",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_131",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_131",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_132",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_132",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_132",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_133",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_133",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_133",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_134",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_134",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_134",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_135",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_135",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_135",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_136",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_136",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_136",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_137",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_137",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_137",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_138",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_138",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_138",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_139",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_139",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_139",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_140",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_140",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_140",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_141",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_141",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_141",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_142",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_142",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_142",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_143",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_143",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_143",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_144",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_144",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_144",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_145",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_145",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_145",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_146",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_146",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_146",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_147",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_147",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_147",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_148",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_148",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_148",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_149",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_149",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_149",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_150",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_150",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_150",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_151",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_151",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_151",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_152",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_152",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_152",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_153",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_153",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_153",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_154",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_154",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_154",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_155",
+      "tensor": "ple_rows_vs_cpu",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_155",
+      "tensor": "ple_out_vs_cpu_bf16emu",
+      "tier": "block",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.step_155",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V6.P3.after_156",
+      "tensor": "conv_state",
+      "tier": "T2",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    }
+  ]
+}

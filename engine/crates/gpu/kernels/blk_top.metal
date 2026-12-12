@@ -33,8 +33,13 @@ constant constexpr uint TOP_ARGMAX_MAX_CHUNKS = 256;
 constant constexpr uint TOP_ARGMAX_SENTINEL = 0xFFFFFFFFu;
 
 /// `(v, i)` deve substituir `(bv, bi)`? Ordem total: valor maior, ou valor
-/// igual e índice menor.
+/// igual e índice menor. NaN **nunca** vence — mesma semântica do `>` do
+/// `greedy_token` dos testes S8 (`if logits[i] > logits[best]`), em que NaN
+/// comparado com qualquer coisa dá falso. Sem essa guarda o NaN venceria o
+/// sentinela `(-inf, 0xFFFFFFFF)` pelo desempate de índice.
 inline bool top_argmax_better(float v, uint i, float bv, uint bi) {
+    if (isnan(v)) return false;
+    if (isnan(bv)) return true;
     if (v > bv) return true;
     if (v < bv) return false;
     return i < bi;
@@ -64,12 +69,13 @@ kernel void k_argmax_block(
     constant uint&      vocab    [[buffer(3)]],
     constant uint&      chunks   [[buffer(4)]],
     uint2 tid [[threadgroup_position_in_grid]],
-    uint t   [[thread_position_in_threadgroup]]) {
+    uint2 t2  [[thread_position_in_threadgroup]]) {
     threadgroup float tg_val[TOP_ARGMAX_THREADS];
     threadgroup uint tg_idx[TOP_ARGMAX_THREADS];
 
     const uint row = tid.y;
     const uint chunk = tid.x;
+    const uint t = t2.x;
     device const float* row_logits = logits + size_t(row) * vocab;
     const uint base = chunk * TOP_ARGMAX_CHUNK;
 
@@ -102,16 +108,18 @@ kernel void k_argmax_reduce(
     device uint32_t*       tokens   [[buffer(2)]],
     device float*          max_val  [[buffer(3)]],
     constant uint&         chunks   [[buffer(4)]],
-    uint tid [[threadgroup_position_in_grid]],
-    uint t   [[thread_position_in_threadgroup]]) {
+    uint2 tid [[threadgroup_position_in_grid]],
+    uint2 t2  [[thread_position_in_threadgroup]]) {
     threadgroup float tg_val[TOP_ARGMAX_THREADS];
     threadgroup uint tg_idx[TOP_ARGMAX_THREADS];
+    const uint t = t2.x;
 
+    const uint row = tid.x;
     float best = -INFINITY;
     uint best_index = TOP_ARGMAX_SENTINEL;
     if (t < chunks) {
-        best = cand_val[size_t(tid) * chunks + t];
-        best_index = cand_idx[size_t(tid) * chunks + t];
+        best = cand_val[size_t(row) * chunks + t];
+        best_index = cand_idx[size_t(row) * chunks + t];
     }
 
     tg_val[t] = best;
@@ -119,7 +127,11 @@ kernel void k_argmax_reduce(
     threadgroup_barrier(mem_flags::mem_threadgroup);
     top_argmax_tree(tg_val, tg_idx, t);
     if (t == 0u) {
-        tokens[tid] = best_index;
-        max_val[tid] = best;
+        // O vencedor está na raiz da árvore (`tg_*[0]`), NÃO no registro
+        // local do thread 0 — só coincidem quando o candidato do thread 0 já é
+        // o máximo (foi exatamente o bug que o teste sintético pegou: 2 de 3
+        // linhas certas "por sorte" e a terceira errada).
+        tokens[row] = tg_idx[0];
+        max_val[row] = tg_val[0];
     }
 }

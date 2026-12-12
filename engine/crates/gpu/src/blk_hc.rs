@@ -42,7 +42,6 @@
 
 use anyhow::{Context, Result, ensure};
 use backend::{DispatchShape, MetalContext, PipelineCache, PipelineKey, Recorder};
-use objc2_metal::MTLSize;
 
 use crate::arena::{Arena, BufView};
 use crate::k_attn::sub_f32;
@@ -437,7 +436,7 @@ impl HcBlock {
         let flat = self.flat();
         let normed = sub_f32(&ws.normed, rows * flat)?;
         let mut mix = sub_f32(&ws.mix, rows * self.lowrank)?;
-        let mut gates = sub_f32(&ws.gates, rows * flat)?;
+        let gates = sub_f32(&ws.gates, rows * flat)?;
         let product = sub_f32(&ws.product, rows * flat)?;
         let mixed = sub_f32(mixed, rows * self.hidden)?;
 

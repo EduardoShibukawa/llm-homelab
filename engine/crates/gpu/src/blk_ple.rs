@@ -11,7 +11,7 @@ use anyhow::{Context, Result, ensure};
 use backend::{DispatchShape, MetalContext, PipelineCache, PipelineKey, Recorder};
 use loader::{DType, Pack};
 use model::ple::{
-    PLE_CONV_DILATION, PLE_CONV_KERNEL, PLE_CONV_STATE_LEN, PLE_CONTEXT_LEN, PLE_EMBED_DIM,
+    PLE_CONTEXT_LEN, PLE_CONV_DILATION, PLE_CONV_KERNEL, PLE_CONV_STATE_LEN, PLE_EMBED_DIM,
     PLE_EOS_ID, PLE_FLAT, PLE_HIDDEN, PLE_STREAMS, PleEmbedding, PleWeights,
 };
 use model::precision::round_bf16 as cpu_round_bf16;
@@ -372,14 +372,7 @@ impl<'a> PleBlock<'a> {
             PLE_HIDDEN,
             RMS_EPS,
         )?;
-        gate(
-            rec,
-            &key_normed,
-            &query_normed,
-            &value,
-            &gated,
-            &gates,
-        )?;
+        gate(rec, &key_normed, &query_normed, &value, &gated, &gates)?;
         k_elem::grouped_rms_norm(
             rec,
             &gated,

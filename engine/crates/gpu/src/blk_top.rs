@@ -35,7 +35,6 @@ use objc2_metal::MTLSize;
 use crate::arena::{Arena, BufView};
 use crate::blk_hc::{HcBlock, HcWorkspace};
 use crate::k_attn::{self, qmm_batched};
-use crate::k_elem;
 use crate::k_qmv::{self, Qmat};
 use crate::k_qmv_wide;
 use crate::pack::GpuPack;
@@ -412,6 +411,9 @@ mod tests {
     #[test]
     fn combined_source_has_every_kernel_exactly_once() {
         let source = kernel_source();
+        // Kernels declarados literalmente: a forma `kernel void NAME(` isola a
+        // declaração dos comentários. Os instanciados por macro da V8a não têm
+        // essa forma — o nome aparece uma única vez na invocação da macro.
         for kernel in [
             KERNEL_ARGMAX_BLOCK,
             KERNEL_ARGMAX_REDUCE,
@@ -419,15 +421,21 @@ mod tests {
             crate::blk_hc::KERNEL_DOWN_SILU,
             k_qmv::KERNEL_FAST_Q8,
             k_qmv::KERNEL_SLOW_Q8,
-            k_qmv_wide::KERNEL_GATHER_FAST_Q4,
             k_attn::KERNEL_QSA_QMM,
-            k_elem::KERNEL_MEAN_STREAMS,
+            crate::k_elem::KERNEL_MEAN_STREAMS,
         ] {
             assert!(source.contains(kernel), "kernel {kernel} ausente do combinado");
             assert_eq!(
                 source.matches(&format!("kernel void {kernel}(")).count(),
                 1,
                 "kernel {kernel} deveria aparecer exatamente uma vez"
+            );
+        }
+        for kernel in ["k_qmv_wide_q4_m12", "k_gather_qmv_fast_q4"] {
+            assert_eq!(
+                source.matches(kernel).count(),
+                1,
+                "kernel {kernel} (macro da V8a) deveria aparecer exatamente uma vez"
             );
         }
         // O shim de rename precisa cobrir todas as regiões.
@@ -469,7 +477,7 @@ mod tests {
         }
         logits[5_000] = f32::NAN;
         // Linha 1: todos iguais (empate global -> índice 0).
-        for value in logits[..vocab].iter_mut() {
+        for value in logits[vocab..2 * vocab].iter_mut() {
             *value = -1.5;
         }
         // Linha 2: máximo na última posição do vocabulário.

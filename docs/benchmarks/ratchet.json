@@ -961,6 +961,66 @@
       },
       "kind_class": "perf",
       "best_global_informational": 384.6569555807994
+    },
+    {
+      "direction": "min",
+      "eps": 0.0,
+      "file": "docs/tasks/TASK-003-artifacts/bench_V7.json",
+      "kind": "path",
+      "name": "V7.qsa_decode_layer_us_kL1k",
+      "path": [
+        "metrics",
+        "V7.qsa_decode_layer_us_kL1k"
+      ],
+      "scope": "machine",
+      "by_machine": {
+        "05f31e0b530b": {
+          "best": 131.79169036448002,
+          "history": []
+        }
+      },
+      "kind_class": "correctness",
+      "best_global_informational": 131.79169036448002
+    },
+    {
+      "direction": "min",
+      "eps": 0.0,
+      "file": "docs/tasks/TASK-003-artifacts/bench_V7.json",
+      "kind": "path",
+      "name": "V7.sdpa_2pass_vs_dense_rel_l2_max",
+      "path": [
+        "metrics",
+        "V7.sdpa_2pass_vs_dense_rel_l2_max"
+      ],
+      "scope": "machine",
+      "by_machine": {
+        "05f31e0b530b": {
+          "best": 0.0020098665644596313,
+          "history": []
+        }
+      },
+      "kind_class": "correctness",
+      "best_global_informational": 0.0020098665644596313
+    },
+    {
+      "direction": "min",
+      "eps": 0.0,
+      "file": "docs/tasks/TASK-003-artifacts/bench_V7.json",
+      "kind": "path",
+      "name": "V7.sdpa_2pass_over_mlx_floor_max",
+      "path": [
+        "metrics",
+        "V7.sdpa_2pass_over_mlx_floor_max"
+      ],
+      "scope": "machine",
+      "by_machine": {
+        "05f31e0b530b": {
+          "best": 1.9422716438895076,
+          "history": []
+        }
+      },
+      "kind_class": "correctness",
+      "best_global_informational": 1.9422716438895076
     }
   ],
   "targets": {

@@ -7,7 +7,7 @@ Data: 2026-12-12 19:00. Leia junto com `docs/handoffs/2026-12-12-mvp-alpha-concl
 - **Execução:** as tarefas rodam no **pi com NVIDIA**; opencode free/go também valem, mas **as cotas acabaram**. Cada tarefa é julgada por um **juiz de família diferente** da do worker.
 - **Qualidade (memória `engine-quality-philosophy`):** o MLX é só a baseline inicial. Ser melhor que o MLX é desejável. As métricas seguem ratchet: nunca piorar, sempre melhorar.
 - **Ratchet por máquina (E2.2):** toda métrica bloqueia só contra o best **desta máquina** (id `05f31e0b530b`). O best global é informativo. Bests de desempenho só sobem medindo na tomada (AC).
-- **Subagentes Claude** estão autorizados para trabalho complexo e quando uma fatia falha 2× com workers pi.
+- **Fatia presa / 2 falhas com pi** (owner, 12-12 19:15): destravar com worker **Antigravity no Orca** (skill `orchestration`), não com subagente Claude — economiza quota do Claude. Subagente Claude só como último recurso. Juiz sempre de família diferente do worker.
 - Mudanças de critério só com **emenda** em `docs/reviews/*emenda*.md` (E1, E1.1, E1.2, E2, E2.1, E2.2, E3, E4/R1), sempre com evidência medida. Nunca relaxar limiar em silêncio.
 - **Git local:** commit por PASS e checkpoint `pre-<fatia>`. Workers e juízes só leem o git.
 
@@ -47,7 +47,7 @@ Data: 2026-12-12 19:00. Leia junto com `docs/handoffs/2026-12-12-mvp-alpha-concl
    - ver se o driver está vivo (`pgrep -f driver_v1`);
    - tratar travas, BLOCKED e endpoint fora do ar (teste "pong" no pi);
    - quando uma fatia der FAIL, ler o veredito e, se for útil, acrescentar à spec uma seção "Rodada de correção" com pistas concretas (o próximo worker lê o veredito e a spec);
-   - 2 falhas com pi viram subagente Claude: tire a fatia do driver matando só o subshell dela (`pgrep -P <pid do driver>`), crie checkpoint e tag `pre-<FATIA>`, e depois rode o juiz manualmente.
+   - 2 falhas com pi viram worker Antigravity no Orca (antes: subagente Claude): tire a fatia do driver matando só o subshell dela (`pgrep -P <pid do driver>`), crie checkpoint e tag `pre-<FATIA>`, e depois rode o juiz manualmente.
 2. **Monitor** sobre o `status.txt` (laço de poll, 30 min, relançar) para eventos PASS/FAIL/BLOCKED.
 3. **Depois de um PASS manual:** `ratchet.py merge <pending>` → `ratchet.py update` → `echo "<data> <FATIA> PASS" >> status.txt` → commit.
 
