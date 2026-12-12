@@ -124,8 +124,8 @@ inline void load_qmv_x_safe(
     }
 }
 
-// `qdot` (quantized.h:191) sobre um bloco inteiro: lê as words da lane (4
-// grupos de 4 nibbles nos 4 bits; 8 bytes sequenciais nos 8 bits) e devolve
+// `qdot` (quantized.h:191) sobre um bloco inteiro: lê as words da lane (VPT/4
+// grupos de 4 nibbles nos 4 bits; VPT bytes sequenciais nos 8 bits) e devolve
 // `fma(scale, accum, sum * bias)`. Produtos exatos em f32 (x bf16 × q pequeno;
 // a pré-escala é por potência de 2). Nos 4 bits o grupo g usa o meio (0 ou 16)
 // da word g/2 e as máscaras 0xF/0xF0/0xF00/0xF000 — o nibble já sai
@@ -288,10 +288,10 @@ METAL_FUNC void qmv_slow_impl(
     const uint lane_group = simd_lid / scale_step;
 
     // Ramo 1: menos de uma tile inteira — cada linha é protegida individual-
-    // mente. Ramo 2: a última tile é recuada para caber em N (recalcula
-    // algumas linhas; os valores são idênticos, cada linha tem um único dono
-    // de escrita por threadgroup... na verdade a linha recuada é reescrita
-    // pelos dois threadgroups, sempre com o mesmo resultado).
+    // mente (o guarda `out_row + row < N` é uniforme no threadgroup, então o
+    // `simd_sum` coletivo continua seguro). Ramo 2: a última tile é recuada
+    // (`used_out_row`) para caber em N; as linhas recuadas são recalculadas
+    // com os mesmos valores — o resultado é idêntico, só o endereço muda.
     const bool guarded_rows = out_vec_size < ROWS_PER_THREADGROUP;
     const uint base_row = guarded_rows
         ? out_row
