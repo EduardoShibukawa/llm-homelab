@@ -841,6 +841,46 @@
       },
       "kind_class": "correctness",
       "best_global_informational": 0.0
+    },
+    {
+      "name": "V1.qmv_q8_lm_head_gbps",
+      "file": "docs/tasks/TASK-003-artifacts/bench_V1.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "V1.qmv_q8_lm_head_gbps"
+      ],
+      "direction": "max",
+      "eps": 0.0,
+      "scope": "machine",
+      "by_machine": {
+        "05f31e0b530b": {
+          "best": 400.6289818142455,
+          "history": []
+        }
+      },
+      "kind_class": "perf",
+      "best_global_informational": 400.6289818142455
+    },
+    {
+      "name": "V1.qmv_q4_8192x2048_gbps",
+      "file": "docs/tasks/TASK-003-artifacts/bench_V1.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "V1.qmv_q4_8192x2048_gbps"
+      ],
+      "direction": "max",
+      "eps": 0.0,
+      "scope": "machine",
+      "by_machine": {
+        "05f31e0b530b": {
+          "best": 278.50278959842296,
+          "history": []
+        }
+      },
+      "kind_class": "perf",
+      "best_global_informational": 278.50278959842296
     }
   ],
   "targets": {

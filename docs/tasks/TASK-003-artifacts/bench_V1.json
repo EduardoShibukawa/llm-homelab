@@ -127,19 +127,19 @@
     "bytes_per_dispatch": 540352512,
     "dispatches_per_sample": 8,
     "samples": 15,
-    "gbps_p50": 400.2039895680372,
-    "gbps_min": 395.04716877284056,
-    "us_per_dispatch_p50": 1350.1927169272676,
+    "gbps_p50": 400.6289818142455,
+    "gbps_min": 397.2815099411063,
+    "us_per_dispatch_p50": 1348.7604155670851,
     "target_gbps": 250.0,
     "pass": true
   },
   "chain": {
     "matrices": 31,
     "bytes_per_chain": 293855232,
-    "chain_ms_p50": 1.040249946527183,
-    "gbps_p50": 282.48521711634737,
-    "gbps_min": 270.9591830807783,
-    "single_tensor_gbps": 399.892366828969,
+    "chain_ms_p50": 1.0551249142736197,
+    "gbps_p50": 278.50278959842296,
+    "gbps_min": 270.9903959872706,
+    "single_tensor_gbps": 399.54012246603736,
     "single_tensor_note": "mesmo tensor repetido 8x por amostra (cache quente): limite superior informativo, não é a métrica do gate",
     "target_gbps": 230.0,
     "pass": true
@@ -151,8 +151,8 @@
     "chain_values": 253952
   },
   "metrics": {
-    "V1.qmv_q8_lm_head_gbps": 400.2039895680372,
-    "V1.qmv_q4_8192x2048_gbps": 282.48521711634737
+    "V1.qmv_q8_lm_head_gbps": 400.6289818142455,
+    "V1.qmv_q4_8192x2048_gbps": 278.50278959842296
   },
   "runs": [
     {
@@ -272,19 +272,19 @@
         "bytes_per_dispatch": 540352512,
         "dispatches_per_sample": 8,
         "samples": 15,
-        "gbps_p50": 400.2039895680372,
-        "gbps_min": 395.04716877284056,
-        "us_per_dispatch_p50": 1350.1927169272676,
+        "gbps_p50": 400.8178138912566,
+        "gbps_min": 398.958961367037,
+        "us_per_dispatch_p50": 1348.1249916367233,
         "target_gbps": 250.0,
         "pass": true
       },
       "chain": {
         "matrices": 31,
         "bytes_per_chain": 293855232,
-        "chain_ms_p50": 1.040249946527183,
-        "gbps_p50": 282.48521711634737,
-        "gbps_min": 278.1183592471851,
-        "single_tensor_gbps": 399.4520968576306,
+        "chain_ms_p50": 1.0508749401196835,
+        "gbps_p50": 279.62911739672177,
+        "gbps_min": 270.9903959872706,
+        "single_tensor_gbps": 327.8221478473382,
         "single_tensor_note": "mesmo tensor repetido 8x por amostra (cache quente): limite superior informativo, não é a métrica do gate",
         "target_gbps": 230.0,
         "pass": true
@@ -475,19 +475,19 @@
         "bytes_per_dispatch": 540352512,
         "dispatches_per_sample": 8,
         "samples": 15,
-        "gbps_p50": 400.1252750873456,
-        "gbps_min": 381.523489041952,
-        "us_per_dispatch_p50": 1350.458333035931,
+        "gbps_p50": 400.6289818142455,
+        "gbps_min": 396.7983195461334,
+        "us_per_dispatch_p50": 1348.7604155670851,
         "target_gbps": 250.0,
         "pass": true
       },
       "chain": {
         "matrices": 31,
         "bytes_per_chain": 293855232,
-        "chain_ms_p50": 1.0499999625608325,
-        "gbps_p50": 279.86213569314793,
-        "gbps_min": 270.9591830807783,
-        "single_tensor_gbps": 399.892366828969,
+        "chain_ms_p50": 1.0631249751895666,
+        "gbps_p50": 276.4070441930898,
+        "gbps_min": 175.5407660460157,
+        "single_tensor_gbps": 408.9092601589398,
         "single_tensor_note": "mesmo tensor repetido 8x por amostra (cache quente): limite superior informativo, não é a métrica do gate",
         "target_gbps": 230.0,
         "pass": true
@@ -678,19 +678,19 @@
         "bytes_per_dispatch": 540352512,
         "dispatches_per_sample": 8,
         "samples": 15,
-        "gbps_p50": 400.66611490707953,
-        "gbps_min": 399.34287918853624,
-        "us_per_dispatch_p50": 1348.6354146152737,
+        "gbps_p50": 400.5098954461953,
+        "gbps_min": 397.2815099411063,
+        "us_per_dispatch_p50": 1349.1614517988637,
         "target_gbps": 250.0,
         "pass": true
       },
       "chain": {
         "matrices": 31,
         "bytes_per_chain": 293855232,
-        "chain_ms_p50": 0.9532499825581908,
-        "gbps_p50": 308.2667058764533,
-        "gbps_min": 248.18852972833105,
-        "single_tensor_gbps": 400.86468237446,
+        "chain_ms_p50": 1.0551249142736197,
+        "gbps_p50": 278.50278959842296,
+        "gbps_min": 275.5215723845244,
+        "single_tensor_gbps": 399.54012246603736,
         "single_tensor_note": "mesmo tensor repetido 8x por amostra (cache quente): limite superior informativo, não é a métrica do gate",
         "target_gbps": 230.0,
         "pass": true
