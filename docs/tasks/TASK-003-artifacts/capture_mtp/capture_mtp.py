@@ -229,6 +229,9 @@ def _to_numpy(tensor: Any) -> np.ndarray:
         arr = np.asarray(tensor)
     if not np.issubdtype(arr.dtype, np.integer):
         arr = arr.astype(np.float32, copy=False)
+    # Same convention as the v2 captures: drop a singleton batch dimension.
+    if arr.ndim > 1 and arr.shape[0] == 1:
+        arr = arr[0]
     return np.ascontiguousarray(arr)
 
 
@@ -319,6 +322,76 @@ def remove_patches(mtp: Any) -> None:
         mtp.hyper_connection_mixer = _PATCHED.pop("mixer")
 
 
+# Input width of every quantized MTP module, from the head's own geometry
+# (`qwen4_exp.py:6983-7032`): the QSA q/k/v projections read the fused
+# 2048-wide stream, `o_proj` reads the 16x256 attention output, the MoE
+# experts and shared expert read 2048 (their `down_proj` reads 512) and the
+# routers read 2048. The contraction of pack shapes below derives each
+# module's bit width and group size independently.
+MTP_MODULE_INPUTS = {
+    "mtp.layers.0.self_attn.q_proj": 2048,
+    "mtp.layers.0.self_attn.k_proj": 2048,
+    "mtp.layers.0.self_attn.v_proj": 2048,
+    "mtp.layers.0.self_attn.o_proj": 4096,
+    "mtp.layers.0.mlp.gate": 2048,
+    "mtp.layers.0.mlp.shared_expert.gate_proj": 2048,
+    "mtp.layers.0.mlp.shared_expert.up_proj": 2048,
+    "mtp.layers.0.mlp.shared_expert.down_proj": 512,
+    "mtp.layers.0.mlp.shared_expert_gate": 2048,
+    "mtp.layers.0.mlp.switch_mlp.gate_proj": 2048,
+    "mtp.layers.0.mlp.switch_mlp.up_proj": 2048,
+    "mtp.layers.0.mlp.switch_mlp.down_proj": 512,
+}
+
+
+def measure_mtp_group_sizes() -> Dict[str, Dict[str, int]]:
+    """Derive bits/group_size from the pack's own shapes (`attach_mtp`)."""
+    import mlx.core as mx
+
+    raw = mx.load(str(PACK_DIR / "mtp.safetensors"))
+    measured: Dict[str, Dict[str, int]] = {}
+    for module, in_features in sorted(MTP_MODULE_INPUTS.items()):
+        weight = raw.get(f"{module}.weight")
+        scales = raw.get(f"{module}.scales")
+        if weight is None or scales is None:
+            raise RuntimeError(f"missing MTP tensors for {module}")
+        if weight.dtype != mx.uint32 or scales.dtype != mx.bfloat16:
+            raise RuntimeError(f"unexpected MTP dtypes for {module}")
+        if weight.ndim not in (2, 3):
+            raise RuntimeError(f"{module}: weights must be 2-D or 3-D")
+        packed_in = int(weight.shape[-1]) * 32
+        bits = packed_in // in_features
+        if bits not in (4, 8) or packed_in != in_features * bits:
+            raise RuntimeError(f"{module}: packed width implies {bits} bits")
+        groups = int(scales.shape[-1])
+        if in_features % groups:
+            raise RuntimeError(f"{module}: {in_features} is not divisible by {groups} groups")
+        measured[module] = {
+            "bits": bits,
+            "group_size": in_features // groups,
+            "groups": groups,
+            "in_features": in_features,
+        }
+    group_sizes = {module: data["group_size"] for module, data in measured.items()}
+    bits = {module: data["bits"] for module, data in measured.items()}
+    if set(group_sizes.values()) != {32, 64}:
+        raise RuntimeError(f"unexpected MTP group sizes: {sorted(set(group_sizes.values()))}")
+    qsa = [group_sizes[m] for m in group_sizes if m.startswith("mtp.layers.0.self_attn")]
+    experts = [group_sizes[m] for m in group_sizes if "switch_mlp" in m]
+    dense = [group_sizes[m] for m in group_sizes if "switch_mlp" not in m
+             and not m.startswith("mtp.layers.0.self_attn")]
+    if set(qsa) != {32} or set(experts) != {32} or set(dense) != {64}:
+        raise RuntimeError(
+            f"unexpected MTP quantization split: qsa={sorted(set(qsa))}, "
+            f"experts={sorted(set(experts))}, dense={sorted(set(dense))}"
+        )
+    return measured
+
+
+def mtp_group_size_map(measured: Dict[str, Dict[str, int]]) -> Dict[str, int]:
+    return {module: data["group_size"] for module, data in measured.items()}
+
+
 def _pop_sink(sink: List[tuple]) -> Dict[str, np.ndarray]:
     if not sink:
         raise RuntimeError("no MTP intermediates were recorded")
@@ -401,6 +474,11 @@ def run_p3_teacher_forced(
         draft1_ids = np.asarray(
             np.argmax(np.asarray(draft1_logits.astype(mx.float32))[0], axis=-1), dtype=np.int64
         )
+        offset1 = int(mtp_cache[0].kv.offset)
+        if offset1 != len(ids):
+            raise RuntimeError(f"MTP cache offset after depth 1 is {offset1}, expected {len(ids)}")
+        keys1 = np.asarray(mtp_cache[0].kv.keys[:, :, :offset1, :].astype(mx.float32))
+        values1 = np.asarray(mtp_cache[0].kv.values[:, :, :offset1, :].astype(mx.float32))
         draft2_logits, draft2_hidden = model.mtp_forward(
             draft1_hidden,
             mx.array([draft1_ids.tolist()], dtype=mx.int32),
@@ -416,13 +494,11 @@ def run_p3_teacher_forced(
     draft2_logits_np = np.asarray(draft2_logits.astype(mx.float32))[0]
     if draft1_logits_np.shape != (len(ids), VOCAB):
         raise RuntimeError(f"draft1 logits shape {draft1_logits_np.shape}")
-    keys = np.asarray(mtp_cache[0].kv.keys.astype(mx.float32))
-    values = np.asarray(mtp_cache[0].kv.values.astype(mx.float32))
-    offset = int(mtp_cache[0].kv.offset)
-    if offset != len(ids):
-        raise RuntimeError(f"MTP cache offset after depth 1 is {offset}, expected {len(ids)}")
-    keys = keys[:, :, :offset, :]
-    values = values[:, :, :offset, :]
+    offset2 = int(mtp_cache[0].kv.offset)
+    if offset2 != 2 * len(ids):
+        raise RuntimeError(f"MTP cache offset after depth 2 is {offset2}, expected {2 * len(ids)}")
+    keys2 = np.asarray(mtp_cache[0].kv.keys[:, :, offset1:offset2, :].astype(mx.float32))
+    values2 = np.asarray(mtp_cache[0].kv.values[:, :, offset1:offset2, :].astype(mx.float32))
 
     tensors: Dict[str, np.ndarray] = {
         "ids": np.asarray(ids, dtype=np.int64),
@@ -440,17 +516,23 @@ def run_p3_teacher_forced(
         "draft2_prepared": prepare2["mtp_layer_in"],
         "draft2_layer_h": prepare2["mtp_layer_out"],
         "draft2_logits": draft2_logits_np,
-        "mtp_cache_keys": keys,
-        "mtp_cache_values": values,
-        "mtp_cache_offset": np.asarray([offset], dtype=np.int64),
+        "mtp_cache_keys": keys1,
+        "mtp_cache_values": values1,
+        "mtp_cache_offset": np.asarray([offset1], dtype=np.int64),
+        "mtp_cache_keys_depth2": keys2,
+        "mtp_cache_values_depth2": values2,
+        "mtp_cache_offset_after_depth2": np.asarray([offset2], dtype=np.int64),
     }
-    top1 = np.asarray([_top2(row)[0] for row in draft1_logits_np], dtype=np.int64)
-    top2 = np.asarray([_top2(row)[1] for row in draft1_logits_np], dtype=np.int64)
-    tensors["draft1_top1"] = top1
-    tensors["draft1_top2"] = top2
-    tensors["draft1_margins"] = np.asarray(
-        [_top2(row)[2] for row in draft1_logits_np], dtype=np.float32
-    )
+    for depth, logits in ((1, draft1_logits_np), (2, draft2_logits_np)):
+        tensors[f"draft{depth}_top1"] = np.asarray(
+            [_top2(row)[0] for row in logits], dtype=np.int64
+        )
+        tensors[f"draft{depth}_top2"] = np.asarray(
+            [_top2(row)[1] for row in logits], dtype=np.int64
+        )
+        tensors[f"draft{depth}_margins"] = np.asarray(
+            [_top2(row)[2] for row in logits], dtype=np.float32
+        )
     manifest = {
         "prompt_text": P3_PROMPT,
         "messages": [{"role": "user", "content": P3_PROMPT}],
@@ -514,6 +596,7 @@ def run_p3_greedy(
             next_token = primary
             for depth in range(DRAFT_DEPTH):
                 cache_offsets.append(int(mtp_cache[0].kv.offset))
+                widened_rows.append(_to_numpy(draft_hidden).reshape(-1))
                 draft_logits, draft_hidden = model.mtp_forward(
                     draft_hidden,
                     mx.array([[next_token]], dtype=mx.int32),
@@ -530,14 +613,10 @@ def run_p3_greedy(
                 cache_values.append(
                     np.asarray(mtp_cache[0].kv.values[:, :, -1, :].astype(mx.float32))
                 )
-                if depth == 0:
-                    widened_rows.append(recorded["mtp_layer_in"].reshape(-1)[:WIDENED] if False else _to_numpy(draft_hidden_in(mtp, draft_logits)))
                 # `recorded` holds the intermediates of THIS draft call.
-                if depth == 0:
-                    widened_rows.append(_pad_row(recorded["mtp_layer_in"], WIDDENED_PATH))
-                prepared_rows.append(_pad_row(recorded["mtp_layer_in"], PREPARED_PATH))
-                layer_h_rows.append(_pad_row(recorded["mtp_layer_out"], LAYER_H_PATH))
-                head_mixed_rows.append(_pad_row(recorded["head_mixer_out"], HEAD_MIXED_PATH))
+                prepared_rows.append(_to_numpy(recorded["mtp_layer_in"]).reshape(-1))
+                layer_h_rows.append(_to_numpy(recorded["mtp_layer_out"]).reshape(-1))
+                head_mixed_rows.append(_to_numpy(recorded["head_mixer_out"]).reshape(-1))
                 next_rows.append(next_token)
                 if depth == 0:
                     draft1_rows.append(draft_row)
@@ -562,7 +641,7 @@ def run_p3_greedy(
     tensors: Dict[str, np.ndarray] = {
         "ids": np.asarray(ids, dtype=np.int64),
         "greedy_trunk_tokens": np.asarray(trunk_ids, dtype=np.int64),
-        "greedy_widened": _stack_rows(widened_rows, WIDDENED),
+        "greedy_widened": _stack_rows(widened_rows, WIDENED),
         "greedy_next_token_ids": np.asarray(next_rows, dtype=np.int64),
         "greedy_prepared": _stack_rows(prepared_rows, WIDENED),
         "greedy_layer_h": _stack_rows(layer_h_rows, WIDENED),
@@ -612,8 +691,10 @@ def required_files(prompt: str) -> List[str]:
             "prepare_embedding_proj.npy", "prepare_hidden_proj.npy", "prepared.npy",
             "layer_h.npy", "head_mixed.npy", "draft1_logits.npy", "draft2_prepared.npy",
             "draft2_layer_h.npy", "draft2_logits.npy", "mtp_cache_keys.npy",
-            "mtp_cache_values.npy", "mtp_cache_offset.npy", "draft1_top1.npy",
-            "draft1_top2.npy", "draft1_margins.npy",
+            "mtp_cache_values.npy", "mtp_cache_keys_depth2.npy",
+            "mtp_cache_values_depth2.npy", "mtp_cache_offset.npy",
+            "mtp_cache_offset_after_depth2.npy", "draft1_top1.npy", "draft1_top2.npy",
+            "draft1_margins.npy", "draft2_top1.npy", "draft2_top2.npy", "draft2_margins.npy",
         ]
     return [
         "ids.npy", "greedy_trunk_tokens.npy", "greedy_widened.npy",
@@ -623,6 +704,13 @@ def required_files(prompt: str) -> List[str]:
         "greedy_mtp_cache_offset.npy", "greedy_mtp_cache_keys.npy",
         "greedy_mtp_cache_values.npy",
     ]
+
+
+def _round_bf16(values: np.ndarray) -> np.ndarray:
+    """Round f32 to bf16 with round-to-nearest-even, returned as f32."""
+    bits = np.asarray(values, dtype=np.float32).view(np.uint32)
+    rounded = ((bits + 0x7FFF + ((bits >> 16) & 1)) >> 16) << 16
+    return rounded.view(np.float32)
 
 
 def _bf16_ulp(values: np.ndarray) -> np.ndarray:
@@ -739,19 +827,45 @@ class _SelfCheck:
             self.parity("greedy_vs_v2", "trunk_tokens", reference, greedy, exact=True)
 
         rows = len(self.load(TEACHER, "ids.npy"))
-        for name in ("widened", "prepared", "layer_h", "head_mixed", "prepare_hidden_norm",
-                     "prepare_hidden_proj", "prepare_embedding_norm", "prepare_embedding_proj"):
-            expected = (rows, WIDENED if name != "head_mixed" and name != "prepare_embedding_norm"
-                        and name != "prepare_embedding_proj" else HIDDEN)
+        shapes = {
+            "widened": (rows, WIDENED),
+            "prepared": (rows, WIDENED),
+            "layer_h": (rows, WIDENED),
+            "head_mixed": (rows, HIDDEN),
+            "prepare_hidden_norm": (rows, WIDENED),
+            # `fc_hidden` runs on the [rows, hc, hidden] view of the normed stream.
+            "prepare_hidden_proj": (rows, HC_COUNT, HIDDEN),
+            "prepare_embedding_norm": (rows, HIDDEN),
+            "prepare_embedding_proj": (rows, HIDDEN),
+        }
+        for name, expected in shapes.items():
             arr = self.load(TEACHER, f"{name}.npy")
             self.check(arr.shape == expected, f"P3 {name} shape", f"{arr.shape} != {expected}")
             self.check(arr.dtype == np.float32, f"P3 {name} dtype", str(arr.dtype))
-        for name in ("draft1_logits", "draft2_logits"):
-            arr = self.load(TEACHER, f"{name}.npy")
-            self.check(arr.shape == (rows, VOCAB), f"P3 {name} shape", str(arr.shape))
+        # The prepared input must be the per-substream projection plus the
+        # broadcast embedding projection, rounded at the same BF16 boundary.
+        projected = self.load(TEACHER, "prepare_hidden_proj.npy").reshape(rows, WIDENED)
+        embedding = self.load(TEACHER, "prepare_embedding_proj.npy")
+        # Both operands are BF16 tensors in the reference, so the broadcast
+        # add rounds once more at the BF16 boundary.
+        expected_prepared = _round_bf16(
+            projected + np.repeat(embedding[:, None, :], HC_COUNT, axis=1).reshape(rows, WIDENED)
+        )
+        self.parity("P3_prepare", "broadcast_add", expected_prepared,
+                    self.load(TEACHER, "prepared.npy"), exact=True)
+        for depth in (1, 2):
+            arr = self.load(TEACHER, f"draft{depth}_logits.npy")
+            self.check(arr.shape == (rows, VOCAB), f"P3 draft{depth} logits shape", str(arr.shape))
             top1 = np.asarray([int(np.argmax(row)) for row in arr], dtype=np.int64)
-            self.parity(f"P3_{name}", "argmax_vs_capture", self.load(TEACHER, "draft1_top1.npy"),
-                        top1, exact=True)
+            self.parity(
+                f"P3_draft{depth}", "argmax_vs_capture",
+                self.load(TEACHER, f"draft{depth}_top1.npy"), top1, exact=True,
+            )
+            margins = self.load(TEACHER, f"draft{depth}_margins.npy")
+            expected = np.asarray(
+                [float(np.sort(row)[-1] - np.sort(row)[-2]) for row in arr], dtype=np.float32
+            )
+            self.parity(f"P3_draft{depth}", "margins_vs_capture", expected, margins, exact=True)
         keys = self.load(TEACHER, "mtp_cache_keys.npy")
         self.check(keys.shape == (1, NUM_KV_HEADS, rows, HEAD_DIM),
                    "P3 mtp cache keys", str(keys.shape))
@@ -836,23 +950,8 @@ def main() -> None:
     if mtp is None:
         raise RuntimeError("MTP head is absent from the loaded model")
     assert_eager_route(mtp)
-    mtp_group_sizes = {}
-    for name in ("mtp.layers.0.self_attn.q_proj", "mtp.layers.0.mlp.switch_mlp.gate_proj",
-                 "mtp.layers.0.mlp.gate"):
-        raw = mx.load(str(PACK_DIR / "mtp.safetensors"))
-        break
-    raw_mtp = mx.load(str(PACK_DIR / "mtp.safetensors"), strict=False)
-    for tensor in (raw_mtp if isinstance(raw_mtp, dict) else {}):
-        if not tensor.endswith(".scales"):
-            continue
-        scales = raw_mtp[tensor]
-        weight = raw_mtp.get(tensor[:-len(".scales")] + ".weight")
-        if weight is None or weight.ndim < 2 or weight.dtype != mx.uint32:
-            continue
-        packed_in = int(weight.shape[-1]) * 32
-        mtp_group_sizes[tensor[: -len(".scales")]] = packed_in // int(scales.shape[-1])
-    if not mtp_group_sizes:
-        raise RuntimeError("no MTP quantized tensors were measured")
+    mtp_quantization = measure_mtp_group_sizes()
+    mtp_group_sizes = mtp_group_size_map(mtp_quantization)
 
     output = args.out.expanduser().resolve()
     output.mkdir(parents=True, exist_ok=True)
@@ -904,6 +1003,7 @@ def main() -> None:
         "MTPLX_position_mode": "cache",
         "MTPLX_draft_head": "trunk lm_head (untied, shared with the trunk)",
         "MTPLX_group_sizes": mtp_group_sizes,
+        "MTPLX_quantization": mtp_quantization,
         "pack_resolved_sha": _pack_resolved_sha(),
         "pack_config_sha256": sha256_file(PACK_DIR / "config.json"),
         "pack_index_sha256": sha256_file(PACK_DIR / "model.safetensors.index.json"),

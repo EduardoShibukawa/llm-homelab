@@ -9,7 +9,7 @@
         "V0.dispatch_encode_us"
       ],
       "direction": "min",
-      "best": 0.16691499999999998,
+      "best": 0.176506,
       "eps": 0.0
     },
     {
@@ -21,7 +21,7 @@
         "V0.gemv_spike_real_gbps"
       ],
       "direction": "max",
-      "best": 315.0062897735523,
+      "best": 317.7586614836094,
       "eps": 0.0
     },
     {
