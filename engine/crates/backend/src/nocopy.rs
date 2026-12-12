@@ -11,10 +11,13 @@ use std::fs::File;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, anyhow};
+use objc2::Message;
 use memmap2::Mmap;
 use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
-use objc2_metal::{MTLAllocation, MTLBuffer, MTLResidencySet, MTLResourceOptions};
+use objc2_metal::{
+    MTLAllocation, MTLBuffer, MTLDevice, MTLResidencySet, MTLResourceOptions,
+};
 
 use crate::MetalContext;
 
@@ -49,7 +52,7 @@ impl NoCopyRegion {
     pub fn open_with_residency(
         ctx: &MetalContext,
         path: impl AsRef<Path>,
-        residency: Option<&objc2_metal::ProtocolObject<dyn MTLResidencySet>>,
+        residency: Option<&ProtocolObject<dyn MTLResidencySet>>,
     ) -> Result<Self> {
         let path = path.as_ref();
         let file = File::open(path).with_context(|| format!("open {}", path.display()))?;
@@ -110,6 +113,11 @@ impl NoCopyRegion {
         &self.buffer
     }
 
+    /// Cloned handle to the buffer, for views that outlive this borrow.
+    pub fn retained(&self) -> Retained<ProtocolObject<dyn MTLBuffer>> {
+        self.buffer.clone()
+    }
+
     pub fn len(&self) -> usize {
         self.mmap.len()
     }
@@ -133,7 +141,9 @@ fn add_allocation(
     set: &ProtocolObject<dyn MTLResidencySet>,
     buffer: &ProtocolObject<dyn MTLBuffer>,
 ) {
-    // `MTLBuffer: MTLResource: MTLAllocation`, so the protocol object upcasts.
-    let allocation: &ProtocolObject<dyn MTLAllocation> = buffer;
-    unsafe { set.addAllocation(allocation) };
+    // `MTLBuffer: MTLResource: MTLAllocation`: the same Objective-C object,
+    // reinterpreted as the allocation protocol.
+    let allocation: Retained<ProtocolObject<dyn MTLAllocation>> =
+        unsafe { Retained::cast_unchecked(buffer.retain()) };
+    set.addAllocation(&allocation);
 }

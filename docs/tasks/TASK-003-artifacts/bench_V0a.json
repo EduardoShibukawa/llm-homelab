@@ -1,0 +1,15 @@
+{
+  "pass": true,
+  "report": {
+    "aligned_files": 6,
+    "bytes_written": 21681475544,
+    "destination": "/Users/shibuka/.cache/llm-homelab/pack-aligned",
+    "files": 32,
+    "generation_seconds": 251.223369458,
+    "manifest": "/Users/shibuka/Projetos/llm-homelab/engine/crates/loader/../../../docs/tasks/TASK-003-artifacts/pack_aligned_manifest.json",
+    "reused": false,
+    "source": "/Users/shibuka/.mtplx/models/Youssofal--Qwen4-35B-A3B-MTPLX-Bare-Speed",
+    "tensors": 2119
+  },
+  "test": "V0a.pack_align"
+}

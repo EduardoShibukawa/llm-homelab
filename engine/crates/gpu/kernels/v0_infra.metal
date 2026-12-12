@@ -29,6 +29,40 @@ kernel void v0_noop(device float* out [[buffer(0)]], uint tid [[thread_position_
     }
 }
 
+// Referência lenta (1 thread por linha, laço escalar, mesmo arredondamento do
+// oráculo CPU `q*s + b` por elemento): serve de A/B contra o kernel do spike e
+// de diagnóstico de layout. Restrições: K % 8 == 0, N % 8 == 0.
+kernel void v0_gemv_naive(
+    device const float*     x       [[buffer(0)]],
+    device const uint32_t*  w       [[buffer(1)]],
+    device const uint32_t*  scales  [[buffer(2)]],
+    device const uint32_t*  biases  [[buffer(3)]],
+    device float*           y       [[buffer(4)]],
+    constant uint32_t&      K       [[buffer(5)]],
+    constant uint32_t&      N       [[buffer(6)]],
+    constant uint32_t&      gs      [[buffer(7)]],
+    uint tid [[thread_position_in_grid]])
+{
+    if (tid >= N) return;
+    const uint row = tid;
+    const uint words_per_row = K / 8u;
+    const uint groups_per_row = K / gs;
+    float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    for (uint k = 0; k < K; k += 4) {
+        #pragma unroll
+        for (uint j = 0; j < 4; ++j) {
+            const uint kk = k + j;
+            const uint word = w[row * words_per_row + kk / 8u];
+            const uint q = (word >> (4u * (kk % 8u))) & 0xFu;
+            const uint g = kk / gs;
+            const float s = bf16_element(scales, row * groups_per_row + g);
+            const float b = bf16_element(biases, row * groups_per_row + g);
+            acc[j] += (float(q) * s + b) * x[kk];
+        }
+    }
+    y[row] = (acc[0] + acc[1]) + (acc[2] + acc[3]);
+}
+
 kernel void v0_scale_f32(
     device const float* x [[buffer(0)]],
     device float*       y [[buffer(1)]],

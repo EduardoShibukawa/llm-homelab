@@ -102,6 +102,8 @@ name = "backend"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "libc",
+ "memmap2",
  "objc2",
  "objc2-foundation",
  "objc2-metal",
@@ -315,6 +317,25 @@ checksum = "85649ca51fd72272d7821adaf274ad91c288277713d9c18820d8499a7ff69e9a"
 dependencies = [
  "typenum",
  "version_check",
+]
+
+[[package]]
+name = "gpu"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "backend",
+ "half",
+ "harness-io",
+ "libc",
+ "loader",
+ "model",
+ "objc2",
+ "objc2-foundation",
+ "objc2-metal",
+ "serde",
+ "serde_json",
+ "thiserror",
 ]
 
 [[package]]

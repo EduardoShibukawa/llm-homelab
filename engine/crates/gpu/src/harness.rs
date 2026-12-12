@@ -98,13 +98,19 @@ pub fn bf16_bits(value: f32) -> u16 {
     (rounded >> 16) as u16
 }
 
+/// BF16 bits → f32 (a BF16 value is the high half of an IEEE-754 f32).
+pub fn bf16_to_f32(bits: u16) -> f32 {
+    f32::from_bits((bits as u32) << 16)
+}
+
 /// Distance in BF16 ULP (absolute difference of the rounded bit patterns).
 ///
 /// Values that cross zero are reported in BF16 ULP of the larger magnitude,
 /// because the bit-pattern difference of `+x` and `-x` is not a linear measure.
 pub fn ulp_distance(a: f32, b: f32) -> u32 {
     if a.is_nan() || b.is_nan() {
-        return u32::MAX;
+        // NaN == NaN is "identical" for parity purposes; NaN vs a number is not.
+        return if a.is_nan() && b.is_nan() { 0 } else { u32::MAX };
     }
     if a == b {
         return 0;
@@ -238,10 +244,12 @@ mod tests {
         assert_eq!(bf16_bits(1.0), 0x3F80);
         assert_eq!(bf16_bits(2.0), 0x4000);
         assert_eq!(bf16_bits(-1.0), 0xBF80);
-        // round-to-nearest-even: 1.0 + half ULP rounds to 1.0 (even mantissa)
-        let half_ulp = 2.0f32.powi(-9);
-        assert_eq!(bf16_bits(1.0 + half_ulp), 0x3F80);
-        assert_eq!(bf16_bits(1.0 + half_ulp * 2.0), 0x3F81);
+        // round-to-nearest-even: the BF16 ULP at 1.0 is 2^-7, so 1.0 + 2^-8 is
+        // a tie and must round to the even mantissa (0x3F80), while one half of
+        // that above the tie rounds up to 0x3F81.
+        assert_eq!(bf16_bits(1.0), 0x3F80);
+        assert_eq!(bf16_bits(1.0 + 2.0f32.powi(-8)), 0x3F80);
+        assert_eq!(bf16_bits(1.0 + 2.0f32.powi(-8) + 2.0f32.powi(-9)), 0x3F81);
     }
 
     #[test]
@@ -261,12 +269,17 @@ mod tests {
         let row = compare(Tier::T0, "unit", "a", &reference, &identical);
         assert!(row.pass && row.mismatch_frac == 0.0 && row.max_ulp_bf16 == 0);
 
-        let one_ulp = vec![1.0 + 2.0f32.powi(-7), 2.0, 3.0];
-        let t0 = compare(Tier::T0, "unit", "b", &reference, &one_ulp);
-        let t1 = compare(Tier::T1, "unit", "b", &reference, &one_ulp);
+        // `mismatch_frac` is a fraction, so the T1/T0 comparison needs a
+        // realistic vector length: one element of 1024 differing by 1 BF16 ULP
+        // is 9.8e-4, inside the T1 limit and fatal for T0.
+        let mut one_ulp = vec![1.0f32; 1024];
+        one_ulp[7] = 1.0 + 2.0f32.powi(-7);
+        let t0 = compare(Tier::T0, "unit", "b", &vec![1.0f32; 1024], &one_ulp);
+        let t1 = compare(Tier::T1, "unit", "b", &vec![1.0f32; 1024], &one_ulp);
         assert!(!t0.pass, "T0 must reject a 1 ULP difference");
         assert!(t1.pass, "T1 accepts 1 ULP");
         assert_eq!(t1.max_ulp_bf16, 1);
+        assert!((t1.mismatch_frac - 1.0 / 1024.0).abs() < 1e-12);
     }
 
     #[test]

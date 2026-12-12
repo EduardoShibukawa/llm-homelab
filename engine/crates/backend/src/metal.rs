@@ -140,7 +140,7 @@ impl Pipeline {
 }
 
 /// Grid/threadgroup pair, kept explicit to avoid silent magic in call sites.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct DispatchShape {
     pub threadgroups: MTLSize,
     pub threads_per_threadgroup: MTLSize,

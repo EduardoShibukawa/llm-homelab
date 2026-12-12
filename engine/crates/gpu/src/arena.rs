@@ -6,6 +6,9 @@
 //! back (tests) without a blit.
 
 use anyhow::{Result, anyhow};
+#[cfg(test)]
+use backend::MetalContext;
+use objc2::Message;
 use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
 use objc2_metal::{MTLBuffer, MTLDevice, MTLResourceOptions};
@@ -110,6 +113,16 @@ impl BufView {
         unsafe { std::slice::from_raw_parts(data.add(self.offset), self.len_bytes) }
     }
 
+    /// Byte length actually used by the elements (arena padding excluded).
+    pub fn element_len_bytes(&self) -> usize {
+        self.elements * self.element_size
+    }
+
+    pub fn as_bytes_mut(&mut self) -> &mut [u8] {
+        let data = self.contents() as *mut u8;
+        unsafe { std::slice::from_raw_parts_mut(data.add(self.offset), self.len_bytes) }
+    }
+
     pub fn fill_f32(&mut self, values: &[f32]) {
         assert_eq!(
             values.len(),
@@ -160,8 +173,9 @@ impl Arena {
         let offset = pool.used;
         pool.used += aligned;
         self.allocations += 1;
-        if self.bytes_used() > self.bytes_high_water {
-            self.bytes_high_water = self.bytes_used();
+        let used = offset + aligned;
+        if used > self.bytes_high_water {
+            self.bytes_high_water = used;
         }
         Ok(BufView {
             buffer: pool.buffer.clone(),
@@ -280,10 +294,12 @@ mod tests {
         let device = ctx.device.clone();
         let mut arena = Arena::new(&device);
         let mut view = arena.alloc_bf16(4).expect("alloc bf16");
-        view.as_bytes().clone_from_slice(&[0x00, 0x3F, 0x80, 0x3F, 0x00, 0x40, 0x00, 0x40]);
-        let packed = ((0x3F80u32) << 16) | 0x3F00;
-        // elements: low word = 0x3F00, then 0x3F80, 0x4000, 0x4000
+        assert_eq!(view.element_len_bytes(), 8);
+        view.as_bytes_mut()
+            .clone_from_slice(&[0x00, 0x3F, 0x80, 0x3F, 0x00, 0x40, 0x00, 0x40]);
         assert_eq!(view.as_u16(), &[0x3F00, 0x3F80, 0x4000, 0x4000]);
-        assert_eq!(packed & 0xFFFF, 0x3F00);
+        // the pack stores pairs: element 2i in the low half, element 2i+1 in the high half
+        assert_eq!(crate::harness::bf16_bits(1.5), 0x3FC0);
+        assert_eq!(view.as_u16()[2], 0x4000);
     }
 }

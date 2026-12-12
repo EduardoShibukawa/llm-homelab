@@ -119,3 +119,6 @@
 12-12 05:01 V13a worker#1 nvidia/moonshotai/kimi-k3.1-pro
 12-12 05:01 V0b worker#1 nvidia/moonshotai/kimi-k3.1-pro
 12-12 05:01 V0a worker#1 nvidia/moonshotai/kimi-k3.1-pro
+12-12 05:45 V13a judge#1
+12-12 06:12 S9 judge#1 opencode-go/deepseek-v4-pro
+12-12 06:14 V13a judge#1 FAIL

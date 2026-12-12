@@ -4,7 +4,7 @@
 //! change. The original pack is always opened read-only.
 
 use crate::{DType, SafeTensorsFile, load_index};
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -12,7 +12,7 @@ use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Instant, UNIX_EPOCH};
 
 pub const PAGE_ALIGNMENT: usize = 16_384;
 pub const TENSOR_ALIGNMENT: usize = 256;
@@ -93,7 +93,10 @@ fn checked_add(a: usize, b: usize, what: &str) -> Result<usize> {
 }
 
 fn align_up(value: usize, alignment: usize) -> Result<usize> {
-    ensure!(alignment.is_power_of_two(), "alignment must be a power of two");
+    ensure!(
+        alignment.is_power_of_two(),
+        "alignment must be a power of two"
+    );
     let with_padding = checked_add(value, alignment - 1, "aligned offset")?;
     Ok(with_padding & !(alignment - 1))
 }
@@ -117,8 +120,8 @@ fn mtime_ns(metadata: &std::fs::Metadata) -> Result<u64> {
 }
 
 fn fingerprint(path: &Path) -> Result<(u64, u64)> {
-    let metadata = std::fs::metadata(path)
-        .with_context(|| format!("read metadata for {}", path.display()))?;
+    let metadata =
+        std::fs::metadata(path).with_context(|| format!("read metadata for {}", path.display()))?;
     Ok((metadata.len(), mtime_ns(&metadata)?))
 }
 
@@ -168,7 +171,8 @@ fn atomic_write(destination: &Path, bytes: &[u8]) -> Result<()> {
 
 /// Compute the SHA-256 of a file without materializing it in memory.
 pub fn sha256_file(path: &Path) -> Result<String> {
-    let mut file = File::open(path).with_context(|| format!("open {} for sha256", path.display()))?;
+    let mut file =
+        File::open(path).with_context(|| format!("open {} for sha256", path.display()))?;
     let mut hasher = Sha256::new();
     let mut buffer = vec![0_u8; 8 * 1024 * 1024];
     loop {
@@ -252,9 +256,12 @@ fn discover_auxiliary(
             "unsupported non-regular auxiliary file: {}",
             path.display()
         );
-        if relative.parent().is_none() {
+        if relative.components().count() == 1 {
             let name = relative_name(&relative)?;
-            if path.extension().is_some_and(|extension| extension == "safetensors") {
+            if path
+                .extension()
+                .is_some_and(|extension| extension == "safetensors")
+            {
                 ensure!(
                     allowed_safetensors.contains(&name),
                     "unhandled safetensors file in source: {name}"
@@ -323,10 +330,9 @@ fn manifest_is_current(
             return false;
         }
         if file.action == "symlink" {
-            let (Ok(source_target), Ok(destination_target)) = (
-                source_path.canonicalize(),
-                destination_path.canonicalize(),
-            ) else {
+            let (Ok(source_target), Ok(destination_target)) =
+                (source_path.canonicalize(), destination_path.canonicalize())
+            else {
                 return false;
             };
             if source_target != destination_target {
@@ -341,7 +347,9 @@ fn filtered_index(source: &Path) -> Result<Vec<u8>> {
     let path = source.join(INDEX_FILE);
     let bytes = std::fs::read(&path).with_context(|| format!("read {}", path.display()))?;
     let mut value: Value = serde_json::from_slice(&bytes).context("parse source index")?;
-    let root = value.as_object_mut().context("index root must be an object")?;
+    let root = value
+        .as_object_mut()
+        .context("index root must be an object")?;
     let weight_map = root
         .get_mut("weight_map")
         .and_then(Value::as_object_mut)
@@ -351,13 +359,12 @@ fn filtered_index(source: &Path) -> Result<Vec<u8>> {
     let mut total_size = 0_u64;
     let mut shards = BTreeMap::<String, SafeTensorsFile>::new();
     for (tensor, shard) in weight_map.iter() {
-        let shard_name = shard.as_str().context("weight_map shard must be a string")?;
+        let shard_name = shard
+            .as_str()
+            .context("weight_map shard must be a string")?;
         if !shards.contains_key(shard_name) {
             let shard_path = source.join(shard_name);
-            shards.insert(
-                shard_name.to_string(),
-                SafeTensorsFile::open(&shard_path)?,
-            );
+            shards.insert(shard_name.to_string(), SafeTensorsFile::open(&shard_path)?);
         }
         let shard = shards
             .get(shard_name)
@@ -392,8 +399,9 @@ fn copy_entry(source: &Path, destination: &Path, name: &Path) -> Result<FileMani
             .create_new(true)
             .open(&temporary)
             .with_context(|| format!("create {}", temporary.display()))?;
-        std::io::copy(&mut input, &mut output)
-            .with_context(|| format!("copy {} to {}", source_path.display(), temporary.display()))?;
+        std::io::copy(&mut input, &mut output).with_context(|| {
+            format!("copy {} to {}", source_path.display(), temporary.display())
+        })?;
         output.flush()?;
         let permissions = std::fs::metadata(&source_path)?.permissions();
         std::fs::set_permissions(&temporary, permissions)?;
@@ -479,10 +487,7 @@ fn aligned_entry(source: &Path, destination: &Path, name: &str) -> Result<FileMa
             .get_mut(&tensor_name)
             .and_then(Value::as_object_mut)
             .with_context(|| format!("tensor header missing: {tensor_name}"))?;
-        object.insert(
-            "data_offsets".to_string(),
-            serde_json::json!([start, end]),
-        );
+        object.insert("data_offsets".to_string(), serde_json::json!([start, end]));
         plans.push(TensorPlan {
             name: tensor_name,
             dtype: meta.dtype,
@@ -590,7 +595,11 @@ fn create_symlink(source: &Path, destination: &Path) -> Result<()> {
     let temporary = temp_path(destination);
     let result = (|| -> Result<()> {
         std::os::unix::fs::symlink(source, &temporary).with_context(|| {
-            format!("create symlink {} -> {}", temporary.display(), source.display())
+            format!(
+                "create symlink {} -> {}",
+                temporary.display(),
+                source.display()
+            )
         })?;
         std::fs::rename(&temporary, destination)?;
         Ok(())
@@ -651,13 +660,12 @@ fn ngram_entry(source: &Path, destination: &Path) -> Result<FileManifest> {
 /// matches the manifest (whose hashes were computed during generation).
 pub fn align_pack(source: &Path, destination: &Path, manifest_path: &Path) -> Result<AlignReport> {
     let started = Instant::now();
-    let source = source.canonicalize().with_context(|| {
-        format!("canonicalize source pack {}", source.display())
-    })?;
+    let source = source
+        .canonicalize()
+        .with_context(|| format!("canonicalize source pack {}", source.display()))?;
     ensure!(source.is_dir(), "source pack is not a directory");
-    std::fs::create_dir_all(destination).with_context(|| {
-        format!("create destination pack {}", destination.display())
-    })?;
+    std::fs::create_dir_all(destination)
+        .with_context(|| format!("create destination pack {}", destination.display()))?;
     let destination = destination.canonicalize()?;
     ensure!(
         destination != source && !destination.starts_with(&source),
@@ -741,8 +749,8 @@ impl Sha256 {
     fn new() -> Self {
         Self {
             state: [
-                0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
-                0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
+                0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab,
+                0x5be0cd19,
             ],
             buffer: [0; 64],
             buffer_len: 0,
@@ -775,17 +783,16 @@ impl Sha256 {
 
     fn compress(&mut self, block: &[u8]) {
         const K: [u32; 64] = [
-            0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1,
-            0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3,
-            0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786,
-            0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
-            0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147,
-            0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13,
-            0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b,
-            0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
-            0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a,
-            0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208,
-            0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+            0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4,
+            0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe,
+            0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f,
+            0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7,
+            0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc,
+            0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b,
+            0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116,
+            0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+            0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7,
+            0xc67178f2,
         ];
         debug_assert_eq!(block.len(), 64);
         let mut schedule = [0_u32; 64];
@@ -890,7 +897,8 @@ mod tests {
         let mut json = serde_json::to_vec(&header).expect("header");
         json.extend_from_slice(b"   ");
         let mut file = File::create(path).expect("create synthetic safetensors");
-        file.write_all(&(json.len() as u64).to_le_bytes()).expect("length");
+        file.write_all(&(json.len() as u64).to_le_bytes())
+            .expect("length");
         file.write_all(&json).expect("header");
         file.write_all(&payload).expect("payload");
     }
@@ -902,7 +910,10 @@ mod tests {
         let m = 33_u32.to_le_bytes();
         let n = 44_u32.to_le_bytes();
         let v = 55_u32.to_le_bytes();
-        write_safetensors(&root.join("model-00001-of-00001.safetensors"), &[("a", &a), ("b", &b)]);
+        write_safetensors(
+            &root.join("model-00001-of-00001.safetensors"),
+            &[("a", &a), ("b", &b)],
+        );
         write_safetensors(&root.join(MTP_FILE), &[("mtp", &m)]);
         write_safetensors(&root.join(NGRAM_FILE), &[("ngram", &n)]);
         write_safetensors(&root.join(VISION_FILE), &[("vision", &v)]);
@@ -960,18 +971,40 @@ mod tests {
         assert_eq!(first.aligned_files, 2);
         assert_eq!(first.tensors, 4);
         assert!(!destination.join(VISION_FILE).exists());
-        assert!(destination.join("tokenizer-compat/tokenizer.json").is_file());
-        let destination_metadata = std::fs::symlink_metadata(destination.join(NGRAM_FILE)).expect("symlink");
+        assert!(
+            destination
+                .join("tokenizer-compat/tokenizer.json")
+                .is_file()
+        );
+        let destination_metadata =
+            std::fs::symlink_metadata(destination.join(NGRAM_FILE)).expect("symlink");
         assert!(destination_metadata.file_type().is_symlink());
         assert_eq!(
             source.join(NGRAM_FILE).canonicalize().expect("source"),
-            destination.join(NGRAM_FILE).canonicalize().expect("destination")
+            destination
+                .join(NGRAM_FILE)
+                .canonicalize()
+                .expect("destination")
         );
 
         let pack = Pack::open(&destination).expect("open aligned pack");
         assert_eq!(pack.tensor_names(), vec!["a", "b", "mtp", "ngram"]);
-        assert_eq!(pack.tensor("a").expect("a").0.view_bytes("a").expect("bytes"), 11_u32.to_le_bytes());
-        assert_eq!(pack.tensor("b").expect("b").0.view_bytes("b").expect("bytes"), 22_u32.to_le_bytes());
+        assert_eq!(
+            pack.tensor("a")
+                .expect("a")
+                .0
+                .view_bytes("a")
+                .expect("bytes"),
+            11_u32.to_le_bytes()
+        );
+        assert_eq!(
+            pack.tensor("b")
+                .expect("b")
+                .0
+                .view_bytes("b")
+                .expect("bytes"),
+            22_u32.to_le_bytes()
+        );
         let index: Value = serde_json::from_slice(
             &std::fs::read(destination.join(INDEX_FILE)).expect("read filtered index"),
         )
@@ -981,7 +1014,11 @@ mod tests {
         assert_eq!(index["metadata"]["other"], true);
 
         let manifest = read_manifest(&manifest_path).expect("manifest");
-        for file in manifest.files.iter().filter(|file| file.action == "aligned") {
+        for file in manifest
+            .files
+            .iter()
+            .filter(|file| file.action == "aligned")
+        {
             assert_eq!(file.destination_len as usize % PAGE_ALIGNMENT, 0);
             let data_start = file.data_start.expect("data start");
             assert_eq!(data_start % PAGE_ALIGNMENT, 0);
@@ -991,17 +1028,21 @@ mod tests {
             }
         }
 
-        let modified = mtime_ns(&std::fs::metadata(destination.join(MTP_FILE)).expect("mtime")).expect("mtime");
-        let second = align_pack(&source, &destination, &manifest_path).expect("idempotent alignment");
+        let modified = mtime_ns(&std::fs::metadata(destination.join(MTP_FILE)).expect("mtime"))
+            .expect("mtime");
+        let second =
+            align_pack(&source, &destination, &manifest_path).expect("idempotent alignment");
         assert!(second.reused);
         assert_eq!(second.bytes_written, 0);
         assert_eq!(
             modified,
-            mtime_ns(&std::fs::metadata(destination.join(MTP_FILE)).expect("mtime")).expect("mtime")
+            mtime_ns(&std::fs::metadata(destination.join(MTP_FILE)).expect("mtime"))
+                .expect("mtime")
         );
 
         std::fs::write(destination.join("config.json"), b"changed").expect("modify output");
-        let third = align_pack(&source, &destination, &manifest_path).expect("rebuild changed output");
+        let third =
+            align_pack(&source, &destination, &manifest_path).expect("rebuild changed output");
         assert!(!third.reused);
         assert_eq!(
             std::fs::read(source.join("config.json")).expect("source config"),

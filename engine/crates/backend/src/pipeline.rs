@@ -13,19 +13,11 @@ use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
 use objc2_foundation::{NSError, NSString};
 use objc2_metal::{
-    MTLComputePipelineState, MTLDataType, MTLDevice, MTLFunction, MTLFunctionConstantValues,
+    MTLComputePipelineState, MTLDataType, MTLDevice, MTLFunctionConstantValues,
     MTLLibrary,
 };
 
 use crate::MetalContext;
-
-// The MTLDataType constants are C globals in the Metal framework; they are not
-// exported as statics by objc2-metal, so they are declared here (read-only).
-extern "C" {
-    static MTLDataTypeUInt: MTLDataType;
-    static MTLDataTypeInt: MTLDataType;
-    static MTLDataTypeBool: MTLDataType;
-}
 
 /// A function-constant value usable in a cache key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -37,12 +29,10 @@ pub enum ConstValue {
 
 impl ConstValue {
     fn data_type(self) -> MTLDataType {
-        unsafe {
-            match self {
-                ConstValue::U32(_) => MTLDataTypeUInt,
-                ConstValue::I32(_) => MTLDataTypeInt,
-                ConstValue::Bool(_) => MTLDataTypeBool,
-            }
+        match self {
+            ConstValue::U32(_) => MTLDataType::UInt,
+            ConstValue::I32(_) => MTLDataType::Int,
+            ConstValue::Bool(_) => MTLDataType::Bool,
         }
     }
 
@@ -148,7 +138,9 @@ impl PipelineCache {
     fn compile(&self, key: &PipelineKey) -> Result<Pipeline> {
         let name = NSString::from_str(&key.name);
         let function = if key.constants.is_empty() {
-            self.library.newFunctionWithName(&name)
+            self.library
+                .newFunctionWithName(&name)
+                .ok_or_else(|| anyhow!("kernel not found: {}", key.name))?
         } else {
             let values = MTLFunctionConstantValues::new();
             for (constant, value) in &key.constants {
@@ -157,8 +149,7 @@ impl PipelineCache {
             self.library
                 .newFunctionWithName_constantValues_error(&name, &values)
                 .map_err(|error| anyhow!("constants for {}: {error}", key.name))?
-        }
-        .ok_or_else(|| anyhow!("kernel not found: {}", key.name))?;
+        };
         let state = self
             .device
             .newComputePipelineStateWithFunction_error(&function)

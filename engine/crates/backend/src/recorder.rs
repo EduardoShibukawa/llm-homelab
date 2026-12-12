@@ -10,7 +10,8 @@ use anyhow::{Result, anyhow};
 use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
 use objc2_metal::{
-    MTLBuffer, MTLCommandBuffer, MTLCommandBufferStatus, MTLComputeCommandEncoder,
+    MTLBuffer, MTLCommandBuffer, MTLCommandBufferStatus, MTLCommandEncoder,
+    MTLComputeCommandEncoder,
 };
 
 use crate::{DispatchShape, MetalContext, PipelineCache, PipelineKey};
@@ -97,31 +98,25 @@ impl<'a> Recorder<'a> {
     ) -> Result<()> {
         let started = std::time::Instant::now();
         let pipeline = self.pipelines.get(key)?;
-        let encoder = self.ensure_encoder()?;
+        let encoder = self.ensure_encoder()?.clone();
+        self.stats.set_buffer_calls += buffers.len();
+        self.stats.set_bytes_calls += params.len();
         encoder.setComputePipelineState(&pipeline.state);
         for (index, (buffer, offset)) in buffers.iter().enumerate() {
             unsafe { encoder.setBuffer_offset_atIndex(Some(buffer), *offset, index) };
-            self.stats.set_buffer_calls += 1;
         }
         for (offset, value) in params.iter().enumerate() {
             let bytes = value.to_le_bytes();
             let pointer = std::ptr::NonNull::new(bytes.as_ptr() as *mut std::ffi::c_void)
                 .ok_or_else(|| anyhow!("null parameter pointer"))?;
             unsafe {
-                encoder.setBytes_length_atIndex(
-                    pointer,
-                    bytes.len(),
-                    first_param_index + offset,
-                )
+                encoder.setBytes_length_atIndex(pointer, bytes.len(), first_param_index + offset)
             };
-            self.stats.set_bytes_calls += 1;
         }
-        unsafe {
-            encoder.dispatchThreadgroups_threadsPerThreadgroup(
-                shape.threadgroups,
-                shape.threads_per_threadgroup,
-            )
-        };
+        encoder.dispatchThreadgroups_threadsPerThreadgroup(
+            shape.threadgroups,
+            shape.threads_per_threadgroup,
+        );
         self.stats.dispatches += 1;
         self.stats.encode_ns += started.elapsed().as_nanos();
         Ok(())
@@ -137,9 +132,11 @@ impl<'a> Recorder<'a> {
         Ok(())
     }
 
+    /// `endEncoding` + `commit`. The command buffer is kept until the next
+    /// `begin_step` so `gpu_seconds` can read the timestamps.
     pub fn commit(&mut self) -> Result<()> {
         self.finish_encoding()?;
-        if let Some(buffer) = self.buffer.take() {
+        if let Some(buffer) = self.buffer.as_ref() {
             buffer.commit();
             self.stats.command_buffers += 1;
         }

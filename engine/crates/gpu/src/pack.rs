@@ -38,6 +38,11 @@ pub struct GpuTensor {
 }
 
 impl GpuTensor {
+    /// Handle do buffer (o campo `buffer` continua público para construção).
+    pub fn buffer(&self) -> &ProtocolObject<dyn MTLBuffer> {
+        &self.buffer
+    }
+
     pub fn elements(&self) -> usize {
         self.shape.iter().product()
     }
@@ -53,13 +58,13 @@ impl GpuTensor {
     }
 
     /// CPU-visible bytes (the buffer is shared storage over the pack mmap).
-    pub fn bytes(&self) -> &'static [u8] {
+    pub fn bytes(&self) -> &[u8] {
         let pointer = self.buffer.contents().as_ptr() as *const u8;
         debug_assert!(self.buffer.length() >= self.offset + self.byte_len());
         unsafe { std::slice::from_raw_parts(pointer.add(self.offset), self.byte_len()) }
     }
 
-    pub fn as_u32(&self) -> &'static [u32] {
+    pub fn as_u32(&self) -> &[u32] {
         assert_eq!(
             self.dtype,
             DType::U32,
@@ -71,7 +76,7 @@ impl GpuTensor {
         unsafe { std::slice::from_raw_parts(pointer.add(self.offset / 4), self.elements()) }
     }
 
-    pub fn as_bf16_u16(&self) -> &'static [u16] {
+    pub fn as_bf16_u16(&self) -> &[u16] {
         assert_eq!(
             self.dtype,
             DType::BF16,
@@ -182,11 +187,11 @@ impl GpuPack {
                     );
                 }
                 tensors.insert(
-                    name,
+                    name.clone(),
                     GpuTensor {
-                        name: String::new(),
+                        name,
                         file: file.clone(),
-                        buffer: region.buffer().retain(),
+                        buffer: region.retained(),
                         offset,
                         shape,
                         dtype,
@@ -194,19 +199,11 @@ impl GpuPack {
                 );
             }
         }
-        // Fill the display name (kept out of the struct's public contract).
-        let named: BTreeMap<String, GpuTensor> = tensors
-            .into_iter()
-            .map(|(name, mut tensor)| {
-                tensor.name = name.clone();
-                (name, tensor)
-            })
-            .collect();
 
         Ok(Self {
             root,
             regions,
-            tensors: named,
+            tensors,
             skipped_files,
         })
     }
