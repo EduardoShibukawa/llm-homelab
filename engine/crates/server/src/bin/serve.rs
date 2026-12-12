@@ -1,9 +1,10 @@
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Instant;
 
 use anyhow::{Context as _, Result};
-use model::engine_api::MockEngine;
+use model::model40::Qwen4Model;
 use server::{
     Qwen4ChatEncoder, ServerConfig, app_with_config, stop_token_ids_from_generation_config,
 };
@@ -18,6 +19,7 @@ fn pack_dir() -> Result<PathBuf> {
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    let startup_started = Instant::now();
     let pack = pack_dir()?;
     let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../../docs/tasks/TASK-002-artifacts/goldens/tokenizer_manifest.json");
@@ -32,16 +34,21 @@ async fn main() -> Result<()> {
         ..ServerConfig::default()
     };
 
-    // S6b deliberately exercises the HTTP/orchestration path with MockEngine.
-    // The real model is wired in S6d; this binary still uses the real encoder.
-    let engine = Box::new(MockEngine::new(248_320, 2048));
+    let engine = Box::new(
+        Qwen4Model::open(&pack)
+            .with_context(|| format!("load Qwen4 engine from {}", pack.display()))?,
+    );
     let app = app_with_config(engine, codec, config)?;
     let address: SocketAddr = std::env::var("LLMH_BIND")
         .unwrap_or_else(|_| "127.0.0.1:8000".to_string())
         .parse()
         .context("LLMH_BIND must be a socket address")?;
     let listener = tokio::net::TcpListener::bind(address).await?;
-    println!("Qwen4 S6b MockEngine server listening on {address}");
+    let listening_address = listener.local_addr()?;
+    println!(
+        "Qwen4 real-engine server listening on {listening_address} (startup {:.3}s)",
+        startup_started.elapsed().as_secs_f64()
+    );
     axum::serve(listener, app)
         .with_graceful_shutdown(shutdown_signal())
         .await?;

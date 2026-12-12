@@ -127,6 +127,37 @@
       ]
     },
     {
+      "name": "S6d.api.greedy_matched_tokens",
+      "file": "docs/tasks/TASK-002-artifacts/dumps/v2/compare_S6d.json",
+      "kind": "path",
+      "path": [
+        "greedy",
+        "matched_tokens"
+      ],
+      "direction": "max",
+      "best": 16.0,
+      "eps": 0.0
+    },
+    {
+      "name": "S6d.server.startup_seconds",
+      "file": "docs/tasks/TASK-002-artifacts/dumps/v2/compare_S6d.json",
+      "kind": "path",
+      "path": [
+        "startup",
+        "seconds"
+      ],
+      "direction": "min",
+      "best": 0.049435416,
+      "eps": 0.05,
+      "history": [
+        {
+          "date": "2026-12-11T23:51",
+          "from": 0.050787791,
+          "to": 0.049435416
+        }
+      ]
+    },
+    {
       "name": "S1.max_rel_l2",
       "file": "docs/tasks/TASK-002-artifacts/dumps/v2/compare_S1.json",
       "kind": "max_rel_l2",

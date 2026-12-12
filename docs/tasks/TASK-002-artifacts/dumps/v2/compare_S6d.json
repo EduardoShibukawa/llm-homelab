@@ -1,0 +1,73 @@
+{
+  "test": "S6d.api_real",
+  "kind": "behavioral_token_parity_not_tensor_parity",
+  "startup": {
+    "seconds": 0.049435416,
+    "limit_seconds": 30.0
+  },
+  "prompt_tokens": 33,
+  "max_tokens": 16,
+  "greedy": {
+    "expected_ids": [
+      16,
+      11,
+      220,
+      17,
+      11,
+      220,
+      18,
+      11,
+      220,
+      19,
+      11,
+      220,
+      20,
+      11,
+      220,
+      21
+    ],
+    "non_stream_ids": [
+      16,
+      11,
+      220,
+      17,
+      11,
+      220,
+      18,
+      11,
+      220,
+      19,
+      11,
+      220,
+      20,
+      11,
+      220,
+      21
+    ],
+    "stream_ids": [
+      16,
+      11,
+      220,
+      17,
+      11,
+      220,
+      18,
+      11,
+      220,
+      19,
+      11,
+      220,
+      20,
+      11,
+      220,
+      21
+    ],
+    "non_stream_matched_prefix": 16,
+    "stream_matched_prefix": 16,
+    "matched_tokens": 16
+  },
+  "content": "1, 2, 3, 4, 5, 6",
+  "sse_done": true,
+  "thinking": "off",
+  "pass": true
+}
