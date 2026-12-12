@@ -85,8 +85,10 @@ fn validate_wide(mat: &Qmat, x: &BufView, y: &BufView, rows: usize) -> Result<()
         mat.weight.name
     );
     ensure!(
-        mat.input % mat.group_size == 0 && mat.group_size % 8 == 0,
-        "{}: K={} e group_size={} incompatíveis com sub-blocos de 8",
+        mat.input % mat.group_size == 0
+            && mat.group_size % 8 == 0
+            && mat.group_size <= 64,
+        "{}: K={} e group_size={} incompatíveis com sub-blocos de 8/tile compartilhado (máx. 64)",
         mat.weight.name,
         mat.input,
         mat.group_size

@@ -35,7 +35,8 @@ use model::qsa::{HEAD_DIM, HIDDEN_SIZE, NUM_HEADS, NUM_KV_HEADS};
 use crate::arena::{Arena, BufView};
 use crate::k_attn::{
     self, DEFAULT_KV_CAP, KvCacheGpu, QSA_HEADS, QSA_HEAD_DIM, QSA_KV_HEADS,
-    QSA_Q_STREAM, split_q_gate, qsa_output_gate, rope_partial, sdpa, sub_f32,
+    QSA_Q_STREAM, TwoPassScratch, UnfusedArgs, split_q_gate, qsa_output_gate,
+    rope_partial, sdpa, sdpa_unfused, sub_f32,
 };
 use crate::k_elem::{RMS_NORM_EPS as NORM_EPS, rms_norm_row};
 use crate::k_qmv::{Qmat, qmv};
@@ -150,6 +151,10 @@ impl BlkQsa {
     ///
     /// A posição da linha `r` é `cache.len() + r` no início do passo, e a
     /// atenção da linha `r` vê `cache.len() + r + 1` tokens (causal).
+    ///
+    /// A atenção usa o `sdpa_vector`/2-pass (o caminho do MLX para q_len <= 4,
+    /// `sdpa`). Para q_len > 4 use [`Self::forward_rows`] com
+    /// [`AttnMode::Unfused`].
     pub fn forward(
         &mut self,
         rec: &mut Recorder<'_>,
@@ -157,6 +162,25 @@ impl BlkQsa {
         out: &BufView,
         ws: &QsaWorkspace,
         rows: usize,
+    ) -> Result<()> {
+        self.forward_rows(rec, x, out, ws, rows, AttnMode::Fused)
+    }
+
+    /// Um passo do bloco com `rows` linhas e modo de atenção explícito.
+    ///
+    /// As projeções (`q/k/v` e `o_proj`) são `qmv` de uma linha por vez
+    /// (M = 1, o caminho do decode); as normas, o RoPE, o split, o cache e o
+    /// gate de saída operam sobre as `rows` linhas de uma vez. Para
+    /// `rows > 1` com [`AttnMode::Unfused`] a atenção roda a composição não
+    /// fundida do MLX (q_len > 4), como-por-como com o prefill do MLX.
+    pub fn forward_rows(
+        &mut self,
+        rec: &mut Recorder<'_>,
+        x: &BufView,
+        out: &BufView,
+        ws: &QsaWorkspace,
+        rows: usize,
+        mode: AttnMode,
     ) -> Result<()> {
         ensure!(rows >= 1, "{}: rows deve ser >= 1", self.prefix);
         ensure!(
@@ -211,10 +235,17 @@ impl BlkQsa {
         let v = sub_f32(&ws.v, rows * QSA_KV_HEADS * QSA_HEAD_DIM)?;
         let attended = sub_f32(&ws.attended, rows * QSA_HEADS * QSA_HEAD_DIM)?;
 
-        // 1. projeções quantizadas (V1, T0 contra o oráculo).
-        qmv(rec, &self.q_proj, x, &q_projected)?;
-        qmv(rec, &self.k_proj, x, &k_raw)?;
-        qmv(rec, &self.v_proj, x, &v)?;
+        // 1. projeções quantizadas (V1, T0 contra o oráculo): `qmv` é M = 1,
+        //    uma linha por dispatch — também no prefill, que roda linha a linha.
+        for row in 0..rows {
+            let x_row = row_subview(x, row, hidden)?;
+            let q_row = row_subview(&q_projected, row, QSA_HEADS * QSA_Q_STREAM)?;
+            let k_row = row_subview(&k_raw, row, QSA_KV_HEADS * QSA_HEAD_DIM)?;
+            let v_row = row_subview(&v, row, QSA_KV_HEADS * QSA_HEAD_DIM)?;
+            qmv(rec, &self.q_proj, &x_row, &q_row)?;
+            qmv(rec, &self.k_proj, &x_row, &k_row)?;
+            qmv(rec, &self.v_proj, &x_row, &v_row)?;
+        }
 
         // 2. `q_proj` guarda [q | output_gate] por cabeça.
         split_q_gate(rec, &q_projected, &q_raw, &gate, QSA_HEADS)?;
@@ -228,29 +259,79 @@ impl BlkQsa {
         // 4. cache de KV (append contíguo, BF16).
         self.cache.append(rec, &k_post, &v, rows)?;
 
-        // 5. atenção: sdpa_vector até 1024 tokens visíveis, 2-pass acima.
-        //    Os tensores do cache são clonados (barato: Retained + Arc) para
-        //    desacoplar o empréstimo de `self` do dispatch.
+        // 5. atenção. Os tensores do cache são clonados (barato: Retained +
+        //    Arc) para desacoplar o empréstimo de `self` do dispatch.
         let keys = self.cache.keys().clone();
         let values = self.cache.values().clone();
-        let args = k_attn::SdpaArgs {
-            q: &q_post,
-            keys: &keys,
-            values: &values,
-            out: &attended,
-            heads: QSA_HEADS,
-            kv_heads: QSA_KV_HEADS,
-            kv_len: self.cache.len(),
-            pos0,
-            rows,
-        };
-        sdpa(rec, &args)?;
+        match mode {
+            AttnMode::Fused => {
+                // sdpa_vector até 1024 tokens visíveis, 2-pass acima (o
+                // despachante do MLX em dispositivo 's').
+                let args = k_attn::SdpaArgs {
+                    q: &q_post,
+                    keys: &keys,
+                    values: &values,
+                    out: &attended,
+                    heads: QSA_HEADS,
+                    kv_heads: QSA_KV_HEADS,
+                    kv_len: self.cache.len(),
+                    pos0,
+                    rows,
+                    scratch: &ws.two_pass,
+                };
+                sdpa(rec, &args)?;
+            }
+            AttnMode::Unfused => {
+                // composição não fundida (q_len > 4): o caminho que o MLX usa
+                // em D=256, como-por-como com o prefill dos dumps.
+                let args = UnfusedArgs {
+                    q: &q_post,
+                    keys: &keys,
+                    values: &values,
+                    out: &attended,
+                    heads: QSA_HEADS,
+                    kv_heads: QSA_KV_HEADS,
+                    kv_len: self.cache.len(),
+                    rows,
+                };
+                sdpa_unfused(rec, &args)?;
+            }
+        }
 
-        // 6. gate de saída e o_proj.
+        // 6. gate de saída e o_proj (uma linha por dispatch, M = 1).
         qsa_output_gate(rec, &attended, &gate, &attended)?;
-        qmv(rec, &self.o_proj, &attended, out)?;
+        for row in 0..rows {
+            let attended_row = row_subview(&attended, row, QSA_HEADS * QSA_HEAD_DIM)?;
+            let out_row = row_subview(out, row, hidden)?;
+            qmv(rec, &self.o_proj, &attended_row, &out_row)?;
+        }
         Ok(())
     }
+}
+
+/// Modo de atenção de um passo do bloco.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AttnMode {
+    /// `sdpa_vector`/2-pass — o caminho do MLX para q_len <= 4 (decode/verify).
+    Fused,
+    /// composição não fundida — o caminho do MLX para q_len > 8 (prefill).
+    Unfused,
+}
+
+/// Sub-visão f32 da linha `row` de `view` (largura `width` em elementos).
+fn row_subview(view: &BufView, row: usize, width: usize) -> Result<BufView> {
+    let needed = (row + 1)
+        .checked_mul(width)
+        .context("row_subview: offset estoura")?;
+    ensure!(
+        view.elements() >= needed,
+        "row_subview: {} elementos < {} (linha {row} de largura {width})",
+        view.elements(),
+        needed
+    );
+    let mut slice = view.clone();
+    slice.rebind(view.offset() + row * width * 4, width, 4);
+    Ok(slice)
 }
 
 /// Tensor de norma BF16 `[head_dim]` do pack.
@@ -298,6 +379,8 @@ pub struct QsaWorkspace {
     pub attended: BufView,
     /// Tabelas `cos`/`sin` do RoPE das `capacity` posições (32 + 32 por linha).
     pub rope_tables: BufView,
+    /// Scratch do `sdpa_vector_2pass` (parciais BF16 + somas/máximos f32).
+    pub two_pass: TwoPassScratch,
 }
 
 impl QsaWorkspace {
@@ -322,6 +405,7 @@ impl QsaWorkspace {
             rope_tables: arena.alloc_f32(
                 capacity * k_attn::QSA_ROTARY_DIM,
             )?,
+            two_pass: TwoPassScratch::new(arena, capacity, QSA_HEADS)?,
         })
     }
 
@@ -388,7 +472,9 @@ mod tests {
             "k_rms_norm_row",
             "k_rope_partial",
             "k_sdpa_vector",
-            "k_sdpa_vector_2pass",
+            "k_sdpa_vector_2pass_1",
+            "k_sdpa_vector_2pass_2",
+            "k_sdpa_unfused",
             "k_kv_append",
             "k_split_q_gate",
             "k_qsa_output_gate",

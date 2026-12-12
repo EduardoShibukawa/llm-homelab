@@ -1,41 +1,45 @@
-// V7 — QSA de decode: RoPE parcial, cache de KV na GPU, sdpa_vector/2-pass e
-// gate de saída (plano V1 §3, fatia V7). Owner: V7.
+// V7 — QSA de decode: RoPE parcial, cache de KV na GPU, sdpa_vector/2-pass,
+// composição não fundida (prefill) e gate de saída (plano V1 §3, fatia V7).
+// Owner: V7.
 //
 // Oráculo CPU: `model::qsa` (`apply_partial_rope_at`, `dense_attention_head`,
-// `Qsa::forward_with_precision`), já validado contra o MLX 0.32.2 pela S4b.
-// A receita autoritativa é `docs/reference/mlx-0.32.2-quantized-dispatch.md` §5:
-//   - **RoPE parcial** (`qsa.rs:348`): nas 64 primeiras dims,
-//     `x[i] = orig[i]*cos[i] + rot(i)*sin[i]`, com `rot = -orig[i+32]` para
-//     i < 32 e `orig[i-32]` acima; `cos/sin` indexados pela frequência
-//     `i % 32`, ângulo = posição * theta^-(2f/64), theta = 1e7. As 192 dims
-//     restantes passam intactas. Cada dimensão rotacionada é arredondada para
-//     BF16 (a fronteira `rp(Bf16Emu)` do oráculo). As tabelas vêm do host —
-//     mesma arquitetura do MLX e `cosf`/`sinf` idênticos aos do oráculo Rust.
-//   - **sdpa_vector** (q_len <= 4, gqa 8, D = 256): `scale` em f32 aplicado
-//     depois do produto escalar, `exp` preciso (o oráculo aproxima o
-//     `fast::exp` do MLX pelo `expf` corretamente arredondado), máximo global,
-//     normalizador acumulado em f32 e **divisão no fim**, com um único
-//     arredondamento BF16 na saída. Um simdgroup (32 lanes) por cabeça de
-//     query: 8 dims por lane, `simd_sum` (árvore xor) para o score. Nenhuma
-//     atômica, nenhuma ordem dependente de agendamento.
-//   - **sdpa_vector_2pass** para kL >= 1024 (o MLX a usa em dispositivo 's'):
-//     blocos de 1024 chaves, cada um com máximo/normalizador/parciais em f32 e
-//     combinação no fim pelo máximo global. Os parciais do MLX são gravados em
-//     BF16 (o dtype do intermediário); aqui ficam em f32 — desvio documentado,
-//     coberto pelo tier T1 da fatia.
-//   - **gate de saída** (`qsa.rs:277`): `round_bf16(atendido * sigmoid_bf16(gate))`
-//     com o sigmoid eager do MLX (`1/(1+exp(|x|))`, cada passo arredondado).
+// `Qsa::forward_with_precision`) e `model::mlx_emu::attn::unfused_row`
+// (composição não fundida do MLX), já validados contra o MLX 0.32.2 pelas
+// S4b/S5. A receita autoritativa é
+// `docs/reference/mlx-0.32.2-quantized-dispatch.md` §5.
+//
+// Decisões de ordem de soma (a razão de ser de cada uma):
+//   - **dot sequencial por token.** O oráculo (`dense_attention_head`) soma os
+//     256 produtos q·k em sequência em f32. A soma "8 dims por lane +
+//     simd_sum" do kernel do MLX desloca os scores em ~1e-7 relativo, o que
+//     em elementos de cancelamento (|x| < 1e-3·rms da linha) custava até 15
+//     ULP de BF16 (medido no gate). Um thread por token com o dot sequencial
+//     deixa os scores **bit a bit** iguais aos do oráculo: o ULP some.
+//   - **exp preciso.** `exp` puro do MSL é o `fast::exp` (medido: divergência
+//     de até 58 ULP f32 do `expf` do oráculo). `metal::precise::exp` diverge
+//     em no máximo 1 ULP f32, o que o T1 absorve. O softmax é em dois tempos
+//     (máximo global, `exp`, normalizador) com **divisão no fim** e um único
+//     arredondamento BF16 — a mesma forma do oráculo.
+//   - **sdpa_vector_2pass** com 32 blocos de chaves intercaladas (bloco `b`
+//     trata os tokens b, b+32, ...), parciais por bloco gravadas em **BF16**
+//     (o dtype do intermediário do MLX, `sdpa_vector.h`), somas e máximos em
+//     f32, e um segundo kernel que combina pelo máximo global e divide no fim
+//     — a estrutura de `sdpa_vector_2pass_1/2` da referência.
+//   - **composição não fundida** (`k_sdpa_unfused`) para q_len > 4: `q` pré-
+//     escalado e arredondado, scores BF16 (GEMM f32 sequencial), máscara
+//     causal com `finfo(bf16).min`, softmax precise (f32, multiplicação pelo
+//     recíproco, saída BF16) e `P_bf16 · V` com um único arredondamento — o
+//     caminho que o MLX usa para q_len > 8 em D=256 (receita §5).
 //
 // Layout do cache de KV: `[token, kv_head, head_dim]` BF16 empacotado 2 por
-// uint32 (elemento 2j na metade baixa da word j), o mesmo empacotamento dos
-// escalas/viés do pack. É o layout row-major do `kvcache.rs` — `append` escreve
-// um bloco contíguo e `truncate(len)` é O(1) no host.
+// uint32, o mesmo do `kvcache.rs` do oráculo. `append` escreve um bloco
+// contíguo e `truncate(len)` é O(1) no host.
 //
 // Os helpers daqui têm nomes próprios (`attn_*`) de propósito: cada arquivo
-// .metal é compilado numa MTLLibrary própria, e os helpers de nome genérico de
-// outras fatias (`bf16_element` em k_qmv.metal e k_elem.metal) colidiriam se
-// os fontes fossem concatenados numa biblioteca só — que é o que o motor (V9)
-// precisa para manter um command buffer por passo.
+// .metal é compilado numa MTLLibrary própria, e os helpers de nome genérico
+// de outras fatias (`bf16_element` em k_qmv.metal e k_elem.metal) colidiriam
+// se os fontes fossem concatenados numa biblioteca só — que é o que o motor
+// (V9) precisa para manter um command buffer por passo.
 
 #include <metal_stdlib>
 using namespace metal;
@@ -50,11 +54,14 @@ constant constexpr uint QSA_SIMD = 32;
 constant constexpr uint QSA_DIMS_PER_LANE = QSA_HEAD_DIM / QSA_SIMD;
 /// Teto do cache denso (cap padrão do MVP; T-IDX levanta para 65.536).
 constant constexpr uint QSA_MAX_KEYS = 2048;
-/// Tamanho do bloco do sdpa_vector_2pass (`sdpa_vector.h` em dispositivo 's').
-constant constexpr uint QSA_BLOCK_KEYS = 1024;
-constant constexpr uint QSA_MAX_BLOCKS = QSA_MAX_KEYS / QSA_BLOCK_KEYS;
+/// Blocos do `sdpa_vector_2pass` (a referência usa 32 em dispositivo 's').
+constant constexpr uint QSA_ATTN_BLOCKS = 32;
+/// Teto de tokens por bloco do 2-pass (`QSA_MAX_KEYS / QSA_ATTN_BLOCKS`).
+constant constexpr uint QSA_BLOCK_TOKENS = QSA_MAX_KEYS / QSA_ATTN_BLOCKS;
 /// Dimensões rotacionadas pelo RoPE parcial (`partial_rotary_factor = 0.25`).
 constant constexpr uint QSA_ROTARY_DIM = 64;
+/// `finfo(bfloat16).min`, a máscara causal da composição não fundida.
+constant constexpr float QSA_BF16_MIN = -3.3895314e38f;
 
 /// `model::precision::round_bf16`: RNE f32 -> BF16, NaN devolvido sem toque.
 inline float attn_round_to_bf16(float value) {
@@ -72,10 +79,8 @@ inline float attn_bf16_at(device const uint32_t* packed, uint index) {
 }
 
 /// Oito elementos BF16 contíguos a partir de `base` (par) em quatro palavras:
-/// uma carga por word e UM shift por elemento. O `attn_bf16_at` de cima faz
-/// indexação e seleção por elemento; aqui o caminho é reto, o que corta pela
-/// metade as instruções do laço de atenção (onde 8 elementos por lane por
-/// token é a unidade de trabalho). O valor devolvido é idêntico, bit a bit.
+/// uma carga por word e UM shift por elemento. O valor devolvido é idêntico,
+/// bit a bit, ao de `attn_bf16_at`.
 inline void attn_load8(
     device const uint32_t* packed,
     uint base,
@@ -93,6 +98,18 @@ inline void attn_load8(
     out[5] = as_type<float>(w2 & 0xFFFF0000u);
     out[6] = as_type<float>(w3 << 16);
     out[7] = as_type<float>(w3 & 0xFFFF0000u);
+}
+
+/// Quatro palavras (8 elementos BF16) de `packed` a partir do elemento `base`.
+inline void attn_store8(
+    device uint32_t* packed,
+    uint base,
+    thread const float value[QSA_DIMS_PER_LANE]) {
+    device uint32_t* words = packed + (base >> 1);
+    words[0] = attn_pack_bf16_pair(value[0], value[1]);
+    words[1] = attn_pack_bf16_pair(value[2], value[3]);
+    words[2] = attn_pack_bf16_pair(value[4], value[5]);
+    words[3] = attn_pack_bf16_pair(value[6], value[7]);
 }
 
 /// Dois elementos f32 (valores BF16) numa word: metade baixa = 2p, alta = 2p+1.
@@ -199,13 +216,45 @@ kernel void k_kv_append(
 
 // --------------------------------------------------------------- atenção
 
-/// Estado de um dot de atenção: 8 dims por lane, score por `simd_sum`.
-struct AttnQuery {
-    float values[QSA_DIMS_PER_LANE];
-};
+/// Dot sequencial de um token: 8 elementos por carga, somados em f32 na ordem
+/// das dimensões 0..255 — bit a bit contra o `.sum::<f32>()` do oráculo.
+/// `base` é o índice do primeiro elemento do token no cache empacotado.
+inline float attn_sequential_dot(
+    device const uint32_t* kcache,
+    uint base,
+    threadgroup const float* q) {
+    float acc = 0.0f;
+    for (uint i = 0u; i < QSA_HEAD_DIM; i += 8u) {
+        float key[QSA_DIMS_PER_LANE];
+        attn_load8(kcache, base + i, key);
+        #pragma unroll
+        for (uint j = 0u; j < QSA_DIMS_PER_LANE; ++j) {
+            acc += q[i + j] * key[j];
+        }
+    }
+    return acc;
+}
+
+/// Carrega `q` `[256]` para a memória de threadgroup: o dot sequencial precisa
+/// de todas as dimensões em cada thread, e a leitura é broadcast no SIMD.
+inline void attn_load_q_shared(
+    device const float* q,
+    uint q_base,
+    threadgroup float* q_shared,
+    uint lane) {
+    for (uint i = lane; i < QSA_HEAD_DIM; i += QSA_SIMD) q_shared[i] = q[q_base + i];
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+}
 
 /// `sdpa_vector` (q_len <= 4): um simdgroup por (linha, cabeça de query).
 /// A linha `r` vê `pos0 + r + 1` tokens (máscara causal interna).
+///
+/// Fase A: um thread por token (os 32 threads cobrem 32 tokens por rodada),
+/// cada um com o **dot sequencial** — scores bit a bit contra o oráculo.
+/// Quatro tokens por thread em paralelo escondem a latência das cargas sem
+/// mudar uma única operação da aritmética. Fase B: máximo global (exato),
+/// `metal::precise::exp`, normalizador em f32, acumulação sequencial em `t`
+/// (a ordem do oráculo), divisão no fim e um único arredondamento BF16.
 kernel void k_sdpa_vector(
     device const float* q [[buffer(0)]],
     device const uint32_t* kcache [[buffer(1)]],
@@ -226,86 +275,51 @@ kernel void k_sdpa_vector(
     const uint kv_offset = kv_head * QSA_HEAD_DIM;
     const uint kv_stride = kv_heads * QSA_HEAD_DIM;
     threadgroup float scores[QSA_MAX_KEYS];
+    threadgroup float q_shared[QSA_HEAD_DIM];
 
-    AttnQuery query;
-    #pragma unroll
-    for (uint i = 0u; i < QSA_DIMS_PER_LANE; ++i) query.values[i] = q[q_base + dim0 + i];
+    attn_load_q_shared(q, q_base, q_shared, lane);
 
-    // 1. scores: dot em f32 por lane (8 dims contíguas) + simd_sum; o scale
-    //    entra depois da soma, como no oráculo e no kernel do MLX.
-    //    Tokens em grupos de 4: as 4 cargas de chaves são emitidas juntas, o
-    //    que esconde a latência sem mudar UMA única operação da aritmética
-    //    (cada token tem o seu próprio dot, na mesma ordem por token).
-    uint t = 0u;
-    for (; t + 4u <= visible; t += 4u) {
+    // fase A: scores. Tokens em grupos de 4 por thread (ILP), cada token com
+    // o seu dot sequencial; a atribuição thread→token é a mesma em todas as
+    // rodadas (determinismo).
+    uint t = lane;
+    for (; t + 3u * QSA_SIMD < visible; t += 4u * QSA_SIMD) {
         float acc[4];
         #pragma unroll
         for (uint c = 0u; c < 4u; ++c) {
-            float key[QSA_DIMS_PER_LANE];
-            attn_load8(kcache, (t + c) * kv_stride + kv_offset + dim0, key);
-            float a = 0.0f;
-            #pragma unroll
-            for (uint i = 0u; i < QSA_DIMS_PER_LANE; ++i) {
-                a += query.values[i] * key[i];
-            }
-            acc[c] = a;
+            acc[c] = attn_sequential_dot(kcache, (t + c * QSA_SIMD) * kv_stride + kv_offset, q_shared);
         }
         #pragma unroll
         for (uint c = 0u; c < 4u; ++c) {
-            // `simd_sum` é COLETIVA: todas as lanes participam (só a 0 grava).
-            const float score = simd_sum(acc[c]) * scale;
-            if (lane == 0u) scores[t + c] = score;
+            scores[t + c * QSA_SIMD] = acc[c] * scale;
         }
     }
-    for (; t < visible; ++t) {
-        float key[QSA_DIMS_PER_LANE];
-        attn_load8(kcache, t * kv_stride + kv_offset + dim0, key);
-        float acc = 0.0f;
-        #pragma unroll
-        for (uint i = 0u; i < QSA_DIMS_PER_LANE; ++i) {
-            acc += query.values[i] * key[i];
-        }
-        const float score = simd_sum(acc) * scale;
-        if (lane == 0u) scores[t] = score;
+    for (; t < visible; t += QSA_SIMD) {
+        scores[t] = attn_sequential_dot(kcache, t * kv_stride + kv_offset, q_shared) * scale;
     }
     threadgroup_barrier(mem_flags::mem_threadgroup);
 
-    // 2. máximo global (seed -infinito, igual ao fold do oráculo).
+    // fase B: máximo global (seed -infinito, igual ao fold do oráculo).
     float local_max = -INFINITY;
     for (uint t = lane; t < visible; t += QSA_SIMD) local_max = max(local_max, scores[t]);
     const float maximum = simd_max(local_max);
 
-    // 3. exp e normalizador em f32.
+    // exp preciso e normalizador em f32.
     float local_sum = 0.0f;
     for (uint t = lane; t < visible; t += QSA_SIMD) {
-        const float probability = exp(scores[t] - maximum);
+        const float probability = metal::precise::exp(scores[t] - maximum);
         scores[t] = probability;
         local_sum += probability;
     }
     const float normalizer = simd_sum(local_sum);
     threadgroup_barrier(mem_flags::mem_threadgroup);
 
-    // 4. soma acumulada em f32 e divisão no fim (não multiplicação pelo
-    //    recíproco): um único arredondamento BF16 por dimensão.
+    // soma acumulada em f32 e divisão no fim (não multiplicação pelo
+    // recíproco): um único arredondamento BF16 por dimensão.
     float accumulator[QSA_DIMS_PER_LANE];
     #pragma unroll
     for (uint i = 0u; i < QSA_DIMS_PER_LANE; ++i) accumulator[i] = 0.0f;
-    uint tok = 0u;
-    for (; tok + 4u <= visible; tok += 4u) {
-        float probability[4];
-        #pragma unroll
-        for (uint c = 0u; c < 4u; ++c) probability[c] = scores[tok + c];
-        #pragma unroll
-        for (uint c = 0u; c < 4u; ++c) {
-            float value[QSA_DIMS_PER_LANE];
-            attn_load8(vcache, (tok + c) * kv_stride + kv_offset + dim0, value);
-            #pragma unroll
-            for (uint i = 0u; i < QSA_DIMS_PER_LANE; ++i) {
-                accumulator[i] += probability[c] * value[i];
-            }
-        }
-    }
-    for (; tok < visible; ++tok) {
+    for (uint tok = 0u; tok < visible; ++tok) {
         const float probability = scores[tok];
         float value[QSA_DIMS_PER_LANE];
         attn_load8(vcache, tok * kv_stride + kv_offset + dim0, value);
@@ -320,127 +334,215 @@ kernel void k_sdpa_vector(
     }
 }
 
-/// `sdpa_vector_2pass` (kL >= 1024): blocos de `QSA_BLOCK_KEYS` chaves. O
-/// pass 1 guarda, por bloco, o máximo, a soma dos `exp` e a saída parcial em
-/// f32; o pass 2 combina pelo máximo global e divide no fim. Sem atômicas.
-kernel void k_sdpa_vector_2pass(
+/// `sdpa_vector_2pass` passo 1 (kL >= 1024): um threadgroup por
+/// (linha, cabeça, bloco); o bloco `b` trata os tokens `b, b+32, b+64, ...`
+/// (intercalados, como na referência). Cada bloco faz o seu próprio máximo,
+/// `exp` e acumulação em f32; a parcial é gravada em **BF16** (o dtype do
+/// intermediário do MLX) e a soma/máximo em f32, para o passo 2 combinar.
+kernel void k_sdpa_vector_2pass_1(
+    device const float* q [[buffer(0)]],
+    device const uint32_t* kcache [[buffer(1)]],
+    device const uint32_t* vcache [[buffer(2)]],
+    device uint32_t* partials [[buffer(3)]],
+    device float* sums [[buffer(4)]],
+    device float* maxs [[buffer(5)]],
+    constant uint& heads [[buffer(6)]],
+    constant uint& kv_heads [[buffer(7)]],
+    constant uint& pos0 [[buffer(8)]],
+    constant float& scale [[buffer(9)]],
+    constant uint& q_len [[buffer(10)]],
+    uint tgid [[threadgroup_position_in_grid]],
+    uint lane [[thread_index_in_simdgroup]]) {
+    const uint row_head_total = q_len * heads;
+    const uint row_head = tgid % row_head_total;
+    const uint block = tgid / row_head_total;
+    const uint row = row_head / heads;
+    const uint head = row_head - row * heads;
+    const uint kv_head = (head * kv_heads) / heads;
+    const uint visible = pos0 + row + 1u;
+    const uint q_base = row_head * QSA_HEAD_DIM;
+    const uint dim0 = lane * QSA_DIMS_PER_LANE;
+    const uint kv_offset = kv_head * QSA_HEAD_DIM;
+    const uint kv_stride = kv_heads * QSA_HEAD_DIM;
+    const uint slot = row_head * QSA_ATTN_BLOCKS + block;
+    threadgroup float scores[QSA_BLOCK_TOKENS];
+    threadgroup float q_shared[QSA_HEAD_DIM];
+
+    attn_load_q_shared(q, q_base, q_shared, lane);
+
+    // fase A: os tokens do bloco são {block + 32*j}; o thread `lane` trata os
+    // índices j = lane, lane+32, ... — dot sequencial, score bit a bit.
+    const uint block_len = (visible > block)
+        ? (visible - block + QSA_ATTN_BLOCKS - 1u) / QSA_ATTN_BLOCKS
+        : 0u;
+    uint j = lane;
+    for (; j + QSA_SIMD < block_len; j += 2u * QSA_SIMD) {
+        float acc[2];
+        #pragma unroll
+        for (uint c = 0u; c < 2u; ++c) {
+            const uint token = block + (j + c * QSA_SIMD) * QSA_ATTN_BLOCKS;
+            acc[c] = attn_sequential_dot(kcache, token * kv_stride + kv_offset, q_shared);
+        }
+        #pragma unroll
+        for (uint c = 0u; c < 2u; ++c) {
+            scores[j + c * QSA_SIMD] = acc[c] * scale;
+        }
+    }
+    for (; j < block_len; j += QSA_SIMD) {
+        const uint token = block + j * QSA_ATTN_BLOCKS;
+        scores[j] = attn_sequential_dot(kcache, token * kv_stride + kv_offset, q_shared) * scale;
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+
+    // fase B por bloco: máximo, exp preciso, normalizador, parcial em BF16.
+    float local_max = -INFINITY;
+    for (uint i = lane; i < block_len; i += QSA_SIMD) local_max = max(local_max, scores[i]);
+    const float maximum = simd_max(local_max);
+    float local_sum = 0.0f;
+    for (uint i = lane; i < block_len; i += QSA_SIMD) {
+        const float probability = metal::precise::exp(scores[i] - maximum);
+        scores[i] = probability;
+        local_sum += probability;
+    }
+    const float normalizer = simd_sum(local_sum);
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+
+    float accumulator[QSA_DIMS_PER_LANE];
+    #pragma unroll
+    for (uint i = 0u; i < QSA_DIMS_PER_LANE; ++i) accumulator[i] = 0.0f;
+    for (uint j = 0u; j < block_len; ++j) {
+        const float probability = scores[j];
+        const uint token = block + j * QSA_ATTN_BLOCKS;
+        float value[QSA_DIMS_PER_LANE];
+        attn_load8(vcache, token * kv_stride + kv_offset + dim0, value);
+        #pragma unroll
+        for (uint i = 0u; i < QSA_DIMS_PER_LANE; ++i) {
+            accumulator[i] += probability * value[i];
+        }
+    }
+    // A parcial é a soma CRUA dos `exp(s - max_b) * v`: a normalização acontece
+    // uma única vez, no fim, pelo normalizador total (como no 2-pass do MLX).
+    // Gravada em BF16 — o dtype do intermediário da referência.
+    attn_store8(partials, slot * QSA_HEAD_DIM + dim0, accumulator);
+    if (lane == 0u) {
+        sums[slot] = normalizer;
+        maxs[slot] = block_len > 0u ? maximum : -INFINITY;
+    }
+}
+
+/// `sdpa_vector_2pass` passo 2: um threadgroup por (linha, cabeça). Reduz o
+/// máximo sobre os 32 blocos, reescala cada parcial por
+/// `precise::exp(max_b - max)` e soma, divide no fim e arredonda uma vez.
+kernel void k_sdpa_vector_2pass_2(
+    device const uint32_t* partials [[buffer(0)]],
+    device const float* sums [[buffer(1)]],
+    device const float* maxs [[buffer(2)]],
+    device float* out [[buffer(3)]],
+    constant uint& heads [[buffer(4)]],
+    constant uint& q_len [[buffer(5)]],
+    uint tgid [[threadgroup_position_in_grid]],
+    uint lane [[thread_index_in_simdgroup]]) {
+    const uint row_head = tgid;
+    const uint q_base = row_head * QSA_HEAD_DIM;
+    const uint dim0 = lane * QSA_DIMS_PER_LINE;
+    const uint base = row_head * QSA_ATTN_BLOCKS;
+    float maximum = -INFINITY;
+    for (uint b = 0u; b < QSA_ATTN_BLOCKS; ++b) maximum = max(maximum, maxs[base + b]);
+    float accumulator[QSA_DIMS_PER_LANE];
+    #pragma unroll
+    for (uint i = 0u; i < QSA_DIMS_PER_LANE; ++i) accumulator[i] = 0.0f;
+    float normalizer = 0.0f;
+    for (uint b = 0u; b < QSA_ATTN_BLOCKS; ++b) {
+        const float weight = metal::precise::exp(maxs[base + b] - maximum);
+        float partial[QSA_DIMS_PER_LANE];
+        attn_load8(partials, (base + b) * QSA_HEAD_DIM + dim0, partial);
+        #pragma unroll
+        for (uint i = 0u; i < QSA_DIMS_PER_LANE; ++i) {
+            accumulator[i] += partial[i] * weight;
+        }
+        normalizer += sums[base + b] * weight;
+    }
+    #pragma unroll
+    for (uint i = 0u; i < QSA_DIMS_PER_LANE; ++i) {
+        out[q_base + dim0 + i] = attn_round_to_bf16(accumulator[i] / normalizer);
+    }
+}
+
+/// Composição **não fundida** (`attn::unfused_row`, receita §5) para
+/// q_len > 4 — o caminho que o MLX usa em D=256. Um threadgroup (32 threads)
+/// por (linha, cabeça): fase A com os scores BF16 (dot sequencial de `q` já
+/// pré-escalado e arredondado), máximo global, `precise::exp`, normalizador,
+/// `P` em BF16 (`e * 1/soma`) e fase B `P_bf16 · V` em f32 com um único
+/// arredondamento. A máscara causal usa `finfo(bf16).min`; os tokens
+/// mascarados têm `exp(...) == 0` e não entram nas somas.
+kernel void k_sdpa_unfused(
     device const float* q [[buffer(0)]],
     device const uint32_t* kcache [[buffer(1)]],
     device const uint32_t* vcache [[buffer(2)]],
     device float* out [[buffer(3)]],
     constant uint& heads [[buffer(4)]],
     constant uint& kv_heads [[buffer(5)]],
-    constant uint& pos0 [[buffer(6)]],
-    constant float& scale [[buffer(7)]],
+    constant uint& kv_len [[buffer(6)]],
+    constant uint& q_len [[buffer(7)]],
+    constant float& scale [[buffer(8)]],
     uint tgid [[threadgroup_position_in_grid]],
     uint lane [[thread_index_in_simdgroup]]) {
     const uint row = tgid / heads;
     const uint head = tgid - row * heads;
     const uint kv_head = (head * kv_heads) / heads;
-    const uint visible = pos0 + row + 1u;
+    const uint offset = kv_len - q_len;
+    const uint visible = offset + row + 1u;
     const uint q_base = tgid * QSA_HEAD_DIM;
     const uint dim0 = lane * QSA_DIMS_PER_LANE;
     const uint kv_offset = kv_head * QSA_HEAD_DIM;
     const uint kv_stride = kv_heads * QSA_HEAD_DIM;
-    threadgroup float scores[QSA_BLOCK_KEYS];
-    threadgroup float block_output[QSA_MAX_BLOCKS][QSA_HEAD_DIM];
-    threadgroup float block_max[QSA_MAX_BLOCKS];
-    threadgroup float block_sum[QSA_MAX_BLOCKS];
+    threadgroup float scores[QSA_MAX_KEYS];
+    threadgroup float q_shared[QSA_HEAD_DIM];
 
-    AttnQuery query;
-    #pragma unroll
-    for (uint i = 0u; i < QSA_DIMS_PER_LANE; ++i) query.values[i] = q[q_base + dim0 + i];
-
-    const uint blocks = (visible + QSA_BLOCK_KEYS - 1u) / QSA_BLOCK_KEYS;
-    for (uint b = 0u; b < blocks; ++b) {
-        const uint begin = b * QSA_BLOCK_KEYS;
-        const uint end = min(begin + QSA_BLOCK_KEYS, visible);
-        const uint block_len = end - begin;
-        for (uint t = begin; t < end; ++t) {
-            float acc = 0.0f;
-            const uint key = t * kv_stride + kv_offset + dim0;
-            #pragma unroll
-            for (uint i = 0u; i < QSA_DIMS_PER_LANE; ++i) {
-                acc += query.values[i] * attn_bf16_at(kcache, key + i);
-            }
-            // `simd_sum` é coletiva: TODAS as lanes participam (só a 0 grava).
-            const float score = simd_sum(acc) * scale;
-            if (lane == 0u) scores[t - begin] = score;
-        }
-        threadgroup_barrier(mem_flags::mem_threadgroup);
-
-        float local_max = -INFINITY;
-        for (uint i = lane; i < block_len; i += QSA_SIMD) local_max = max(local_max, scores[i]);
-        const float maximum = simd_max(local_max);
-
-        float local_sum = 0.0f;
-        for (uint i = lane; i < block_len; i += QSA_SIMD) {
-            const float probability = exp(scores[i] - maximum);
-            scores[i] = probability;
-            local_sum += probability;
-        }
-        const float normalizer = simd_sum(local_sum);
-        threadgroup_barrier(mem_flags::mem_threadgroup);
-
-        float accumulator[QSA_DIMS_PER_LANE];
-        #pragma unroll
-        for (uint i = 0u; i < QSA_DIMS_PER_LANE; ++i) accumulator[i] = 0.0f;
-        uint i = 0u;
-        for (; i + 4u <= block_len; i += 4u) {
-            float probability[4];
-            #pragma unroll
-            for (uint c = 0u; c < 4u; ++c) probability[c] = scores[i + c];
-            #pragma unroll
-            for (uint c = 0u; c < 4u; ++c) {
-                float value[QSA_DIMS_PER_LANE];
-                attn_load8(vcache, (begin + i + c) * kv_stride + kv_offset + dim0, value);
-                #pragma unroll
-                for (uint j = 0u; j < QSA_DIMS_PER_LANE; ++j) {
-                    accumulator[j] += probability[c] * value[j];
-                }
-            }
-        }
-        for (; i < block_len; ++i) {
-            const float probability = scores[i];
-            float value[QSA_DIMS_PER_LANE];
-            attn_load8(vcache, (begin + i) * kv_stride + kv_offset + dim0, value);
-            #pragma unroll
-            for (uint j = 0u; j < QSA_DIMS_PER_LANE; ++j) {
-                accumulator[j] += probability * value[j];
-            }
-        }
-        // A parcial guardada é a soma CRUA dos `exp(s - max_b) * v`: a divisão
-        // acontece uma única vez, no fim, pelo normalizador total (como no
-        // `sdpa_vector_2pass` do MLX). Normalizar aqui daria `bo / n / n`.
-        #pragma unroll
-        for (uint i = 0u; i < QSA_DIMS_PER_LANE; ++i) {
-            block_output[b][dim0 + i] = accumulator[i];
-        }
-        if (lane == 0u) {
-            block_max[b] = maximum;
-            block_sum[b] = normalizer;
-        }
-        threadgroup_barrier(mem_flags::mem_threadgroup);
+    // `q` pré-escalado e arredondado (fronteira BF16 do fallback do MLX).
+    for (uint i = lane; i < QSA_HEAD_DIM; i += QSA_SIMD) {
+        q_shared[i] = attn_round_to_bf16(scale * q[q_base + i]);
     }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
 
-    // pass 2: máximo global, reescala dos blocos e divisão no fim.
-    float maximum = -INFINITY;
-    for (uint b = 0u; b < blocks; ++b) maximum = max(maximum, block_max[b]);
+    // fase A: scores BF16, um thread por token, dot sequencial.
+    for (uint t = lane; t < visible; t += QSA_SIMD) {
+        const float score = attn_sequential_dot(kcache, t * kv_stride + kv_offset, q_shared);
+        scores[t] = attn_round_to_bf16(score);
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+
+    float local_max = -INFINITY;
+    for (uint t = lane; t < visible; t += QSA_SIMD) local_max = max(local_max, scores[t]);
+    const float maximum = simd_max(local_max);
+
+    float local_sum = 0.0f;
+    for (uint t = lane; t < visible; t += QSA_SIMD) {
+        const float probability = metal::precise::exp(scores[t] - maximum);
+        scores[t] = probability;
+        local_sum += probability;
+    }
+    const float normalizer = simd_sum(local_sum);
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+
+    // P em BF16 (`e * 1/soma`, multiplicação pelo recíproco como no softmax
+    // preciso do MLX) e P·V em f32 na ordem dos tokens.
+    const float reciprocal = 1.0f / normalizer;
     float accumulator[QSA_DIMS_PER_LANE];
     #pragma unroll
     for (uint i = 0u; i < QSA_DIMS_PER_LANE; ++i) accumulator[i] = 0.0f;
-    float normalizer = 0.0f;
-    for (uint b = 0u; b < blocks; ++b) {
-        const float weight = exp(block_max[b] - maximum);
+    for (uint t = 0u; t < visible; ++t) {
+        const float probability = attn_round_to_bf16(scores[t] * reciprocal);
+        float value[QSA_DIMS_PER_LANE];
+        attn_load8(vcache, t * kv_stride + kv_offset + dim0, value);
         #pragma unroll
         for (uint i = 0u; i < QSA_DIMS_PER_LANE; ++i) {
-            accumulator[i] += block_output[b][dim0 + i] * weight;
+            accumulator[i] += probability * value[i];
         }
-        normalizer += block_sum[b] * weight;
     }
     #pragma unroll
     for (uint i = 0u; i < QSA_DIMS_PER_LANE; ++i) {
-        out[q_base + dim0 + i] = attn_round_to_bf16(accumulator[i] / normalizer);
+        out[q_base + dim0 + i] = attn_round_to_bf16(accumulator[i]);
     }
 }
 

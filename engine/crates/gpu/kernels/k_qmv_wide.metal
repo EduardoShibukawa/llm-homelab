@@ -7,10 +7,8 @@
 #include <metal_stdlib>
 using namespace metal;
 
-// Keep dequantization and the sequential qmv_wide accumulation as separate
-// f32 multiply/add operations, matching the approved CPU oracle. Explicit
-// fma() in the gather path below is intentional and remains unchanged.
-#pragma METAL fp contract(off)
+// Dequantization below uses separate f32 multiply/add operations, matching
+// the approved CPU oracle. Explicit fma() in gather remains intentional.
 
 constant uint V8A_GROUP_SIZE [[function_constant(0)]];
 
@@ -38,6 +36,7 @@ inline float v8a_bf16_element(device const uint32_t* packed, size_t index) {
 }
 
 // dequantize<float, 8, bits>: raw f32 scale*q+bias, never BF16-rounded.
+#pragma METAL fp contract(off)
 template <uint BITS>
 inline void v8a_dequantize_8(
     const device uint8_t* w,
@@ -46,18 +45,23 @@ inline void v8a_dequantize_8(
     thread float* w_dq) {
     if (BITS == 4u) {
         const float scales[2] = {scale, scale / 16.0f};
+        const uint packed = *(device const uint32_t*)w;
         #pragma unroll
         for (uint i = 0; i < 4u; ++i) {
-            w_dq[2 * i] = scales[0] * float(w[i] & 0x0Fu) + bias;
-            w_dq[2 * i + 1] = scales[1] * float(w[i] & 0xF0u) + bias;
+            const uint byte = (packed >> (8u * i)) & 0xFFu;
+            w_dq[2 * i] = scales[0] * float(byte & 0x0Fu) + bias;
+            w_dq[2 * i + 1] = scales[1] * float(byte & 0xF0u) + bias;
         }
     } else {
+        const uint2 packed = *(device const uint2*)w;
         #pragma unroll
         for (uint i = 0; i < 8u; ++i) {
-            w_dq[i] = scale * float(w[i]) + bias;
+            const uint word = i < 4u ? packed.x : packed.y;
+            w_dq[i] = scale * float((word >> (8u * (i & 3u))) & 0xFFu) + bias;
         }
     }
 }
+#pragma METAL fp contract(on)
 
 // qmv_wide_impl<T, group_size, bits, vecs_per_tg, 8>. VECS is a template
 // parameter, as in MLX: result and input pointers stay in registers and every
@@ -69,6 +73,7 @@ METAL_FUNC void v8a_qmv_wide_impl(
     device const uint32_t* scales,
     device const uint32_t* biases,
     device float* y,
+    threadgroup ushort* x_shared,
     const constant uint32_t& in_vec_size,
     const constant uint32_t& out_vec_size,
     const constant uint32_t& rows,
@@ -99,27 +104,55 @@ METAL_FUNC void v8a_qmv_wide_impl(
         result[v] = 0.0f;
     }
 
-    // Lane l owns groups l, l+8, ...; each group has 8-value subchunks.
-    for (uint g = k_lane; g < groups_per_row; g += V8A_K_LANES) {
-        const float scale = v8a_bf16_element(scales, size_t(row) * groups_per_row + g);
-        const float bias = v8a_bf16_element(biases, size_t(row) * groups_per_row + g);
+    // Convert each eight-group input tile once per threadgroup instead of
+    // repeating the same f32->BF16 conversion for all eight output rows.
+    // The tile is small (at most VECS*8*64 BF16 values) and preserves the
+    // original lane/group order exactly: lane l still owns l, l+8, ...
+    const uint tg_lid = simd_gid * V8A_SIMD_WIDTH + simd_lid;
+    for (uint group_base = 0; group_base < groups_per_row;
+         group_base += V8A_K_LANES) {
         #pragma unroll
-        for (uint sc = 0; sc < V8A_GROUP_SIZE / 8u; ++sc) {
-            const uint k0 = g * V8A_GROUP_SIZE + sc * 8u;
-            const device uint8_t* wc = wrow + size_t(k0) * BITS / 8u;
-            float w_dq[8];
-            v8a_dequantize_8<BITS>(wc, scale, bias, w_dq);
-            #pragma unroll
-            for (uint v = 0; v < VECS; ++v) {
-                const device float* xc = xv[v] + k0;
-                float acc = 0.0f;
-                #pragma unroll
-                for (uint i = 0; i < 8u; ++i) {
-                    acc += v8a_round_to_bf16(xc[i]) * w_dq[i];
-                }
-                result[v] += acc;
+        for (uint v = 0; v < VECS; ++v) {
+            for (uint i = tg_lid; i < V8A_K_LANES * V8A_GROUP_SIZE;
+                 i += V8A_SIMD_WIDTH * V8A_NUM_SIMDGROUPS) {
+                const uint k = group_base * V8A_GROUP_SIZE + i;
+                const float value = k < in_vec_size ? xv[v][k] : 0.0f;
+                x_shared[v * V8A_K_LANES * V8A_GROUP_SIZE + i] =
+                    ushort(as_type<uint>(v8a_round_to_bf16(value)) >> 16);
             }
         }
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+
+        const uint g = group_base + k_lane;
+        if (g < groups_per_row) {
+            const float scale = v8a_bf16_element(
+                scales, size_t(row) * groups_per_row + g);
+            const float bias = v8a_bf16_element(
+                biases, size_t(row) * groups_per_row + g);
+            #pragma unroll
+            for (uint sc = 0; sc < V8A_GROUP_SIZE / 8u; ++sc) {
+                const uint k0 = g * V8A_GROUP_SIZE + sc * 8u;
+                const device uint8_t* wc = wrow + size_t(k0) * BITS / 8u;
+                float w_dq[8];
+                v8a_dequantize_8<BITS>(wc, scale, bias, w_dq);
+                #pragma unroll
+                for (uint v = 0; v < VECS; ++v) {
+                    float acc = 0.0f;
+                    #pragma unroll
+                    for (uint i = 0; i < 8u; ++i) {
+                        const uint shared_index =
+                            v * V8A_K_LANES * V8A_GROUP_SIZE
+                            + k_lane * V8A_GROUP_SIZE + sc * 8u + i;
+                        const float x_value = as_type<float>(
+                            uint(x_shared[shared_index]) << 16);
+                        acc += x_value * w_dq[i];
+                    }
+                    result[v] += acc;
+                }
+            }
+        }
+        // Do not overwrite a tile while another simdgroup is still reading it.
+        threadgroup_barrier(mem_flags::mem_threadgroup);
     }
 
     // k_lanes=8 shuffle ladder: ((l0+l4)+(l2+l6)) +
@@ -154,8 +187,9 @@ kernel void NAME(                                                               
     uint3 tid [[threadgroup_position_in_grid]],                                  \
     uint simd_gid [[simdgroup_index_in_threadgroup]],                            \
     uint simd_lid [[thread_index_in_simdgroup]]) {                               \
+    threadgroup ushort x_shared[VECS * V8A_K_LANES * 64];                       \
     v8a_qmv_wide_impl<BITS, VECS>(                                               \
-        x, w, scales, biases, y, in_vec_size, out_vec_size, rows, tid,           \
+        x, w, scales, biases, y, x_shared, in_vec_size, out_vec_size, rows, tid, \
         simd_gid, simd_lid);                                                     \
 }
 

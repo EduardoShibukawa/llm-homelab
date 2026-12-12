@@ -24,11 +24,24 @@
 //! `truncate(len)` é O(1) no host (nenhum kernel, nenhuma cópia): a V14 depende
 //! disso para o rollback. O cap é configurável (padrão 2.048 = cap denso do
 //! MVP; a trilha T-IDX levanta para 65.536).
+//!
+//! Ordem de soma (correção da rodada de 12-12, veredito do juiz):
+//! - os dots de atenção são **sequenciais por token** (um thread por token),
+//!   bit a bit contra o oráculo — a soma "8 dims por lane + simd_sum" do
+//!   kernel do MLX deslocava elementos de cancelamento em até 15 ULP de BF16;
+//! - `metal::precise::exp` no lugar do `exp` puro do MSL (que é o
+//!   `fast::exp`: até 58 ULP f32 de diferença do `expf` do oráculo);
+//! - o `sdpa_vector_2pass` usa 32 blocos de chaves intercaladas com parciais
+//!   **BF16** (o dtype do intermediário do MLX) e somas/máximos em f32, com um
+//!   segundo kernel de combinação — a estrutura de `sdpa_vector_2pass_1/2`;
+//! - `sdpa_unfused` porta a composição não fundida (`attn::unfused_row`) que
+//!   o MLX usa para q_len > 8 em D=256, para o prefill ser comparado como-por-
+//!   como contra os dumps do MLX.
 
 use anyhow::{Context, Result, ensure};
 use backend::{DispatchShape, MetalContext, PipelineCache, PipelineKey, Recorder};
 
-use crate::arena::BufView;
+use crate::arena::{Arena, BufView};
 use crate::pack::GpuTensor;
 
 /// MSL compilado uma vez por processo (ver `backend::PipelineCache`).
@@ -38,7 +51,9 @@ pub const KERNEL_SPLIT_Q_GATE: &str = "k_split_q_gate";
 pub const KERNEL_ROPE_PARTIAL: &str = "k_rope_partial";
 pub const KERNEL_KV_APPEND: &str = "k_kv_append";
 pub const KERNEL_SDPA_VECTOR: &str = "k_sdpa_vector";
-pub const KERNEL_SDPA_2PASS: &str = "k_sdpa_vector_2pass";
+pub const KERNEL_SDPA_2PASS: &str = "k_sdpa_vector_2pass_1";
+pub const KERNEL_SDPA_2PASS_COMBINE: &str = "k_sdpa_vector_2pass_2";
+pub const KERNEL_SDPA_UNFUSED: &str = "k_sdpa_unfused";
 pub const KERNEL_OUTPUT_GATE: &str = "k_qsa_output_gate";
 
 /// `qsa.rs:16` `HEAD_DIM`.
@@ -62,7 +77,9 @@ pub const DEFAULT_KV_CAP: usize = model::kvcache::DEFAULT_MAX_CONTEXT;
 pub const SDPA_2PASS_MIN_KEYS: usize = 1024;
 /// Teto do cache no kernel (`threadgroup float scores[QSA_MAX_KEYS]`).
 pub const MAX_KV_CAP: usize = 2048;
-/// Threads por threadgroup da atenção: um simdgroup por cabeça de query.
+/// Blocos do `sdpa_vector_2pass` (a referência usa 32 chaves intercaladas).
+pub const SDPA_2PASS_BLOCKS: usize = 32;
+/// Threads por threadgroup da atenção: um simdgroup por (linha, cabeça[, bloco]).
 pub const SDPA_THREADS: usize = 32;
 
 /// Frequências inversas do RoPE parcial, calculadas com a **mesma expressão**
@@ -141,6 +158,73 @@ fn sdpa_key(two_pass: bool) -> PipelineKey {
     } else {
         KERNEL_SDPA_VECTOR
     })
+}
+
+fn sdpa_combine_key() -> PipelineKey {
+    PipelineKey::new(KERNEL_SDPA_2PASS_COMBINE)
+}
+
+fn sdpa_unfused_key() -> PipelineKey {
+    PipelineKey::new(KERNEL_SDPA_UNFUSED)
+}
+
+/// Scratch do `sdpa_vector_2pass` (por passo, dono de um `BufView` da arena).
+///
+/// A referência do MLX grava as parciais por bloco num buffer do dtype da
+/// atenção (BF16) e as somas/máximos em f32; o passo 2 combina pelo máximo
+/// global. Este scratch reproduz exatamente esse contrato:
+/// `partials` `[rows, heads, blocks, head_dim]` BF16 empacotado 2 por word e
+/// `sums`/`maxs` `[rows, heads, blocks]` f32.
+#[derive(Debug, Clone)]
+pub struct TwoPassScratch {
+    partials: BufView,
+    sums: BufView,
+    maxs: BufView,
+    capacity_rows: usize,
+    heads: usize,
+}
+
+impl TwoPassScratch {
+    /// Aloca o scratch para `capacity_rows` linhas de query.
+    pub fn new(arena: &mut Arena, capacity_rows: usize, heads: usize) -> Result<Self> {
+        ensure!(capacity_rows >= 1, "TwoPassScratch: capacity_rows deve ser >= 1");
+        ensure!(heads > 0, "TwoPassScratch: heads deve ser > 0");
+        let slots = capacity_rows
+            .checked_mul(heads)
+            .and_then(|size| size.checked_mul(SDPA_2PASS_BLOCKS))
+            .context("TwoPassScratch: slots estouram")?;
+        let partials = arena.alloc_bf16(slots * QSA_HEAD_DIM)?;
+        let sums = arena.alloc_f32(slots)?;
+        let maxs = arena.alloc_f32(slots)?;
+        Ok(Self {
+            partials,
+            sums,
+            maxs,
+            capacity_rows,
+            heads,
+        })
+    }
+
+    /// Linhas de query suportadas.
+    pub fn capacity_rows(&self) -> usize {
+        self.capacity_rows
+    }
+
+    fn check(&self, args: &SdpaArgs<'_>) -> Result<()> {
+        ensure!(
+            args.rows <= self.capacity_rows,
+            "TwoPassScratch: {} linhas acima da capacidade {}",
+            args.rows,
+            self.capacity_rows
+        );
+        ensure!(
+            self.heads == args.heads,
+            "TwoPassScratch: scratch para {} cabeças, passo tem {}",
+            self.heads,
+            args.heads
+        );
+        Ok(())
+    }
 }
 
 fn output_gate_key() -> PipelineKey {
@@ -453,6 +537,8 @@ pub struct SdpaArgs<'a> {
     pub pos0: usize,
     /// Linhas de query no passo (decode 1, verify 2..4).
     pub rows: usize,
+    /// Scratch parciais/somas/maximos do 2-pass (por passo).
+    pub scratch: &'a TwoPassScratch,
 }
 
 impl<'a> SdpaArgs<'a> {
@@ -518,11 +604,14 @@ impl<'a> SdpaArgs<'a> {
     }
 }
 
-fn sdpa_dispatch(rec: &mut Recorder<'_>, args: &SdpaArgs<'_>, two_pass: bool) -> Result<()> {
+/// `sdpa_vector` (q_len <= 4): maximo global, `metal::precise::exp`,
+/// normalizador em f32 e divisao no fim, num unico passe sobre as chaves. Os
+/// scores vem de dots **sequenciais** (um thread por token), bit a bit contra
+/// o oraculo.
+pub fn sdpa_vector(rec: &mut Recorder<'_>, args: &SdpaArgs<'_>) -> Result<()> {
     args.validate()?;
-    let kernel = sdpa_key(two_pass);
     rec.dispatch(
-        &kernel,
+        &sdpa_key(false),
         &[
             (args.q.buffer(), args.q.offset()),
             (args.keys.buffer(), args.keys.offset),
@@ -540,19 +629,48 @@ fn sdpa_dispatch(rec: &mut Recorder<'_>, args: &SdpaArgs<'_>, two_pass: bool) ->
     )
 }
 
-/// `sdpa_vector` (q_len <= 4): máximo global, `exp` preciso, normalizador em
-/// f32 e divisão no fim, num único passe sobre as chaves.
-pub fn sdpa_vector(rec: &mut Recorder<'_>, args: &SdpaArgs<'_>) -> Result<()> {
-    sdpa_dispatch(rec, args, false)
-}
-
-/// `sdpa_vector_2pass` (kL >= 1024): blocos de 1024 chaves com parciais em
-/// f32, combinados pelo máximo global.
+/// `sdpa_vector_2pass` (kL >= 1024): 32 blocos de chaves intercaladas, cada um
+/// com maximo/normalizador proprios, parciais em **BF16** (o dtype do
+/// intermediario do MLX) e somas/maximos em f32; o passo 2 combina pelo maximo
+/// global e divide no fim. Dois dispatches, um command buffer.
 pub fn sdpa_vector_2pass(rec: &mut Recorder<'_>, args: &SdpaArgs<'_>) -> Result<()> {
-    sdpa_dispatch(rec, args, true)
+    args.validate()?;
+    args.scratch.check(args)?;
+    rec.dispatch(
+        &sdpa_key(true),
+        &[
+            (args.q.buffer(), args.q.offset()),
+            (args.keys.buffer(), args.keys.offset),
+            (args.values.buffer(), args.values.offset),
+            (args.scratch.partials.buffer(), args.scratch.partials.offset()),
+            (args.scratch.sums.buffer(), args.scratch.sums.offset()),
+            (args.scratch.maxs.buffer(), args.scratch.maxs.offset()),
+        ],
+        &[
+            args.heads as u32,
+            args.kv_heads as u32,
+            args.pos0 as u32,
+            args.scale().to_bits(),
+            args.rows as u32,
+        ],
+        6,
+        DispatchShape::linear(args.rows * args.heads * SDPA_2PASS_BLOCKS, SDPA_THREADS),
+    )?;
+    rec.dispatch(
+        &sdpa_combine_key(),
+        &[
+            (args.scratch.partials.buffer(), args.scratch.partials.offset()),
+            (args.scratch.sums.buffer(), args.scratch.sums.offset()),
+            (args.scratch.maxs.buffer(), args.scratch.maxs.offset()),
+            (args.out.buffer(), args.out.offset()),
+        ],
+        &[args.heads as u32, args.rows as u32],
+        4,
+        DispatchShape::linear(args.rows * args.heads, SDPA_THREADS),
+    )
 }
 
-/// Despachante: a partir de `SDPA_2PASS_MIN_KEYS` tokens visíveis, o MLX usa o
+/// Despachante: a partir de `SDPA_2PASS_MIN_KEYS` tokens visiveis, o MLX usa o
 /// caminho de dois passes (`scaled_dot_product_attention.cpp:871-879`).
 pub fn sdpa(rec: &mut Recorder<'_>, args: &SdpaArgs<'_>) -> Result<()> {
     let visible = args.pos0 + args.rows;
@@ -563,7 +681,94 @@ pub fn sdpa(rec: &mut Recorder<'_>, args: &SdpaArgs<'_>) -> Result<()> {
     }
 }
 
-/// `qsa.rs:277-287`: `round_bf16(atendido * sigmoid_bf16(gate))` sobre
+/// Argumentos da composicao **nao fundida** (q_len > 4): um passo com `rows`
+/// linhas de query sobre um cache de `kv_len` tokens, mascara causal com
+/// offset `kv_len - rows` (`attn::unfused_row`, receita Sec. 5).
+#[derive(Debug, Clone, Copy)]
+pub struct UnfusedArgs<'a> {
+    pub q: &'a BufView,
+    pub keys: &'a GpuTensor,
+    pub values: &'a GpuTensor,
+    pub out: &'a BufView,
+    pub heads: usize,
+    pub kv_heads: usize,
+    /// Total de tokens no cache (>= `rows`; as linhas ficam no fim).
+    pub kv_len: usize,
+    /// Linhas de query do passo (> 4).
+    pub rows: usize,
+}
+
+impl<'a> UnfusedArgs<'a> {
+    fn validate(&self) -> Result<()> {
+        let per_row = head_elements(self.heads)?;
+        let elements = self.rows * per_row;
+        ensure!(
+            self.q.elements() == elements && self.out.elements() == elements,
+            "sdpa_unfused: q/out com {}/{} elementos, esperado {}",
+            self.q.elements(),
+            self.out.elements(),
+            elements
+        );
+        ensure!(self.rows > 4, "sdpa_unfused: q_len {} <= 4 usa o sdpa_vector", self.rows);
+        ensure!(self.kv_heads > 0, "sdpa_unfused: kv_heads deve ser > 0");
+        ensure!(
+            self.heads.is_multiple_of(self.kv_heads),
+            "sdpa_unfused: GQA exige heads {} multiplo de kv_heads {}",
+            self.heads,
+            self.kv_heads
+        );
+        ensure!(
+            self.kv_len >= self.rows,
+            "sdpa_unfused: cache com {} tokens < {} linhas",
+            self.kv_len,
+            self.rows
+        );
+        ensure!(
+            self.keys.shape == self.values.shape
+                && self.keys.shape[0] >= self.kv_len
+                && self.keys.shape[1] == self.kv_heads
+                && self.keys.shape[2] == QSA_HEAD_DIM,
+            "sdpa_unfused: cache {:?} incompativel com kv_len={} kv_heads={}",
+            self.keys.shape,
+            self.kv_len,
+            self.kv_heads
+        );
+        ensure!(
+            self.q.offset().is_multiple_of(4) && self.out.offset().is_multiple_of(4),
+            "sdpa_unfused: ativacoes desalinhadas (q+{} out+{})",
+            self.q.offset(),
+            self.out.offset()
+        );
+        ensure!(
+            self.keys.offset.is_multiple_of(4) && self.values.offset.is_multiple_of(4),
+            "sdpa_unfused: cache de KV desalinhado"
+        );
+        Ok(())
+    }
+}
+
+/// Composicao nao fundida do MLX para q_len > 4 (`attn::unfused_row`).
+pub fn sdpa_unfused(rec: &mut Recorder<'_>, args: &UnfusedArgs<'_>) -> Result<()> {
+    args.validate()?;
+    rec.dispatch(
+        &sdpa_unfused_key(),
+        &[
+            (args.q.buffer(), args.q.offset()),
+            (args.keys.buffer(), args.keys.offset),
+            (args.values.buffer(), args.values.offset),
+            (args.out.buffer(), args.out.offset()),
+        ],
+        &[
+            args.heads as u32,
+            args.kv_heads as u32,
+            args.kv_len as u32,
+            args.rows as u32,
+            QSA_ATTENTION_SCALE.to_bits(),
+        ],
+        4,
+        DispatchShape::linear(args.rows * args.heads, SDPA_THREADS),
+    )
+}/// `qsa.rs:277-287`: `round_bf16(atendido * sigmoid_bf16(gate))` sobre
 /// `[rows, heads, 256]`.
 pub fn qsa_output_gate(
     rec: &mut Recorder<'_>,
@@ -608,6 +813,8 @@ mod tests {
             KERNEL_KV_APPEND,
             KERNEL_SDPA_VECTOR,
             KERNEL_SDPA_2PASS,
+            KERNEL_SDPA_2PASS_COMBINE,
+            KERNEL_SDPA_UNFUSED,
             KERNEL_OUTPUT_GATE,
         ] {
             assert!(KERNEL_SOURCE.contains(kernel), "kernel {kernel} ausente");
@@ -680,5 +887,8 @@ mod tests {
         assert_eq!(SDPA_2PASS_MIN_KEYS, 1024);
         assert_eq!(DEFAULT_KV_CAP, 2048);
         assert_eq!(MAX_KV_CAP, 2048);
+        assert_eq!(SDPA_2PASS_BLOCKS, 32);
+        // teto de tokens por bloco do 2-pass: 2048 / 32 = 64
+        assert_eq!(MAX_KV_CAP / SDPA_2PASS_BLOCKS, 64);
     }
 }
