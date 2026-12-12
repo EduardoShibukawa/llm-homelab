@@ -30,3 +30,9 @@ Cada nova métrica entra em `ratchet.json` com o valor medido como `best` inicia
 - Bests de desempenho só sobem com medição **na tomada (AC)**; com bateria, o ratchet não atualiza.
 - Alvos V1 (`targets`) referem-se à máquina `05f31e0b530b`. Em outra máquina, re-medir o MTPLX antes de comparar.
 - Métricas novas são classificadas automaticamente pelo nome (padrão de desempenho) ou explicitamente por `"scope": "machine"`/`"global"` em `ratchet_pending/*.json`.
+
+## E2.2 — Só o best da máquina bloqueia (owner, 12-12)
+- **Toda** métrica (correção e desempenho) bloqueia apenas contra o `best` **da própria máquina** (`by_machine[<id>]`). Motivo: na GPU, até métricas de correção variam com o hardware, porque as transcendentais do Metal mudam entre gerações de chip.
+- `best_global_informational`, o melhor entre todas as máquinas, é só referência e **nunca bloqueia**.
+- `kind_class` ∈ {`perf`, `correctness`}. Bests de `perf` só sobem na tomada (AC); bests de `correctness` sobem em qualquer energia.
+- Numa máquina nova, a primeira medição de cada métrica vira a linha de base dela.

@@ -32,7 +32,11 @@ def on_ac():
     return 'AC Power' in _sh('pmset -g batt')
 
 def is_perf(m):
-    return m.get('scope') == 'machine' or (m.get('scope') is None and bool(PERF_PAT.search(m['name'])))
+    # E2.2: EVERY metric blocks only against this machine's best; global best is informational
+    return True
+
+def kind_of(m):
+    return 'perf' if (m.get('kind_class') == 'perf' or PERF_PAT.search(m['name'])) else 'correctness'
 
 def walk_rel_l2(o, acc):
     if isinstance(o, dict):
@@ -92,23 +96,25 @@ def main():
         if is_perf(m):
             m['scope'] = 'machine'
             bym = m.setdefault('by_machine', {})
+            m['kind_class'] = kind_of(m)
             if 'best' in m and not bym:  # migrate legacy global best to the machine it was measured on (this one)
-                bym[mid] = {'best': m.pop('best'), 'history': m.pop('history', [])}
-            else:
-                m.pop('best', None)
+                bym[mid] = {'best': m['best'], 'history': m.pop('history', [])}
+            m.pop('best', None)
             v = extract(m)
             if mid not in bym:
                 print(f"{m['name']:40s} [machine {mid}] no baseline yet -> {'seed' if v is not None else 'missing'}")
-                if cmd == 'update' and v is not None and ac: bym[mid] = {'best': v, 'history': []}
+                if cmd == 'update' and v is not None and (ac or kind_of(m)=='correctness'): bym[mid] = {'best': v, 'history': []}
                 continue
             mm = dict(m); mm['best'] = bym[mid]['best']
             status = 'missing' if v is None else ('REGRESSION' if worse(mm, v) else ('improved' if better(mm, v) else 'ok'))
             print(f"{m['name']:40s} best[{mid}]={mm['best']:<12.6g} now={'-' if v is None else f'{v:.6g}':<14s} {status}")
             if status == 'REGRESSION': bad.append(m['name'])
             if cmd == 'update' and status == 'improved':
-                if not ac: print('  (not updating perf best: on battery)'); continue
+                if not ac and m['kind_class']=='perf': print('  (not updating perf best: on battery)'); continue
                 bym[mid].setdefault('history', []).append({'date': datetime.datetime.now().isoformat(timespec='minutes'), 'from': mm['best'], 'to': v})
                 bym[mid]['best'] = v
+            vals = [b['best'] for b in bym.values() if 'best' in b]
+            if vals: m['best_global_informational'] = (min(vals) if m['direction']=='min' else max(vals))
             continue
         v = extract(m)
         status = 'missing' if v is None else ('REGRESSION' if worse(m, v) else ('improved' if better(m, v) else 'ok'))
