@@ -1668,11 +1668,19 @@ fn bench_qsa_decode(ctx: &MetalContext, gpu_pack: &GpuPack, dumps: &Path) -> Res
     let us = timed(&mut recorder, BENCH_WARMUP, BENCH_SAMPLES, |rec| {
         block.forward(rec, &x_view, &mut y_view, &ws, 1)
     })?;
+    // Referência sem atenção (cache zerado): separa o custo das projeções do
+    // custo da atenção no mesmo passo.
+    block.reset();
+    let us_no_kv = timed(&mut recorder, BENCH_WARMUP, BENCH_SAMPLES, |rec| {
+        block.forward(rec, &x_view, &mut y_view, &ws, 1)
+    })?;
+    block.reset();
     // bytes lidos por passo: pesos da camada + KV (bf16) em kL
     let weight_bytes = block_qsa_weight_bytes(gpu_pack, 3);
     let kv_bytes = BENCH_CACHE_TOKENS * NUM_KV_HEADS * HEAD_DIM * 2 * 2;
     println!(
-        "  bench: {us:.1} µs/passo (kL={BENCH_CACHE_TOKENS}); pesos {weight_bytes} B + KV {kv_bytes} B"
+        "  bench: {us:.1} µs/passo (kL={BENCH_CACHE_TOKENS}); pesos {weight_bytes} B + KV {kv_bytes} B; \
+         mesmo passo sem atenção (kL=0): {us_no_kv:.1} µs"
     );
     Ok(us)
 }
@@ -1809,7 +1817,8 @@ fn main_test(repetition: usize) -> Result<RunMeasurement> {
 
     let parity_ok = checker.parity_ok();
     let block_worst = worst_rel_l2(&checker.rows, "blk_qsa_vs_cpu");
-    let mlx_worst = worst_rel_l2(&checker.rows, "blk_qsa_vs_mlx");
+    let mlx_worst = worst_rel_l2(&checker.rows, "blk_qsa_vs_mlx")
+        .max(worst_rel_l2(&checker.rows, "blk_qsa_prefill_vs_cpu_line_by_line"));
     let worst_mismatch = checker
         .rows
         .iter()
@@ -2125,4 +2134,31 @@ fn bad_shapes_fail_before_dispatch() {
     assert!(cache.truncate(1).is_err(), "truncate além do comprimento");
 
     let _ = heads;
+}
+
+#[cfg(test)]
+mod debug_tmp {
+    use super::*;
+#[test]
+fn debug_attn_bench() {
+    let ctx = MetalContext::new().unwrap();
+    let device = ctx.device.clone();
+    let pipelines = k_attn::pipeline_cache(&ctx).unwrap();
+    let mut recorder = Recorder::new(&ctx, &pipelines);
+    let mut arena = Arena::new(&device);
+    for key_lens in [156usize, 1024, 2048] {
+        let (cache, _k, _v) = synthetic_kv_cache(&ctx, &mut recorder, key_lens, SEED).unwrap();
+        let q = synthetic_heads(QSA_HEADS, SEED);
+        let mut q_view = arena.alloc_f32(q.len()).unwrap();
+        q_view.fill_f32(&q);
+        let mut out_view = arena.alloc_f32(q.len()).unwrap();
+        let args = SdpaArgs { q: &q_view, keys: cache.keys(), values: cache.values(), out: &out_view,
+            heads: QSA_HEADS, kv_heads: QSA_KV_HEADS, kv_len: key_lens, pos0: key_lens - 1, rows: 1 };
+        let us = timed(&mut recorder, 3, 10, |rec| sdpa_vector(rec, &args)).unwrap();
+        let kv_bytes = (key_lens * QSA_KV_HEADS * QSA_HEAD_DIM * 2 * 2) as f64;
+        println!("sdpa_vector kL={key_lens}: {us:.1} µs, KV único {:.1} KB (lido 16x = {:.1} MB) -> {:.0} GB/s",
+            kv_bytes / 1024.0, kv_bytes * 16.0 / 1e6, kv_bytes / (us * 1e-6) / 1e9);
+    }
+}
+
 }

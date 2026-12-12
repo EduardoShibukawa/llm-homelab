@@ -881,6 +881,26 @@
       },
       "kind_class": "perf",
       "best_global_informational": 278.50278959842296
+    },
+    {
+      "direction": "max",
+      "eps": 0.0,
+      "file": "docs/tasks/TASK-003-artifacts/bench_V2a.json",
+      "kind": "path",
+      "name": "V2a.gather_qmv_gbps",
+      "path": [
+        "metrics",
+        "V2a.gather_qmv_gbps"
+      ],
+      "scope": "machine",
+      "by_machine": {
+        "05f31e0b530b": {
+          "best": 253.56593558231015,
+          "history": []
+        }
+      },
+      "kind_class": "perf",
+      "best_global_informational": 253.56593558231015
     }
   ],
   "targets": {

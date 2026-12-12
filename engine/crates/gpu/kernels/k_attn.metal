@@ -209,14 +209,36 @@ kernel void k_sdpa_vector(
 
     // 1. scores: dot em f32 por lane (8 dims contíguas) + simd_sum; o scale
     //    entra depois da soma, como no oráculo e no kernel do MLX.
-    for (uint t = 0u; t < visible; ++t) {
+    //    Tokens em grupos de 4: as 4 cargas de chaves são emitidas juntas, o
+    //    que esconde a latência sem mudar UMA única operação da aritmética
+    //    (cada token tem o seu próprio dot, na mesma ordem por token).
+    uint t = 0u;
+    for (; t + 4u <= visible; t += 4u) {
+        float acc[4];
+        #pragma unroll
+        for (uint c = 0u; c < 4u; ++c) {
+            float a = 0.0f;
+            const uint key = (t + c) * kv_stride + kv_offset + dim0;
+            #pragma unroll
+            for (uint i = 0u; i < QSA_DIMS_PER_LANE; ++i) {
+                a += query.values[i] * attn_bf16_at(kcache, key + i);
+            }
+            acc[c] = a;
+        }
+        #pragma unroll
+        for (uint c = 0u; c < 4u; ++c) {
+            // `simd_sum` é COLETIVA: todas as lanes participam (só a 0 grava).
+            const float score = simd_sum(acc[c]) * scale;
+            if (lane == 0u) scores[t + c] = score;
+        }
+    }
+    for (; t < visible; ++t) {
         float acc = 0.0f;
         const uint key = t * kv_stride + kv_offset + dim0;
         #pragma unroll
         for (uint i = 0u; i < QSA_DIMS_PER_LANE; ++i) {
             acc += query.values[i] * attn_bf16_at(kcache, key + i);
         }
-        // `simd_sum` é COLETIVA: todas as lanes têm de participar (só a 0 grava).
         const float score = simd_sum(acc) * scale;
         if (lane == 0u) scores[t] = score;
     }
@@ -242,9 +264,23 @@ kernel void k_sdpa_vector(
     float accumulator[QSA_DIMS_PER_LANE];
     #pragma unroll
     for (uint i = 0u; i < QSA_DIMS_PER_LANE; ++i) accumulator[i] = 0.0f;
-    for (uint t = 0u; t < visible; ++t) {
-        const float probability = scores[t];
-        const uint value = t * kv_stride + kv_offset + dim0;
+    uint tok = 0u;
+    for (; tok + 4u <= visible; tok += 4u) {
+        float probability[4];
+        #pragma unroll
+        for (uint c = 0u; c < 4u; ++c) probability[c] = scores[tok + c];
+        #pragma unroll
+        for (uint c = 0u; c < 4u; ++c) {
+            const uint value = (tok + c) * kv_stride + kv_offset + dim0;
+            #pragma unroll
+            for (uint i = 0u; i < QSA_DIMS_PER_LANE; ++i) {
+                accumulator[i] += probability[c] * attn_bf16_at(vcache, value + i);
+            }
+        }
+    }
+    for (; tok < visible; ++tok) {
+        const float probability = scores[tok];
+        const uint value = tok * kv_stride + kv_offset + dim0;
         #pragma unroll
         for (uint i = 0u; i < QSA_DIMS_PER_LANE; ++i) {
             accumulator[i] += probability * attn_bf16_at(vcache, value + i);
