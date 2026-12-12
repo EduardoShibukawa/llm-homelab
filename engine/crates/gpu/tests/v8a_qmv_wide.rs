@@ -24,7 +24,6 @@ use loader::{DType, Pack};
 use model::mlx_emu::qk::{self, QMat};
 use model::mtp::qk32;
 use objc2::Message;
-use objc2_metal::MTLDevice;
 use serde::Serialize;
 
 const GROUP_SIZE: usize = 64;
@@ -263,7 +262,7 @@ fn run_real_parity() -> Result<ParityRun> {
                 group_size: mat.group_size,
                 out: mat.out,
                 input: mat.input,
-                kernel: k_qmv_wide::kernel_name(mat.bits).to_string(),
+                kernel: k_qmv_wide::kernel_name(mat.bits, vecs).to_string(),
                 mismatch_frac: row.mismatch_frac,
                 max_ulp_bf16: row.max_ulp_bf16,
                 rel_l2: row.rel_l2,
@@ -325,7 +324,7 @@ fn run_real_gather(
     gather_qmv(&mut recorder, &mat, &x_view, &token_view, &expert_view, &y_a)?;
     recorder.commit_and_wait()?;
     let command_buffers_first_run = recorder.stats().command_buffers;
-    ensure_eq!(command_buffers_first_run, 1, "gather deve usar uma command buffer");
+    ensure!(command_buffers_first_run == 1, "gather deve usar uma command buffer");
     recorder.begin_step()?;
     gather_qmv(&mut recorder, &mat, &x_view, &token_view, &expert_view, &y_b)?;
     recorder.commit_and_wait()?;

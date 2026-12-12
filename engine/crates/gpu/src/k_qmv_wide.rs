@@ -19,8 +19,6 @@ use crate::k_qmv::{self, Qmat};
 use crate::pack::{GpuPack, GpuTensor};
 
 pub const KERNEL_SOURCE: &str = include_str!("../kernels/k_qmv_wide.metal");
-pub const KERNEL_WIDE_Q4: &str = "k_qmv_wide_q4";
-pub const KERNEL_WIDE_Q8: &str = "k_qmv_wide_q8";
 pub const KERNEL_GATHER_FAST_Q4: &str = "k_gather_qmv_fast_q4";
 pub const KERNEL_GATHER_FAST_Q8: &str = "k_gather_qmv_fast_q8";
 pub const KERNEL_GATHER_SLOW_Q4: &str = "k_gather_qmv_slow_q4";
@@ -44,11 +42,17 @@ pub fn tile_layout(rows: usize) -> (usize, usize) {
     (tiles, vecs_per_threadgroup)
 }
 
-pub fn kernel_name(bits: u8) -> &'static str {
-    match bits {
-        4 => KERNEL_WIDE_Q4,
-        8 => KERNEL_WIDE_Q8,
-        _ => "<bits não suportado>",
+pub fn kernel_name(bits: u8, vecs_per_threadgroup: usize) -> &'static str {
+    match (bits, vecs_per_threadgroup) {
+        (4, 2) => "k_qmv_wide_q4_v2",
+        (4, 3) => "k_qmv_wide_q4_v3",
+        (4, 4) => "k_qmv_wide_q4_v4",
+        (4, 5) => "k_qmv_wide_q4_v5",
+        (8, 2) => "k_qmv_wide_q8_v2",
+        (8, 3) => "k_qmv_wide_q8_v3",
+        (8, 4) => "k_qmv_wide_q8_v4",
+        (8, 5) => "k_qmv_wide_q8_v5",
+        _ => "<bits/vecs não suportados>",
     }
 }
 
@@ -139,12 +143,8 @@ pub fn qmv_wide(
 ) -> Result<()> {
     validate_wide(mat, x, y, rows)?;
     let (_, vecs_per_threadgroup) = tile_layout(rows);
-    let key = PipelineKey::new(kernel_name(mat.bits))
-        .with("V8A_GROUP_SIZE", ConstValue::U32(mat.group_size as u32))
-        .with(
-            "V8A_VECS_PER_TG",
-            ConstValue::U32(vecs_per_threadgroup as u32),
-        );
+    let key = PipelineKey::new(kernel_name(mat.bits, vecs_per_threadgroup))
+        .with("V8A_GROUP_SIZE", ConstValue::U32(mat.group_size as u32));
     rec.dispatch(
         &key,
         &[
@@ -418,9 +418,13 @@ mod tests {
 
     #[test]
     fn kernel_source_has_wide_and_all_gather_variants() {
+        for bits in [4, 8] {
+            for vecs in 2..=MAX_VECS_PER_THREADGROUP {
+                let name = kernel_name(bits, vecs);
+                assert!(KERNEL_SOURCE.contains(name), "kernel {name} ausente");
+            }
+        }
         for name in [
-            KERNEL_WIDE_Q4,
-            KERNEL_WIDE_Q8,
             KERNEL_GATHER_FAST_Q4,
             KERNEL_GATHER_FAST_Q8,
             KERNEL_GATHER_SLOW_Q4,

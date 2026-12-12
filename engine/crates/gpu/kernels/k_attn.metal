@@ -71,6 +71,30 @@ inline float attn_bf16_at(device const uint32_t* packed, uint index) {
                               : as_type<float>(word << 16);
 }
 
+/// Oito elementos BF16 contíguos a partir de `base` (par) em quatro palavras:
+/// uma carga por word e UM shift por elemento. O `attn_bf16_at` de cima faz
+/// indexação e seleção por elemento; aqui o caminho é reto, o que corta pela
+/// metade as instruções do laço de atenção (onde 8 elementos por lane por
+/// token é a unidade de trabalho). O valor devolvido é idêntico, bit a bit.
+inline void attn_load8(
+    device const uint32_t* packed,
+    uint base,
+    thread float out[QSA_DIMS_PER_LANE]) {
+    device const uint32_t* words = packed + (base >> 1);
+    const uint w0 = words[0];
+    const uint w1 = words[1];
+    const uint w2 = words[2];
+    const uint w3 = words[3];
+    out[0] = as_type<float>(w0 << 16);
+    out[1] = as_type<float>(w0 & 0xFFFF0000u);
+    out[2] = as_type<float>(w1 << 16);
+    out[3] = as_type<float>(w1 & 0xFFFF0000u);
+    out[4] = as_type<float>(w2 << 16);
+    out[5] = as_type<float>(w2 & 0xFFFF0000u);
+    out[6] = as_type<float>(w3 << 16);
+    out[7] = as_type<float>(w3 & 0xFFFF0000u);
+}
+
 /// Dois elementos f32 (valores BF16) numa word: metade baixa = 2p, alta = 2p+1.
 inline uint attn_pack_bf16_pair(float low, float high) {
     const uint lo = as_type<uint>(attn_round_to_bf16(low)) >> 16;
@@ -217,11 +241,12 @@ kernel void k_sdpa_vector(
         float acc[4];
         #pragma unroll
         for (uint c = 0u; c < 4u; ++c) {
+            float key[QSA_DIMS_PER_LANE];
+            attn_load8(kcache, (t + c) * kv_stride + kv_offset + dim0, key);
             float a = 0.0f;
-            const uint key = (t + c) * kv_stride + kv_offset + dim0;
             #pragma unroll
             for (uint i = 0u; i < QSA_DIMS_PER_LANE; ++i) {
-                a += query.values[i] * attn_bf16_at(kcache, key + i);
+                a += query.values[i] * key[i];
             }
             acc[c] = a;
         }
@@ -233,11 +258,12 @@ kernel void k_sdpa_vector(
         }
     }
     for (; t < visible; ++t) {
+        float key[QSA_DIMS_PER_LANE];
+        attn_load8(kcache, t * kv_stride + kv_offset + dim0, key);
         float acc = 0.0f;
-        const uint key = t * kv_stride + kv_offset + dim0;
         #pragma unroll
         for (uint i = 0u; i < QSA_DIMS_PER_LANE; ++i) {
-            acc += query.values[i] * attn_bf16_at(kcache, key + i);
+            acc += query.values[i] * key[i];
         }
         const float score = simd_sum(acc) * scale;
         if (lane == 0u) scores[t] = score;
@@ -271,19 +297,21 @@ kernel void k_sdpa_vector(
         for (uint c = 0u; c < 4u; ++c) probability[c] = scores[tok + c];
         #pragma unroll
         for (uint c = 0u; c < 4u; ++c) {
-            const uint value = (tok + c) * kv_stride + kv_offset + dim0;
+            float value[QSA_DIMS_PER_LANE];
+            attn_load8(vcache, (tok + c) * kv_stride + kv_offset + dim0, value);
             #pragma unroll
             for (uint i = 0u; i < QSA_DIMS_PER_LANE; ++i) {
-                accumulator[i] += probability[c] * attn_bf16_at(vcache, value + i);
+                accumulator[i] += probability[c] * value[i];
             }
         }
     }
     for (; tok < visible; ++tok) {
         const float probability = scores[tok];
-        const uint value = tok * kv_stride + kv_offset + dim0;
+        float value[QSA_DIMS_PER_LANE];
+        attn_load8(vcache, tok * kv_stride + kv_offset + dim0, value);
         #pragma unroll
         for (uint i = 0u; i < QSA_DIMS_PER_LANE; ++i) {
-            accumulator[i] += probability * attn_bf16_at(vcache, value + i);
+            accumulator[i] += probability * value[i];
         }
     }
     #pragma unroll
@@ -357,12 +385,28 @@ kernel void k_sdpa_vector_2pass(
         float accumulator[QSA_DIMS_PER_LANE];
         #pragma unroll
         for (uint i = 0u; i < QSA_DIMS_PER_LANE; ++i) accumulator[i] = 0.0f;
-        for (uint i = 0u; i < block_len; ++i) {
+        uint i = 0u;
+        for (; i + 4u <= block_len; i += 4u) {
+            float probability[4];
+            #pragma unroll
+            for (uint c = 0u; c < 4u; ++c) probability[c] = scores[i + c];
+            #pragma unroll
+            for (uint c = 0u; c < 4u; ++c) {
+                float value[QSA_DIMS_PER_LANE];
+                attn_load8(vcache, (begin + i + c) * kv_stride + kv_offset + dim0, value);
+                #pragma unroll
+                for (uint j = 0u; j < QSA_DIMS_PER_LANE; ++j) {
+                    accumulator[j] += probability[c] * value[j];
+                }
+            }
+        }
+        for (; i < block_len; ++i) {
             const float probability = scores[i];
-            const uint value = (begin + i) * kv_stride + kv_offset + dim0;
+            float value[QSA_DIMS_PER_LANE];
+            attn_load8(vcache, (begin + i) * kv_stride + kv_offset + dim0, value);
             #pragma unroll
             for (uint j = 0u; j < QSA_DIMS_PER_LANE; ++j) {
-                accumulator[j] += probability * attn_bf16_at(vcache, value + j);
+                accumulator[j] += probability * value[j];
             }
         }
         // A parcial guardada é a soma CRUA dos `exp(s - max_b) * v`: a divisão

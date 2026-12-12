@@ -7,8 +7,12 @@
 #include <metal_stdlib>
 using namespace metal;
 
+// Keep dequantization and the sequential qmv_wide accumulation as separate
+// f32 multiply/add operations, matching the approved CPU oracle. Explicit
+// fma() in the gather path below is intentional and remains unchanged.
+#pragma METAL fp contract(off)
+
 constant uint V8A_GROUP_SIZE [[function_constant(0)]];
-constant uint V8A_VECS_PER_TG [[function_constant(1)]];
 
 constant constexpr uint V8A_SIMD_WIDTH = 32;
 constant constexpr uint V8A_K_LANES = 8;
@@ -55,9 +59,10 @@ inline void v8a_dequantize_8(
     }
 }
 
-// qmv_wide_impl<T, group_size, bits, vecs_per_tg, 8>. The two function
-// constants specialize group size (32/64) and the input-vector tile (2..5).
-template <uint BITS>
+// qmv_wide_impl<T, group_size, bits, vecs_per_tg, 8>. VECS is a template
+// parameter, as in MLX: result and input pointers stay in registers and every
+// vector loop is fully unrolled. Group size remains a function constant.
+template <uint BITS, uint VECS>
 METAL_FUNC void v8a_qmv_wide_impl(
     device const float* x,
     device const uint32_t* w,
@@ -74,7 +79,7 @@ METAL_FUNC void v8a_qmv_wide_impl(
     const uint sg_row = simd_lid / V8A_K_LANES;
     const uint out_row = tid.y * V8A_WIDE_ROWS_PER_TG
         + V8A_ROWS_PER_SIMDGROUP * simd_gid + sg_row;
-    const uint vec0 = tid.x * V8A_VECS_PER_TG;
+    const uint vec0 = tid.x * VECS;
 
     // The clamp is intentional: MLX keeps all lanes in the collective loop
     // and only guards the final store for the last output-row/vector tile.
@@ -83,14 +88,14 @@ METAL_FUNC void v8a_qmv_wide_impl(
     const device uint8_t* wrow = (device const uint8_t*)w
         + size_t(row) * in_vec_size * BITS / 8u;
 
-    device const float* xv[V8A_VECS_PER_TG];
+    device const float* xv[VECS];
     #pragma unroll
-    for (uint v = 0; v < V8A_VECS_PER_TG; ++v) {
+    for (uint v = 0; v < VECS; ++v) {
         xv[v] = x + size_t(min(vec0 + v, rows - 1u)) * in_vec_size;
     }
-    float result[V8A_VECS_PER_TG];
+    float result[VECS];
     #pragma unroll
-    for (uint v = 0; v < V8A_VECS_PER_TG; ++v) {
+    for (uint v = 0; v < VECS; ++v) {
         result[v] = 0.0f;
     }
 
@@ -105,7 +110,7 @@ METAL_FUNC void v8a_qmv_wide_impl(
             float w_dq[8];
             v8a_dequantize_8<BITS>(wc, scale, bias, w_dq);
             #pragma unroll
-            for (uint v = 0; v < V8A_VECS_PER_TG; ++v) {
+            for (uint v = 0; v < VECS; ++v) {
                 const device float* xc = xv[v] + k0;
                 float acc = 0.0f;
                 #pragma unroll
@@ -120,14 +125,14 @@ METAL_FUNC void v8a_qmv_wide_impl(
     // k_lanes=8 shuffle ladder: ((l0+l4)+(l2+l6)) +
     // ((l1+l5)+(l3+l7)), not simd_sum (which would mix output rows).
     #pragma unroll
-    for (uint v = 0; v < V8A_VECS_PER_TG; ++v) {
+    for (uint v = 0; v < VECS; ++v) {
         result[v] += simd_shuffle_down(result[v], 4);
         result[v] += simd_shuffle_down(result[v], 2);
         result[v] += simd_shuffle_down(result[v], 1);
     }
     if (k_lane == 0u && out_row < out_vec_size) {
         #pragma unroll
-        for (uint v = 0; v < V8A_VECS_PER_TG; ++v) {
+        for (uint v = 0; v < VECS; ++v) {
             if (vec0 + v < rows) {
                 y[size_t(vec0 + v) * out_vec_size + out_row] =
                     v8a_round_to_bf16(result[v]);
@@ -136,39 +141,34 @@ METAL_FUNC void v8a_qmv_wide_impl(
     }
 }
 
-kernel void k_qmv_wide_q4(
-    device const float* x [[buffer(0)]],
-    device const uint32_t* w [[buffer(1)]],
-    device const uint32_t* scales [[buffer(2)]],
-    device const uint32_t* biases [[buffer(3)]],
-    device float* y [[buffer(4)]],
-    constant uint32_t& in_vec_size [[buffer(5)]],
-    constant uint32_t& out_vec_size [[buffer(6)]],
-    constant uint32_t& rows [[buffer(7)]],
-    uint3 tid [[threadgroup_position_in_grid]],
-    uint simd_gid [[simdgroup_index_in_threadgroup]],
-    uint simd_lid [[thread_index_in_simdgroup]]) {
-    v8a_qmv_wide_impl<4>(
-        x, w, scales, biases, y, in_vec_size, out_vec_size, rows, tid,
-        simd_gid, simd_lid);
+#define V8A_WIDE_KERNEL(NAME, BITS, VECS)                                       \
+kernel void NAME(                                                                \
+    device const float* x [[buffer(0)]],                                         \
+    device const uint32_t* w [[buffer(1)]],                                      \
+    device const uint32_t* scales [[buffer(2)]],                                 \
+    device const uint32_t* biases [[buffer(3)]],                                 \
+    device float* y [[buffer(4)]],                                               \
+    constant uint32_t& in_vec_size [[buffer(5)]],                                \
+    constant uint32_t& out_vec_size [[buffer(6)]],                               \
+    constant uint32_t& rows [[buffer(7)]],                                       \
+    uint3 tid [[threadgroup_position_in_grid]],                                  \
+    uint simd_gid [[simdgroup_index_in_threadgroup]],                            \
+    uint simd_lid [[thread_index_in_simdgroup]]) {                               \
+    v8a_qmv_wide_impl<BITS, VECS>(                                               \
+        x, w, scales, biases, y, in_vec_size, out_vec_size, rows, tid,           \
+        simd_gid, simd_lid);                                                     \
 }
 
-kernel void k_qmv_wide_q8(
-    device const float* x [[buffer(0)]],
-    device const uint32_t* w [[buffer(1)]],
-    device const uint32_t* scales [[buffer(2)]],
-    device const uint32_t* biases [[buffer(3)]],
-    device float* y [[buffer(4)]],
-    constant uint32_t& in_vec_size [[buffer(5)]],
-    constant uint32_t& out_vec_size [[buffer(6)]],
-    constant uint32_t& rows [[buffer(7)]],
-    uint3 tid [[threadgroup_position_in_grid]],
-    uint simd_gid [[simdgroup_index_in_threadgroup]],
-    uint simd_lid [[thread_index_in_simdgroup]]) {
-    v8a_qmv_wide_impl<8>(
-        x, w, scales, biases, y, in_vec_size, out_vec_size, rows, tid,
-        simd_gid, simd_lid);
-}
+V8A_WIDE_KERNEL(k_qmv_wide_q4_v2, 4, 2)
+V8A_WIDE_KERNEL(k_qmv_wide_q4_v3, 4, 3)
+V8A_WIDE_KERNEL(k_qmv_wide_q4_v4, 4, 4)
+V8A_WIDE_KERNEL(k_qmv_wide_q4_v5, 4, 5)
+V8A_WIDE_KERNEL(k_qmv_wide_q8_v2, 8, 2)
+V8A_WIDE_KERNEL(k_qmv_wide_q8_v3, 8, 3)
+V8A_WIDE_KERNEL(k_qmv_wide_q8_v4, 8, 4)
+V8A_WIDE_KERNEL(k_qmv_wide_q8_v5, 8, 5)
+
+#undef V8A_WIDE_KERNEL
 
 // -------------------------------------------------------------------------
 // gather_qmv: one (token, expert) pair per tid.z, always arithmetic M=1.

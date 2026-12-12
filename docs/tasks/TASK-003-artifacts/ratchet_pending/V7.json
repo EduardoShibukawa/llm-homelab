@@ -1,0 +1,16 @@
+{
+  "metrics": [
+    {
+      "best": 638.520868960768,
+      "direction": "min",
+      "eps": 0.0,
+      "file": "docs/tasks/TASK-003-artifacts/bench_V7.json",
+      "kind": "path",
+      "name": "V7.qsa_decode_layer_us_kL1k",
+      "path": [
+        "metrics",
+        "V7.qsa_decode_layer_us_kL1k"
+      ]
+    }
+  ]
+}

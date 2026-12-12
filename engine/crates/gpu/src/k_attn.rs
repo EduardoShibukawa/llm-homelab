@@ -474,7 +474,7 @@ impl<'a> SdpaArgs<'a> {
         ensure!(self.rows > 0, "sdpa: rows deve ser > 0");
         ensure!(self.kv_heads > 0, "sdpa: kv_heads deve ser > 0");
         ensure!(
-            self.heads % self.kv_heads == 0,
+            self.heads.is_multiple_of(self.kv_heads),
             "sdpa: GQA exige heads {} múltiplo de kv_heads {}",
             self.heads,
             self.kv_heads
@@ -501,13 +501,13 @@ impl<'a> SdpaArgs<'a> {
             self.kv_len
         );
         ensure!(
-            self.q.offset() % 4 == 0 && self.out.offset() % 4 == 0,
+            self.q.offset().is_multiple_of(4) && self.out.offset().is_multiple_of(4),
             "sdpa: ativações desalinhadas (q+{} out+{})",
             self.q.offset(),
             self.out.offset()
         );
         ensure!(
-            self.keys.offset % 4 == 0 && self.values.offset % 4 == 0,
+            self.keys.offset.is_multiple_of(4) && self.values.offset.is_multiple_of(4),
             "sdpa: cache de KV desalinhado"
         );
         Ok(())
@@ -616,10 +616,13 @@ mod tests {
         for helper in ["attn_round_to_bf16", "attn_bf16_at", "attn_sigmoid_bf16"] {
             assert!(KERNEL_SOURCE.contains(helper), "helper {helper} ausente");
         }
-        for foreign in ["round_to_bf16(" /* V1 */, "round_bf16_f32(" /* V3 */] {
+        // Os helpers das fatias irmãs são `round_to_bf16` (V1) e `round_bf16_f32`
+        // (V3): nenhuma *definição* igual aqui (os nossos são `attn_*`, para que
+        // as três bibliotecas possam ser concatenadas num só `MTLLibrary`).
+        for foreign in ["float round_to_bf16", "float round_bf16_f32"] {
             assert!(
                 !KERNEL_SOURCE.contains(foreign),
-                "helper de outra fatia ({foreign}) não pode aparecer aqui"
+                "definição de helper de outra fatia ({foreign}) não pode aparecer aqui"
             );
         }
     }

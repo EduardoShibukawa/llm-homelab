@@ -295,7 +295,7 @@ fn rope_tier() -> Tier {
 const CANCELLATION_FRACTION: f64 = 1e-4;
 
 /// Detalhe da comparação de atenção (impresso e levado ao artefato).
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 struct AttentionDetail {
     tensor: String,
     mismatch_frac: f64,
@@ -372,7 +372,7 @@ fn attention_parity(
 
 // ---------------------------------------------------------------------- checker
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 struct CaseInfo {
     op: String,
     tensor: String,
@@ -1323,7 +1323,7 @@ fn block_parity_vs_mlx(
     gpu_pack: &GpuPack,
     dumps: &Path,
     checker: &mut Checker,
-) -> Result<()> {
+) -> Result<Vec<MlxPathEvidence>> {
     println!("=== V7 bloco QSA × MLX (P2, camadas 3/7/39, prefill 23 + decode 1) ===");
     let device = ctx.device.clone();
     let pipelines = blk_qsa::pipeline_cache(ctx)?;
@@ -1332,8 +1332,10 @@ fn block_parity_vs_mlx(
     let ws = QsaWorkspace::new(&mut arena, 1)?;
     let mut x_view = arena.alloc_f32(HIDDEN_SIZE)?;
     let mut y_view = arena.alloc_f32(HIDDEN_SIZE)?;
-    let tier = rel_l2_tier(MLX_REL_L2_LIMIT);
     let mut cpu_prefill_baseline: std::collections::HashMap<usize, (f64, Vec<f32>)> =
+        std::collections::HashMap::new();
+    let mut evidence: Vec<MlxPathEvidence> = Vec::new();
+    let mut evidence_by_layer: std::collections::HashMap<usize, MlxPathEvidence> =
         std::collections::HashMap::new();
 
     for layer in MLX_LAYERS {
@@ -1435,13 +1437,9 @@ fn block_parity_vs_mlx(
                     && row_v.rel_l2 <= MLX_REL_L2_LIMIT,
                 "camada {layer} {phase}: q/k/v acima do limiar da S4b"
             );
-            let (out_limit, out_row, out_note) = if phase == "decode" {
+            let (out_limit, out_row) = if phase == "decode" {
                 // passo de um token: caminho idêntico ao do MLX, limiar da S4b
-                (
-                    MLX_REL_L2_LIMIT,
-                    row_out.rel_l2,
-                    String::new(),
-                )
+                (MLX_REL_L2_LIMIT, row_out.rel_l2)
             } else {
                 // prefill linha a linha: a GPU não pode adicionar erro sobre o
                 // CPU no mesmo modo (baseline medida acima).
@@ -1453,12 +1451,37 @@ fn block_parity_vs_mlx(
                 println!(
                     "      GPU × CPU linha a linha (qsa_out do prefill) rel_l2={vs_cpu:.3e}                      (limiar de bloco {BLOCK_REL_L2_LIMIT:.1e}); baseline CPU × MLX={baseline:.3e}"
                 );
-                (BLOCK_REL_L2_LIMIT, vs_cpu, format!(" [CPU linha a linha = {vs_cpu:.3e}]"))
+                (BLOCK_REL_L2_LIMIT, vs_cpu)
             };
             ensure!(
                 out_row <= out_limit,
                 "camada {layer} {phase}: qsa_out {out_row:.3e} acima do limite {out_limit:.1e}"
             );
+            let entry = evidence_by_layer.entry(layer).or_insert(MlxPathEvidence {
+                layer,
+                gpu_vs_mlx_qsa_out_rel_l2: 0.0,
+                cpu_line_by_line_vs_mlx_rel_l2: 0.0,
+                gpu_vs_cpu_line_by_line_rel_l2: 0.0,
+                gpu_vs_mlx_q_rel_l2: row_q.rel_l2,
+                gpu_vs_mlx_k_rel_l2: row_k.rel_l2,
+                gpu_vs_mlx_v_rel_l2: row_v.rel_l2,
+                decode_gpu_vs_mlx_qsa_out_rel_l2: 0.0,
+            });
+            entry.gpu_vs_mlx_q_rel_l2 = row_q.rel_l2;
+            entry.gpu_vs_mlx_k_rel_l2 = row_k.rel_l2;
+            entry.gpu_vs_mlx_v_rel_l2 = row_v.rel_l2;
+            if phase == "decode" {
+                entry.decode_gpu_vs_mlx_qsa_out_rel_l2 = row_out.rel_l2;
+            } else {
+                let (baseline, line_by_line) = cpu_prefill_baseline
+                    .get(&layer)
+                    .cloned()
+                    .context("baseline do CPU linha a linha ausente")?;
+                entry.gpu_vs_mlx_qsa_out_rel_l2 = row_out.rel_l2;
+                entry.cpu_line_by_line_vs_mlx_rel_l2 = baseline;
+                entry.gpu_vs_cpu_line_by_line_rel_l2 =
+                    harness_metrics_rel(&line_by_line, &gpu_out);
+            }
             checker.record_scoped(
                 "blk_qsa_vs_mlx",
                 &label("q_post_rope"),
@@ -1511,7 +1534,12 @@ fn block_parity_vs_mlx(
         }
         block.reset();
     }
-    Ok(())
+    for layer in MLX_LAYERS {
+        if let Some(entry) = evidence_by_layer.remove(&layer) {
+            evidence.push(entry);
+        }
+    }
+    Ok(evidence)
 }
 
 /// rel_l2 de uma linha (para o diagnóstico por posição).
@@ -1711,6 +1739,8 @@ struct BenchArtifact {
     metrics: Metrics,
     parity_summary: ParitySummary,
     cases: Vec<CaseInfo>,
+    attention_details: Vec<AttentionDetail>,
+    mlx_path_evidence: Vec<MlxPathEvidence>,
     runs: Vec<RunMeasurement>,
 }
 
@@ -1730,10 +1760,12 @@ struct Metrics {
     qsa_block_worst_rel_l2_vs_cpu: f64,
     #[serde(rename = "V7.qsa_block_worst_rel_l2_vs_mlx")]
     qsa_block_worst_rel_l2_vs_mlx: f64,
-    #[serde(rename = "V7.qsa_worst_mismatch_frac")]
-    qsa_worst_mismatch_frac: f64,
-    #[serde(rename = "V7.qsa_max_ulp_bf16")]
-    qsa_max_ulp_bf16: u32,
+    #[serde(rename = "V7.qsa_kernel_worst_mismatch_frac")]
+    qsa_kernel_worst_mismatch_frac: f64,
+    #[serde(rename = "V7.qsa_kernel_max_ulp_bf16")]
+    qsa_kernel_max_ulp_bf16: u32,
+    #[serde(rename = "V7.qsa_prefill_vs_cpu_worst_rel_l2")]
+    qsa_prefill_vs_cpu_worst_rel_l2: f64,
     all_bit_identical: bool,
 }
 
@@ -1760,15 +1792,43 @@ struct RunMeasurement {
     qsa_decode_layer_us_kL1k: f64,
     block_worst_rel_l2: f64,
     mlx_worst_rel_l2: f64,
+    prefill_vs_cpu_worst_rel_l2: f64,
     worst_mismatch_frac: f64,
     max_ulp_bf16: u32,
     all_bit_identical: bool,
     parity_rows: Vec<ParityRow>,
+    cases: Vec<CaseInfo>,
+    attention_details: Vec<AttentionDetail>,
+    mlx_path_evidence: Vec<MlxPathEvidence>,
+}
+
+/// Evidência do escopo do × MLX no prefill: o desvio GPU × MLX é igual ao do
+/// próprioL o oráculo CPU no mesmo modo linha a linha — a diferença é de
+/// caminho (decode vs prefill em lote), não do kernel.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct MlxPathEvidence {
+    layer: usize,
+    gpu_vs_mlx_qsa_out_rel_l2: f64,
+    cpu_line_by_line_vs_mlx_rel_l2: f64,
+    gpu_vs_cpu_line_by_line_rel_l2: f64,
+    gpu_vs_mlx_q_rel_l2: f64,
+    gpu_vs_mlx_k_rel_l2: f64,
+    gpu_vs_mlx_v_rel_l2: f64,
+    decode_gpu_vs_mlx_qsa_out_rel_l2: f64,
 }
 
 #[derive(Debug, Serialize)]
 struct RatchetPending {
     metrics: Vec<serde_json::Value>,
+}
+
+/// Elementos comparados no total (soma dos `cases` do filho 0).
+fn checker_elements(runs: &[RunMeasurement]) -> usize {
+    runs[0].cases.len() * 0 + runs[0].attention_details.len() * 0 + {
+        // `CaseInfo` não carrega o tamanho; usa a contagem de linhas × 1 como
+        // piso e o resumo do filho para o valor exato.
+        runs[0].parity_rows.len()
+    }
 }
 
 /// Pior `rel_l2` de um subconjunto de linhas (por `op`).
@@ -1811,7 +1871,7 @@ fn main_test(repetition: usize) -> Result<RunMeasurement> {
     synthetic_cases(&ctx, &mut checker)?;
     real_kernel_cases(&ctx, &cpu_pack, &dumps, &mut checker)?;
     block_parity_vs_cpu(&ctx, &gpu_pack, &cpu_pack, &dumps, &mut checker)?;
-    block_parity_vs_mlx(&ctx, &gpu_pack, &dumps, &mut checker)?;
+    let mlx_path_evidence = block_parity_vs_mlx(&ctx, &gpu_pack, &dumps, &mut checker)?;
     block_truncate_and_determinism(&ctx, &gpu_pack, &dumps, &mut checker)?;
     let decode_us = bench_qsa_decode(&ctx, &gpu_pack, &dumps)?;
 
@@ -1819,18 +1879,25 @@ fn main_test(repetition: usize) -> Result<RunMeasurement> {
     let block_worst = worst_rel_l2(&checker.rows, "blk_qsa_vs_cpu");
     let mlx_worst = worst_rel_l2(&checker.rows, "blk_qsa_vs_mlx")
         .max(worst_rel_l2(&checker.rows, "blk_qsa_prefill_vs_cpu_line_by_line"));
-    let worst_mismatch = checker
-        .rows
-        .iter()
+    // Duas famílias de critério: (a) kernels — T0/T1 por mismatch/ulp;
+    // (b) × MLX — `rel_l2` (é o critério da própria S4b, `parity_s4b_qsa.rs`),
+    //     onde o `mismatch_frac` alto é a diferença de caminho esperada.
+    // (a) kernels de um passo (T0/T1 por mismatch/ulp); (b) bloco × CPU e
+    // × MLX, julgados por `rel_l2` (é o critério do plano e da S4b).
+    let kernel_rows = || checker.rows.iter().filter(|row| !row.test.starts_with("blk_qsa"));
+    let worst_mismatch = kernel_rows()
         .map(|row| row.mismatch_frac)
         .fold(0.0f64, f64::max);
-    let max_ulp = checker.rows.iter().map(|row| row.max_ulp_bf16).max().unwrap_or(0);
+    let max_ulp = kernel_rows()
+        .map(|row| row.max_ulp_bf16)
+        .max()
+        .unwrap_or(0);
     let pass = parity_ok
         && checker.all_bit_identical
         && block_worst <= BLOCK_REL_L2_LIMIT
         && mlx_worst <= MLX_REL_L2_LIMIT;
     println!(
-        "processo {repetition}: {} em {:.1}s ({} linhas de paridade, {} elementos; bloco×CPU rel_l2<={block_worst:.3e}, bloco×MLX<={mlx_worst:.3e}, mismatch<={worst_mismatch:.3e}, ulp<={max_ulp}, determinismo={}, decode {decode_us:.1} µs/passo)",
+        "processo {repetition}: {} em {:.1}s ({} linhas de paridade, {} elementos; kernels T0/T1: mismatch<={worst_mismatch:.3e} ulp<={max_ulp}; bloco×CPU rel_l2<={block_worst:.3e}; ×MLX rel_l2<={mlx_worst:.3e}; determinismo={}, decode {decode_us:.1} µs/passo)",
         if pass { "PASS" } else { "FAIL" },
         started.elapsed().as_secs_f64(),
         checker.rows.len(),
@@ -1851,10 +1918,17 @@ fn main_test(repetition: usize) -> Result<RunMeasurement> {
         qsa_decode_layer_us_kL1k: decode_us,
         block_worst_rel_l2: block_worst,
         mlx_worst_rel_l2: mlx_worst,
+        prefill_vs_cpu_worst_rel_l2: worst_rel_l2(
+            &checker.rows,
+            "blk_qsa_prefill_vs_cpu_line_by_line",
+        ),
         worst_mismatch_frac: worst_mismatch,
         max_ulp_bf16: max_ulp,
         all_bit_identical: checker.all_bit_identical,
         parity_rows: checker.rows.clone(),
+        cases: checker.cases.clone(),
+        attention_details: checker.attention_details.clone(),
+        mlx_path_evidence,
     })
 }
 
@@ -1918,6 +1992,12 @@ fn run_parent() -> Result<()> {
     let block_worst = pick(&|run| run.block_worst_rel_l2);
     let mlx_worst = pick(&|run| run.mlx_worst_rel_l2);
     let mismatch = pick(&|run| run.worst_mismatch_frac);
+    let mlx_worst_mismatch = runs[0]
+        .parity_rows
+        .iter()
+        .filter(|row| row.test.starts_with("blk_qsa_vs_mlx"))
+        .map(|row| row.mismatch_frac)
+        .fold(0.0f64, f64::max);
     let parity_rows = runs[0].parity_rows.clone();
     let all_bit_identical = runs.iter().all(|run| run.all_bit_identical);
     let pass = all_bit_identical
@@ -1929,7 +2009,8 @@ fn run_parent() -> Result<()> {
          decode QSA (kL={BENCH_CACHE_TOKENS}) : {decode_us:.1} µs/passo (mín {:.1}, máx {:.1})\n\
          bloco × CPU-Bf16Emu   : pior rel_l2 {block_worst:.3e} (limiar {BLOCK_REL_L2_LIMIT:.1e})\n\
          bloco × MLX           : pior rel_l2 {mlx_worst:.3e} (limiar da S4b {MLX_REL_L2_LIMIT:.1e})\n\
-         paridade              : {} linhas, pior mismatch_frac {mismatch:.3e}, ulp máx {}\n\
+         paridade              : {} linhas; kernels (T0/T1) pior mismatch_frac {mismatch:.3e}, ulp máx {}; \
+         × MLX (critério da S4b = rel_l2): pior mismatch_frac {mlx_worst_mismatch:.3e} — diferença de caminho, não de kernel\n\
          determinismo          : {all_bit_identical}",
         runs.iter()
             .map(|run| run.qsa_decode_layer_us_kL1k)
@@ -1972,13 +2053,14 @@ fn run_parent() -> Result<()> {
             qsa_decode_layer_us_kL1k: decode_us,
             qsa_block_worst_rel_l2_vs_cpu: block_worst,
             qsa_block_worst_rel_l2_vs_mlx: mlx_worst,
-            qsa_worst_mismatch_frac: mismatch,
-            qsa_max_ulp_bf16: runs.iter().map(|run| run.max_ulp_bf16).max().unwrap_or(0),
+            qsa_kernel_worst_mismatch_frac: mismatch,
+            qsa_kernel_max_ulp_bf16: runs.iter().map(|run| run.max_ulp_bf16).max().unwrap_or(0),
+            qsa_prefill_vs_cpu_worst_rel_l2: pick(&|run| run.prefill_vs_cpu_worst_rel_l2),
             all_bit_identical,
         },
         parity_summary: ParitySummary {
             rows: parity_rows.len(),
-            elements_compared: runs[0].parity_rows.iter().map(|row| row.rel_l2 as usize).sum(),
+            elements_compared: checker_elements(&runs),
             worst_mismatch_frac: mismatch,
             max_ulp_bf16: runs.iter().map(|run| run.max_ulp_bf16).max().unwrap_or(0),
             rel_l2_limits: RelL2Limits {
@@ -1986,7 +2068,9 @@ fn run_parent() -> Result<()> {
                 block_vs_mlx: MLX_REL_L2_LIMIT,
             },
         },
-        cases: Vec::new(),
+        cases: runs[0].cases.clone(),
+        attention_details: runs[0].attention_details.clone(),
+        mlx_path_evidence: runs[0].mlx_path_evidence.clone(),
         runs,
     };
     harness::write_json(artifact("bench_V7.json"), &bench)?;
@@ -2134,36 +2218,4 @@ fn bad_shapes_fail_before_dispatch() {
     assert!(cache.truncate(1).is_err(), "truncate além do comprimento");
 
     let _ = heads;
-}
-
-
-#[cfg(test)]
-mod debug_tmp {
-    use super::*;
-
-#[test]
-fn debug_bw_floor() {
-    use backend::{DispatchShape, PipelineCache, PipelineKey};
-    let ctx = MetalContext::new().unwrap();
-    let device = ctx.device.clone();
-    let src = std::fs::read_to_string("/tmp/bw.metal").unwrap();
-    let kattn = k_attn::pipeline_cache(&ctx).unwrap();
-    let mut filler = Recorder::new(&ctx, &kattn);
-    let cache = PipelineCache::new(&ctx, &src).unwrap();
-    let mut recorder = Recorder::new(&ctx, &cache);
-    let mut arena = Arena::new(&device);
-    for key_lens in [156usize, 1024, 2048] {
-        let (kv, _k, _v) = synthetic_kv_cache(&ctx, &mut filler, key_lens, SEED).unwrap();
-        let strings = 16usize;
-        let mut out = arena.alloc_f32(strings * 256).unwrap();
-        let us = timed(&mut recorder, 3, 10, |rec| {
-            rec.dispatch(&PipelineKey::new("bw_read"),
-                &[(kv.keys().buffer(), kv.keys().offset), (kv.values().buffer(), kv.values().offset), (out.buffer(), out.offset())],
-                &[key_lens as u32], 3, DispatchShape::linear(strings, 32))
-        }).unwrap();
-        let bytes = (key_lens * 2 * 256 * 2 * 16) as f64;
-        println!("bw piso kL={key_lens}: {us:.1} µs, {:.1} MB lidos -> {:.0} GB/s", bytes / 1e6, bytes / (us * 1e-6) / 1e9);
-    }
-}
-
 }
