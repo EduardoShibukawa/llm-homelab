@@ -1,0 +1,926 @@
+{
+  "test": "v2a_router_gather",
+  "pass": true,
+  "rows": [
+    {
+      "test": "V2a.router",
+      "tensor": "layer_00_probs_vs_oracle",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.router",
+      "tensor": "layer_00_topk_probs_vs_oracle",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.router",
+      "tensor": "layer_01_probs_vs_oracle",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.router",
+      "tensor": "layer_01_topk_probs_vs_oracle",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.router",
+      "tensor": "layer_02_probs_vs_oracle",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.router",
+      "tensor": "layer_02_topk_probs_vs_oracle",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.router",
+      "tensor": "layer_03_probs_vs_oracle",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.router",
+      "tensor": "layer_03_topk_probs_vs_oracle",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.router",
+      "tensor": "layer_04_probs_vs_oracle",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.router",
+      "tensor": "layer_04_topk_probs_vs_oracle",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.router",
+      "tensor": "layer_05_probs_vs_oracle",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.router",
+      "tensor": "layer_05_topk_probs_vs_oracle",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.router",
+      "tensor": "layer_06_probs_vs_oracle",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.router",
+      "tensor": "layer_06_topk_probs_vs_oracle",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.router",
+      "tensor": "layer_07_probs_vs_oracle",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.router",
+      "tensor": "layer_07_topk_probs_vs_oracle",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.router",
+      "tensor": "layer_08_probs_vs_oracle",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.router",
+      "tensor": "layer_08_topk_probs_vs_oracle",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.router",
+      "tensor": "layer_09_probs_vs_oracle",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.router",
+      "tensor": "layer_09_topk_probs_vs_oracle",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.router",
+      "tensor": "layer_10_probs_vs_oracle",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.router",
+      "tensor": "layer_10_topk_probs_vs_oracle",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.router",
+      "tensor": "layer_11_probs_vs_oracle",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.router",
+      "tensor": "layer_11_topk_probs_vs_oracle",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.router",
+      "tensor": "layer_12_probs_vs_oracle",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.router",
+      "tensor": "layer_12_topk_probs_vs_oracle",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.router",
+      "tensor": "layer_13_probs_vs_oracle",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.router",
+      "tensor": "layer_13_topk_probs_vs_oracle",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.router",
+      "tensor": "layer_14_probs_vs_oracle",
+      "tier": "T1",
+      "mismatch_frac": 0.000025040064102564105,
+      "max_ulp_bf16": 1,
+      "rel_l2": 0.00006211060580290197,
+      "max_abs": 0.00006103515625,
+      "pass": true
+    },
+    {
+      "test": "V2a.router",
+      "tensor": "layer_14_topk_probs_vs_oracle",
+      "tier": "T1",
+      "mismatch_frac": 0.0008012820512820513,
+      "max_ulp_bf16": 1,
+      "rel_l2": 0.00010227770008051924,
+      "max_abs": 0.00048828125,
+      "pass": true
+    },
+    {
+      "test": "V2a.router",
+      "tensor": "layer_15_probs_vs_oracle",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.router",
+      "tensor": "layer_15_topk_probs_vs_oracle",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.router",
+      "tensor": "layer_16_probs_vs_oracle",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.router",
+      "tensor": "layer_16_topk_probs_vs_oracle",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.router",
+      "tensor": "layer_17_probs_vs_oracle",
+      "tier": "T1",
+      "mismatch_frac": 0.000025040064102564105,
+      "max_ulp_bf16": 1,
+      "rel_l2": 7.870872158992266e-6,
+      "max_abs": 7.62939453125e-6,
+      "pass": true
+    },
+    {
+      "test": "V2a.router",
+      "tensor": "layer_17_topk_probs_vs_oracle",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.router",
+      "tensor": "layer_18_probs_vs_oracle",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.router",
+      "tensor": "layer_18_topk_probs_vs_oracle",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.router",
+      "tensor": "layer_19_probs_vs_oracle",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.router",
+      "tensor": "layer_19_topk_probs_vs_oracle",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.router",
+      "tensor": "layer_20_probs_vs_oracle",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.router",
+      "tensor": "layer_20_topk_probs_vs_oracle",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.router",
+      "tensor": "layer_21_probs_vs_oracle",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.router",
+      "tensor": "layer_21_topk_probs_vs_oracle",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.router",
+      "tensor": "layer_22_probs_vs_oracle",
+      "tier": "T1",
+      "mismatch_frac": 0.0001252003205128205,
+      "max_ulp_bf16": 1,
+      "rel_l2": 0.00003470740366722992,
+      "max_abs": 0.0000152587890625,
+      "pass": true
+    },
+    {
+      "test": "V2a.router",
+      "tensor": "layer_22_topk_probs_vs_oracle",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.router",
+      "tensor": "layer_23_probs_vs_oracle",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.router",
+      "tensor": "layer_23_topk_probs_vs_oracle",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.router",
+      "tensor": "layer_24_probs_vs_oracle",
+      "tier": "T1",
+      "mismatch_frac": 0.000025040064102564105,
+      "max_ulp_bf16": 1,
+      "rel_l2": 3.792645538832601e-6,
+      "max_abs": 3.814697265625e-6,
+      "pass": true
+    },
+    {
+      "test": "V2a.router",
+      "tensor": "layer_24_topk_probs_vs_oracle",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.router",
+      "tensor": "layer_25_probs_vs_oracle",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.router",
+      "tensor": "layer_25_topk_probs_vs_oracle",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.router",
+      "tensor": "layer_26_probs_vs_oracle",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.router",
+      "tensor": "layer_26_topk_probs_vs_oracle",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.router",
+      "tensor": "layer_27_probs_vs_oracle",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.router",
+      "tensor": "layer_27_topk_probs_vs_oracle",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.router",
+      "tensor": "layer_28_probs_vs_oracle",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.router",
+      "tensor": "layer_28_topk_probs_vs_oracle",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.router",
+      "tensor": "layer_29_probs_vs_oracle",
+      "tier": "T1",
+      "mismatch_frac": 0.0001252003205128205,
+      "max_ulp_bf16": 1,
+      "rel_l2": 0.00003479237182969029,
+      "max_abs": 0.0000152587890625,
+      "pass": true
+    },
+    {
+      "test": "V2a.router",
+      "tensor": "layer_29_topk_probs_vs_oracle",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.router",
+      "tensor": "layer_30_probs_vs_oracle",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.router",
+      "tensor": "layer_30_topk_probs_vs_oracle",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.router",
+      "tensor": "layer_31_probs_vs_oracle",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.router",
+      "tensor": "layer_31_topk_probs_vs_oracle",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.router",
+      "tensor": "layer_32_probs_vs_oracle",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.router",
+      "tensor": "layer_32_topk_probs_vs_oracle",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.router",
+      "tensor": "layer_33_probs_vs_oracle",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.router",
+      "tensor": "layer_33_topk_probs_vs_oracle",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.router",
+      "tensor": "layer_34_probs_vs_oracle",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.router",
+      "tensor": "layer_34_topk_probs_vs_oracle",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.router",
+      "tensor": "layer_35_probs_vs_oracle",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.router",
+      "tensor": "layer_35_topk_probs_vs_oracle",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.router",
+      "tensor": "layer_36_probs_vs_oracle",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.router",
+      "tensor": "layer_36_topk_probs_vs_oracle",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.router",
+      "tensor": "layer_37_probs_vs_oracle",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.router",
+      "tensor": "layer_37_topk_probs_vs_oracle",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.router",
+      "tensor": "layer_38_probs_vs_oracle",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.router",
+      "tensor": "layer_38_topk_probs_vs_oracle",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.router",
+      "tensor": "layer_39_probs_vs_oracle",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.router",
+      "tensor": "layer_39_topk_probs_vs_oracle",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.gather_qmv",
+      "tensor": "gate_proj q4/g64 camada 0, decode R=1",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.gather_qmv",
+      "tensor": "up_proj q4/g64 camada 0, decode R=1",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.gather_qmv",
+      "tensor": "down_proj q4/g64 camada 0, decode R=1",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.gather_qmv",
+      "tensor": "down_proj q4/g64 camada 39 (QSA), decode R=1",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.gather_qmv",
+      "tensor": "gate_proj/up_proj/down_proj camada 0, token R=8",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.gather_qmv",
+      "tensor": "up_proj camada 0, token R=8",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.gather_qmv",
+      "tensor": "down_proj camada 0, token R=8",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.gather_qmv",
+      "tensor": "down_proj camada 20, token R=8",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.gather_qmv",
+      "tensor": "down_proj camada 0, prefill 23 tokens R=184",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.gather_qmv",
+      "tensor": "gate_proj camada 39, prefill 23 tokens R=184",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.gather_qmv",
+      "tensor": "gate_proj q4/g32 (MTP), decode R=1",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V2a.gather_qmv",
+      "tensor": "down_proj q4/g32 (MTP), decode R=1",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    }
+  ]
+}

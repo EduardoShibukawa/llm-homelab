@@ -1,2 +1,681 @@
-//! Reservado pela V0b (plano V1 §3, correção P1 do juiz JV1).
-//! owned by V7 — não edite este stub; preencha com a implementação da fatia.
+//! V7 — QSA de decode na GPU: RoPE parcial, cache de KV BF16, `sdpa_vector` /
+//! `sdpa_vector_2pass` e gate de saída (plano V1 §3, fatia V7).
+//!
+//! O módulo é a camada de *kernel*: recebe ativações da arena (`BufView`) e o
+//! cache de KV (dois `GpuTensor` BF16 donos dos seus buffers), e só codifica
+//! dispatches. A composição em bloco (`q/k/v/o` → normas → RoPE → atenção →
+//! gate → `o_proj`) está em [`crate::blk_qsa`].
+//!
+//! Oráculo: `model::qsa` (`apply_partial_rope_at` para o RoPE,
+//! `dense_attention_head` para o `sdpa_vector`, `Qsa::forward_with_precision`
+//! para o bloco). A aritmética é a do MLX 0.32.2 no M3 Max
+//! (`docs/reference/mlx-0.32.2-quantized-dispatch.md` §5): `scale` em f32
+//! depois do produto escalar, `exp` preciso, máximo global, normalizador em
+//! f32, **divisão no fim** e um único arredondamento BF16 na saída.
+//!
+//! RoPE: as tabelas `cos`/`sin` são calculadas no **host**
+//! ([`rope_tables_rows`]) e passadas ao kernel, como o MLX faz. Além de ser a
+//! arquitetura da referência, isso torna o kernel bit a bit igual ao oráculo:
+//! as transcendentais do Metal (`cos`/`sin`) divergem do `cosf`/`sinf` da CPU e
+//! essa divergência apareceria nas dimensões rotacionadas.
+//!
+//! Cache de KV: BF16, layout `[token, kv_head, head_dim]` row-major — o mesmo
+//! do `kvcache.rs` do oráculo. `append` escreve um bloco contíguo por passo e
+//! `truncate(len)` é O(1) no host (nenhum kernel, nenhuma cópia): a V14 depende
+//! disso para o rollback. O cap é configurável (padrão 2.048 = cap denso do
+//! MVP; a trilha T-IDX levanta para 65.536).
+
+use anyhow::{Context, Result, ensure};
+use backend::{DispatchShape, MetalContext, PipelineCache, PipelineKey, Recorder};
+
+use crate::arena::BufView;
+use crate::pack::GpuTensor;
+
+/// MSL compilado uma vez por processo (ver `backend::PipelineCache`).
+pub const KERNEL_SOURCE: &str = include_str!("../kernels/k_attn.metal");
+
+pub const KERNEL_SPLIT_Q_GATE: &str = "k_split_q_gate";
+pub const KERNEL_ROPE_PARTIAL: &str = "k_rope_partial";
+pub const KERNEL_KV_APPEND: &str = "k_kv_append";
+pub const KERNEL_SDPA_VECTOR: &str = "k_sdpa_vector";
+pub const KERNEL_SDPA_2PASS: &str = "k_sdpa_vector_2pass";
+pub const KERNEL_OUTPUT_GATE: &str = "k_qsa_output_gate";
+
+/// `qsa.rs:16` `HEAD_DIM`.
+pub const QSA_HEAD_DIM: usize = model::qsa::HEAD_DIM;
+/// `qsa.rs:12` `NUM_HEADS` (cabeças de query; GQA 16/2 = 8).
+pub const QSA_HEADS: usize = model::qsa::NUM_HEADS;
+/// `qsa.rs:13` `NUM_KV_HEADS`.
+pub const QSA_KV_HEADS: usize = model::qsa::NUM_KV_HEADS;
+/// `qsa.rs:15` `ROTARY_DIM` (RoPE parcial de 64 dims).
+pub const QSA_ROTARY_DIM: usize = model::qsa::ROTARY_DIM;
+/// `qsa.rs:14` `ROPE_THETA`.
+pub const QSA_ROPE_THETA: f32 = model::qsa::ROPE_THETA;
+/// `qsa.rs:17` `ATTENTION_SCALE` (1/16).
+pub const QSA_ATTENTION_SCALE: f32 = model::qsa::ATTENTION_SCALE;
+/// Largura do stream de cada cabeça em `q_proj` (q + gate de saída).
+pub const QSA_Q_STREAM: usize = 2 * QSA_HEAD_DIM;
+/// Cap denso padrão do cache (`kvcache.rs:4` `DEFAULT_MAX_CONTEXT`).
+pub const DEFAULT_KV_CAP: usize = model::kvcache::DEFAULT_MAX_CONTEXT;
+/// A partir deste `kL` o despachador do MLX usa `sdpa_vector_2pass`
+/// (`scaled_dot_product_attention.cpp:871-879`, dispositivo 's').
+pub const SDPA_2PASS_MIN_KEYS: usize = 1024;
+/// Teto do cache no kernel (`threadgroup float scores[QSA_MAX_KEYS]`).
+pub const MAX_KV_CAP: usize = 2048;
+/// Threads por threadgroup da atenção: um simdgroup por cabeça de query.
+pub const SDPA_THREADS: usize = 32;
+
+/// Frequências inversas do RoPE parcial, calculadas com a **mesma expressão**
+/// do oráculo (`qsa.rs:363` `rope_tables`): `1 / theta^(2f/64)` em f32.
+///
+/// Exposto para o teste comparar o `pow`/`cos`/`sin` do Metal com os do Rust;
+/// o kernel calcula tudo em MSL (nenhum buffer de constante extra).
+pub fn rope_inverse_frequencies() -> [f32; QSA_ROTARY_DIM / 2] {
+    let mut frequencies = [0.0f32; QSA_ROTARY_DIM / 2];
+    for (index, slot) in frequencies.iter_mut().enumerate() {
+        let exponent = (2 * index) as f32 / QSA_ROTARY_DIM as f32;
+        *slot = 1.0f32 / QSA_ROPE_THETA.powf(exponent);
+    }
+    frequencies
+}
+
+/// Tabela `cos/sin` do oráculo para uma posição (`qsa.rs:363`), com
+/// `ROTARY_DIM` entradas (frequência `index % 32`).
+pub fn rope_tables(position: usize) -> ([f32; QSA_ROTARY_DIM], [f32; QSA_ROTARY_DIM]) {
+    let mut cos = [0.0f32; QSA_ROTARY_DIM];
+    let mut sin = [0.0f32; QSA_ROTARY_DIM];
+    let frequencies = rope_inverse_frequencies();
+    for index in 0..QSA_ROTARY_DIM {
+        let angle = position as f32 * frequencies[index % (QSA_ROTARY_DIM / 2)];
+        cos[index] = angle.cos();
+        sin[index] = angle.sin();
+    }
+    (cos, sin)
+}
+
+/// Tabelas do kernel de RoPE para `positions` (uma linha por posição): 32
+/// cossenos seguidos de 32 senos, `[rows, 64]` em f32. Mesma aritmética de
+/// [`rope_tables`], que é a de `qsa.rs:363`.
+pub fn rope_tables_rows(positions: &[usize]) -> Vec<f32> {
+    let mut tables = Vec::with_capacity(positions.len() * QSA_ROTARY_DIM);
+    for &position in positions {
+        let (cos, sin) = rope_tables(position);
+        tables.extend_from_slice(&cos[..QSA_ROTARY_DIM / 2]);
+        tables.extend_from_slice(&sin[..QSA_ROTARY_DIM / 2]);
+    }
+    tables
+}
+
+// ------------------------------------------------------------------ helpers
+
+/// Sub-visão f32 dos primeiros `elements` elementos de `view` (mesmo buffer,
+/// mesmo offset). O workspace de um bloco é pré-alocado para a capacidade
+/// máxima de linhas e cada passo usa a fatia dos primeiros `rows` — sem
+/// realocação e sem zerar a arena entre passos.
+pub fn sub_f32(view: &BufView, elements: usize) -> Result<BufView> {
+    ensure!(
+        elements <= view.elements(),
+        "sub_f32: {elements} elementos acima dos {} da vista",
+        view.elements()
+    );
+    let mut slice = view.clone();
+    slice.rebind(view.offset(), elements, 4);
+    Ok(slice)
+}
+
+fn split_key() -> PipelineKey {
+    PipelineKey::new(KERNEL_SPLIT_Q_GATE)
+}
+
+fn rope_key() -> PipelineKey {
+    PipelineKey::new(KERNEL_ROPE_PARTIAL)
+}
+
+fn kv_append_key() -> PipelineKey {
+    PipelineKey::new(KERNEL_KV_APPEND)
+}
+
+fn sdpa_key(two_pass: bool) -> PipelineKey {
+    PipelineKey::new(if two_pass {
+        KERNEL_SDPA_2PASS
+    } else {
+        KERNEL_SDPA_VECTOR
+    })
+}
+
+fn output_gate_key() -> PipelineKey {
+    PipelineKey::new(KERNEL_OUTPUT_GATE)
+}
+
+/// Elementos de ativação por linha: `heads * 256`.
+fn head_elements(heads: usize) -> Result<usize> {
+    ensure!(heads > 0, "attn: heads deve ser > 0");
+    Ok(heads * QSA_HEAD_DIM)
+}
+
+/// `[rows, heads, 512]` (stream de `q_proj`) → `q` + `gate` `[rows, heads, 256]`.
+pub fn split_q_gate(
+    rec: &mut Recorder<'_>,
+    q_projected: &BufView,
+    q: &BufView,
+    gate: &BufView,
+    heads: usize,
+) -> Result<()> {
+    let per_head = head_elements(heads)?;
+    let rows = q_projected
+        .elements()
+        .checked_div(2 * per_head)
+        .context("split_q_gate: q_projected não é múltiplo de heads*512")?;
+    ensure!(q.elements() == rows * per_head, "split_q_gate: q com {} elementos, esperado {}", q.elements(), rows * per_head);
+    ensure!(
+        gate.elements() == rows * per_head,
+        "split_q_gate: gate com {} elementos, esperado {}",
+        gate.elements(),
+        rows * per_head
+    );
+    rec.dispatch(
+        &split_key(),
+        &[
+            (q_projected.buffer(), q_projected.offset()),
+            (q.buffer(), q.offset()),
+            (gate.buffer(), gate.offset()),
+        ],
+        &[(rows * per_head) as u32],
+        3,
+        DispatchShape::linear(
+            (rows * per_head).div_ceil(256),
+            256,
+        ),
+    )
+}
+
+/// RoPE parcial não intercalado de `x` `[rows, heads, 256]` → `y`.
+///
+/// `tables` tem `rows * QSA_ROTARY_DIM` elementos (32 cossenos + 32 senos por
+/// linha, ver [`rope_tables_rows`]) e carrega as posições: a linha `r` usa o
+/// bloco `r`. As 64 primeiras dims são rotacionadas e arredondadas para BF16
+/// (a fronteira `rp(Bf16Emu)` do oráculo); as outras 192 passam intactas.
+pub fn rope_partial(
+    rec: &mut Recorder<'_>,
+    x: &BufView,
+    y: &BufView,
+    tables: &BufView,
+    heads: usize,
+) -> Result<()> {
+    let per_row = head_elements(heads)?;
+    let rows = x
+        .elements()
+        .checked_div(per_row)
+        .context("rope_partial: x não é múltiplo de heads*256")?;
+    ensure!(rows > 0, "rope_partial: rows deve ser > 0");
+    ensure!(
+        x.elements() == rows * per_row && y.elements() == rows * per_row,
+        "rope_partial: x/y com {}/{} elementos, esperado {}",
+        x.elements(),
+        y.elements(),
+        rows * per_row
+    );
+    ensure!(
+        tables.elements() == rows * QSA_ROTARY_DIM,
+        "rope_partial: tabelas com {} elementos, esperado {} (32 cos + 32 senos por linha)",
+        tables.elements(),
+        rows * QSA_ROTARY_DIM
+    );
+    rec.dispatch(
+        &rope_key(),
+        &[
+            (x.buffer(), x.offset()),
+            (y.buffer(), y.offset()),
+            (tables.buffer(), tables.offset()),
+        ],
+        &[heads as u32],
+        3,
+        DispatchShape::linear(rows * heads, QSA_HEAD_DIM),
+    )
+}
+
+/// Cache de KV BF16 de uma camada QSA, dono dos próprios buffers.
+///
+/// `keys`/`values` são `GpuTensor` *detached* (BF16 `[cap, kv_heads, head_dim]`):
+/// o buffer é de ativação, criado uma vez por camada, e o handle o mantém
+/// vivo. Nenhum peso é copiado para cá.
+#[derive(Debug, Clone)]
+pub struct KvCacheGpu {
+    keys: GpuTensor,
+    values: GpuTensor,
+    len: usize,
+}
+
+impl KvCacheGpu {
+    /// Aloca o cache com `cap` tokens (`cap <= MAX_KV_CAP`).
+    pub fn new(
+        ctx: &MetalContext,
+        kv_heads: usize,
+        head_dim: usize,
+        cap: usize,
+    ) -> Result<Self> {
+        ensure!(kv_heads > 0 && head_dim > 0, "KvCacheGpu: geometria degenerada");
+        ensure!(cap > 0, "KvCacheGpu: cap deve ser > 0");
+        ensure!(
+            cap <= MAX_KV_CAP,
+            "KvCacheGpu: cap {cap} acima do teto {MAX_KV_CAP} do kernel \
+             (a trilha T-IDX levanta o limite)"
+        );
+        let elements = cap
+            .checked_mul(kv_heads)
+            .and_then(|size| size.checked_mul(head_dim))
+            .context("KvCacheGpu: tamanho estoura")?;
+        let bytes = elements
+            .checked_mul(2)
+            .context("KvCacheGpu: bytes estouram")?;
+        ctx.ensure_buffer_capacity(bytes)?;
+        let keys_buffer = ctx.buffer_zeros(bytes)?;
+        let values_buffer = ctx.buffer_zeros(bytes)?;
+        let shape = vec![cap, kv_heads, head_dim];
+        Ok(Self {
+            keys: GpuTensor::detached(
+                "kvcache.keys",
+                "gpu",
+                keys_buffer,
+                0,
+                shape.clone(),
+                loader::DType::BF16,
+            ),
+            values: GpuTensor::detached(
+                "kvcache.values",
+                "gpu",
+                values_buffer,
+                0,
+                shape,
+                loader::DType::BF16,
+            ),
+            len: 0,
+        })
+    }
+
+    /// Cap configurado na construção.
+    pub fn cap(&self) -> usize {
+        self.keys.shape[0]
+    }
+
+    pub fn kv_heads(&self) -> usize {
+        self.keys.shape[1]
+    }
+
+    pub fn head_dim(&self) -> usize {
+        self.keys.shape[2]
+    }
+
+    /// Tokos válidos no cache (`KvCache::len`).
+    pub fn len(&self) -> usize {
+        self.len
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    /// Máscara causal: a linha `row` de um passo que começa em `pos0` vê
+    /// `pos0 + row + 1` tokens.
+    pub fn visible(&self, pos0: usize, row: usize) -> usize {
+        pos0 + row + 1
+    }
+
+    /// `KvCache::append`: grava `rows` linhas `[rows, kv_heads, head_dim]` em
+    /// f32 (valores BF16) a partir do token `len`. Erro antes do dispatch se
+    /// não couber.
+    pub fn append(
+        &mut self,
+        rec: &mut Recorder<'_>,
+        k: &BufView,
+        v: &BufView,
+        rows: usize,
+    ) -> Result<()> {
+        ensure!(rows > 0, "KvCacheGpu::append: rows deve ser > 0");
+        let per_row = self.kv_heads() * self.head_dim();
+        let expected = rows * per_row;
+        ensure!(
+            k.elements() == expected && v.elements() == expected,
+            "KvCacheGpu::append: k/v com {}/{} elementos, esperado {}",
+            k.elements(),
+            v.elements(),
+            expected
+        );
+        let new_len = self.len.checked_add(rows).context("KvCacheGpu: overflow de tokens")?;
+        ensure!(
+            new_len <= self.cap(),
+            "cache KV cheio: {new_len} > {} (cap do MVP; a trilha T-IDX sobe o limite)",
+            self.cap()
+        );
+        let pairs = expected
+            .checked_div(2)
+            .context("KvCacheGpu: head_dim*kv_heads deve ser par")?;
+        rec.dispatch(
+            &kv_append_key(),
+            &[
+                (k.buffer(), k.offset()),
+                (v.buffer(), v.offset()),
+                (self.keys.buffer(), self.keys.offset),
+                (self.values.buffer(), self.values.offset),
+            ],
+            &[self.kv_heads() as u32, self.len as u32, pairs as u32],
+            4,
+            DispatchShape::linear(pairs.div_ceil(256), 256),
+        )?;
+        self.len = new_len;
+        Ok(())
+    }
+
+    /// `KvCache::truncate`: O(1) no host — só muda o comprimento lógico. Os
+    /// dispatches seguintes reescrevem as posições; a atenção nunca lê além de
+    /// `len` (é isso que torna o rollback da V14 bit a bit reproduzível).
+    pub fn truncate(&mut self, len: usize) -> Result<()> {
+        ensure!(
+            len <= self.len,
+            "KvCacheGpu::truncate: {len} > {} tokens válidos",
+            self.len
+        );
+        self.len = len;
+        Ok(())
+    }
+
+    /// `KvCache::clear`.
+    pub fn clear(&mut self) {
+        self.len = 0;
+    }
+
+    /// Buffer do cache de chaves (leitura do kernel de atenção).
+    pub fn keys(&self) -> &GpuTensor {
+        &self.keys
+    }
+
+    /// Buffer do cache de valores.
+    pub fn values(&self) -> &GpuTensor {
+        &self.values
+    }
+
+    /// Elementos BF16 **válidos** do cache de chaves (`len` tokens; acesso do
+    /// host, testes). O buffer tem `cap` tokens; além de `len` há lixo.
+    pub fn keys_f32(&self) -> Vec<f32> {
+        bf16_words_to_f32(&self.keys.as_bf16_u16()[..self.len * self.kv_heads() * self.head_dim()])
+    }
+
+    /// Elementos BF16 válidos do cache de valores (`len` tokens).
+    pub fn values_f32(&self) -> Vec<f32> {
+        bf16_words_to_f32(&self.values.as_bf16_u16()[..self.len * self.kv_heads() * self.head_dim()])
+    }
+
+    /// Chaves em `[kv_head, token, head_dim]`, o layout dos dumps MLX.
+    pub fn keys_head_major(&self) -> Vec<f32> {
+        to_head_major(&self.keys_f32(), self.len, self.kv_heads(), self.head_dim())
+    }
+
+    /// Valores em `[kv_head, token, head_dim]`.
+    pub fn values_head_major(&self) -> Vec<f32> {
+        to_head_major(&self.values_f32(), self.len, self.kv_heads(), self.head_dim())
+    }
+}
+
+fn bf16_words_to_f32(words: &[u16]) -> Vec<f32> {
+    words.iter().map(|&bits| crate::harness::bf16_to_f32(bits)).collect()
+}
+
+fn to_head_major(values: &[f32], tokens: usize, heads: usize, head_dim: usize) -> Vec<f32> {
+    let mut output = vec![0.0f32; tokens * heads * head_dim];
+    for head in 0..heads {
+        for token in 0..tokens {
+            let source = (token * heads + head) * head_dim;
+            let destination = (head * tokens + token) * head_dim;
+            output[destination..destination + head_dim]
+                .copy_from_slice(&values[source..source + head_dim]);
+        }
+    }
+    output
+}
+
+/// Geometria de um dispatch de atenção.
+///
+/// `kv_len` é o total de tokens no cache (`cap` lógico do passo) e `pos0` a
+/// posição da linha 0 — a linha `row` atende `pos0 + row + 1` tokens, sempre
+/// dentro do cache.
+#[derive(Debug, Clone, Copy)]
+pub struct SdpaArgs<'a> {
+    pub q: &'a BufView,
+    pub keys: &'a GpuTensor,
+    pub values: &'a GpuTensor,
+    pub out: &'a BufView,
+    /// Cabeças de query (16 no tronco).
+    pub heads: usize,
+    pub kv_heads: usize,
+    /// Total de tokens no cache (>= `pos0 + rows`).
+    pub kv_len: usize,
+    /// Posição da linha 0.
+    pub pos0: usize,
+    /// Linhas de query no passo (decode 1, verify 2..4).
+    pub rows: usize,
+}
+
+impl<'a> SdpaArgs<'a> {
+    fn validate(&self) -> Result<()> {
+        let per_row = head_elements(self.heads)?;
+        let q_elements = self.rows * per_row;
+        ensure!(
+            self.q.elements() == q_elements,
+            "sdpa: q tem {} elementos, esperado {}",
+            self.q.elements(),
+            q_elements
+        );
+        ensure!(
+            self.out.elements() == q_elements,
+            "sdpa: out tem {} elementos, esperado {}",
+            self.out.elements(),
+            q_elements
+        );
+        ensure!(self.rows > 0, "sdpa: rows deve ser > 0");
+        ensure!(self.kv_heads > 0, "sdpa: kv_heads deve ser > 0");
+        ensure!(
+            self.heads % self.kv_heads == 0,
+            "sdpa: GQA exige heads {} múltiplo de kv_heads {}",
+            self.heads,
+            self.kv_heads
+        );
+        ensure!(
+            self.keys.shape == self.values.shape
+                && self.keys.shape[0] >= self.kv_len
+                && self.keys.shape[1] == self.kv_heads
+                && self.keys.shape[2] == QSA_HEAD_DIM,
+            "sdpa: cache {:?} incompatível com kv_len={} kv_heads={}",
+            self.keys.shape,
+            self.kv_len,
+            self.kv_heads
+        );
+        let needed = self
+            .pos0
+            .checked_add(self.rows)
+            .context("sdpa: pos0+rows estoura")?;
+        ensure!(
+            needed <= self.kv_len,
+            "sdpa: pos0 {} + rows {} > kv_len {}",
+            self.pos0,
+            self.rows,
+            self.kv_len
+        );
+        ensure!(
+            self.q.offset() % 4 == 0 && self.out.offset() % 4 == 0,
+            "sdpa: ativações desalinhadas (q+{} out+{})",
+            self.q.offset(),
+            self.out.offset()
+        );
+        ensure!(
+            self.keys.offset % 4 == 0 && self.values.offset % 4 == 0,
+            "sdpa: cache de KV desalinhado"
+        );
+        Ok(())
+    }
+
+    fn scale(&self) -> f32 {
+        QSA_ATTENTION_SCALE
+    }
+}
+
+fn sdpa_dispatch(rec: &mut Recorder<'_>, args: &SdpaArgs<'_>, two_pass: bool) -> Result<()> {
+    args.validate()?;
+    let kernel = sdpa_key(two_pass);
+    rec.dispatch(
+        &kernel,
+        &[
+            (args.q.buffer(), args.q.offset()),
+            (args.keys.buffer(), args.keys.offset),
+            (args.values.buffer(), args.values.offset),
+            (args.out.buffer(), args.out.offset()),
+        ],
+        &[
+            args.heads as u32,
+            args.kv_heads as u32,
+            args.pos0 as u32,
+            args.scale().to_bits(),
+        ],
+        4,
+        DispatchShape::linear(args.rows * args.heads, SDPA_THREADS),
+    )
+}
+
+/// `sdpa_vector` (q_len <= 4): máximo global, `exp` preciso, normalizador em
+/// f32 e divisão no fim, num único passe sobre as chaves.
+pub fn sdpa_vector(rec: &mut Recorder<'_>, args: &SdpaArgs<'_>) -> Result<()> {
+    sdpa_dispatch(rec, args, false)
+}
+
+/// `sdpa_vector_2pass` (kL >= 1024): blocos de 1024 chaves com parciais em
+/// f32, combinados pelo máximo global.
+pub fn sdpa_vector_2pass(rec: &mut Recorder<'_>, args: &SdpaArgs<'_>) -> Result<()> {
+    sdpa_dispatch(rec, args, true)
+}
+
+/// Despachante: a partir de `SDPA_2PASS_MIN_KEYS` tokens visíveis, o MLX usa o
+/// caminho de dois passes (`scaled_dot_product_attention.cpp:871-879`).
+pub fn sdpa(rec: &mut Recorder<'_>, args: &SdpaArgs<'_>) -> Result<()> {
+    let visible = args.pos0 + args.rows;
+    if visible >= SDPA_2PASS_MIN_KEYS {
+        sdpa_vector_2pass(rec, args)
+    } else {
+        sdpa_vector(rec, args)
+    }
+}
+
+/// `qsa.rs:277-287`: `round_bf16(atendido * sigmoid_bf16(gate))` sobre
+/// `[rows, heads, 256]`.
+pub fn qsa_output_gate(
+    rec: &mut Recorder<'_>,
+    attended: &BufView,
+    gate: &BufView,
+    y: &BufView,
+) -> Result<()> {
+    ensure!(
+        attended.elements() == gate.elements() && attended.elements() == y.elements(),
+        "qsa_output_gate: {}/{}/{} elementos",
+        attended.elements(),
+        gate.elements(),
+        y.elements()
+    );
+    rec.dispatch(
+        &output_gate_key(),
+        &[
+            (attended.buffer(), attended.offset()),
+            (gate.buffer(), gate.offset()),
+            (y.buffer(), y.offset()),
+        ],
+        &[attended.elements() as u32],
+        3,
+        DispatchShape::linear(attended.elements().div_ceil(256), 256),
+    )
+}
+
+/// Compila os kernels da V7 neste contexto.
+pub fn pipeline_cache(ctx: &MetalContext) -> Result<PipelineCache> {
+    PipelineCache::new(ctx, KERNEL_SOURCE)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn kernel_source_has_every_kernel() {
+        for kernel in [
+            KERNEL_SPLIT_Q_GATE,
+            KERNEL_ROPE_PARTIAL,
+            KERNEL_KV_APPEND,
+            KERNEL_SDPA_VECTOR,
+            KERNEL_SDPA_2PASS,
+            KERNEL_OUTPUT_GATE,
+        ] {
+            assert!(KERNEL_SOURCE.contains(kernel), "kernel {kernel} ausente");
+        }
+        // Os helpers têm nomes próprios: nenhum colide com os de k_qmv/k_elem.
+        for helper in ["attn_round_to_bf16", "attn_bf16_at", "attn_sigmoid_bf16"] {
+            assert!(KERNEL_SOURCE.contains(helper), "helper {helper} ausente");
+        }
+        for foreign in ["round_to_bf16(" /* V1 */, "round_bf16_f32(" /* V3 */] {
+            assert!(
+                !KERNEL_SOURCE.contains(foreign),
+                "helper de outra fatia ({foreign}) não pode aparecer aqui"
+            );
+        }
+    }
+
+    #[test]
+    fn rope_frequencies_match_the_oracle_expression() {
+        let frequencies = rope_inverse_frequencies();
+        for (index, &value) in frequencies.iter().enumerate() {
+            let exponent = (2 * index) as f32 / QSA_ROTARY_DIM as f32;
+            let expected = 1.0f32 / QSA_ROPE_THETA.powf(exponent);
+            assert_eq!(value.to_bits(), expected.to_bits(), "frequência {index}");
+        }
+        // theta^(-2*31/64) ~ 1e-6.8; a primeira é 1.
+        assert_eq!(frequencies[0], 1.0);
+        assert!(frequencies[QSA_ROTARY_DIM / 2 - 1] < 1e-3);
+    }
+
+    #[test]
+    fn rope_tables_repeat_every_half_rotation() {
+        let (cos, sin) = rope_tables(37);
+        for dim in (QSA_ROTARY_DIM / 2)..QSA_ROTARY_DIM {
+            assert_eq!(cos[dim].to_bits(), cos[dim - 32].to_bits());
+            assert_eq!(sin[dim].to_bits(), sin[dim - 32].to_bits());
+        }
+        // posição 0 é identidade (cos = 1, sin = 0) em todas as dimensões.
+        let (cos_zero, sin_zero) = rope_tables(0);
+        assert!(cos_zero.iter().all(|&value| value == 1.0));
+        assert!(sin_zero.iter().all(|&value| value == 0.0));
+    }
+
+    #[test]
+    fn rope_tables_rows_match_the_oracle_tables() {
+        for &position in &[0usize, 1, 37, 156, 1024, 2047] {
+            let rows = rope_tables_rows(&[position, position + 1]);
+            let (cos, sin) = rope_tables(position);
+            assert_eq!(rows.len(), 2 * QSA_ROTARY_DIM);
+            for frequency in 0..QSA_ROTARY_DIM / 2 {
+                assert_eq!(rows[frequency].to_bits(), cos[frequency].to_bits());
+                assert_eq!(
+                    rows[QSA_ROTARY_DIM / 2 + frequency].to_bits(),
+                    sin[frequency].to_bits()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn attention_scale_is_one_sixteenth() {
+        assert_eq!(QSA_ATTENTION_SCALE, 0.0625);
+        assert_eq!(QSA_HEADS / QSA_KV_HEADS, 8, "GQA 16/2 = 8");
+    }
+
+    #[test]
+    fn two_pass_threshold_matches_the_mlx_dispatch() {
+        assert_eq!(SDPA_2PASS_MIN_KEYS, 1024);
+        assert_eq!(DEFAULT_KV_CAP, 2048);
+        assert_eq!(MAX_KV_CAP, 2048);
+    }
+}

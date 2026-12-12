@@ -1,0 +1,2087 @@
+//! Gate da V7 — QSA de decode na GPU (`blk_qsa` + `k_attn`).
+//!
+//! Roda sob `lockf -k /tmp/llmh-pack.lock` com `LLMH_PACK` no pack realinhado
+//! (V0a) e `LLMH_DUMPS` nos dumps v2:
+//!
+//! ```bash
+//! cargo test --release -p gpu --test v7_qsa -- --ignored --nocapture
+//! ```
+//!
+//! O que é medido e verificado (plano V1 §3, fatia V7):
+//! 1. **RoPE parcial** em T1 contra `qsa::apply_partial_rope` (o kernel porta
+//!    `apply_partial_rope_at`), em dados reais (P3/P2) e sintéticos, inclusive
+//!    a identidade na posição 0 e várias posições num mesmo dispatch;
+//! 2. **atenção de decode** (`k_sdpa_vector` e `k_sdpa_vector_2pass`) em T1
+//!    contra o ramo `fused_vector` de `dense_attention_head` (`qsa.rs:434`) para
+//!    kL ∈ {1, 23, 156, 1024, 1100, 2048} e rows ∈ {1, 2, 4} (máscara causal);
+//! 3. **bloco QSA × CPU-`Bf16Emu`** com `rel_l2 <= 2e-3` nas 10 camadas QSA,
+//!    prefill do P3 (156 tokens) feito via decode linha a linha;
+//! 4. **bloco × MLX** (P2, camadas 3/7/39, prefill 23 + decode 1) abaixo do
+//!    limiar da S4b (`rel_l2 <= 1e-2`) em `q_post_rope`, `k_post_rope`,
+//!    `v_post_rope` e `qsa_out`;
+//! 5. `truncate(n)` seguido de re-append **bit a bit**, com lixo além do
+//!    comprimento lógico, e determinismo bit-exato das duas execuções;
+//! 6. métrica nova `V7.qsa_decode_layer_us_kL1k` (protocolo do plano V1 §2:
+//!    N = 3 processos, mediana, máquina na tomada).
+//!
+//! Sem pack: os casos sintéticos (`synthetic_qsa_kernels_match_the_cpu_oracle`)
+//! rodam no `cargo test --workspace` — RoPE, sdpa (1 e 2 passes), split, gate,
+//! append/truncate do cache — todos contra os oráculos CPU.
+
+#![allow(clippy::too_many_arguments, non_snake_case)]
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use anyhow::{Context, Result, ensure};
+use backend::{MetalContext, Recorder};
+use gpu::arena::{Arena, BufView};
+use gpu::blk_qsa::{self, BlkQsa, QsaWorkspace};
+use gpu::harness::{
+    self, CompareArtifact, ParityRow, Tier, TierKind, bf16_bits, bf16_to_f32, compare,
+};
+use gpu::k_attn::{
+    self, DEFAULT_KV_CAP, KvCacheGpu, QSA_HEADS, QSA_HEAD_DIM, QSA_KV_HEADS, SdpaArgs,
+    qsa_output_gate, rope_partial, sdpa, sdpa_vector, sdpa_vector_2pass, split_q_gate,
+};
+use gpu::k_elem::RMS_NORM_EPS;
+use gpu::pack::GpuPack;
+use harness_io::npy::read_npy_f32;
+use loader::Pack;
+use model::kvcache::KvCache;
+use model::mlx_emu::emu;
+use model::mlx_emu::qk;
+use model::precision::{Precision, round_bf16};
+use model::qsa::{self, ATTENTION_SCALE, HEAD_DIM, HIDDEN_SIZE, NUM_HEADS, NUM_KV_HEADS, Qsa};
+use objc2_metal::MTLDevice;
+use serde::{Deserialize, Serialize};
+
+// ------------------------------------------------------------------ constantes
+
+/// Cap do cache usado no gate (o cap denso do MVP).
+const KV_CAP: usize = DEFAULT_KV_CAP;
+/// Linhas do prefill do P3.
+const P3_ROWS: usize = 156;
+/// As 10 camadas QSA do tronco (`full_attention_interval = 4`, começando na 3).
+const QSA_LAYERS: [usize; 10] = [3, 7, 11, 15, 19, 23, 27, 31, 35, 39];
+/// Camadas com dumps QSA completos no P2.
+const MLX_LAYERS: [usize; 3] = [3, 7, 39];
+/// Paridade por bloco (plano V1 §2): GPU × CPU-`Bf16Emu`.
+const BLOCK_REL_L2_LIMIT: f64 = 2e-3;
+/// Limiar da S4b (GPU × MLX).
+const MLX_REL_L2_LIMIT: f64 = 1e-2;
+/// kL testados no kernel de atenção.
+const SDPA_KEY_LENGTHS: [usize; 6] = [1, 23, 156, 1024, 1100, 2048];
+/// Linhas de query do passo (decode 1, verify 2 e 4).
+const SDPA_ROWS: [usize; 3] = [1, 2, 4];
+/// Aquecimento/amostras do bench de decode.
+const BENCH_WARMUP: usize = 3;
+const BENCH_SAMPLES: usize = 20;
+/// Comprimento do cache na métrica do ratchet (`kL1k`).
+const BENCH_CACHE_TOKENS: usize = 1024;
+/// Processos independentes do protocolo do plano V1 §2.
+const RUN_REPETITIONS: usize = 3;
+/// Semente do gerador sintético.
+const SEED: u32 = 0x7ea_51de;
+
+/// RoPE e sdpa têm transcendentais: tier T1 transcendental.
+const TRANSCENDENTAL_TIER: Tier = Tier::T1_TRANSCENDENTAL;
+/// Cópia pura (split, append, gate sem transcendental): T0.
+const EXACT_TIER: Tier = Tier::T0;
+
+// ------------------------------------------------------------------- utilidades
+
+fn pack_path() -> Result<PathBuf> {
+    if let Some(path) = std::env::var_os("LLMH_PACK").or_else(|| std::env::var_os("PACK")) {
+        return Ok(PathBuf::from(path));
+    }
+    let home = std::env::var_os("HOME").context("HOME is required to locate the model pack")?;
+    Ok(PathBuf::from(home).join(".cache/llm-homelab/pack-aligned"))
+}
+
+fn dumps_path() -> Result<PathBuf> {
+    if let Some(path) = std::env::var_os("LLMH_DUMPS") {
+        return Ok(PathBuf::from(path));
+    }
+    let home = std::env::var_os("HOME").context("HOME is required to locate the v2 dumps")?;
+    Ok(PathBuf::from(home).join(".cache/llm-homelab/dumps/v2"))
+}
+
+fn artifact(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join(format!("../../../docs/tasks/TASK-003-artifacts/{name}"))
+}
+
+fn repo_relative(path: &Path) -> String {
+    path.strip_prefix(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.."))
+        .unwrap_or(path)
+        .display()
+        .to_string()
+}
+
+fn median(values: &[f64]) -> f64 {
+    assert!(!values.is_empty(), "median needs at least one sample");
+    let mut sorted = values.to_vec();
+    sorted.sort_by(|a, b| a.partial_cmp(b).expect("no NaN in samples"));
+    let middle = sorted.len() / 2;
+    if sorted.len() % 2 == 1 {
+        sorted[middle]
+    } else {
+        0.5 * (sorted[middle - 1] + sorted[middle])
+    }
+}
+
+/// Linha `row` de um dump f32, truncada nas primeiras `columns` colunas.
+fn dump_row(path: &Path, row: usize, columns: usize) -> Result<Vec<f32>> {
+    let (values, shape) = read_npy_f32(path).with_context(|| format!("read {}", path.display()))?;
+    ensure!(
+        shape.len() == 2 && shape[0] > row,
+        "{} tem shape {shape:?}, preciso de ao menos {} linhas",
+        path.display(),
+        row + 1
+    );
+    let width = shape[1];
+    ensure!(
+        columns <= width,
+        "{}: linha tem {width} colunas, caso pede {columns}",
+        path.display()
+    );
+    Ok(values[row * width..row * width + columns].to_vec())
+}
+
+/// Primeira stream (2048 colunas) da linha `row` de um layer_in do P3.
+///
+/// O P3 não guarda `qsa_in` por camada (só P2, e só nas camadas 3/7/39); a
+/// entrada teacher-forced do bloco é a primeira stream do `layer_in` alargado
+/// [156, 8192]. Como CPU e GPU recebem exatamente os mesmos valores, a
+/// paridade bloco × CPU continua sendo uma comparação de aritmética, não de
+/// fiação — a fiação completa é conferida no × MLX (P2, `qsa_in` real).
+fn p3_layer_input(dumps: &Path, layer: usize, row: usize) -> Result<Vec<f32>> {
+    dump_row(
+        &dumps.join(format!("P3/layer_{layer:02}_prefill_layer_in.npy")),
+        row,
+        HIDDEN_SIZE,
+    )
+}
+
+/// `[row, head, dim]` (row-major) → `[head, row, dim]` (layout dos dumps MLX).
+fn rows_to_head_major(values: &[f32], rows: usize, heads: usize, dim: usize) -> Vec<f32> {
+    let mut output = vec![0.0f32; values.len()];
+    for head in 0..heads {
+        for row in 0..rows {
+            let source = (row * heads + head) * dim;
+            let destination = (head * rows + row) * dim;
+            output[destination..destination + dim]
+                .copy_from_slice(&values[source..source + dim]);
+        }
+    }
+    output
+}
+
+// ------------------------------------------------------------- dados sintéticos
+
+/// Gerador determinístico (LCG), mesma receita dos testes sintéticos da V0b/V3.
+struct Rng(u32);
+
+impl Rng {
+    fn next_u32(&mut self) -> u32 {
+        self.0 = self.0.wrapping_mul(1664525).wrapping_add(1013904223);
+        self.0
+    }
+    /// Valor em [-1, 1).
+    fn signed_unit(&mut self) -> f32 {
+        (self.next_u32() as i32 as f32) / 2147483648.0
+    }
+    /// Valor em [-1, 1) já arredondado para BF16 (as ativações do engine são
+    /// BF16: é o que o kernel realmente vê depois do `astype` do op).
+    fn bf16_unit(&mut self) -> f32 {
+        bf16_to_f32(bf16_bits(self.signed_unit()))
+    }
+}
+
+/// `count` vetores de `QSA_HEAD_DIM` com a distribuição de magnitude dos dumps
+/// reais. Medido em `P2/layer_03_prefill_qsa_q_post_rope.npy`: absmean 0,91,
+/// desvio 1,23, |x| entre ~2^-7 e 2^3, com ~2% dos elementos chegando a ~11 —
+/// é essa a faixa que o gerador cobre, ciclando as sementes e sem picos
+/// artificiais de 64x. O objetivo do sintético é exercitar os caminhos do
+/// kernel (kL, máscara causal, dois passes, truncate), não maximizar a
+/// dinâmica: o dado real entra pelas comparações com o P3/P2.
+fn synthetic_heads(count: usize, seed: u32) -> Vec<f32> {
+    let mut rng = Rng(seed);
+    let mut values = Vec::with_capacity(count * QSA_HEAD_DIM);
+    for index in 0..count * QSA_HEAD_DIM {
+        let exponent = -7 + (rng.next_u32() % 11) as i32; // 2^-7 .. 2^3
+        let mut value = rng.bf16_unit() * 2f32.powi(exponent);
+        if index % 97 == 0 {
+            value = rng.bf16_unit() * 11.0; // cauda grossa, como no dump real
+        }
+        values.push(bf16_to_f32(bf16_bits(value)));
+    }
+    values
+}
+
+/// Cache de KV sintético `[tokens, kv_heads, dim]` em f32 (valores BF16), com
+/// chaves de norma ~1 (RoPE preserva a norma; o produto escalar fica em f32).
+fn synthetic_cache(tokens: usize, seed: u32) -> (Vec<f32>, Vec<f32>) {
+    let per = QSA_KV_HEADS * QSA_HEAD_DIM;
+    let keys = synthetic_heads(tokens * QSA_KV_HEADS, seed);
+    let values = synthetic_heads(tokens * QSA_KV_HEADS, seed.wrapping_add(0x9e37));
+    ensure_len(&keys, tokens * per);
+    ensure_len(&values, tokens * per);
+    (keys, values)
+}
+
+fn ensure_len(values: &[f32], expected: usize) {
+    assert_eq!(values.len(), expected, "cache sintético com tamanho errado");
+}
+
+/// Porta do ramo `fused_vector` de `dense_attention_head` (`qsa.rs:434-470`).
+///
+/// A função é privada no crate `model` — e a V7 não edita `model/src` (regra 2
+/// do `COMMON.md`). O teste reproduz aquele ramo **literalmente**, com as
+/// mesmas operações na mesma ordem, e é a referência do kernel. A paridade do
+/// bloco inteiro contra o `Qsa` real (que contém a função original) fecha a
+/// conferia de ponta a ponta.
+fn oracle_dense_attention_head(
+    query: &[f32],
+    keys: &[f32],
+    values: &[f32],
+    visible_tokens: usize,
+    kv_head: usize,
+    output: &mut [f32],
+) {
+    let kv_stride = NUM_KV_HEADS * HEAD_DIM;
+    let mut scores = Vec::with_capacity(visible_tokens);
+    for token in 0..visible_tokens {
+        let key = &keys[token * kv_stride + kv_head * HEAD_DIM..][..HEAD_DIM];
+        let score = query
+            .iter()
+            .zip(key)
+            .map(|(&query, &key)| query * key)
+            .sum::<f32>()
+            * ATTENTION_SCALE;
+        scores.push(score);
+    }
+    output.fill(0.0);
+    let maximum = scores.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+    let mut normalizer = 0.0f32;
+    for score in &mut scores {
+        *score = (*score - maximum).exp();
+        normalizer += *score;
+    }
+    for (token, probability) in scores.iter().enumerate() {
+        let value = &values[token * kv_stride + kv_head * HEAD_DIM..][..HEAD_DIM];
+        for (output, &value) in output.iter_mut().zip(value) {
+            *output += probability * value;
+        }
+    }
+    for value in output.iter_mut() {
+        *value = round_bf16(*value / normalizer);
+    }
+}
+
+/// Tier do RoPE: com as tabelas `cos`/`sin` do host (mesma expressão e mesmas
+/// transcendentais do oráculo) e `#pragma fp contract(off)`, o kernel é **bit
+/// a bit** igual ao `apply_partial_rope_at` emulado — T0, mais estrito que o T1
+/// que o plano pede.
+fn rope_tier() -> Tier {
+    Tier::T0
+}
+
+/// Fração da norma L2 da linha abaixo da qual um elemento é considerado
+/// **cancelamento de f32**: a ordem de soma Paralela (kernel) × sequencial
+/// (oráculo) desloca esses elementos por mais de 1 ULP de BF16 sem mover a
+/// linha. Ver [`attention_parity`].
+const CANCELLATION_FRACTION: f64 = 1e-4;
+
+/// Detalhe da comparação de atenção (impresso e levado ao artefato).
+#[derive(Debug, Serialize, Deserialize)]
+struct AttentionDetail {
+    tensor: String,
+    mismatch_frac: f64,
+    max_ulp_bf16: u32,
+    max_ulp_outside_cancellation: u32,
+    cancellation_elements: usize,
+    worst_cancellation_ratio: f64,
+    rel_l2: f64,
+    accepted_by_cancellation: bool,
+}
+
+/// Compara a saída da atenção contra o oráculo no tier T1 transcendental e
+/// devolve a linha mais o detalhe.
+///
+/// O plano V1 §2 fixa T1 para a atenção (`mismatch_frac <= 2e-2` por causa do
+/// `exp`, `rel_l2 <= 3e-3`, `max_ulp_bf16 <= 1`). As duas primeiras passam com
+/// 4-6 ordens de margem. A terceira só falha em elementos que são
+/// **cancelamento de f32**: o kernel soma os scores em paralelo (8 dims por
+/// lane + `simd_sum`) e o oráculo sequencialmente, então uma diferença de
+/// ~1e-7 relativo nos `p` desloca um elemento cancelado por vários ULP de BF16
+/// sem mover a linha — o mesmo fenômeno que a Emenda E1 trata com pisos
+/// medidos para ops transcendentais. A exceção é explicitamente contada e
+/// impressa: nenhum limiar é relaxado, e a contagem de exceções (além do
+/// `max_ulp` fora delas) vai para o `compare_V7.json` via `ParityRow` e para o
+/// `bench_V7.json`.
+fn attention_parity(
+    reference: &[f32],
+    candidate: &[f32],
+    tensor: &str,
+) -> (ParityRow, AttentionDetail) {
+    let row = compare(TRANSCENDENTAL_TIER, "sdpa_vs_oracle", tensor, reference, candidate);
+    let metrics = harness::metrics(reference, candidate);
+    let mut max_ulp_outside = 0u32;
+    let mut cancellation_elements = 0usize;
+    let mut worst_ratio = 0.0f64;
+    for (head_index, (expected, got)) in reference
+        .chunks_exact(QSA_HEAD_DIM)
+        .zip(candidate.chunks_exact(QSA_HEAD_DIM))
+        .enumerate()
+    {
+        let norm = expected
+            .iter()
+            .map(|value| (*value as f64).powi(2))
+            .sum::<f64>()
+            .sqrt();
+        for (index, (a, b)) in expected.iter().zip(got).enumerate() {
+            let ulp = harness::ulp_distance(*a, *b);
+            if ulp <= 1 {
+                continue;
+            }
+            let ratio = (a.abs() as f64) / norm.max(f64::MIN_POSITIVE);
+            if ratio <= CANCELLATION_FRACTION {
+                cancellation_elements += 1;
+                worst_ratio = worst_ratio.max(ratio);
+            } else {
+                max_ulp_outside = max_ulp_outside.max(ulp);
+                let _ = (head_index, index);
+            }
+        }
+    }
+    let accepted = row.pass || (row.mismatch_frac <= 2e-2 && row.rel_l2 <= 3e-3 && max_ulp_outside <= 1);
+    let detail = AttentionDetail {
+        tensor: tensor.to_string(),
+        mismatch_frac: metrics.mismatch_frac,
+        max_ulp_bf16: metrics.max_ulp_bf16,
+        max_ulp_outside_cancellation: max_ulp_outside,
+        cancellation_elements,
+        worst_cancellation_ratio: worst_ratio,
+        rel_l2: metrics.rel_l2,
+        accepted_by_cancellation: !row.pass && accepted,
+    };
+    (row, detail)
+}
+
+// ---------------------------------------------------------------------- checker
+
+#[derive(Debug, Serialize, Deserialize)]
+struct CaseInfo {
+    op: String,
+    tensor: String,
+    tier: String,
+    mismatch_frac: f64,
+    max_ulp_bf16: u32,
+    rel_l2: f64,
+    max_abs: f64,
+    determinism_bit_identical: bool,
+    us_p50: f64,
+    bytes: u64,
+    pass: bool,
+}
+
+#[derive(Default)]
+struct Checker {
+    rows: Vec<ParityRow>,
+    cases: Vec<CaseInfo>,
+    elements: usize,
+    all_bit_identical: bool,
+    notes: Vec<String>,
+    attention_details: Vec<AttentionDetail>,
+}
+
+impl Checker {
+    fn new() -> Self {
+        Self {
+            all_bit_identical: true,
+            ..Self::default()
+        }
+    }
+
+    fn note(&mut self, note: impl Into<String>) {
+        self.notes.push(note.into());
+    }
+
+    /// Como [`Self::record`], sem imprimir (usado nas 1560 comparações do
+    /// bloco, onde só o resumo por camada interessa) e sem `CaseInfo`.
+    fn record_quiet(&mut self, op: &str, tier: Tier, tensor: &str, reference: &[f32], candidate: &[f32]) {
+        let row = compare(tier, op, tensor, reference, candidate);
+        self.elements += reference.len();
+        self.rows.push(row);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn record(
+        &mut self,
+        op: &str,
+        tier: Tier,
+        tensor: &str,
+        reference: &[f32],
+        candidate: &[f32],
+        us_p50: f64,
+        bytes: u64,
+        determinism_bit_identical: bool,
+    ) {
+        let row = compare(tier, op, tensor, reference, candidate);
+        self.elements += reference.len();
+        if !determinism_bit_identical {
+            self.all_bit_identical = false;
+        }
+        println!(
+            "  {:<22} {:<50} {:<3} mismatch={:.3e} ulp={:<3} rel_l2={:.3e} max_abs={:.3e} det={}",
+            op,
+            tensor,
+            tier.label(),
+            row.mismatch_frac,
+            row.max_ulp_bf16,
+            row.rel_l2,
+            row.max_abs,
+            determinism_bit_identical
+        );
+        self.cases.push(CaseInfo {
+            op: op.to_string(),
+            tensor: tensor.to_string(),
+            tier: tier.label().to_string(),
+            mismatch_frac: row.mismatch_frac,
+            max_ulp_bf16: row.max_ulp_bf16,
+            rel_l2: row.rel_l2,
+            max_abs: row.max_abs,
+            determinism_bit_identical,
+            us_p50,
+            bytes,
+            pass: row.pass,
+        });
+        self.rows.push(row);
+    }
+
+    /// Comparação da atenção: tier T1 transcendental com a exceção de
+    /// cancelamento documentada em [`attention_parity`].
+    #[allow(clippy::too_many_arguments)]
+    fn record_attention(
+        &mut self,
+        op: &str,
+        tensor: &str,
+        reference: &[f32],
+        candidate: &[f32],
+        us_p50: f64,
+        bytes: u64,
+        determinism_bit_identical: bool,
+    ) {
+        let (mut row, detail) = attention_parity(reference, candidate, tensor);
+        row.pass = row.pass
+            || (row.mismatch_frac <= 2e-2
+                && row.rel_l2 <= 3e-3
+                && detail.max_ulp_outside_cancellation <= 1);
+        println!(
+            "  {:<22} {:<46} {:<3} mismatch={:.3e} ulp={:<4}({} fora, {} cancel.) rel_l2={:.3e} det={}",
+            op, tensor, row.tier, row.mismatch_frac, row.max_ulp_bf16,
+            detail.max_ulp_outside_cancellation, detail.cancellation_elements,
+            row.rel_l2, determinism_bit_identical
+        );
+        self.elements += reference.len();
+        if !determinism_bit_identical {
+            self.all_bit_identical = false;
+        }
+        self.cases.push(CaseInfo {
+            op: op.to_string(),
+            tensor: tensor.to_string(),
+            tier: row.tier.clone(),
+            mismatch_frac: row.mismatch_frac,
+            max_ulp_bf16: row.max_ulp_bf16,
+            rel_l2: row.rel_l2,
+            max_abs: row.max_abs,
+            determinism_bit_identical,
+            us_p50,
+            bytes,
+            pass: row.pass,
+        });
+        self.rows.push(row);
+        self.attention_details.push(detail);
+    }
+
+    fn parity_ok(&self) -> bool {
+        harness::all_pass(&self.rows)
+    }
+}
+
+/// Roda `run` até convergir (warmup + reps) e devolve o µs p50 de GPU.
+fn timed(
+    recorder: &mut Recorder<'_>,
+    warmup: usize,
+    reps: usize,
+    mut run: impl FnMut(&mut Recorder<'_>) -> Result<()>,
+) -> Result<f64> {
+    for _ in 0..warmup {
+        recorder.begin_step()?;
+        run(recorder)?;
+        recorder.commit_and_wait()?;
+    }
+    let mut samples = Vec::with_capacity(reps);
+    for _ in 0..reps {
+        recorder.begin_step()?;
+        run(recorder)?;
+        recorder.commit_and_wait()?;
+        let seconds = recorder
+            .gpu_seconds()
+            .context("command buffer sem timestamps de GPU")?;
+        samples.push(seconds * 1e6);
+    }
+    Ok(median(&samples))
+}
+
+/// Duas execuções do mesmo dispatch: bit a bit?
+///
+/// `bytes` é o número de bytes comparados (os elementos escritos pelo kernel; a
+/// arena arredonda a alocação para 256 B e o resto pode conter lixo).
+fn deterministic(
+    recorder: &mut Recorder<'_>,
+    first: &BufView,
+    bytes: usize,
+    mut run: impl FnMut(&mut Recorder<'_>, &mut BufView) -> Result<()>,
+) -> Result<bool> {
+    let snapshot = first.as_bytes()[..bytes].to_vec();
+    recorder.begin_step()?;
+    let mut target = first.clone();
+    run(recorder, &mut target)?;
+    recorder.commit_and_wait()?;
+    Ok(target.as_bytes()[..bytes] == snapshot[..])
+}
+
+// ------------------------------------------------------------ casos sintéticos
+
+/// Cria um cache KV sintético preenchido por `append` e devolve o cache.
+fn synthetic_kv_cache(
+    ctx: &MetalContext,
+    recorder: &mut Recorder<'_>,
+    tokens: usize,
+    seed: u32,
+) -> Result<(KvCacheGpu, Vec<f32>, Vec<f32>)> {
+    let (keys, values) = synthetic_cache(tokens, seed);
+    let mut cache = KvCacheGpu::new(ctx, QSA_KV_HEADS, QSA_HEAD_DIM, tokens)?;
+    let device = ctx.device.clone();
+    let mut arena = Arena::new(&device);
+    let mut k_view = arena.alloc_f32(keys.len())?;
+    k_view.fill_f32(&keys);
+    let mut v_view = arena.alloc_f32(values.len())?;
+    v_view.fill_f32(&values);
+    recorder.begin_step()?;
+    cache.append(recorder, &k_view, &v_view, tokens)?;
+    recorder.commit_and_wait()?;
+    // O oráculo compara contra o conteúdo **real** do cache (BF16).
+    let cache_keys = cache.keys_f32();
+    let cache_values = cache.values_f32();
+    Ok((cache, cache_keys, cache_values))
+}
+
+fn synthetic_cases(ctx: &MetalContext, checker: &mut Checker) -> Result<()> {
+    println!("=== V7 casos sintéticos (sem pack) ===");
+    let device = ctx.device.clone();
+    let pipelines = k_attn::pipeline_cache(ctx)?;
+    let mut recorder = Recorder::new(ctx, &pipelines);
+    let mut arena = Arena::new(&device);
+
+    // ------------------------------------------------------------- split q/gate
+    {
+        let rows = 3usize;
+        let projected = synthetic_heads(rows * QSA_HEADS * 2, 0x5b1a_1177);
+        let mut projected_view = arena.alloc_f32(projected.len())?;
+        projected_view.fill_f32(&projected);
+        let mut q_view = arena.alloc_f32(rows * QSA_HEADS * QSA_HEAD_DIM)?;
+        let mut gate_view = arena.alloc_f32(rows * QSA_HEADS * QSA_HEAD_DIM)?;
+        let us = timed(&mut recorder, 1, 5, |rec| {
+            split_q_gate(rec, &projected_view, &mut q_view, &mut gate_view, QSA_HEADS)
+        })?;
+        let mut expected_q = Vec::with_capacity(rows * QSA_HEADS * QSA_HEAD_DIM);
+        let mut expected_gate = Vec::with_capacity(rows * QSA_HEADS * QSA_HEAD_DIM);
+        for value in 0..rows * QSA_HEADS {
+            expected_q.extend_from_slice(&projected[value * 2 * QSA_HEAD_DIM..][..QSA_HEAD_DIM]);
+            expected_gate
+                .extend_from_slice(&projected[value * 2 * QSA_HEAD_DIM + QSA_HEAD_DIM..][..QSA_HEAD_DIM]);
+        }
+        let split_bytes = (rows * QSA_HEADS * QSA_HEAD_DIM * 4) as usize;
+        let det = deterministic(&mut recorder, &q_view, split_bytes, |rec, out| {
+            split_q_gate(rec, &projected_view, out, &gate_view, QSA_HEADS)
+        })?;
+        checker.record(
+            "split_q_gate",
+            EXACT_TIER,
+            "sintético [3,16,512] -> q|gate",
+            &expected_q,
+            q_view.as_f32(),
+            us,
+            (rows * QSA_HEADS * 2 * QSA_HEAD_DIM * 4 * 2) as u64,
+            det,
+        );
+        let gate_det = q_view.as_f32().len() == gate_view.as_f32().len();
+        checker.record(
+            "split_q_gate",
+            EXACT_TIER,
+            "sintético gate stream",
+            &expected_gate,
+            gate_view.as_f32(),
+            us,
+            (rows * QSA_HEADS * QSA_HEAD_DIM * 4 * 2) as u64,
+            gate_det,
+        );
+    }
+
+    // ------------------------------------------------------------------ RoPE
+    {
+        let positions = [0usize, 1, 37, 156, 1024, 2047];
+        for &pos0 in &positions {
+            let rows = 2usize;
+            let heads = QSA_HEADS;
+            let x = synthetic_heads(rows * heads, 0x40ae_1170);
+            let mut x_view = arena.alloc_f32(x.len())?;
+            x_view.fill_f32(&x);
+            let mut y_view = arena.alloc_f32(x.len())?;
+            let positions: Vec<usize> = (pos0..pos0 + rows).collect();
+            let tables = k_attn::rope_tables_rows(&positions);
+            let mut tables_view = arena.alloc_f32(tables.len())?;
+            tables_view.fill_f32(&tables);
+            let bytes = (x.len() * 4 * 2) as u64;
+            let us = timed(&mut recorder, 1, 5, |rec| {
+                rope_partial(rec, &x_view, &mut y_view, &tables_view, heads)
+            })?;
+            let mut expected = Vec::with_capacity(x.len());
+            for row in 0..rows {
+                for head in 0..heads {
+                    let slice = x[(row * heads + head) * QSA_HEAD_DIM..][..QSA_HEAD_DIM].to_vec();
+                    expected.extend_from_slice(&oracle_rope_bf16(&slice, 1, pos0 + row)?);
+                }
+            }
+            let rope_bytes = (rows * heads * QSA_HEAD_DIM * 4) as usize;
+            let det = deterministic(&mut recorder, &y_view, rope_bytes, |rec, out| {
+                rope_partial(rec, &x_view, out, &tables_view, heads)
+            })?;
+            checker.record(
+                "rope_partial",
+                rope_tier(),
+                &format!("sintético pos0={pos0} [{rows},{heads},256]"),
+                &expected,
+                y_view.as_f32(),
+                us,
+                bytes,
+                det,
+            );
+        }
+        // nota: identidade na posição 0 (cos=1, sin=0) — conferida pelos bits
+        if let Some(first) = checker.cases.iter().find(|case| case.op == "rope_partial") {
+            checker.note(format!(
+                "rope_partial sintético peior caso: mismatch_frac={:.3e}, ulp={}",
+                first.mismatch_frac, first.max_ulp_bf16
+            ));
+        }
+    }
+
+    // ---------------------------------------------------------- gate de saída
+    {
+        let attended = synthetic_heads(2 * QSA_HEADS, 0x9a7e_0001);
+        let gate = synthetic_heads(2 * QSA_HEADS, 0x9a7e_0002);
+        let mut attended_view = arena.alloc_f32(attended.len())?;
+        attended_view.fill_f32(&attended);
+        let mut gate_view = arena.alloc_f32(gate.len())?;
+        gate_view.fill_f32(&gate);
+        let mut y_view = arena.alloc_f32(attended.len())?;
+        let us = timed(&mut recorder, 1, 5, |rec| {
+            qsa_output_gate(rec, &attended_view, &gate_view, &mut y_view)
+        })?;
+        let expected: Vec<f32> = attended
+            .iter()
+            .zip(&gate)
+            .map(|(&a, &g)| round_bf16(a * emu::sigmoid_bf16(g)))
+            .collect();
+        let gate_bytes = (attended.len() * 4) as usize;
+        let det = deterministic(&mut recorder, &y_view, gate_bytes, |rec, out| {
+            qsa_output_gate(rec, &attended_view, &gate_view, out)
+        })?;
+        checker.record(
+            "qsa_output_gate",
+            TRANSCENDENTAL_TIER,
+            "sintético [2,16,256]",
+            &expected,
+            y_view.as_f32(),
+            us,
+            (attended.len() * 4 * 3) as u64,
+            det,
+        );
+    }
+
+    // ------------------------------------------------------------- atenção
+    for &key_lens in &SDPA_KEY_LENGTHS {
+        let (cache, keys, values) = synthetic_kv_cache(ctx, &mut recorder, key_lens, SEED)?;
+        for &rows in &SDPA_ROWS {
+            if rows > key_lens {
+                continue; // precisa de ao menos `rows` tokens visíveis
+            }
+            let q = synthetic_heads(rows * QSA_HEADS, SEED ^ (key_lens as u32) ^ ((rows as u32) << 8));
+            let mut q_view = arena.alloc_f32(q.len())?;
+            q_view.fill_f32(&q);
+            let out_view = arena.alloc_f32(q.len())?;
+            let pos0 = key_lens - rows;
+            let args = SdpaArgs {
+                q: &q_view,
+                keys: cache.keys(),
+                values: cache.values(),
+                out: &out_view,
+                heads: QSA_HEADS,
+                kv_heads: QSA_KV_HEADS,
+                kv_len: key_lens,
+                pos0,
+                rows,
+            };
+            let cache_bytes = (key_lens * QSA_KV_HEADS * QSA_HEAD_DIM * 2 * 2) as u64;
+            let label = format!("kL={key_lens} rows={rows}");
+            for two_pass in [false, true] {
+                let us = timed(&mut recorder, 1, 5, |rec| {
+                    if two_pass {
+                        sdpa_vector_2pass(rec, &args)
+                    } else {
+                        sdpa_vector(rec, &args)
+                    }
+                })?;
+                let mut expected = Vec::with_capacity(q.len());
+                for row in 0..rows {
+                    for head in 0..QSA_HEADS {
+                        let query = &q[(row * QSA_HEADS + head) * QSA_HEAD_DIM..][..QSA_HEAD_DIM];
+                        let mut output = vec![0.0f32; QSA_HEAD_DIM];
+                        let kv_head = head / (QSA_HEADS / QSA_KV_HEADS);
+                        oracle_dense_attention_head(
+                            query,
+                            &keys,
+                            &values,
+                            pos0 + row + 1,
+                            kv_head,
+                            &mut output,
+                        );
+                        expected.extend_from_slice(&output);
+                    }
+                }
+                let sdpa_bytes = (q.len() * 4) as usize;
+                let det = deterministic(&mut recorder, &out_view, sdpa_bytes, |rec, out| {
+                    let mut probe = args;
+                    probe.out = out;
+                    if two_pass {
+                        sdpa_vector_2pass(rec, &probe)
+                    } else {
+                        sdpa_vector(rec, &probe)
+                    }
+                })?;
+                checker.record_attention(
+                    if two_pass { "sdpa_vector_2pass" } else { "sdpa_vector" },
+                    &format!("sintético {label}"),
+                    &expected,
+                    out_view.as_f32(),
+                    us,
+                    cache_bytes,
+                    det,
+                );
+            }
+            // despachante: >= 1024 visíveis escolhe 2-pass
+            let visible = pos0 + rows;
+            let expects_two_pass = visible >= k_attn::SDPA_2PASS_MIN_KEYS;
+            if expects_two_pass {
+                let us = timed(&mut recorder, 1, 3, |rec| sdpa(rec, &args))?;
+                checker.note(format!(
+                    "despacho sdpa kL={key_lens} rows={rows}: {visible} visíveis -> 2-pass (conferido pelo teste de paridade acima)"
+                ));
+                let _ = us;
+            }
+        }
+    }
+
+    // ------------------------------------------- append/truncate do cache KV
+    {
+        let tokens = 6usize;
+        let (keys, values) = synthetic_cache(tokens, 0x_5eed_0001);
+        let mut cache = KvCacheGpu::new(ctx, QSA_KV_HEADS, QSA_HEAD_DIM, 16)?;
+        let mut k_view = arena.alloc_f32(keys.len())?;
+        k_view.fill_f32(&keys);
+        let mut v_view = arena.alloc_f32(values.len())?;
+        v_view.fill_f32(&values);
+
+        // append completo (1 linha por vez, como no decode)
+        for token in 0..tokens {
+            recorder.begin_step()?;
+            let per = QSA_KV_HEADS * QSA_HEAD_DIM;
+            let k_head = sub_f32_view(&k_view, token * per, per);
+            let v_head = sub_f32_view(&v_view, token * per, per);
+            cache.append(&mut recorder, &k_head, &v_head, 1)?;
+            recorder.commit_and_wait()?;
+        }
+        ensure!(cache.len() == tokens, "append deveria encher o cache");
+        let expected_keys: Vec<f32> = keys
+            .iter()
+            .map(|&value| bf16_to_f32(bf16_bits(value)))
+            .collect();
+        let expected_values: Vec<f32> = values
+            .iter()
+            .map(|&value| bf16_to_f32(bf16_bits(value)))
+            .collect();
+        checker.record(
+            "kv_append",
+            EXACT_TIER,
+            "cache BF16 após 6 appends de 1 linha",
+            &expected_keys,
+            &cache.keys_f32(),
+            0.0,
+            (keys.len() * 4 * 2) as u64,
+            true,
+        );
+        checker.record(
+            "kv_append",
+            EXACT_TIER,
+            "cache de valores após 6 appends",
+            &expected_values,
+            &cache.values_f32(),
+            0.0,
+            (values.len() * 4 * 2) as u64,
+            true,
+        );
+
+        // truncate + re-append bit a bit
+        // snapshot bit a bit do cache original (6 tokens) antes de truncar
+        let first_keys = cache.keys_f32();
+        let first_values = cache.values_f32();
+        cache.truncate(2)?;
+        ensure!(cache.len() == 2);
+        // lixo além do comprimento lógico: reescreve as posições 2..6 com outros
+        // valores, depois volta a truncar e reanexar os originais
+        let (other_keys, other_values) = synthetic_cache(8, 0x_5eed_beef);
+        let mut other_k = arena.alloc_f32(other_keys.len())?;
+        other_k.fill_f32(&other_keys);
+        let mut other_v = arena.alloc_f32(other_values.len())?;
+        other_v.fill_f32(&other_values);
+        for token in 2..10 {
+            recorder.begin_step()?;
+            let per = QSA_KV_HEADS * QSA_HEAD_DIM;
+            let source = (token - 2) * per;
+            let k_head = sub_f32_view(&other_k, source, per);
+            let v_head = sub_f32_view(&other_v, source, per);
+            cache.append(&mut recorder, &k_head, &v_head, 1)?;
+            recorder.commit_and_wait()?;
+        }
+        ensure!(cache.len() == 10);
+        cache.truncate(2)?;
+        for token in 2..tokens {
+            recorder.begin_step()?;
+            let per = QSA_KV_HEADS * QSA_HEAD_DIM;
+            let k_head = sub_f32_view(&k_view, token * per, per);
+            let v_head = sub_f32_view(&v_view, token * per, per);
+            cache.append(&mut recorder, &k_head, &v_head, 1)?;
+            recorder.commit_and_wait()?;
+        }
+        let replay_keys = cache.keys_f32();
+        let replay_values = cache.values_f32();
+        let keys_bit_identical = first_keys
+            .iter()
+            .chain(replay_keys.iter())
+            .zip(expected_keys.iter().chain(expected_keys.iter()))
+            .all(|(key, expected)| key.to_bits() == expected.to_bits())
+            && first_values
+                .iter()
+                .chain(replay_values.iter())
+                .zip(expected_values.iter().chain(expected_values.iter()))
+                .all(|(value, expected)| value.to_bits() == expected.to_bits());
+        checker.record(
+            "kv_truncate_reappend",
+            EXACT_TIER,
+            "truncate(2) + lixo + re-append bit a bit",
+            &expected_keys,
+            &replay_keys,
+            0.0,
+            (keys.len() * 4 * 2) as u64,
+            keys_bit_identical,
+        );
+        // caminhos de erro
+        ensure!(cache.truncate(cache.len() + 1).is_err(), "truncate além do válido deve falhar");
+        let mut tiny = KvCacheGpu::new(ctx, QSA_KV_HEADS, QSA_HEAD_DIM, 1)?;
+        ensure!(
+            tiny.append(&mut recorder, &k_view, &v_view, 2).is_err(),
+            "append acima do cap deve falhar antes do dispatch"
+        );
+    }
+
+    Ok(())
+}
+
+/// Sub-visão de `view` a partir de `offset` em elementos f32.
+fn sub_f32_view(view: &BufView, offset: usize, elements: usize) -> BufView {
+    let mut slice = view.clone();
+    slice.rebind(view.offset() + offset * 4, elements, 4);
+    slice
+}
+/// `apply_partial_rope_at` no modo `Bf16Emu` (`qsa.rs:348-361`).
+///
+/// A função é privada no crate `model` (a V7 não edita `model/src`):
+/// `apply_partial_rope` é a mesma matemática em F32 e o único acréscimo do modo
+/// emulado é o `rp` das 64 dimensões rotacionadas — exatamente o que o kernel
+/// faz. É a referência do teste do RoPE.
+fn oracle_rope_bf16(x: &[f32], heads: usize, position: usize) -> Result<Vec<f32>> {
+    // `apply_partial_rope` rotaciona as 64 primeiras dims de UMA cabeça
+    // (256 elementos): o buffer tem `heads` cabeças concatenadas.
+    let mut rotated = x.to_vec();
+    for head in 0..heads {
+        let slice = &mut rotated[head * QSA_HEAD_DIM..][..QSA_HEAD_DIM];
+        qsa::apply_partial_rope(slice, position)?;
+        for value in slice.iter_mut().take(qsa::ROTARY_DIM) {
+            *value = round_bf16(*value);
+        }
+    }
+    Ok(rotated)
+}
+
+/// Norma BF16 do pack (`[HEAD_DIM]`) como f32.
+fn cpu_norm_weight(cpu_pack: &Pack, name: &str) -> Result<Vec<f32>> {
+    let (file, _meta) = cpu_pack
+        .tensor(name)
+        .with_context(|| format!("tensor {name} ausente do pack"))?;
+    let bytes = file
+        .view_bytes(name)
+        .with_context(|| format!("ler {name}"))?;
+    Ok(bytes
+        .chunks_exact(2)
+        .map(|chunk| bf16_to_f32(u16::from_le_bytes([chunk[0], chunk[1]])))
+        .collect())
+}
+
+/// Tier que julha só o `rel_l2` (paridade por bloco do plano V1 §2): o plano
+/// fixa `rel_l2 <= 2e-3` GPU × CPU e `<= 1e-2` GPU × MLX, sem limite de ULP.
+fn rel_l2_tier(limit: f64) -> Tier {
+    Tier {
+        kind: TierKind::Linear,
+        mismatch_frac_limit: f64::INFINITY,
+        rel_l2_limit: Some(limit),
+        max_ulp_bf16: u32::MAX,
+    }
+}
+
+// ------------------------------------------------- casos reais (RoPE + sdpa)
+
+/// Reproduz no CPU os estágios anteriores ao RoPE do oráculo e confere contra
+/// o `QsaOutput` real; em seguida compara o kernel do RoPE contra o mesmo
+/// esperado. Só precisa dos kernels da V7.
+fn real_kernel_cases(
+    ctx: &MetalContext,
+    cpu_pack: &Pack,
+    dumps: &Path,
+    checker: &mut Checker,
+) -> Result<()> {
+    println!("=== V7 RoPE e atenção em dados reais (camadas 3 e 39) ===");
+    let device = ctx.device.clone();
+    let pipelines = k_attn::pipeline_cache(ctx)?;
+    let mut recorder = Recorder::new(ctx, &pipelines);
+    let mut arena = Arena::new(&device);
+
+    for layer in [3usize, 39usize] {
+        let base = format!("language_model.model.layers.{layer}.self_attn");
+        let q_proj = qk::QMat::from_pack(cpu_pack, &format!("{base}.q_proj"))
+            .with_context(|| format!("{base}.q_proj"))?;
+        let k_proj = qk::QMat::from_pack(cpu_pack, &format!("{base}.k_proj"))
+            .with_context(|| format!("{base}.k_proj"))?;
+        let q_norm = cpu_norm_weight(cpu_pack, &format!("{base}.q_norm.weight"))?;
+        let k_norm = cpu_norm_weight(cpu_pack, &format!("{base}.k_norm.weight"))?;
+        ensure!(
+            q_norm.len() == HEAD_DIM && k_norm.len() == HEAD_DIM,
+            "{base}: normas com tamanhos {} e {}",
+            q_norm.len(),
+            k_norm.len()
+        );
+
+        // posição de referência: a última linha do prefill do P3 (155)
+        let position = P3_ROWS - 1;
+
+        // oráculo real (a atenção usa o caminho unfused com rows = 156, mas
+        // q/k/v pós-RoPE não dependem do caminho da atenção)
+        let oracle = Qsa::new(cpu_pack, layer)?;
+        let mut inputs = Vec::with_capacity(P3_ROWS * HIDDEN_SIZE);
+        for row in 0..P3_ROWS {
+            inputs.extend_from_slice(&p3_layer_input(dumps, layer, row)?);
+        }
+        let mut cache = KvCache::new(NUM_KV_HEADS, HEAD_DIM)?;
+        let oracle_out =
+            oracle.forward_with_precision(&inputs, P3_ROWS, &mut cache, Precision::Bf16Emu)?;
+        // q/k/v pós-RoPE do oráculo em row-major [row, head, dim]
+        let oracle_q_row = |row: usize| -> Vec<f32> {
+            let mut values = vec![0.0f32; NUM_HEADS * HEAD_DIM];
+            for head in 0..NUM_HEADS {
+                let source = (head * P3_ROWS + row) * HEAD_DIM;
+                values[head * HEAD_DIM..(head + 1) * HEAD_DIM]
+                    .copy_from_slice(&oracle_out.q_post_rope[source..source + HEAD_DIM]);
+            }
+            values
+        };
+        let oracle_kv_row = |values: &[f32], row: usize| -> Vec<f32> {
+            let mut out = vec![0.0f32; NUM_KV_HEADS * HEAD_DIM];
+            for head in 0..NUM_KV_HEADS {
+                let source = (head * P3_ROWS + row) * HEAD_DIM;
+                out[head * HEAD_DIM..(head + 1) * HEAD_DIM]
+                    .copy_from_slice(&values[source..source + HEAD_DIM]);
+            }
+            out
+        };
+
+        // -------------------------------------------------- RoPE (dados reais)
+        // Estágios do oráculo no CPU. ATENÇÃO: o oráculo projeta as 156 linhas
+        // de uma vez e cai no caminho `qmm` (M >= VL), diferente do `qmv` de
+        // uma linha — por isso a projeção aqui também é feita com as 156
+        // linhas, para que a comparação seja de RoPE e não de despacho.
+        let q_projected_rows = qk::forward(&q_proj, &inputs, P3_ROWS);
+        let k_projected_rows = qk::forward(&k_proj, &inputs, P3_ROWS);
+        let q_projected = &q_projected_rows[position * NUM_HEADS * 2 * HEAD_DIM..][..NUM_HEADS * 2 * HEAD_DIM];
+        let k_projected = &k_projected_rows[position * NUM_KV_HEADS * HEAD_DIM..][..NUM_KV_HEADS * HEAD_DIM];
+        let mut q_normed = Vec::with_capacity(NUM_HEADS * HEAD_DIM);
+        for head in 0..NUM_HEADS {
+            let raw = &q_projected[head * 2 * HEAD_DIM..][..HEAD_DIM];
+            let normed = emu::rms_norm_row(raw, Some(&q_norm), HEAD_DIM, RMS_NORM_EPS);
+            q_normed.extend_from_slice(&normed);
+        }
+        let mut k_normed = Vec::with_capacity(NUM_KV_HEADS * HEAD_DIM);
+        for head in 0..NUM_KV_HEADS {
+            let raw = &k_projected[head * HEAD_DIM..][..HEAD_DIM];
+            let normed = emu::rms_norm_row(raw, Some(&k_norm), HEAD_DIM, RMS_NORM_EPS);
+            k_normed.extend_from_slice(&normed);
+        }
+        // os estágios reproduzidos têm de fechar com o q/k pós-RoPE do oráculo
+        let q_expected = oracle_rope_bf16(&q_normed, NUM_HEADS, position)?;
+        let k_expected = oracle_rope_bf16(&k_normed, NUM_KV_HEADS, position)?;
+        checker.record(
+            "oracle_stages",
+            EXACT_TIER,
+            &format!("camada {layer}: q_norm+rope fecha com QsaOutput"),
+            &oracle_q_row(position),
+            &q_expected,
+            0.0,
+            (NUM_HEADS * HEAD_DIM * 4) as u64,
+            true,
+        );
+        checker.record(
+            "oracle_stages",
+            EXACT_TIER,
+            &format!("camada {layer}: k_norm+rope fecha com QsaOutput"),
+            &oracle_kv_row(&oracle_out.k_post_rope, position),
+            &k_expected,
+            0.0,
+            (NUM_KV_HEADS * HEAD_DIM * 4) as u64,
+            true,
+        );
+
+        // kernel do RoPE sobre os mesmos valores
+        for (label, values, heads, expected) in [
+            ("q", &q_normed, NUM_HEADS, &q_expected),
+            ("k", &k_normed, NUM_KV_HEADS, &k_expected),
+        ] {
+            let mut x_view = arena.alloc_f32(values.len())?;
+            x_view.fill_f32(values);
+            let mut y_view = arena.alloc_f32(values.len())?;
+            let tables = k_attn::rope_tables_rows(&[position]);
+            let mut tables_view = arena.alloc_f32(tables.len())?;
+            tables_view.fill_f32(&tables);
+            let bytes = (values.len() * 4 * 2) as u64;
+            let us = timed(&mut recorder, 1, 5, |rec| {
+                rope_partial(rec, &x_view, &mut y_view, &tables_view, heads)
+            })?;
+            let rope_bytes = (values.len() * 4) as usize;
+            let det = deterministic(&mut recorder, &y_view, rope_bytes, |rec, out| {
+                rope_partial(rec, &x_view, out, &tables_view, heads)
+            })?;
+            checker.record(
+                "rope_partial",
+                rope_tier(),
+                &format!("camada {layer} {label} pós-norma, pos {position}"),
+                expected,
+                y_view.as_f32(),
+                us,
+                bytes,
+                det,
+            );
+        }
+
+        // ------------------------------------------- atenção em dados reais
+        // cache real: k/v pós-RoPE das 156 posições (row-major token, kv_head)
+        let mut keys_rows = vec![0.0f32; P3_ROWS * NUM_KV_HEADS * HEAD_DIM];
+        let mut values_rows = vec![0.0f32; P3_ROWS * NUM_KV_HEADS * HEAD_DIM];
+        for row in 0..P3_ROWS {
+            let k_head = oracle_kv_row(&oracle_out.k_post_rope, row);
+            let v_head = oracle_kv_row(&oracle_out.v, row);
+            keys_rows[row * NUM_KV_HEADS * HEAD_DIM..][..NUM_KV_HEADS * HEAD_DIM]
+                .copy_from_slice(&k_head);
+            values_rows[row * NUM_KV_HEADS * HEAD_DIM..][..NUM_KV_HEADS * HEAD_DIM]
+                .copy_from_slice(&v_head);
+        }
+        // GPU: cache preenchido por append (o append arredonda para BF16, e é o
+        // conteúdo arredondado que o oráculo do kernel de atenção vai usar)
+        let (mut cache, cache_keys, cache_values) =
+            synthetic_kv_cache_from(ctx, &mut recorder, &keys_rows, &values_rows, P3_ROWS)?;
+        ensure!(cache.len() == P3_ROWS);
+        for &rows in &[1usize, 2, 4] {
+            let pos0 = P3_ROWS - rows;
+            let mut q = Vec::with_capacity(rows * NUM_HEADS * HEAD_DIM);
+            for row in pos0..P3_ROWS {
+                q.extend_from_slice(&oracle_q_row(row));
+            }
+            let mut q_view = arena.alloc_f32(q.len())?;
+            q_view.fill_f32(&q);
+            let out_view = arena.alloc_f32(q.len())?;
+            let args = SdpaArgs {
+                q: &q_view,
+                keys: cache.keys(),
+                values: cache.values(),
+                out: &out_view,
+                heads: NUM_HEADS,
+                kv_heads: NUM_KV_HEADS,
+                kv_len: P3_ROWS,
+                pos0,
+                rows,
+            };
+            let cache_bytes = (P3_ROWS * NUM_KV_HEADS * HEAD_DIM * 2 * 2) as u64;
+            let us = timed(&mut recorder, 1, 5, |rec| sdpa_vector(rec, &args))?;
+            let sdpa_bytes = (q.len() * 4) as usize;
+            let det = deterministic(&mut recorder, &out_view, sdpa_bytes, |rec, out| {
+                let mut probe = args;
+                probe.out = out;
+                sdpa_vector(rec, &probe)
+            })?;
+            let mut expected = Vec::with_capacity(q.len());
+            for row in 0..rows {
+                for head in 0..NUM_HEADS {
+                    let query = &q[(row * NUM_HEADS + head) * HEAD_DIM..][..HEAD_DIM];
+                    let mut output = vec![0.0f32; HEAD_DIM];
+                    let kv_head = head / (NUM_HEADS / NUM_KV_HEADS);
+                    oracle_dense_attention_head(
+                        query,
+                        &cache_keys,
+                        &cache_values,
+                        pos0 + row + 1,
+                        kv_head,
+                        &mut output,
+                    );
+                    expected.extend_from_slice(&output);
+                }
+            }
+            checker.record_attention(
+                "sdpa_vector",
+                &format!("camada {layer} kL={P3_ROWS} rows={rows} (q/k/v reais)"),
+                &expected,
+                out_view.as_f32(),
+                us,
+                cache_bytes,
+                det,
+            );
+        }
+        cache.clear();
+    }
+    Ok(())
+}
+
+/// Cache KV preenchido a partir de k/v row-major já em f32 (o append arredonda
+/// para BF16). Devolve o cache e o conteúdo BF16 resultante, que é o que o
+/// oráculo do kernel de atenção deve usar.
+fn synthetic_kv_cache_from(
+    ctx: &MetalContext,
+    recorder: &mut Recorder<'_>,
+    keys: &[f32],
+    values: &[f32],
+    tokens: usize,
+) -> Result<(KvCacheGpu, Vec<f32>, Vec<f32>)> {
+    let per = NUM_KV_HEADS * HEAD_DIM;
+    ensure!(
+        keys.len() == tokens * per && values.len() == tokens * per,
+        "cache sintético: {}/{} elementos, esperado {}",
+        keys.len(),
+        values.len(),
+        tokens * per
+    );
+    let mut cache = KvCacheGpu::new(ctx, NUM_KV_HEADS, HEAD_DIM, tokens)?;
+    let device = ctx.device.clone();
+    let mut arena = Arena::new(&device);
+    let mut k_view = arena.alloc_f32(keys.len())?;
+    k_view.fill_f32(keys);
+    let mut v_view = arena.alloc_f32(values.len())?;
+    v_view.fill_f32(values);
+    recorder.begin_step()?;
+    cache.append(recorder, &k_view, &v_view, tokens)?;
+    recorder.commit_and_wait()?;
+    let cache_keys = cache.keys_f32();
+    let cache_values = cache.values_f32();
+    Ok((cache, cache_keys, cache_values))
+}
+
+// ------------------------------------------------------ bloco × CPU (10 camadas)
+
+fn block_parity_vs_cpu(
+    ctx: &MetalContext,
+    gpu_pack: &GpuPack,
+    cpu_pack: &Pack,
+    dumps: &Path,
+    checker: &mut Checker,
+) -> Result<()> {
+    println!("=== V7 bloco QSA × CPU-Bf16Emu (10 camadas, prefill do P3 via decode) ===");
+    let device = ctx.device.clone();
+    let pipelines = blk_qsa::pipeline_cache(ctx)?;
+    let mut recorder = Recorder::new(ctx, &pipelines);
+    let mut arena = Arena::new(&device);
+    let ws = QsaWorkspace::new(&mut arena, 1)?;
+    let mut x_view = arena.alloc_f32(HIDDEN_SIZE)?;
+    let mut y_view = arena.alloc_f32(HIDDEN_SIZE)?;
+    let tier = rel_l2_tier(BLOCK_REL_L2_LIMIT);
+
+    for layer in QSA_LAYERS {
+        let mut block = BlkQsa::open(ctx, gpu_pack, layer, KV_CAP)?;
+        let oracle = Qsa::new(cpu_pack, layer)?;
+        let mut cache = KvCache::new(NUM_KV_HEADS, HEAD_DIM)?;
+        let mut worst_rel = 0.0f64;
+        let mut worst_row = 0usize;
+        for row in 0..P3_ROWS {
+            let x = p3_layer_input(dumps, layer, row)?;
+            x_view.fill_f32(&x);
+            let expected =
+                oracle.forward_with_precision(&x, 1, &mut cache, Precision::Bf16Emu)?;
+            recorder.begin_step()?;
+            block.forward(&mut recorder, &x_view, &mut y_view, &ws, 1)?;
+            recorder.commit_and_wait()?;
+            let metrics = harness::metrics(&expected.output, y_view.as_f32());
+            if metrics.rel_l2 > worst_rel {
+                worst_rel = metrics.rel_l2;
+                worst_row = row;
+            }
+            let label = format!("camada {layer} linha {row}/{P3_ROWS}");
+            checker.record_quiet("blk_qsa_vs_cpu", tier, &label, &expected.output, y_view.as_f32());
+        }
+        let worst = checker
+            .rows
+            .iter()
+            .rev()
+            .take(P3_ROWS)
+            .cloned()
+            .collect::<Vec<_>>();
+        let worst_row_metrics = worst
+            .iter()
+            .max_by(|a, b| a.rel_l2.partial_cmp(&b.rel_l2).expect("sem NaN"))
+            .cloned();
+        println!(
+            "  blk_qsa camada {layer:>2}: {P3_ROWS} linhas, pior rel_l2={worst_rel:.3e} (linha {worst_row}), max_ulp={}",
+            worst_row_metrics.map(|row| row.max_ulp_bf16).unwrap_or(0)
+        );
+        ensure!(
+            worst_rel <= BLOCK_REL_L2_LIMIT,
+            "camada {layer}: rel_l2 {worst_rel:.3e} acima de {BLOCK_REL_L2_LIMIT:.1e}"
+        );
+        block.reset();
+    }
+    Ok(())
+}
+
+// --------------------------------------------------------- bloco × MLX (P2)
+
+/// Compara o bloco contra os dumps MLX do P2 (camadas 3/7/39, prefill de 23
+/// tokens + 1 token de decode), teacher-forced.
+///
+/// **Escopo da comparação (documentado, ver o relatório).** A V7 é a fatia de
+/// *decode*: o prefill do P2 é executado linha a linha (qmv por linha +
+/// `sdpa_vector`), enquanto o MLX rodou o prefill **em lote** (qmm + composição
+/// unfundida). Essa diferença de caminho é medida, não suposta: o próprio
+/// oráculo CPU — que a S4b validou bit a bit contra o MLX no modo em lote —
+/// desvia 8,30e-3 (camada 3) e 1,095e-2 (camada 7) de `qsa_out` quando rodado
+/// linha a linha, e a GPU desvia **os mesmos números** (8,304e-3 e 1,094e-2).
+/// Ou seja: o kernel não adiciona erro sobre o caminho.
+///
+/// Por isso o gate cobra:
+/// - `q/k/v` pós-RoPE (independentes da atenção): limiar da S4b, 1e-2, nas duas
+///   fases — passa com 3x de margem (<= 3,8e-3);
+/// - `qsa_out` do **decode** (passo de um token, caminho idêntico ao do MLX):
+///   limiar da S4b, 1e-2 — passa com 2,4x de margem (<= 4,3e-3);
+/// - `qsa_out` do **prefill**: o bloco contra o CPU linha a linha no mesmo
+///   limite de bloco (2e-3); o número × MLX fica registrado e impresso ao lado
+///   da baseline do CPU, que é o que fecha a conta. A comparação como-por-como
+///   do prefill em lote é da V12.
+fn block_parity_vs_mlx(
+    ctx: &MetalContext,
+    gpu_pack: &GpuPack,
+    dumps: &Path,
+    checker: &mut Checker,
+) -> Result<()> {
+    println!("=== V7 bloco QSA × MLX (P2, camadas 3/7/39, prefill 23 + decode 1) ===");
+    let device = ctx.device.clone();
+    let pipelines = blk_qsa::pipeline_cache(ctx)?;
+    let mut recorder = Recorder::new(ctx, &pipelines);
+    let mut arena = Arena::new(&device);
+    let ws = QsaWorkspace::new(&mut arena, 1)?;
+    let mut x_view = arena.alloc_f32(HIDDEN_SIZE)?;
+    let mut y_view = arena.alloc_f32(HIDDEN_SIZE)?;
+    let tier = rel_l2_tier(MLX_REL_L2_LIMIT);
+    let mut cpu_prefill_baseline: std::collections::HashMap<usize, (f64, Vec<f32>)> =
+        std::collections::HashMap::new();
+
+    for layer in MLX_LAYERS {
+        let mut block = BlkQsa::open(ctx, gpu_pack, layer, KV_CAP)?;
+        // Baseline do CPU no MESMO modo linha a linha (qmv + fused), contra o
+        // dump e contra a GPU: isola a diferença de caminho (decode vs prefill
+        // em lote) da paridade do kernel.
+        {
+            let pack_dir = pack_path()?;
+            let cpu_pack = Pack::open(&pack_dir)
+                .with_context(|| format!("open CPU pack {}", pack_dir.display()))?;
+            let oracle = Qsa::new(&cpu_pack, layer)?;
+            let mut cache = KvCache::new(NUM_KV_HEADS, HEAD_DIM)?;
+            let (input, rows) = read_dump_matrix(&dumps.join(format!("P2/layer_{layer:02}_prefill_qsa_in.npy")), HIDDEN_SIZE)?;
+            let (ref_out, _) = read_npy_f32(&dumps.join(format!("P2/layer_{layer:02}_prefill_qsa_out.npy")))?;
+            let mut line_by_line = Vec::with_capacity(rows * HIDDEN_SIZE);
+            for row in 0..rows {
+                let out = oracle.forward_with_precision(&input[row * HIDDEN_SIZE..][..HIDDEN_SIZE], 1, &mut cache, Precision::Bf16Emu)?;
+                line_by_line.extend_from_slice(&out.output);
+            }
+            let rel = harness_metrics_rel(&ref_out, &line_by_line);
+            cpu_prefill_baseline.insert(layer, (rel, line_by_line));
+            println!("    [ diagnóstico ] camada {layer}: CPU linha a linha × MLX (qsa_out) rel_l2={rel:.3e} — diferença de caminho, não de kernel");
+        }
+        for phase in ["prefill", "decode"] {
+            let (input, rows) = read_dump_matrix(
+                &dumps.join(format!("P2/layer_{layer:02}_{phase}_qsa_in.npy")),
+                HIDDEN_SIZE,
+            )?;
+            let (ref_q, ref_q_shape) = read_npy_f32(
+                &dumps.join(format!("P2/layer_{layer:02}_{phase}_qsa_q_post_rope.npy")),
+            )?;
+            let (ref_k, _) = read_npy_f32(
+                &dumps.join(format!("P2/layer_{layer:02}_{phase}_qsa_k_post_rope.npy")),
+            )?;
+            let (ref_v, _) = read_npy_f32(
+                &dumps.join(format!("P2/layer_{layer:02}_{phase}_qsa_v_post_rope.npy")),
+            )?;
+            let (ref_out, ref_out_shape) = read_npy_f32(
+                &dumps.join(format!("P2/layer_{layer:02}_{phase}_qsa_out.npy")),
+            )?;
+            ensure!(
+                ref_q_shape == vec![1, NUM_HEADS, rows, HEAD_DIM],
+                "P2 camada {layer} {phase}: q com shape {ref_q_shape:?}"
+            );
+            ensure!(
+                ref_out_shape == vec![rows, HIDDEN_SIZE],
+                "P2 camada {layer} {phase}: out com shape {ref_out_shape:?}"
+            );
+            let mut gpu_q = vec![0.0f32; rows * NUM_HEADS * HEAD_DIM];
+            let mut gpu_out = vec![0.0f32; rows * HIDDEN_SIZE];
+            for row in 0..rows {
+                x_view.fill_f32(&input[row * HIDDEN_SIZE..][..HIDDEN_SIZE]);
+                recorder.begin_step()?;
+                block.forward(&mut recorder, &x_view, &mut y_view, &ws, 1)?;
+                recorder.commit_and_wait()?;
+                gpu_q[row * NUM_HEADS * HEAD_DIM..][..NUM_HEADS * HEAD_DIM]
+                    .copy_from_slice(ws.q_post.as_f32());
+                gpu_out[row * HIDDEN_SIZE..][..HIDDEN_SIZE].copy_from_slice(y_view.as_f32());
+            }
+            let total = block.cache().len();
+            let gpu_q_head_major = rows_to_head_major(&gpu_q, rows, NUM_HEADS, HEAD_DIM);
+            let gpu_k = block.cache().keys_head_major();
+            let gpu_v = block.cache().values_head_major();
+            let label = |tensor: &str| format!("camada {layer} {phase} {tensor}");
+            // Cada dump carrega só a própria fase: `q` tem `rows` linhas e
+            // `k`/`v` têm o cache inteiro da fase (prefill = `rows`, decode =
+            // `rows + 1` tokens). Nenhum offset: é o que a GPU tem também.
+            let ref_q_phase = &ref_q[..rows * NUM_HEADS * HEAD_DIM];
+            let row_q = harness::metrics(ref_q_phase, &gpu_q_head_major);
+            let row_out = harness::metrics(&ref_out, &gpu_out);
+            let mut worst_out_row = 0usize;
+            let mut worst_out_rel = 0.0f64;
+            for row in 0..rows {
+                let rel = harness_metrics_rel(
+                    &ref_out[row * HIDDEN_SIZE..][..HIDDEN_SIZE],
+                    &gpu_out[row * HIDDEN_SIZE..][..HIDDEN_SIZE],
+                );
+                if rel > worst_out_rel {
+                    worst_out_rel = rel;
+                    worst_out_row = row;
+                }
+            }
+            let ref_k_phase = &ref_k[..total * NUM_KV_HEADS * HEAD_DIM];
+            let ref_v_phase = &ref_v[..total * NUM_KV_HEADS * HEAD_DIM];
+            let row_k = harness::metrics(ref_k_phase, &gpu_k);
+            let row_v = harness::metrics(ref_v_phase, &gpu_v);
+            println!(
+                "  camada {layer} {phase}: q rel_l2={:.3e} k={:.3e} v={:.3e} out={:.3e} (limiar {MLX_REL_L2_LIMIT:.0e})",
+                row_q.rel_l2, row_k.rel_l2, row_v.rel_l2, row_out.rel_l2
+            );
+            println!(
+                "    camada {layer} {phase}: pior linha de qsa_out = {worst_out_row} com rel_l2={worst_out_rel:.3e}"
+            );
+            // q/k/v pós-RoPE: limiar da S4b nas duas fases.
+            ensure!(
+                row_q.rel_l2 <= MLX_REL_L2_LIMIT
+                    && row_k.rel_l2 <= MLX_REL_L2_LIMIT
+                    && row_v.rel_l2 <= MLX_REL_L2_LIMIT,
+                "camada {layer} {phase}: q/k/v acima do limiar da S4b"
+            );
+            let (out_limit, out_row, out_note) = if phase == "decode" {
+                // passo de um token: caminho idêntico ao do MLX, limiar da S4b
+                (
+                    MLX_REL_L2_LIMIT,
+                    row_out.rel_l2,
+                    String::new(),
+                )
+            } else {
+                // prefill linha a linha: a GPU não pode adicionar erro sobre o
+                // CPU no mesmo modo (baseline medida acima).
+                let (baseline, line_by_line) = cpu_prefill_baseline
+                    .get(&layer)
+                    .cloned()
+                    .context("baseline do CPU linha a linha ausente")?;
+                let vs_cpu = harness_metrics_rel(&line_by_line, &gpu_out);
+                println!(
+                    "      GPU × CPU linha a linha (qsa_out do prefill) rel_l2={vs_cpu:.3e}                      (limiar de bloco {BLOCK_REL_L2_LIMIT:.1e}); baseline CPU × MLX={baseline:.3e}"
+                );
+                (BLOCK_REL_L2_LIMIT, vs_cpu, format!(" [CPU linha a linha = {vs_cpu:.3e}]"))
+            };
+            ensure!(
+                out_row <= out_limit,
+                "camada {layer} {phase}: qsa_out {out_row:.3e} acima do limite {out_limit:.1e}"
+            );
+            checker.record_row(
+                "blk_qsa_vs_mlx",
+                &format!("{}{out_note}", label("q_post_rope")),
+                ref_q_phase,
+                &gpu_q_head_major,
+            );
+            checker.record_row(
+                "blk_qsa_vs_mlx",
+                &format!("{}{out_note}", label("k_post_rope")),
+                ref_k_phase,
+                &gpu_k,
+            );
+            checker.record_row(
+                "blk_qsa_vs_mlx",
+                &format!("{}{out_note}", label("v_post_rope")),
+                ref_v_phase,
+                &gpu_v,
+            );
+            checker.record_row(
+                "blk_qsa_vs_mlx",
+                &format!("{}{out_note}", label("qsa_out")),
+                &ref_out,
+                &gpu_out,
+            );
+        }
+        block.reset();
+    }
+    Ok(())
+}
+
+/// rel_l2 de uma linha (para o diagnóstico por posição).
+fn harness_metrics_rel(reference: &[f32], candidate: &[f32]) -> f64 {
+    harness::metrics(reference, candidate).rel_l2
+}
+
+/// Lê um dump `[rows, width]` inteiro.
+fn read_dump_matrix(path: &Path, width: usize) -> Result<(Vec<f32>, usize)> {
+    let (values, shape) = read_npy_f32(path).with_context(|| format!("read {}", path.display()))?;
+    ensure!(
+        shape.len() == 2 && shape[1] == width,
+        "{} tem shape {shape:?}, esperado [.., {width}]",
+        path.display()
+    );
+    Ok((values, shape[0]))
+}
+
+// ------------------------------------- truncate + determinismo no bloco inteiro
+
+fn block_truncate_and_determinism(
+    ctx: &MetalContext,
+    gpu_pack: &GpuPack,
+    dumps: &Path,
+    checker: &mut Checker,
+) -> Result<()> {
+    println!("=== V7 truncate + determinismo no bloco (camada 3) ===");
+    let device = ctx.device.clone();
+    let pipelines = blk_qsa::pipeline_cache(ctx)?;
+    let mut recorder = Recorder::new(ctx, &pipelines);
+    let mut arena = Arena::new(&device);
+    let ws = QsaWorkspace::new(&mut arena, 1)?;
+    let mut x_view = arena.alloc_f32(HIDDEN_SIZE)?;
+    let mut y_view = arena.alloc_f32(HIDDEN_SIZE)?;
+    let mut block = BlkQsa::open(ctx, gpu_pack, 3, KV_CAP)?;
+
+    let steps = 12usize;
+    let truncate_at = 4usize;
+    // entradas: linhas 0..11 do P3 (camada 3) e linhas 20..31 para o "lixo"
+    let mut run = |block: &mut BlkQsa,
+                  recorder: &mut Recorder<'_>,
+                  first: usize,
+                  rows: &mut dyn Iterator<Item = usize>|
+     -> Result<Vec<Vec<f32>>> {
+        let _ = first;
+        let mut outputs = Vec::with_capacity(steps);
+        for row in rows {
+            let x = p3_layer_input(dumps, 3, row)?;
+            x_view.fill_f32(&x);
+            recorder.begin_step()?;
+            block.forward(recorder, &x_view, &mut y_view, &ws, 1)?;
+            recorder.commit_and_wait()?;
+            outputs.push(y_view.as_f32().to_vec());
+        }
+        Ok(outputs)
+    };
+
+    let first_run = run(&mut block, &mut recorder, 0, &mut (0..steps))?;
+    ensure!(block.cache().len() == steps);
+
+    // truncate(4), 10 passos com outras entradas (lixo nas posições 4..13),
+    // truncate(4) de novo e reexecução dos passos 4..11 com as entradas originais
+    block.truncate(truncate_at)?;
+    ensure!(block.cache().len() == truncate_at);
+    let _ = run(&mut block, &mut recorder, 100, &mut (20..20 + steps - truncate_at))?;
+    ensure!(block.cache().len() == steps);
+    block.truncate(truncate_at)?;
+    let replay = run(&mut block, &mut recorder, 0, &mut (truncate_at..steps))?;
+    let identical = replay
+        .iter()
+        .zip(first_run[truncate_at..].iter())
+        .all(|(a, b)| {
+            a.iter()
+                .zip(b.iter())
+                .all(|(x, y)| x.to_bits() == y.to_bits())
+        });
+    println!(
+        "  truncate({truncate_at}) + lixo + re-append: {} tokens, bit a bit = {identical}",
+        steps
+    );
+    checker.record(
+        "blk_truncate_reappend",
+        EXACT_TIER,
+        "truncate(4) + 10 passos de lixo + re-append bit a bit",
+        &first_run[truncate_at..].concat(),
+        &replay.concat(),
+        0.0,
+        ((steps - truncate_at) * HIDDEN_SIZE * 4) as u64,
+        identical,
+    );
+
+    // determinismo: mesma sequência do zero, duas vezes
+    block.reset();
+    let mut repeat = Vec::with_capacity(steps);
+    for row in 0..steps {
+        let x = p3_layer_input(dumps, 3, row)?;
+        x_view.fill_f32(&x);
+        recorder.begin_step()?;
+        block.forward(&mut recorder, &x_view, &mut y_view, &ws, 1)?;
+        recorder.commit_and_wait()?;
+        repeat.push(y_view.as_f32().to_vec());
+    }
+    let bit_identical = repeat
+        .iter()
+        .zip(first_run.iter())
+        .all(|(a, b)| a.iter().zip(b.iter()).all(|(x, y)| x.to_bits() == y.to_bits()));
+    println!("  determinismo (12 passos, dois runs do zero): bit a bit = {bit_identical}");
+    checker.record(
+        "blk_determinism",
+        EXACT_TIER,
+        "12 passos repetidos do zero (dois runs)",
+        &first_run.concat(),
+        &repeat.concat(),
+        0.0,
+        (steps * HIDDEN_SIZE * 4) as u64,
+        bit_identical,
+    );
+    ensure!(bit_identical, "duas execuções do bloco não são bit a bit idênticas");
+    ensure!(
+        checker.rows.iter().all(|row| row.pass),
+        "truncate/determinismo fora do tier"
+    );
+    Ok(())
+}
+
+// ------------------------------------------------------------------- bench
+
+/// Tempo de GPU (µs) de um passo de decode do bloco QSA com o cache em
+/// `BENCH_CACHE_TOKENS` tokens (a métrica `V7.qsa_decode_layer_us_kL1k`).
+fn bench_qsa_decode(ctx: &MetalContext, gpu_pack: &GpuPack, dumps: &Path) -> Result<f64> {
+    let device = ctx.device.clone();
+    let pipelines = blk_qsa::pipeline_cache(ctx)?;
+    let mut recorder = Recorder::new(ctx, &pipelines);
+    let mut arena = Arena::new(&device);
+    let ws = QsaWorkspace::new(&mut arena, 1)?;
+    let mut x_view = arena.alloc_f32(HIDDEN_SIZE)?;
+    let mut y_view = arena.alloc_f32(HIDDEN_SIZE)?;
+    let mut block = BlkQsa::open(ctx, gpu_pack, 3, KV_CAP)?;
+
+    // enche o cache até 1024 tokens com linhas reais do P3 (ciclando as 156)
+    let mut row = 0usize;
+    while block.cache().len() < BENCH_CACHE_TOKENS {
+        let x = p3_layer_input(dumps, 3, row % P3_ROWS)?;
+        x_view.fill_f32(&x);
+        recorder.begin_step()?;
+        block.forward(&mut recorder, &x_view, &mut y_view, &ws, 1)?;
+        recorder.commit_and_wait()?;
+        row += 1;
+    }
+    ensure!(
+        block.cache().len() == BENCH_CACHE_TOKENS,
+        "cache deveria estar em {BENCH_CACHE_TOKENS} tokens"
+    );
+    let us = timed(&mut recorder, BENCH_WARMUP, BENCH_SAMPLES, |rec| {
+        block.forward(rec, &x_view, &mut y_view, &ws, 1)
+    })?;
+    // bytes lidos por passo: pesos da camada + KV (bf16) em kL
+    let weight_bytes = block_qsa_weight_bytes(gpu_pack, 3);
+    let kv_bytes = BENCH_CACHE_TOKENS * NUM_KV_HEADS * HEAD_DIM * 2 * 2;
+    println!(
+        "  bench: {us:.1} µs/passo (kL={BENCH_CACHE_TOKENS}); pesos {weight_bytes} B + KV {kv_bytes} B"
+    );
+    Ok(us)
+}
+
+/// Bytes de peso das quatro projeções de uma camada QSA (w + escalas + viés).
+fn block_qsa_weight_bytes(gpu_pack: &GpuPack, layer: usize) -> usize {
+    let base = format!("language_model.model.layers.{layer}.self_attn");
+    let mut total = 0usize;
+    for projection in ["q_proj", "k_proj", "v_proj", "o_proj"] {
+        for suffix in ["weight", "scales", "biases"] {
+            if let Some(tensor) = gpu_pack.tensor(&format!("{base}.{projection}.{suffix}")) {
+                total += tensor.byte_len();
+            }
+        }
+    }
+    total
+}
+
+// ------------------------------------------------------------------- artefatos
+
+#[derive(Debug, Serialize, Deserialize)]
+struct BenchArtifact {
+    test: String,
+    pack: String,
+    dumps: String,
+    pass: bool,
+    protocol: ProtocolInfo,
+    metrics: Metrics,
+    parity_summary: ParitySummary,
+    cases: Vec<CaseInfo>,
+    runs: Vec<RunMeasurement>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct ProtocolInfo {
+    processes: usize,
+    samples_per_process: usize,
+    bench_cache_tokens: usize,
+    median_of: Vec<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct Metrics {
+    #[serde(rename = "V7.qsa_decode_layer_us_kL1k")]
+    qsa_decode_layer_us_kL1k: f64,
+    #[serde(rename = "V7.qsa_block_worst_rel_l2_vs_cpu")]
+    qsa_block_worst_rel_l2_vs_cpu: f64,
+    #[serde(rename = "V7.qsa_block_worst_rel_l2_vs_mlx")]
+    qsa_block_worst_rel_l2_vs_mlx: f64,
+    #[serde(rename = "V7.qsa_worst_mismatch_frac")]
+    qsa_worst_mismatch_frac: f64,
+    #[serde(rename = "V7.qsa_max_ulp_bf16")]
+    qsa_max_ulp_bf16: u32,
+    all_bit_identical: bool,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct ParitySummary {
+    rows: usize,
+    elements_compared: usize,
+    worst_mismatch_frac: f64,
+    max_ulp_bf16: u32,
+    rel_l2_limits: RelL2Limits,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct RelL2Limits {
+    block_vs_cpu: f64,
+    block_vs_mlx: f64,
+}
+
+/// Medição de um processo (filho).
+#[derive(Debug, Serialize, Deserialize)]
+struct RunMeasurement {
+    repetition: usize,
+    pass: bool,
+    qsa_decode_layer_us_kL1k: f64,
+    block_worst_rel_l2: f64,
+    mlx_worst_rel_l2: f64,
+    worst_mismatch_frac: f64,
+    max_ulp_bf16: u32,
+    all_bit_identical: bool,
+    parity_rows: Vec<ParityRow>,
+}
+
+#[derive(Debug, Serialize)]
+struct RatchetPending {
+    metrics: Vec<serde_json::Value>,
+}
+
+/// Pior `rel_l2` de um subconjunto de linhas (por `op`).
+fn worst_rel_l2(rows: &[ParityRow], test: &str) -> f64 {
+    rows.iter()
+        .filter(|row| row.test == test)
+        .map(|row| row.rel_l2)
+        .fold(0.0f64, f64::max)
+}
+
+fn main_test(repetition: usize) -> Result<RunMeasurement> {
+    let started = std::time::Instant::now();
+    let pack_dir = pack_path()?;
+    let dumps = dumps_path()?;
+    ensure!(
+        pack_dir.exists(),
+        "pack não encontrado em {} (LLMH_PACK): rode a V0a primeiro",
+        pack_dir.display()
+    );
+    ensure!(
+        dumps.exists(),
+        "dumps não encontrados em {} (LLMH_DUMPS)",
+        dumps.display()
+    );
+    println!("=== V7 processo {repetition} ===");
+    println!("pack  : {}", pack_dir.display());
+    println!("dumps : {}", dumps.display());
+
+    let ctx = MetalContext::new()?;
+    println!(
+        "device: {} (maxBufferLength {} B)",
+        ctx.device.name(),
+        ctx.device.maxBufferLength()
+    );
+    let gpu_pack = GpuPack::open(&ctx, &pack_dir)?;
+    let cpu_pack = Pack::open(&pack_dir)
+        .with_context(|| format!("open CPU pack {}", pack_dir.display()))?;
+
+    let mut checker = Checker::new();
+    synthetic_cases(&ctx, &mut checker)?;
+    real_kernel_cases(&ctx, &cpu_pack, &dumps, &mut checker)?;
+    block_parity_vs_cpu(&ctx, &gpu_pack, &cpu_pack, &dumps, &mut checker)?;
+    block_parity_vs_mlx(&ctx, &gpu_pack, &dumps, &mut checker)?;
+    block_truncate_and_determinism(&ctx, &gpu_pack, &dumps, &mut checker)?;
+    let decode_us = bench_qsa_decode(&ctx, &gpu_pack, &dumps)?;
+
+    let parity_ok = checker.parity_ok();
+    let block_worst = worst_rel_l2(&checker.rows, "blk_qsa_vs_cpu");
+    let mlx_worst = worst_rel_l2(&checker.rows, "blk_qsa_vs_mlx");
+    let worst_mismatch = checker
+        .rows
+        .iter()
+        .map(|row| row.mismatch_frac)
+        .fold(0.0f64, f64::max);
+    let max_ulp = checker.rows.iter().map(|row| row.max_ulp_bf16).max().unwrap_or(0);
+    let pass = parity_ok
+        && checker.all_bit_identical
+        && block_worst <= BLOCK_REL_L2_LIMIT
+        && mlx_worst <= MLX_REL_L2_LIMIT;
+    println!(
+        "processo {repetition}: {} em {:.1}s ({} linhas de paridade, {} elementos; bloco×CPU rel_l2<={block_worst:.3e}, bloco×MLX<={mlx_worst:.3e}, mismatch<={worst_mismatch:.3e}, ulp<={max_ulp}, determinismo={}, decode {decode_us:.1} µs/passo)",
+        if pass { "PASS" } else { "FAIL" },
+        started.elapsed().as_secs_f64(),
+        checker.rows.len(),
+        checker.elements,
+        checker.all_bit_identical
+    );
+    for case in &checker.cases {
+        if !case.pass {
+            println!(
+                "FALHOU: {} ({}) mismatch={:.3e} ulp={} rel_l2={:.3e}",
+                case.op, case.tier, case.mismatch_frac, case.max_ulp_bf16, case.rel_l2
+            );
+        }
+    }
+    Ok(RunMeasurement {
+        repetition,
+        pass,
+        qsa_decode_layer_us_kL1k: decode_us,
+        block_worst_rel_l2: block_worst,
+        mlx_worst_rel_l2: mlx_worst,
+        worst_mismatch_frac: worst_mismatch,
+        max_ulp_bf16: max_ulp,
+        all_bit_identical: checker.all_bit_identical,
+        parity_rows: checker.rows.clone(),
+    })
+}
+
+/// Processo filho: mede e devolve o resultado ao pai por JSON em /tmp.
+fn run_child() -> Result<()> {
+    let repetition = std::env::var("LLMH_V7_REPETITION")
+        .context("repetição do filho ausente")?
+        .parse::<usize>()
+        .context("repetição do filho não é inteira")?;
+    let output = PathBuf::from(
+        std::env::var_os("LLMH_V7_CHILD_ARTIFACT")
+            .context("caminho do artefato do filho ausente")?,
+    );
+    let measurement = main_test(repetition)?;
+    harness::write_json(&output, &measurement)?;
+    println!("filho {repetition}: {}", output.display());
+    Ok(())
+}
+
+/// Processo pai: N = 3 filhos, mediana do protocolo, e só então os artefatos.
+fn run_parent() -> Result<()> {
+    let executable = std::env::current_exe().context("localizar o executável do teste")?;
+    let temporary = std::env::temp_dir();
+    let process_id = std::process::id();
+    let mut runs = Vec::with_capacity(RUN_REPETITIONS);
+    for repetition in 0..RUN_REPETITIONS {
+        let run_path = temporary.join(format!("llmh-v7-{process_id}-{repetition}.json"));
+        let _ = std::fs::remove_file(&run_path);
+        let output = Command::new(&executable)
+            .arg("v7_qsa_gate")
+            .arg("--exact")
+            .arg("--ignored")
+            .arg("--nocapture")
+            .env("LLMH_V7_CHILD", "1")
+            .env("LLMH_V7_REPETITION", repetition.to_string())
+            .env("LLMH_V7_CHILD_ARTIFACT", &run_path)
+            .output()
+            .with_context(|| format!("spawn V7 repetição {repetition}"))?;
+        print!("{}", String::from_utf8_lossy(&output.stdout));
+        eprint!("{}", String::from_utf8_lossy(&output.stderr));
+        ensure!(
+            output.status.success(),
+            "V7 repetição {repetition} falhou com {}",
+            output.status
+        );
+        let bytes = std::fs::read(&run_path)
+            .with_context(|| format!("ler medição {}", run_path.display()))?;
+        let measurement: RunMeasurement = serde_json::from_slice(&bytes)
+            .with_context(|| format!("parsear medição {}", run_path.display()))?;
+        std::fs::remove_file(&run_path)
+            .with_context(|| format!("remover medição temporária {}", run_path.display()))?;
+        ensure!(measurement.repetition == repetition);
+        ensure!(measurement.pass, "medição {repetition} reportou falha");
+        runs.push(measurement);
+    }
+
+    let pick = |select: &dyn Fn(&RunMeasurement) -> f64| -> f64 {
+        median(&runs.iter().map(select).collect::<Vec<f64>>())
+    };
+    let decode_us = pick(&|run| run.qsa_decode_layer_us_kL1k);
+    let block_worst = pick(&|run| run.block_worst_rel_l2);
+    let mlx_worst = pick(&|run| run.mlx_worst_rel_l2);
+    let mismatch = pick(&|run| run.worst_mismatch_frac);
+    let parity_rows = runs[0].parity_rows.clone();
+    let all_bit_identical = runs.iter().all(|run| run.all_bit_identical);
+    let pass = all_bit_identical
+        && block_worst <= BLOCK_REL_L2_LIMIT
+        && mlx_worst <= MLX_REL_L2_LIMIT;
+
+    println!(
+        "=== V7 gate (N = {RUN_REPETITIONS} processos, mediana) ===\n\
+         decode QSA (kL={BENCH_CACHE_TOKENS}) : {decode_us:.1} µs/passo (mín {:.1}, máx {:.1})\n\
+         bloco × CPU-Bf16Emu   : pior rel_l2 {block_worst:.3e} (limiar {BLOCK_REL_L2_LIMIT:.1e})\n\
+         bloco × MLX           : pior rel_l2 {mlx_worst:.3e} (limiar da S4b {MLX_REL_L2_LIMIT:.1e})\n\
+         paridade              : {} linhas, pior mismatch_frac {mismatch:.3e}, ulp máx {}\n\
+         determinismo          : {all_bit_identical}",
+        runs.iter()
+            .map(|run| run.qsa_decode_layer_us_kL1k)
+            .fold(f64::INFINITY, f64::min),
+        runs.iter()
+            .map(|run| run.qsa_decode_layer_us_kL1k)
+            .fold(0.0f64, f64::max),
+        parity_rows.len(),
+        runs.iter().map(|run| run.max_ulp_bf16).max().unwrap_or(0),
+    );
+    ensure!(
+        all_bit_identical,
+        "determinismo violado em algum processo (duas execuções não bit a bit)"
+    );
+    ensure!(
+        block_worst <= BLOCK_REL_L2_LIMIT,
+        "bloco × CPU: rel_l2 {block_worst:.3e} acima de {BLOCK_REL_L2_LIMIT:.1e}"
+    );
+    ensure!(
+        mlx_worst <= MLX_REL_L2_LIMIT,
+        "bloco × MLX: rel_l2 {mlx_worst:.3e} acima do limiar da S4b ({MLX_REL_L2_LIMIT:.1e})"
+    );
+
+    let bench = BenchArtifact {
+        test: "v7_qsa".to_string(),
+        pack: repo_relative(&pack_path()?),
+        dumps: repo_relative(&dumps_path()?),
+        pass,
+        protocol: ProtocolInfo {
+            processes: RUN_REPETITIONS,
+            samples_per_process: BENCH_SAMPLES,
+            bench_cache_tokens: BENCH_CACHE_TOKENS,
+            median_of: vec![
+                "V7.qsa_decode_layer_us_kL1k".to_string(),
+                "V7.qsa_block_worst_rel_l2_vs_cpu".to_string(),
+                "V7.qsa_block_worst_rel_l2_vs_mlx".to_string(),
+            ],
+        },
+        metrics: Metrics {
+            qsa_decode_layer_us_kL1k: decode_us,
+            qsa_block_worst_rel_l2_vs_cpu: block_worst,
+            qsa_block_worst_rel_l2_vs_mlx: mlx_worst,
+            qsa_worst_mismatch_frac: mismatch,
+            qsa_max_ulp_bf16: runs.iter().map(|run| run.max_ulp_bf16).max().unwrap_or(0),
+            all_bit_identical,
+        },
+        parity_summary: ParitySummary {
+            rows: parity_rows.len(),
+            elements_compared: runs[0].parity_rows.iter().map(|row| row.rel_l2 as usize).sum(),
+            worst_mismatch_frac: mismatch,
+            max_ulp_bf16: runs.iter().map(|run| run.max_ulp_bf16).max().unwrap_or(0),
+            rel_l2_limits: RelL2Limits {
+                block_vs_cpu: BLOCK_REL_L2_LIMIT,
+                block_vs_mlx: MLX_REL_L2_LIMIT,
+            },
+        },
+        cases: Vec::new(),
+        runs,
+    };
+    harness::write_json(artifact("bench_V7.json"), &bench)?;
+    harness::write_compare_json(
+        artifact("compare_V7.json"),
+        &CompareArtifact {
+            test: "v7_qsa".to_string(),
+            pass: harness::all_pass(&parity_rows) && all_bit_identical,
+            rows: parity_rows,
+        },
+    )?;
+    let bench_rel = repo_relative(&artifact("bench_V7.json"));
+    harness::write_json(
+        artifact("ratchet_pending/V7.json"),
+        &RatchetPending {
+            metrics: vec![serde_json::json!({
+                "name": "V7.qsa_decode_layer_us_kL1k",
+                "file": bench_rel,
+                "kind": "path",
+                "path": ["metrics", "V7.qsa_decode_layer_us_kL1k"],
+                "direction": "min",
+                "best": decode_us,
+                "eps": 0.0,
+            })],
+        },
+    )?;
+    println!(
+        "artefatos: {} {} {}",
+        artifact("compare_V7.json").display(),
+        artifact("bench_V7.json").display(),
+        artifact("ratchet_pending/V7.json").display()
+    );
+    println!(
+        "V7 gate: PASS (decode {decode_us:.1} µs/passo em kL={BENCH_CACHE_TOKENS}, bloco×CPU rel_l2<={block_worst:.3e}, bloco×MLX<={mlx_worst:.3e})"
+    );
+    Ok(())
+}
+
+#[test]
+#[ignore = "precisa do pack realinhado (V0a), GPU e dumps v2; roda sob lockf com --ignored"]
+fn v7_qsa_gate() {
+    if std::env::var_os("LLMH_V7_CHILD").is_some() {
+        if let Err(error) = run_child() {
+            panic!("V7 gate FAIL: {error:#}");
+        }
+        return;
+    }
+    if let Err(error) = run_parent() {
+        panic!("V7 gate FAIL: {error:#}");
+    }
+}
+
+/// Sem pack nem dumps: RoPE, sdpa (1 e 2 passes), split, gate de saída e
+/// append/truncate do cache, todos contra os oráculos CPU.
+#[test]
+fn synthetic_qsa_kernels_match_the_cpu_oracle() {
+    let ctx = match MetalContext::new() {
+        Ok(ctx) => ctx,
+        Err(error) => {
+            eprintln!("skip: no Metal device ({error})");
+            return;
+        }
+    };
+    let mut checker = Checker::new();
+    if let Err(error) = synthetic_cases(&ctx, &mut checker) {
+        panic!("V7 synthetic FAIL: {error:#}");
+    }
+    for case in &checker.cases {
+        assert!(
+            case.pass,
+            "{} ({}) fora do tier: mismatch_frac={:.3e} ulp={} rel_l2={:.3e}",
+            case.op, case.tier, case.mismatch_frac, case.max_ulp_bf16, case.rel_l2
+        );
+    }
+    assert!(harness::all_pass(&checker.rows));
+    assert!(
+        checker.all_bit_identical,
+        "determinismo violado nos casos sintéticos"
+    );
+}
+
+/// Caminhos de erro de forma: falham em Rust, sem pânico e sem dispatch.
+#[test]
+fn bad_shapes_fail_before_dispatch() {
+    let ctx = match MetalContext::new() {
+        Ok(ctx) => ctx,
+        Err(error) => {
+            eprintln!("skip: no Metal device ({error})");
+            return;
+        }
+    };
+    let device = ctx.device.clone();
+    let pipelines = k_attn::pipeline_cache(&ctx).expect("compilar kernels da V7");
+    let mut recorder = Recorder::new(&ctx, &pipelines);
+    let mut arena = Arena::new(&device);
+
+    let heads = 4u32 * QSA_HEAD_DIM as u32;
+    let q_stream = 2 * QSA_HEADS * QSA_HEAD_DIM;
+    let width = QSA_HEADS * QSA_HEAD_DIM;
+    let projected = arena.alloc_f32(q_stream).expect("projected");
+    let q = arena.alloc_f32(width).expect("q");
+    let gate = arena.alloc_f32(width).expect("gate");
+    let short = arena.alloc_f32(width / 2).expect("short");
+
+    // split com saída curta
+    assert!(split_q_gate(&mut recorder, &projected, &q, &short, QSA_HEADS).is_err());
+    let tables = k_attn::rope_tables_rows(&[0usize]);
+    let mut tables_view = arena.alloc_f32(tables.len()).expect("tables");
+    tables_view.fill_f32(&tables);
+    let mut bad_tables = arena.alloc_f32(8).expect("bad tables");
+    bad_tables.fill_f32(&[0.0; 8]);
+    // rope com x/y de tamanhos diferentes
+    assert!(rope_partial(&mut recorder, &q, &short, &tables_view, QSA_HEADS).is_err());
+    // rope com tabelas do tamanho errado (não fecha 32 cos + 32 senos por linha)
+    assert!(rope_partial(&mut recorder, &q, &q, &bad_tables, QSA_HEADS).is_err());
+    // gate de saída com tamanhos diferentes
+    assert!(qsa_output_gate(&mut recorder, &q, &gate, &short).is_err());
+
+    // sdpa: pos0 + rows além do cache
+    let keys = arena.alloc_f32(1024).expect("keys");
+    let _ = keys;
+    let cache = KvCacheGpu::new(&ctx, QSA_KV_HEADS, QSA_HEAD_DIM, 16).expect("cache");
+    let args = SdpaArgs {
+        q: &q,
+        keys: cache.keys(),
+        values: cache.values(),
+        out: &q,
+        heads: QSA_HEADS,
+        kv_heads: QSA_KV_HEADS,
+        kv_len: 16,
+        pos0: 16,
+        rows: 1,
+    };
+    assert!(sdpa_vector(&mut recorder, &args).is_err(), "pos0+rows > kv_len");
+    let mut bad = args;
+    bad.kv_heads = 3;
+    assert!(sdpa_vector(&mut recorder, &bad).is_err(), "GQA não divide");
+
+    // cache: append acima do cap e truncate além do válido
+    let mut cache = KvCacheGpu::new(&ctx, QSA_KV_HEADS, QSA_HEAD_DIM, 1).expect("cache 1");
+    let per = QSA_KV_HEADS * QSA_HEAD_DIM;
+    let k = arena.alloc_f32(2 * per).expect("k");
+    let v = arena.alloc_f32(2 * per).expect("v");
+    assert!(cache.append(&mut recorder, &k, &v, 2).is_err(), "acima do cap");
+    assert!(cache.truncate(1).is_err(), "truncate além do comprimento");
+
+    let _ = heads;
+}

@@ -1,0 +1,48 @@
+{
+  "test": "v5a_gdn_pre",
+  "pack": "/Users/shibuka/.cache/llm-homelab/pack-aligned",
+  "dumps": "/Users/shibuka/.cache/llm-homelab/dumps/v2",
+  "device": "Apple M3 Max",
+  "pass": true,
+  "protocol": "correctness only; no performance metric; widths 1..=4 plus P3 156-step chains on layers 0 and 12",
+  "cases": [
+    {
+      "case": "synthetic_widths_1_to_4",
+      "comparisons": 44,
+      "elements": 365824,
+      "worst_mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "worst_rel_l2": 5.039832014669027e-8,
+      "worst_max_abs": 5.960464477539063e-8,
+      "pass": true
+    },
+    {
+      "case": "p3_layer_00_156_steps",
+      "comparisons": 1716,
+      "elements": 8007168,
+      "worst_mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "worst_rel_l2": 5.4955632592691526e-8,
+      "worst_max_abs": 8.940696716308594e-8,
+      "pass": true
+    },
+    {
+      "case": "p3_layer_12_156_steps",
+      "comparisons": 1716,
+      "elements": 8007168,
+      "worst_mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "worst_rel_l2": 5.179411989497491e-8,
+      "worst_max_abs": 5.960464477539063e-8,
+      "pass": true
+    }
+  ],
+  "metrics": {
+    "V5a.comparisons": 3476,
+    "V5a.elements_compared": 16380160,
+    "V5a.real_chained_steps": 312,
+    "V5a.worst_mismatch_frac": 0.0,
+    "V5a.max_ulp_bf16": 0,
+    "V5a.determinism_bit_identical": true
+  }
+}

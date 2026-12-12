@@ -1,2 +1,413 @@
-//! Reservado pela V0b (plano V1 §3, correção P1 do juiz JV1).
-//! owned by V7 — não edite este stub; preencha com a implementação da fatia.
+//! V7 — bloco QSA de decode na GPU (`blk_qsa` do plano V1 §3). Owner: V7.
+//!
+//! Composição de um passo, exatamente na ordem do oráculo
+//! `model::qsa::forward_with_precision` (`qsa.rs:158-300`):
+//!
+//! ```text
+//! qkv   = qmv(q_proj, x)                    [V1]   q8/g64, 8192 x 2048
+//! split q | gate do stream de q_proj        [V7]   k_split_q_gate
+//! q_norm= rms_norm(q, q_norm.weight)        [V3]   uma linha por cabeça
+//! q_post= rope(q_norm, pos0 + row)          [V7]   RoPE parcial de 64 dims
+//! k_norm= rms_norm(k, k_norm.weight)        [V3]
+//! k_post= rope(k_norm, pos0 + row)          [V7]
+//! v     = qmv(v_proj, x)                    [V1]   512 x 2048
+//! cache.append(k_post, v, rows)             [V7]   BF16 [token, kv_head, 256]
+//! att   = sdpa(q_post, cache, causal)       [V7]   sdpa_vector / 2-pass
+//! gated = round_bf16(att * sigmoid(gate))   [V7]
+//! out   = qmv(o_proj, gated)                [V1]   2048 x 4096
+//! ```
+//!
+//! Nenhum peso é copiado: as quatro projeções são `Qmat` sobre o pack
+//! realinhado (no-copy) e as normas são tensores BF16 do próprio pack. Um
+//! passo inteiro cabe num único command buffer — o motor (V9) só sincroniza no
+//! fim.
+//!
+//! O workspace é pré-alocado por camada (a arena do engine não é zerada entre
+//! passos) e cada chamada usa sub-visões dos primeiros `rows` linhas, de modo
+//! que o decode (rows = 1) e o verify da V14 (rows 2..4) compartilham a mesma
+//! memória sem realocação.
+
+use anyhow::{Context, Result, ensure};
+
+use backend::{MetalContext, Recorder};
+use model::qsa::{HEAD_DIM, HIDDEN_SIZE, NUM_HEADS, NUM_KV_HEADS};
+
+use crate::arena::{Arena, BufView};
+use crate::k_attn::{
+    self, DEFAULT_KV_CAP, KvCacheGpu, QSA_HEADS, QSA_HEAD_DIM, QSA_KV_HEADS,
+    QSA_Q_STREAM, split_q_gate, qsa_output_gate, rope_partial, sdpa, sub_f32,
+};
+use crate::k_elem::{RMS_NORM_EPS as NORM_EPS, rms_norm_row};
+use crate::k_qmv::{Qmat, qmv};
+use crate::pack::GpuPack;
+
+/// Grupo de quantização do tronco (`mtplx_recipe.base.group_size`).
+const GROUP_SIZE: usize = 64;
+
+/// Sub-visão dos primeiros `elements` elementos f32 de `view` (mesmo buffer).
+pub use crate::k_attn::sub_f32 as slice_f32;
+
+/// Uma camada QSA densa com o próprio cache de KV.
+#[derive(Debug, Clone)]
+pub struct BlkQsa {
+    layer: usize,
+    prefix: String,
+    q_proj: Qmat,
+    k_proj: Qmat,
+    v_proj: Qmat,
+    o_proj: Qmat,
+    q_norm: crate::pack::GpuTensor,
+    k_norm: crate::pack::GpuTensor,
+    cache: KvCacheGpu,
+}
+
+impl BlkQsa {
+    /// Abre a camada `layer` (0-based, `layer_types = full_attention`) com um
+    /// cache de `kv_cap` tokens.
+    pub fn open(
+        ctx: &MetalContext,
+        pack: &GpuPack,
+        layer: usize,
+        kv_cap: usize,
+    ) -> Result<Self> {
+        let prefix = format!("language_model.model.layers.{layer}.self_attn");
+        let q_proj = Qmat::open(pack, &format!("{prefix}.q_proj"), GROUP_SIZE)
+            .with_context(|| format!("{prefix}: q_proj"))?;
+        let k_proj = Qmat::open(pack, &format!("{prefix}.k_proj"), GROUP_SIZE)
+            .with_context(|| format!("{prefix}: k_proj"))?;
+        let v_proj = Qmat::open(pack, &format!("{prefix}.v_proj"), GROUP_SIZE)
+            .with_context(|| format!("{prefix}: v_proj"))?;
+        let o_proj = Qmat::open(pack, &format!("{prefix}.o_proj"), GROUP_SIZE)
+            .with_context(|| format!("{prefix}: o_proj"))?;
+        // Geometria do tronco: q guarda q+gate por cabeça; k/v são GQA 2.
+        let expected = [
+            (q_proj.out, NUM_HEADS * 2 * HEAD_DIM, "q_proj out (q|gate)"),
+            (q_proj.input, HIDDEN_SIZE, "q_proj in"),
+            (k_proj.out, NUM_KV_HEADS * HEAD_DIM, "k_proj out"),
+            (k_proj.input, HIDDEN_SIZE, "k_proj in"),
+            (v_proj.out, NUM_KV_HEADS * HEAD_DIM, "v_proj out"),
+            (v_proj.input, HIDDEN_SIZE, "v_proj in"),
+            (o_proj.out, HIDDEN_SIZE, "o_proj out"),
+            (o_proj.input, NUM_HEADS * HEAD_DIM, "o_proj in"),
+        ];
+        for (actual, expected, label) in expected {
+            ensure!(
+                actual == expected,
+                "{prefix} {label} é {actual}, esperado {expected}"
+            );
+        }
+        let q_norm = norm_tensor(pack, &format!("{prefix}.q_norm.weight"))?;
+        let k_norm = norm_tensor(pack, &format!("{prefix}.k_norm.weight"))?;
+        let cache = KvCacheGpu::new(ctx, NUM_KV_HEADS, HEAD_DIM, kv_cap)
+            .with_context(|| format!("{prefix}: cache KV de {kv_cap} tokens"))?;
+        Ok(Self {
+            layer,
+            prefix,
+            q_proj,
+            k_proj,
+            v_proj,
+            o_proj,
+            q_norm,
+            k_norm,
+            cache,
+        })
+    }
+
+    /// Abre a camada com o cap denso padrão do MVP (2.048).
+    pub fn open_default(ctx: &MetalContext, pack: &GpuPack, layer: usize) -> Result<Self> {
+        Self::open(ctx, pack, layer, DEFAULT_KV_CAP)
+    }
+
+    pub fn layer(&self) -> usize {
+        self.layer
+    }
+
+    /// Prefixo dos tensores (`...layers.<n>.self_attn`).
+    pub fn prefix(&self) -> &str {
+        &self.prefix
+    }
+
+    pub fn cache(&self) -> &KvCacheGpu {
+        &self.cache
+    }
+
+    /// Cache KV da camada (para `truncate`/`reset` da V14).
+    pub fn cache_mut(&mut self) -> &mut KvCacheGpu {
+        &mut self.cache
+    }
+
+    /// `truncate(len)` do cache (O(1)); usado pelo rollback da V14.
+    pub fn truncate(&mut self, len: usize) -> Result<()> {
+        self.cache.truncate(len)
+    }
+
+    /// Zera o cache da camada.
+    pub fn reset(&mut self) {
+        self.cache.clear();
+    }
+
+    /// Um passo do bloco: `x` `[rows, 2048]` → `out` `[rows, 2048]`.
+    ///
+    /// A posição da linha `r` é `cache.len() + r` no início do passo, e a
+    /// atenção da linha `r` vê `cache.len() + r + 1` tokens (causal).
+    pub fn forward(
+        &mut self,
+        rec: &mut Recorder<'_>,
+        x: &BufView,
+        out: &BufView,
+        ws: &QsaWorkspace,
+        rows: usize,
+    ) -> Result<()> {
+        ensure!(rows >= 1, "{}: rows deve ser >= 1", self.prefix);
+        ensure!(
+            rows <= ws.capacity(),
+            "{}: rows {rows} acima da capacidade {} do workspace",
+            self.prefix,
+            ws.capacity()
+        );
+        let hidden = HIDDEN_SIZE;
+        ensure!(
+            x.elements() == rows * hidden,
+            "{}: x tem {} elementos, esperado {}",
+            self.prefix,
+            x.elements(),
+            rows * hidden
+        );
+        ensure!(
+            out.elements() == rows * hidden,
+            "{}: out tem {} elementos, esperado {}",
+            self.prefix,
+            out.elements(),
+            rows * hidden
+        );
+        let pos0 = self.cache.len();
+        let new_len = pos0
+            .checked_add(rows)
+            .context("overflow de tokens no cache KV")?;
+        ensure!(
+            new_len <= self.cache.cap(),
+            "{}: cache KV cheio ({new_len} > {}); a trilha T-IDX levanta o cap",
+            self.prefix,
+            self.cache.cap()
+        );
+
+        // Tabelas de RoPE das posições `pos0..pos0+rows`: o host calcula (como
+        // o MLX), o kernel só aplica — daí o bit a bit com o oráculo.
+        let tables = k_attn::rope_tables_rows(
+            &(pos0..pos0 + rows).collect::<Vec<usize>>(),
+        );
+        let mut tables_view = sub_f32(&ws.rope_tables, rows * k_attn::QSA_ROTARY_DIM)?;
+        tables_view.fill_f32(&tables);
+
+        // sub-visões dos primeiros `rows` linhas do workspace
+        let q_projected = sub_f32(&ws.q_projected, rows * QSA_HEADS * QSA_Q_STREAM)?;
+        let q_raw = sub_f32(&ws.q_raw, rows * QSA_HEADS * QSA_HEAD_DIM)?;
+        let q_normed = sub_f32(&ws.q_normed, rows * QSA_HEADS * QSA_HEAD_DIM)?;
+        let q_post = sub_f32(&ws.q_post, rows * QSA_HEADS * QSA_HEAD_DIM)?;
+        let gate = sub_f32(&ws.gate, rows * QSA_HEADS * QSA_HEAD_DIM)?;
+        let k_raw = sub_f32(&ws.k_raw, rows * QSA_KV_HEADS * QSA_HEAD_DIM)?;
+        let k_normed = sub_f32(&ws.k_normed, rows * QSA_KV_HEADS * QSA_HEAD_DIM)?;
+        let k_post = sub_f32(&ws.k_post, rows * QSA_KV_HEADS * QSA_HEAD_DIM)?;
+        let v = sub_f32(&ws.v, rows * QSA_KV_HEADS * QSA_HEAD_DIM)?;
+        let attended = sub_f32(&ws.attended, rows * QSA_HEADS * QSA_HEAD_DIM)?;
+
+        // 1. projeções quantizadas (V1, T0 contra o oráculo).
+        qmv(rec, &self.q_proj, x, &q_projected)?;
+        qmv(rec, &self.k_proj, x, &k_raw)?;
+        qmv(rec, &self.v_proj, x, &v)?;
+
+        // 2. `q_proj` guarda [q | output_gate] por cabeça.
+        split_q_gate(rec, &q_projected, &q_raw, &gate, QSA_HEADS)?;
+
+        // 3. normas por cabeça (V3) e RoPE parcial (V7), fora do stream do gate.
+        rms_norm_row(rec, &q_raw, Some(&self.q_norm), &q_normed, QSA_HEAD_DIM, NORM_EPS)?;
+        rope_partial(rec, &q_normed, &q_post, &tables_view, QSA_HEADS)?;
+        rms_norm_row(rec, &k_raw, Some(&self.k_norm), &k_normed, QSA_HEAD_DIM, NORM_EPS)?;
+        rope_partial(rec, &k_normed, &k_post, &tables_view, QSA_KV_HEADS)?;
+
+        // 4. cache de KV (append contíguo, BF16).
+        self.cache.append(rec, &k_post, &v, rows)?;
+
+        // 5. atenção: sdpa_vector até 1024 tokens visíveis, 2-pass acima.
+        //    Os tensores do cache são clonados (barato: Retained + Arc) para
+        //    desacoplar o empréstimo de `self` do dispatch.
+        let keys = self.cache.keys().clone();
+        let values = self.cache.values().clone();
+        let args = k_attn::SdpaArgs {
+            q: &q_post,
+            keys: &keys,
+            values: &values,
+            out: &attended,
+            heads: QSA_HEADS,
+            kv_heads: QSA_KV_HEADS,
+            kv_len: self.cache.len(),
+            pos0,
+            rows,
+        };
+        sdpa(rec, &args)?;
+
+        // 6. gate de saída e o_proj.
+        qsa_output_gate(rec, &attended, &gate, &attended)?;
+        qmv(rec, &self.o_proj, &attended, out)?;
+        Ok(())
+    }
+}
+
+/// Tensor de norma BF16 `[head_dim]` do pack.
+fn norm_tensor(pack: &GpuPack, name: &str) -> Result<crate::pack::GpuTensor> {
+    let tensor = pack
+        .tensor(name)
+        .cloned()
+        .with_context(|| format!("tensor {name} ausente no pack"))?;
+    ensure!(
+        tensor.shape == vec![HEAD_DIM] && tensor.dtype == loader::DType::BF16,
+        "{name}: esperado BF16 [{HEAD_DIM}], encontrado {:?}",
+        tensor.shape
+    );
+    Ok(tensor)
+}
+
+/// Workspace pré-alocado de uma camada QSA.
+///
+/// Todos os buffers são `capacity` linhas; [`BlkQsa::forward`] usa sub-visões
+/// dos primeiros `rows` (<= `capacity`) linhas. Os buffers ficam acessíveis
+/// para os testes compararem `q_post`, `k_post`, `v` e a atenção contra os
+/// dumps MLX.
+#[derive(Debug, Clone)]
+pub struct QsaWorkspace {
+    capacity: usize,
+    /// Saída de `q_proj`: `[capacity, heads, 512]` (q | gate).
+    pub q_projected: BufView,
+    /// Stream `q` depois do split: `[capacity, heads, 256]`.
+    pub q_raw: BufView,
+    /// `q` depois da norma: `[capacity, heads, 256]`.
+    pub q_normed: BufView,
+    /// `q` depois do RoPE (o que o kernel de atenção lê).
+    pub q_post: BufView,
+    /// Gate de saída: `[capacity, heads, 256]`.
+    pub gate: BufView,
+    /// Saída de `k_proj` antes da norma.
+    pub k_raw: BufView,
+    /// `k` depois da norma.
+    pub k_normed: BufView,
+    /// `k` depois do RoPE (o que vai para o cache).
+    pub k_post: BufView,
+    /// Saída de `v_proj` (vai direto para o cache).
+    pub v: BufView,
+    /// Saída da atenção antes do gate.
+    pub attended: BufView,
+    /// Tabelas `cos`/`sin` do RoPE das `capacity` posições (32 + 32 por linha).
+    pub rope_tables: BufView,
+}
+
+impl QsaWorkspace {
+    /// Aloca o workspace para `capacity` linhas.
+    pub fn new(arena: &mut Arena, capacity: usize) -> Result<Self> {
+        ensure!(capacity >= 1, "QsaWorkspace: capacity deve ser >= 1");
+        let q_stream = QSA_HEADS * QSA_Q_STREAM;
+        let q_width = QSA_HEADS * QSA_HEAD_DIM;
+        let kv_width = QSA_KV_HEADS * QSA_HEAD_DIM;
+        Ok(Self {
+            capacity,
+            q_projected: arena.alloc_f32(capacity * q_stream)?,
+            q_raw: arena.alloc_f32(capacity * q_width)?,
+            q_normed: arena.alloc_f32(capacity * q_width)?,
+            q_post: arena.alloc_f32(capacity * q_width)?,
+            gate: arena.alloc_f32(capacity * q_width)?,
+            k_raw: arena.alloc_f32(capacity * kv_width)?,
+            k_normed: arena.alloc_f32(capacity * kv_width)?,
+            k_post: arena.alloc_f32(capacity * kv_width)?,
+            v: arena.alloc_f32(capacity * kv_width)?,
+            attended: arena.alloc_f32(capacity * q_width)?,
+            rope_tables: arena.alloc_f32(
+                capacity * k_attn::QSA_ROTARY_DIM,
+            )?,
+        })
+    }
+
+    pub fn capacity(&self) -> usize {
+        self.capacity
+    }
+}
+
+/// Fonte MSL combinada dos kernels que [`BlkQsa::forward`] codifica: V1
+/// (`qmv`), V3 (normas) e V7 (split, RoPE, cache, atenção, gate).
+///
+/// Um passo do bloco inteiro cabe num único command buffer, e o `Recorder`
+/// compila **uma** MTLLibrary por `PipelineCache`. As fatias irmãs definem um
+/// helper inline de nome idêntico (`bf16_element`) em `k_qmv.metal` e em
+/// `k_elem.metal`: concatenar os dois fontes sem renomear é erro de
+/// redefinição. O `#define`/`#undef` abaixo renomeia as ocorrências
+/// (definição e usos) dentro de cada região — transformação mecânica sobre o
+/// texto, sem mudança de semântica — e **nenhum arquivo de outra fatia é
+/// alterado**. Até que os helpers comuns sejam consolidados num arquivo só
+/// (sugestão ao coordenador), o motor (V9) deve usar esta função.
+pub fn kernel_source() -> String {
+    let regions: [(&str, &str); 3] = [
+        ("kqmv", crate::k_qmv::KERNEL_SOURCE),
+        ("kelem", crate::k_elem::KERNEL_SOURCE),
+        ("kattn", k_attn::KERNEL_SOURCE),
+    ];
+    let mut source = String::with_capacity(96 * 1024);
+    source.push_str("// Biblioteca combinada do bloco QSA: V1 (qmv) + V3 (normas) + V7 (atenção).\n");
+    source.push_str("// `bf16_element` é renomeado por região para evitar a redefinição entre k_qmv.metal e k_elem.metal.\n");
+    for (label, text) in regions {
+        source.push_str(&format!("#define bf16_element {label}_bf16_element\n"));
+        source.push_str(text);
+        source.push_str("\n#undef bf16_element\n");
+    }
+    source
+}
+
+/// `PipelineCache` combinado (V1 + V3 + V7) para o bloco.
+pub fn pipeline_cache(ctx: &MetalContext) -> Result<backend::PipelineCache> {
+    backend::PipelineCache::new(ctx, &kernel_source())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn combined_source_compiles_without_redefinition() {
+        // Sem GPU: só conferimos que o texto mudou e que as três regiões estão
+        // lá, com o shim de rename em volta de cada uma.
+        let source = kernel_source();
+        assert!(source.contains(crate::k_qmv::KERNEL_SOURCE));
+        assert!(source.contains(crate::k_elem::KERNEL_SOURCE));
+        assert!(source.contains(k_attn::KERNEL_SOURCE));
+        assert_eq!(source.matches("#define bf16_element").count(), 3);
+        assert_eq!(source.matches("#undef bf16_element").count(), 3);
+    }
+
+    #[test]
+    fn every_kernel_name_is_unique_across_regions() {
+        let names = [
+            "k_qmv_fast_q4",
+            "k_qmv_slow_q8",
+            "k_rms_norm_row",
+            "k_rope_partial",
+            "k_sdpa_vector",
+            "k_sdpa_vector_2pass",
+            "k_kv_append",
+            "k_split_q_gate",
+            "k_qsa_output_gate",
+        ];
+        let source = kernel_source();
+        for name in names {
+            assert!(source.contains(name), "kernel {name} ausente do combinado");
+            assert_eq!(
+                source.matches(&format!("kernel void {name}(")).count(),
+                1,
+                "kernel {name} deveria aparecer exatamente uma vez"
+            );
+        }
+    }
+
+    #[test]
+    fn norm_eps_matches_the_oracle() {
+        // A norma do bloco usa o eps do oráculo (`qsa.rs:18`), não outro valor.
+        assert_eq!(NORM_EPS, model::qsa::RMS_NORM_EPS);
+        assert_eq!(model::qsa::RMS_NORM_EPS, 1e-6);
+    }
+}

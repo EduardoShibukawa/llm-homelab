@@ -146,3 +146,11 @@
 12-12 11:22 V1 judge#1
 12-12 11:35 V3 PASS
 12-12 11:47 V1 PASS
+12-12 11:47 V8a worker#1 nvidia/moonshotai/kimi-k3.1-pro
+12-12 11:47 V5a worker#1 nvidia/moonshotai/kimi-k3.1-pro
+12-12 11:47 V7 worker#1 nvidia/moonshotai/kimi-k3.1-pro
+12-12 11:47 V2a worker#1 nvidia/moonshotai/kimi-k3.1-pro
+12-12 13:37 V8a judge#1
+12-12 13:56 V2a judge#1
+12-12 13:58 V5a judge#1
+12-12 14:04 V8a judge#1 FAIL
