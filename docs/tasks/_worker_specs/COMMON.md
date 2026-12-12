@@ -20,3 +20,5 @@ Você é um worker de implementação. Responda/documente em português; código
 11. Precisão MLX: a receita autoritativa é `docs/reference/mlx-0.32.2-quantized-dispatch.md` (validada bit-a-bit). Ela prevalece sobre notas anteriores (inclusive item 10).
 
 12. **Ratchet (Emenda E2):** antes de reportar sucesso rode `python3 docs/tasks/_runner/ratchet.py check`. Qualquer REGRESSION = gate falho (nunca piorar). Se a sua fatia cria métricas novas (ex.: tok/s, greedy, KL vs oráculo), adicione-as a `docs/benchmarks/ratchet.json` com direction/best iniciais medidos e documente.
+
+13. **Ratchet por máquina (E2.1):** métricas de desempenho em `ratchet_pending` devem ter nome com `tok_s|gbps|_us|startup|rss|seconds` ou `"scope":"machine"`; meça na tomada (AC). Métricas de correção são globais.

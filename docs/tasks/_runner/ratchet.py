@@ -10,6 +10,30 @@ ROOT = pathlib.Path('/Users/shibuka/Projetos/llm-homelab')
 REG = ROOT / 'docs/benchmarks/ratchet.json'
 DUMPS = ROOT / 'docs/tasks/TASK-002-artifacts/dumps/v2'
 
+import subprocess, hashlib, re
+PERF_PAT = re.compile(r'(tok_s|gbps|GB_s|_us$|encode_us|startup|rss|seconds|latency|ttft|throughput|bandwidth)', re.I)
+
+def _sh(cmd):
+    try: return subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=10).stdout.strip()
+    except Exception: return ''
+
+def machine_profile():
+    gpu = re.search(r'"gpu-core-count" = (\d+)', _sh('ioreg -rc AGXAccelerator'))
+    prof = {
+        'model': _sh('sysctl -n hw.model'), 'chip': _sh('sysctl -n machdep.cpu.brand_string'),
+        'mem_gb': round(int(_sh('sysctl -n hw.memsize') or 0) / 2**30),
+        'p_cores': _sh('sysctl -n hw.perflevel0.physicalcpu'), 'e_cores': _sh('sysctl -n hw.perflevel1.physicalcpu'),
+        'gpu_cores': gpu.group(1) if gpu else '', 'os': _sh('sysctl -n kern.osproductversion').split('.')[0],
+    }
+    key = '|'.join(str(prof[k]) for k in ('model','chip','mem_gb','p_cores','e_cores','gpu_cores','os'))
+    return hashlib.sha1(key.encode()).hexdigest()[:12], prof
+
+def on_ac():
+    return 'AC Power' in _sh('pmset -g batt')
+
+def is_perf(m):
+    return m.get('scope') == 'machine' or (m.get('scope') is None and bool(PERF_PAT.search(m['name'])))
+
 def walk_rel_l2(o, acc):
     if isinstance(o, dict):
         if isinstance(o.get('rel_l2'), (int, float)): acc.append(float(o['rel_l2']))
@@ -59,8 +83,33 @@ def main():
         reg['metrics'].extend(added)
         REG.write_text(json.dumps(reg, indent=2) + '\n')
         print('merged', [m['name'] for m in added]); return
+    mid, prof = machine_profile()
+    reg.setdefault('machines', {})[mid] = prof
+    ac = on_ac()
+    print(f"machine {mid} {prof['chip']} {prof['mem_gb']}GB P{prof['p_cores']}/E{prof['e_cores']} GPU{prof['gpu_cores']} macOS{prof['os']} power={'AC' if ac else 'BATTERY'}")
     bad = []
     for m in reg['metrics']:
+        if is_perf(m):
+            m['scope'] = 'machine'
+            bym = m.setdefault('by_machine', {})
+            if 'best' in m and not bym:  # migrate legacy global best to the machine it was measured on (this one)
+                bym[mid] = {'best': m.pop('best'), 'history': m.pop('history', [])}
+            else:
+                m.pop('best', None)
+            v = extract(m)
+            if mid not in bym:
+                print(f"{m['name']:40s} [machine {mid}] no baseline yet -> {'seed' if v is not None else 'missing'}")
+                if cmd == 'update' and v is not None and ac: bym[mid] = {'best': v, 'history': []}
+                continue
+            mm = dict(m); mm['best'] = bym[mid]['best']
+            status = 'missing' if v is None else ('REGRESSION' if worse(mm, v) else ('improved' if better(mm, v) else 'ok'))
+            print(f"{m['name']:40s} best[{mid}]={mm['best']:<12.6g} now={'-' if v is None else f'{v:.6g}':<14s} {status}")
+            if status == 'REGRESSION': bad.append(m['name'])
+            if cmd == 'update' and status == 'improved':
+                if not ac: print('  (not updating perf best: on battery)'); continue
+                bym[mid].setdefault('history', []).append({'date': datetime.datetime.now().isoformat(timespec='minutes'), 'from': mm['best'], 'to': v})
+                bym[mid]['best'] = v
+            continue
         v = extract(m)
         status = 'missing' if v is None else ('REGRESSION' if worse(m, v) else ('improved' if better(m, v) else 'ok'))
         print(f"{m['name']:40s} best={m['best']:<14.6g} now={'-' if v is None else f'{v:.6g}':<14s} {status}")

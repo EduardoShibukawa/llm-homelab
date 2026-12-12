@@ -23,3 +23,10 @@ O MLX tem erros próprios (bf16 no qmm, transcendentais do Metal não CR). Para 
 2. **Qualidade de tarefa:** LiveBench/harness (MVP-β) e taxa de tool-call válido — ratchet para cima.
 3. **Desempenho (S8 em diante):** decode tok/s, prefill tok/s, startup, RSS de pico — ratchet (tok/s para cima, RSS/startup para baixo), medidos com máquina ociosa e N≥3 repetições (usar mediana).
 Cada nova métrica entra em `ratchet.json` com o valor medido como `best` inicial.
+
+## E2.1 — Escopo por máquina (12-12)
+- **Correção** (KL, rel_l2, paridade, top-1, tokens iguais): `best` global, independente de hardware.
+- **Desempenho** (tok/s, GB/s, µs/dispatch, startup, RSS, latência): `best` **por máquina** (`scope: machine`, `by_machine[<id>]`). O id é o sha1 de modelo + chip + RAM + núcleos P/E + núcleos de GPU + versão major do macOS (`ratchet.py` → `machine_profile()`; perfis em `machines`). Numa máquina nova, a primeira medição vira a linha de base dela, sem regressão falsa.
+- Bests de desempenho só sobem com medição **na tomada (AC)**; com bateria, o ratchet não atualiza.
+- Alvos V1 (`targets`) referem-se à máquina `05f31e0b530b`. Em outra máquina, re-medir o MTPLX antes de comparar.
+- Métricas novas são classificadas automaticamente pelo nome (padrão de desempenho) ou explicitamente por `"scope": "machine"`/`"global"` em `ratchet_pending/*.json`.

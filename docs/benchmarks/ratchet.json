@@ -1,5 +1,5 @@
 {
-  "description": "Ratchet de m\u00e9tricas do engine Rust Qwen4 (Emenda E1/E2). 'best' \u00e9 o limite atual: nunca piorar, sempre melhorar. Ponto de partida = piso do MLX (P3) e resultados aprovados por juiz. Atualizar s\u00f3 com `ratchet.py update` ap\u00f3s gate+juiz verdes.",
+  "description": "Ratchet de m\u00e9tricas do engine Rust Qwen4 (Emenda E1/E2). 'best' \u00e9 o limite atual: nunca piorar, sempre melhorar. Ponto de partida = piso do MLX (P3) e resultados aprovados por juiz. Atualizar s\u00f3 com `ratchet.py update` ap\u00f3s gate+juiz verdes. M\u00e9tricas de desempenho (tok/s, GB/s, \u00b5s, startup, RSS) t\u00eam best POR M\u00c1QUINA (scope=machine, by_machine[id]); corre\u00e7\u00e3o (KL, rel_l2, paridade) \u00e9 global. Bests de desempenho s\u00f3 sobem medidos na tomada (AC).",
   "metrics": [
     {
       "name": "S5a.P3.mean_kl_eligible_vs_mlx",
@@ -116,15 +116,20 @@
         "decode_seconds_per_token"
       ],
       "direction": "min",
-      "best": 0.6224932773125001,
       "eps": 0.05,
-      "history": [
-        {
-          "date": "2026-12-11T23:00",
-          "from": 0.699036836,
-          "to": 0.6224932773125001
+      "scope": "machine",
+      "by_machine": {
+        "05f31e0b530b": {
+          "best": 0.6224932773125001,
+          "history": [
+            {
+              "date": "2026-12-11T23:00",
+              "from": 0.699036836,
+              "to": 0.6224932773125001
+            }
+          ]
         }
-      ]
+      }
     },
     {
       "name": "S6d.api.greedy_matched_tokens",
@@ -147,15 +152,20 @@
         "seconds"
       ],
       "direction": "min",
-      "best": 0.049435416,
       "eps": 0.01,
-      "history": [
-        {
-          "date": "2026-12-11T23:51",
-          "from": 0.050787791,
-          "to": 0.049435416
+      "scope": "machine",
+      "by_machine": {
+        "05f31e0b530b": {
+          "best": 0.049435416,
+          "history": [
+            {
+              "date": "2026-12-11T23:51",
+              "from": 0.050787791,
+              "to": 0.049435416
+            }
+          ]
         }
-      ]
+      }
     },
     {
       "name": "S7b.api.get_weather_smoke",
@@ -180,8 +190,14 @@
         "decode_tok_s"
       ],
       "direction": "max",
-      "best": 1.57816579993937,
-      "eps": 0.05
+      "eps": 0.05,
+      "scope": "machine",
+      "by_machine": {
+        "05f31e0b530b": {
+          "best": 1.57816579993937,
+          "history": []
+        }
+      }
     },
     {
       "name": "S8.Bf16Emu.prefill_tok_s_P3",
@@ -194,8 +210,14 @@
         "prefill_tok_s_P3"
       ],
       "direction": "max",
-      "best": 4.08034742017042,
-      "eps": 0.05
+      "eps": 0.05,
+      "scope": "machine",
+      "by_machine": {
+        "05f31e0b530b": {
+          "best": 4.08034742017042,
+          "history": []
+        }
+      }
     },
     {
       "name": "S8.Bf16Emu.startup_s",
@@ -208,8 +230,14 @@
         "startup_s"
       ],
       "direction": "min",
-      "best": 0.006048833,
-      "eps": 0.005
+      "eps": 0.005,
+      "scope": "machine",
+      "by_machine": {
+        "05f31e0b530b": {
+          "best": 0.006048833,
+          "history": []
+        }
+      }
     },
     {
       "name": "S8.Bf16Emu.peak_rss_gb",
@@ -222,8 +250,14 @@
         "peak_rss_gb"
       ],
       "direction": "min",
-      "best": 13.724368896,
-      "eps": 0.1
+      "eps": 0.1,
+      "scope": "machine",
+      "by_machine": {
+        "05f31e0b530b": {
+          "best": 13.724368896,
+          "history": []
+        }
+      }
     },
     {
       "name": "S8.F32.decode_tok_s",
@@ -236,8 +270,14 @@
         "decode_tok_s"
       ],
       "direction": "max",
-      "best": 2.0559770842418414,
-      "eps": 0.05
+      "eps": 0.05,
+      "scope": "machine",
+      "by_machine": {
+        "05f31e0b530b": {
+          "best": 2.0559770842418414,
+          "history": []
+        }
+      }
     },
     {
       "name": "S8.F32.prefill_tok_s_P3",
@@ -250,8 +290,14 @@
         "prefill_tok_s_P3"
       ],
       "direction": "max",
-      "best": 2.2766196308690674,
-      "eps": 0.05
+      "eps": 0.05,
+      "scope": "machine",
+      "by_machine": {
+        "05f31e0b530b": {
+          "best": 2.2766196308690674,
+          "history": []
+        }
+      }
     },
     {
       "name": "S8.F32.startup_s",
@@ -264,8 +310,14 @@
         "startup_s"
       ],
       "direction": "min",
-      "best": 0.0066165,
-      "eps": 0.005
+      "eps": 0.005,
+      "scope": "machine",
+      "by_machine": {
+        "05f31e0b530b": {
+          "best": 0.0066165,
+          "history": []
+        }
+      }
     },
     {
       "name": "S8.F32.peak_rss_gb",
@@ -278,8 +330,14 @@
         "peak_rss_gb"
       ],
       "direction": "min",
-      "best": 13.812498432,
-      "eps": 0.1
+      "eps": 0.1,
+      "scope": "machine",
+      "by_machine": {
+        "05f31e0b530b": {
+          "best": 13.812498432,
+          "history": []
+        }
+      }
     },
     {
       "name": "S1.max_rel_l2",
@@ -461,8 +519,14 @@
         "V0.dispatch_encode_us"
       ],
       "direction": "min",
-      "best": 0.206993,
-      "eps": 0.0
+      "eps": 0.0,
+      "scope": "machine",
+      "by_machine": {
+        "05f31e0b530b": {
+          "best": 0.206993,
+          "history": []
+        }
+      }
     },
     {
       "name": "V0.gemv_spike_real_gbps",
@@ -473,8 +537,14 @@
         "V0.gemv_spike_real_gbps"
       ],
       "direction": "max",
-      "best": 341.75944596136884,
-      "eps": 0.0
+      "eps": 0.0,
+      "scope": "machine",
+      "by_machine": {
+        "05f31e0b530b": {
+          "best": 341.75944596136884,
+          "history": []
+        }
+      }
     },
     {
       "name": "V0.nocopy_rss_delta_bytes",
@@ -485,12 +555,18 @@
         "V0.nocopy_rss_delta_bytes"
       ],
       "direction": "min",
-      "best": 32768.0,
-      "eps": 0.0
+      "eps": 0.0,
+      "scope": "machine",
+      "by_machine": {
+        "05f31e0b530b": {
+          "best": 32768.0,
+          "history": []
+        }
+      }
     }
   ],
   "targets": {
-    "description": "Meta final (V1, gate oficial): tok_s_engine >= 0.95 x MTPLX no mesmo decode_bench (docs/benchmarks/2026-12-10-decode-referencia.md). N\u00e3o \u00e9 gate do MVP-\u03b1 (CPU); vira gate na rota GPU (Fase 4) + MTP (Fase 5). As m\u00e9tricas S8.* do ratchet medem o progresso rumo a estes alvos.",
+    "description": "Meta final (V1, gate oficial): tok_s_engine >= 0.95 x MTPLX no mesmo decode_bench (docs/benchmarks/2026-12-10-decode-referencia.md). N\u00e3o \u00e9 gate do MVP-\u03b1 (CPU); vira gate na rota GPU (Fase 4) + MTP (Fase 5). As m\u00e9tricas S8.* do ratchet medem o progresso rumo a estes alvos. N\u00fameros do MTPLX medidos na m\u00e1quina 05f31e0b530b (M3 Max 48GB, GPU 40 cores, macOS 27, AC). Em outra m\u00e1quina, re-medir o MTPLX (decode_bench frio) antes de comparar.",
     "mtplx_reference": {
       "decode_off_tok_s": 101.1,
       "decode_thinking_low_tok_s": 88.9,
@@ -502,6 +578,18 @@
     "v1_goal": {
       "decode_off_tok_s": 96.0,
       "decode_thinking_high_tok_s": 80.7
+    },
+    "machine": "05f31e0b530b"
+  },
+  "machines": {
+    "05f31e0b530b": {
+      "model": "Mac15,8",
+      "chip": "Apple M3 Max",
+      "mem_gb": 48,
+      "p_cores": "12",
+      "e_cores": "4",
+      "gpu_cores": "40",
+      "os": "27"
     }
   }
 }
