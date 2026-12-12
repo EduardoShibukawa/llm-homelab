@@ -98,3 +98,5 @@
 12-11 19:17 Emenda E2: metric ratchet (docs/benchmarks/ratchet.json, _runner/ratchet.py); driver updates ratchet after PASS; workers/judges check
 12-11 20:35 S5a judge#2 (minimax) hung 55m w/o events -> killed. Added runpi.sh heartbeat watchdog (20m idle) + judge.sh archives stale verdict. Kimi endpoint back.
 12-11 21:12 S5a PASS
+12-11 21:12 driver start
+12-11 21:12 S2 PASS
