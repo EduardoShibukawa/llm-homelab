@@ -1,12 +1,12 @@
 {
-  "elapsed_seconds": 40.44635975,
+  "elapsed_seconds": 41.117271833,
   "greedy_draft": {
     "calls": 64,
-    "draft_tokens_per_second_median": 12.49599737584055,
-    "seconds_per_call_max": 0.085572459,
-    "seconds_per_call_median": 0.080025625,
-    "seconds_per_call_min": 0.0765885,
-    "seconds_total": 10.850128167
+    "draft_tokens_per_second_median": 12.849410320643798,
+    "seconds_per_call_max": 0.097110083,
+    "seconds_per_call_median": 0.077824583,
+    "seconds_per_call_min": 0.076488209,
+    "seconds_total": 10.714926958
   },
   "machine": {
     "note": "M3 Max, AC power, host idle; single process (no GPU/pack contention)"
@@ -14,8 +14,8 @@
   "precision": "Bf16Emu",
   "teacher_forced": {
     "positions": 156,
-    "seconds": 5.286243959,
-    "seconds_per_position": 0.03388617922435898
+    "seconds": 5.835316208,
+    "seconds_per_position": 0.037405873128205126
   },
   "test": "V13a.bench"
 }

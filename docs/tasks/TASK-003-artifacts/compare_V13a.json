@@ -17,7 +17,7 @@
     "top1_agreement": 1.0
   },
   "dumps": "/Users/shibuka/.cache/llm-homelab/dumps/v2/MTP",
-  "elapsed_seconds": 40.446709834,
+  "elapsed_seconds": 41.117619708,
   "failures": [],
   "greedy_replay": {
     "calls": 64,
@@ -123,9 +123,9 @@
   ],
   "test": "V13a",
   "timing": {
-    "draft_seconds_per_call_median": 0.080025625,
-    "greedy_seconds": 10.850478792,
-    "teacher_forced_seconds": 5.286243959,
-    "teacher_forced_seconds_per_position": 0.03388617922435898
+    "draft_seconds_per_call_median": 0.077824583,
+    "greedy_seconds": 10.715275416,
+    "teacher_forced_seconds": 5.835316208,
+    "teacher_forced_seconds_per_position": 0.037405873128205126
   }
 }
