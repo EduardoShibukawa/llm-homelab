@@ -137,3 +137,9 @@
 12-12 08:59 S9 PASS
 12-12 08:59 driver end
 12-12 09:11 V13a PASS
+12-12 09:11 V4a worker#1 nvidia/moonshotai/kimi-k3.1-pro
+12-12 09:11 V3 worker#1 nvidia/moonshotai/kimi-k3.1-pro
+12-12 09:11 V1 worker#1 nvidia/moonshotai/kimi-k3.1-pro
+12-12 11:00 V4a judge#1
+12-12 11:10 V3 judge#1
+12-12 11:11 V4a PASS

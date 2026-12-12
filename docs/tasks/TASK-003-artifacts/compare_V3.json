@@ -1,0 +1,456 @@
+{
+  "test": "v3_elem",
+  "pass": true,
+  "rows": [
+    {
+      "test": "V3.round_bf16",
+      "tensor": "especial + sintético (NaN/Inf/subnormal/empate)",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": null,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V3.add_rp",
+      "tensor": "sintético (4096 pares normais)",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": null,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V3.mul_rp",
+      "tensor": "sintético (4096 pares normais)",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": null,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V3.sigmoid_bf16",
+      "tensor": "grade BF16 65536 padrões: 65276 comparados, 254 NaN, 0 infinitos e 6 subnormal/FTZ (ver hardware_notes)",
+      "tier": "T1",
+      "mismatch_frac": 0.000015319566149886636,
+      "max_ulp_bf16": 1,
+      "rel_l2": 4.8770237993787446e-8,
+      "max_abs": 7.62939453125e-6,
+      "pass": true
+    },
+    {
+      "test": "V3.sigmoid_compiled",
+      "tensor": "grade BF16 65536 padrões: 65276 comparados, 254 NaN, 0 infinitos e 6 subnormal/FTZ (ver hardware_notes)",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V3.silu_compiled",
+      "tensor": "grade BF16 65536 padrões: 64254 comparados, 255 NaN, 1 infinitos e 1026 subnormal/FTZ",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V3.rms_norm_row",
+      "tensor": "sintético grupo=6 sem peso",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V3.rms_norm_row",
+      "tensor": "sintético grupo=6 com peso",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V3.rms_norm_row",
+      "tensor": "sintético grupo=100 sem peso",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V3.rms_norm_row",
+      "tensor": "sintético grupo=100 com peso",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V3.rms_norm_row",
+      "tensor": "sintético grupo=128 sem peso",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V3.rms_norm_row",
+      "tensor": "sintético grupo=128 com peso",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V3.rms_norm_row",
+      "tensor": "sintético grupo=130 sem peso",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V3.rms_norm_row",
+      "tensor": "sintético grupo=130 com peso",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V3.rms_norm_row",
+      "tensor": "sintético grupo=256 sem peso",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V3.rms_norm_row",
+      "tensor": "sintético grupo=256 com peso",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V3.rms_norm_row",
+      "tensor": "sintético grupo=1024 sem peso",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V3.rms_norm_row",
+      "tensor": "sintético grupo=1024 com peso",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V3.rms_norm_row",
+      "tensor": "sintético grupo=2048 sem peso",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V3.rms_norm_row",
+      "tensor": "sintético grupo=2048 com peso",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V3.rms_norm_row",
+      "tensor": "sintético grupo=4096 sem peso",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V3.rms_norm_row",
+      "tensor": "sintético grupo=4096 com peso",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V3.grouped_rms_norm",
+      "tensor": "sintético 4 streams x 2048",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V3.mean_streams",
+      "tensor": "sintético streams=2 width=1",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V3.mean_streams",
+      "tensor": "sintético streams=3 width=7",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V3.mean_streams",
+      "tensor": "sintético streams=4 width=64",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V3.mean_streams",
+      "tensor": "sintético streams=4 width=2048",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V3.mean_streams",
+      "tensor": "sintético streams=8 width=2048",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V3.tile_embed",
+      "tensor": "sintético rows=1 width=2048 streams=4",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V3.tile_embed",
+      "tensor": "sintético rows=3 width=2048 streams=4",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V3.tile_embed",
+      "tensor": "sintético rows=23 width=2048 streams=4",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V3.embed_rows",
+      "tensor": "sintético q8/g64 (24 ids)",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V3.round_bf16",
+      "tensor": "P3 layer_00_out (16 linhas de 8192)",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V3.add_rp",
+      "tensor": "P3 layer_00_out + layer_01_out",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V3.mul_rp",
+      "tensor": "P3 layer_00_out * layer_01_out",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V3.sigmoid_bf16",
+      "tensor": "P3 layer_00_out (16 x 8192)",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V3.sigmoid_compiled",
+      "tensor": "P3 layer_00_out (16 x 8192)",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V3.silu_compiled",
+      "tensor": "P3 layer_00_out (16 x 8192)",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V3.rms_norm_row",
+      "tensor": "P3 final_mixed (16 x 2048, sem peso)",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V3.grouped_rms_norm",
+      "tensor": "P3 layer_00_in (8 x 8192, peso hc_norm do pack)",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V3.mean_streams",
+      "tensor": "P3 layer_00_in (8 x 8192 = 8 x 4 x 2048 streams)",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V3.rms_norm_row",
+      "tensor": "P2 gdn_q (128 linhas de 128, peso linear_attn.norm)",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V3.rms_norm_row",
+      "tensor": "P2 qsa_q (368 linhas de 256, peso q_norm)",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V3.embed_rows",
+      "tensor": "P3 ids (156 tokens, embed q8/g64 do pack)",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V3.tile_embed",
+      "tensor": "P3 embed_out (156 x 2048, 4 streams)",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    }
+  ]
+}

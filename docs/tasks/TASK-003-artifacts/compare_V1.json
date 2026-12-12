@@ -1,0 +1,66 @@
+{
+  "test": "v1_qmv",
+  "pass": true,
+  "rows": [
+    {
+      "test": "V1.qmv",
+      "tensor": "lm_head q8/g64 (248320x2048)",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V1.qmv",
+      "tensor": "in_proj_qkv q4/g64 (GDN camada 0, 8192x2048)",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V1.qmv",
+      "tensor": "out_proj q8/g64 (GDN camada 0, 2048x4096)",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V1.qmv",
+      "tensor": "q_proj q8/g64 (QSA camada 11, 8192x2048)",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V1.qmv",
+      "tensor": "q_proj q4/g32 (cabeca MTP, 8192x2048)",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V1.qmv",
+      "tensor": "shared_expert_gate q8/g64 N=1 (caminho lento)",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    }
+  ]
+}

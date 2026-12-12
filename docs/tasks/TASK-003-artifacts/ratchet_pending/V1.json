@@ -1,0 +1,28 @@
+{
+  "metrics": [
+    {
+      "name": "V1.qmv_q8_lm_head_gbps",
+      "file": "docs/tasks/TASK-003-artifacts/bench_V1.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "V1.qmv_q8_lm_head_gbps"
+      ],
+      "direction": "max",
+      "best": 400.3630611625827,
+      "eps": 0.0
+    },
+    {
+      "name": "V1.qmv_q4_8192x2048_gbps",
+      "file": "docs/tasks/TASK-003-artifacts/bench_V1.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "V1.qmv_q4_8192x2048_gbps"
+      ],
+      "direction": "max",
+      "best": 308.36104038028856,
+      "eps": 0.0
+    }
+  ]
+}

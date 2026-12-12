@@ -781,6 +781,66 @@
       },
       "kind_class": "correctness",
       "best_global_informational": 8.810925115398772e-06
+    },
+    {
+      "name": "V4a.dense_gemv_8192x256_us",
+      "file": "docs/tasks/TASK-003-artifacts/bench_V4a.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "V4a.dense_gemv_8192x256_us"
+      ],
+      "direction": "min",
+      "eps": 0.0,
+      "scope": "machine",
+      "by_machine": {
+        "05f31e0b530b": {
+          "best": 13.101190450556931,
+          "history": []
+        }
+      },
+      "kind_class": "perf",
+      "best_global_informational": 13.101190450556931
+    },
+    {
+      "name": "V4a.dense_gemv_8192x256_gbps",
+      "file": "docs/tasks/TASK-003-artifacts/bench_V4a.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "V4a.dense_gemv_8192x256_gbps"
+      ],
+      "direction": "max",
+      "eps": 0.0,
+      "scope": "machine",
+      "by_machine": {
+        "05f31e0b530b": {
+          "best": 320.22494565153477,
+          "history": []
+        }
+      },
+      "kind_class": "perf",
+      "best_global_informational": 320.22494565153477
+    },
+    {
+      "name": "V4a.dense_parity_worst_mismatch_frac",
+      "file": "docs/tasks/TASK-003-artifacts/bench_V4a.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "V4a.dense_parity_worst_mismatch_frac"
+      ],
+      "direction": "min",
+      "eps": 0.0,
+      "scope": "machine",
+      "by_machine": {
+        "05f31e0b530b": {
+          "best": 0.0,
+          "history": []
+        }
+      },
+      "kind_class": "correctness",
+      "best_global_informational": 0.0
     }
   ],
   "targets": {

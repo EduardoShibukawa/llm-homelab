@@ -1,2 +1,369 @@
-//! Reservado pela V0b (plano V1 §3, correção P1 do juiz JV1).
-//! owned by V1 — não edite este stub; preencha com a implementação da fatia.
+//! V1 — `qmv`/`qmv_fast` (M = 1) no Metal: porta exata dos kernels do MLX
+//! 0.32.2 (`kernels/k_qmv.metal`) com o despacho do `dispatch_qmv`
+//! (`Q.cpp:1739-1780`, receita em
+//! `docs/reference/mlx-0.32.2-quantized-dispatch.md` §1 e §4).
+//!
+//! O que este módulo garante, e o que o gate `v1_qmv` mede:
+//! - **T0 bit a bit** contra o oráculo CPU `model::mlx_emu::qk::forward` com
+//!   `rows = 1` (o `qmv_row` do oráculo e o kernel portam a mesma ordem de
+//!   soma: somas parciais bf16 de 4 em 4, `fma(scale, accum, sum*bias)`,
+//!   `simd_sum` xor, um único arredondamento na saída);
+//! - escolha `fast`/`slow` idêntica à do MLX (`N % 8 == 0` e
+//!   `K % (vpt·32) == 0`), com os dois caminhos implementados — o lento cobre
+//!   matrizes reais como `mlp.shared_expert_gate` (N = 1) e K não múltiplo do
+//!   bloco;
+//! - determinismo bit-exato entre execuções (sem atomics, cada linha de saída
+//!   tem um único lane escritor).
+
+use anyhow::{Context, Result, anyhow, ensure};
+use backend::{DispatchShape, MetalContext, PipelineCache, PipelineKey, Recorder};
+use objc2_metal::MTLSize;
+
+use crate::arena::BufView;
+use crate::pack::{GpuPack, GpuTensor};
+
+/// MSL compilado uma vez por processo (ver `backend::PipelineCache`).
+pub const KERNEL_SOURCE: &str = include_str!("../kernels/k_qmv.metal");
+
+/// Caminho rápido (`qmv_fast_impl`): 2 packs por lane.
+pub const KERNEL_FAST_Q4: &str = "k_qmv_fast_q4";
+pub const KERNEL_FAST_Q8: &str = "k_qmv_fast_q8";
+/// Caminho lento (`qmv_impl`): 1 pack por lane, bloco parcial protegido.
+pub const KERNEL_SLOW_Q4: &str = "k_qmv_slow_q4";
+pub const KERNEL_SLOW_Q8: &str = "k_qmv_slow_q8";
+
+/// Threads por threadgroup: 2 simdgroups × 32 lanes ( igual ao MLX).
+pub const THREADS_PER_THREADGROUP: usize = 64;
+/// Linhas de saída por threadgroup (2 simdgroups × 4 resultados).
+pub const ROWS_PER_THREADGROUP: usize = 8;
+
+/// `values_per_thread` do kernel (`pack_factor * packs_per_thread`).
+pub fn values_per_thread(bits: u8, fast: bool) -> usize {
+    let pack_factor = 32 / bits as usize;
+    let packs_per_thread = if fast { 2 } else { 1 };
+    pack_factor * packs_per_thread
+}
+
+/// `block_size` do kernel: `values_per_thread * 32`.
+pub fn block_size(bits: u8, fast: bool) -> usize {
+    values_per_thread(bits, fast) * 32
+}
+
+/// Despacho do MLX (`Q.cpp:147-149`): `fast` exige `N % 8 == 0` e
+/// `K % block == 0`; qualquer outra matriz cai no `qmv` protegido.
+pub fn selects_fast(out: usize, input: usize, bits: u8) -> bool {
+    out % ROWS_PER_THREADGROUP == 0 && input % block_size(bits, true) == 0
+}
+
+/// Uma matriz quantizada affine `[N, K]` (pesos U32 + escalas/viés BF16).
+///
+/// `bits` e `K` são derivados dos shapes (`kpacked` e `groups * group_size`),
+/// como faz o oráculo `QMat`; `group_size` é explícito porque o tronco usa 64
+/// e a MTP usa 32.
+#[derive(Debug, Clone)]
+pub struct Qmat {
+    pub weight: GpuTensor,
+    pub scales: GpuTensor,
+    pub biases: GpuTensor,
+    pub out: usize,
+    pub input: usize,
+    pub group_size: usize,
+    pub bits: u8,
+}
+
+impl Qmat {
+    /// Abre `base.{weight,scales,biases}` do pack (no-copy).
+    pub fn open(pack: &GpuPack, base: &str, group_size: usize) -> Result<Self> {
+        let weight = pack
+            .tensor(&format!("{base}.weight"))
+            .cloned()
+            .ok_or_else(|| anyhow!("tensor {base}.weight ausente no pack"))?;
+        let scales = pack
+            .tensor(&format!("{base}.scales"))
+            .cloned()
+            .ok_or_else(|| anyhow!("tensor {base}.scales ausente no pack"))?;
+        let biases = pack
+            .tensor(&format!("{base}.biases"))
+            .cloned()
+            .ok_or_else(|| anyhow!("tensor {base}.biases ausente no pack"))?;
+        Self::from_tensors(weight, scales, biases, group_size)
+            .with_context(|| format!("{base}: matriz quantizada inválida"))
+    }
+
+    /// Constrói a partir dos três tensores (pack no-copy ou arena sintética).
+    pub fn from_tensors(
+        weight: GpuTensor,
+        scales: GpuTensor,
+        biases: GpuTensor,
+        group_size: usize,
+    ) -> Result<Self> {
+        ensure!(group_size > 0, "group_size deve ser positivo");
+        ensure!(
+            weight.shape.len() == 2,
+            "peso {} tem shape {:?}, esperado 2-D [N, kpacked]",
+            weight.name,
+            weight.shape
+        );
+        ensure!(
+            scales.shape.len() == 2 && biases.shape.len() == 2,
+            "scales/biases de {} devem ser 2-D [N, groups]",
+            weight.name
+        );
+        ensure!(
+            scales.shape == biases.shape,
+            "biases {:?} diferente de scales {:?} em {}",
+            biases.shape,
+            scales.shape,
+            weight.name
+        );
+        let out = weight.shape[0];
+        let kpacked = weight.shape[1];
+        let groups = scales.shape[1];
+        ensure!(
+            scales.shape[0] == out,
+            "scales {} têm {} linhas, esperado {out}",
+            scales.name,
+            scales.shape[0]
+        );
+        ensure!(groups > 0 && out > 0, "{}: shape degenerada", weight.name);
+        let input = groups
+            .checked_mul(group_size)
+            .ok_or_else(|| anyhow!("{}: K estoura", weight.name))?;
+        // bits: kpacked = K * bits / 32 — exatamente uma das duas possibilidades.
+        let bits = if kpacked * 8 == input {
+            4
+        } else if kpacked * 4 == input {
+            8
+        } else {
+            return Err(anyhow!(
+                "{}: kpacked={kpacked}, groups={groups}, group_size={group_size} não fecham 4 nem 8 bits",
+                weight.name
+            ));
+        };
+        Ok(Self {
+            weight,
+            scales,
+            biases,
+            out,
+            input,
+            group_size,
+            bits,
+        })
+    }
+
+    /// Caminho que o despachador do MLX escolheria para esta matriz.
+    pub fn is_fast(&self) -> bool {
+        selects_fast(self.out, self.input, self.bits)
+    }
+
+    /// Nome do kernel MSL escolhido por [`qmv`] para esta matriz.
+    pub fn kernel_name(&self) -> &'static str {
+        match (self.is_fast(), self.bits) {
+            (true, 4) => KERNEL_FAST_Q4,
+            (true, 8) => KERNEL_FAST_Q8,
+            (false, 4) => KERNEL_SLOW_Q4,
+            (false, 8) => KERNEL_SLOW_Q8,
+            _ => "<bits não suportado>",
+        }
+    }
+
+    /// Bytes lidos por dispatch (pesos + escalas + viés + ativação), mesma
+    /// convenção de contagem do microbench da V0b.
+    pub fn bytes_per_dispatch(&self) -> usize {
+        self.weight.byte_len()
+            + self.scales.byte_len()
+            + self.biases.byte_len()
+            + self.input * 4
+    }
+}
+
+/// Grade: eixo y cobre as linhas em blocos de 8 (2 simdgroups × 4 resultados).
+pub fn qmv_shape(out: usize) -> DispatchShape {
+    DispatchShape {
+        threadgroups: MTLSize {
+            width: 1,
+            height: out.div_ceil(ROWS_PER_THREADGROUP),
+            depth: 1,
+        },
+        threads_per_threadgroup: MTLSize {
+            width: THREADS_PER_THREADGROUP,
+            height: 1,
+            depth: 1,
+        },
+    }
+}
+
+/// Um dispatch de `qmv`/`qmv_fast` (M = 1) de `mat` sobre a ativação `x`,
+/// escrevendo `y`. `x` e `y` são visões f32 da arena; o kernel arredonda x a
+/// bf16 (como o `astype` do op) e guarda a saída bf16 dentro do f32.
+pub fn qmv(rec: &mut Recorder<'_>, mat: &Qmat, x: &BufView, y: &BufView) -> Result<()> {
+    let fast = mat.is_fast();
+    let values_per_thread = values_per_thread(mat.bits, fast);
+    let input = mat.input;
+    let out = mat.out;
+
+    ensure!(
+        input % mat.group_size == 0,
+        "{}: K={input} não é múltiplo de gs={}",
+        mat.weight.name,
+        mat.group_size
+    );
+    ensure!(
+        mat.group_size % values_per_thread == 0,
+        "{}: gs={} não é múltiplo de values_per_thread={values_per_thread} (caminho {})",
+        mat.weight.name,
+        mat.group_size,
+        if fast { "fast" } else { "slow" }
+    );
+    ensure!(
+        input % 4 == 0,
+        "{}: K={input} precisa ser múltiplo de 4 (somas de 4 nibbles)",
+        mat.weight.name
+    );
+    ensure!(
+        x.elements() >= input,
+        "{}: ativação com {} elementos < K={input}",
+        mat.weight.name,
+        x.elements()
+    );
+    ensure!(
+        y.len_bytes() >= out * 4,
+        "{}: saída de {} B não cabe N={out}",
+        mat.weight.name,
+        y.len_bytes()
+    );
+    ensure!(
+        u32::try_from(input).is_ok() && u32::try_from(out).is_ok(),
+        "{}: shapes {}x{} não cabem em u32",
+        mat.weight.name,
+        out,
+        input
+    );
+    // Alinhamento natural das leituras do kernel (words de 32 bits).
+    for (tensor, label) in [
+        (&mat.weight, "peso"),
+        (&mat.scales, "scales"),
+        (&mat.biases, "biases"),
+    ] {
+        ensure!(
+            tensor.offset % 4 == 0,
+            "{} {} está no offset {}, não alinhado a 4 B",
+            label,
+            tensor.name,
+            tensor.offset
+        );
+    }
+    ensure!(
+        x.offset() % 4 == 0 && y.offset() % 4 == 0,
+        "ativação/saída desalinhadas: x+{} y+{}",
+        x.offset(),
+        y.offset()
+    );
+
+    let kernel = match (fast, mat.bits) {
+        (true, 4) => KERNEL_FAST_Q4,
+        (true, 8) => KERNEL_FAST_Q8,
+        (false, 4) => KERNEL_SLOW_Q4,
+        (false, 8) => KERNEL_SLOW_Q8,
+        _ => return Err(anyhow!("bits {} não suportado", mat.bits)),
+    };
+    rec.dispatch(
+        &PipelineKey::new(kernel),
+        &[
+            (x.buffer(), x.offset()),
+            (mat.weight.buffer(), mat.weight.offset),
+            (mat.scales.buffer(), mat.scales.offset),
+            (mat.biases.buffer(), mat.biases.offset),
+            (y.buffer(), y.offset()),
+        ],
+        &[input as u32, out as u32, mat.group_size as u32],
+        5,
+        qmv_shape(out),
+    )
+}
+
+/// Compila os kernels da V1 neste contexto.
+pub fn pipeline_cache(ctx: &MetalContext) -> Result<PipelineCache> {
+    PipelineCache::new(ctx, KERNEL_SOURCE)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn kernel_source_has_all_four_variants() {
+        for kernel in [KERNEL_FAST_Q4, KERNEL_FAST_Q8, KERNEL_SLOW_Q4, KERNEL_SLOW_Q8] {
+            assert!(
+                KERNEL_SOURCE.contains(kernel),
+                "kernel {kernel} ausente do MSL"
+            );
+        }
+        for helper in [
+            "round_to_bf16",
+            "load_qmv_x",
+            "qdot_full",
+            "qdot_partial",
+            "simd_sum",
+        ] {
+            assert!(
+                KERNEL_SOURCE.contains(helper),
+                "helper {helper} ausente do MSL"
+            );
+        }
+    }
+
+    #[test]
+    fn dispatch_rule_matches_the_mlx_dispatcher() {
+        // (N, K, bits) -> fast?
+        let cases = [
+            // lm_head q8 (248320 x 2048): N % 8 == 0, K % 256 == 0 -> fast
+            ((248_320, 2_048, 8u8), true),
+            // in_proj_qkv q4 da camada 0 (8192 x 2048): K % 512 == 0 -> fast
+            ((8_192, 2_048, 4), true),
+            // out_proj q8 de uma GDN (2048 x 4096) -> fast
+            ((2_048, 4_096, 8), true),
+            // MTP q_proj q4/g32 (8192 x 2048): K % 512 == 0 -> fast
+            ((8_192, 2_048, 4), true),
+            // shared_expert_gate q8 (N = 1): N % 8 != 0 -> lento
+            ((1, 2_048, 8), false),
+            // N múltiplo de 8 mas K não múltiplo do bloco -> lento
+            ((64, 2_112, 4), false),
+            ((64, 2_112, 8), false),
+            // N não múltiplo de 8 -> lento (mesmo com K alinhado)
+            ((1_004, 2_048, 8), false),
+            ((64, 96, 4), false),
+            ((64, 96, 8), false),
+        ];
+        for ((n, k, bits), expected) in cases {
+            assert_eq!(
+                selects_fast(n, k, bits),
+                expected,
+                "despacho de N={n} K={k} {bits}bits deveria ser {}",
+                if expected { "fast" } else { "slow" }
+            );
+        }
+    }
+
+    #[test]
+    fn values_per_thread_and_block_match_the_kernel() {
+        assert_eq!((values_per_thread(4, true), block_size(4, true)), (16, 512));
+        assert_eq!((values_per_thread(8, true), block_size(8, true)), (8, 256));
+        assert_eq!((values_per_thread(4, false), block_size(4, false)), (8, 256));
+        assert_eq!((values_per_thread(8, false), block_size(8, false)), (4, 128));
+    }
+
+    #[test]
+    fn grid_covers_eight_rows_per_threadgroup() {
+        let fast = qmv_shape(8_192);
+        assert_eq!(fast.threadgroups.width, 1);
+        assert_eq!(fast.threadgroups.height, 1_024);
+        assert_eq!(fast.threadgroups.depth, 1);
+        assert_eq!(fast.threads_per_threadgroup.width, 64);
+        // caminho lento: ceil(N/8) threadgroups, a última tile recuada
+        let slow = qmv_shape(1);
+        assert_eq!(slow.threadgroups.height, 1);
+        let odd = qmv_shape(9);
+        assert_eq!(odd.threadgroups.height, 2);
+    }
+}

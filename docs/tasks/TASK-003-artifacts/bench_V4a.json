@@ -1,0 +1,3279 @@
+{
+  "test": "v4a_dense",
+  "pack": "/Users/shibuka/.cache/llm-homelab/pack-aligned",
+  "pass": true,
+  "protocol": {
+    "processes": 3,
+    "reps_per_process": 7,
+    "warmups_per_process": 2,
+    "median_of": [
+      "gemv.us_per_dispatch_p50",
+      "gemv.gbps_p50"
+    ],
+    "on_ac_power": true
+  },
+  "cases": [
+    {
+      "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_down",
+      "rows": 1,
+      "out": 256,
+      "input": 8192,
+      "kernel": "gemv_bn8",
+      "row": {
+        "test": "V4a.dense",
+        "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_down [256] M=1 (gemv_bn8)",
+        "tier": "T0",
+        "mismatch_frac": 0.0,
+        "max_ulp_bf16": 0,
+        "rel_l2": 0.0,
+        "max_abs": 0.0,
+        "pass": true
+      }
+    },
+    {
+      "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_down",
+      "rows": 2,
+      "out": 256,
+      "input": 8192,
+      "kernel": "steel",
+      "row": {
+        "test": "V4a.dense",
+        "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_down [256] M=2 (steel)",
+        "tier": "T0",
+        "mismatch_frac": 0.0,
+        "max_ulp_bf16": 0,
+        "rel_l2": 0.0,
+        "max_abs": 0.0,
+        "pass": true
+      }
+    },
+    {
+      "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_down",
+      "rows": 3,
+      "out": 256,
+      "input": 8192,
+      "kernel": "steel",
+      "row": {
+        "test": "V4a.dense",
+        "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_down [256] M=3 (steel)",
+        "tier": "T0",
+        "mismatch_frac": 0.0,
+        "max_ulp_bf16": 0,
+        "rel_l2": 0.0,
+        "max_abs": 0.0,
+        "pass": true
+      }
+    },
+    {
+      "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_down",
+      "rows": 4,
+      "out": 256,
+      "input": 8192,
+      "kernel": "steel",
+      "row": {
+        "test": "V4a.dense",
+        "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_down [256] M=4 (steel)",
+        "tier": "T0",
+        "mismatch_frac": 0.0,
+        "max_ulp_bf16": 0,
+        "rel_l2": 0.0,
+        "max_abs": 0.0,
+        "pass": true
+      }
+    },
+    {
+      "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_down",
+      "rows": 13,
+      "out": 256,
+      "input": 8192,
+      "kernel": "steel",
+      "row": {
+        "test": "V4a.dense",
+        "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_down [256] M=13 (steel)",
+        "tier": "T0",
+        "mismatch_frac": 0.0,
+        "max_ulp_bf16": 0,
+        "rel_l2": 0.0,
+        "max_abs": 0.0,
+        "pass": true
+      }
+    },
+    {
+      "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_down",
+      "rows": 64,
+      "out": 256,
+      "input": 8192,
+      "kernel": "splitk(p=32,part=256)",
+      "row": {
+        "test": "V4a.dense",
+        "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_down [256] M=64 (splitk(p=32,part=256))",
+        "tier": "T0",
+        "mismatch_frac": 0.0,
+        "max_ulp_bf16": 0,
+        "rel_l2": 0.0,
+        "max_abs": 0.0,
+        "pass": true
+      }
+    },
+    {
+      "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_down",
+      "rows": 156,
+      "out": 256,
+      "input": 8192,
+      "kernel": "splitk(p=16,part=512)",
+      "row": {
+        "test": "V4a.dense",
+        "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_down [256] M=156 (splitk(p=16,part=512))",
+        "tier": "T0",
+        "mismatch_frac": 0.0,
+        "max_ulp_bf16": 0,
+        "rel_l2": 0.0,
+        "max_abs": 0.0,
+        "pass": true
+      }
+    },
+    {
+      "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_down",
+      "rows": 256,
+      "out": 256,
+      "input": 8192,
+      "kernel": "splitk(p=8,part=1024)",
+      "row": {
+        "test": "V4a.dense",
+        "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_down [256] M=256 (splitk(p=8,part=1024))",
+        "tier": "T0",
+        "mismatch_frac": 0.0,
+        "max_ulp_bf16": 0,
+        "rel_l2": 0.0,
+        "max_abs": 0.0,
+        "pass": true
+      }
+    },
+    {
+      "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_down",
+      "rows": 512,
+      "out": 256,
+      "input": 8192,
+      "kernel": "splitk(p=4,part=2048)",
+      "row": {
+        "test": "V4a.dense",
+        "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_down [256] M=512 (splitk(p=4,part=2048))",
+        "tier": "T0",
+        "mismatch_frac": 0.0,
+        "max_ulp_bf16": 0,
+        "rel_l2": 0.0,
+        "max_abs": 0.0,
+        "pass": true
+      }
+    },
+    {
+      "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_up",
+      "rows": 1,
+      "out": 8192,
+      "input": 256,
+      "kernel": "gemv_bn1",
+      "row": {
+        "test": "V4a.dense",
+        "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_up [8192] M=1 (gemv_bn1)",
+        "tier": "T0",
+        "mismatch_frac": 0.0,
+        "max_ulp_bf16": 0,
+        "rel_l2": 0.0,
+        "max_abs": 0.0,
+        "pass": true
+      }
+    },
+    {
+      "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_up",
+      "rows": 2,
+      "out": 8192,
+      "input": 256,
+      "kernel": "steel",
+      "row": {
+        "test": "V4a.dense",
+        "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_up [8192] M=2 (steel)",
+        "tier": "T0",
+        "mismatch_frac": 0.0,
+        "max_ulp_bf16": 0,
+        "rel_l2": 0.0,
+        "max_abs": 0.0,
+        "pass": true
+      }
+    },
+    {
+      "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_up",
+      "rows": 3,
+      "out": 8192,
+      "input": 256,
+      "kernel": "steel",
+      "row": {
+        "test": "V4a.dense",
+        "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_up [8192] M=3 (steel)",
+        "tier": "T0",
+        "mismatch_frac": 0.0,
+        "max_ulp_bf16": 0,
+        "rel_l2": 0.0,
+        "max_abs": 0.0,
+        "pass": true
+      }
+    },
+    {
+      "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_up",
+      "rows": 4,
+      "out": 8192,
+      "input": 256,
+      "kernel": "steel",
+      "row": {
+        "test": "V4a.dense",
+        "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_up [8192] M=4 (steel)",
+        "tier": "T0",
+        "mismatch_frac": 0.0,
+        "max_ulp_bf16": 0,
+        "rel_l2": 0.0,
+        "max_abs": 0.0,
+        "pass": true
+      }
+    },
+    {
+      "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_up",
+      "rows": 13,
+      "out": 8192,
+      "input": 256,
+      "kernel": "steel",
+      "row": {
+        "test": "V4a.dense",
+        "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_up [8192] M=13 (steel)",
+        "tier": "T0",
+        "mismatch_frac": 0.0,
+        "max_ulp_bf16": 0,
+        "rel_l2": 0.0,
+        "max_abs": 0.0,
+        "pass": true
+      }
+    },
+    {
+      "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_up",
+      "rows": 64,
+      "out": 8192,
+      "input": 256,
+      "kernel": "steel",
+      "row": {
+        "test": "V4a.dense",
+        "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_up [8192] M=64 (steel)",
+        "tier": "T0",
+        "mismatch_frac": 0.0,
+        "max_ulp_bf16": 0,
+        "rel_l2": 0.0,
+        "max_abs": 0.0,
+        "pass": true
+      }
+    },
+    {
+      "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_up",
+      "rows": 156,
+      "out": 8192,
+      "input": 256,
+      "kernel": "steel",
+      "row": {
+        "test": "V4a.dense",
+        "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_up [8192] M=156 (steel)",
+        "tier": "T0",
+        "mismatch_frac": 0.0,
+        "max_ulp_bf16": 0,
+        "rel_l2": 0.0,
+        "max_abs": 0.0,
+        "pass": true
+      }
+    },
+    {
+      "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_up",
+      "rows": 256,
+      "out": 8192,
+      "input": 256,
+      "kernel": "steel",
+      "row": {
+        "test": "V4a.dense",
+        "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_up [8192] M=256 (steel)",
+        "tier": "T0",
+        "mismatch_frac": 0.0,
+        "max_ulp_bf16": 0,
+        "rel_l2": 0.0,
+        "max_abs": 0.0,
+        "pass": true
+      }
+    },
+    {
+      "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_up",
+      "rows": 512,
+      "out": 8192,
+      "input": 256,
+      "kernel": "steel",
+      "row": {
+        "test": "V4a.dense",
+        "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_up [8192] M=512 (steel)",
+        "tier": "T0",
+        "mismatch_frac": 0.0,
+        "max_ulp_bf16": 0,
+        "rel_l2": 0.0,
+        "max_abs": 0.0,
+        "pass": true
+      }
+    },
+    {
+      "tensor": "language_model.model.layers.0.attn_hyper_connection.block_inject_weight",
+      "rows": 1,
+      "out": 4,
+      "input": 8192,
+      "kernel": "gemv_bn8",
+      "row": {
+        "test": "V4a.dense",
+        "tensor": "language_model.model.layers.0.attn_hyper_connection.block_inject_weight [4] M=1 (gemv_bn8)",
+        "tier": "T0",
+        "mismatch_frac": 0.0,
+        "max_ulp_bf16": 0,
+        "rel_l2": 0.0,
+        "max_abs": 0.0,
+        "pass": true
+      }
+    },
+    {
+      "tensor": "language_model.model.layers.0.attn_hyper_connection.block_inject_weight",
+      "rows": 2,
+      "out": 4,
+      "input": 8192,
+      "kernel": "steel",
+      "row": {
+        "test": "V4a.dense",
+        "tensor": "language_model.model.layers.0.attn_hyper_connection.block_inject_weight [4] M=2 (steel)",
+        "tier": "T0",
+        "mismatch_frac": 0.0,
+        "max_ulp_bf16": 0,
+        "rel_l2": 0.0,
+        "max_abs": 0.0,
+        "pass": true
+      }
+    },
+    {
+      "tensor": "language_model.model.layers.0.attn_hyper_connection.block_inject_weight",
+      "rows": 3,
+      "out": 4,
+      "input": 8192,
+      "kernel": "steel",
+      "row": {
+        "test": "V4a.dense",
+        "tensor": "language_model.model.layers.0.attn_hyper_connection.block_inject_weight [4] M=3 (steel)",
+        "tier": "T0",
+        "mismatch_frac": 0.0,
+        "max_ulp_bf16": 0,
+        "rel_l2": 0.0,
+        "max_abs": 0.0,
+        "pass": true
+      }
+    },
+    {
+      "tensor": "language_model.model.layers.0.attn_hyper_connection.block_inject_weight",
+      "rows": 4,
+      "out": 4,
+      "input": 8192,
+      "kernel": "steel",
+      "row": {
+        "test": "V4a.dense",
+        "tensor": "language_model.model.layers.0.attn_hyper_connection.block_inject_weight [4] M=4 (steel)",
+        "tier": "T0",
+        "mismatch_frac": 0.0,
+        "max_ulp_bf16": 0,
+        "rel_l2": 0.0,
+        "max_abs": 0.0,
+        "pass": true
+      }
+    },
+    {
+      "tensor": "language_model.model.layers.0.attn_hyper_connection.block_inject_weight",
+      "rows": 13,
+      "out": 4,
+      "input": 8192,
+      "kernel": "steel",
+      "row": {
+        "test": "V4a.dense",
+        "tensor": "language_model.model.layers.0.attn_hyper_connection.block_inject_weight [4] M=13 (steel)",
+        "tier": "T0",
+        "mismatch_frac": 0.0,
+        "max_ulp_bf16": 0,
+        "rel_l2": 0.0,
+        "max_abs": 0.0,
+        "pass": true
+      }
+    },
+    {
+      "tensor": "language_model.model.layers.0.attn_hyper_connection.block_inject_weight",
+      "rows": 64,
+      "out": 4,
+      "input": 8192,
+      "kernel": "splitk(p=32,part=256)",
+      "row": {
+        "test": "V4a.dense",
+        "tensor": "language_model.model.layers.0.attn_hyper_connection.block_inject_weight [4] M=64 (splitk(p=32,part=256))",
+        "tier": "T0",
+        "mismatch_frac": 0.0,
+        "max_ulp_bf16": 0,
+        "rel_l2": 0.0,
+        "max_abs": 0.0,
+        "pass": true
+      }
+    },
+    {
+      "tensor": "language_model.model.layers.0.attn_hyper_connection.block_inject_weight",
+      "rows": 156,
+      "out": 4,
+      "input": 8192,
+      "kernel": "splitk(p=32,part=256)",
+      "row": {
+        "test": "V4a.dense",
+        "tensor": "language_model.model.layers.0.attn_hyper_connection.block_inject_weight [4] M=156 (splitk(p=32,part=256))",
+        "tier": "T0",
+        "mismatch_frac": 0.0,
+        "max_ulp_bf16": 0,
+        "rel_l2": 0.0,
+        "max_abs": 0.0,
+        "pass": true
+      }
+    },
+    {
+      "tensor": "language_model.model.layers.0.attn_hyper_connection.block_inject_weight",
+      "rows": 256,
+      "out": 4,
+      "input": 8192,
+      "kernel": "splitk(p=32,part=256)",
+      "row": {
+        "test": "V4a.dense",
+        "tensor": "language_model.model.layers.0.attn_hyper_connection.block_inject_weight [4] M=256 (splitk(p=32,part=256))",
+        "tier": "T0",
+        "mismatch_frac": 0.0,
+        "max_ulp_bf16": 0,
+        "rel_l2": 0.0,
+        "max_abs": 0.0,
+        "pass": true
+      }
+    },
+    {
+      "tensor": "language_model.model.layers.0.attn_hyper_connection.block_inject_weight",
+      "rows": 512,
+      "out": 4,
+      "input": 8192,
+      "kernel": "splitk(p=32,part=256)",
+      "row": {
+        "test": "V4a.dense",
+        "tensor": "language_model.model.layers.0.attn_hyper_connection.block_inject_weight [4] M=512 (splitk(p=32,part=256))",
+        "tier": "T0",
+        "mismatch_frac": 0.0,
+        "max_ulp_bf16": 0,
+        "rel_l2": 0.0,
+        "max_abs": 0.0,
+        "pass": true
+      }
+    },
+    {
+      "tensor": "language_model.model.layers.20.mlp_hyper_connection.block_inject_weight",
+      "rows": 1,
+      "out": 4,
+      "input": 8192,
+      "kernel": "gemv_bn8",
+      "row": {
+        "test": "V4a.dense",
+        "tensor": "language_model.model.layers.20.mlp_hyper_connection.block_inject_weight [4] M=1 (gemv_bn8)",
+        "tier": "T0",
+        "mismatch_frac": 0.0,
+        "max_ulp_bf16": 0,
+        "rel_l2": 0.0,
+        "max_abs": 0.0,
+        "pass": true
+      }
+    },
+    {
+      "tensor": "language_model.model.layers.20.mlp_hyper_connection.block_inject_weight",
+      "rows": 2,
+      "out": 4,
+      "input": 8192,
+      "kernel": "steel",
+      "row": {
+        "test": "V4a.dense",
+        "tensor": "language_model.model.layers.20.mlp_hyper_connection.block_inject_weight [4] M=2 (steel)",
+        "tier": "T0",
+        "mismatch_frac": 0.0,
+        "max_ulp_bf16": 0,
+        "rel_l2": 0.0,
+        "max_abs": 0.0,
+        "pass": true
+      }
+    },
+    {
+      "tensor": "language_model.model.layers.20.mlp_hyper_connection.block_inject_weight",
+      "rows": 3,
+      "out": 4,
+      "input": 8192,
+      "kernel": "steel",
+      "row": {
+        "test": "V4a.dense",
+        "tensor": "language_model.model.layers.20.mlp_hyper_connection.block_inject_weight [4] M=3 (steel)",
+        "tier": "T0",
+        "mismatch_frac": 0.0,
+        "max_ulp_bf16": 0,
+        "rel_l2": 0.0,
+        "max_abs": 0.0,
+        "pass": true
+      }
+    },
+    {
+      "tensor": "language_model.model.layers.20.mlp_hyper_connection.block_inject_weight",
+      "rows": 4,
+      "out": 4,
+      "input": 8192,
+      "kernel": "steel",
+      "row": {
+        "test": "V4a.dense",
+        "tensor": "language_model.model.layers.20.mlp_hyper_connection.block_inject_weight [4] M=4 (steel)",
+        "tier": "T0",
+        "mismatch_frac": 0.0,
+        "max_ulp_bf16": 0,
+        "rel_l2": 0.0,
+        "max_abs": 0.0,
+        "pass": true
+      }
+    },
+    {
+      "tensor": "language_model.model.layers.20.mlp_hyper_connection.block_inject_weight",
+      "rows": 13,
+      "out": 4,
+      "input": 8192,
+      "kernel": "steel",
+      "row": {
+        "test": "V4a.dense",
+        "tensor": "language_model.model.layers.20.mlp_hyper_connection.block_inject_weight [4] M=13 (steel)",
+        "tier": "T0",
+        "mismatch_frac": 0.0,
+        "max_ulp_bf16": 0,
+        "rel_l2": 0.0,
+        "max_abs": 0.0,
+        "pass": true
+      }
+    },
+    {
+      "tensor": "language_model.model.layers.20.mlp_hyper_connection.block_inject_weight",
+      "rows": 64,
+      "out": 4,
+      "input": 8192,
+      "kernel": "splitk(p=32,part=256)",
+      "row": {
+        "test": "V4a.dense",
+        "tensor": "language_model.model.layers.20.mlp_hyper_connection.block_inject_weight [4] M=64 (splitk(p=32,part=256))",
+        "tier": "T0",
+        "mismatch_frac": 0.0,
+        "max_ulp_bf16": 0,
+        "rel_l2": 0.0,
+        "max_abs": 0.0,
+        "pass": true
+      }
+    },
+    {
+      "tensor": "language_model.model.layers.20.mlp_hyper_connection.block_inject_weight",
+      "rows": 156,
+      "out": 4,
+      "input": 8192,
+      "kernel": "splitk(p=32,part=256)",
+      "row": {
+        "test": "V4a.dense",
+        "tensor": "language_model.model.layers.20.mlp_hyper_connection.block_inject_weight [4] M=156 (splitk(p=32,part=256))",
+        "tier": "T0",
+        "mismatch_frac": 0.0,
+        "max_ulp_bf16": 0,
+        "rel_l2": 0.0,
+        "max_abs": 0.0,
+        "pass": true
+      }
+    },
+    {
+      "tensor": "language_model.model.layers.20.mlp_hyper_connection.block_inject_weight",
+      "rows": 256,
+      "out": 4,
+      "input": 8192,
+      "kernel": "splitk(p=32,part=256)",
+      "row": {
+        "test": "V4a.dense",
+        "tensor": "language_model.model.layers.20.mlp_hyper_connection.block_inject_weight [4] M=256 (splitk(p=32,part=256))",
+        "tier": "T0",
+        "mismatch_frac": 0.0,
+        "max_ulp_bf16": 0,
+        "rel_l2": 0.0,
+        "max_abs": 0.0,
+        "pass": true
+      }
+    },
+    {
+      "tensor": "language_model.model.layers.20.mlp_hyper_connection.block_inject_weight",
+      "rows": 512,
+      "out": 4,
+      "input": 8192,
+      "kernel": "splitk(p=32,part=256)",
+      "row": {
+        "test": "V4a.dense",
+        "tensor": "language_model.model.layers.20.mlp_hyper_connection.block_inject_weight [4] M=512 (splitk(p=32,part=256))",
+        "tier": "T0",
+        "mismatch_frac": 0.0,
+        "max_ulp_bf16": 0,
+        "rel_l2": 0.0,
+        "max_abs": 0.0,
+        "pass": true
+      }
+    },
+    {
+      "tensor": "mtp.fc_hidden",
+      "rows": 1,
+      "out": 2048,
+      "input": 2048,
+      "kernel": "gemv_bn1",
+      "row": {
+        "test": "V4a.dense",
+        "tensor": "mtp.fc_hidden [2048] M=1 (gemv_bn1)",
+        "tier": "T0",
+        "mismatch_frac": 0.0,
+        "max_ulp_bf16": 0,
+        "rel_l2": 0.0,
+        "max_abs": 0.0,
+        "pass": true
+      }
+    },
+    {
+      "tensor": "mtp.fc_hidden",
+      "rows": 2,
+      "out": 2048,
+      "input": 2048,
+      "kernel": "steel",
+      "row": {
+        "test": "V4a.dense",
+        "tensor": "mtp.fc_hidden [2048] M=2 (steel)",
+        "tier": "T0",
+        "mismatch_frac": 0.0,
+        "max_ulp_bf16": 0,
+        "rel_l2": 0.0,
+        "max_abs": 0.0,
+        "pass": true
+      }
+    },
+    {
+      "tensor": "mtp.fc_hidden",
+      "rows": 3,
+      "out": 2048,
+      "input": 2048,
+      "kernel": "steel",
+      "row": {
+        "test": "V4a.dense",
+        "tensor": "mtp.fc_hidden [2048] M=3 (steel)",
+        "tier": "T0",
+        "mismatch_frac": 0.0,
+        "max_ulp_bf16": 0,
+        "rel_l2": 0.0,
+        "max_abs": 0.0,
+        "pass": true
+      }
+    },
+    {
+      "tensor": "mtp.fc_hidden",
+      "rows": 4,
+      "out": 2048,
+      "input": 2048,
+      "kernel": "steel",
+      "row": {
+        "test": "V4a.dense",
+        "tensor": "mtp.fc_hidden [2048] M=4 (steel)",
+        "tier": "T0",
+        "mismatch_frac": 0.0,
+        "max_ulp_bf16": 0,
+        "rel_l2": 0.0,
+        "max_abs": 0.0,
+        "pass": true
+      }
+    },
+    {
+      "tensor": "mtp.fc_hidden",
+      "rows": 13,
+      "out": 2048,
+      "input": 2048,
+      "kernel": "steel",
+      "row": {
+        "test": "V4a.dense",
+        "tensor": "mtp.fc_hidden [2048] M=13 (steel)",
+        "tier": "T0",
+        "mismatch_frac": 0.0,
+        "max_ulp_bf16": 0,
+        "rel_l2": 0.0,
+        "max_abs": 0.0,
+        "pass": true
+      }
+    },
+    {
+      "tensor": "mtp.fc_hidden",
+      "rows": 64,
+      "out": 2048,
+      "input": 2048,
+      "kernel": "splitk(p=2,part=1024)",
+      "row": {
+        "test": "V4a.dense",
+        "tensor": "mtp.fc_hidden [2048] M=64 (splitk(p=2,part=1024))",
+        "tier": "T0",
+        "mismatch_frac": 0.0,
+        "max_ulp_bf16": 0,
+        "rel_l2": 0.0,
+        "max_abs": 0.0,
+        "pass": true
+      }
+    },
+    {
+      "tensor": "mtp.fc_hidden",
+      "rows": 156,
+      "out": 2048,
+      "input": 2048,
+      "kernel": "splitk(p=2,part=1024)",
+      "row": {
+        "test": "V4a.dense",
+        "tensor": "mtp.fc_hidden [2048] M=156 (splitk(p=2,part=1024))",
+        "tier": "T0",
+        "mismatch_frac": 0.0,
+        "max_ulp_bf16": 0,
+        "rel_l2": 0.0,
+        "max_abs": 0.0,
+        "pass": true
+      }
+    },
+    {
+      "tensor": "mtp.fc_hidden",
+      "rows": 256,
+      "out": 2048,
+      "input": 2048,
+      "kernel": "splitk(p=2,part=1024)",
+      "row": {
+        "test": "V4a.dense",
+        "tensor": "mtp.fc_hidden [2048] M=256 (splitk(p=2,part=1024))",
+        "tier": "T0",
+        "mismatch_frac": 0.0,
+        "max_ulp_bf16": 0,
+        "rel_l2": 0.0,
+        "max_abs": 0.0,
+        "pass": true
+      }
+    },
+    {
+      "tensor": "mtp.fc_hidden",
+      "rows": 512,
+      "out": 2048,
+      "input": 2048,
+      "kernel": "steel",
+      "row": {
+        "test": "V4a.dense",
+        "tensor": "mtp.fc_hidden [2048] M=512 (steel)",
+        "tier": "T0",
+        "mismatch_frac": 0.0,
+        "max_ulp_bf16": 0,
+        "rel_l2": 0.0,
+        "max_abs": 0.0,
+        "pass": true
+      }
+    }
+  ],
+  "gemv": {
+    "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_up",
+    "rows_per_threadgroup": 8,
+    "rows_per_threadgroup_sweep": [
+      {
+        "rows_per_tg": 1,
+        "us_per_dispatch_p50": 20.196924673482066,
+        "gbps_p50": 207.72112922262545
+      },
+      {
+        "rows_per_tg": 2,
+        "us_per_dispatch_p50": 12.245535063335584,
+        "gbps_p50": 342.6006277636044
+      },
+      {
+        "rows_per_tg": 4,
+        "us_per_dispatch_p50": 12.28621113114059,
+        "gbps_p50": 341.4663768365933
+      },
+      {
+        "rows_per_tg": 8,
+        "us_per_dispatch_p50": 12.403275052617705,
+        "gbps_p50": 338.2435672999591
+      }
+    ],
+    "out": 8192,
+    "input": 256,
+    "matrices_per_chain": 84,
+    "bytes_per_chain": 352407552,
+    "reps": 7,
+    "us_per_dispatch_p50": 13.101190450556931,
+    "gbps_p50": 320.22494565153477,
+    "gbps_min": 209.72479412998217,
+    "gbps_single_tensor": 834.9343534079725,
+    "us_per_dispatch_single_tensor": 5.024739948567003,
+    "gbps_target": 200.0,
+    "pass": true
+  },
+  "determinism": {
+    "case": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_down [256, 8192] M=13",
+    "runs": 2,
+    "bit_identical": true,
+    "values": 3328
+  },
+  "metrics": {
+    "V4a.dense_gemv_8192x256_us": 13.101190450556931,
+    "V4a.dense_gemv_8192x256_gbps": 320.22494565153477,
+    "V4a.dense_parity_worst_mismatch_frac": 0.0,
+    "V4a.dense_parity_cases": 45.0
+  },
+  "runs": [
+    {
+      "repetition": 0,
+      "pass": true,
+      "cases": [
+        {
+          "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_down",
+          "rows": 1,
+          "out": 256,
+          "input": 8192,
+          "kernel": "gemv_bn8",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_down [256] M=1 (gemv_bn8)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_down",
+          "rows": 2,
+          "out": 256,
+          "input": 8192,
+          "kernel": "steel",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_down [256] M=2 (steel)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_down",
+          "rows": 3,
+          "out": 256,
+          "input": 8192,
+          "kernel": "steel",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_down [256] M=3 (steel)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_down",
+          "rows": 4,
+          "out": 256,
+          "input": 8192,
+          "kernel": "steel",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_down [256] M=4 (steel)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_down",
+          "rows": 13,
+          "out": 256,
+          "input": 8192,
+          "kernel": "steel",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_down [256] M=13 (steel)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_down",
+          "rows": 64,
+          "out": 256,
+          "input": 8192,
+          "kernel": "splitk(p=32,part=256)",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_down [256] M=64 (splitk(p=32,part=256))",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_down",
+          "rows": 156,
+          "out": 256,
+          "input": 8192,
+          "kernel": "splitk(p=16,part=512)",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_down [256] M=156 (splitk(p=16,part=512))",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_down",
+          "rows": 256,
+          "out": 256,
+          "input": 8192,
+          "kernel": "splitk(p=8,part=1024)",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_down [256] M=256 (splitk(p=8,part=1024))",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_down",
+          "rows": 512,
+          "out": 256,
+          "input": 8192,
+          "kernel": "splitk(p=4,part=2048)",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_down [256] M=512 (splitk(p=4,part=2048))",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_up",
+          "rows": 1,
+          "out": 8192,
+          "input": 256,
+          "kernel": "gemv_bn1",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_up [8192] M=1 (gemv_bn1)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_up",
+          "rows": 2,
+          "out": 8192,
+          "input": 256,
+          "kernel": "steel",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_up [8192] M=2 (steel)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_up",
+          "rows": 3,
+          "out": 8192,
+          "input": 256,
+          "kernel": "steel",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_up [8192] M=3 (steel)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_up",
+          "rows": 4,
+          "out": 8192,
+          "input": 256,
+          "kernel": "steel",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_up [8192] M=4 (steel)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_up",
+          "rows": 13,
+          "out": 8192,
+          "input": 256,
+          "kernel": "steel",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_up [8192] M=13 (steel)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_up",
+          "rows": 64,
+          "out": 8192,
+          "input": 256,
+          "kernel": "steel",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_up [8192] M=64 (steel)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_up",
+          "rows": 156,
+          "out": 8192,
+          "input": 256,
+          "kernel": "steel",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_up [8192] M=156 (steel)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_up",
+          "rows": 256,
+          "out": 8192,
+          "input": 256,
+          "kernel": "steel",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_up [8192] M=256 (steel)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_up",
+          "rows": 512,
+          "out": 8192,
+          "input": 256,
+          "kernel": "steel",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_up [8192] M=512 (steel)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.0.attn_hyper_connection.block_inject_weight",
+          "rows": 1,
+          "out": 4,
+          "input": 8192,
+          "kernel": "gemv_bn8",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.0.attn_hyper_connection.block_inject_weight [4] M=1 (gemv_bn8)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.0.attn_hyper_connection.block_inject_weight",
+          "rows": 2,
+          "out": 4,
+          "input": 8192,
+          "kernel": "steel",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.0.attn_hyper_connection.block_inject_weight [4] M=2 (steel)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.0.attn_hyper_connection.block_inject_weight",
+          "rows": 3,
+          "out": 4,
+          "input": 8192,
+          "kernel": "steel",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.0.attn_hyper_connection.block_inject_weight [4] M=3 (steel)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.0.attn_hyper_connection.block_inject_weight",
+          "rows": 4,
+          "out": 4,
+          "input": 8192,
+          "kernel": "steel",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.0.attn_hyper_connection.block_inject_weight [4] M=4 (steel)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.0.attn_hyper_connection.block_inject_weight",
+          "rows": 13,
+          "out": 4,
+          "input": 8192,
+          "kernel": "steel",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.0.attn_hyper_connection.block_inject_weight [4] M=13 (steel)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.0.attn_hyper_connection.block_inject_weight",
+          "rows": 64,
+          "out": 4,
+          "input": 8192,
+          "kernel": "splitk(p=32,part=256)",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.0.attn_hyper_connection.block_inject_weight [4] M=64 (splitk(p=32,part=256))",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.0.attn_hyper_connection.block_inject_weight",
+          "rows": 156,
+          "out": 4,
+          "input": 8192,
+          "kernel": "splitk(p=32,part=256)",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.0.attn_hyper_connection.block_inject_weight [4] M=156 (splitk(p=32,part=256))",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.0.attn_hyper_connection.block_inject_weight",
+          "rows": 256,
+          "out": 4,
+          "input": 8192,
+          "kernel": "splitk(p=32,part=256)",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.0.attn_hyper_connection.block_inject_weight [4] M=256 (splitk(p=32,part=256))",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.0.attn_hyper_connection.block_inject_weight",
+          "rows": 512,
+          "out": 4,
+          "input": 8192,
+          "kernel": "splitk(p=32,part=256)",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.0.attn_hyper_connection.block_inject_weight [4] M=512 (splitk(p=32,part=256))",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.20.mlp_hyper_connection.block_inject_weight",
+          "rows": 1,
+          "out": 4,
+          "input": 8192,
+          "kernel": "gemv_bn8",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.20.mlp_hyper_connection.block_inject_weight [4] M=1 (gemv_bn8)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.20.mlp_hyper_connection.block_inject_weight",
+          "rows": 2,
+          "out": 4,
+          "input": 8192,
+          "kernel": "steel",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.20.mlp_hyper_connection.block_inject_weight [4] M=2 (steel)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.20.mlp_hyper_connection.block_inject_weight",
+          "rows": 3,
+          "out": 4,
+          "input": 8192,
+          "kernel": "steel",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.20.mlp_hyper_connection.block_inject_weight [4] M=3 (steel)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.20.mlp_hyper_connection.block_inject_weight",
+          "rows": 4,
+          "out": 4,
+          "input": 8192,
+          "kernel": "steel",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.20.mlp_hyper_connection.block_inject_weight [4] M=4 (steel)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.20.mlp_hyper_connection.block_inject_weight",
+          "rows": 13,
+          "out": 4,
+          "input": 8192,
+          "kernel": "steel",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.20.mlp_hyper_connection.block_inject_weight [4] M=13 (steel)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.20.mlp_hyper_connection.block_inject_weight",
+          "rows": 64,
+          "out": 4,
+          "input": 8192,
+          "kernel": "splitk(p=32,part=256)",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.20.mlp_hyper_connection.block_inject_weight [4] M=64 (splitk(p=32,part=256))",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.20.mlp_hyper_connection.block_inject_weight",
+          "rows": 156,
+          "out": 4,
+          "input": 8192,
+          "kernel": "splitk(p=32,part=256)",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.20.mlp_hyper_connection.block_inject_weight [4] M=156 (splitk(p=32,part=256))",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.20.mlp_hyper_connection.block_inject_weight",
+          "rows": 256,
+          "out": 4,
+          "input": 8192,
+          "kernel": "splitk(p=32,part=256)",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.20.mlp_hyper_connection.block_inject_weight [4] M=256 (splitk(p=32,part=256))",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.20.mlp_hyper_connection.block_inject_weight",
+          "rows": 512,
+          "out": 4,
+          "input": 8192,
+          "kernel": "splitk(p=32,part=256)",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.20.mlp_hyper_connection.block_inject_weight [4] M=512 (splitk(p=32,part=256))",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "mtp.fc_hidden",
+          "rows": 1,
+          "out": 2048,
+          "input": 2048,
+          "kernel": "gemv_bn1",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "mtp.fc_hidden [2048] M=1 (gemv_bn1)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "mtp.fc_hidden",
+          "rows": 2,
+          "out": 2048,
+          "input": 2048,
+          "kernel": "steel",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "mtp.fc_hidden [2048] M=2 (steel)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "mtp.fc_hidden",
+          "rows": 3,
+          "out": 2048,
+          "input": 2048,
+          "kernel": "steel",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "mtp.fc_hidden [2048] M=3 (steel)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "mtp.fc_hidden",
+          "rows": 4,
+          "out": 2048,
+          "input": 2048,
+          "kernel": "steel",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "mtp.fc_hidden [2048] M=4 (steel)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "mtp.fc_hidden",
+          "rows": 13,
+          "out": 2048,
+          "input": 2048,
+          "kernel": "steel",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "mtp.fc_hidden [2048] M=13 (steel)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "mtp.fc_hidden",
+          "rows": 64,
+          "out": 2048,
+          "input": 2048,
+          "kernel": "splitk(p=2,part=1024)",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "mtp.fc_hidden [2048] M=64 (splitk(p=2,part=1024))",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "mtp.fc_hidden",
+          "rows": 156,
+          "out": 2048,
+          "input": 2048,
+          "kernel": "splitk(p=2,part=1024)",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "mtp.fc_hidden [2048] M=156 (splitk(p=2,part=1024))",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "mtp.fc_hidden",
+          "rows": 256,
+          "out": 2048,
+          "input": 2048,
+          "kernel": "splitk(p=2,part=1024)",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "mtp.fc_hidden [2048] M=256 (splitk(p=2,part=1024))",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "mtp.fc_hidden",
+          "rows": 512,
+          "out": 2048,
+          "input": 2048,
+          "kernel": "steel",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "mtp.fc_hidden [2048] M=512 (steel)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        }
+      ],
+      "determinism": {
+        "case": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_down [256, 8192] M=13",
+        "runs": 2,
+        "bit_identical": true,
+        "values": 3328
+      },
+      "gemv": {
+        "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_up",
+        "rows_per_threadgroup": 8,
+        "rows_per_threadgroup_sweep": [
+          {
+            "rows_per_tg": 1,
+            "us_per_dispatch_p50": 20.196924673482066,
+            "gbps_p50": 207.72112922262545
+          },
+          {
+            "rows_per_tg": 2,
+            "us_per_dispatch_p50": 12.245535063335584,
+            "gbps_p50": 342.6006277636044
+          },
+          {
+            "rows_per_tg": 4,
+            "us_per_dispatch_p50": 12.28621113114059,
+            "gbps_p50": 341.4663768365933
+          },
+          {
+            "rows_per_tg": 8,
+            "us_per_dispatch_p50": 12.403275052617705,
+            "gbps_p50": 338.2435672999591
+          }
+        ],
+        "out": 8192,
+        "input": 256,
+        "matrices_per_chain": 84,
+        "bytes_per_chain": 352407552,
+        "reps": 7,
+        "us_per_dispatch_p50": 13.101190450556931,
+        "gbps_p50": 320.22494565153477,
+        "gbps_min": 319.2820506191069,
+        "gbps_single_tensor": 830.5225462548136,
+        "us_per_dispatch_single_tensor": 5.051431799074635,
+        "gbps_target": 200.0,
+        "pass": true
+      }
+    },
+    {
+      "repetition": 1,
+      "pass": true,
+      "cases": [
+        {
+          "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_down",
+          "rows": 1,
+          "out": 256,
+          "input": 8192,
+          "kernel": "gemv_bn8",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_down [256] M=1 (gemv_bn8)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_down",
+          "rows": 2,
+          "out": 256,
+          "input": 8192,
+          "kernel": "steel",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_down [256] M=2 (steel)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_down",
+          "rows": 3,
+          "out": 256,
+          "input": 8192,
+          "kernel": "steel",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_down [256] M=3 (steel)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_down",
+          "rows": 4,
+          "out": 256,
+          "input": 8192,
+          "kernel": "steel",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_down [256] M=4 (steel)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_down",
+          "rows": 13,
+          "out": 256,
+          "input": 8192,
+          "kernel": "steel",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_down [256] M=13 (steel)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_down",
+          "rows": 64,
+          "out": 256,
+          "input": 8192,
+          "kernel": "splitk(p=32,part=256)",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_down [256] M=64 (splitk(p=32,part=256))",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_down",
+          "rows": 156,
+          "out": 256,
+          "input": 8192,
+          "kernel": "splitk(p=16,part=512)",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_down [256] M=156 (splitk(p=16,part=512))",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_down",
+          "rows": 256,
+          "out": 256,
+          "input": 8192,
+          "kernel": "splitk(p=8,part=1024)",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_down [256] M=256 (splitk(p=8,part=1024))",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_down",
+          "rows": 512,
+          "out": 256,
+          "input": 8192,
+          "kernel": "splitk(p=4,part=2048)",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_down [256] M=512 (splitk(p=4,part=2048))",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_up",
+          "rows": 1,
+          "out": 8192,
+          "input": 256,
+          "kernel": "gemv_bn1",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_up [8192] M=1 (gemv_bn1)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_up",
+          "rows": 2,
+          "out": 8192,
+          "input": 256,
+          "kernel": "steel",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_up [8192] M=2 (steel)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_up",
+          "rows": 3,
+          "out": 8192,
+          "input": 256,
+          "kernel": "steel",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_up [8192] M=3 (steel)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_up",
+          "rows": 4,
+          "out": 8192,
+          "input": 256,
+          "kernel": "steel",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_up [8192] M=4 (steel)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_up",
+          "rows": 13,
+          "out": 8192,
+          "input": 256,
+          "kernel": "steel",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_up [8192] M=13 (steel)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_up",
+          "rows": 64,
+          "out": 8192,
+          "input": 256,
+          "kernel": "steel",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_up [8192] M=64 (steel)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_up",
+          "rows": 156,
+          "out": 8192,
+          "input": 256,
+          "kernel": "steel",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_up [8192] M=156 (steel)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_up",
+          "rows": 256,
+          "out": 8192,
+          "input": 256,
+          "kernel": "steel",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_up [8192] M=256 (steel)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_up",
+          "rows": 512,
+          "out": 8192,
+          "input": 256,
+          "kernel": "steel",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_up [8192] M=512 (steel)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.0.attn_hyper_connection.block_inject_weight",
+          "rows": 1,
+          "out": 4,
+          "input": 8192,
+          "kernel": "gemv_bn8",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.0.attn_hyper_connection.block_inject_weight [4] M=1 (gemv_bn8)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.0.attn_hyper_connection.block_inject_weight",
+          "rows": 2,
+          "out": 4,
+          "input": 8192,
+          "kernel": "steel",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.0.attn_hyper_connection.block_inject_weight [4] M=2 (steel)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.0.attn_hyper_connection.block_inject_weight",
+          "rows": 3,
+          "out": 4,
+          "input": 8192,
+          "kernel": "steel",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.0.attn_hyper_connection.block_inject_weight [4] M=3 (steel)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.0.attn_hyper_connection.block_inject_weight",
+          "rows": 4,
+          "out": 4,
+          "input": 8192,
+          "kernel": "steel",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.0.attn_hyper_connection.block_inject_weight [4] M=4 (steel)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.0.attn_hyper_connection.block_inject_weight",
+          "rows": 13,
+          "out": 4,
+          "input": 8192,
+          "kernel": "steel",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.0.attn_hyper_connection.block_inject_weight [4] M=13 (steel)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.0.attn_hyper_connection.block_inject_weight",
+          "rows": 64,
+          "out": 4,
+          "input": 8192,
+          "kernel": "splitk(p=32,part=256)",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.0.attn_hyper_connection.block_inject_weight [4] M=64 (splitk(p=32,part=256))",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.0.attn_hyper_connection.block_inject_weight",
+          "rows": 156,
+          "out": 4,
+          "input": 8192,
+          "kernel": "splitk(p=32,part=256)",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.0.attn_hyper_connection.block_inject_weight [4] M=156 (splitk(p=32,part=256))",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.0.attn_hyper_connection.block_inject_weight",
+          "rows": 256,
+          "out": 4,
+          "input": 8192,
+          "kernel": "splitk(p=32,part=256)",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.0.attn_hyper_connection.block_inject_weight [4] M=256 (splitk(p=32,part=256))",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.0.attn_hyper_connection.block_inject_weight",
+          "rows": 512,
+          "out": 4,
+          "input": 8192,
+          "kernel": "splitk(p=32,part=256)",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.0.attn_hyper_connection.block_inject_weight [4] M=512 (splitk(p=32,part=256))",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.20.mlp_hyper_connection.block_inject_weight",
+          "rows": 1,
+          "out": 4,
+          "input": 8192,
+          "kernel": "gemv_bn8",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.20.mlp_hyper_connection.block_inject_weight [4] M=1 (gemv_bn8)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.20.mlp_hyper_connection.block_inject_weight",
+          "rows": 2,
+          "out": 4,
+          "input": 8192,
+          "kernel": "steel",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.20.mlp_hyper_connection.block_inject_weight [4] M=2 (steel)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.20.mlp_hyper_connection.block_inject_weight",
+          "rows": 3,
+          "out": 4,
+          "input": 8192,
+          "kernel": "steel",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.20.mlp_hyper_connection.block_inject_weight [4] M=3 (steel)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.20.mlp_hyper_connection.block_inject_weight",
+          "rows": 4,
+          "out": 4,
+          "input": 8192,
+          "kernel": "steel",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.20.mlp_hyper_connection.block_inject_weight [4] M=4 (steel)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.20.mlp_hyper_connection.block_inject_weight",
+          "rows": 13,
+          "out": 4,
+          "input": 8192,
+          "kernel": "steel",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.20.mlp_hyper_connection.block_inject_weight [4] M=13 (steel)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.20.mlp_hyper_connection.block_inject_weight",
+          "rows": 64,
+          "out": 4,
+          "input": 8192,
+          "kernel": "splitk(p=32,part=256)",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.20.mlp_hyper_connection.block_inject_weight [4] M=64 (splitk(p=32,part=256))",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.20.mlp_hyper_connection.block_inject_weight",
+          "rows": 156,
+          "out": 4,
+          "input": 8192,
+          "kernel": "splitk(p=32,part=256)",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.20.mlp_hyper_connection.block_inject_weight [4] M=156 (splitk(p=32,part=256))",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.20.mlp_hyper_connection.block_inject_weight",
+          "rows": 256,
+          "out": 4,
+          "input": 8192,
+          "kernel": "splitk(p=32,part=256)",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.20.mlp_hyper_connection.block_inject_weight [4] M=256 (splitk(p=32,part=256))",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.20.mlp_hyper_connection.block_inject_weight",
+          "rows": 512,
+          "out": 4,
+          "input": 8192,
+          "kernel": "splitk(p=32,part=256)",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.20.mlp_hyper_connection.block_inject_weight [4] M=512 (splitk(p=32,part=256))",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "mtp.fc_hidden",
+          "rows": 1,
+          "out": 2048,
+          "input": 2048,
+          "kernel": "gemv_bn1",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "mtp.fc_hidden [2048] M=1 (gemv_bn1)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "mtp.fc_hidden",
+          "rows": 2,
+          "out": 2048,
+          "input": 2048,
+          "kernel": "steel",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "mtp.fc_hidden [2048] M=2 (steel)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "mtp.fc_hidden",
+          "rows": 3,
+          "out": 2048,
+          "input": 2048,
+          "kernel": "steel",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "mtp.fc_hidden [2048] M=3 (steel)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "mtp.fc_hidden",
+          "rows": 4,
+          "out": 2048,
+          "input": 2048,
+          "kernel": "steel",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "mtp.fc_hidden [2048] M=4 (steel)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "mtp.fc_hidden",
+          "rows": 13,
+          "out": 2048,
+          "input": 2048,
+          "kernel": "steel",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "mtp.fc_hidden [2048] M=13 (steel)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "mtp.fc_hidden",
+          "rows": 64,
+          "out": 2048,
+          "input": 2048,
+          "kernel": "splitk(p=2,part=1024)",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "mtp.fc_hidden [2048] M=64 (splitk(p=2,part=1024))",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "mtp.fc_hidden",
+          "rows": 156,
+          "out": 2048,
+          "input": 2048,
+          "kernel": "splitk(p=2,part=1024)",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "mtp.fc_hidden [2048] M=156 (splitk(p=2,part=1024))",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "mtp.fc_hidden",
+          "rows": 256,
+          "out": 2048,
+          "input": 2048,
+          "kernel": "splitk(p=2,part=1024)",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "mtp.fc_hidden [2048] M=256 (splitk(p=2,part=1024))",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "mtp.fc_hidden",
+          "rows": 512,
+          "out": 2048,
+          "input": 2048,
+          "kernel": "steel",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "mtp.fc_hidden [2048] M=512 (steel)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        }
+      ],
+      "determinism": {
+        "case": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_down [256, 8192] M=13",
+        "runs": 2,
+        "bit_identical": true,
+        "values": 3328
+      },
+      "gemv": {
+        "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_up",
+        "rows_per_threadgroup": 8,
+        "rows_per_threadgroup_sweep": [
+          {
+            "rows_per_tg": 1,
+            "us_per_dispatch_p50": 20.38938553249907,
+            "gbps_p50": 205.7603939713131
+          },
+          {
+            "rows_per_tg": 2,
+            "us_per_dispatch_p50": 12.284226527082778,
+            "gbps_p50": 341.52154315541543
+          },
+          {
+            "rows_per_tg": 4,
+            "us_per_dispatch_p50": 12.246031214350037,
+            "gbps_p50": 342.58674721356806
+          },
+          {
+            "rows_per_tg": 8,
+            "us_per_dispatch_p50": 12.265873097238089,
+            "gbps_p50": 342.0325619498431
+          }
+        ],
+        "out": 8192,
+        "input": 256,
+        "matrices_per_chain": 84,
+        "bytes_per_chain": 352407552,
+        "reps": 7,
+        "us_per_dispatch_p50": 13.249007419549994,
+        "gbps_p50": 316.6522492703454,
+        "gbps_min": 209.72479412998217,
+        "gbps_single_tensor": 834.9343534079725,
+        "us_per_dispatch_single_tensor": 5.024739948567003,
+        "gbps_target": 200.0,
+        "pass": true
+      }
+    },
+    {
+      "repetition": 2,
+      "pass": true,
+      "cases": [
+        {
+          "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_down",
+          "rows": 1,
+          "out": 256,
+          "input": 8192,
+          "kernel": "gemv_bn8",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_down [256] M=1 (gemv_bn8)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_down",
+          "rows": 2,
+          "out": 256,
+          "input": 8192,
+          "kernel": "steel",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_down [256] M=2 (steel)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_down",
+          "rows": 3,
+          "out": 256,
+          "input": 8192,
+          "kernel": "steel",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_down [256] M=3 (steel)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_down",
+          "rows": 4,
+          "out": 256,
+          "input": 8192,
+          "kernel": "steel",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_down [256] M=4 (steel)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_down",
+          "rows": 13,
+          "out": 256,
+          "input": 8192,
+          "kernel": "steel",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_down [256] M=13 (steel)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_down",
+          "rows": 64,
+          "out": 256,
+          "input": 8192,
+          "kernel": "splitk(p=32,part=256)",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_down [256] M=64 (splitk(p=32,part=256))",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_down",
+          "rows": 156,
+          "out": 256,
+          "input": 8192,
+          "kernel": "splitk(p=16,part=512)",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_down [256] M=156 (splitk(p=16,part=512))",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_down",
+          "rows": 256,
+          "out": 256,
+          "input": 8192,
+          "kernel": "splitk(p=8,part=1024)",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_down [256] M=256 (splitk(p=8,part=1024))",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_down",
+          "rows": 512,
+          "out": 256,
+          "input": 8192,
+          "kernel": "splitk(p=4,part=2048)",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_down [256] M=512 (splitk(p=4,part=2048))",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_up",
+          "rows": 1,
+          "out": 8192,
+          "input": 256,
+          "kernel": "gemv_bn1",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_up [8192] M=1 (gemv_bn1)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_up",
+          "rows": 2,
+          "out": 8192,
+          "input": 256,
+          "kernel": "steel",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_up [8192] M=2 (steel)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_up",
+          "rows": 3,
+          "out": 8192,
+          "input": 256,
+          "kernel": "steel",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_up [8192] M=3 (steel)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_up",
+          "rows": 4,
+          "out": 8192,
+          "input": 256,
+          "kernel": "steel",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_up [8192] M=4 (steel)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_up",
+          "rows": 13,
+          "out": 8192,
+          "input": 256,
+          "kernel": "steel",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_up [8192] M=13 (steel)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_up",
+          "rows": 64,
+          "out": 8192,
+          "input": 256,
+          "kernel": "steel",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_up [8192] M=64 (steel)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_up",
+          "rows": 156,
+          "out": 8192,
+          "input": 256,
+          "kernel": "steel",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_up [8192] M=156 (steel)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_up",
+          "rows": 256,
+          "out": 8192,
+          "input": 256,
+          "kernel": "steel",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_up [8192] M=256 (steel)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_up",
+          "rows": 512,
+          "out": 8192,
+          "input": 256,
+          "kernel": "steel",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_up [8192] M=512 (steel)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.0.attn_hyper_connection.block_inject_weight",
+          "rows": 1,
+          "out": 4,
+          "input": 8192,
+          "kernel": "gemv_bn8",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.0.attn_hyper_connection.block_inject_weight [4] M=1 (gemv_bn8)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.0.attn_hyper_connection.block_inject_weight",
+          "rows": 2,
+          "out": 4,
+          "input": 8192,
+          "kernel": "steel",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.0.attn_hyper_connection.block_inject_weight [4] M=2 (steel)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.0.attn_hyper_connection.block_inject_weight",
+          "rows": 3,
+          "out": 4,
+          "input": 8192,
+          "kernel": "steel",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.0.attn_hyper_connection.block_inject_weight [4] M=3 (steel)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.0.attn_hyper_connection.block_inject_weight",
+          "rows": 4,
+          "out": 4,
+          "input": 8192,
+          "kernel": "steel",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.0.attn_hyper_connection.block_inject_weight [4] M=4 (steel)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.0.attn_hyper_connection.block_inject_weight",
+          "rows": 13,
+          "out": 4,
+          "input": 8192,
+          "kernel": "steel",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.0.attn_hyper_connection.block_inject_weight [4] M=13 (steel)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.0.attn_hyper_connection.block_inject_weight",
+          "rows": 64,
+          "out": 4,
+          "input": 8192,
+          "kernel": "splitk(p=32,part=256)",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.0.attn_hyper_connection.block_inject_weight [4] M=64 (splitk(p=32,part=256))",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.0.attn_hyper_connection.block_inject_weight",
+          "rows": 156,
+          "out": 4,
+          "input": 8192,
+          "kernel": "splitk(p=32,part=256)",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.0.attn_hyper_connection.block_inject_weight [4] M=156 (splitk(p=32,part=256))",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.0.attn_hyper_connection.block_inject_weight",
+          "rows": 256,
+          "out": 4,
+          "input": 8192,
+          "kernel": "splitk(p=32,part=256)",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.0.attn_hyper_connection.block_inject_weight [4] M=256 (splitk(p=32,part=256))",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.0.attn_hyper_connection.block_inject_weight",
+          "rows": 512,
+          "out": 4,
+          "input": 8192,
+          "kernel": "splitk(p=32,part=256)",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.0.attn_hyper_connection.block_inject_weight [4] M=512 (splitk(p=32,part=256))",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.20.mlp_hyper_connection.block_inject_weight",
+          "rows": 1,
+          "out": 4,
+          "input": 8192,
+          "kernel": "gemv_bn8",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.20.mlp_hyper_connection.block_inject_weight [4] M=1 (gemv_bn8)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.20.mlp_hyper_connection.block_inject_weight",
+          "rows": 2,
+          "out": 4,
+          "input": 8192,
+          "kernel": "steel",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.20.mlp_hyper_connection.block_inject_weight [4] M=2 (steel)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.20.mlp_hyper_connection.block_inject_weight",
+          "rows": 3,
+          "out": 4,
+          "input": 8192,
+          "kernel": "steel",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.20.mlp_hyper_connection.block_inject_weight [4] M=3 (steel)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.20.mlp_hyper_connection.block_inject_weight",
+          "rows": 4,
+          "out": 4,
+          "input": 8192,
+          "kernel": "steel",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.20.mlp_hyper_connection.block_inject_weight [4] M=4 (steel)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.20.mlp_hyper_connection.block_inject_weight",
+          "rows": 13,
+          "out": 4,
+          "input": 8192,
+          "kernel": "steel",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.20.mlp_hyper_connection.block_inject_weight [4] M=13 (steel)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.20.mlp_hyper_connection.block_inject_weight",
+          "rows": 64,
+          "out": 4,
+          "input": 8192,
+          "kernel": "splitk(p=32,part=256)",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.20.mlp_hyper_connection.block_inject_weight [4] M=64 (splitk(p=32,part=256))",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.20.mlp_hyper_connection.block_inject_weight",
+          "rows": 156,
+          "out": 4,
+          "input": 8192,
+          "kernel": "splitk(p=32,part=256)",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.20.mlp_hyper_connection.block_inject_weight [4] M=156 (splitk(p=32,part=256))",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.20.mlp_hyper_connection.block_inject_weight",
+          "rows": 256,
+          "out": 4,
+          "input": 8192,
+          "kernel": "splitk(p=32,part=256)",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.20.mlp_hyper_connection.block_inject_weight [4] M=256 (splitk(p=32,part=256))",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "language_model.model.layers.20.mlp_hyper_connection.block_inject_weight",
+          "rows": 512,
+          "out": 4,
+          "input": 8192,
+          "kernel": "splitk(p=32,part=256)",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "language_model.model.layers.20.mlp_hyper_connection.block_inject_weight [4] M=512 (splitk(p=32,part=256))",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "mtp.fc_hidden",
+          "rows": 1,
+          "out": 2048,
+          "input": 2048,
+          "kernel": "gemv_bn1",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "mtp.fc_hidden [2048] M=1 (gemv_bn1)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "mtp.fc_hidden",
+          "rows": 2,
+          "out": 2048,
+          "input": 2048,
+          "kernel": "steel",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "mtp.fc_hidden [2048] M=2 (steel)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "mtp.fc_hidden",
+          "rows": 3,
+          "out": 2048,
+          "input": 2048,
+          "kernel": "steel",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "mtp.fc_hidden [2048] M=3 (steel)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "mtp.fc_hidden",
+          "rows": 4,
+          "out": 2048,
+          "input": 2048,
+          "kernel": "steel",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "mtp.fc_hidden [2048] M=4 (steel)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "mtp.fc_hidden",
+          "rows": 13,
+          "out": 2048,
+          "input": 2048,
+          "kernel": "steel",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "mtp.fc_hidden [2048] M=13 (steel)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "mtp.fc_hidden",
+          "rows": 64,
+          "out": 2048,
+          "input": 2048,
+          "kernel": "splitk(p=2,part=1024)",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "mtp.fc_hidden [2048] M=64 (splitk(p=2,part=1024))",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "mtp.fc_hidden",
+          "rows": 156,
+          "out": 2048,
+          "input": 2048,
+          "kernel": "splitk(p=2,part=1024)",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "mtp.fc_hidden [2048] M=156 (splitk(p=2,part=1024))",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "mtp.fc_hidden",
+          "rows": 256,
+          "out": 2048,
+          "input": 2048,
+          "kernel": "splitk(p=2,part=1024)",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "mtp.fc_hidden [2048] M=256 (splitk(p=2,part=1024))",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        },
+        {
+          "tensor": "mtp.fc_hidden",
+          "rows": 512,
+          "out": 2048,
+          "input": 2048,
+          "kernel": "steel",
+          "row": {
+            "test": "V4a.dense",
+            "tensor": "mtp.fc_hidden [2048] M=512 (steel)",
+            "tier": "T0",
+            "mismatch_frac": 0.0,
+            "max_ulp_bf16": 0,
+            "rel_l2": 0.0,
+            "max_abs": 0.0,
+            "pass": true
+          }
+        }
+      ],
+      "determinism": {
+        "case": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_down [256, 8192] M=13",
+        "runs": 2,
+        "bit_identical": true,
+        "values": 3328
+      },
+      "gemv": {
+        "tensor": "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_up",
+        "rows_per_threadgroup": 8,
+        "rows_per_threadgroup_sweep": [
+          {
+            "rows_per_tg": 1,
+            "us_per_dispatch_p50": 20.20238094874436,
+            "gbps_p50": 207.6650277333154
+          },
+          {
+            "rows_per_tg": 2,
+            "us_per_dispatch_p50": 12.26636924825254,
+            "gbps_p50": 342.0187273913725
+          },
+          {
+            "rows_per_tg": 4,
+            "us_per_dispatch_p50": 12.244047996188913,
+            "gbps_p50": 342.6422373798142
+          },
+          {
+            "rows_per_tg": 8,
+            "us_per_dispatch_p50": 12.174107333911316,
+            "gbps_p50": 344.6107287319372
+          }
+        ],
+        "out": 8192,
+        "input": 256,
+        "matrices_per_chain": 84,
+        "bytes_per_chain": 352407552,
+        "reps": 7,
+        "us_per_dispatch_p50": 12.965773099235124,
+        "gbps_p50": 323.56944455919023,
+        "gbps_min": 310.6394808257427,
+        "gbps_single_tensor": 837.9745509730622,
+        "us_per_dispatch_single_tensor": 5.006510036764666,
+        "gbps_target": 200.0,
+        "pass": true
+      }
+    }
+  ]
+}
