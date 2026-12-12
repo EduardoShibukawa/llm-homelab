@@ -468,13 +468,36 @@ kernel void k_sdpa_vector_2pass_2(
     }
 }
 
+/// XOR butterfly de 32 lanes em f32 (`mlx_emu::emu::simd_sum_xor_f32`): em
+/// cada passo `v[l] = v[l] + v[l ^ off]` para off = 1, 2, 4, 8, 16. Lanes
+/// diferentes terminam com somas em ordens diferentes; como o oráculo lê a
+/// lane 0, o resultado é o da lane 0 difundido para todas.
+inline float attn_xor_butterfly(float value) {
+    value = value + simd_shuffle_xor(value, 1u);
+    value = value + simd_shuffle_xor(value, 2u);
+    value = value + simd_shuffle_xor(value, 4u);
+    value = value + simd_shuffle_xor(value, 8u);
+    value = value + simd_shuffle_xor(value, 16u);
+    return simd_broadcast(value, 0u);
+}
+
 /// Composição **não fundida** (`attn::unfused_row`, receita §5) para
 /// q_len > 4 — o caminho que o MLX usa em D=256. Um threadgroup (32 threads)
-/// por (linha, cabeça): fase A com os scores BF16 (dot sequencial de `q` já
-/// pré-escalado e arredondado), máximo global, `precise::exp`, normalizador,
-/// `P` em BF16 (`e * 1/soma`) e fase B `P_bf16 · V` em f32 com um único
-/// arredondamento. A máscara causal usa `finfo(bf16).min`; os tokens
-/// mascarados têm `exp(...) == 0` e não entram nas somas.
+/// por (linha, cabeça), com a ordem exata do oráculo em cada etapa:
+///
+/// 1. `q` pré-escalado e arredondado (`bf(bf16(scale) * q)`);
+/// 2. scores BF16: GEMM Steel com K = 256 (múltiplo de 16, sem cauda), dot
+///    sequencial em f32 e um arredondamento;
+/// 3. máscara causal `finfo(bf16).min` (offset `kv_len - q_len`): os tokens
+///    mascarados têm `exp(min - max) == 0` e não mudam nenhuma soma;
+/// 4. softmax preciso (`emu::softmax_precise_row`): máximo, `exp(s - max)`,
+///    normalizador com a estrutura do `block_softmax`: cada thread soma em
+///    sequência 4 elementos contíguos (`N_READS = 4`), `simd_sum` em butterfly
+///    xor por simdgroup e outra butterfly sobre as somas dos simdgroups;
+///    `P = bf(e * (1/soma))` (multiplicação pelo recíproco);
+/// 5. `P_bf16 · V`: GEMM Steel com K = `kv_len` — a **cauda** `K % 16` é
+///    acumulada primeiro e depois `0..K - K % 16` (`steel_dot_strided`), em
+///    f32, com um único arredondamento BF16.
 kernel void k_sdpa_unfused(
     device const float* q [[buffer(0)]],
     device const uint32_t* kcache [[buffer(1)]],
@@ -499,39 +522,69 @@ kernel void k_sdpa_unfused(
     threadgroup float scores[QSA_MAX_KEYS];
     threadgroup float q_shared[QSA_HEAD_DIM];
 
-    // `q` pré-escalado e arredondado (fronteira BF16 do fallback do MLX).
+    // 1. `q` pré-escalado e arredondado (fronteira BF16 do fallback do MLX).
+    const float scale_bf16 = attn_round_to_bf16(scale);
     for (uint i = lane; i < QSA_HEAD_DIM; i += QSA_SIMD) {
-        q_shared[i] = attn_round_to_bf16(scale * q[q_base + i]);
+        q_shared[i] = attn_round_to_bf16(scale_bf16 * q[q_base + i]);
     }
     threadgroup_barrier(mem_flags::mem_threadgroup);
 
-    // fase A: scores BF16, um thread por token, dot sequencial.
+    // 2. scores BF16, um thread por token, dot sequencial (K = 256, sem cauda).
     for (uint t = lane; t < visible; t += QSA_SIMD) {
         const float score = attn_sequential_dot(kcache, t * kv_stride + kv_offset, q_shared);
         scores[t] = attn_round_to_bf16(score);
     }
     threadgroup_barrier(mem_flags::mem_threadgroup);
 
-    float local_max = -INFINITY;
+    // 4a. máximo (a ordem não importa; os mascarados são `finfo.min`).
+    float local_max = QSA_BF16_MIN;
     for (uint t = lane; t < visible; t += QSA_SIMD) local_max = max(local_max, scores[t]);
     const float maximum = simd_max(local_max);
-
-    float local_sum = 0.0f;
-    for (uint t = lane; t < visible; t += QSA_SIMD) {
-        const float probability = metal::precise::exp(scores[t] - maximum);
-        scores[t] = probability;
-        local_sum += probability;
-    }
-    const float normalizer = simd_sum(local_sum);
     threadgroup_barrier(mem_flags::mem_threadgroup);
 
-    // P em BF16 (`e * 1/soma`, multiplicação pelo recíproco como no softmax
-    // preciso do MLX) e P·V em f32 na ordem dos tokens.
+    // 4b. exponenciais in place (os mascarados valem 0 e não são gravados).
+    for (uint t = lane; t < visible; t += QSA_SIMD) {
+        scores[t] = metal::precise::exp(scores[t] - maximum);
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+
+    // 4c. normalizador com a estrutura do `block_softmax` sobre `kv_len`
+    //     elementos: thread lógico `g*32 + lane` soma 4 contíguos em
+    //     sequência; butterfly por simdgroup lógico; butterfly das somas.
+    const uint threads = (kv_len + 3u) / 4u;
+    const uint groups = (threads + QSA_SIMD - 1u) / QSA_SIMD;
+    float group_sum = 0.0f; // lane `g` guarda a soma do simdgroup lógico `g`
+    for (uint g = 0u; g < groups; ++g) {
+        const uint thread_index = g * QSA_SIMD + lane;
+        float partial = 0.0f;
+        for (uint i = 0u; i < 4u; ++i) {
+            const uint index = thread_index * 4u + i;
+            if (index < visible) partial += scores[index];
+        }
+        const float reduced = attn_xor_butterfly(partial);
+        if (lane == g) group_sum = reduced;
+    }
+    const float normalizer = attn_xor_butterfly(group_sum);
+
+    // 5. `P` em BF16 (`e * 1/soma`) e `P · V` em f32, cauda `kv_len % 16`
+    //    primeiro e depois `0..aligned` (os mascarados contribuem 0).
     const float reciprocal = 1.0f / normalizer;
+    const uint aligned = kv_len - kv_len % 16u;
     float accumulator[QSA_DIMS_PER_LANE];
     #pragma unroll
     for (uint i = 0u; i < QSA_DIMS_PER_LANE; ++i) accumulator[i] = 0.0f;
-    for (uint t = 0u; t < visible; ++t) {
+    const uint tail_end = min(kv_len, visible);
+    for (uint t = aligned; t < tail_end; ++t) {
+        const float probability = attn_round_to_bf16(scores[t] * reciprocal);
+        float value[QSA_DIMS_PER_LANE];
+        attn_load8(vcache, t * kv_stride + kv_offset + dim0, value);
+        #pragma unroll
+        for (uint i = 0u; i < QSA_DIMS_PER_LANE; ++i) {
+            accumulator[i] += probability * value[i];
+        }
+    }
+    const uint head_end = min(aligned, visible);
+    for (uint t = 0u; t < head_end; ++t) {
         const float probability = attn_round_to_bf16(scores[t] * reciprocal);
         float value[QSA_DIMS_PER_LANE];
         attn_load8(vcache, t * kv_stride + kv_offset + dim0, value);
@@ -544,6 +597,103 @@ kernel void k_sdpa_unfused(
     for (uint i = 0u; i < QSA_DIMS_PER_LANE; ++i) {
         out[q_base + dim0 + i] = attn_round_to_bf16(accumulator[i]);
     }
+}
+
+// ------------------------------------------- projeção em lote (M >= VL)
+
+/// Máximo de partições de split-k (`K / max(gs, 32)` com K <= 4096, gs = 64).
+constant constexpr uint QSA_QMM_MAX_SPLIT_K = 64;
+
+/// `mlx_emu::qk::splitk_reduce` (`col_reduce_small` para sk < 32 e
+/// `col_reduce_looped` para 32 <= sk <= 64): parciais já em BF16, somas BF16
+/// e, no ramo looped, butterfly xor f32 sobre 32 lanes com um arredondamento.
+inline float attn_splitk_reduce(thread const float* partials, uint split_k) {
+    if (split_k < 32u) {
+        const uint lanes = min(split_k, 8u);
+        float output = 0.0f;
+        for (uint lane = 0u; lane < lanes; ++lane) {
+            float total = 0.0f;
+            for (uint index = lane; index < split_k; index += lanes) {
+                total = attn_round_to_bf16(partials[index] + total);
+            }
+            output = lane == 0u ? total : attn_round_to_bf16(total + output);
+        }
+        return output;
+    }
+    float lanes[32];
+    for (uint lane = 0u; lane < 32u; ++lane) {
+        float total = 0.0f;
+        for (uint index = lane; index < split_k; index += 32u) {
+            total = attn_round_to_bf16(partials[index] + total);
+        }
+        lanes[lane] = total;
+    }
+    for (uint off = 1u; off < 32u; off <<= 1u) {
+        float previous[32];
+        for (uint lane = 0u; lane < 32u; ++lane) previous[lane] = lanes[lane];
+        for (uint lane = 0u; lane < 32u; ++lane) {
+            lanes[lane] = previous[lane] + previous[lane ^ off];
+        }
+    }
+    return attn_round_to_bf16(lanes[0]);
+}
+
+/// Projeção quantizada em lote com a aritmética do `qmm_t`/`qmm_t_splitk` do
+/// MLX 0.32.2 (receita §1/§3; oráculo `mlx_emu::qk::forward` com
+/// `rows >= batch_limit`): peso desquantizado **em BF16**
+/// (`bf(s*q + b)`), `x` arredondado a BF16, acumulação f32 **sequencial em k**
+/// dentro de cada partição, cada partição gravada em BF16 e reduzida pelo
+/// `col_reduce` BF16 do split-k. Um thread por (linha m, saída n).
+///
+/// É a forma de referência (porta direta da ordem de soma, sem tiles), usada
+/// pelo prefill do bloco QSA (`rows >= VL`) enquanto o `qmm` tilado da V8b
+/// não existe; o decode (M = 1) continua no `qmv` da V1.
+kernel void k_qsa_qmm(
+    device const float* x [[buffer(0)]],
+    device const uint32_t* weight [[buffer(1)]],
+    device const uint32_t* scales [[buffer(2)]],
+    device const uint32_t* biases [[buffer(3)]],
+    device float* y [[buffer(4)]],
+    constant uint& input [[buffer(5)]],
+    constant uint& out_features [[buffer(6)]],
+    constant uint& rows [[buffer(7)]],
+    constant uint& group_size [[buffer(8)]],
+    constant uint& bits [[buffer(9)]],
+    constant uint& split_k [[buffer(10)]],
+    uint tid [[thread_position_in_grid]]) {
+    if (tid >= rows * out_features) return;
+    const uint m = tid / out_features;
+    const uint n = tid - m * out_features;
+    const uint values_per_word = 32u / bits;
+    const uint mask = (1u << bits) - 1u;
+    const uint words_per_row = input / values_per_word;
+    const uint groups = input / group_size;
+    const uint partition = input / split_k;
+    device const uint32_t* w_row = weight + n * words_per_row;
+    device const float* x_row = x + m * input;
+    float partials[QSA_QMM_MAX_SPLIT_K];
+    for (uint part = 0u; part < split_k; ++part) {
+        float accumulator = 0.0f;
+        const uint start = part * partition;
+        for (uint k = start; k < start + partition; ++k) {
+            const uint word = w_row[k / values_per_word];
+            const float quant = float((word >> ((k % values_per_word) * bits)) & mask);
+            const uint group = n * groups + k / group_size;
+            const float scale = attn_bf16_at(scales, group);
+            const float bias = attn_bf16_at(biases, group);
+            const float dequantized = attn_round_to_bf16(quant * scale + bias);
+            accumulator += attn_round_to_bf16(x_row[k]) * dequantized;
+        }
+        partials[part] = accumulator;
+    }
+    if (split_k <= 1u) {
+        y[tid] = attn_round_to_bf16(partials[0]);
+        return;
+    }
+    for (uint part = 0u; part < split_k; ++part) {
+        partials[part] = attn_round_to_bf16(partials[part]);
+    }
+    y[tid] = attn_splitk_reduce(partials, split_k);
 }
 
 // ---------------------------------------------------------- gate de saída

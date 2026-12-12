@@ -8,25 +8,40 @@
 //! ```
 //!
 //! O que é medido e verificado (plano V1 §3, fatia V7):
-//! 1. **RoPE parcial** em T1 contra `qsa::apply_partial_rope` (o kernel porta
-//!    `apply_partial_rope_at`), em dados reais (P3/P2) e sintéticos, inclusive
-//!    a identidade na posição 0 e várias posições num mesmo dispatch;
-//! 2. **atenção de decode** (`k_sdpa_vector` e `k_sdpa_vector_2pass`) em T1
-//!    contra o ramo `fused_vector` de `dense_attention_head` (`qsa.rs:434`) para
-//!    kL ∈ {1, 23, 156, 1024, 1100, 2048} e rows ∈ {1, 2, 4} (máscara causal);
-//! 3. **bloco QSA × CPU-`Bf16Emu`** com `rel_l2 <= 2e-3` nas 10 camadas QSA,
-//!    prefill do P3 (156 tokens) feito via decode linha a linha;
-//! 4. **bloco × MLX** (P2, camadas 3/7/39, prefill 23 + decode 1) abaixo do
+//! 1. **RoPE parcial** em T1 (medido T0) contra `apply_partial_rope_at`, em
+//!    dados reais (P3) e sintéticos, inclusive várias posições num dispatch;
+//! 2. **atenção de decode** — o kernel que o despachante escolhe
+//!    (`k_sdpa_vector` até 1.023 tokens visíveis, `k_sdpa_vector_2pass` a
+//!    partir de 1.024) — contra o ramo `fused_vector` de `dense_attention_head`
+//!    (`qsa.rs:434`, porta literal no teste) para kL ∈ {1, 23, 156, 1024,
+//!    1100, 2048} e rows ∈ {1, 2, 4}: o 1-pass em T1; o 2-pass, pela Emenda E4
+//!    R1, com `rel_l2 <= 2,0 × piso do MLX` do mesmo caso × dense (ULP só
+//!    reportado) **e** T1 contra o
+//!    oráculo estrutural do 2-pass (`oracle_sdpa_vector_2pass`);
+//! 3. **composição não fundida** (`k_sdpa_unfused`, q_len > 4) em T1 contra
+//!    `mlx_emu::attn::unfused_row`;
+//! 4. **projeção em lote** (`qmm_t`/split-k do MLX, M >= VL) em T0 contra
+//!    `mlx_emu::qk::forward`;
+//! 5. **bloco QSA × CPU-`Bf16Emu`** com `rel_l2 <= 2e-3` nas 10 camadas QSA,
+//!    prefill do P3 (156 tokens) via decode linha a linha, e o bloco **em
+//!    lote** (passos de 23/12/4/1/5 linhas, despacho do MLX) nas camadas 3/39;
+//! 6. **bloco × MLX** (P2, camadas 3/7/39, prefill 23 + decode 1) abaixo do
 //!    limiar da S4b (`rel_l2 <= 1e-2`) em `q_post_rope`, `k_post_rope`,
-//!    `v_post_rope` e `qsa_out`;
-//! 5. `truncate(n)` seguido de re-append **bit a bit**, com lixo além do
+//!    `v_post_rope` e `qsa_out`, com o prefill no despacho do MLX (qmm +
+//!    não fundida) e o decode em qmv + `sdpa_vector`;
+//! 7. `truncate(n)` seguido de re-append **bit a bit**, com lixo além do
 //!    comprimento lógico, e determinismo bit-exato das duas execuções;
-//! 6. métrica nova `V7.qsa_decode_layer_us_kL1k` (protocolo do plano V1 §2:
+//! 8. métrica nova `V7.qsa_decode_layer_us_kL1k` (protocolo do plano V1 §2:
 //!    N = 3 processos, mediana, máquina na tomada).
 //!
 //! Sem pack: os casos sintéticos (`synthetic_qsa_kernels_match_the_cpu_oracle`)
-//! rodam no `cargo test --workspace` — RoPE, sdpa (1 e 2 passes), split, gate,
-//! append/truncate do cache — todos contra os oráculos CPU.
+//! rodam no `cargo test --workspace` — RoPE, sdpa (1 e 2 passes), não fundida,
+//! split, gate, append/truncate do cache — contra os oráculos CPU (ver a
+//! docstring do teste para a única linha do plano que ele não exige).
+//!
+//! `LLMH_V7_EXPORT_2PASS=<dir>` exporta os casos 2-pass de kL ∈ {1024, 1100, 2048} (q, k,
+//! v, referência densa, estrutura do 2-pass e saída da GPU) para medir o
+//! próprio MLX contra `dense_attention_head`.
 
 #![allow(clippy::too_many_arguments, non_snake_case)]
 
@@ -42,7 +57,7 @@ use gpu::harness::{
 };
 use gpu::k_attn::{
     self, DEFAULT_KV_CAP, KvCacheGpu, QSA_HEADS, QSA_HEAD_DIM, QSA_KV_HEADS, SDPA_2PASS_BLOCKS,
-    SdpaArgs, TwoPassScratch, UnfusedArgs, qsa_output_gate, rope_partial, sdpa, sdpa_unfused,
+    SdpaArgs, TwoPassScratch, UnfusedArgs, qsa_output_gate, rope_partial, sdpa_unfused,
     sdpa_vector, sdpa_vector_2pass, split_q_gate,
 };
 use gpu::k_elem::RMS_NORM_EPS;
@@ -91,6 +106,39 @@ const BENCH_CACHE_TOKENS: usize = 1024;
 const RUN_REPETITIONS: usize = 3;
 /// Semente do gerador sintético.
 const SEED: u32 = 0x7ea_51de;
+/// Emenda E4, Revisão R1 (`docs/reviews/2026-12-12-emenda-e4-v7-sdpa-2pass.md`):
+/// piso do próprio MLX 0.32.2 — `rel_l2` de `mx.fast.scaled_dot_product_attention`
+/// (regime `sdpa_vector_2pass`) × `dense_attention_head` — por caso `(kL, rows)`,
+/// valores exatos de `docs/tasks/TASK-003-artifacts/mlx_2pass_vs_dense_V7.json`
+/// (script `docs/reference/mlx-emu-scripts/mlx_2pass_vs_dense.py`, mesmos seeds
+/// e shapes deste teste).
+const MLX_2PASS_VS_DENSE_FLOOR_V7: [(usize, usize, f64); 9] = [
+    (1024, 1, 0.0012211567696842167),
+    (1024, 2, 0.0014188867508588038),
+    (1024, 4, 0.0007291150973238802),
+    (1100, 1, 0.0008420615888628698),
+    (1100, 2, 0.0011747186159186652),
+    (1100, 4, 0.0008634409005157288),
+    (2048, 1, 0.001069463917698322),
+    (2048, 2, 0.0014202839568630346),
+    (2048, 4, 0.0011859018596733005),
+];
+/// Emenda E4, Revisão R1: o `sdpa_vector_2pass` despachado (kL >= 1.024) passa
+/// se `rel_l2(GPU × dense) <= 2,0 × piso do MLX` do mesmo caso (o ULP × dense é
+/// só reportado), **e** em T1 contra o oráculo estrutural do 2-pass
+/// (`oracle_sdpa_vector_2pass`). Caso sem piso tabelado = falha.
+const MAX_2PASS_OVER_MLX_FLOOR_V7: f64 = 2.0;
+
+/// Piso do MLX do caso `(kL, rows)`, se tabelado (E4 R1).
+fn mlx_2pass_floor(key_lens: usize, rows: usize) -> Option<f64> {
+    MLX_2PASS_VS_DENSE_FLOOR_V7
+        .iter()
+        .find(|(kl, r, _)| *kl == key_lens && *r == rows)
+        .map(|(_, _, floor)| *floor)
+}
+/// kL dos casos 2-pass exportados (com `LLMH_V7_EXPORT_2PASS`) para medir o
+/// próprio MLX × `dense_attention_head` (P-2 do juiz; piso da Emenda E4).
+const TWO_PASS_EXPORT_KEYS: [usize; 3] = [1024, 1100, 2048];
 
 /// RoPE e sdpa têm transcendentais: tier T1 transcendental.
 const TRANSCENDENTAL_TIER: Tier = Tier::T1_TRANSCENDENTAL;
@@ -377,24 +425,25 @@ fn oracle_sdpa_vector_2pass(
     output
 }
 
-/// Esperado do kernel de atenção: `sdpa_vector`/1-pass contra o ramo
-/// `fused_vector` de `dense_attention_head`; 2-pass contra a estrutura do MLX
-/// (`oracle_sdpa_vector_2pass`). Ambos no tier T1 transcendental, sem exceção.
+/// Esperado do kernel de atenção **no critério do plano**: o ramo
+/// `fused_vector` de `dense_attention_head` (`qsa.rs:434`), para o 1-pass e
+/// para o 2-pass (plano V1 §3 V7: "atenção de decode × `dense_attention_head`
+/// em T1 para kL ∈ {1, 23, 156, 1.100}"). Tier T1 transcendental, sem exceção.
+///
+/// Para o 2-pass, a Emenda E4 R1 julga esta comparação por
+/// `rel_l2 <= 2,0 × piso do MLX` do caso
+/// e exige, além dela, T1 contra o oráculo estrutural
+/// (`oracle_sdpa_vector_2pass`) — que soma critério, não substitui este.
 fn attention_expected(
     query: &[f32],
     keys: &[f32],
     values: &[f32],
     visible: usize,
     kv_head: usize,
-    two_pass: bool,
 ) -> Vec<f32> {
-    if two_pass {
-        oracle_sdpa_vector_2pass(query, keys, values, visible, kv_head)
-    } else {
-        let mut output = vec![0.0f32; QSA_HEAD_DIM];
-        oracle_dense_attention_head(query, keys, values, visible, kv_head, &mut output);
-        output
-    }
+    let mut output = vec![0.0f32; QSA_HEAD_DIM];
+    oracle_dense_attention_head(query, keys, values, visible, kv_head, &mut output);
+    output
 }
 
 /// Fração da norma L2 da linha abaixo da qual um elemento é considerado
@@ -430,11 +479,13 @@ struct AttentionDetail {
 /// elementos com ULP > 1 são cancelamento de f32 (`|ref|` ínfimo perto do zero
 /// da linha), que é o fenômeno que a Emenda E1 trata com pisos medidos.
 fn attention_parity(
+    tier: Tier,
+    op: &str,
     reference: &[f32],
     candidate: &[f32],
     tensor: &str,
 ) -> (ParityRow, AttentionDetail) {
-    let row = compare(TRANSCENDENTAL_TIER, "sdpa_vs_oracle", tensor, reference, candidate);
+    let row = compare(tier, op, tensor, reference, candidate);
     let metrics = harness::metrics(reference, candidate);
     let mut max_ulp_outside = 0u32;
     let mut cancellation_elements = 0usize;
@@ -500,6 +551,13 @@ struct Checker {
     all_bit_identical: bool,
     notes: Vec<String>,
     attention_details: Vec<AttentionDetail>,
+    /// Comparações de diagnóstico: **não** entram em `rows` nem no veredicto
+    /// do gate (ex.: 2-pass × estrutura do MLX, kernels forçados fora do
+    /// despacho). Ficam no artefato para o juiz/coordenador.
+    diagnostics: Vec<ParityRow>,
+    /// Razões `rel_l2(GPU × dense) / piso do MLX` do 2-pass despachado (E4 R1;
+    /// `inf` quando falta o piso).
+    two_pass_floor_ratios: Vec<f64>,
 }
 
 impl Checker {
@@ -582,11 +640,13 @@ impl Checker {
         self.rows.push(row);
     }
 
-    /// Comparação da atenção: tier T1 transcendental com a exceção de
-    /// cancelamento documentada em [`attention_parity`].
+    /// Comparação da atenção no `tier` dado (T1 transcendental, ou o
+    /// `rel_l2` da E4 para o 2-pass × dense), com o detalhe de cancelamento
+    /// de [`attention_parity`] só como diagnóstico.
     #[allow(clippy::too_many_arguments)]
     fn record_attention(
         &mut self,
+        tier: Tier,
         op: &str,
         tensor: &str,
         reference: &[f32],
@@ -595,7 +655,7 @@ impl Checker {
         bytes: u64,
         determinism_bit_identical: bool,
     ) {
-        let (row, detail) = attention_parity(reference, candidate, tensor);
+        let (row, detail) = attention_parity(tier, op, reference, candidate, tensor);
         println!(
             "  {:<22} {:<46} {:<3} mismatch={:.3e} ulp={:<4}({} fora, {} cancel.) rel_l2={:.3e} det={}",
             op, tensor, row.tier, row.mismatch_frac, row.max_ulp_bf16,
@@ -621,6 +681,27 @@ impl Checker {
         });
         self.rows.push(row);
         self.attention_details.push(detail);
+    }
+
+    /// Diagnóstico (fora do veredicto): imprime e guarda a linha à parte.
+    fn record_diagnostic(
+        &mut self,
+        op: &str,
+        tensor: &str,
+        reference: &[f32],
+        candidate: &[f32],
+        us_p50: f64,
+        determinism_bit_identical: bool,
+    ) {
+        let row = compare(TRANSCENDENTAL_TIER, op, tensor, reference, candidate);
+        println!(
+            "  [diag] {:<34} {:<52} mismatch={:.3e} ulp={:<4} rel_l2={:.3e} det={} us={:.1} (fora do veredicto)",
+            op, tensor, row.mismatch_frac, row.max_ulp_bf16, row.rel_l2, determinism_bit_identical, us_p50
+        );
+        if !determinism_bit_identical {
+            self.all_bit_identical = false;
+        }
+        self.diagnostics.push(row);
     }
 
     fn parity_ok(&self) -> bool {
@@ -859,6 +940,27 @@ fn synthetic_cases(ctx: &MetalContext, checker: &mut Checker) -> Result<()> {
             };
             let cache_bytes = (key_lens * QSA_KV_HEADS * QSA_HEAD_DIM * 2 * 2) as u64;
             let label = format!("kL={key_lens} rows={rows}");
+            // Referências: `dense_attention_head` (critério do plano) e a
+            // estrutura do 2-pass do MLX (diagnóstico de implementação).
+            let mut dense = Vec::with_capacity(q.len());
+            let mut structure = Vec::with_capacity(q.len());
+            for row in 0..rows {
+                for head in 0..QSA_HEADS {
+                    let query = &q[(row * QSA_HEADS + head) * QSA_HEAD_DIM..][..QSA_HEAD_DIM];
+                    let kv_head = head / (QSA_HEADS / QSA_KV_HEADS);
+                    let visible = pos0 + row + 1;
+                    dense.extend_from_slice(&attention_expected(
+                        query, &keys, &values, visible, kv_head,
+                    ));
+                    structure.extend_from_slice(&oracle_sdpa_vector_2pass(
+                        query, &keys, &values, visible, kv_head,
+                    ));
+                }
+            }
+            // O despachante do MLX (dispositivo 's') usa o 2-pass a partir de
+            // 1.024 tokens visíveis: é esse kernel que o critério do plano julga.
+            let visible = pos0 + rows;
+            let dispatched_two_pass = visible >= k_attn::SDPA_2PASS_MIN_KEYS;
             for two_pass in [false, true] {
                 let us = timed(&mut recorder, 1, 5, |rec| {
                     if two_pass {
@@ -867,22 +969,6 @@ fn synthetic_cases(ctx: &MetalContext, checker: &mut Checker) -> Result<()> {
                         sdpa_vector(rec, &args)
                     }
                 })?;
-                let mut expected = Vec::with_capacity(q.len());
-                for row in 0..rows {
-                    for head in 0..QSA_HEADS {
-                        let query = &q[(row * QSA_HEADS + head) * QSA_HEAD_DIM..][..QSA_HEAD_DIM];
-                        let kv_head = head / (QSA_HEADS / QSA_KV_HEADS);
-                        let output = attention_expected(
-                            query,
-                            &keys,
-                            &values,
-                            pos0 + row + 1,
-                            kv_head,
-                            two_pass,
-                        );
-                        expected.extend_from_slice(&output);
-                    }
-                }
                 let sdpa_bytes = (q.len() * 4) as usize;
                 let det = deterministic(&mut recorder, &out_view, sdpa_bytes, |rec, out| {
                     let mut probe = args;
@@ -893,36 +979,93 @@ fn synthetic_cases(ctx: &MetalContext, checker: &mut Checker) -> Result<()> {
                         sdpa_vector(rec, &probe)
                     }
                 })?;
-                checker.record_attention(
-                    if two_pass { "sdpa_vector_2pass" } else { "sdpa_vector" },
-                    &format!("sintético {label}"),
-                    &expected,
-                    out_view.as_f32(),
-                    us,
-                    cache_bytes,
-                    det,
-                );
+                let kernel = if two_pass { "sdpa_vector_2pass" } else { "sdpa_vector" };
+                let candidate = out_view.as_f32().to_vec();
+                if two_pass == dispatched_two_pass {
+                    // critério do plano: kernel despachado × dense_attention_head
+                    // (1-pass em T1; 2-pass por `rel_l2 <= 2,0 × piso do MLX`
+                    // do mesmo caso, Emenda E4 R1; sem piso tabelado, o limite
+                    // é -inf e a linha reprova).
+                    let floor = if two_pass { mlx_2pass_floor(key_lens, rows) } else { None };
+                    let tier = if two_pass {
+                        let limit = floor
+                            .map(|floor| MAX_2PASS_OVER_MLX_FLOOR_V7 * floor)
+                            .unwrap_or(f64::NEG_INFINITY);
+                        rel_l2_tier(limit)
+                    } else {
+                        TRANSCENDENTAL_TIER
+                    };
+                    let tensor = match (two_pass, floor) {
+                        (true, Some(floor)) => format!(
+                            "sintético {label} × dense_attention_head (piso MLX {floor:.4e}, limite {:.4e})",
+                            MAX_2PASS_OVER_MLX_FLOOR_V7 * floor
+                        ),
+                        (true, None) => format!(
+                            "sintético {label} × dense_attention_head (SEM piso MLX tabelado: reprova)"
+                        ),
+                        _ => format!("sintético {label} × dense_attention_head"),
+                    };
+                    if two_pass {
+                        let reference = harness::metrics(&dense, &candidate).rel_l2;
+                        let ratio = floor.map(|floor| reference / floor).unwrap_or(f64::INFINITY);
+                        checker.two_pass_floor_ratios.push(ratio);
+                        println!(
+                            "  [E4 R1] kL={key_lens} rows={rows}: GPU×dense rel_l2={reference:.4e}, \
+                             piso MLX={}, razão={ratio:.3} (limite {MAX_2PASS_OVER_MLX_FLOOR_V7})",
+                            floor.map(|f| format!("{f:.4e}")).unwrap_or_else(|| "ausente".into())
+                        );
+                    }
+                    checker.record_attention(
+                        tier,
+                        kernel,
+                        &tensor,
+                        &dense,
+                        &candidate,
+                        us,
+                        cache_bytes,
+                        det,
+                    );
+                } else {
+                    checker.record_diagnostic(
+                        &format!("{kernel}_forced_vs_dense"),
+                        &format!("sintético {label} (não despachado) × dense_attention_head"),
+                        &dense,
+                        &candidate,
+                        us,
+                        det,
+                    );
+                }
+                if two_pass {
+                    // Emenda E4: T1 contra o oráculo estrutural do 2-pass.
+                    checker.record_attention(
+                        TRANSCENDENTAL_TIER,
+                        "sdpa_vector_2pass_vs_structure",
+                        &format!("sintético {label} × oracle_sdpa_vector_2pass"),
+                        &structure,
+                        &candidate,
+                        us,
+                        cache_bytes,
+                        det,
+                    );
+                    if TWO_PASS_EXPORT_KEYS.contains(&key_lens) {
+                        export_two_pass_case(&label, rows, key_lens, &q, &keys, &values, &dense, &structure, &candidate)?;
+                    }
+                }
             }
-            // despachante: >= 1024 visíveis escolhe 2-pass
-            let visible = pos0 + rows;
-            let expects_two_pass = visible >= k_attn::SDPA_2PASS_MIN_KEYS;
-            if expects_two_pass {
-                let us = timed(&mut recorder, 1, 3, |rec| sdpa(rec, &args))?;
+            if dispatched_two_pass {
                 checker.note(format!(
-                    "despacho sdpa kL={key_lens} rows={rows}: {visible} visíveis -> 2-pass (conferido pelo teste de paridade acima)"
+                    "despacho sdpa kL={key_lens} rows={rows}: {visible} visíveis -> 2-pass (julgado × dense_attention_head)"
                 ));
-                let _ = us;
             }
         }
     }
 
     // ------------------------------------------- atenção não fundida (q_len > 4)
-    // A composição que o MLX usa para q_len > 8 em D=256 (`attn::unfused_row`):
-    // scores BF16, softmax preciso com saída BF16 e `P·V` BF16. Comparada no
-    // `rel_l2` (o critério da S4b para esse caminho): o `p` em BF16 troca de
-    // lado da fronteira de arredondamento com probabilidade ~3e-5 por token
-    // entre o `expf` do oráculo e o `precise::exp` do kernel, o que tornaria o
-    // ULP frágil sem medir mais nada — o `rel_l2` e o determinismo fecham.
+    // A composição que o MLX usa para q_len >= 5 em D=256 (`attn::unfused_row`):
+    // scores BF16, softmax preciso com saída BF16 e `P·V` BF16. O kernel porta
+    // a ordem exata do oráculo (normalizador com a estrutura do
+    // `block_softmax`, GEMM Steel com a cauda `K % 16` primeiro) e é julgado
+    // no **T1** transcendental (`max_ulp_bf16 <= 1`), como os outros kernels.
     for &key_lens in &[23usize, 156, 1100] {
         let (cache, keys, values) = synthetic_kv_cache(ctx, &mut recorder, key_lens, SEED)?;
         for &rows in &SDPA_UNFUSED_ROWS {
@@ -947,7 +1090,6 @@ fn synthetic_cases(ctx: &MetalContext, checker: &mut Checker) -> Result<()> {
                 rows,
             };
             let us = timed(&mut recorder, 1, 5, |rec| sdpa_unfused(rec, &args))?;
-            let _ = us;
             let mut expected = Vec::with_capacity(q.len());
             for row in 0..rows {
                 for head in 0..QSA_HEADS {
@@ -977,22 +1119,15 @@ fn synthetic_cases(ctx: &MetalContext, checker: &mut Checker) -> Result<()> {
                 probe.out = out;
                 sdpa_unfused(rec, &probe)
             })?;
-            let metrics = harness::metrics(&expected, out_view.as_f32());
-            println!(
-                "  {:<22} {:<46} rel_l2={:.3e} ulp={:<4} mismatch={:.3e} det={}",
+            checker.record(
                 "sdpa_unfused",
-                format!("sintético kL={key_lens} rows={rows} (q_len > 4)"),
-                metrics.rel_l2,
-                metrics.max_ulp_bf16,
-                metrics.mismatch_frac,
-                det
-            );
-            checker.record_scoped(
-                "sdpa_unfused_vs_oracle",
-                &format!("sintético kL={key_lens} rows={rows} (q_len > 4)"),
+                TRANSCENDENTAL_TIER,
+                &format!("sintético kL={key_lens} rows={rows} (q_len > 4) × unfused_row"),
                 &expected,
                 out_view.as_f32(),
-                BLOCK_REL_L2_LIMIT,
+                us,
+                (key_lens * QSA_KV_HEADS * QSA_HEAD_DIM * 2 * 2) as u64,
+                det,
             );
         }
     }
@@ -1109,6 +1244,42 @@ fn synthetic_cases(ctx: &MetalContext, checker: &mut Checker) -> Result<()> {
         );
     }
 
+    Ok(())
+}
+
+/// Exporta um caso 2-pass (kL ∈ `TWO_PASS_EXPORT_KEYS`) para medir o próprio MLX contra
+/// `dense_attention_head` (P-2 do juiz): só quando `LLMH_V7_EXPORT_2PASS`
+/// aponta para um diretório. Grava q, k, v (valores BF16 do cache, f32),
+/// a referência densa, a estrutura do 2-pass e a saída da GPU em `.npy`.
+fn export_two_pass_case(
+    label: &str,
+    rows: usize,
+    key_lens: usize,
+    q: &[f32],
+    keys: &[f32],
+    values: &[f32],
+    dense: &[f32],
+    structure: &[f32],
+    gpu: &[f32],
+) -> Result<()> {
+    let Some(dir) = std::env::var_os("LLMH_V7_EXPORT_2PASS") else {
+        return Ok(());
+    };
+    let dir = PathBuf::from(dir).join(format!("kL{key_lens}_rows{rows}"));
+    std::fs::create_dir_all(&dir).with_context(|| format!("criar {}", dir.display()))?;
+    let q_shape = [rows, QSA_HEADS, QSA_HEAD_DIM];
+    let kv_shape = [key_lens, QSA_KV_HEADS, QSA_HEAD_DIM];
+    for (name, data, shape) in [
+        ("q", q, &q_shape[..]),
+        ("keys", keys, &kv_shape[..]),
+        ("values", values, &kv_shape[..]),
+        ("dense", dense, &q_shape[..]),
+        ("structure", structure, &q_shape[..]),
+        ("gpu", gpu, &q_shape[..]),
+    ] {
+        harness_io::npy::write_npy_f32(dir.join(format!("{name}.npy")), data, shape)?;
+    }
+    println!("  [export] {label}: {}", dir.display());
     Ok(())
 }
 
@@ -1362,12 +1533,12 @@ fn real_kernel_cases(
                         &cache_values,
                         pos0 + row + 1,
                         kv_head,
-                        false,
                     );
                     expected.extend_from_slice(&output);
                 }
             }
             checker.record_attention(
+                TRANSCENDENTAL_TIER,
                 "sdpa_vector",
                 &format!("camada {layer} kL={P3_ROWS} rows={rows} (q/k/v reais)"),
                 &expected,
@@ -1481,29 +1652,148 @@ fn block_parity_vs_cpu(
     Ok(())
 }
 
+// -------------------------------------- projeção em lote e bloco em lote × CPU
+
+/// `qmm_batched` (qmm_t / qmm_t_splitk do MLX) × `mlx_emu::qk::forward` em
+/// **T0**, nas quatro projeções reais da camada, com M = 23 (split-k 2/32/32/8)
+/// e M = 156 (split-k 1 em q/o, 4 em k/v).
+fn qmm_kernel_cases(
+    ctx: &MetalContext,
+    gpu_pack: &GpuPack,
+    cpu_pack: &Pack,
+    dumps: &Path,
+    checker: &mut Checker,
+) -> Result<()> {
+    println!("=== V7 qmm em lote (prefill, M >= VL) × qk::forward (T0) ===");
+    let device = ctx.device.clone();
+    let pipelines = blk_qsa::pipeline_cache(ctx)?;
+    let mut recorder = Recorder::new(ctx, &pipelines);
+    let mut arena = Arena::new(&device);
+    let layer = 3usize;
+    let base = format!("language_model.model.layers.{layer}.self_attn");
+    for rows in [P2_PREFILL_ROWS, P3_ROWS] {
+        for projection in ["q_proj", "k_proj", "v_proj", "o_proj"] {
+            let name = format!("{base}.{projection}");
+            let gpu_mat = gpu::k_qmv::Qmat::open(gpu_pack, &name, 64)?;
+            let cpu_mat = qk::QMat::from_pack(cpu_pack, &name)?;
+            let x: Vec<f32> = if gpu_mat.input == HIDDEN_SIZE {
+                let mut values = Vec::with_capacity(rows * HIDDEN_SIZE);
+                for row in 0..rows {
+                    values.extend_from_slice(&p3_layer_input(dumps, layer, row)?);
+                }
+                values
+            } else {
+                synthetic_heads(rows * gpu_mat.input / QSA_HEAD_DIM, 0x0_9a11 ^ rows as u32)
+            };
+            let mut x_view = arena.alloc_f32(x.len())?;
+            x_view.fill_f32(&x);
+            let y_view = arena.alloc_f32(rows * gpu_mat.out)?;
+            let us = timed(&mut recorder, 1, 3, |rec| {
+                blk_qsa::project(rec, &gpu_mat, &x_view, &y_view, rows)
+            })?;
+            let bytes = (rows * gpu_mat.out * 4) as usize;
+            let det = deterministic(&mut recorder, &y_view, bytes, |rec, out| {
+                blk_qsa::project(rec, &gpu_mat, &x_view, out, rows)
+            })?;
+            let expected = qk::forward(&cpu_mat, &x, rows);
+            let split_k = qk::choose_split_k(rows, gpu_mat.out, gpu_mat.input, 64);
+            checker.record(
+                "qsa_qmm",
+                EXACT_TIER,
+                &format!("camada {layer} {projection} M={rows} split_k={split_k}"),
+                &expected,
+                y_view.as_f32(),
+                us,
+                gpu_mat.bytes_per_dispatch() as u64,
+                det,
+            );
+        }
+    }
+    Ok(())
+}
+
+/// Bloco em **lote** × CPU-`Bf16Emu` (`Qsa::forward_with_precision` com o
+/// mesmo número de linhas): passos de 23 (qmm + não fundida), 12 (qmv_wide +
+/// não fundida), 4 (qmv_wide + `sdpa_vector`), 1 (qmv + `sdpa_vector`) e 5
+/// (qmv_wide + não fundida) sobre o P3, encadeados no mesmo cache. Limite de
+/// bloco (`rel_l2 <= 2e-3`).
+fn block_batched_vs_cpu(
+    ctx: &MetalContext,
+    gpu_pack: &GpuPack,
+    cpu_pack: &Pack,
+    dumps: &Path,
+    checker: &mut Checker,
+) -> Result<()> {
+    println!("=== V7 bloco QSA em lote × CPU-Bf16Emu (despacho do MLX por número de linhas) ===");
+    const STEPS: [usize; 5] = [23, 12, 4, 1, 5];
+    let device = ctx.device.clone();
+    let pipelines = blk_qsa::pipeline_cache(ctx)?;
+    let mut recorder = Recorder::new(ctx, &pipelines);
+    let mut arena = Arena::new(&device);
+    let capacity = *STEPS.iter().max().unwrap_or(&1);
+    let ws = QsaWorkspace::new(&mut arena, capacity)?;
+    let x_view = arena.alloc_f32(capacity * HIDDEN_SIZE)?;
+    let y_view = arena.alloc_f32(capacity * HIDDEN_SIZE)?;
+    let tier = rel_l2_tier(BLOCK_REL_L2_LIMIT);
+    for layer in [3usize, 39usize] {
+        let mut block = BlkQsa::open(ctx, gpu_pack, layer, KV_CAP)?;
+        let oracle = Qsa::new(cpu_pack, layer)?;
+        let mut cache = KvCache::new(NUM_KV_HEADS, HEAD_DIM)?;
+        let mut start = 0usize;
+        for rows in STEPS {
+            let mut input = Vec::with_capacity(rows * HIDDEN_SIZE);
+            for row in start..start + rows {
+                input.extend_from_slice(&p3_layer_input(dumps, layer, row)?);
+            }
+            let expected =
+                oracle.forward_with_precision(&input, rows, &mut cache, Precision::Bf16Emu)?;
+            let mut x_step = sub_f32_view(&x_view, 0, rows * HIDDEN_SIZE);
+            x_step.fill_f32(&input);
+            let y_step = sub_f32_view(&y_view, 0, rows * HIDDEN_SIZE);
+            recorder.begin_step()?;
+            block.forward(&mut recorder, &x_step, &y_step, &ws, rows)?;
+            recorder.commit_and_wait()?;
+            let mode = blk_qsa::AttnMode::for_rows(rows);
+            let path = if rows == 1 {
+                "qmv"
+            } else if rows < qk::batch_limit(HIDDEN_SIZE, 2 * NUM_HEADS * HEAD_DIM) {
+                "qmv_wide"
+            } else {
+                "qmm"
+            };
+            let label = format!(
+                "camada {layer} linhas {start}..{} ({path} + {mode:?})",
+                start + rows
+            );
+            let row = compare(tier, "blk_qsa_batched_vs_cpu", &label, &expected.output, y_step.as_f32());
+            println!(
+                "  {label}: rel_l2={:.3e} ulp={} mismatch={:.3e}",
+                row.rel_l2, row.max_ulp_bf16, row.mismatch_frac
+            );
+            checker.elements += expected.output.len();
+            checker.rows.push(row);
+            start += rows;
+        }
+        block.reset();
+    }
+    Ok(())
+}
+
 // --------------------------------------------------------- bloco × MLX (P2)
 
 /// Compara o bloco contra os dumps MLX do P2 (camadas 3/7/39, prefill de 23
-/// tokens + 1 token de decode), teacher-forced.
+/// tokens + 1 token de decode), teacher-forced, no limiar da S4b
+/// (`rel_l2 <= 1e-2`) em `q_post_rope`, `k_post_rope`, `v_post_rope` e
+/// `qsa_out`, nas duas fases.
 ///
-/// **Escopo da comparação (documentado, ver o relatório).** A V7 é a fatia de
-/// *decode*: o prefill do P2 é executado linha a linha (qmv por linha +
-/// `sdpa_vector`), enquanto o MLX rodou o prefill **em lote** (qmm + composição
-/// unfundida). Essa diferença de caminho é medida, não suposta: o próprio
-/// oráculo CPU — que a S4b validou bit a bit contra o MLX no modo em lote —
-/// desvia 8,30e-3 (camada 3) e 1,095e-2 (camada 7) de `qsa_out` quando rodado
-/// linha a linha, e a GPU desvia **os mesmos números** (8,304e-3 e 1,094e-2).
-/// Ou seja: o kernel não adiciona erro sobre o caminho.
+/// Igual com igual (rodada de correção 2 do juiz, P-1): o prefill roda como
+/// **um passo de 23 linhas** no despacho do MLX — projeções `qmm`/split-k
+/// (M = 23 >= VL, [`blk_qsa::project`]) e a composição não fundida da atenção
+/// (q_len > 4) —, que é o caminho que o MLX rodou para gerar o dump. O decode
+/// é um passo de 1 linha (`qmv` + `sdpa_vector`), também o caminho do MLX.
 ///
-/// Por isso o gate cobra:
-/// - `q/k/v` pós-RoPE (independentes da atenção): limiar da S4b, 1e-2, nas duas
-///   fases — passa com 3x de margem (<= 3,8e-3);
-/// - `qsa_out` do **decode** (passo de um token, caminho idêntico ao do MLX):
-///   limiar da S4b, 1e-2 — passa com 2,4x de margem (<= 4,3e-3);
-/// - `qsa_out` do **prefill**: o bloco contra o CPU linha a linha no mesmo
-///   limite de bloco (2e-3); o número × MLX fica registrado e impresso ao lado
-///   da baseline do CPU, que é o que fecha a conta. A comparação como-por-como
-///   do prefill em lote é da V12.
+/// Diagnósticos impressos (não decidem): o CPU-`Bf16Emu` linha a linha
+/// (caminho de decode) e o CPU em lote (caminho exato do MLX) × MLX.
 fn block_parity_vs_mlx(
     ctx: &MetalContext,
     gpu_pack: &GpuPack,
@@ -1607,11 +1897,10 @@ fn block_parity_vs_mlx(
             );
             let mut gpu_q = vec![0.0f32; rows * NUM_HEADS * HEAD_DIM];
             let mut gpu_out = vec![0.0f32; rows * HIDDEN_SIZE];
-            // O prefill (q_len = 23) roda como UM passo de 23 linhas: as
-            // projeções são qmv (M = 1) por linha — o caminho de decode do
-            // plano — e a atenção usa a **composição não fundida**, que é o que
-            // o MLX rodou para q_len > 8 em D = 256 (receita §5). O decode
-            // continua sendo um passo de 1 linha com o `sdpa_vector`.
+            // O prefill (q_len = 23) roda como UM passo de 23 linhas no
+            // despacho do MLX: projeções qmm/split-k (M >= VL) e a composição
+            // não fundida da atenção (q_len > 4, receita §5). O decode é um
+            // passo de 1 linha: qmv (M = 1) e `sdpa_vector`.
             let (step_rows, mode) = if phase == "prefill" {
                 (rows, blk_qsa::AttnMode::Unfused)
             } else {
@@ -1670,12 +1959,7 @@ fn block_parity_vs_mlx(
                 "    camada {layer} {phase}: pior linha de qsa_out = {worst_out_row} com rel_l2={worst_out_rel:.3e}"
             );
             // Limiar da S4b (1e-2) contra o MLX, literal, em q/k/v pós-RoPE e
-            // no `qsa_out`, nas DUAS fases (correção da rodada do juiz). O
-            // prefill do MLX usou a composição não fundida, e a GPU também —
-            // a comparação é como-por-como no caminho da atenção; o que resta
-            // é o caminho das projeções (qmv M=1 por linha, que é o escopo de
-            // decode desta fatia, vs o qmm em lote do MLX), cuja contribuição
-            // fica registrada em `mlx_path_evidence`.
+            // no `qsa_out`, nas DUAS fases, com o caminho do MLX em cada fase.
             ensure!(
                 row_q.rel_l2 <= MLX_REL_L2_LIMIT
                     && row_k.rel_l2 <= MLX_REL_L2_LIMIT
@@ -1690,8 +1974,7 @@ fn block_parity_vs_mlx(
             if row_out.rel_l2 > MLX_REL_L2_LIMIT {
                 println!(
                     "      !! camada {layer} {phase}: qsa_out × MLX {:.6e} acima do limiar da S4b ({:.0e}) \
-                     — pior linha {worst_out_row} com {:.3e}; a atenção já roda o caminho do MLX \
-                     (composição não fundida); o excedente é das projeções qmv (M=1) vs qmm em lote",
+                     — pior linha {worst_out_row} com {:.3e}",
                     row_out.rel_l2, MLX_REL_L2_LIMIT, worst_out_rel
                 );
             }
@@ -1954,6 +2237,8 @@ struct BenchArtifact {
     parity_summary: ParitySummary,
     cases: Vec<CaseInfo>,
     attention_details: Vec<AttentionDetail>,
+    /// Comparações fora do veredicto (ver `Checker::diagnostics`).
+    diagnostics: Vec<ParityRow>,
     mlx_path_evidence: Vec<MlxPathEvidence>,
     runs: Vec<RunMeasurement>,
 }
@@ -1984,6 +2269,14 @@ struct Metrics {
     sdpa_unfused_max_ulp_bf16: u32,
     #[serde(rename = "V7.qsa_prefill_qsa_out_worst_rel_l2_vs_mlx")]
     qsa_prefill_qsa_out_worst_rel_l2_vs_mlx: f64,
+    #[serde(rename = "V7.sdpa_2pass_vs_dense_max_ulp_bf16")]
+    sdpa_2pass_vs_dense_max_ulp_bf16: u32,
+    #[serde(rename = "V7.sdpa_2pass_vs_dense_rel_l2_max")]
+    sdpa_2pass_vs_dense_rel_l2_max: f64,
+    #[serde(rename = "V7.sdpa_2pass_over_mlx_floor_max")]
+    sdpa_2pass_over_mlx_floor_max: f64,
+    #[serde(rename = "V7.qsa_block_batched_worst_rel_l2_vs_cpu")]
+    qsa_block_batched_worst_rel_l2_vs_cpu: f64,
     all_bit_identical: bool,
 }
 
@@ -2013,6 +2306,14 @@ struct RunMeasurement {
     mlx_prefill_qsa_out_worst_rel_l2: f64,
     unfused_worst_rel_l2: f64,
     unfused_max_ulp: u32,
+    /// 2-pass despachado (kL >= 1.024) × `dense_attention_head` (critério do
+    /// plano, T1): pior ULP e pior `rel_l2`.
+    two_pass_dense_max_ulp: u32,
+    two_pass_dense_worst_rel_l2: f64,
+    /// Pior `rel_l2(GPU × dense) / piso do MLX` do 2-pass (E4 R1).
+    two_pass_over_mlx_floor_max: f64,
+    /// Bloco em lote (qmm/qmv_wide + atenção do despacho do MLX) × CPU.
+    batched_block_worst_rel_l2: f64,
     elements_compared: usize,
     worst_mismatch_frac: f64,
     max_ulp_bf16: u32,
@@ -2020,14 +2321,13 @@ struct RunMeasurement {
     parity_rows: Vec<ParityRow>,
     cases: Vec<CaseInfo>,
     attention_details: Vec<AttentionDetail>,
+    diagnostics: Vec<ParityRow>,
     mlx_path_evidence: Vec<MlxPathEvidence>,
 }
 
-/// Evidência do × MLX no prefill: com a atenção já no caminho do MLX
-/// (composição não fundida), o excedente remanescente é o caminho das
-/// projeções — `qmv` (M = 1) por linha, que é o escopo de decode desta fatia,
-/// contra o `qmm` em lote que o MLX rodou. As baselines do CPU nos dois modos
-/// (linha a linha fused e em lote com o caminho exato do MLX) isolam a fração.
+/// Evidência do × MLX por camada: GPU (prefill no despacho do MLX: qmm +
+/// não fundida; decode: qmv + `sdpa_vector`) e as baselines do CPU nos dois
+/// modos (linha a linha, caminho de decode; em lote, caminho exato do MLX).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct MlxPathEvidence {
     layer: usize,
@@ -2093,6 +2393,8 @@ fn main_test(repetition: usize) -> Result<RunMeasurement> {
     synthetic_cases(&ctx, &mut checker)?;
     real_kernel_cases(&ctx, &cpu_pack, &dumps, &mut checker)?;
     block_parity_vs_cpu(&ctx, &gpu_pack, &cpu_pack, &dumps, &mut checker)?;
+    qmm_kernel_cases(&ctx, &gpu_pack, &cpu_pack, &dumps, &mut checker)?;
+    block_batched_vs_cpu(&ctx, &gpu_pack, &cpu_pack, &dumps, &mut checker)?;
     let mlx_path_evidence = block_parity_vs_mlx(&ctx, &gpu_pack, &dumps, &mut checker)?;
     block_truncate_and_determinism(&ctx, &gpu_pack, &dumps, &mut checker)?;
     let decode_us = bench_qsa_decode(&ctx, &gpu_pack, &dumps)?;
@@ -2119,18 +2421,32 @@ fn main_test(repetition: usize) -> Result<RunMeasurement> {
     // (a) kernels de um passo julgados no tier (T0/T1): split, rope, append,
     //     gate, sdpa_vector e sdpa_vector_2pass; (b) o resto (× CPU por bloco,
     //     × MLX e a composição não fundida) é julgado por `rel_l2`.
+    // (a) kernels julgados no tier T0/T1 — inclusive a composição não
+    //     fundida (`sdpa_unfused`, T1) e o 2-pass × dense_attention_head;
+    // (b) blocos (`blk_qsa*`), julgados por `rel_l2`.
+    // O 2-pass × dense (`sdpa_vector_2pass`) é julgado por `rel_l2` (E4) e
+    // fica fora do resumo de mismatch/ULP dos kernels T0/T1.
     let kernel_rows = || {
         checker
             .rows
             .iter()
-            .filter(|row| !row.test.starts_with("blk_qsa") && row.test != "sdpa_unfused_vs_oracle")
+            .filter(|row| !row.test.starts_with("blk_qsa") && row.test != "sdpa_vector_2pass")
     };
-    let unfused_rows = || {
+    let unfused_rows = || checker.rows.iter().filter(|row| row.test == "sdpa_unfused");
+    let two_pass_dense_rows = || {
         checker
             .rows
             .iter()
-            .filter(|row| row.test == "sdpa_unfused_vs_oracle")
+            .filter(|row| row.test == "sdpa_vector_2pass")
     };
+    let two_pass_dense_max_ulp = two_pass_dense_rows()
+        .map(|row| row.max_ulp_bf16)
+        .max()
+        .unwrap_or(0);
+    let two_pass_dense_worst_rel = two_pass_dense_rows()
+        .map(|row| row.rel_l2)
+        .fold(0.0f64, f64::max);
+    let batched_worst = worst_rel_l2(&checker.rows, "blk_qsa_batched_vs_cpu");
     let worst_mismatch = kernel_rows()
         .map(|row| row.mismatch_frac)
         .fold(0.0f64, f64::max);
@@ -2148,6 +2464,7 @@ fn main_test(repetition: usize) -> Result<RunMeasurement> {
     let pass = parity_ok
         && checker.all_bit_identical
         && block_worst <= BLOCK_REL_L2_LIMIT
+        && batched_worst <= BLOCK_REL_L2_LIMIT
         && mlx_worst <= MLX_REL_L2_LIMIT;
     println!(
         "processo {repetition}: {} em {:.1}s ({} linhas de paridade, {} elementos; kernels T0/T1: mismatch<={worst_mismatch:.3e} ulp<={max_ulp}; bloco×CPU rel_l2<={block_worst:.3e}; ×MLX rel_l2<={mlx_worst:.3e}; determinismo={}, decode {decode_us:.1} µs/passo)",
@@ -2173,7 +2490,15 @@ fn main_test(repetition: usize) -> Result<RunMeasurement> {
         mlx_worst_rel_l2: mlx_worst,
         mlx_prefill_qsa_out_worst_rel_l2: mlx_prefill_worst,
         unfused_worst_rel_l2: unfused_worst_rel,
-        unfused_max_ulp: unfused_max_ulp,
+        unfused_max_ulp,
+        two_pass_dense_max_ulp,
+        two_pass_dense_worst_rel_l2: two_pass_dense_worst_rel,
+        two_pass_over_mlx_floor_max: if checker.two_pass_floor_ratios.is_empty() {
+            f64::INFINITY
+        } else {
+            checker.two_pass_floor_ratios.iter().copied().fold(0.0f64, f64::max)
+        },
+        batched_block_worst_rel_l2: batched_worst,
         elements_compared: checker.elements,
         worst_mismatch_frac: worst_mismatch,
         max_ulp_bf16: max_ulp,
@@ -2181,6 +2506,7 @@ fn main_test(repetition: usize) -> Result<RunMeasurement> {
         parity_rows: checker.rows.clone(),
         cases: checker.cases.clone(),
         attention_details: checker.attention_details.clone(),
+        diagnostics: checker.diagnostics.clone(),
         mlx_path_evidence,
     })
 }
@@ -2250,8 +2576,18 @@ fn run_parent() -> Result<()> {
     let prefill_worst = pick(&|run| run.mlx_prefill_qsa_out_worst_rel_l2);
     let parity_rows = runs[0].parity_rows.clone();
     let all_bit_identical = runs.iter().all(|run| run.all_bit_identical);
+    let batched_worst = pick(&|run| run.batched_block_worst_rel_l2);
+    let two_pass_ulp = runs.iter().map(|run| run.two_pass_dense_max_ulp).max().unwrap_or(0);
+    let two_pass_rel = pick(&|run| run.two_pass_dense_worst_rel_l2);
+    let two_pass_ratio = runs
+        .iter()
+        .map(|run| run.two_pass_over_mlx_floor_max)
+        .fold(0.0f64, f64::max);
+    let unfused_ulp = runs.iter().map(|run| run.unfused_max_ulp).max().unwrap_or(0);
     let pass = all_bit_identical
+        && runs.iter().all(|run| run.pass)
         && block_worst <= BLOCK_REL_L2_LIMIT
+        && batched_worst <= BLOCK_REL_L2_LIMIT
         && mlx_worst <= MLX_REL_L2_LIMIT;
 
     println!(
@@ -2260,8 +2596,10 @@ fn run_parent() -> Result<()> {
          bloco × CPU-Bf16Emu   : pior rel_l2 {block_worst:.3e} (limiar {BLOCK_REL_L2_LIMIT:.1e})\n\
          bloco × MLX           : pior rel_l2 {mlx_worst:.3e} (limiar da S4b {MLX_REL_L2_LIMIT:.1e}; \
          qsa_out do prefill, composição não fundida, pior {prefill_worst:.3e})\n\
-         paridade              : {} linhas, {} elementos; kernels T0/T1 pior mismatch_frac {mismatch:.3e}, ulp máx {}; \
-         não fundida (rel_l2) : pior {:.3e} (limiar de bloco), ulp máx {}\n\
+         bloco em lote × CPU   : pior rel_l2 {batched_worst:.3e} (limiar {BLOCK_REL_L2_LIMIT:.1e}; qmm/qmv_wide + despacho de atenção do MLX)\n\
+         paridade              : {} linhas, {} elementos; kernels T0/T1 pior mismatch_frac {mismatch:.3e}, ulp máx {}\n\
+         não fundida (T1)      : pior rel_l2 {:.3e}, ulp máx {unfused_ulp}\n\
+         2-pass × dense (E4 R1): pior rel_l2 {two_pass_rel:.3e}; pior razão sobre o piso do MLX {two_pass_ratio:.3} (limite {MAX_2PASS_OVER_MLX_FLOOR_V7}); ulp máx {two_pass_ulp} (só reportado)\n\
          determinismo          : {all_bit_identical}",
         runs.iter()
             .map(|run| run.qsa_decode_layer_us_kL1k)
@@ -2273,7 +2611,6 @@ fn run_parent() -> Result<()> {
         runs[0].elements_compared,
         runs.iter().map(|run| run.max_ulp_bf16).max().unwrap_or(0),
         pick(&|run| run.unfused_worst_rel_l2),
-        runs.iter().map(|run| run.unfused_max_ulp).max().unwrap_or(0),
     );
     // Os artefatos são escritos ANTES do veredicto: se algum critério falhar,
     // o juiz ainda audita os números, as linhas de paridade e o `pass` de cada
@@ -2301,8 +2638,12 @@ fn run_parent() -> Result<()> {
             qsa_kernel_worst_mismatch_frac: mismatch,
             qsa_kernel_max_ulp_bf16: runs.iter().map(|run| run.max_ulp_bf16).max().unwrap_or(0),
             sdpa_unfused_worst_rel_l2_vs_oracle: pick(&|run| run.unfused_worst_rel_l2),
-            sdpa_unfused_max_ulp_bf16: runs.iter().map(|run| run.unfused_max_ulp).max().unwrap_or(0),
+            sdpa_unfused_max_ulp_bf16: unfused_ulp,
             qsa_prefill_qsa_out_worst_rel_l2_vs_mlx: prefill_worst,
+            sdpa_2pass_vs_dense_max_ulp_bf16: two_pass_ulp,
+            sdpa_2pass_vs_dense_rel_l2_max: two_pass_rel,
+            sdpa_2pass_over_mlx_floor_max: two_pass_ratio,
+            qsa_block_batched_worst_rel_l2_vs_cpu: batched_worst,
             all_bit_identical,
         },
         parity_summary: ParitySummary {
@@ -2317,6 +2658,7 @@ fn run_parent() -> Result<()> {
         },
         cases: runs[0].cases.clone(),
         attention_details: runs[0].attention_details.clone(),
+        diagnostics: runs[0].diagnostics.clone(),
         mlx_path_evidence: runs[0].mlx_path_evidence.clone(),
         runs,
     };
@@ -2333,15 +2675,35 @@ fn run_parent() -> Result<()> {
     harness::write_json(
         artifact("ratchet_pending/V7.json"),
         &RatchetPending {
-            metrics: vec![serde_json::json!({
-                "name": "V7.qsa_decode_layer_us_kL1k",
-                "file": bench_rel,
-                "kind": "path",
-                "path": ["metrics", "V7.qsa_decode_layer_us_kL1k"],
-                "direction": "min",
-                "best": decode_us,
-                "eps": 0.0,
-            })],
+            metrics: vec![
+                serde_json::json!({
+                    "name": "V7.qsa_decode_layer_us_kL1k",
+                    "file": bench_rel,
+                    "kind": "path",
+                    "path": ["metrics", "V7.qsa_decode_layer_us_kL1k"],
+                    "direction": "min",
+                    "best": decode_us,
+                    "eps": 0.0,
+                }),
+                serde_json::json!({
+                    "name": "V7.sdpa_2pass_vs_dense_rel_l2_max",
+                    "file": bench_rel,
+                    "kind": "path",
+                    "path": ["metrics", "V7.sdpa_2pass_vs_dense_rel_l2_max"],
+                    "direction": "min",
+                    "best": two_pass_rel,
+                    "eps": 0.0,
+                }),
+                serde_json::json!({
+                    "name": "V7.sdpa_2pass_over_mlx_floor_max",
+                    "file": bench_rel,
+                    "kind": "path",
+                    "path": ["metrics", "V7.sdpa_2pass_over_mlx_floor_max"],
+                    "direction": "min",
+                    "best": two_pass_ratio,
+                    "eps": 0.0,
+                }),
+            ],
         },
     )?;
     println!(
@@ -2365,6 +2727,20 @@ fn run_parent() -> Result<()> {
             "bloco × CPU: rel_l2 {block_worst:.3e} acima de {BLOCK_REL_L2_LIMIT:.1e}"
         ));
     }
+    if batched_worst > BLOCK_REL_L2_LIMIT {
+        failures.push(format!(
+            "bloco em lote × CPU: rel_l2 {batched_worst:.3e} acima de {BLOCK_REL_L2_LIMIT:.1e}"
+        ));
+    }
+    if !(two_pass_ratio <= MAX_2PASS_OVER_MLX_FLOOR_V7) {
+        failures.push(format!(
+            "sdpa_vector_2pass × dense_attention_head: pior razão sobre o piso do MLX \
+             {two_pass_ratio:.4} acima de {MAX_2PASS_OVER_MLX_FLOOR_V7} (Emenda E4 R1)"
+        ));
+    }
+    if unfused_ulp > 1 {
+        failures.push(format!("sdpa_unfused × unfused_row: ulp máx {unfused_ulp} > 1 (T1)"));
+    }
     if mlx_worst > MLX_REL_L2_LIMIT {
         failures.push(format!(
             "bloco × MLX: pior rel_l2 {mlx_worst:.6e} acima do limiar da S4b ({MLX_REL_L2_LIMIT:.1e}); \
@@ -2384,9 +2760,7 @@ fn run_parent() -> Result<()> {
             .unwrap_or(0);
         failures.push(format!(
             "prefill × MLX: qsa_out {prefill_worst:.6e} acima do limiar da S4b ({MLX_REL_L2_LIMIT:.1e}), \
-             pior na camada {worst_layer} — a atenção já usa a composição não fundida (como o MLX); \
-             o excedente remanescente é o caminho das projeções qmv (M=1) por linha vs o qmm em lote \
-             (baseline: CPU em lote, caminho exato do MLX, × MLX = {:.3e})",
+             pior na camada {worst_layer} (baseline: CPU em lote, caminho exato do MLX, × MLX = {:.3e})",
             runs_for_report[0]
                 .mlx_path_evidence
                 .iter()
@@ -2415,8 +2789,12 @@ fn v7_qsa_gate() {
     }
 }
 
-/// Sem pack nem dumps: RoPE, sdpa (1 e 2 passes), split, gate de saída e
-/// append/truncate do cache, todos contra os oráculos CPU.
+/// Sem pack nem dumps: RoPE, sdpa (1 e 2 passes), não fundida, split, gate de
+/// saída e append/truncate do cache, contra os oráculos CPU.
+///
+/// Cobra exatamente as mesmas linhas de veredito que o gate `v7_qsa_gate`
+/// usa para os casos sintéticos (inclusive a Emenda E4 R1: 2-pass × dense por
+/// `rel_l2 <= 2,0 × piso do MLX` e T1 × oráculo estrutural do 2-pass).
 #[test]
 fn synthetic_qsa_kernels_match_the_cpu_oracle() {
     let ctx = match MetalContext::new() {
@@ -2430,14 +2808,13 @@ fn synthetic_qsa_kernels_match_the_cpu_oracle() {
     if let Err(error) = synthetic_cases(&ctx, &mut checker) {
         panic!("V7 synthetic FAIL: {error:#}");
     }
-    for case in &checker.cases {
+    for row in &checker.rows {
         assert!(
-            case.pass,
-            "{} ({}) fora do tier: mismatch_frac={:.3e} ulp={} rel_l2={:.3e}",
-            case.op, case.tier, case.mismatch_frac, case.max_ulp_bf16, case.rel_l2
+            row.pass,
+            "{} {} fora do tier {}: mismatch_frac={:.3e} ulp={} rel_l2={:.3e}",
+            row.test, row.tensor, row.tier, row.mismatch_frac, row.max_ulp_bf16, row.rel_l2
         );
     }
-    assert!(harness::all_pass(&checker.rows));
     assert!(
         checker.all_bit_identical,
         "determinismo violado nos casos sintéticos"

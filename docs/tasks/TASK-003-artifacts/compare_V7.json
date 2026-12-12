@@ -1,6 +1,6 @@
 {
   "test": "v7_qsa",
-  "pass": false,
+  "pass": true,
   "rows": [
     {
       "test": "split_q_gate",
@@ -93,8 +93,8 @@
       "pass": true
     },
     {
-      "test": "sdpa_vs_oracle",
-      "tensor": "sintético kL=1 rows=1",
+      "test": "sdpa_vector",
+      "tensor": "sintético kL=1 rows=1 × dense_attention_head",
       "tier": "T1",
       "mismatch_frac": 0.0,
       "max_ulp_bf16": 0,
@@ -103,8 +103,8 @@
       "pass": true
     },
     {
-      "test": "sdpa_vs_oracle",
-      "tensor": "sintético kL=1 rows=1",
+      "test": "sdpa_vector_2pass_vs_structure",
+      "tensor": "sintético kL=1 rows=1 × oracle_sdpa_vector_2pass",
       "tier": "T1",
       "mismatch_frac": 0.0,
       "max_ulp_bf16": 0,
@@ -113,8 +113,8 @@
       "pass": true
     },
     {
-      "test": "sdpa_vs_oracle",
-      "tensor": "sintético kL=23 rows=1",
+      "test": "sdpa_vector",
+      "tensor": "sintético kL=23 rows=1 × dense_attention_head",
       "tier": "T1",
       "mismatch_frac": 0.000244140625,
       "max_ulp_bf16": 1,
@@ -123,8 +123,8 @@
       "pass": true
     },
     {
-      "test": "sdpa_vs_oracle",
-      "tensor": "sintético kL=23 rows=1",
+      "test": "sdpa_vector_2pass_vs_structure",
+      "tensor": "sintético kL=23 rows=1 × oracle_sdpa_vector_2pass",
       "tier": "T1",
       "mismatch_frac": 0.0,
       "max_ulp_bf16": 0,
@@ -133,8 +133,8 @@
       "pass": true
     },
     {
-      "test": "sdpa_vs_oracle",
-      "tensor": "sintético kL=23 rows=2",
+      "test": "sdpa_vector",
+      "tensor": "sintético kL=23 rows=2 × dense_attention_head",
       "tier": "T1",
       "mismatch_frac": 0.0,
       "max_ulp_bf16": 0,
@@ -143,8 +143,8 @@
       "pass": true
     },
     {
-      "test": "sdpa_vs_oracle",
-      "tensor": "sintético kL=23 rows=2",
+      "test": "sdpa_vector_2pass_vs_structure",
+      "tensor": "sintético kL=23 rows=2 × oracle_sdpa_vector_2pass",
       "tier": "T1",
       "mismatch_frac": 0.0,
       "max_ulp_bf16": 0,
@@ -153,8 +153,8 @@
       "pass": true
     },
     {
-      "test": "sdpa_vs_oracle",
-      "tensor": "sintético kL=23 rows=4",
+      "test": "sdpa_vector",
+      "tensor": "sintético kL=23 rows=4 × dense_attention_head",
       "tier": "T1",
       "mismatch_frac": 0.00006103515625,
       "max_ulp_bf16": 1,
@@ -163,8 +163,8 @@
       "pass": true
     },
     {
-      "test": "sdpa_vs_oracle",
-      "tensor": "sintético kL=23 rows=4",
+      "test": "sdpa_vector_2pass_vs_structure",
+      "tensor": "sintético kL=23 rows=4 × oracle_sdpa_vector_2pass",
       "tier": "T1",
       "mismatch_frac": 0.00006103515625,
       "max_ulp_bf16": 1,
@@ -173,8 +173,8 @@
       "pass": true
     },
     {
-      "test": "sdpa_vs_oracle",
-      "tensor": "sintético kL=156 rows=1",
+      "test": "sdpa_vector",
+      "tensor": "sintético kL=156 rows=1 × dense_attention_head",
       "tier": "T1",
       "mismatch_frac": 0.0,
       "max_ulp_bf16": 0,
@@ -183,8 +183,8 @@
       "pass": true
     },
     {
-      "test": "sdpa_vs_oracle",
-      "tensor": "sintético kL=156 rows=1",
+      "test": "sdpa_vector_2pass_vs_structure",
+      "tensor": "sintético kL=156 rows=1 × oracle_sdpa_vector_2pass",
       "tier": "T1",
       "mismatch_frac": 0.00048828125,
       "max_ulp_bf16": 1,
@@ -193,8 +193,8 @@
       "pass": true
     },
     {
-      "test": "sdpa_vs_oracle",
-      "tensor": "sintético kL=156 rows=2",
+      "test": "sdpa_vector",
+      "tensor": "sintético kL=156 rows=2 × dense_attention_head",
       "tier": "T1",
       "mismatch_frac": 0.0001220703125,
       "max_ulp_bf16": 1,
@@ -203,8 +203,8 @@
       "pass": true
     },
     {
-      "test": "sdpa_vs_oracle",
-      "tensor": "sintético kL=156 rows=2",
+      "test": "sdpa_vector_2pass_vs_structure",
+      "tensor": "sintético kL=156 rows=2 × oracle_sdpa_vector_2pass",
       "tier": "T1",
       "mismatch_frac": 0.0,
       "max_ulp_bf16": 0,
@@ -213,8 +213,8 @@
       "pass": true
     },
     {
-      "test": "sdpa_vs_oracle",
-      "tensor": "sintético kL=156 rows=4",
+      "test": "sdpa_vector",
+      "tensor": "sintético kL=156 rows=4 × dense_attention_head",
       "tier": "T1",
       "mismatch_frac": 0.0,
       "max_ulp_bf16": 0,
@@ -223,8 +223,8 @@
       "pass": true
     },
     {
-      "test": "sdpa_vs_oracle",
-      "tensor": "sintético kL=156 rows=4",
+      "test": "sdpa_vector_2pass_vs_structure",
+      "tensor": "sintético kL=156 rows=4 × oracle_sdpa_vector_2pass",
       "tier": "T1",
       "mismatch_frac": 0.0,
       "max_ulp_bf16": 0,
@@ -233,18 +233,18 @@
       "pass": true
     },
     {
-      "test": "sdpa_vs_oracle",
-      "tensor": "sintético kL=1024 rows=1",
+      "test": "sdpa_vector_2pass",
+      "tensor": "sintético kL=1024 rows=1 × dense_attention_head (piso MLX 1.2212e-3, limite 2.4423e-3)",
       "tier": "T1",
-      "mismatch_frac": 0.000244140625,
-      "max_ulp_bf16": 1,
-      "rel_l2": 3.6492099281411806e-6,
-      "max_abs": 0.000244140625,
+      "mismatch_frac": 0.308837890625,
+      "max_ulp_bf16": 526,
+      "rel_l2": 0.0016130643052673789,
+      "max_abs": 0.03125,
       "pass": true
     },
     {
-      "test": "sdpa_vs_oracle",
-      "tensor": "sintético kL=1024 rows=1",
+      "test": "sdpa_vector_2pass_vs_structure",
+      "tensor": "sintético kL=1024 rows=1 × oracle_sdpa_vector_2pass",
       "tier": "T1",
       "mismatch_frac": 0.000244140625,
       "max_ulp_bf16": 1,
@@ -253,8 +253,18 @@
       "pass": true
     },
     {
-      "test": "sdpa_vs_oracle",
-      "tensor": "sintético kL=1024 rows=2",
+      "test": "sdpa_vector_2pass",
+      "tensor": "sintético kL=1024 rows=2 × dense_attention_head (piso MLX 1.4189e-3, limite 2.8378e-3)",
+      "tier": "T1",
+      "mismatch_frac": 0.3238525390625,
+      "max_ulp_bf16": 261,
+      "rel_l2": 0.0019635404174791803,
+      "max_abs": 0.03125,
+      "pass": true
+    },
+    {
+      "test": "sdpa_vector_2pass_vs_structure",
+      "tensor": "sintético kL=1024 rows=2 × oracle_sdpa_vector_2pass",
       "tier": "T1",
       "mismatch_frac": 0.0,
       "max_ulp_bf16": 0,
@@ -263,28 +273,18 @@
       "pass": true
     },
     {
-      "test": "sdpa_vs_oracle",
-      "tensor": "sintético kL=1024 rows=2",
+      "test": "sdpa_vector_2pass",
+      "tensor": "sintético kL=1024 rows=4 × dense_attention_head (piso MLX 7.2912e-4, limite 1.4582e-3)",
       "tier": "T1",
-      "mismatch_frac": 0.0,
-      "max_ulp_bf16": 0,
-      "rel_l2": 0.0,
-      "max_abs": 0.0,
+      "mismatch_frac": 0.17193603515625,
+      "max_ulp_bf16": 312,
+      "rel_l2": 0.0008274293160157735,
+      "max_abs": 0.03125,
       "pass": true
     },
     {
-      "test": "sdpa_vs_oracle",
-      "tensor": "sintético kL=1024 rows=4",
-      "tier": "T1",
-      "mismatch_frac": 0.00006103515625,
-      "max_ulp_bf16": 1,
-      "rel_l2": 2.2630980402794044e-8,
-      "max_abs": 3.814697265625e-6,
-      "pass": true
-    },
-    {
-      "test": "sdpa_vs_oracle",
-      "tensor": "sintético kL=1024 rows=4",
+      "test": "sdpa_vector_2pass_vs_structure",
+      "tensor": "sintético kL=1024 rows=4 × oracle_sdpa_vector_2pass",
       "tier": "T1",
       "mismatch_frac": 0.00006103515625,
       "max_ulp_bf16": 1,
@@ -293,18 +293,18 @@
       "pass": true
     },
     {
-      "test": "sdpa_vs_oracle",
-      "tensor": "sintético kL=1100 rows=1",
+      "test": "sdpa_vector_2pass",
+      "tensor": "sintético kL=1100 rows=1 × dense_attention_head (piso MLX 8.4206e-4, limite 1.6841e-3)",
       "tier": "T1",
-      "mismatch_frac": 0.000244140625,
-      "max_ulp_bf16": 1,
-      "rel_l2": 1.1857895509506339e-10,
-      "max_abs": 7.450580596923828e-9,
+      "mismatch_frac": 0.27685546875,
+      "max_ulp_bf16": 733,
+      "rel_l2": 0.0016355123464568968,
+      "max_abs": 0.03125,
       "pass": true
     },
     {
-      "test": "sdpa_vs_oracle",
-      "tensor": "sintético kL=1100 rows=1",
+      "test": "sdpa_vector_2pass_vs_structure",
+      "tensor": "sintético kL=1100 rows=1 × oracle_sdpa_vector_2pass",
       "tier": "T1",
       "mismatch_frac": 0.0,
       "max_ulp_bf16": 0,
@@ -313,18 +313,18 @@
       "pass": true
     },
     {
-      "test": "sdpa_vs_oracle",
-      "tensor": "sintético kL=1100 rows=2",
+      "test": "sdpa_vector_2pass",
+      "tensor": "sintético kL=1100 rows=2 × dense_attention_head (piso MLX 1.1747e-3, limite 2.3494e-3)",
       "tier": "T1",
-      "mismatch_frac": 0.0001220703125,
-      "max_ulp_bf16": 1,
-      "rel_l2": 3.140641834857368e-6,
-      "max_abs": 0.000244140625,
+      "mismatch_frac": 0.3092041015625,
+      "max_ulp_bf16": 305,
+      "rel_l2": 0.0017625994271198158,
+      "max_abs": 0.03125,
       "pass": true
     },
     {
-      "test": "sdpa_vs_oracle",
-      "tensor": "sintético kL=1100 rows=2",
+      "test": "sdpa_vector_2pass_vs_structure",
+      "tensor": "sintético kL=1100 rows=2 × oracle_sdpa_vector_2pass",
       "tier": "T1",
       "mismatch_frac": 0.0001220703125,
       "max_ulp_bf16": 1,
@@ -333,18 +333,18 @@
       "pass": true
     },
     {
-      "test": "sdpa_vs_oracle",
-      "tensor": "sintético kL=1100 rows=4",
+      "test": "sdpa_vector_2pass",
+      "tensor": "sintético kL=1100 rows=4 × dense_attention_head (piso MLX 8.6344e-4, limite 1.7269e-3)",
       "tier": "T1",
-      "mismatch_frac": 0.0001220703125,
-      "max_ulp_bf16": 1,
-      "rel_l2": 0.00003178544025051543,
-      "max_abs": 0.00390625,
+      "mismatch_frac": 0.298095703125,
+      "max_ulp_bf16": 645,
+      "rel_l2": 0.0016464532030391209,
+      "max_abs": 0.03125,
       "pass": true
     },
     {
-      "test": "sdpa_vs_oracle",
-      "tensor": "sintético kL=1100 rows=4",
+      "test": "sdpa_vector_2pass_vs_structure",
+      "tensor": "sintético kL=1100 rows=4 × oracle_sdpa_vector_2pass",
       "tier": "T1",
       "mismatch_frac": 0.00006103515625,
       "max_ulp_bf16": 1,
@@ -353,18 +353,18 @@
       "pass": true
     },
     {
-      "test": "sdpa_vs_oracle",
-      "tensor": "sintético kL=2048 rows=1",
+      "test": "sdpa_vector_2pass",
+      "tensor": "sintético kL=2048 rows=1 × dense_attention_head (piso MLX 1.0695e-3, limite 2.1389e-3)",
       "tier": "T1",
-      "mismatch_frac": 0.00048828125,
-      "max_ulp_bf16": 1,
-      "rel_l2": 0.000010591106738890786,
-      "max_abs": 0.00048828125,
+      "mismatch_frac": 0.333740234375,
+      "max_ulp_bf16": 375,
+      "rel_l2": 0.0017222360923067198,
+      "max_abs": 0.03125,
       "pass": true
     },
     {
-      "test": "sdpa_vs_oracle",
-      "tensor": "sintético kL=2048 rows=1",
+      "test": "sdpa_vector_2pass_vs_structure",
+      "tensor": "sintético kL=2048 rows=1 × oracle_sdpa_vector_2pass",
       "tier": "T1",
       "mismatch_frac": 0.0,
       "max_ulp_bf16": 0,
@@ -373,18 +373,18 @@
       "pass": true
     },
     {
-      "test": "sdpa_vs_oracle",
-      "tensor": "sintético kL=2048 rows=2",
+      "test": "sdpa_vector_2pass",
+      "tensor": "sintético kL=2048 rows=2 × dense_attention_head (piso MLX 1.4203e-3, limite 2.8406e-3)",
       "tier": "T1",
-      "mismatch_frac": 0.00048828125,
-      "max_ulp_bf16": 1,
-      "rel_l2": 0.00006398595185109784,
-      "max_abs": 0.00390625,
+      "mismatch_frac": 0.3358154296875,
+      "max_ulp_bf16": 227,
+      "rel_l2": 0.0020098665644596313,
+      "max_abs": 0.03125,
       "pass": true
     },
     {
-      "test": "sdpa_vs_oracle",
-      "tensor": "sintético kL=2048 rows=2",
+      "test": "sdpa_vector_2pass_vs_structure",
+      "tensor": "sintético kL=2048 rows=2 × oracle_sdpa_vector_2pass",
       "tier": "T1",
       "mismatch_frac": 0.0001220703125,
       "max_ulp_bf16": 1,
@@ -393,18 +393,18 @@
       "pass": true
     },
     {
-      "test": "sdpa_vs_oracle",
-      "tensor": "sintético kL=2048 rows=4",
+      "test": "sdpa_vector_2pass",
+      "tensor": "sintético kL=2048 rows=4 × dense_attention_head (piso MLX 1.1859e-3, limite 2.3718e-3)",
       "tier": "T1",
-      "mismatch_frac": 0.00030517578125,
-      "max_ulp_bf16": 1,
-      "rel_l2": 0.00003905084217401161,
-      "max_abs": 0.00390625,
+      "mismatch_frac": 0.3187255859375,
+      "max_ulp_bf16": 457,
+      "rel_l2": 0.0018661777905220544,
+      "max_abs": 0.03125,
       "pass": true
     },
     {
-      "test": "sdpa_vs_oracle",
-      "tensor": "sintético kL=2048 rows=4",
+      "test": "sdpa_vector_2pass_vs_structure",
+      "tensor": "sintético kL=2048 rows=4 × oracle_sdpa_vector_2pass",
       "tier": "T1",
       "mismatch_frac": 0.0001220703125,
       "max_ulp_bf16": 1,
@@ -413,8 +413,8 @@
       "pass": true
     },
     {
-      "test": "sdpa_unfused_vs_oracle",
-      "tensor": "sintético kL=23 rows=5 (q_len > 4)",
+      "test": "sdpa_unfused",
+      "tensor": "sintético kL=23 rows=5 (q_len > 4) × unfused_row",
       "tier": "T1",
       "mismatch_frac": 0.0,
       "max_ulp_bf16": 0,
@@ -423,18 +423,8 @@
       "pass": true
     },
     {
-      "test": "sdpa_unfused_vs_oracle",
-      "tensor": "sintético kL=23 rows=8 (q_len > 4)",
-      "tier": "T1",
-      "mismatch_frac": 0.000030517578125,
-      "max_ulp_bf16": 1,
-      "rel_l2": 4.521513681838914e-6,
-      "max_abs": 0.0009765625,
-      "pass": true
-    },
-    {
-      "test": "sdpa_unfused_vs_oracle",
-      "tensor": "sintético kL=23 rows=23 (q_len > 4)",
+      "test": "sdpa_unfused",
+      "tensor": "sintético kL=23 rows=8 (q_len > 4) × unfused_row",
       "tier": "T1",
       "mismatch_frac": 0.0,
       "max_ulp_bf16": 0,
@@ -443,63 +433,73 @@
       "pass": true
     },
     {
-      "test": "sdpa_unfused_vs_oracle",
-      "tensor": "sintético kL=156 rows=5 (q_len > 4)",
+      "test": "sdpa_unfused",
+      "tensor": "sintético kL=23 rows=23 (q_len > 4) × unfused_row",
       "tier": "T1",
-      "mismatch_frac": 0.00009765625,
-      "max_ulp_bf16": 9,
-      "rel_l2": 3.661390754737781e-6,
-      "max_abs": 0.00048828125,
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
       "pass": true
     },
     {
-      "test": "sdpa_unfused_vs_oracle",
-      "tensor": "sintético kL=156 rows=8 (q_len > 4)",
+      "test": "sdpa_unfused",
+      "tensor": "sintético kL=156 rows=5 (q_len > 4) × unfused_row",
       "tier": "T1",
-      "mismatch_frac": 0.00006103515625,
-      "max_ulp_bf16": 1,
-      "rel_l2": 1.6510810599988484e-7,
-      "max_abs": 0.000030517578125,
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
       "pass": true
     },
     {
-      "test": "sdpa_unfused_vs_oracle",
-      "tensor": "sintético kL=156 rows=23 (q_len > 4)",
+      "test": "sdpa_unfused",
+      "tensor": "sintético kL=156 rows=8 (q_len > 4) × unfused_row",
       "tier": "T1",
-      "mismatch_frac": 0.000031844429347826086,
-      "max_ulp_bf16": 1,
-      "rel_l2": 1.0657014994577997e-7,
-      "max_abs": 0.000030517578125,
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
       "pass": true
     },
     {
-      "test": "sdpa_unfused_vs_oracle",
-      "tensor": "sintético kL=1100 rows=5 (q_len > 4)",
+      "test": "sdpa_unfused",
+      "tensor": "sintético kL=156 rows=23 (q_len > 4) × unfused_row",
       "tier": "T1",
-      "mismatch_frac": 0.00009765625,
-      "max_ulp_bf16": 2,
-      "rel_l2": 2.2828052736987015e-10,
-      "max_abs": 2.9802322387695312e-8,
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
       "pass": true
     },
     {
-      "test": "sdpa_unfused_vs_oracle",
-      "tensor": "sintético kL=1100 rows=8 (q_len > 4)",
+      "test": "sdpa_unfused",
+      "tensor": "sintético kL=1100 rows=5 (q_len > 4) × unfused_row",
       "tier": "T1",
-      "mismatch_frac": 0.0001220703125,
-      "max_ulp_bf16": 1,
-      "rel_l2": 0.000024339460865679256,
-      "max_abs": 0.00390625,
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
       "pass": true
     },
     {
-      "test": "sdpa_unfused_vs_oracle",
-      "tensor": "sintético kL=1100 rows=23 (q_len > 4)",
+      "test": "sdpa_unfused",
+      "tensor": "sintético kL=1100 rows=8 (q_len > 4) × unfused_row",
       "tier": "T1",
-      "mismatch_frac": 0.0002335258152173913,
-      "max_ulp_bf16": 10,
-      "rel_l2": 0.000014571750452349263,
-      "max_abs": 0.001953125,
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "sdpa_unfused",
+      "tensor": "sintético kL=1100 rows=23 (q_len > 4) × unfused_row",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
       "pass": true
     },
     {
@@ -573,7 +573,7 @@
       "pass": true
     },
     {
-      "test": "sdpa_vs_oracle",
+      "test": "sdpa_vector",
       "tensor": "camada 3 kL=156 rows=1 (q/k/v reais)",
       "tier": "T1",
       "mismatch_frac": 0.0,
@@ -583,7 +583,7 @@
       "pass": true
     },
     {
-      "test": "sdpa_vs_oracle",
+      "test": "sdpa_vector",
       "tensor": "camada 3 kL=156 rows=2 (q/k/v reais)",
       "tier": "T1",
       "mismatch_frac": 0.0,
@@ -593,7 +593,7 @@
       "pass": true
     },
     {
-      "test": "sdpa_vs_oracle",
+      "test": "sdpa_vector",
       "tensor": "camada 3 kL=156 rows=4 (q/k/v reais)",
       "tier": "T1",
       "mismatch_frac": 0.0,
@@ -643,7 +643,7 @@
       "pass": true
     },
     {
-      "test": "sdpa_vs_oracle",
+      "test": "sdpa_vector",
       "tensor": "camada 39 kL=156 rows=1 (q/k/v reais)",
       "tier": "T1",
       "mismatch_frac": 0.000244140625,
@@ -653,7 +653,7 @@
       "pass": true
     },
     {
-      "test": "sdpa_vs_oracle",
+      "test": "sdpa_vector",
       "tensor": "camada 39 kL=156 rows=2 (q/k/v reais)",
       "tier": "T1",
       "mismatch_frac": 0.0001220703125,
@@ -663,7 +663,7 @@
       "pass": true
     },
     {
-      "test": "sdpa_vs_oracle",
+      "test": "sdpa_vector",
       "tensor": "camada 39 kL=156 rows=4 (q/k/v reais)",
       "tier": "T1",
       "mismatch_frac": 0.00006103515625,
@@ -16273,43 +16273,223 @@
       "pass": true
     },
     {
+      "test": "qsa_qmm",
+      "tensor": "camada 3 q_proj M=23 split_k=2",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "qsa_qmm",
+      "tensor": "camada 3 k_proj M=23 split_k=32",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "qsa_qmm",
+      "tensor": "camada 3 v_proj M=23 split_k=32",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "qsa_qmm",
+      "tensor": "camada 3 o_proj M=23 split_k=8",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "qsa_qmm",
+      "tensor": "camada 3 q_proj M=156 split_k=1",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "qsa_qmm",
+      "tensor": "camada 3 k_proj M=156 split_k=4",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "qsa_qmm",
+      "tensor": "camada 3 v_proj M=156 split_k=4",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "qsa_qmm",
+      "tensor": "camada 3 o_proj M=156 split_k=1",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "blk_qsa_batched_vs_cpu",
+      "tensor": "camada 3 linhas 0..23 (qmm + Unfused)",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "blk_qsa_batched_vs_cpu",
+      "tensor": "camada 3 linhas 23..35 (qmv_wide + Unfused)",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "blk_qsa_batched_vs_cpu",
+      "tensor": "camada 3 linhas 35..39 (qmv_wide + Fused)",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "blk_qsa_batched_vs_cpu",
+      "tensor": "camada 3 linhas 39..40 (qmv + Fused)",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "blk_qsa_batched_vs_cpu",
+      "tensor": "camada 3 linhas 40..45 (qmv_wide + Unfused)",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "blk_qsa_batched_vs_cpu",
+      "tensor": "camada 39 linhas 0..23 (qmm + Unfused)",
+      "tier": "T1",
+      "mismatch_frac": 0.0005307404891304348,
+      "max_ulp_bf16": 256,
+      "rel_l2": 0.00009933051912818152,
+      "max_abs": 0.03125,
+      "pass": true
+    },
+    {
+      "test": "blk_qsa_batched_vs_cpu",
+      "tensor": "camada 39 linhas 23..35 (qmv_wide + Unfused)",
+      "tier": "T1",
+      "mismatch_frac": 0.0001220703125,
+      "max_ulp_bf16": 1,
+      "rel_l2": 4.2951517201148625e-7,
+      "max_abs": 0.0001220703125,
+      "pass": true
+    },
+    {
+      "test": "blk_qsa_batched_vs_cpu",
+      "tensor": "camada 39 linhas 35..39 (qmv_wide + Fused)",
+      "tier": "T1",
+      "mismatch_frac": 0.002197265625,
+      "max_ulp_bf16": 13,
+      "rel_l2": 0.00005974246164448991,
+      "max_abs": 0.00390625,
+      "pass": true
+    },
+    {
+      "test": "blk_qsa_batched_vs_cpu",
+      "tensor": "camada 39 linhas 39..40 (qmv + Fused)",
+      "tier": "T1",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "blk_qsa_batched_vs_cpu",
+      "tensor": "camada 39 linhas 40..45 (qmv_wide + Unfused)",
+      "tier": "T1",
+      "mismatch_frac": 0.00029296875,
+      "max_ulp_bf16": 1,
+      "rel_l2": 0.00002578861118537152,
+      "max_abs": 0.00390625,
+      "pass": true
+    },
+    {
       "test": "blk_qsa_vs_mlx",
       "tensor": "camada 3 prefill q_post_rope",
       "tier": "T1",
-      "mismatch_frac": 0.3933211616847826,
-      "max_ulp_bf16": 15212,
-      "rel_l2": 0.0035130458003566935,
-      "max_abs": 0.0625,
+      "mismatch_frac": 0.00002122961956521739,
+      "max_ulp_bf16": 1,
+      "rel_l2": 5.177181282273309e-6,
+      "max_abs": 0.001953125,
       "pass": true
     },
     {
       "test": "blk_qsa_vs_mlx",
       "tensor": "camada 3 prefill k_post_rope",
       "tier": "T1",
-      "mismatch_frac": 0.369140625,
-      "max_ulp_bf16": 455,
-      "rel_l2": 0.002983726268281876,
-      "max_abs": 0.046875,
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
       "pass": true
     },
     {
       "test": "blk_qsa_vs_mlx",
       "tensor": "camada 3 prefill v_post_rope",
       "tier": "T1",
-      "mismatch_frac": 0.4142323369565218,
-      "max_ulp_bf16": 958,
-      "rel_l2": 0.0022858491351425473,
-      "max_abs": 0.015625,
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
       "pass": true
     },
     {
       "test": "blk_qsa_vs_mlx",
       "tensor": "camada 3 prefill qsa_out",
       "tier": "T1",
-      "mismatch_frac": 0.8084451426630435,
-      "max_ulp_bf16": 15085,
-      "rel_l2": 0.008556940974579177,
-      "max_abs": 0.015625,
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
       "pass": true
     },
     {
@@ -16326,71 +16506,71 @@
       "test": "blk_qsa_vs_mlx",
       "tensor": "camada 3 decode k_post_rope",
       "tier": "T1",
-      "mismatch_frac": 0.353759765625,
-      "max_ulp_bf16": 455,
-      "rel_l2": 0.0029304699404330637,
-      "max_abs": 0.046875,
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
       "pass": true
     },
     {
       "test": "blk_qsa_vs_mlx",
       "tensor": "camada 3 decode v_post_rope",
       "tier": "T1",
-      "mismatch_frac": 0.39697265625,
-      "max_ulp_bf16": 958,
-      "rel_l2": 0.0022294434625345382,
-      "max_abs": 0.015625,
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
       "pass": true
     },
     {
       "test": "blk_qsa_vs_mlx",
       "tensor": "camada 3 decode qsa_out",
       "tier": "T1",
-      "mismatch_frac": 0.63525390625,
-      "max_ulp_bf16": 405,
-      "rel_l2": 0.004214044055718754,
-      "max_abs": 0.001953125,
+      "mismatch_frac": 0.0068359375,
+      "max_ulp_bf16": 48,
+      "rel_l2": 0.00006046257971696862,
+      "max_abs": 0.000244140625,
       "pass": true
     },
     {
       "test": "blk_qsa_vs_mlx",
       "tensor": "camada 7 prefill q_post_rope",
       "tier": "T1",
-      "mismatch_frac": 0.4052946671195653,
-      "max_ulp_bf16": 15234,
-      "rel_l2": 0.0037715838368796847,
-      "max_abs": 0.0625,
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
       "pass": true
     },
     {
       "test": "blk_qsa_vs_mlx",
       "tensor": "camada 7 prefill k_post_rope",
       "tier": "T1",
-      "mismatch_frac": 0.3888417119565218,
-      "max_ulp_bf16": 14764,
-      "rel_l2": 0.003203049305083914,
-      "max_abs": 0.0625,
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
       "pass": true
     },
     {
       "test": "blk_qsa_vs_mlx",
       "tensor": "camada 7 prefill v_post_rope",
       "tier": "T1",
-      "mismatch_frac": 0.4138077445652174,
-      "max_ulp_bf16": 385,
-      "rel_l2": 0.002355223902377921,
-      "max_abs": 0.03125,
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
       "pass": true
     },
     {
       "test": "blk_qsa_vs_mlx",
       "tensor": "camada 7 prefill qsa_out",
       "tier": "T1",
-      "mismatch_frac": 0.8556810461956522,
-      "max_ulp_bf16": 15338,
-      "rel_l2": 0.011576567257632248,
-      "max_abs": 0.015625,
-      "pass": false
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
     },
     {
       "test": "blk_qsa_vs_mlx",
@@ -16406,71 +16586,71 @@
       "test": "blk_qsa_vs_mlx",
       "tensor": "camada 7 decode k_post_rope",
       "tier": "T1",
-      "mismatch_frac": 0.3726399739583333,
-      "max_ulp_bf16": 14764,
-      "rel_l2": 0.0031356495909405564,
-      "max_abs": 0.0625,
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
       "pass": true
     },
     {
       "test": "blk_qsa_vs_mlx",
       "tensor": "camada 7 decode v_post_rope",
       "tier": "T1",
-      "mismatch_frac": 0.3965657552083333,
-      "max_ulp_bf16": 385,
-      "rel_l2": 0.002310323868157728,
-      "max_abs": 0.03125,
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
       "pass": true
     },
     {
       "test": "blk_qsa_vs_mlx",
       "tensor": "camada 7 decode qsa_out",
       "tier": "T1",
-      "mismatch_frac": 0.65380859375,
-      "max_ulp_bf16": 296,
-      "rel_l2": 0.005050093451748269,
-      "max_abs": 0.0078125,
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
       "pass": true
     },
     {
       "test": "blk_qsa_vs_mlx",
       "tensor": "camada 39 prefill q_post_rope",
       "tier": "T1",
-      "mismatch_frac": 0.4544093919836957,
-      "max_ulp_bf16": 15264,
-      "rel_l2": 0.0041039526478485275,
-      "max_abs": 0.0625,
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
       "pass": true
     },
     {
       "test": "blk_qsa_vs_mlx",
       "tensor": "camada 39 prefill k_post_rope",
       "tier": "T1",
-      "mismatch_frac": 0.41635529891304346,
-      "max_ulp_bf16": 595,
-      "rel_l2": 0.003324040315254617,
-      "max_abs": 0.0625,
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
       "pass": true
     },
     {
       "test": "blk_qsa_vs_mlx",
       "tensor": "camada 39 prefill v_post_rope",
       "tier": "T1",
-      "mismatch_frac": 0.43716032608695654,
-      "max_ulp_bf16": 473,
-      "rel_l2": 0.0023713833996757143,
-      "max_abs": 0.03125,
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
       "pass": true
     },
     {
       "test": "blk_qsa_vs_mlx",
       "tensor": "camada 39 prefill qsa_out",
       "tier": "T1",
-      "mismatch_frac": 0.8410326086956522,
-      "max_ulp_bf16": 15397,
-      "rel_l2": 0.010202418540406473,
-      "max_abs": 0.0234375,
-      "pass": false
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
     },
     {
       "test": "blk_qsa_vs_mlx",
@@ -16486,30 +16666,30 @@
       "test": "blk_qsa_vs_mlx",
       "tensor": "camada 39 decode k_post_rope",
       "tier": "T1",
-      "mismatch_frac": 0.3990071614583333,
-      "max_ulp_bf16": 595,
-      "rel_l2": 0.0032547347398925765,
-      "max_abs": 0.0625,
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
       "pass": true
     },
     {
       "test": "blk_qsa_vs_mlx",
       "tensor": "camada 39 decode v_post_rope",
       "tier": "T1",
-      "mismatch_frac": 0.4189453125,
-      "max_ulp_bf16": 473,
-      "rel_l2": 0.00233085203743534,
-      "max_abs": 0.03125,
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
       "pass": true
     },
     {
       "test": "blk_qsa_vs_mlx",
       "tensor": "camada 39 decode qsa_out",
       "tier": "T1",
-      "mismatch_frac": 0.623046875,
-      "max_ulp_bf16": 423,
-      "rel_l2": 0.003829339616776299,
-      "max_abs": 0.0078125,
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
       "pass": true
     },
     {

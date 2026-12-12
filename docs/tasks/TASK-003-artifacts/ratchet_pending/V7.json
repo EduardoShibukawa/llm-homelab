@@ -1,7 +1,7 @@
 {
   "metrics": [
     {
-      "best": 131.6874986514449,
+      "best": 131.79169036448002,
       "direction": "min",
       "eps": 0.0,
       "file": "docs/tasks/TASK-003-artifacts/bench_V7.json",
@@ -10,6 +10,30 @@
       "path": [
         "metrics",
         "V7.qsa_decode_layer_us_kL1k"
+      ]
+    },
+    {
+      "best": 0.0020098665644596313,
+      "direction": "min",
+      "eps": 0.0,
+      "file": "docs/tasks/TASK-003-artifacts/bench_V7.json",
+      "kind": "path",
+      "name": "V7.sdpa_2pass_vs_dense_rel_l2_max",
+      "path": [
+        "metrics",
+        "V7.sdpa_2pass_vs_dense_rel_l2_max"
+      ]
+    },
+    {
+      "best": 1.9422716438895076,
+      "direction": "min",
+      "eps": 0.0,
+      "file": "docs/tasks/TASK-003-artifacts/bench_V7.json",
+      "kind": "path",
+      "name": "V7.sdpa_2pass_over_mlx_floor_max",
+      "path": [
+        "metrics",
+        "V7.sdpa_2pass_over_mlx_floor_max"
       ]
     }
   ]

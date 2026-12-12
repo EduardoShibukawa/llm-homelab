@@ -4,18 +4,24 @@
 //! `model::qsa::forward_with_precision` (`qsa.rs:158-300`):
 //!
 //! ```text
-//! qkv   = qmv(q_proj, x)                    [V1]   q8/g64, 8192 x 2048
+//! qkv   = proj(q_proj, x)                   [V1/V8a/V7] q8/g64, 8192 x 2048
 //! split q | gate do stream de q_proj        [V7]   k_split_q_gate
 //! q_norm= rms_norm(q, q_norm.weight)        [V3]   uma linha por cabeça
 //! q_post= rope(q_norm, pos0 + row)          [V7]   RoPE parcial de 64 dims
 //! k_norm= rms_norm(k, k_norm.weight)        [V3]
 //! k_post= rope(k_norm, pos0 + row)          [V7]
-//! v     = qmv(v_proj, x)                    [V1]   512 x 2048
+//! v     = proj(v_proj, x)                   [V1/V8a/V7] 512 x 2048
 //! cache.append(k_post, v, rows)             [V7]   BF16 [token, kv_head, 256]
 //! att   = sdpa(q_post, cache, causal)       [V7]   sdpa_vector / 2-pass
 //! gated = round_bf16(att * sigmoid(gate))   [V7]
-//! out   = qmv(o_proj, gated)                [V1]   2048 x 4096
+//! out   = proj(o_proj, gated)               [V1/V8a/V7] 2048 x 4096
 //! ```
+//!
+//! `proj` segue o despacho do `quantized_matmul` do MLX 0.32.2 (receita §1):
+//! `rows == 1` → `qmv`/`qmv_fast` (V1); `2 <= rows < VL` → `qmv_wide` (V8a);
+//! `rows >= VL` → `qmm_t`/`qmm_t_splitk` ([`k_attn::qmm_batched`], forma de
+//! referência da V7 até o `qmm` tilado da V8b). Assim o prefill em lote
+//! reproduz a aritmética do prefill do MLX, e não a do decode linha a linha.
 //!
 //! Nenhum peso é copiado: as quatro projeções são `Qmat` sobre o pack
 //! realinhado (no-copy) e as normas são tensores BF16 do próprio pack. Um
@@ -40,6 +46,7 @@ use crate::k_attn::{
 };
 use crate::k_elem::{RMS_NORM_EPS as NORM_EPS, rms_norm_row};
 use crate::k_qmv::{Qmat, qmv};
+use crate::k_qmv_wide::{self, qmv_wide};
 use crate::pack::GpuPack;
 
 /// Grupo de quantização do tronco (`mtplx_recipe.base.group_size`).
@@ -152,9 +159,8 @@ impl BlkQsa {
     /// A posição da linha `r` é `cache.len() + r` no início do passo, e a
     /// atenção da linha `r` vê `cache.len() + r + 1` tokens (causal).
     ///
-    /// A atenção usa o `sdpa_vector`/2-pass (o caminho do MLX para q_len <= 4,
-    /// `sdpa`). Para q_len > 4 use [`Self::forward_rows`] com
-    /// [`AttnMode::Unfused`].
+    /// A atenção segue o despacho do MLX ([`AttnMode::for_rows`]):
+    /// `sdpa_vector`/2-pass para q_len <= 4 e a composição não fundida acima.
     pub fn forward(
         &mut self,
         rec: &mut Recorder<'_>,
@@ -163,16 +169,17 @@ impl BlkQsa {
         ws: &QsaWorkspace,
         rows: usize,
     ) -> Result<()> {
-        self.forward_rows(rec, x, out, ws, rows, AttnMode::Fused)
+        self.forward_rows(rec, x, out, ws, rows, AttnMode::for_rows(rows))
     }
 
     /// Um passo do bloco com `rows` linhas e modo de atenção explícito.
     ///
-    /// As projeções (`q/k/v` e `o_proj`) são `qmv` de uma linha por vez
-    /// (M = 1, o caminho do decode); as normas, o RoPE, o split, o cache e o
-    /// gate de saída operam sobre as `rows` linhas de uma vez. Para
-    /// `rows > 1` com [`AttnMode::Unfused`] a atenção roda a composição não
-    /// fundida do MLX (q_len > 4), como-por-como com o prefill do MLX.
+    /// As projeções (`q/k/v` e `o_proj`) seguem o despacho do MLX por número
+    /// de linhas ([`project`]): `qmv` (M = 1), `qmv_wide` (2 <= M < VL) ou
+    /// `qmm`/split-k (M >= VL). As normas, o RoPE, o split, o cache e o gate de
+    /// saída operam sobre as `rows` linhas de uma vez. Com
+    /// [`AttnMode::Unfused`] a atenção roda a composição não fundida do MLX
+    /// (q_len > 4), como-por-como com o prefill do MLX.
     pub fn forward_rows(
         &mut self,
         rec: &mut Recorder<'_>,
@@ -235,17 +242,10 @@ impl BlkQsa {
         let v = sub_f32(&ws.v, rows * QSA_KV_HEADS * QSA_HEAD_DIM)?;
         let attended = sub_f32(&ws.attended, rows * QSA_HEADS * QSA_HEAD_DIM)?;
 
-        // 1. projeções quantizadas (V1, T0 contra o oráculo): `qmv` é M = 1,
-        //    uma linha por dispatch — também no prefill, que roda linha a linha.
-        for row in 0..rows {
-            let x_row = row_subview(x, row, hidden)?;
-            let q_row = row_subview(&q_projected, row, QSA_HEADS * QSA_Q_STREAM)?;
-            let k_row = row_subview(&k_raw, row, QSA_KV_HEADS * QSA_HEAD_DIM)?;
-            let v_row = row_subview(&v, row, QSA_KV_HEADS * QSA_HEAD_DIM)?;
-            qmv(rec, &self.q_proj, &x_row, &q_row)?;
-            qmv(rec, &self.k_proj, &x_row, &k_row)?;
-            qmv(rec, &self.v_proj, &x_row, &v_row)?;
-        }
+        // 1. projeções quantizadas no despacho do MLX (qmv / qmv_wide / qmm).
+        project(rec, &self.q_proj, x, &q_projected, rows)?;
+        project(rec, &self.k_proj, x, &k_raw, rows)?;
+        project(rec, &self.v_proj, x, &v, rows)?;
 
         // 2. `q_proj` guarda [q | output_gate] por cabeça.
         split_q_gate(rec, &q_projected, &q_raw, &gate, QSA_HEADS)?;
@@ -298,13 +298,9 @@ impl BlkQsa {
             }
         }
 
-        // 6. gate de saída e o_proj (uma linha por dispatch, M = 1).
+        // 6. gate de saída e o_proj (mesmo despacho das projeções de entrada).
         qsa_output_gate(rec, &attended, &gate, &attended)?;
-        for row in 0..rows {
-            let attended_row = row_subview(&attended, row, QSA_HEADS * QSA_HEAD_DIM)?;
-            let out_row = row_subview(out, row, hidden)?;
-            qmv(rec, &self.o_proj, &attended_row, &out_row)?;
-        }
+        project(rec, &self.o_proj, &attended, out, rows)?;
         Ok(())
     }
 }
@@ -314,24 +310,40 @@ impl BlkQsa {
 pub enum AttnMode {
     /// `sdpa_vector`/2-pass — o caminho do MLX para q_len <= 4 (decode/verify).
     Fused,
-    /// composição não fundida — o caminho do MLX para q_len > 8 (prefill).
+    /// composição não fundida — o caminho do MLX para q_len >= 5 em D = 256
+    /// (q_len 5..8 não tem kernel vetorial com gqa 8; q_len > 8 usa o
+    /// fallback explicitamente).
     Unfused,
 }
 
-/// Sub-visão f32 da linha `row` de `view` (largura `width` em elementos).
-fn row_subview(view: &BufView, row: usize, width: usize) -> Result<BufView> {
-    let needed = (row + 1)
-        .checked_mul(width)
-        .context("row_subview: offset estoura")?;
-    ensure!(
-        view.elements() >= needed,
-        "row_subview: {} elementos < {} (linha {row} de largura {width})",
-        view.elements(),
-        needed
-    );
-    let mut slice = view.clone();
-    slice.rebind(view.offset() + row * width * 4, width, 4);
-    Ok(slice)
+impl AttnMode {
+    /// Despacho do `scaled_dot_product_attention` do MLX com gqa = 8:
+    /// vetorial só para `q_len * gqa <= 32`, isto é, q_len <= 4.
+    pub fn for_rows(rows: usize) -> Self {
+        if rows <= 4 { Self::Fused } else { Self::Unfused }
+    }
+}
+
+/// Uma projeção quantizada `[rows, K] -> [rows, N]` no despacho do
+/// `quantized_matmul` do MLX 0.32.2 (receita §1): `qmv` para M = 1,
+/// `qmv_wide` para `2 <= M < VL` e `qmm`/split-k para `M >= VL`.
+pub fn project(
+    rec: &mut Recorder<'_>,
+    mat: &Qmat,
+    x: &BufView,
+    y: &BufView,
+    rows: usize,
+) -> Result<()> {
+    let limit = k_qmv_wide::batch_limit(mat.input, mat.out);
+    let x_rows = sub_f32(x, rows * mat.input)?;
+    let y_rows = sub_f32(y, rows * mat.out)?;
+    if rows == 1 {
+        qmv(rec, mat, &x_rows, &y_rows)
+    } else if rows < limit {
+        qmv_wide(rec, mat, &x_rows, &y_rows, rows)
+    } else {
+        k_attn::qmm_batched(rec, mat, &x_rows, &y_rows, rows)
+    }
 }
 
 /// Tensor de norma BF16 `[head_dim]` do pack.
@@ -415,7 +427,8 @@ impl QsaWorkspace {
 }
 
 /// Fonte MSL combinada dos kernels que [`BlkQsa::forward`] codifica: V1
-/// (`qmv`), V3 (normas) e V7 (split, RoPE, cache, atenção, gate).
+/// (`qmv`), V3 (normas), V7 (split, RoPE, cache, atenção, gate, `qmm` de
+/// referência) e V8a (`qmv_wide`).
 ///
 /// Um passo do bloco inteiro cabe num único command buffer, e o `Recorder`
 /// compila **uma** MTLLibrary por `PipelineCache`. As fatias irmãs definem um
@@ -427,13 +440,17 @@ impl QsaWorkspace {
 /// alterado**. Até que os helpers comuns sejam consolidados num arquivo só
 /// (sugestão ao coordenador), o motor (V9) deve usar esta função.
 pub fn kernel_source() -> String {
-    let regions: [(&str, &str); 3] = [
+    // `k_qmv_wide.metal` vai por último: ele declara `#pragma METAL fp
+    // contract(off)` no escopo do arquivo (os outros três já usam o mesmo
+    // regime) e uma `function_constant(0)` que nenhum outro fonte declara.
+    let regions: [(&str, &str); 4] = [
         ("kqmv", crate::k_qmv::KERNEL_SOURCE),
         ("kelem", crate::k_elem::KERNEL_SOURCE),
         ("kattn", k_attn::KERNEL_SOURCE),
+        ("kqmvwide", crate::k_qmv_wide::KERNEL_SOURCE),
     ];
     let mut source = String::with_capacity(96 * 1024);
-    source.push_str("// Biblioteca combinada do bloco QSA: V1 (qmv) + V3 (normas) + V7 (atenção).\n");
+    source.push_str("// Biblioteca combinada do bloco QSA: V1 (qmv) + V3 (normas) + V7 (atenção, qmm) + V8a (qmv_wide).\n");
     source.push_str("// `bf16_element` é renomeado por região para evitar a redefinição entre k_qmv.metal e k_elem.metal.\n");
     for (label, text) in regions {
         source.push_str(&format!("#define bf16_element {label}_bf16_element\n"));
@@ -460,8 +477,9 @@ mod tests {
         assert!(source.contains(crate::k_qmv::KERNEL_SOURCE));
         assert!(source.contains(crate::k_elem::KERNEL_SOURCE));
         assert!(source.contains(k_attn::KERNEL_SOURCE));
-        assert_eq!(source.matches("#define bf16_element").count(), 3);
-        assert_eq!(source.matches("#undef bf16_element").count(), 3);
+        assert!(source.contains(crate::k_qmv_wide::KERNEL_SOURCE));
+        assert_eq!(source.matches("#define bf16_element").count(), 4);
+        assert_eq!(source.matches("#undef bf16_element").count(), 4);
     }
 
     #[test]
@@ -478,6 +496,7 @@ mod tests {
             "k_kv_append",
             "k_split_q_gate",
             "k_qsa_output_gate",
+            "k_qsa_qmm",
         ];
         let source = kernel_source();
         for name in names {

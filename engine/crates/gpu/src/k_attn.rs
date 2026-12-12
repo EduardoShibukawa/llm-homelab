@@ -55,6 +55,10 @@ pub const KERNEL_SDPA_2PASS: &str = "k_sdpa_vector_2pass_1";
 pub const KERNEL_SDPA_2PASS_COMBINE: &str = "k_sdpa_vector_2pass_2";
 pub const KERNEL_SDPA_UNFUSED: &str = "k_sdpa_unfused";
 pub const KERNEL_OUTPUT_GATE: &str = "k_qsa_output_gate";
+/// Projeção quantizada em lote (`qmm_t`/`qmm_t_splitk` do MLX, M >= VL).
+pub const KERNEL_QSA_QMM: &str = "k_qsa_qmm";
+/// Teto de partições do split-k compilado no kernel (`QSA_QMM_MAX_SPLIT_K`).
+pub const QSA_QMM_MAX_SPLIT_K: usize = 64;
 
 /// `qsa.rs:16` `HEAD_DIM`.
 pub const QSA_HEAD_DIM: usize = model::qsa::HEAD_DIM;
@@ -796,6 +800,93 @@ pub fn qsa_output_gate(
     )
 }
 
+/// Projeção quantizada **em lote** com a aritmética do `qmm_t` /
+/// `qmm_t_splitk` do MLX 0.32.2 (`x` `[rows, K]` → `y` `[rows, N]`).
+///
+/// O MLX usa este caminho quando `rows >= batch_limit(K, N)` (13 ou 15 no
+/// M3 Max); o split-k é o de `mlx_emu::qk::choose_split_k`. Oráculo:
+/// `mlx_emu::qk::forward` com `rows >= VL` (que a S4b validou bit a bit
+/// contra o MLX). Forma de referência (um thread por saída, sem tiles): é a
+/// projeção do prefill do bloco QSA até que o `qmm` tilado da V8b exista.
+pub fn qmm_batched(
+    rec: &mut Recorder<'_>,
+    mat: &crate::k_qmv::Qmat,
+    x: &BufView,
+    y: &BufView,
+    rows: usize,
+) -> Result<()> {
+    let limit = model::mlx_emu::qk::batch_limit(mat.input, mat.out);
+    ensure!(
+        rows >= limit,
+        "{}: qmm_batched exige rows >= VL={limit} (recebeu {rows}); abaixo disso o MLX usa qmv/qmv_wide",
+        mat.weight.name
+    );
+    ensure!(
+        matches!(mat.bits, 4 | 8),
+        "{}: bits {} não suportado",
+        mat.weight.name,
+        mat.bits
+    );
+    ensure!(
+        mat.group_size > 0 && mat.input % mat.group_size == 0,
+        "{}: K={} não é múltiplo de gs={}",
+        mat.weight.name,
+        mat.input,
+        mat.group_size
+    );
+    let split_k = model::mlx_emu::qk::choose_split_k(rows, mat.out, mat.input, mat.group_size);
+    ensure!(
+        (1..=QSA_QMM_MAX_SPLIT_K).contains(&split_k) && mat.input % split_k == 0,
+        "{}: split_k {split_k} fora do suportado (1..={QSA_QMM_MAX_SPLIT_K})",
+        mat.weight.name
+    );
+    ensure!(
+        x.elements() >= rows * mat.input && y.elements() >= rows * mat.out,
+        "{}: x/y com {}/{} elementos, esperado {}/{}",
+        mat.weight.name,
+        x.elements(),
+        y.elements(),
+        rows * mat.input,
+        rows * mat.out
+    );
+    ensure!(
+        x.offset() % 4 == 0 && y.offset() % 4 == 0,
+        "qmm_batched: ativações desalinhadas"
+    );
+    for tensor in [&mat.weight, &mat.scales, &mat.biases] {
+        ensure!(
+            tensor.offset % 4 == 0,
+            "{}: offset {} não alinhado a 4 B",
+            tensor.name,
+            tensor.offset
+        );
+    }
+    let total = rows
+        .checked_mul(mat.out)
+        .context("qmm_batched: rows*N estoura")?;
+    ensure!(u32::try_from(total).is_ok(), "qmm_batched: rows*N não cabe em u32");
+    rec.dispatch(
+        &PipelineKey::new(KERNEL_QSA_QMM),
+        &[
+            (x.buffer(), x.offset()),
+            (mat.weight.buffer(), mat.weight.offset),
+            (mat.scales.buffer(), mat.scales.offset),
+            (mat.biases.buffer(), mat.biases.offset),
+            (y.buffer(), y.offset()),
+        ],
+        &[
+            mat.input as u32,
+            mat.out as u32,
+            rows as u32,
+            mat.group_size as u32,
+            mat.bits as u32,
+            split_k as u32,
+        ],
+        5,
+        DispatchShape::linear(total.div_ceil(256), 256),
+    )
+}
+
 /// Compila os kernels da V7 neste contexto.
 pub fn pipeline_cache(ctx: &MetalContext) -> Result<PipelineCache> {
     PipelineCache::new(ctx, KERNEL_SOURCE)
@@ -816,6 +907,7 @@ mod tests {
             KERNEL_SDPA_2PASS_COMBINE,
             KERNEL_SDPA_UNFUSED,
             KERNEL_OUTPUT_GATE,
+            KERNEL_QSA_QMM,
         ] {
             assert!(KERNEL_SOURCE.contains(kernel), "kernel {kernel} ausente");
         }

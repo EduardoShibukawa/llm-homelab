@@ -1,0 +1,424 @@
+{
+  "mlx_version": "0.32.2",
+  "device": "Device(gpu, 0)",
+  "device_info": {
+    "device_name": "Apple M3 Max",
+    "architecture": "applegpu_g15s"
+  },
+  "cases": [
+    {
+      "case": "kL1024_rows1",
+      "rows": 1,
+      "kL": 1024,
+      "mask": null,
+      "mlx_vs_dense": {
+        "max_ulp_bf16": 290,
+        "mismatch_frac": 0.275634765625,
+        "rel_l2": 0.0012211567696842167,
+        "elements_ulp_gt1": 213,
+        "max_ulp_outside_cancellation": 8,
+        "elements": 4096
+      },
+      "gpu_vs_dense": {
+        "max_ulp_bf16": 526,
+        "mismatch_frac": 0.308837890625,
+        "rel_l2": 0.0016130643052673786,
+        "elements_ulp_gt1": 237,
+        "max_ulp_outside_cancellation": 17,
+        "elements": 4096
+      },
+      "gpu_vs_mlx": {
+        "max_ulp_bf16": 310,
+        "mismatch_frac": 0.3291015625,
+        "rel_l2": 0.0016189443565164357,
+        "elements_ulp_gt1": 317,
+        "max_ulp_outside_cancellation": 43,
+        "elements": 4096
+      },
+      "structure_oracle_vs_mlx": {
+        "max_ulp_bf16": 310,
+        "mismatch_frac": 0.329345703125,
+        "rel_l2": 0.0016190101567460492,
+        "elements_ulp_gt1": 317,
+        "max_ulp_outside_cancellation": 43,
+        "elements": 4096
+      },
+      "gpu_vs_structure_oracle": {
+        "max_ulp_bf16": 1,
+        "mismatch_frac": 0.000244140625,
+        "rel_l2": 1.4595702380457739e-05,
+        "elements_ulp_gt1": 0,
+        "max_ulp_outside_cancellation": 1,
+        "elements": 4096
+      }
+    },
+    {
+      "case": "kL1024_rows2",
+      "rows": 2,
+      "kL": 1024,
+      "mask": "causal",
+      "mlx_vs_dense": {
+        "max_ulp_bf16": 275,
+        "mismatch_frac": 0.292236328125,
+        "rel_l2": 0.0014188867508588038,
+        "elements_ulp_gt1": 518,
+        "max_ulp_outside_cancellation": 29,
+        "elements": 8192
+      },
+      "gpu_vs_dense": {
+        "max_ulp_bf16": 261,
+        "mismatch_frac": 0.3238525390625,
+        "rel_l2": 0.0019635404174791803,
+        "elements_ulp_gt1": 541,
+        "max_ulp_outside_cancellation": 42,
+        "elements": 8192
+      },
+      "gpu_vs_mlx": {
+        "max_ulp_bf16": 278,
+        "mismatch_frac": 0.35693359375,
+        "rel_l2": 0.001840644017065792,
+        "elements_ulp_gt1": 745,
+        "max_ulp_outside_cancellation": 52,
+        "elements": 8192
+      },
+      "structure_oracle_vs_mlx": {
+        "max_ulp_bf16": 278,
+        "mismatch_frac": 0.35693359375,
+        "rel_l2": 0.001840644017065792,
+        "elements_ulp_gt1": 745,
+        "max_ulp_outside_cancellation": 52,
+        "elements": 8192
+      },
+      "gpu_vs_structure_oracle": {
+        "max_ulp_bf16": 0,
+        "mismatch_frac": 0.0,
+        "rel_l2": 0.0,
+        "elements_ulp_gt1": 0,
+        "max_ulp_outside_cancellation": 0,
+        "elements": 8192
+      }
+    },
+    {
+      "case": "kL1024_rows4",
+      "rows": 4,
+      "kL": 1024,
+      "mask": "causal",
+      "mlx_vs_dense": {
+        "max_ulp_bf16": 284,
+        "mismatch_frac": 0.16033935546875,
+        "rel_l2": 0.0007291150973238802,
+        "elements_ulp_gt1": 603,
+        "max_ulp_outside_cancellation": 30,
+        "elements": 16384
+      },
+      "gpu_vs_dense": {
+        "max_ulp_bf16": 312,
+        "mismatch_frac": 0.17193603515625,
+        "rel_l2": 0.0008274293160157733,
+        "elements_ulp_gt1": 629,
+        "max_ulp_outside_cancellation": 27,
+        "elements": 16384
+      },
+      "gpu_vs_mlx": {
+        "max_ulp_bf16": 483,
+        "mismatch_frac": 0.1923828125,
+        "rel_l2": 0.0008350705031093892,
+        "elements_ulp_gt1": 846,
+        "max_ulp_outside_cancellation": 40,
+        "elements": 16384
+      },
+      "structure_oracle_vs_mlx": {
+        "max_ulp_bf16": 483,
+        "mismatch_frac": 0.1923828125,
+        "rel_l2": 0.0008350704994294571,
+        "elements_ulp_gt1": 845,
+        "max_ulp_outside_cancellation": 40,
+        "elements": 16384
+      },
+      "gpu_vs_structure_oracle": {
+        "max_ulp_bf16": 1,
+        "mismatch_frac": 6.103515625e-05,
+        "rel_l2": 4.5261713899127495e-08,
+        "elements_ulp_gt1": 0,
+        "max_ulp_outside_cancellation": 0,
+        "elements": 16384
+      }
+    },
+    {
+      "case": "kL1100_rows1",
+      "rows": 1,
+      "kL": 1100,
+      "mask": null,
+      "mlx_vs_dense": {
+        "max_ulp_bf16": 723,
+        "mismatch_frac": 0.1748046875,
+        "rel_l2": 0.0008420615888628698,
+        "elements_ulp_gt1": 134,
+        "max_ulp_outside_cancellation": 8,
+        "elements": 4096
+      },
+      "gpu_vs_dense": {
+        "max_ulp_bf16": 733,
+        "mismatch_frac": 0.27685546875,
+        "rel_l2": 0.0016355123464568968,
+        "elements_ulp_gt1": 197,
+        "max_ulp_outside_cancellation": 14,
+        "elements": 4096
+      },
+      "gpu_vs_mlx": {
+        "max_ulp_bf16": 880,
+        "mismatch_frac": 0.302001953125,
+        "rel_l2": 0.0015794749869502407,
+        "elements_ulp_gt1": 251,
+        "max_ulp_outside_cancellation": 14,
+        "elements": 4096
+      },
+      "structure_oracle_vs_mlx": {
+        "max_ulp_bf16": 880,
+        "mismatch_frac": 0.302001953125,
+        "rel_l2": 0.0015794749869502407,
+        "elements_ulp_gt1": 251,
+        "max_ulp_outside_cancellation": 14,
+        "elements": 4096
+      },
+      "gpu_vs_structure_oracle": {
+        "max_ulp_bf16": 0,
+        "mismatch_frac": 0.0,
+        "rel_l2": 0.0,
+        "elements_ulp_gt1": 0,
+        "max_ulp_outside_cancellation": 0,
+        "elements": 4096
+      }
+    },
+    {
+      "case": "kL1100_rows2",
+      "rows": 2,
+      "kL": 1100,
+      "mask": "causal",
+      "mlx_vs_dense": {
+        "max_ulp_bf16": 331,
+        "mismatch_frac": 0.2528076171875,
+        "rel_l2": 0.0011747186159186652,
+        "elements_ulp_gt1": 409,
+        "max_ulp_outside_cancellation": 32,
+        "elements": 8192
+      },
+      "gpu_vs_dense": {
+        "max_ulp_bf16": 305,
+        "mismatch_frac": 0.3092041015625,
+        "rel_l2": 0.0017625994271198153,
+        "elements_ulp_gt1": 511,
+        "max_ulp_outside_cancellation": 45,
+        "elements": 8192
+      },
+      "gpu_vs_mlx": {
+        "max_ulp_bf16": 558,
+        "mismatch_frac": 0.348388671875,
+        "rel_l2": 0.0016940458142154253,
+        "elements_ulp_gt1": 667,
+        "max_ulp_outside_cancellation": 25,
+        "elements": 8192
+      },
+      "structure_oracle_vs_mlx": {
+        "max_ulp_bf16": 558,
+        "mismatch_frac": 0.3482666015625,
+        "rel_l2": 0.0016940429025469397,
+        "elements_ulp_gt1": 667,
+        "max_ulp_outside_cancellation": 25,
+        "elements": 8192
+      },
+      "gpu_vs_structure_oracle": {
+        "max_ulp_bf16": 1,
+        "mismatch_frac": 0.0001220703125,
+        "rel_l2": 3.1409075065916523e-06,
+        "elements_ulp_gt1": 0,
+        "max_ulp_outside_cancellation": 1,
+        "elements": 8192
+      }
+    },
+    {
+      "case": "kL1100_rows4",
+      "rows": 4,
+      "kL": 1100,
+      "mask": "causal",
+      "mlx_vs_dense": {
+        "max_ulp_bf16": 555,
+        "mismatch_frac": 0.223876953125,
+        "rel_l2": 0.0008634409005157288,
+        "elements_ulp_gt1": 743,
+        "max_ulp_outside_cancellation": 17,
+        "elements": 16384
+      },
+      "gpu_vs_dense": {
+        "max_ulp_bf16": 645,
+        "mismatch_frac": 0.298095703125,
+        "rel_l2": 0.0016464532030391207,
+        "elements_ulp_gt1": 971,
+        "max_ulp_outside_cancellation": 49,
+        "elements": 16384
+      },
+      "gpu_vs_mlx": {
+        "max_ulp_bf16": 430,
+        "mismatch_frac": 0.32476806640625,
+        "rel_l2": 0.0016459846086225003,
+        "elements_ulp_gt1": 1241,
+        "max_ulp_outside_cancellation": 41,
+        "elements": 16384
+      },
+      "structure_oracle_vs_mlx": {
+        "max_ulp_bf16": 430,
+        "mismatch_frac": 0.3248291015625,
+        "rel_l2": 0.0016460037845702545,
+        "elements_ulp_gt1": 1241,
+        "max_ulp_outside_cancellation": 41,
+        "elements": 16384
+      },
+      "gpu_vs_structure_oracle": {
+        "max_ulp_bf16": 1,
+        "mismatch_frac": 6.103515625e-05,
+        "rel_l2": 7.945557966964969e-06,
+        "elements_ulp_gt1": 0,
+        "max_ulp_outside_cancellation": 1,
+        "elements": 16384
+      }
+    },
+    {
+      "case": "kL2048_rows1",
+      "rows": 1,
+      "kL": 2048,
+      "mask": null,
+      "mlx_vs_dense": {
+        "max_ulp_bf16": 559,
+        "mismatch_frac": 0.27490234375,
+        "rel_l2": 0.001069463917698322,
+        "elements_ulp_gt1": 262,
+        "max_ulp_outside_cancellation": 35,
+        "elements": 4096
+      },
+      "gpu_vs_dense": {
+        "max_ulp_bf16": 375,
+        "mismatch_frac": 0.333740234375,
+        "rel_l2": 0.0017222360923067198,
+        "elements_ulp_gt1": 313,
+        "max_ulp_outside_cancellation": 38,
+        "elements": 4096
+      },
+      "gpu_vs_mlx": {
+        "max_ulp_bf16": 388,
+        "mismatch_frac": 0.367919921875,
+        "rel_l2": 0.0017744541802793801,
+        "elements_ulp_gt1": 412,
+        "max_ulp_outside_cancellation": 36,
+        "elements": 4096
+      },
+      "structure_oracle_vs_mlx": {
+        "max_ulp_bf16": 388,
+        "mismatch_frac": 0.367919921875,
+        "rel_l2": 0.0017744541802793801,
+        "elements_ulp_gt1": 412,
+        "max_ulp_outside_cancellation": 36,
+        "elements": 4096
+      },
+      "gpu_vs_structure_oracle": {
+        "max_ulp_bf16": 0,
+        "mismatch_frac": 0.0,
+        "rel_l2": 0.0,
+        "elements_ulp_gt1": 0,
+        "max_ulp_outside_cancellation": 0,
+        "elements": 4096
+      }
+    },
+    {
+      "case": "kL2048_rows2",
+      "rows": 2,
+      "kL": 2048,
+      "mask": "causal",
+      "mlx_vs_dense": {
+        "max_ulp_bf16": 269,
+        "mismatch_frac": 0.2662353515625,
+        "rel_l2": 0.0014202839568630346,
+        "elements_ulp_gt1": 483,
+        "max_ulp_outside_cancellation": 15,
+        "elements": 8192
+      },
+      "gpu_vs_dense": {
+        "max_ulp_bf16": 227,
+        "mismatch_frac": 0.3358154296875,
+        "rel_l2": 0.002009866564459631,
+        "elements_ulp_gt1": 608,
+        "max_ulp_outside_cancellation": 21,
+        "elements": 8192
+      },
+      "gpu_vs_mlx": {
+        "max_ulp_bf16": 330,
+        "mismatch_frac": 0.380615234375,
+        "rel_l2": 0.0020101731996046315,
+        "elements_ulp_gt1": 784,
+        "max_ulp_outside_cancellation": 25,
+        "elements": 8192
+      },
+      "structure_oracle_vs_mlx": {
+        "max_ulp_bf16": 330,
+        "mismatch_frac": 0.3804931640625,
+        "rel_l2": 0.0020101701711058777,
+        "elements_ulp_gt1": 784,
+        "max_ulp_outside_cancellation": 25,
+        "elements": 8192
+      },
+      "gpu_vs_structure_oracle": {
+        "max_ulp_bf16": 1,
+        "mismatch_frac": 0.0001220703125,
+        "rel_l2": 3.4890552309946714e-06,
+        "elements_ulp_gt1": 0,
+        "max_ulp_outside_cancellation": 1,
+        "elements": 8192
+      }
+    },
+    {
+      "case": "kL2048_rows4",
+      "rows": 4,
+      "kL": 2048,
+      "mask": "causal",
+      "mlx_vs_dense": {
+        "max_ulp_bf16": 540,
+        "mismatch_frac": 0.252685546875,
+        "rel_l2": 0.0011859018596733005,
+        "elements_ulp_gt1": 874,
+        "max_ulp_outside_cancellation": 19,
+        "elements": 16384
+      },
+      "gpu_vs_dense": {
+        "max_ulp_bf16": 457,
+        "mismatch_frac": 0.3187255859375,
+        "rel_l2": 0.0018661777905220544,
+        "elements_ulp_gt1": 1075,
+        "max_ulp_outside_cancellation": 42,
+        "elements": 16384
+      },
+      "gpu_vs_mlx": {
+        "max_ulp_bf16": 694,
+        "mismatch_frac": 0.353515625,
+        "rel_l2": 0.0018404079588135347,
+        "elements_ulp_gt1": 1403,
+        "max_ulp_outside_cancellation": 49,
+        "elements": 16384
+      },
+      "structure_oracle_vs_mlx": {
+        "max_ulp_bf16": 694,
+        "mismatch_frac": 0.3533935546875,
+        "rel_l2": 0.0018403862532800927,
+        "elements_ulp_gt1": 1403,
+        "max_ulp_outside_cancellation": 49,
+        "elements": 16384
+      },
+      "gpu_vs_structure_oracle": {
+        "max_ulp_bf16": 1,
+        "mismatch_frac": 0.0001220703125,
+        "rel_l2": 8.93814777713071e-06,
+        "elements_ulp_gt1": 0,
+        "max_ulp_outside_cancellation": 1,
+        "elements": 16384
+      }
+    }
+  ]
+}

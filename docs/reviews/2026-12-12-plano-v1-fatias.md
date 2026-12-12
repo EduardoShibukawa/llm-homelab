@@ -91,6 +91,8 @@ O prefill é limitado por compute: ~2 × 3 B parâmetros ativos ≈ 6 GFLOP/toke
 
 - **E3 (12-12):** a V8a passa a exigir cadeia q4 M3/M1 ≥ 0,6. A meta de 0,9 vai para V11a/V11b (ver `docs/reviews/2026-12-12-emenda-e3-v8a-qmv-wide.md`).
 
+- **E4/R1 (12-12):** gate da V7 para o 2-pass × dense = rel_l2(GPU×dense) ≤ 2,0 × rel_l2(MLX×dense) caso a caso (9 casos, pisos constantes) + T1 contra o oráculo estrutural. A V11b precisa chegar a razão ≤ 1,0. O 2-pass fiel ao MLX e o custo do 1-pass vão para a V11b (ver `docs/reviews/2026-12-12-emenda-e4-v7-sdpa-2pass.md`).
+
 ## 2. Convenções comuns a todas as fatias V (copiar para cada spec de worker)
 
 - Raiz `/Users/shibuka/Projetos/llm-homelab`, Rust em `engine/`. Git **só leitura**. O coordenador cria `pre-V<x>` e faz o commit `V<x> PASS`.
