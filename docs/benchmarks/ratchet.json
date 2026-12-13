@@ -975,12 +975,18 @@
       "scope": "machine",
       "by_machine": {
         "05f31e0b530b": {
-          "best": 131.79169036448002,
-          "history": []
+          "best": 131.31252489984035,
+          "history": [
+            {
+              "date": "2026-12-13T05:03",
+              "from": 131.79169036448002,
+              "to": 131.31252489984035
+            }
+          ]
         }
       },
       "kind_class": "correctness",
-      "best_global_informational": 131.79169036448002
+      "best_global_informational": 131.31252489984035
     },
     {
       "direction": "min",
@@ -995,12 +1001,18 @@
       "scope": "machine",
       "by_machine": {
         "05f31e0b530b": {
-          "best": 0.0020098665644596313,
-          "history": []
+          "best": 0.0011631254266148913,
+          "history": [
+            {
+              "date": "2026-12-13T05:03",
+              "from": 0.0020098665644596313,
+              "to": 0.0011631254266148913
+            }
+          ]
         }
       },
       "kind_class": "correctness",
-      "best_global_informational": 0.0020098665644596313
+      "best_global_informational": 0.0011631254266148913
     },
     {
       "direction": "min",
@@ -1015,12 +1027,18 @@
       "scope": "machine",
       "by_machine": {
         "05f31e0b530b": {
-          "best": 1.9422716438895076,
-          "history": []
+          "best": 0.8620138520326547,
+          "history": [
+            {
+              "date": "2026-12-13T05:03",
+              "from": 1.9422716438895076,
+              "to": 0.8620138520326547
+            }
+          ]
         }
       },
       "kind_class": "correctness",
-      "best_global_informational": 1.9422716438895076
+      "best_global_informational": 0.8620138520326547
     },
     {
       "direction": "min",
@@ -1457,6 +1475,26 @@
       },
       "kind_class": "correctness",
       "best_global_informational": 1.0612890993514377
+    },
+    {
+      "name": "V8b.qmm_1024_tflops",
+      "file": "docs/tasks/TASK-003-artifacts/bench_V8b.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "V8b.qmm_1024_tflops"
+      ],
+      "direction": "max",
+      "eps": 0.0,
+      "scope": "machine",
+      "by_machine": {
+        "05f31e0b530b": {
+          "best": 0.9423717653190126,
+          "history": []
+        }
+      },
+      "kind_class": "correctness",
+      "best_global_informational": 0.9423717653190126
     }
   ],
   "targets": {

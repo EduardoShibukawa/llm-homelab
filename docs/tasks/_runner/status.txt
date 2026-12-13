@@ -223,3 +223,5 @@
 12-13 05:00 V11b worker#1 nvidia/moonshotai/kimi-k3.1-pro
 12-13 05:01 NVIDIA removed Kimi+Step-5 (404). Runner: worker.sh fallback -> MiniMax (max 2) -> Nemotron; judge.sh picks other family from {MiniMax, Nemotron}. V11b relaunched via chain_v1.sh
 12-13 05:01 chain_v1 start: V11b
+12-13 05:01 V11b worker#1 nvidia/moonshotai/kimi-k3.1-pro
+12-13 05:03 V8b PASS
