@@ -230,6 +230,7 @@ fn dispatch_synthetic(
     let k = slice_f32(&ws.k, 0, rows * GDN_KEY_DIM)?;
     let v = slice_f32(&ws.v, 0, rows * GDN_VALUE_DIM)?;
     k_gdn::split_l2norm(rec, &activated, &q_l2, &q, &k, &v)?;
+    blk_gdn::l2norm_precise(rec, &activated, &q_l2, &q, &k, rows)?;
     let g = slice_f32(&ws.g, 0, rows * GDN_VALUE_HEADS)?;
     let beta = slice_f32(&ws.beta, 0, rows * GDN_VALUE_HEADS)?;
     let a_plus = slice_f32(&ws.a_plus, 0, rows * GDN_VALUE_HEADS)?;
@@ -542,6 +543,7 @@ fn diagnose_failed_p3_row(
     layer: usize,
     step: usize,
     input: &[f32],
+    previous_conv: &[f32],
     ws: &GdnWorkspace,
     out: &BufView,
 ) -> Result<()> {
@@ -577,6 +579,39 @@ fn diagnose_failed_p3_row(
         gpu_pack
             .tensor(&format!("{prefix}.dt_bias"))
             .context("missing diagnostic dt_bias")?,
+    );
+    let conv_weight = tensor_to_f32(
+        gpu_pack
+            .tensor(&format!("{prefix}.conv1d.weight"))
+            .context("missing diagnostic conv weight")?,
+    );
+    let mut diagnostic_conv = previous_conv.to_vec();
+    let expected_conv = oracle::conv1d(ws.qkv.as_f32(), 1, &conv_weight, &mut diagnostic_conv);
+    let expected_activated: Vec<f32> = expected_conv
+        .iter()
+        .map(|value| model::mlx_emu::emu::silu_bf16(*value))
+        .collect();
+    let (expected_q_l2, expected_q, expected_k, expected_v) =
+        oracle::split_l2norm(&expected_activated, 1);
+    print_diagnostic(
+        &format!("layer_{layer:02}.step_{step:03}.q_l2"),
+        &expected_q_l2,
+        ws.q_l2.as_f32(),
+    );
+    print_diagnostic(
+        &format!("layer_{layer:02}.step_{step:03}.q"),
+        &expected_q,
+        ws.q.as_f32(),
+    );
+    print_diagnostic(
+        &format!("layer_{layer:02}.step_{step:03}.k"),
+        &expected_k,
+        ws.k.as_f32(),
+    );
+    print_diagnostic(
+        &format!("layer_{layer:02}.step_{step:03}.v"),
+        &expected_v,
+        ws.v.as_f32(),
     );
     let (expected_g, expected_beta, _, _) = oracle::gates(&expected_a, &expected_b, &a_log, &dt_bias);
     print_diagnostic(
@@ -673,6 +708,7 @@ fn run_p3_layer(
         recorder.begin_step()?;
         gpu_weights.decode(&mut recorder, &x, &out, &state, &ws)?;
         recorder.commit_and_wait()?;
+        let previous_conv = cpu_state.conv.clone();
         let expected = cpu_weights.forward(row, &mut cpu_state)?;
         let _same_input_y = oracle::recurrence(
             ws.q.as_f32(),
@@ -718,7 +754,16 @@ fn run_p3_layer(
                 &same_input_rec,
                 state.rec.as_f32(),
             );
-            diagnose_failed_p3_row(cpu_pack, gpu_pack, layer, step, row, &ws, &out)?;
+            diagnose_failed_p3_row(
+                cpu_pack,
+                gpu_pack,
+                layer,
+                step,
+                row,
+                &previous_conv,
+                &ws,
+                &out,
+            )?;
         }
     }
 

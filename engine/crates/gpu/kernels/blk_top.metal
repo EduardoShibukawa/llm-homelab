@@ -13,13 +13,16 @@
 // - passagem 2 (`k_argmax_reduce`): um threadgroup por linha reduz os
 //   `chunks <= TOP_ARGMAX_MAX_CHUNKS` candidatos e grava `(token, valor)`.
 //
-// O comparador é uma ORDEM TOTAL (valor decrescente, índice crescente), que é
-// associativa e comutativa: o resultado não depende da ordem de agendamento,
-// e o empate de fronteira resolve pelo **índice menor**, igual ao
-// `greedy_token` dos testes S8 (`if logits[i] > logits[best]`: o primeiro
-// índice vence). NaN nunca vence (mesma semântica do `>` do Rust). Threads sem
-// elemento válido carregam o sentinela `(-inf, 0xFFFFFFFF)`, que perde de
-// qualquer índice real.
+// O comparador é uma ORDEM TOTAL (associativa e comutativa, portanto
+// independente da ordem de agendamento), equivalente à regra do `greedy_token`
+// dos testes S8 (`best = 0; for i in 1..n { if logits[i] > logits[best] { best = i; } }`):
+// - se `logits[0]` é NaN, nenhuma comparação `logits[i] > NaN` é verdadeira,
+//   então `(NaN, 0)` vence tudo (mantém índice 0 — cobre também o caso de
+//   todos NaN);
+// - caso contrário, valores finitos/±inf vencem qualquer NaN em `i > 0`, em
+//   ordem de valor decrescente e desempate pelo **índice menor**;
+// - threads sem elemento válido carregam o sentinela `(-inf, 0xFFFFFFFF)`, que
+//   perde de qualquer índice real (inclusive `-inf` em índice `< 0xFFFFFFFF`).
 
 #include <metal_stdlib>
 using namespace metal;
@@ -32,12 +35,18 @@ constant constexpr uint TOP_ARGMAX_CHUNK = TOP_ARGMAX_THREADS * TOP_ARGMAX_PER_T
 constant constexpr uint TOP_ARGMAX_MAX_CHUNKS = 256;
 constant constexpr uint TOP_ARGMAX_SENTINEL = 0xFFFFFFFFu;
 
-/// `(v, i)` deve substituir `(bv, bi)`? Ordem total: valor maior, ou valor
-/// igual e índice menor. NaN **nunca** vence — mesma semântica do `>` do
-/// `greedy_token` dos testes S8 (`if logits[i] > logits[best]`), em que NaN
-/// comparado com qualquer coisa dá falso. Sem essa guarda o NaN venceria o
-/// sentinela `(-inf, 0xFFFFFFFF)` pelo desempate de índice.
+/// `(v, i)` deve substituir `(bv, bi)`? Ordem total equivalente a
+/// `greedy_token` (`best = 0; if logits[i] > logits[best] { best = i; }`):
+/// 1. `(NaN, 0)` é o topo da ordem (se `logits[0]` é NaN, nenhum elemento
+///    satisfaz `x > NaN`, logo índice 0 permanece vencedor — inclusive quando
+///    todos os logits são NaN);
+/// 2. qualquer valor não-NaN vence `(NaN, i)` com `i > 0`;
+/// 3. entre não-NaN, vence o maior valor; no empate, vence o índice menor.
 inline bool top_argmax_better(float v, uint i, float bv, uint bi) {
+    const bool v_nan0 = (i == 0u) && isnan(v);
+    const bool bv_nan0 = (bi == 0u) && isnan(bv);
+    if (bv_nan0) return false;
+    if (v_nan0) return true;
     if (isnan(v)) return false;
     if (isnan(bv)) return true;
     if (v > bv) return true;

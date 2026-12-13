@@ -1,0 +1,28 @@
+{
+  "metrics": [
+    {
+      "name": "V5b.gdn_decode_layer_us",
+      "file": "docs/tasks/TASK-003-artifacts/bench_V5b.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "V5b.gdn_decode_layer_us"
+      ],
+      "direction": "min",
+      "best": 353.7916927598417,
+      "eps": 0.0
+    },
+    {
+      "name": "V5b.gdn.state_rel_l2_156",
+      "file": "docs/tasks/TASK-003-artifacts/bench_V5b.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "V5b.gdn.state_rel_l2_156"
+      ],
+      "direction": "min",
+      "best": 1.4627744378291496e-7,
+      "eps": 0.0
+    }
+  ]
+}

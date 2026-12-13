@@ -9,18 +9,24 @@
 //!
 //! O que é medido e verificado (critérios da fatia V4b do plano V1 §3):
 //! 1. **HC por bloco × CPU-`Bf16Emu`** com `rel_l2 <= 2e-3` nas **40 camadas ×
-//!    {attn, mlp}** (80 blocos), teacher-forced no P3 (`layer_XX_prefill_layer_in`
-//!    [156, 8192]): `hc_read` (`mixed` e `inject`) e `hc_write` (stream não
-//!    normalizado). A camada 0 também é verificada com `rows = 1` (caminho de
-//!    decode: `gemv` em vez do split-k do prefill);
-//! 2. **top mixer × CPU** com `rel_l2 <= 2e-3` partindo de `layer_39_out`
-//!    (rows = 156 e rows = 1);
-//! 3. **logits do top × CPU em T1** partindo de `layer_39_out`, para
-//!    `rows ∈ {1, 2, 3, 12, 13, 156}` — cobre os três despachos do MLX
-//!    (`qmv` M = 1, `qmv_wide` 2..12, `qmm` M >= 13);
+//!    {attn, mlp}** (80 blocos), teacher-forced no P3 com as entradas e saídas
+//!    arquiteturais reais derivadas do oráculo CPU a partir de `layer_in`
+//!    (`decoder.rs:227-282`):
+//!    - `hc_attn_in`: stream depois da PLE (camada 1 tem PLE);
+//!    - `attn_block_out`: saída real da atenção (GDN ou QSA) usada no `hc_write`;
+//!    - `hc_mlp_in`: stream depois do `hc_write` da atenção;
+//!    - `mlp_block_out`: saída real do MoE usada no `hc_write` do MLP.
+//!    A camada 0 também é verificada em decode (`rows = 1`, caminho `gemv`).
+//!    As linhas de paridade de bloco usam rótulo explícito `tier: block_rel_l2`.
+//! 2. **top mixer × CPU** em T1 partindo de `layer_39_out` (rows = 156 e rows = 1);
+//! 3. **logits do top × CPU em T1 integral** (`max_ulp_bf16 <= 1`,
+//!    `mismatch_frac <= 1e-3`, `rel_l2 <= 3e-3`) partindo de `layer_39_out`:
+//!    - `lm_head` isolado para `rows ∈ {1, 2, 3, 12, 13, 156}` (cobre `qmv`,
+//!      `qmv_wide` e `qmm`);
+//!    - cadeia composta `top_mixer(layer_39_out) → lm_head` contra
+//!      `lm_head(top_mixer_cpu(layer_39_out))`, sem exceções locais;
 //! 4. **argmax na GPU igual ao da CPU em 156/156 posições** (empate pelo índice
-//!    menor), com o valor do máximo conferido e a margem das posições
-//!    divergentes registrada;
+//!    menor, NaN seguindo `greedy_token`), com o valor do máximo conferido;
 //! 5. **determinismo**: duas execuções bit-idênticas (top head M = 1 e M = 156);
 //! 6. **`V4b.top_head_us`** (min): passo do topo em decode (mixer + lm_head q8 +
 //!    argmax), protocolo N = 3 processos / mediana, tomada AC, timestamps de
@@ -41,19 +47,25 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Instant;
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use backend::{MetalContext, Recorder};
 use gpu::arena::{Arena, BufView};
 use gpu::blk_hc::{HcBlock, HcOutputs, HcWorkspace};
 use gpu::blk_top::{self, ArgmaxScratch, TopHead, TopOutputs, pipeline_cache};
-use gpu::harness::{self, CompareArtifact, ParityRow, Tier, TierKind, compare, metrics, ulp_distance};
+use gpu::harness::{self, CompareArtifact, ParityRow, Tier, TierKind, compare, metrics};
 use gpu::k_attn::sub_f32;
 use gpu::pack::GpuPack;
-use harness_io::npy::read_npy_f32;
-use objc2_metal::MTLDevice;
+use harness_io::npy::{read_npy_f32, read_npy_i64};
+use model::config::{LayerType, ModelConfig, TextConfig};
+use model::gdn::{GdnState, GdnWeights};
 use model::hc::{HcWeights, hc_read, hc_write};
-use model::precision::Precision;
+use model::kvcache::KvCache;
+use model::moe_block::{MoeWeights, NUM_EXPERTS, TOP_K};
+use model::ple::PleLayer;
+use model::precision::{Precision, rp};
+use model::qsa::{HEAD_DIM, NUM_KV_HEADS, Qsa};
 use model::top_head::{lm_head_with_precision, top_mixer_with_precision};
+use objc2_metal::MTLDevice;
 use serde::Serialize;
 
 // ---------------------------------------------------------------- constantes
@@ -114,15 +126,61 @@ fn repo_relative(path: &Path) -> String {
         .to_string()
 }
 
-/// Tier que julha só o `rel_l2` (paridade por bloco do plano V1 §2): o plano
-/// fixa `rel_l2 <= 2e-3` GPU × CPU para os blocos, sem limite de ULP.
-fn rel_l2_tier(limit: f64) -> Tier {
-    Tier {
+/// Paridade de bloco julgada apenas por `rel_l2` (plano V1 §2: `rel_l2 <= 2e-3`
+/// GPU × CPU). Usa rótulo explícito `block_rel_l2` em vez de `T1` para não
+/// confundir critério de bloco com T1 integral (P6 do juiz V4b#1).
+fn compare_block_rel_l2(
+    limit: f64,
+    test: impl Into<String>,
+    tensor: impl Into<String>,
+    reference: &[f32],
+    candidate: &[f32],
+) -> ParityRow {
+    let tier = Tier {
         kind: TierKind::Linear,
         mismatch_frac_limit: f64::INFINITY,
         rel_l2_limit: Some(limit),
         max_ulp_bf16: u32::MAX,
-    }
+    };
+    let mut row = compare(tier, test, tensor, reference, candidate);
+    row.tier = "block_rel_l2".to_string();
+    row
+}
+
+/// Lê `P3/ids.npy` e devolve os primeiros `rows` token IDs em `u32`.
+fn load_ids(dumps: &Path, relative: &str, rows: usize) -> Result<Vec<u32>> {
+    let path = dumps.join(relative);
+    let (ids, shape) =
+        read_npy_i64(&path).with_context(|| format!("read {}", path.display()))?;
+    ensure!(
+        shape.len() == 1 && ids.len() >= rows,
+        "{} tem shape {shape:?}, esperado >= [{rows}]",
+        path.display()
+    );
+    ids.into_iter()
+        .take(rows)
+        .map(|id| {
+            u32::try_from(id).with_context(|| format!("token id {id} em {} não cabe em u32", path.display()))
+        })
+        .collect()
+}
+
+/// Espelho exato de `model::decoder::mlx_topk_order` (`decoder.rs:347-360`):
+/// ordena ascendente por `(probabilidade, índice)` e retém os últimos `TOP_K`
+/// (desempate de fronteira favorece o maior índice, como `mx.argpartition`).
+fn mlx_topk_order(probabilities: &[f32]) -> Result<Vec<usize>> {
+    ensure!(
+        probabilities.len() == NUM_EXPERTS,
+        "router probabilities devem ter {NUM_EXPERTS} entradas, veio {}",
+        probabilities.len()
+    );
+    let mut order: Vec<usize> = (0..NUM_EXPERTS).collect();
+    order.sort_by(|&left, &right| {
+        probabilities[left]
+            .total_cmp(&probabilities[right])
+            .then_with(|| left.cmp(&right))
+    });
+    Ok(order[NUM_EXPERTS - TOP_K..].to_vec())
 }
 
 fn median(values: &[f64]) -> f64 {
@@ -197,6 +255,10 @@ struct BlockSummary {
     worst_inject_rel_l2: f64,
     worst_write_rel_l2: f64,
     worst_write_block: String,
+    worst_attn_rel_l2: f64,
+    worst_attn_block: String,
+    worst_mlp_rel_l2: f64,
+    worst_mlp_block: String,
     decode_rows: usize,
     decode_worst_rel_l2: f64,
     limit: f64,
@@ -212,8 +274,10 @@ struct TopSummary {
     logits_worst_rows: usize,
     logits_mismatch_frac: f64,
     logits_max_ulp_bf16: u32,
-    /// cadeia mixer+lm_head (GPU) × CPU.
+    /// cadeia `top_mixer(layer_39_out) → lm_head` (GPU) × CPU em T1 integral.
     chain_rel_l2: f64,
+    chain_mismatch_frac: f64,
+    chain_max_ulp_bf16: u32,
     kernels: Vec<String>,
     limit: f64,
     pass: bool,
@@ -300,6 +364,7 @@ struct HcBuffers {
     ws: HcWorkspace,
     out: HcOutputs,
     hyper: BufView,
+    block_out: BufView,
     write: BufView,
 }
 
@@ -309,48 +374,158 @@ impl HcBuffers {
             ws: HcWorkspace::new(arena, capacity, HIDDEN, STREAMS, LOWRANK)?,
             out: HcOutputs::new(arena, capacity, HIDDEN, STREAMS)?,
             hyper: arena.alloc_f32(capacity * FLAT)?,
+            block_out: arena.alloc_f32(capacity * HIDDEN)?,
             write: arena.alloc_f32(capacity * FLAT)?,
         })
     }
 }
 
-/// Confere um bloco HC (GPU × CPU-`Bf16Emu`) com `rows` linhas reais do P3.
-///
-/// O `block_out` do `hc_write` é a própria saída `mixed` do `hc_read` — uma
-/// ativação real `[rows, hidden]` de magnitude compatível com a saída de bloco:
-/// o dump P3 não carrega as saídas intermediárias de attn/mlp, e o `hc_write` é
-/// uma operação elemento a elemento cuja paridade GPU × CPU não depende da
-/// proveniência semântica da entrada.
+/// Entradas e referências arquiteturais de uma camada teacher-forced
+/// (oráculo CPU `Bf16Emu`, fiel a `model::decoder::DecoderLayer::forward_inner`,
+/// `decoder.rs:227-282`).
+struct LayerHcOracle {
+    hc_attn_in: Vec<f32>,
+    attn_mixed_ref: Vec<f32>,
+    attn_inject_ref: Vec<f32>,
+    attn_block_out: Vec<f32>,
+    hc_mlp_in: Vec<f32>,
+    mlp_mixed_ref: Vec<f32>,
+    mlp_inject_ref: Vec<f32>,
+    mlp_block_out: Vec<f32>,
+    mlp_written_ref: Vec<f32>,
+}
+
+/// Deriva `hc_attn_in` (pós-PLE), `attn_block_out` (GDN/QSA), `hc_mlp_in`
+/// (pós-write da atenção) e `mlp_block_out` (MoE) com o oráculo CPU `Bf16Emu`
+/// a partir de `layer_in` (`decoder.rs:227-282`).
+fn derive_layer_hc_oracle(
+    cpu_pack: &loader::Pack,
+    text: &TextConfig,
+    layer: usize,
+    layer_in: &[f32],
+    ids: &[u32],
+    rows: usize,
+) -> Result<LayerHcOracle> {
+    let precision = Precision::Bf16Emu;
+    let layer_type = text
+        .layer_types
+        .get(layer)
+        .with_context(|| format!("camada {layer} ausente em layer_types"))?;
+    let has_ple = text.ple_layer_ids.iter().any(|&ple| ple == layer + 1);
+
+    let mut hc_attn_in = layer_in.to_vec();
+    rp(&mut hc_attn_in, precision);
+
+    if has_ple {
+        let mut ple = PleLayer::load_with_precision(cpu_pack, layer, precision)
+            .with_context(|| format!("abrir PLE camada {layer}"))?;
+        let mut ple_out = ple.forward(&hc_attn_in, ids)?;
+        rp(&mut ple_out, precision);
+        for (h, p) in hc_attn_in.iter_mut().zip(&ple_out) {
+            *h += p;
+        }
+        rp(&mut hc_attn_in, precision);
+    }
+
+    let attn_hc = HcWeights::load(cpu_pack, layer, "attn")?;
+    let (mut attn_mixed_ref, mut attn_inject_ref) = hc_read(&attn_hc, &hc_attn_in, rows)?;
+    rp(&mut attn_mixed_ref, precision);
+    rp(&mut attn_inject_ref, precision);
+
+    let mut attn_block_out = match layer_type {
+        LayerType::LinearAttention => {
+            let gdn = GdnWeights::load_with_precision(cpu_pack, layer, precision)?;
+            let mut state = GdnState::new();
+            gdn.forward(&attn_mixed_ref, &mut state)?
+        }
+        LayerType::FullAttention => {
+            let qsa = Qsa::new(cpu_pack, layer)?;
+            let mut cache = KvCache::new(NUM_KV_HEADS, HEAD_DIM)?;
+            qsa.forward_with_precision(&attn_mixed_ref, rows, &mut cache, precision)?
+                .output
+        }
+        LayerType::Other(kind) => bail!("camada {layer}: tipo de atenção não suportado {kind}"),
+    };
+    rp(&mut attn_block_out, precision);
+
+    let attn_cfg = attn_hc.config();
+    let mut hc_mlp_in = hc_write(
+        &hc_attn_in,
+        &attn_block_out,
+        &attn_inject_ref,
+        attn_cfg.n_streams,
+        attn_cfg.hidden,
+    )?;
+    rp(&mut hc_mlp_in, precision);
+
+    let mlp_hc = HcWeights::load(cpu_pack, layer, "mlp")?;
+    let (mut mlp_mixed_ref, mut mlp_inject_ref) = hc_read(&mlp_hc, &hc_mlp_in, rows)?;
+    rp(&mut mlp_mixed_ref, precision);
+    rp(&mut mlp_inject_ref, precision);
+
+    let moe = MoeWeights::open_with_precision(cpu_pack, layer, precision)?;
+    let probs = moe.router_probs(&mlp_mixed_ref, rows)?;
+    let mut indices = Vec::with_capacity(rows * TOP_K);
+    for row in probs.chunks_exact(NUM_EXPERTS) {
+        indices.extend(mlx_topk_order(row)?);
+    }
+    let mut mlp_block_out = moe.forward_forced(&mlp_mixed_ref, rows, &indices)?;
+    rp(&mut mlp_block_out, precision);
+
+    let mlp_cfg = mlp_hc.config();
+    let mut mlp_written_ref = hc_write(
+        &hc_mlp_in,
+        &mlp_block_out,
+        &mlp_inject_ref,
+        mlp_cfg.n_streams,
+        mlp_cfg.hidden,
+    )?;
+    rp(&mut mlp_written_ref, precision);
+
+    Ok(LayerHcOracle {
+        hc_attn_in,
+        attn_mixed_ref,
+        attn_inject_ref,
+        attn_block_out,
+        hc_mlp_in,
+        mlp_mixed_ref,
+        mlp_inject_ref,
+        mlp_block_out,
+        mlp_written_ref,
+    })
+}
+
+/// Confere um bloco HC (GPU × CPU-`Bf16Emu`) sobre as entradas arquiteturais
+/// reais (`hyper` = `hc_attn_in` ou `hc_mlp_in`; `block_out` = saída real da
+/// atenção ou do MoE).
 #[allow(clippy::too_many_arguments)]
 fn check_hc_block(
     recorder: &mut Recorder<'_>,
     gpu_pack: &GpuPack,
-    cpu_pack: &loader::Pack,
     layer: usize,
     which: &str,
     hyper: &[f32],
+    block_out: &[f32],
+    mixed_ref: &[f32],
+    inject_ref: &[f32],
+    written_ref: &[f32],
     rows: usize,
     buffers: &mut HcBuffers,
 ) -> Result<[ParityRow; 3]> {
     let base = format!("language_model.model.layers.{layer}.{which}_hyper_connection");
     let block = HcBlock::open(gpu_pack, &base, true)?;
-    let oracle = HcWeights::load(cpu_pack, layer, which)?;
-    let (mixed_ref, inject_ref) = hc_read(&oracle, hyper, rows)?;
-    let written_ref = hc_write(
-        hyper,
-        &mixed_ref,
-        &inject_ref,
-        oracle.config().n_streams,
-        oracle.config().hidden,
-    )?;
 
-    // Preenche a entrada (vista mutável dono do buffer).
+    // Preenche as entradas arquiteturais (`hyper` e `block_out`).
     {
         let mut hyper_view = buffers.hyper.clone();
         hyper_view.rebind(buffers.hyper.offset(), rows * FLAT, 4);
         hyper_view.fill_f32(hyper);
+        let mut block_out_view = buffers.block_out.clone();
+        block_out_view.rebind(buffers.block_out.offset(), rows * HIDDEN, 4);
+        block_out_view.fill_f32(block_out);
     }
     let hyper_view = sub_f32(&buffers.hyper, rows * FLAT)?;
+    let block_out_view = sub_f32(&buffers.block_out, rows * HIDDEN)?;
     let mixed_view = sub_f32(&buffers.out.mixed, rows * HIDDEN)?;
     let inject_view = sub_f32(&buffers.out.inject, rows * STREAMS)?;
     let write_view = sub_f32(&buffers.write, rows * FLAT)?;
@@ -359,7 +534,7 @@ fn check_hc_block(
     block.write(
         recorder,
         &hyper_view,
-        &mixed_view,
+        &block_out_view,
         &inject_view,
         &write_view,
         rows,
@@ -367,16 +542,34 @@ fn check_hc_block(
     recorder.commit_and_wait()?;
 
     let label = format!("camada {layer} {which} rows={rows}");
-    let tier = rel_l2_tier(BLOCK_REL_L2_LIMIT);
     Ok([
-        compare(tier, "V4b.hc_read", &label, &mixed_ref, mixed_view.as_f32()),
-        compare(tier, "V4b.hc_inject", &label, &inject_ref, inject_view.as_f32()),
-        compare(tier, "V4b.hc_write", &label, &written_ref, write_view.as_f32()),
+        compare_block_rel_l2(
+            BLOCK_REL_L2_LIMIT,
+            "V4b.hc_read",
+            &label,
+            mixed_ref,
+            mixed_view.as_f32(),
+        ),
+        compare_block_rel_l2(
+            BLOCK_REL_L2_LIMIT,
+            "V4b.hc_inject",
+            &label,
+            inject_ref,
+            inject_view.as_f32(),
+        ),
+        compare_block_rel_l2(
+            BLOCK_REL_L2_LIMIT,
+            "V4b.hc_write",
+            &label,
+            written_ref,
+            write_view.as_f32(),
+        ),
     ])
 }
 
-/// Paridade HC de todos os 80 blocos (40 camadas × attn/mlp) + o caso de decode
-/// da camada 0.
+/// Paridade HC de todos os 80 blocos (40 camadas × attn/mlp) com entradas/saídas
+/// arquiteturais derivadas via oráculo CPU teacher-forced + caso de decode
+/// (`rows = 1`) na camada 0 e camada 1 (PLE).
 fn hc_parity(
     recorder: &mut Recorder<'_>,
     arena: &mut Arena,
@@ -385,9 +578,17 @@ fn hc_parity(
     dumps: &Path,
 ) -> Result<(Vec<ParityRow>, BlockSummary)> {
     println!(
-        "=== V4b HC × CPU-Bf16Emu ({LAYERS} camadas × attn/mlp, P3 teacher-forced, {} linhas) ===",
+        "=== V4b HC × CPU-Bf16Emu ({LAYERS} camadas × attn/mlp, P3 teacher-forced arquitetural, {} linhas) ===",
         P3_ROWS
     );
+    let config_path = cpu_pack.root.join("config.json");
+    let config = ModelConfig::from_file(&config_path)
+        .with_context(|| format!("ler config {}", config_path.display()))?;
+    let text = config
+        .text_config()
+        .context("config.json sem text_config")?;
+    let ids = load_ids(dumps, "P3/ids.npy", P3_ROWS)?;
+
     let mut buffers = HcBuffers::new(arena, P3_ROWS)?;
     let mut rows = Vec::new();
     let mut worst_read = 0.0f64;
@@ -395,9 +596,13 @@ fn hc_parity(
     let mut worst_inject = 0.0f64;
     let mut worst_write = 0.0f64;
     let mut worst_write_block = String::new();
+    let mut worst_attn = 0.0f64;
+    let mut worst_attn_block = String::new();
+    let mut worst_mlp = 0.0f64;
+    let mut worst_mlp_block = String::new();
 
     for layer in 0..LAYERS {
-        let (hyper, source_rows) = load_npy(
+        let (layer_in, source_rows) = load_npy(
             dumps,
             &format!("P3/layer_{layer:02}_prefill_layer_in.npy"),
             FLAT,
@@ -406,15 +611,39 @@ fn hc_parity(
             source_rows >= P3_ROWS,
             "P3/layer_{layer:02} tem {source_rows} linhas, esperado >= {P3_ROWS}"
         );
-        let hyper = &hyper[..P3_ROWS * FLAT];
-        for which in ["attn", "mlp"] {
+        let layer_in = &layer_in[..P3_ROWS * FLAT];
+        let oracle = derive_layer_hc_oracle(cpu_pack, text, layer, layer_in, &ids, P3_ROWS)?;
+
+        let specs: [(&str, &[f32], &[f32], &[f32], &[f32], &[f32]); 2] = [
+            (
+                "attn",
+                &oracle.hc_attn_in,
+                &oracle.attn_block_out,
+                &oracle.attn_mixed_ref,
+                &oracle.attn_inject_ref,
+                &oracle.hc_mlp_in,
+            ),
+            (
+                "mlp",
+                &oracle.hc_mlp_in,
+                &oracle.mlp_block_out,
+                &oracle.mlp_mixed_ref,
+                &oracle.mlp_inject_ref,
+                &oracle.mlp_written_ref,
+            ),
+        ];
+
+        for (which, hyper, block_out, mixed_ref, inject_ref, written_ref) in specs {
             let block_rows = check_hc_block(
                 recorder,
                 gpu_pack,
-                cpu_pack,
                 layer,
                 which,
                 hyper,
+                block_out,
+                mixed_ref,
+                inject_ref,
+                written_ref,
                 P3_ROWS,
                 &mut buffers,
             )?;
@@ -426,7 +655,6 @@ fn hc_parity(
                     row.rel_l2
                 );
             }
-            worst_read = worst_read.max(block_rows[0].rel_l2);
             if block_rows[0].rel_l2 >= worst_read {
                 worst_read = block_rows[0].rel_l2;
                 worst_read_block = format!("camada {layer} {which}");
@@ -436,35 +664,83 @@ fn hc_parity(
                 worst_write = block_rows[2].rel_l2;
                 worst_write_block = format!("camada {layer} {which}");
             }
+            let block_max = block_rows
+                .iter()
+                .map(|r| r.rel_l2)
+                .fold(0.0f64, f64::max);
+            if which == "attn" && block_max >= worst_attn {
+                worst_attn = block_max;
+                worst_attn_block = format!("camada {layer} attn");
+            }
+            if which == "mlp" && block_max >= worst_mlp {
+                worst_mlp = block_max;
+                worst_mlp_block = format!("camada {layer} mlp");
+            }
             rows.extend(block_rows);
         }
     }
 
-    // Caso de decode (rows = 1) na camada 0: gemv em vez do split-k do prefill.
-    let (hyper_all, _) = load_npy(dumps, "P3/layer_00_prefill_layer_in.npy", FLAT)?;
+    // Caso de decode (rows = 1) nas camadas 0 (sem PLE) e 1 (com PLE): gemv
+    // em vez do split-k do prefill, usando entradas/saídas arquiteturais reais.
     let mut buffers1 = HcBuffers::new(arena, 1)?;
     let mut decode_worst = 0.0f64;
-    for which in ["attn", "mlp"] {
-        let block_rows = check_hc_block(
-            recorder,
-            gpu_pack,
-            cpu_pack,
-            0,
-            which,
-            &hyper_all[..FLAT],
-            1,
-            &mut buffers1,
+    for decode_layer in [0usize, 1usize] {
+        let (layer_in_all, _) = load_npy(
+            dumps,
+            &format!("P3/layer_{decode_layer:02}_prefill_layer_in.npy"),
+            FLAT,
         )?;
-        for row in &block_rows {
-            ensure!(
-                row.pass,
-                "HC decode camada 0 {which}: {} com rel_l2={:.3e} acima de {BLOCK_REL_L2_LIMIT:.1e}",
-                row.tensor,
-                row.rel_l2
-            );
-            decode_worst = decode_worst.max(row.rel_l2);
+        let oracle1 = derive_layer_hc_oracle(
+            cpu_pack,
+            text,
+            decode_layer,
+            &layer_in_all[..FLAT],
+            &ids[..1],
+            1,
+        )?;
+        let specs1: [(&str, &[f32], &[f32], &[f32], &[f32], &[f32]); 2] = [
+            (
+                "attn",
+                &oracle1.hc_attn_in,
+                &oracle1.attn_block_out,
+                &oracle1.attn_mixed_ref,
+                &oracle1.attn_inject_ref,
+                &oracle1.hc_mlp_in,
+            ),
+            (
+                "mlp",
+                &oracle1.hc_mlp_in,
+                &oracle1.mlp_block_out,
+                &oracle1.mlp_mixed_ref,
+                &oracle1.mlp_inject_ref,
+                &oracle1.mlp_written_ref,
+            ),
+        ];
+        for (which, hyper, block_out, mixed_ref, inject_ref, written_ref) in specs1 {
+            let block_rows = check_hc_block(
+                recorder,
+                gpu_pack,
+                decode_layer,
+                which,
+                hyper,
+                block_out,
+                mixed_ref,
+                inject_ref,
+                written_ref,
+                1,
+                &mut buffers1,
+            )?;
+            for row in &block_rows {
+                ensure!(
+                    row.pass,
+                    "HC decode camada {decode_layer} {which}: {} com rel_l2={:.3e} acima de {BLOCK_REL_L2_LIMIT:.1e}",
+                    row.tensor,
+                    row.rel_l2
+                );
+                decode_worst = decode_worst.max(row.rel_l2);
+            }
+            rows.extend(block_rows);
         }
-        rows.extend(block_rows);
     }
 
     let pass = rows.iter().all(|row| row.pass);
@@ -476,19 +752,27 @@ fn hc_parity(
         worst_inject_rel_l2: worst_inject,
         worst_write_rel_l2: worst_write,
         worst_write_block,
+        worst_attn_rel_l2: worst_attn,
+        worst_attn_block,
+        worst_mlp_rel_l2: worst_mlp,
+        worst_mlp_block,
         decode_rows: 1,
         decode_worst_rel_l2: decode_worst,
         limit: BLOCK_REL_L2_LIMIT,
         pass,
     };
     println!(
-        "HC × CPU: {} blocos, pior read {:.3e} ({}), pior inject {:.3e}, pior write {:.3e} ({}), decode(rows=1) {:.3e}",
+        "HC × CPU: {} blocos, pior read {:.3e} ({}), pior inject {:.3e}, pior write {:.3e} ({}), pior attn {:.3e} ({}), pior mlp {:.3e} ({}), decode(rows=1) {:.3e}",
         summary.blocks,
         worst_read,
         summary.worst_read_block,
         worst_inject,
         worst_write,
         summary.worst_write_block,
+        worst_attn,
+        summary.worst_attn_block,
+        worst_mlp,
+        summary.worst_mlp_block,
         decode_worst
     );
     Ok((rows, summary))
@@ -531,29 +815,28 @@ fn top_parity(
     let mut mixed_x = arena.alloc_f32(P3_ROWS * HIDDEN)?;
 
     let mut rows = Vec::new();
-    let tier = rel_l2_tier(BLOCK_REL_L2_LIMIT);
 
-    // ---- 1. mixer em lote (rows = 156)
+    // ---- 1. mixer em lote (rows = 156) — T1 integral
     let mixed156 = sub_f32(&out.mixed, P3_ROWS * HIDDEN)?;
     recorder.begin_step()?;
     top.top_mixer(recorder, &hyper_view, &ws, &mixed156, P3_ROWS)?;
     recorder.commit_and_wait()?;
     let mixed_ref = top_mixer_with_precision(cpu_pack, layer39, P3_ROWS, Precision::Bf16Emu)?;
     let mixer_row = compare(
-        tier,
+        Tier::T1,
         "V4b.top_mixer",
         format!("mixer [256/8192] rows={P3_ROWS}"),
         &mixed_ref,
         mixed156.as_f32(),
     );
     println!(
-        "mixer × CPU: rel_l2={:.3e} (limiar {BLOCK_REL_L2_LIMIT:.1e}) mismatch_frac={:.3e} ulp={}",
-        mixer_row.rel_l2, mixer_row.mismatch_frac, mixer_row.max_ulp_bf16
+        "mixer × CPU: rel_l2={:.3e} mismatch_frac={:.3e} ulp={} pass={}",
+        mixer_row.rel_l2, mixer_row.mismatch_frac, mixer_row.max_ulp_bf16, mixer_row.pass
     );
-    ensure!(mixer_row.pass, "mixer fora do limite de bloco: {mixer_row:?}");
+    ensure!(mixer_row.pass, "mixer fora de T1: {mixer_row:?}");
     rows.push(mixer_row);
 
-    // ---- 2. mixer em decode (rows = 1)
+    // ---- 2. mixer em decode (rows = 1) — T1 integral
     let ws1 = HcWorkspace::new(arena, 1, HIDDEN, STREAMS, LOWRANK)?;
     let hyper1 = sub_f32(&hyper_view, FLAT)?;
     let mixed1 = sub_f32(&out.mixed, HIDDEN)?;
@@ -562,14 +845,17 @@ fn top_parity(
     recorder.commit_and_wait()?;
     let mixed1_ref = top_mixer_with_precision(cpu_pack, &layer39[..FLAT], 1, Precision::Bf16Emu)?;
     let mixer1_row = compare(
-        tier,
+        Tier::T1,
         "V4b.top_mixer",
         "mixer [256/8192] rows=1",
         &mixed1_ref,
         mixed1.as_f32(),
     );
-    println!("mixer × CPU (rows=1): rel_l2={:.3e}", mixer1_row.rel_l2);
-    ensure!(mixer1_row.pass, "mixer rows=1 fora do limite: {mixer1_row:?}");
+    println!(
+        "mixer × CPU (rows=1): rel_l2={:.3e} mismatch_frac={:.3e} ulp={} pass={}",
+        mixer1_row.rel_l2, mixer1_row.mismatch_frac, mixer1_row.max_ulp_bf16, mixer1_row.pass
+    );
+    ensure!(mixer1_row.pass, "mixer rows=1 fora de T1: {mixer1_row:?}");
     let mixer1_rel = mixer1_row.rel_l2;
     rows.push(mixer1_row);
 
@@ -623,53 +909,28 @@ fn top_parity(
         kernels.push(format!("{rows_n}:{kernel}"));
     }
 
-    // ---- 4. cadeia completa (mixer GPU → lm_head GPU → argmax) em 156 posições
-    //
-    // A cadeia é julgada pelo `rel_l2` da paridade por bloco (plano V1 §2), não
-    // pelo T1 de ULP: o mixer tem ≤ 4 ULP BF16 de diferença (ver linha do
-    // mixer acima) e o dot de 2048 termos do lm_head **amplifica ULP só onde
-    // há cancelamento** — um logit com |referência| ≈ 0 e sinal trocado conta
-    // centenas de "ULP" na métrica de distância de bits, sem mover a linha
-    // (`rel_l2` da cadeia ficou 3 ordens abaixo do limite). O fenômeno é o
-    // mesmo que a Emenda E1 trata com pisos medidos e que o juiz da V7
-    // documentou na atenção. A exigência continua rígida: `rel_l2 <= 3e-3`,
-    // `mismatch_frac <= 1e-3` e ULP fora da zona de cancelamento <= 4.
+    // ---- 4. cadeia completa `top_mixer(layer_39_out) → lm_head → argmax` em
+    // 156 posições — julgada em **T1 integral** (`max_ulp_bf16 <= 1`,
+    // `mismatch_frac <= 1e-3`, `rel_l2 <= 3e-3`), sem exceções locais (P1).
     recorder.begin_step()?;
     top.step(recorder, &hyper_view, &ws, &out, &scratch, P3_ROWS)?;
     recorder.commit_and_wait()?;
     let logits_ref = lm_head_with_precision(cpu_pack, &mixed_ref, P3_ROWS, Precision::Bf16Emu)?;
     let logits_gpu = sub_f32(&out.logits, P3_ROWS * top.vocab())?;
     let chain_row = compare(
-        rel_l2_tier(3e-3),
+        Tier::T1,
         "V4b.top_chain",
         format!("mixer+lm_head rows={P3_ROWS}"),
         &logits_ref,
         logits_gpu.as_f32(),
     );
-    // Diagnóstico de cancelamento: maior ULP entre elementos FORA da zona de
-    // cancelamento (|referência| > 1e-3 do maior |logit| da linha).
-    let logit_scale = logits_ref
-        .iter()
-        .fold(0.0f32, |accumulator, &value| accumulator.max(value.abs()));
-    let mut ulp_outside_cancellation = 0u32;
-    for (&reference, &candidate) in logits_ref.iter().zip(logits_gpu.as_f32()) {
-        if reference.abs() > 1e-3 * logit_scale {
-            ulp_outside_cancellation =
-                ulp_outside_cancellation.max(ulp_distance(reference, candidate));
-        }
-    }
     println!(
-        "cadeia topo (GPU) × CPU: rel_l2={:.3e} mismatch_frac={:.3e} ulp={} (máx ulp fora de cancelamento: {ulp_outside_cancellation})",
-        chain_row.rel_l2, chain_row.mismatch_frac, chain_row.max_ulp_bf16
+        "cadeia topo (GPU) × CPU [T1]: rel_l2={:.3e} mismatch_frac={:.3e} ulp={} pass={}",
+        chain_row.rel_l2, chain_row.mismatch_frac, chain_row.max_ulp_bf16, chain_row.pass
     );
     ensure!(
-        chain_row.mismatch_frac <= 1e-3,
-        "cadeia do topo com mismatch_frac={:.3e} acima de 1e-3",
-        chain_row.mismatch_frac
-    );
-    ensure!(
-        ulp_outside_cancellation <= 4,
-        "cadeia do topo com ULP {ulp_outside_cancellation} fora da zona de cancelamento"
+        chain_row.pass,
+        "cadeia do topo fora de T1 integral: {chain_row:?} (rel_l2<=3e-3, mismatch_frac<=1e-3, ulp<=1)"
     );
     rows.push(chain_row.clone());
 
@@ -763,6 +1024,8 @@ fn top_parity(
         logits_mismatch_frac: worst_mismatch,
         logits_max_ulp_bf16: worst_ulp,
         chain_rel_l2: chain_row.rel_l2,
+        chain_mismatch_frac: chain_row.mismatch_frac,
+        chain_max_ulp_bf16: chain_row.max_ulp_bf16,
         kernels,
         limit: 3e-3,
         // `rows` já contém mixer (2), lm_head (6), cadeia e argmax.
@@ -1068,16 +1331,22 @@ fn run_parent() -> Result<()> {
 
     println!(
         "=== V4b gate (N = {RUN_REPETITIONS} processos, mediana) ===\n\
-         HC × CPU     : {} blocos ({} linhas), pior read {:.3e}, pior write {:.3e} (limiar {:.1e}); decode(rows=1) {:.3e}\n\
+         HC × CPU     : {} blocos ({} linhas), pior read {:.3e} ({}), pior write {:.3e} ({}), pior attn {:.3e} ({}), pior mlp {:.3e} ({}) (limiar {:.1e}); decode(rows=1) {:.3e}\n\
          mixer × CPU  : {:.3e} (decode {:.3e})\n\
-         logits × CPU : pior rel_l2 {:.3e} em rows={} (mismatch {:.3e}, ulp {}); cadeia {:.3e}\n\
+         logits × CPU : pior rel_l2 {:.3e} em rows={} (mismatch {:.3e}, ulp {}); cadeia T1 rel_l2={:.3e} mismatch={:.3e} ulp={}\n\
          argmax       : {}/{} posições iguais à CPU (× MLX {}/{})\n\
          determinismo : bit-idêntico = {}\n\
          topo decode  : {top_head_us:.1} µs/passo (mixer {mixer_us:.1}, lm_head {lm_head_us:.1}, argmax {argmax_us:.1}); lote 156 = {batch_us:.1} µs",
         blocks.blocks,
         blocks.rows,
         blocks.worst_read_rel_l2,
+        blocks.worst_read_block,
         blocks.worst_write_rel_l2,
+        blocks.worst_write_block,
+        blocks.worst_attn_rel_l2,
+        blocks.worst_attn_block,
+        blocks.worst_mlp_rel_l2,
+        blocks.worst_mlp_block,
         BLOCK_REL_L2_LIMIT,
         blocks.decode_worst_rel_l2,
         top.mixer_rel_l2,
@@ -1087,6 +1356,8 @@ fn run_parent() -> Result<()> {
         top.logits_mismatch_frac,
         top.logits_max_ulp_bf16,
         top.chain_rel_l2,
+        top.chain_mismatch_frac,
+        top.chain_max_ulp_bf16,
         argmax.matched_vs_cpu,
         argmax.positions,
         argmax.matched_vs_mlx,
@@ -1111,7 +1382,8 @@ fn run_parent() -> Result<()> {
     let top_worst = top
         .mixer_rel_l2
         .max(top.mixer_rel_l2_decode)
-        .max(top.logits_worst_rel_l2);
+        .max(top.logits_worst_rel_l2)
+        .max(top.chain_rel_l2);
     let bench = BenchArtifact {
         test: "v4b_hc_top".to_string(),
         pack: repo_relative(&pack_dir),
@@ -1259,88 +1531,4 @@ fn library_and_shapes_are_sane() {
     }
     assert!(!gpu::blk_hc::KERNEL_SOURCE.is_empty());
     assert!(!gpu::blk_top::KERNEL_SOURCE.is_empty());
-}
-
-#[test]
-#[ignore]
-fn diag_top_mixer_stages() {
-    use model::mlx_emu::{dense, emu};
-    use model::precision::round_bf16;
-
-    let pack_dir = pack_path().unwrap();
-    let dumps = dumps_path().unwrap();
-    let ctx = MetalContext::new().unwrap();
-    let cpu_pack = loader::Pack::open(&pack_dir).unwrap();
-    let gpu_pack = GpuPack::open(&ctx, &pack_dir).unwrap();
-    let pipelines = pipeline_cache(&ctx).unwrap();
-    let device = ctx.device.clone();
-    let mut arena = Arena::new(&device);
-    let mut recorder = Recorder::new(&ctx, &pipelines);
-
-    let (layer39, _) = load_npy(&dumps, "P3/layer_39_prefill_layer_out.npy", FLAT).unwrap();
-    let layer39 = &layer39[..P3_ROWS * FLAT];
-
-    let top = TopHead::open(&gpu_pack).unwrap();
-    let ws = HcWorkspace::new(&mut arena, P3_ROWS, HIDDEN, STREAMS, LOWRANK).unwrap();
-    let out = TopOutputs::new(&mut arena, P3_ROWS, HIDDEN, top.vocab()).unwrap();
-    let mut hyper_view = arena.alloc_f32(P3_ROWS * FLAT).unwrap();
-    hyper_view.fill_f32(layer39);
-    let mixed156 = sub_f32(&out.mixed, P3_ROWS * HIDDEN).unwrap();
-    recorder.begin_step().unwrap();
-    top.top_mixer(&mut recorder, &hyper_view, &ws, &mixed156, P3_ROWS).unwrap();
-    recorder.commit_and_wait().unwrap();
-
-    // CPU stage by stage
-    let base = "language_model.model.hyper_connection_mixer";
-    let (nf, _) = cpu_pack.tensor(&format!("{base}.hc_norm.weight")).unwrap();
-    let nb = nf.view_bytes(&format!("{base}.hc_norm.weight")).unwrap();
-    let norm_w: Vec<f32> = nb
-        .chunks_exact(2)
-        .map(|b| half::bf16::from_bits(u16::from_le_bytes([b[0], b[1]])).to_f32())
-        .collect();
-    let mut normed_ref = vec![0.0f32; layer39.len()];
-    for (inp, outp) in layer39.chunks_exact(FLAT).zip(normed_ref.chunks_exact_mut(FLAT)) {
-        outp.copy_from_slice(&emu::grouped_rms_norm(inp, &norm_w, HIDDEN, 1e-6));
-    }
-    let m_normed = metrics(&normed_ref, ws.normed.as_f32());
-    println!("stage 1 normed: mm={:.3e} ulp={} rel={:.3e}", m_normed.mismatch_frac, m_normed.max_ulp_bf16, m_normed.rel_l2);
-    for (i, (&a, &b)) in normed_ref.iter().zip(ws.normed.as_f32()).enumerate() {
-        if a.to_bits() != b.to_bits() {
-            println!("  normed diff at idx={i} (row={} stream={} col={}): ref={a} ({:#x}) gpu={b} ({:#x})",
-                i / FLAT, (i % FLAT) / HIDDEN, i % HIDDEN, a.to_bits(), b.to_bits());
-        }
-    }
-
-    let down_mat = dense::DenseMat::from_pack(&cpu_pack, &format!("{base}.input_mix_weight_down")).unwrap();
-    let mut mix_ref = dense::matmul(&down_mat, &normed_ref, P3_ROWS);
-    for v in &mut mix_ref { *v = emu::silu_bf16(round_bf16(*v / 4.0)); }
-    let m_mix = metrics(&mix_ref, ws.mix.as_f32());
-    println!("stage 2-3 mix: mm={:.3e} ulp={} rel={:.3e}", m_mix.mismatch_frac, m_mix.max_ulp_bf16, m_mix.rel_l2);
-    for (i, (&a, &b)) in mix_ref.iter().zip(ws.mix.as_f32()).enumerate() {
-        if a.to_bits() != b.to_bits() {
-            println!("  mix diff at idx={i} (row={} col={}): ref={a} ({:#x}) gpu={b} ({:#x})",
-                i / LOWRANK, i % LOWRANK, a.to_bits(), b.to_bits());
-        }
-    }
-
-    let up_mat = dense::DenseMat::from_pack(&cpu_pack, &format!("{base}.input_mix_weight_up")).unwrap();
-    let mut up_ref = dense::matmul(&up_mat, &mix_ref, P3_ROWS);
-    let mut gates_ref = up_ref.clone();
-    for v in &mut gates_ref { *v = emu::sigmoid_bf16(*v); }
-    let m_gates = metrics(&gates_ref, ws.gates.as_f32());
-    println!("stage 4-5 gates: mm={:.3e} ulp={} rel={:.3e}", m_gates.mismatch_frac, m_gates.max_ulp_bf16, m_gates.rel_l2);
-    for (i, (&a, &b)) in gates_ref.iter().zip(ws.gates.as_f32()).enumerate() {
-        if a.to_bits() != b.to_bits() {
-            println!("  gates diff at idx={i} (row={} col={}): up_ref={} ({:#x}) ref={a} ({:#x}) gpu={b} ({:#x})",
-                i / FLAT, i % FLAT, up_ref[i], up_ref[i].to_bits(), a.to_bits(), b.to_bits());
-        }
-    }
-
-    let prod_ref: Vec<f32> = gates_ref.iter().zip(&normed_ref).map(|(&g, &n)| round_bf16(g * n)).collect();
-    let m_prod = metrics(&prod_ref, ws.product.as_f32());
-    println!("stage 6 product: mm={:.3e} ulp={} rel={:.3e}", m_prod.mismatch_frac, m_prod.max_ulp_bf16, m_prod.rel_l2);
-
-    let mixed_ref = top_mixer_with_precision(&cpu_pack, layer39, P3_ROWS, Precision::Bf16Emu).unwrap();
-    let m_mixed = metrics(&mixed_ref, mixed156.as_f32());
-    println!("stage 7 mixed: mm={:.3e} ulp={} rel={:.3e}", m_mixed.mismatch_frac, m_mixed.max_ulp_bf16, m_mixed.rel_l2);
 }

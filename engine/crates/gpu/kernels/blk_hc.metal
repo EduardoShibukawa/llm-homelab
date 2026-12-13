@@ -42,9 +42,11 @@ inline float hc_round_bf16(float value) {
 }
 
 /// `mlx_emu::emu::sigmoid_bf16` (eager): `1/(1+exp(|x|))` com cada passo
-/// arredondado em BF16.
+/// arredondado em BF16. Usa `precise::exp` para evitar a divergência de 1 ULP
+/// do `exp` padrão do Metal em `x = -6.84375` (`exp(6.84375) = 938.000048`,
+/// 1 ULP f32 acima do ponto médio BF16 `938.0`).
 inline float hc_sigmoid_bf16(float value) {
-    const float exponential = hc_round_bf16(exp(abs(value)));
+    const float exponential = hc_round_bf16(precise::exp(abs(value)));
     const float denominator = hc_round_bf16(1.0f + exponential);
     const float reciprocal = hc_round_bf16(1.0f / denominator);
     if (value < 0.0f) return reciprocal;
@@ -69,6 +71,18 @@ kernel void k_hc_down_silu(
     if (tid >= n) return;
     const float scaled = hc_round_bf16(x[tid] / (float)n_streams);
     y[tid] = hc_round_bf16(scaled * hc_sigmoid_compiled(scaled));
+}
+
+/// `gates = mx.sigmoid(up(mix))` (eager): `hc_sigmoid_bf16`, elemento a
+/// elemento (entrada `[rows, flat]`). Substitui `k_elem::sigmoid` nesta cadeia
+/// para eliminar a divergência de 1 ULP do `exp` não-`precise` em `-6.84375`.
+kernel void k_hc_sigmoid(
+    device const float* x [[buffer(0)]],
+    device float*       y [[buffer(1)]],
+    constant uint&      n [[buffer(2)]],
+    uint tid [[thread_position_in_grid]]) {
+    if (tid >= n) return;
+    y[tid] = hc_sigmoid_bf16(x[tid]);
 }
 
 /// `inject = 2.0 * mx.sigmoid(block_inject(normed) / hc_count)` — sigmoid

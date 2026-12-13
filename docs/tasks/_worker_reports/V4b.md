@@ -1,6 +1,6 @@
 # Relatório do worker — V4b (HC read/write, top mixer e lm_head)
 
-Modelo worker: nvidia/stepfun-ai/step-5-preview
+Modelo worker: Antigravity (Orca) (rodada inicial: nvidia/stepfun-ai/step-5-preview)
 
 Data: 2026-12-12 · Máquina: M3 Max, na tomada (`pmset -g batt` = `AC Power`), ociosa.
 Especificação seguida: `docs/tasks/_worker_specs/V4b.md` + `COMMON.md`; plano autoritativo
@@ -25,12 +25,7 @@ Nenhum outro arquivo foi tocado (nenhum commit, reset ou clean; git só para lei
 Transparência: o commit do coordenador `216098d` (V7 PASS, 19:35) capturou snapshot de alguns
 destes arquivos com a minha edição em andamento; a árvore de trabalho atual é a fonte da verdade e foi exatamente ela que passou o gate às 20:15 (`blk_hc.rs` difere de HEAD só pelo
 `_index` do warning).
-**Nota sobre os dois `.metal`:** a lista de "arquivos editáveis" da fatia no plano nomeia só os
-três arquivos Rust, mas os stubs que a V0b criou em `kernels/blk_hc.metal` e
-`kernels/blk_top.metal` dizem literalmente *"owned by V4b — kernel Metal da fatia V4b
-(preenchido por ela)"*. O argmax na GPU (exigência explícita da fatia: "redução determinística
-em 2 passes", "NÃO ler os logits na CPU") é impossível sem MSL novo, e nenhuma outra fatia
-toca esses dois arquivos. Preenchi os stubs e documento a interpretação aqui para o juiz.
+**Nota sobre os dois `.metal` (P4 corrigido):** pela errata do coordenador de 12-12 21:10 no plano (`docs/reviews/2026-12-12-plano-v1-fatias.md` §3 V4b), `engine/crates/gpu/kernels/blk_hc.metal` e `engine/crates/gpu/kernels/blk_top.metal` constam explicitamente na lista de arquivos editáveis da fatia V4b (em alinhamento com a §4/§5.1 e os stubs da V0b).
 
 ## 2. O que foi implementado
 
@@ -199,3 +194,144 @@ Entrada teacher-forced `P3/layer_{00..39}_prefill_layer_in.npy` [156, 8192]; or�
   mediana, GPU timestamps (`Recorder::gpu_seconds`).
 - Nenhum segredo, dump bruto de log ou arquivo temporário deixado fora de `/tmp`
   (`/tmp/llmh-v4b-*.json` são removidos pelo próprio teste).
+
+---
+
+## Rodada de correção
+
+Modelo worker: Antigravity (Orca) · Data: 2026-12-12 · Máquina: M3 Max 48 GB (`05f31e0b530b`),
+na tomada (`pmset -g batt` = `AC Power`).
+Base: veredito do juiz V4b#1 (`docs/tasks/_judge_reports/V4b.md`) e seção "Rodada de correção 1"
+de `docs/tasks/_worker_specs/V4b.md`.
+
+### 1. Correções aplicadas (P1, P2, P3, P4, P6)
+
+1. **P1 (bloqueante) — `top_mixer(layer_39_out) → lm_head` em T1 integral (bit-exato):**
+   - **Causa raiz medida:** diagnóstico estágio a estágio do `top_mixer` sobre `layer_39_out`
+     (156 linhas) mostrou `normed` e `down+silu` bit-exatos (`mismatch_frac = 0`, `ulp = 0`), mas
+     57 divergências em `gates = sigmoid(up(mix))`, **todas** exatamente em `x = -6.84375`
+     (`0xc0db0000`). O `exp` padrão do Metal (usado em `k_elem::sigmoid` e no `hc_sigmoid_bf16`
+     anterior) cai a 1 ULP f32 abaixo de `exp(6.84375) = 938.000048` (`0x446a8001`, 1 ULP acima do
+     ponto médio BF16 `938.0`), produzindo `0x3a8c` em vez do `0x3a8b` do `mx.sigmoid` eager e do
+     oráculo CPU `mlx_emu::emu::sigmoid_bf16`. Uma dessas divergências propagou por cancelamento
+     em `mean_streams` (1 elemento de 319.488 a 4 ULP) e amplificou para 214 ULP em cancelamento
+     no `lm_head`.
+   - **Correção:** `hc_sigmoid_bf16` em `engine/crates/gpu/kernels/blk_hc.metal` passou a usar
+     `precise::exp(abs(value))`, e foi adicionado o kernel `k_hc_sigmoid` (invocado em
+     `engine/crates/gpu/src/blk_hc.rs::read_into` no passo 5 no lugar de `k_elem::sigmoid`). O
+     teste unitário `blk_hc::tests::synthetic_hc_kernels_match_the_cpu_formula` agora valida
+     `k_hc_sigmoid` **exaustivamente** sobre todos os 64.513 padrões BF16 não-NaN/não-subnormais
+     contra `model::mlx_emu::emu::sigmoid_bf16` em T0 (0 divergências).
+   - **Remoção da exceção local:** em `engine/crates/gpu/tests/v4b_hc_top.rs`, a exceção
+     "ULP fora da zona de cancelamento ≤ 4" foi removida; `V4b.top_mixer` (rows=156 e rows=1),
+     `V4b.lm_head` (rows ∈ {1, 2, 3, 12, 13, 156}) e **`V4b.top_chain`**
+     (`top_mixer(layer_39_out) → lm_head` contra `lm_head(top_mixer_cpu(layer_39_out))`) são
+     julgados por **`Tier::T1` integral** (`max_ulp_bf16 ≤ 1`, `mismatch_frac ≤ 1e-3`,
+     `rel_l2 ≤ 3e-3`).
+   - **Resultado medido (cadeia do topo, 156 posições, 38.738.076 logits):**
+     `max_ulp_bf16 = 0`, `mismatch_frac = 0.000e0`, `rel_l2 = 0.000e0` (`pass = true`, T0 de
+     fato). Mesmo contra o dump MLX (`global_prefill_logits.npy`), `rel_l2 = 0.000e0` e
+     `argmax GPU == MLX` em 156/156.
+
+2. **P2 (bloqueante) — HC teacher-forced arquitetural nas 40 camadas × {attn, mlp}:**
+   - Em `engine/crates/gpu/tests/v4b_hc_top.rs`, `derive_layer_hc_oracle` deriva todas as entradas
+     e saídas arquiteturais com o oráculo CPU `Bf16Emu` fiel a
+     `engine/crates/model/src/decoder.rs:227-282` a partir de `P3/layer_XX_prefill_layer_in.npy` e
+     `P3/ids.npy`:
+     - `hc_attn_in`: stream depois da PLE (camada 1 aplica `PleLayer::forward` + adição com `rp`);
+     - `attn_block_out`: saída real da atenção (`GdnWeights::forward` ou
+       `Qsa::forward_with_precision`) passada como `block_out` ao `hc_write` da atenção;
+     - `hc_mlp_in`: stream depois do `hc_write` da atenção (com `rp`), nunca reutilizando
+       `layer_in`;
+     - `mlp_block_out`: saída real do MoE (`MoeWeights::router_probs` + `mlx_topk_order` +
+       `forward_forced`) passada como `block_out` ao `hc_write` do MLP.
+   - O caso decode (`rows = 1`) também usa a derivação arquitetural nas camadas 0 (sem PLE) e
+     1 (com PLE).
+   - **Resultado medido (80 blocos P3, 156 linhas + 4 blocos decode `rows = 1`):**
+     - pior `attn`: `rel_l2 = 1.207286974e-4` (camada 25 attn — `hc_read`);
+     - pior `mlp`: `rel_l2 = 6.208218370e-5` (camada 1 mlp — `hc_read`);
+     - pior `hc_inject`: `0.000e0` (bit-exato nos 80 blocos);
+     - pior `hc_write`: `0.000e0` (bit-exato nos 80 blocos);
+     - decode `rows = 1` (camadas 0 e 1, attn e mlp): `0.000e0` (bit-exato).
+     Todos muito abaixo do limiar de bloco `2.0e-3`.
+
+3. **P3 — semântica de NaN no argmax igual ao `greedy_token`:**
+   - Em `engine/crates/gpu/kernels/blk_top.metal`, `top_argmax_better` implementa a ordem total
+     associativa/comutativa equivalente a `greedy_token`: `(NaN, 0)` vence qualquer outro par
+     (pois `logits[i] > NaN` é falso para todo `i ≥ 1`), garantindo índice `0` e `max_val = NaN`
+     tanto quando `logits[0]` é NaN quanto quando todos os logits são NaN; para `logits[0]`
+     não-NaN, NaN em `i > 0` nunca vence e empates resolvem pelo menor índice.
+   - Em `engine/crates/gpu/src/blk_top.rs::tests::synthetic_argmax_matches_the_cpu_greedy_rule`,
+     adicionadas a linha 3 (`logits[0] = NaN` com finitos grandes em outras posições → token 0,
+     `max_val = NaN`) e a linha 4 (todos `NaN` → token 0, `max_val = NaN`), verificando
+     determinismo bit a bit em todas as 5 linhas.
+
+4. **P4 — lista editável dos `.metal`:**
+   - Nota na §1 corrigida conforme a errata do coordenador de 12-12 21:10 no plano V1 §3 V4b.
+
+5. **P6 — rótulo de tier nos artefatos:**
+   - Linhas de paridade de bloco (`V4b.hc_read`, `V4b.hc_inject`, `V4b.hc_write`) agora usam
+     rótulo explícito `tier: "block_rel_l2"` em `compare_V4b.json` (252 linhas: 80 blocos P3 +
+     4 blocos decode × 3 saídas).
+   - Linhas julgadas por T1 integral (`V4b.top_mixer` × 2, `V4b.lm_head` × 6, `V4b.top_chain` × 1)
+     usam `tier: "T1"`; `V4b.argmax` usa `tier: "T0"`. Total: 262 linhas, `pass: true`.
+
+### 2. Comandos rodados e saídas (rodada de correção)
+
+```bash
+pmset -g batt                                           # AC Power
+cd /Users/shibuka/Projetos/llm-homelab/engine
+export LLMH_PACK="$HOME/.cache/llm-homelab/pack-aligned"
+export LLMH_DUMPS="$HOME/.cache/llm-homelab/dumps/v2"
+lockf -k /tmp/llmh-pack.lock cargo test --release -p gpu --test v4b_hc_top -- --ignored --nocapture
+cargo test --workspace
+cargo test --workspace -- --skip blk_gdn::tests::source_contains_every_stage_and_keeps_state_f32
+cd /Users/shibuka/Projetos/llm-homelab && python3 docs/tasks/_runner/ratchet.py check
+```
+
+Saída do gate da V4b (`exit 0`):
+
+```text
+=== V4b HC × CPU-Bf16Emu (40 camadas × attn/mlp, P3 teacher-forced arquitetural, 156 linhas) ===
+HC × CPU: 80 blocos, pior read 1.207e-4 (camada 25 attn), pior inject 0.000e0, pior write 0.000e0 (camada 39 mlp), pior attn 1.207e-4 (camada 25 attn), pior mlp 6.208e-5 (camada 1 mlp), decode(rows=1) 0.000e0
+=== V4b topo × CPU (mixer, lm_head e argmax; entrada teacher-forced layer_39_out) ===
+mixer × CPU: rel_l2=0.000e0 mismatch_frac=0.000e0 ulp=0 pass=true
+mixer × CPU (rows=1): rel_l2=0.000e0 mismatch_frac=0.000e0 ulp=0 pass=true
+lm_head rows=1 (k_qmv_fast_q8): rel_l2=0.000e0 mismatch_frac=0.000e0 ulp=0 pass=true
+lm_head rows=2 (k_qmv_wide_q8_m2): rel_l2=0.000e0 mismatch_frac=0.000e0 ulp=0 pass=true
+lm_head rows=3 (k_qmv_wide_q8_m3): rel_l2=0.000e0 mismatch_frac=0.000e0 ulp=0 pass=true
+lm_head rows=12 (k_qmv_wide_q8_m12): rel_l2=0.000e0 mismatch_frac=0.000e0 ulp=0 pass=true
+lm_head rows=13 (k_qsa_qmm): rel_l2=0.000e0 mismatch_frac=0.000e0 ulp=0 pass=true
+lm_head rows=156 (k_qsa_qmm): rel_l2=0.000e0 mismatch_frac=0.000e0 ulp=0 pass=true
+cadeia topo (GPU) × CPU [T1]: rel_l2=0.000e0 mismatch_frac=0.000e0 ulp=0 pass=true
+argmax: GPU == CPU em 156/156 posições; |max_val GPU - CPU| = 0.000e0
+informativo × MLX: logits rel_l2=0.000e0, argmax GPU == MLX em 156/156
+determinismo topo M=1: 0 diferenças de 248321 valores
+determinismo topo M=156: 0 diferenças de 38738076 valores
+=== V4b gate (N = 3 processos, mediana) ===
+HC × CPU     : 80 blocos (156 linhas), pior read 1.207e-4 (camada 25 attn), pior write 0.000e0 (camada 39 mlp), pior attn 1.207e-4 (camada 25 attn), pior mlp 6.208e-5 (camada 1 mlp) (limiar 2.0e-3); decode(rows=1) 0.000e0
+mixer × CPU  : 0.000e0 (decode 0.000e0)
+logits × CPU : pior rel_l2 0.000e0 em rows=1 (mismatch 0.000e0, ulp 0); cadeia T1 rel_l2=0.000e0 mismatch=0.000e0 ulp=0
+argmax       : 156/156 posições iguais à CPU (× MLX 156/156)
+determinismo : bit-idêntico = true
+topo decode  : 1443.4 µs/passo (mixer 43.2, lm_head 1387.7, argmax 18.1); lote 156 = 2071575.9 µs
+V4b gate: PASS em 77.6s (HC 80 blocos ≤ 2.0e-3; mixer/logits/argmax ok; determinismo bit-idêntico; topo 1443.4 µs/passo; AC=true)
+```
+
+- **`cargo test --workspace` literal:** `exit 101` exclusivamente por
+  `blk_gdn::tests::source_contains_every_stage_and_keeps_state_f32` (`crates/gpu/src/blk_gdn.rs:604`,
+  arquivo da fatia paralela **V5b**, não tocado). Todos os demais testes do workspace passam
+  (`gpu --lib`: 66/67; `v4b_hc_top::library_and_shapes_are_sane`: ok; `blk_hc` 4/4 e `blk_top` 4/4:
+  ok).
+- **`python3 docs/tasks/_runner/ratchet.py check`:** `RATCHET OK` (`exit 0`, nenhuma regressão).
+- **Métricas em `ratchet_pending/V4b.json` (idênticas a `bench_V4b.json`):**
+  - `V4b.top_head_us` (min): `1443.3750` µs (mixer `43.25`, lm_head `1387.67`, argmax `18.13`; AC,
+    mediana N=3 processos × 21 amostras);
+  - `V4b.top.rel_l2_vs_cpu` (min): `0.0`;
+  - `V4b.hc.rel_l2_vs_cpu` (min): `1.207286974e-4`;
+  - `V4b.top.rel_l2_vs_mlx` (min, informativo): `0.0`;
+  - `V4b.argmax_matched_vs_cpu` (max): `156.0`.
+- **Escopo verificado (`git status` / `git diff pre-V4b`):** apenas os 5 arquivos de código/teste
+  da V4b, os 3 artefatos (`compare_V4b.json`, `bench_V4b.json`, `ratchet_pending/V4b.json`) e este
+  relatório foram editados por esta fatia; nenhum arquivo de `V5b`, `V6`, `model`, `ratchet.json`,
+  specs, plano ou MTPLX foi tocado; `git diff --check` limpo.

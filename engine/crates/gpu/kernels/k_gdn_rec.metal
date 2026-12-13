@@ -74,6 +74,45 @@ inline float gdn_exp_df(float x) {
     return gdn_df_mul_float(sum, exp2(nf)).hi;
 }
 
+/// Recompute q/k normalization with the correctly rounded precise rsqrt.
+/// V5a already copied v; this kernel only overwrites q_l2/q/k. The reduction
+/// layout is identical (32 lanes, four contiguous values, simd_sum).
+kernel void k_gdn_l2norm_precise(
+    device const float* x     [[buffer(0)]],
+    device float*       q_l2  [[buffer(1)]],
+    device float*       q     [[buffer(2)]],
+    device float*       k     [[buffer(3)]],
+    constant float&     q_scale [[buffer(4)]],
+    constant float&     eps   [[buffer(5)]],
+    uint tgid [[threadgroup_position_in_grid]],
+    uint lane [[thread_index_in_simdgroup]])
+{
+    const uint row = tgid / GDN_KEY_HEADS;
+    const uint head = tgid % GDN_KEY_HEADS;
+    const uint q_base = row * GDN_CONV_DIM + head * GDN_HEAD_DIM;
+    const uint k_base = row * GDN_CONV_DIM + GDN_KEY_DIM + head * GDN_HEAD_DIM;
+    const uint start = lane * 4u;
+    float q_acc = 0.0f;
+    float k_acc = 0.0f;
+    #pragma unroll
+    for (uint i = 0u; i < 4u; ++i) {
+        const float q_value = x[q_base + start + i];
+        const float k_value = x[k_base + start + i];
+        q_acc += q_value * q_value;
+        k_acc += k_value * k_value;
+    }
+    const float q_inverse = precise::rsqrt(simd_sum(q_acc) + eps);
+    const float k_inverse = precise::rsqrt(simd_sum(k_acc) + eps);
+    const uint out_base = row * GDN_KEY_DIM + head * GDN_HEAD_DIM + start;
+    #pragma unroll
+    for (uint i = 0u; i < 4u; ++i) {
+        const float q_normalized = gdn_round_bf16(x[q_base + start + i] * q_inverse);
+        q_l2[out_base + i] = q_normalized;
+        q[out_base + i] = gdn_round_bf16(q_scale * q_normalized);
+        k[out_base + i] = gdn_round_bf16(x[k_base + start + i] * k_inverse);
+    }
+}
+
 /// Recompute compute_g with the precise f32 transcendental used by the CPU
 /// oracle. V5a's BF16 materializations (a+dt_bias and softplus) are reused;
 /// this only removes f32 exp drift before the long recurrent chain.

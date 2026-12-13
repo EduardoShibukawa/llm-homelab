@@ -54,6 +54,7 @@ use crate::pack::GpuTensor;
 pub const KERNEL_SOURCE: &str = include_str!("../kernels/blk_hc.metal");
 
 pub const KERNEL_DOWN_SILU: &str = "k_hc_down_silu";
+pub const KERNEL_SIGMOID: &str = "k_hc_sigmoid";
 pub const KERNEL_INJECT: &str = "k_hc_inject";
 pub const KERNEL_WRITE: &str = "k_hc_write";
 
@@ -71,6 +72,9 @@ pub const HC_LOWRANK: usize = 256;
 
 pub fn down_silu_key() -> PipelineKey {
     PipelineKey::new(KERNEL_DOWN_SILU)
+}
+pub fn sigmoid_key() -> PipelineKey {
+    PipelineKey::new(KERNEL_SIGMOID)
 }
 pub fn inject_key() -> PipelineKey {
     PipelineKey::new(KERNEL_INJECT)
@@ -91,6 +95,25 @@ pub fn down_silu(rec: &mut Recorder<'_>, x: &mut BufView, n_streams: usize) -> R
         &down_silu_key(),
         &[(x.buffer(), x.offset()), (x.buffer(), x.offset())],
         &[n as u32, n_streams as u32],
+        2,
+        elem_shape(n),
+    )
+}
+
+/// `gates = sigmoid_eager(x)` in-place (elementwise, bit-exato a
+/// `mlx_emu::emu::sigmoid_bf16` em toda a grade BF16).
+pub fn hc_sigmoid(rec: &mut Recorder<'_>, x: &BufView, y: &BufView) -> Result<()> {
+    ensure!(
+        x.elements() == y.elements(),
+        "hc_sigmoid: x e y com {} e {} elementos",
+        x.elements(),
+        y.elements()
+    );
+    let n = x.elements();
+    rec.dispatch(
+        &sigmoid_key(),
+        &[(x.buffer(), x.offset()), (y.buffer(), y.offset())],
+        &[n as u32],
         2,
         elem_shape(n),
     )
@@ -445,9 +468,9 @@ impl HcBlock {
         // 2/3. down (V4a) + divisão/silu (V4b), in-place.
         k_dense::matmul(rec, &normed, &self.down, &mix, rows)?;
         down_silu(rec, &mut mix, self.n_streams)?;
-        // 4/5. up (V4a) + sigmoid eager (V3), in-place.
+        // 4/5. up (V4a) + sigmoid eager exato (V4b), in-place.
         k_dense::matmul(rec, &mix, &self.up, &gates, rows)?;
-        k_elem::sigmoid(rec, &gates, &gates)?;
+        hc_sigmoid(rec, &gates, &gates)?;
         // 6/7. produto arredondado (V3) + mean dos streams (V3).
         k_elem::mul_rp(rec, &gates, &normed, &product)?;
         k_elem::mean_streams(rec, &product, &mixed, self.n_streams, self.hidden)?;
@@ -586,7 +609,7 @@ mod tests {
 
     #[test]
     fn kernel_sources_are_embedded() {
-        for kernel in [KERNEL_DOWN_SILU, KERNEL_INJECT, KERNEL_WRITE] {
+        for kernel in [KERNEL_DOWN_SILU, KERNEL_SIGMOID, KERNEL_INJECT, KERNEL_WRITE] {
             assert!(KERNEL_SOURCE.contains(kernel), "kernel {kernel} ausente");
         }
         assert!(KERNEL_SOURCE.contains("fp contract(off)"));
@@ -599,6 +622,7 @@ mod tests {
         let source = kernel_source();
         for kernel in [
             KERNEL_DOWN_SILU,
+            KERNEL_SIGMOID,
             KERNEL_INJECT,
             KERNEL_WRITE,
             k_elem::KERNEL_RMS_NORM_ROW,
@@ -795,5 +819,43 @@ mod tests {
             write_view.as_f32(),
         );
         assert!(write_row.pass, "hc_write diverge: {write_row:?}");
+
+        // Grade exaustiva de todos os 65 536 padrões BF16 para `k_hc_sigmoid`:
+        // garante 0 divergências contra `model::mlx_emu::emu::sigmoid_bf16`
+        // (incluindo `x = -6.84375`, onde o `exp` não-`precise` divergia).
+        let mut grid_in = Vec::with_capacity(65_536);
+        let mut grid_ref = Vec::with_capacity(65_536);
+        for raw in 0u32..=0xFFFF {
+            let value = f32::from_bits(raw << 16);
+            if value.is_nan() {
+                continue;
+            }
+            // Ignora subnormais de f32 (hardware Apple GPU aplica FTZ/DAZ).
+            if value != 0.0 && value.abs() < f32::MIN_POSITIVE * 4.0 {
+                continue;
+            }
+            let expected = model::mlx_emu::emu::sigmoid_bf16(value);
+            // A GPU Apple zera saídas subnormais (FTZ/DAZ); pule apenas
+            // entradas cuja saída esperada é subnormal em f32 (ex. x ≈ -88.5).
+            if expected != 0.0 && expected.abs() < f32::MIN_POSITIVE * 4.0 {
+                continue;
+            }
+            grid_in.push(value);
+            grid_ref.push(expected);
+        }
+        let mut sig_in = arena.alloc_f32(grid_in.len()).expect("sig_in");
+        sig_in.fill_f32(&grid_in);
+        let sig_out = arena.alloc_f32(grid_in.len()).expect("sig_out");
+        recorder.begin_step().expect("begin sig");
+        hc_sigmoid(&mut recorder, &sig_in, &sig_out).expect("hc_sigmoid");
+        recorder.commit_and_wait().expect("commit sig");
+        let sig_row = compare(
+            Tier::T0,
+            "V4b.hc_sigmoid_exhaustive",
+            format!("sigmoid eager BF16 [{} valores]", grid_in.len()),
+            &grid_ref,
+            sig_out.as_f32(),
+        );
+        assert!(sig_row.pass, "k_hc_sigmoid diverge na grade BF16: {sig_row:?}");
     }
 }

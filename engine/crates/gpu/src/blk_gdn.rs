@@ -35,11 +35,16 @@ pub const GDN_CHECKPOINT_LEN: usize = GDN_CONV_STATE_LEN + GDN_REC_STATE_LEN;
 pub const REC_KERNEL_SOURCE: &str = include_str!("../kernels/k_gdn_rec.metal");
 pub const KERNEL_RECURRENCE: &str = "k_gdn_recurrence";
 pub const KERNEL_COMPUTE_G_PRECISE: &str = "k_gdn_compute_g_precise";
+pub const KERNEL_L2NORM_PRECISE: &str = "k_gdn_l2norm_precise";
 pub const KERNEL_CONV_CHECKPOINTS: &str = "k_gdn_conv_checkpoints";
 pub const KERNEL_SIGMOID_GATE: &str = "k_gdn_sigmoid_gate";
 
 pub fn recurrence_key() -> PipelineKey {
     PipelineKey::new(KERNEL_RECURRENCE)
+}
+
+pub fn l2norm_precise_key() -> PipelineKey {
+    PipelineKey::new(KERNEL_L2NORM_PRECISE)
 }
 
 pub fn compute_g_precise_key() -> PipelineKey {
@@ -191,6 +196,7 @@ impl BlkGdn {
         let k = prefix_f32(&ws.k, rows * GDN_KEY_DIM)?;
         let v = prefix_f32(&ws.v, rows * GDN_VALUE_DIM)?;
         k_gdn::split_l2norm(rec, &activated, &q_l2, &q, &k, &v)?;
+        l2norm_precise(rec, &activated, &q_l2, &q, &k, rows)?;
         let g = prefix_f32(&ws.g, rows * GDN_VALUE_HEADS)?;
         let beta = prefix_f32(&ws.beta, rows * GDN_VALUE_HEADS)?;
         let a_plus = prefix_f32(&ws.a_plus, rows * GDN_VALUE_HEADS)?;
@@ -316,6 +322,37 @@ impl GdnWorkspace {
     pub fn capacity(&self) -> usize {
         self.capacity
     }
+}
+
+/// Correctly rounded L2 normalization for q/k; v remains the exact V5a copy.
+pub fn l2norm_precise(
+    rec: &mut Recorder<'_>,
+    x: &BufView,
+    q_l2: &BufView,
+    q: &BufView,
+    k: &BufView,
+    rows: usize,
+) -> Result<()> {
+    ensure!(
+        (1..=MAX_ROWS).contains(&rows),
+        "GDN precise L2 rows must be 1..={MAX_ROWS}, got {rows}"
+    );
+    ensure_f32_len(x, rows * GDN_CONV_DIM, "GDN precise L2 input")?;
+    ensure_f32_len(q_l2, rows * GDN_KEY_DIM, "GDN precise L2 q_l2")?;
+    ensure_f32_len(q, rows * GDN_KEY_DIM, "GDN precise L2 q")?;
+    ensure_f32_len(k, rows * GDN_KEY_DIM, "GDN precise L2 k")?;
+    rec.dispatch(
+        &l2norm_precise_key(),
+        &[
+            (x.buffer(), x.offset()),
+            (q_l2.buffer(), q_l2.offset()),
+            (q.buffer(), q.offset()),
+            (k.buffer(), k.offset()),
+        ],
+        &[k_gdn::q_scale().to_bits(), k_gdn::L2_EPS.to_bits()],
+        4,
+        DispatchShape::linear(rows * model::gdn::GDN_KEY_HEADS, 32),
+    )
 }
 
 /// Precise f32 `compute_g` from V5a's BF16 softplus and the no-copy A_log.
@@ -594,6 +631,7 @@ mod tests {
             k_elem::KERNEL_RMS_NORM_ROW,
             KERNEL_RECURRENCE,
             KERNEL_COMPUTE_G_PRECISE,
+            KERNEL_L2NORM_PRECISE,
             KERNEL_CONV_CHECKPOINTS,
             KERNEL_SIGMOID_GATE,
         ] {

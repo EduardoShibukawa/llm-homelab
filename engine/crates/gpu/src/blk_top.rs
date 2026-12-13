@@ -419,6 +419,7 @@ mod tests {
             KERNEL_ARGMAX_REDUCE,
             crate::blk_hc::KERNEL_WRITE,
             crate::blk_hc::KERNEL_DOWN_SILU,
+            crate::blk_hc::KERNEL_SIGMOID,
             k_qmv::KERNEL_FAST_Q8,
             k_qmv::KERNEL_SLOW_Q8,
             k_attn::KERNEL_QSA_QMM,
@@ -460,7 +461,7 @@ mod tests {
         };
 
         let vocab = 20_001usize; // não múltiplo do pedaço: 3 pedaços, último parcial
-        let rows = 3usize;
+        let rows = 5usize;
         let mut state = 0x0bad_f00du32;
         let mut next = || {
             state = state.wrapping_mul(1664525).wrapping_add(1013904223);
@@ -482,8 +483,17 @@ mod tests {
         }
         // Linha 2: máximo na última posição do vocabulário.
         logits[2 * vocab + vocab - 1] = 9.0;
+        // Linha 3 (P3): NaN em `logits[0]` com finitos grandes nas demais
+        // posições -> `greedy_token` mantém índice 0 (`x > NaN` é falso).
+        logits[3 * vocab] = f32::NAN;
+        logits[3 * vocab + 123] = 42.0;
+        logits[3 * vocab + vocab - 1] = 100.0;
+        // Linha 4 (P3): todos NaN -> `greedy_token` devolve índice 0.
+        for value in logits[4 * vocab..5 * vocab].iter_mut() {
+            *value = f32::NAN;
+        }
 
-        // Oráculo: `greedy_token` (primeiro índice vence no empate).
+        // Oráculo: `greedy_token` (primeiro índice vence no empate; NaN em 0 mantém 0).
         let mut expected_tokens = Vec::with_capacity(rows);
         for row in 0..rows {
             let values = &logits[row * vocab..(row + 1) * vocab];
@@ -495,6 +505,7 @@ mod tests {
             }
             expected_tokens.push(best as u32);
         }
+        assert_eq!(expected_tokens, vec![11, 0, (vocab - 1) as u32, 0, 0]);
 
         let device = ctx.device.clone();
         let mut arena = Arena::new(&device);
@@ -532,14 +543,26 @@ mod tests {
             &tokens.as_u32().iter().map(|&t| t as f32).collect::<Vec<_>>(),
         );
         assert!(tokens_row.pass, "argmax diverge: {tokens_row:?}");
+        // Compara max_val nas linhas finitas (0..3) em T0 e valida NaN nas
+        // linhas 3 (NaN em logits[0]) e 4 (todos NaN).
         let value_row = compare(
             Tier::T0,
             "V4b.argmax_value_synthetic",
-            format!("argmax max_val [{rows}]"),
-            &expected_max,
-            max_val.as_f32(),
+            "argmax max_val [3 linhas finitas]",
+            &expected_max[..3],
+            &max_val.as_f32()[..3],
         );
         assert!(value_row.pass, "valor do argmax diverge: {value_row:?}");
+        assert!(
+            max_val.as_f32()[3].is_nan(),
+            "linha 3 (NaN em logits[0]) deveria manter max_val=NaN, veio {}",
+            max_val.as_f32()[3]
+        );
+        assert!(
+            max_val.as_f32()[4].is_nan(),
+            "linha 4 (todos NaN) deveria manter max_val=NaN, veio {}",
+            max_val.as_f32()[4]
+        );
         assert_eq!(tokens.as_u32(), &expected_tokens);
         assert_eq!(scratch.chunks(), 3);
 
@@ -561,6 +584,8 @@ mod tests {
         .expect("argmax 2");
         recorder.commit_and_wait().expect("commit 2");
         assert_eq!(tokens_b.as_u32(), tokens.as_u32());
-        assert_eq!(max_val_b.as_f32(), max_val.as_f32());
+        for (a, b) in max_val_b.as_f32().iter().zip(max_val.as_f32()) {
+            assert_eq!(a.to_bits(), b.to_bits());
+        }
     }
 }

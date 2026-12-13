@@ -9,7 +9,7 @@
         "V4b.top_head_us"
       ],
       "direction": "min",
-      "best": 1416.2083389237523,
+      "best": 1429.2499981820583,
       "eps": 0.0
     },
     {
@@ -21,7 +21,7 @@
         "V4b.top.rel_l2_vs_cpu"
       ],
       "direction": "min",
-      "best": 3.330241664997394e-6,
+      "best": 0.0,
       "eps": 0.0
     },
     {
@@ -33,7 +33,7 @@
         "V4b.hc.rel_l2_vs_cpu"
       ],
       "direction": "min",
-      "best": 0.00012073946614796383,
+      "best": 0.00012072869740022919,
       "eps": 0.0
     },
     {
@@ -45,7 +45,7 @@
         "V4b.top.rel_l2_vs_mlx"
       ],
       "direction": "min",
-      "best": 0.000027270568262310263,
+      "best": 0.0,
       "eps": 0.0,
       "note": "informativo: GPU × dumps MLX (global_prefill_logits)"
     },
