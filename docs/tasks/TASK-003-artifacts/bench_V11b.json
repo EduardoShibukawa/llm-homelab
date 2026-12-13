@@ -2,122 +2,122 @@
   "ablation": [
     {
       "barriers_1pass": 1288,
-      "decode_tok_s": 59.09439236118111,
+      "decode_tok_s": 59.96560410427082,
       "delta_ms_vs_unfused": 0.0,
       "delta_tok_s_vs_unfused": 0.0,
       "dispatches_1pass": 2052,
-      "gpu_ms_per_tok": 15.73621353963972,
+      "gpu_ms_per_tok": 15.481437505513895,
       "name": "unfused_v11a",
-      "wall_ms_per_tok": 16.92207940625
+      "wall_ms_per_tok": 16.676226562500002
     },
     {
       "barriers_1pass": 1228,
-      "decode_tok_s": 59.162626968543975,
-      "delta_ms_vs_unfused": -0.019516906250000687,
-      "delta_tok_s_vs_unfused": 0.0682346073628679,
+      "decode_tok_s": 60.009287449889605,
+      "delta_ms_vs_unfused": -0.012139343750003915,
+      "delta_tok_s_vs_unfused": 0.043683345618788394,
       "dispatches_1pass": 1932,
-      "gpu_ms_per_tok": 15.75194920587819,
+      "gpu_ms_per_tok": 15.497678374231327,
       "name": "gdn_pre",
-      "wall_ms_per_tok": 16.9025625
+      "wall_ms_per_tok": 16.664087218749998
     },
     {
       "barriers_1pass": 1258,
-      "decode_tok_s": 59.77656644011342,
-      "delta_ms_vs_unfused": -0.19311587500000016,
-      "delta_tok_s_vs_unfused": 0.682174078932313,
+      "decode_tok_s": 59.96291664625975,
+      "delta_ms_vs_unfused": 0.0007474062499994716,
+      "delta_tok_s_vs_unfused": -0.002687458011067178,
       "dispatches_1pass": 2022,
-      "gpu_ms_per_tok": 15.546489586995447,
+      "gpu_ms_per_tok": 15.512667971051997,
       "name": "gdn_out",
-      "wall_ms_per_tok": 16.72896353125
+      "wall_ms_per_tok": 16.67697396875
     },
     {
       "barriers_1pass": 883,
-      "decode_tok_s": 61.49836933230067,
-      "delta_ms_vs_unfused": -0.6614856562500009,
-      "delta_tok_s_vs_unfused": 2.403976971119569,
+      "decode_tok_s": 62.397101695184375,
+      "delta_ms_vs_unfused": -0.6498411562500017,
+      "delta_tok_s_vs_unfused": 2.4314975909135583,
       "dispatches_1pass": 1487,
-      "gpu_ms_per_tok": 15.283503922546515,
+      "gpu_ms_per_tok": 15.048484368890058,
       "name": "hc_read",
-      "wall_ms_per_tok": 16.260593749999998
+      "wall_ms_per_tok": 16.02638540625
     },
     {
       "barriers_1pass": 1248,
-      "decode_tok_s": 60.91309687794243,
-      "delta_ms_vs_unfused": -0.5052486875,
-      "delta_tok_s_vs_unfused": 1.818704516761322,
+      "decode_tok_s": 61.966717095310145,
+      "delta_ms_vs_unfused": -0.5385312500000019,
+      "delta_tok_s_vs_unfused": 2.001112991039328,
       "dispatches_1pass": 1972,
-      "gpu_ms_per_tok": 15.253147132170852,
+      "gpu_ms_per_tok": 14.97452085459372,
       "name": "moe_router",
-      "wall_ms_per_tok": 16.41683071875
+      "wall_ms_per_tok": 16.1376953125
     },
     {
       "barriers_1pass": 1208,
-      "decode_tok_s": 59.81472862587543,
-      "delta_ms_vs_unfused": -0.20378906249999673,
-      "delta_tok_s_vs_unfused": 0.7203362646943248,
+      "decode_tok_s": 59.41870859352747,
+      "delta_ms_vs_unfused": 0.15348959374999893,
+      "delta_tok_s_vs_unfused": -0.5468955107433473,
       "dispatches_1pass": 1892,
-      "gpu_ms_per_tok": 15.578102873405442,
+      "gpu_ms_per_tok": 15.68510936704115,
       "name": "moe_gate_up",
-      "wall_ms_per_tok": 16.718290343750002
+      "wall_ms_per_tok": 16.82971615625
     },
     {
       "barriers_1pass": 1288,
-      "decode_tok_s": 59.38953129596309,
-      "delta_ms_vs_unfused": -0.08409503124999773,
-      "delta_tok_s_vs_unfused": 0.2951389347819813,
+      "decode_tok_s": 60.29549506938017,
+      "delta_ms_vs_unfused": -0.09123959375000368,
+      "delta_tok_s_vs_unfused": 0.32989096510935667,
       "dispatches_1pass": 1852,
-      "gpu_ms_per_tok": 15.674134108849104,
+      "gpu_ms_per_tok": 15.436147132277256,
       "name": "moe_shared",
-      "wall_ms_per_tok": 16.837984375
+      "wall_ms_per_tok": 16.58498696875
     },
     {
       "barriers_1pass": 1287,
-      "decode_tok_s": 58.66809229153133,
-      "delta_ms_vs_unfused": 0.1229609375000038,
-      "delta_tok_s_vs_unfused": -0.42630006964977696,
+      "decode_tok_s": 58.94380978160624,
+      "delta_ms_vs_unfused": 0.2890833437499971,
+      "delta_tok_s_vs_unfused": -1.0217943226645758,
       "dispatches_1pass": 2051,
-      "gpu_ms_per_tok": 15.855570309213364,
+      "gpu_ms_per_tok": 15.787976582942065,
       "name": "lm_head_argmax",
-      "wall_ms_per_tok": 17.045040343750003
+      "wall_ms_per_tok": 16.96530990625
     },
     {
       "barriers_1pass": 672,
-      "decode_tok_s": 65.13998225953296,
-      "delta_ms_vs_unfused": -1.5705247187499989,
-      "delta_tok_s_vs_unfused": 6.0455898983518495,
+      "decode_tok_s": 65.85961756196838,
+      "delta_ms_vs_unfused": -1.492415343750002,
+      "delta_tok_s_vs_unfused": 5.894013457697561,
       "dispatches_1pass": 896,
-      "gpu_ms_per_tok": 14.515578128339255,
+      "gpu_ms_per_tok": 14.351990892464528,
       "name": "all_fused",
-      "wall_ms_per_tok": 15.3515546875
+      "wall_ms_per_tok": 15.18381121875
     }
   ],
   "e3": {
-    "base_bf16_gbps_conc": 387.6001614336809,
-    "base_f32_gbps_conc": 390.2892100650236,
-    "base_f32_gbps_serial": 300.42706612532754,
-    "best_ratio": 0.9751289310234016,
+    "base_bf16_gbps_conc": 387.9094075071879,
+    "base_f32_gbps_conc": 388.5689039236829,
+    "base_f32_gbps_serial": 308.3947775637587,
+    "best_ratio": 0.9765667390511183,
     "chain_len": 31,
-    "ratio_mlx_vs_f32_conc": 0.9751289310234016,
-    "ratio_mlx_vs_f32_serial": 0.8985573755598102,
-    "ratio_qdot_vs_bf16_conc": 0.8140976965000053,
-    "ratio_qdot_vs_f32_conc": 0.807838383621163,
-    "ratio_qdot_vs_f32_serial": 0.7972416326951953,
-    "wide_mlx_bf16_gbps_conc": 380.8779068691136,
-    "wide_mlx_bf16_gbps_serial": 272.0378377032519,
-    "wide_qdot_bf16_gbps_conc": 315.5443985861898
+    "ratio_mlx_vs_f32_conc": 0.9765667390511183,
+    "ratio_mlx_vs_f32_serial": 0.8708606226407155,
+    "ratio_qdot_vs_bf16_conc": 0.813685230399119,
+    "ratio_qdot_vs_f32_conc": 0.8123042076559597,
+    "ratio_qdot_vs_f32_serial": 0.7781894278635788,
+    "wide_mlx_bf16_gbps_conc": 379.9344568078432,
+    "wide_mlx_bf16_gbps_serial": 270.60320735199616,
+    "wide_qdot_bf16_gbps_conc": 315.63615562147197
   },
   "metrics": {
-    "V11b.e3.qmv_wide_q4_m3_over_m1": 0.9751289310234016,
-    "V11b.metal.beff_gbps": 198.90969022024728,
-    "V11b.metal.gpu_ms_per_tok": 14.585104818252148,
-    "V11b.metal.host_overhead_ms_per_tok": 0.37540878125,
-    "V11b.metal.peak_rss_gb": 0.31080448,
-    "V11b.metal.startup_s": 0.070814042,
-    "V11b.metal.unfused_decode_tok_s": 58.68575543124058,
-    "V11b.metal.wall_ms_per_tok": 15.43413996875,
+    "V11b.e3.qmv_wide_q4_m3_over_m1": 0.9765667390511183,
+    "V11b.metal.beff_gbps": 204.03462859765966,
+    "V11b.metal.gpu_ms_per_tok": 14.160364587951335,
+    "V11b.metal.host_overhead_ms_per_tok": 0.40063025,
+    "V11b.metal.peak_rss_gb": 0.31096832,
+    "V11b.metal.startup_s": 0.071533375,
+    "V11b.metal.unfused_decode_tok_s": 59.861523441519566,
+    "V11b.metal.wall_ms_per_tok": 15.0464655,
     "V7.sdpa_2pass_over_mlx_floor_max": 0.8620138520326547,
     "V7.sdpa_2pass_vs_dense_rel_l2_max": 0.0011631254266148913,
-    "V9.metal.decode_tok_s": 64.7914300391685
+    "V9.metal.decode_tok_s": 66.46079107415625
   },
   "pass": true,
   "plan": {
@@ -149,101 +149,101 @@
       "ablation_rows": [
         {
           "barriers_1pass": 1288,
-          "decode_tok_s": 59.09439236118111,
+          "decode_tok_s": 59.96560410427082,
           "delta_ms_vs_unfused": 0.0,
           "delta_tok_s_vs_unfused": 0.0,
           "dispatches_1pass": 2052,
-          "gpu_ms_per_tok": 15.73621353963972,
+          "gpu_ms_per_tok": 15.481437505513895,
           "name": "unfused_v11a",
-          "wall_ms_per_tok": 16.92207940625
+          "wall_ms_per_tok": 16.676226562500002
         },
         {
           "barriers_1pass": 1228,
-          "decode_tok_s": 59.162626968543975,
-          "delta_ms_vs_unfused": -0.019516906250000687,
-          "delta_tok_s_vs_unfused": 0.0682346073628679,
+          "decode_tok_s": 60.009287449889605,
+          "delta_ms_vs_unfused": -0.012139343750003915,
+          "delta_tok_s_vs_unfused": 0.043683345618788394,
           "dispatches_1pass": 1932,
-          "gpu_ms_per_tok": 15.75194920587819,
+          "gpu_ms_per_tok": 15.497678374231327,
           "name": "gdn_pre",
-          "wall_ms_per_tok": 16.9025625
+          "wall_ms_per_tok": 16.664087218749998
         },
         {
           "barriers_1pass": 1258,
-          "decode_tok_s": 59.77656644011342,
-          "delta_ms_vs_unfused": -0.19311587500000016,
-          "delta_tok_s_vs_unfused": 0.682174078932313,
+          "decode_tok_s": 59.96291664625975,
+          "delta_ms_vs_unfused": 0.0007474062499994716,
+          "delta_tok_s_vs_unfused": -0.002687458011067178,
           "dispatches_1pass": 2022,
-          "gpu_ms_per_tok": 15.546489586995447,
+          "gpu_ms_per_tok": 15.512667971051997,
           "name": "gdn_out",
-          "wall_ms_per_tok": 16.72896353125
+          "wall_ms_per_tok": 16.67697396875
         },
         {
           "barriers_1pass": 883,
-          "decode_tok_s": 61.49836933230067,
-          "delta_ms_vs_unfused": -0.6614856562500009,
-          "delta_tok_s_vs_unfused": 2.403976971119569,
+          "decode_tok_s": 62.397101695184375,
+          "delta_ms_vs_unfused": -0.6498411562500017,
+          "delta_tok_s_vs_unfused": 2.4314975909135583,
           "dispatches_1pass": 1487,
-          "gpu_ms_per_tok": 15.283503922546515,
+          "gpu_ms_per_tok": 15.048484368890058,
           "name": "hc_read",
-          "wall_ms_per_tok": 16.260593749999998
+          "wall_ms_per_tok": 16.02638540625
         },
         {
           "barriers_1pass": 1248,
-          "decode_tok_s": 60.91309687794243,
-          "delta_ms_vs_unfused": -0.5052486875,
-          "delta_tok_s_vs_unfused": 1.818704516761322,
+          "decode_tok_s": 61.966717095310145,
+          "delta_ms_vs_unfused": -0.5385312500000019,
+          "delta_tok_s_vs_unfused": 2.001112991039328,
           "dispatches_1pass": 1972,
-          "gpu_ms_per_tok": 15.253147132170852,
+          "gpu_ms_per_tok": 14.97452085459372,
           "name": "moe_router",
-          "wall_ms_per_tok": 16.41683071875
+          "wall_ms_per_tok": 16.1376953125
         },
         {
           "barriers_1pass": 1208,
-          "decode_tok_s": 59.81472862587543,
-          "delta_ms_vs_unfused": -0.20378906249999673,
-          "delta_tok_s_vs_unfused": 0.7203362646943248,
+          "decode_tok_s": 59.41870859352747,
+          "delta_ms_vs_unfused": 0.15348959374999893,
+          "delta_tok_s_vs_unfused": -0.5468955107433473,
           "dispatches_1pass": 1892,
-          "gpu_ms_per_tok": 15.578102873405442,
+          "gpu_ms_per_tok": 15.68510936704115,
           "name": "moe_gate_up",
-          "wall_ms_per_tok": 16.718290343750002
+          "wall_ms_per_tok": 16.82971615625
         },
         {
           "barriers_1pass": 1288,
-          "decode_tok_s": 59.38953129596309,
-          "delta_ms_vs_unfused": -0.08409503124999773,
-          "delta_tok_s_vs_unfused": 0.2951389347819813,
+          "decode_tok_s": 60.29549506938017,
+          "delta_ms_vs_unfused": -0.09123959375000368,
+          "delta_tok_s_vs_unfused": 0.32989096510935667,
           "dispatches_1pass": 1852,
-          "gpu_ms_per_tok": 15.674134108849104,
+          "gpu_ms_per_tok": 15.436147132277256,
           "name": "moe_shared",
-          "wall_ms_per_tok": 16.837984375
+          "wall_ms_per_tok": 16.58498696875
         },
         {
           "barriers_1pass": 1287,
-          "decode_tok_s": 58.66809229153133,
-          "delta_ms_vs_unfused": 0.1229609375000038,
-          "delta_tok_s_vs_unfused": -0.42630006964977696,
+          "decode_tok_s": 58.94380978160624,
+          "delta_ms_vs_unfused": 0.2890833437499971,
+          "delta_tok_s_vs_unfused": -1.0217943226645758,
           "dispatches_1pass": 2051,
-          "gpu_ms_per_tok": 15.855570309213364,
+          "gpu_ms_per_tok": 15.787976582942065,
           "name": "lm_head_argmax",
-          "wall_ms_per_tok": 17.045040343750003
+          "wall_ms_per_tok": 16.96530990625
         },
         {
           "barriers_1pass": 672,
-          "decode_tok_s": 65.13998225953296,
-          "delta_ms_vs_unfused": -1.5705247187499989,
-          "delta_tok_s_vs_unfused": 6.0455898983518495,
+          "decode_tok_s": 65.85961756196838,
+          "delta_ms_vs_unfused": -1.492415343750002,
+          "delta_tok_s_vs_unfused": 5.894013457697561,
           "dispatches_1pass": 896,
-          "gpu_ms_per_tok": 14.515578128339255,
+          "gpu_ms_per_tok": 14.351990892464528,
           "name": "all_fused",
-          "wall_ms_per_tok": 15.3515546875
+          "wall_ms_per_tok": 15.18381121875
         }
       ],
       "all_fused_bit_identical": true,
       "e3": {
-        "base_bf16_gbps_conc": 387.57884613327417,
-        "base_bf16_gbps_serial": 300.5789393075649,
-        "base_f32_gbps_conc": 390.2892100650236,
-        "base_f32_gbps_serial": 308.17241026104466,
+        "base_bf16_gbps_conc": 386.2939427153529,
+        "base_bf16_gbps_serial": 301.52390499186015,
+        "base_f32_gbps_conc": 388.10916922328505,
+        "base_f32_gbps_serial": 311.1911602969086,
         "chain_len": 31,
         "mlx_bit_identical": true,
         "mlx_parity_max_ulp": 0,
@@ -252,24 +252,24 @@
         "qdot_parity_max_ulp": 1175,
         "qdot_parity_mismatch_frac": 0.7730712890625,
         "qdot_parity_rel_l2": 0.008183199787782619,
-        "ratio_mlx_vs_f32_conc": 0.9736525744017618,
-        "ratio_mlx_vs_f32_serial": 0.8827455951453146,
-        "ratio_qdot_vs_bf16_conc": 0.813487649672429,
-        "ratio_qdot_vs_bf16_serial": 0.8043890260850357,
-        "ratio_qdot_vs_f32_conc": 0.807838383621163,
-        "ratio_qdot_vs_f32_serial": 0.7845686122468839,
-        "wide_mlx_bf16_gbps_conc": 380.00609414104025,
-        "wide_mlx_bf16_gbps_serial": 272.0378377032519,
-        "wide_qdot_bf16_gbps_conc": 315.2906046037092,
-        "wide_qdot_bf16_gbps_serial": 241.78240025128517
+        "ratio_mlx_vs_f32_conc": 0.9754179306223696,
+        "ratio_mlx_vs_f32_serial": 0.8708414407484432,
+        "ratio_qdot_vs_bf16_conc": 0.8180944599731381,
+        "ratio_qdot_vs_bf16_serial": 0.8009760129428475,
+        "ratio_qdot_vs_f32_conc": 0.8142681480292394,
+        "ratio_qdot_vs_f32_serial": 0.7760934307931796,
+        "wide_mlx_bf16_gbps_conc": 378.5686426993438,
+        "wide_mlx_bf16_gbps_serial": 270.9981583811396,
+        "wide_qdot_bf16_gbps_conc": 316.024934456611,
+        "wide_qdot_bf16_gbps_serial": 241.5134152273381
       },
       "fused_barriers_1pass": 672,
-      "fused_beff_gbps": 23.610999766104133,
-      "fused_decode_tok_s": 7.690879402639784,
+      "fused_beff_gbps": 207.11229066451733,
+      "fused_decode_tok_s": 67.4632868614063,
       "fused_dispatches_1pass": 896,
-      "fused_gpu_ms_per_tok": 14.654057291409115,
-      "fused_host_overhead_ms_per_tok": 0.4383419375,
-      "fused_wall_ms_per_tok": 130.024142578125,
+      "fused_gpu_ms_per_tok": 13.922374349931488,
+      "fused_host_overhead_ms_per_tok": 0.4136131875,
+      "fused_wall_ms_per_tok": 14.822876953125,
       "fused_waves_1pass": 673,
       "fusion_counts": {
         "dispatches_after": 896,
@@ -372,102 +372,102 @@
           "top1_match": true
         }
       ],
-      "peak_rss_gb": 0.32505856,
+      "peak_rss_gb": 0.321323008,
       "process_idx": 0,
-      "startup_s": 0.0495855,
+      "startup_s": 0.065974417,
       "top_profile_after": [
         [
           "k_qmv_fast_q8",
           150,
-          2507.2499411180615
+          2507.500001229346
         ],
         [
           "k_fused_hc_read_down",
           81,
-          1962.8333393484352
+          1963.7916702777147
         ],
         [
           "k_qmv_fast_q4",
           120,
-          1751.3750353828073
+          1761.8749989196658
         ],
         [
           "k_fused_lm_head_argmax",
           1,
-          1515.4583379626274
+          1525.7083578035235
         ],
         [
           "k_fused_hc_read_up",
           81,
-          1341.8749440461395
+          1337.875030003488
         ],
         [
           "k_fused_moe_gate_up_swiglu",
           40,
-          1220.6248939037323
+          1270.7499554380774
         ],
         [
           "k_gather_fast_q4",
           40,
-          706.2500808387995
+          737.750087864697
         ],
         [
           "k_fused_shared_gate_up_swiglu",
           40,
-          591.4999637752771
-        ],
-        [
-          "k_sdpa_vector",
-          10,
-          552.7083994820714
+          574.2916837334633
         ],
         [
           "k_gdn_recurrence",
           30,
-          418.4166900813579
+          502.5416612625122
+        ],
+        [
+          "k_sdpa_vector",
+          10,
+          467.1249771490693
         ],
         [
           "k_hc_write",
           80,
-          254.33336850255728
+          227.37495601177216
         ],
         [
           "k_fused_gdn_pre",
           30,
-          223.8750457763672
+          224.6249932795763
         ],
         [
           "k_fused_router_select",
           40,
-          175.00005196779966
+          173.5833939164877
         ],
         [
           "k_moe_combine",
           40,
-          169.00000628083944
+          169.08335965126753
         ],
         [
           "k_rms_norm_row",
           23,
-          106.12490586936474
+          106.62502609193324
         ]
       ],
       "topk_exact_match": true,
       "unfused_barriers_1pass": 1288,
-      "unfused_decode_tok_s": 7.260034655614347,
+      "unfused_decode_tok_s": 59.861523441519566,
       "unfused_dispatches_1pass": 2052,
-      "unfused_gpu_ms_per_tok": 16.007020822144113,
-      "unfused_wall_ms_per_tok": 137.740389328125,
+      "unfused_gpu_ms_per_tok": 15.566748697892764,
+      "unfused_wall_ms_per_tok": 16.705221359375003,
       "unfused_waves_1pass": 1289
     },
     {
       "ablation_rows": [],
       "all_fused_bit_identical": true,
       "e3": {
-        "base_bf16_gbps_conc": 387.6001614336809,
-        "base_bf16_gbps_serial": 303.7651572911253,
-        "base_f32_gbps_conc": 390.61344768927574,
-        "base_f32_gbps_serial": 300.42706612532754,
+        "base_bf16_gbps_conc": 387.9521430356276,
+        "base_bf16_gbps_serial": 329.48416056578407,
+        "base_f32_gbps_conc": 389.0511949823385,
+        "base_f32_gbps_serial": 301.3642258943557,
         "chain_len": 31,
         "mlx_bit_identical": true,
         "mlx_parity_max_ulp": 0,
@@ -476,24 +476,24 @@
         "qdot_parity_max_ulp": 1175,
         "qdot_parity_mismatch_frac": 0.7730712890625,
         "qdot_parity_rel_l2": 0.008183199787782619,
-        "ratio_mlx_vs_f32_conc": 0.9751289310234016,
-        "ratio_mlx_vs_f32_serial": 0.8985573755598102,
-        "ratio_qdot_vs_bf16_conc": 0.8140976965000053,
-        "ratio_qdot_vs_bf16_serial": 0.7884807027885586,
-        "ratio_qdot_vs_f32_conc": 0.8078175507085928,
-        "ratio_qdot_vs_f32_serial": 0.7972416326951953,
-        "wide_mlx_bf16_gbps_conc": 380.8984736886089,
-        "wide_mlx_bf16_gbps_serial": 269.95095608470785,
-        "wide_qdot_bf16_gbps_conc": 315.5443985861898,
-        "wide_qdot_bf16_gbps_serial": 239.51296470358355
+        "ratio_mlx_vs_f32_conc": 0.9765667390511183,
+        "ratio_mlx_vs_f32_serial": 0.8979274382980583,
+        "ratio_qdot_vs_bf16_conc": 0.8128683407961166,
+        "ratio_qdot_vs_bf16_serial": 0.7319148529413861,
+        "ratio_qdot_vs_f32_conc": 0.810572024671417,
+        "ratio_qdot_vs_f32_serial": 0.8002089505194271,
+        "wide_mlx_bf16_gbps_conc": 379.9344568078432,
+        "wide_mlx_bf16_gbps_serial": 270.60320735199616,
+        "wide_qdot_bf16_gbps_conc": 315.3540148176683,
+        "wide_qdot_bf16_gbps_serial": 241.1543509270219
       },
       "fused_barriers_1pass": 672,
-      "fused_beff_gbps": 199.36332518479713,
-      "fused_decode_tok_s": 64.93919387126942,
+      "fused_beff_gbps": 201.67690300636653,
+      "fused_decode_tok_s": 65.69280228220408,
       "fused_dispatches_1pass": 896,
-      "fused_gpu_ms_per_tok": 14.538800782247565,
-      "fused_host_overhead_ms_per_tok": 0.37540878125,
-      "fused_wall_ms_per_tok": 15.39902084375,
+      "fused_gpu_ms_per_tok": 14.35336327085679,
+      "fused_host_overhead_ms_per_tok": 0.377721984375,
+      "fused_wall_ms_per_tok": 15.222367828125,
       "fused_waves_1pass": 673,
       "fusion_counts": {
         "dispatches_after": 896,
@@ -507,26 +507,26 @@
         "moe_shared": 40
       },
       "parity_rows": [],
-      "peak_rss_gb": 0.31080448,
+      "peak_rss_gb": 0.306905088,
       "process_idx": 1,
-      "startup_s": 0.070814042,
+      "startup_s": 0.071533375,
       "top_profile_after": [],
       "topk_exact_match": true,
       "unfused_barriers_1pass": 1288,
-      "unfused_decode_tok_s": 58.8798906176496,
+      "unfused_decode_tok_s": 59.99036871502572,
       "unfused_dispatches_1pass": 2052,
-      "unfused_gpu_ms_per_tok": 15.801806634044624,
-      "unfused_wall_ms_per_tok": 16.983727203125,
+      "unfused_gpu_ms_per_tok": 15.480749347261735,
+      "unfused_wall_ms_per_tok": 16.669342453125,
       "unfused_waves_1pass": 1289
     },
     {
       "ablation_rows": [],
       "all_fused_bit_identical": true,
       "e3": {
-        "base_bf16_gbps_conc": 387.73876805429154,
-        "base_bf16_gbps_serial": 303.0078664465717,
-        "base_f32_gbps_conc": 389.01899700691234,
-        "base_f32_gbps_serial": 294.0022373868581,
+        "base_bf16_gbps_conc": 387.9094075071879,
+        "base_bf16_gbps_serial": 319.7767495947963,
+        "base_f32_gbps_conc": 388.5689039236829,
+        "base_f32_gbps_serial": 308.3947775637587,
         "chain_len": 31,
         "mlx_bit_identical": true,
         "mlx_parity_max_ulp": 0,
@@ -535,24 +535,24 @@
         "qdot_parity_max_ulp": 1175,
         "qdot_parity_mismatch_frac": 0.7730712890625,
         "qdot_parity_rel_l2": 0.008183199787782619,
-        "ratio_mlx_vs_f32_conc": 0.9790727697093567,
-        "ratio_mlx_vs_f32_serial": 0.941407714839927,
-        "ratio_qdot_vs_bf16_conc": 0.8149000221790577,
-        "ratio_qdot_vs_bf16_serial": 0.7917549143645201,
-        "ratio_qdot_vs_f32_conc": 0.8122182544250103,
-        "ratio_qdot_vs_f32_serial": 0.8160072844428808,
-        "wide_mlx_bf16_gbps_conc": 380.8779068691136,
-        "wide_mlx_bf16_gbps_serial": 276.77597445618784,
-        "wide_qdot_bf16_gbps_conc": 315.96833068712266,
-        "wide_qdot_bf16_gbps_serial": 239.9079673501813
+        "ratio_mlx_vs_f32_conc": 0.978964955612006,
+        "ratio_mlx_vs_f32_serial": 0.8708606226407155,
+        "ratio_qdot_vs_bf16_conc": 0.813685230399119,
+        "ratio_qdot_vs_bf16_serial": 0.7504909466137195,
+        "ratio_qdot_vs_f32_conc": 0.8123042076559597,
+        "ratio_qdot_vs_f32_serial": 0.7781894278635788,
+        "wide_mlx_bf16_gbps_conc": 380.3953397818541,
+        "wide_mlx_bf16_gbps_serial": 268.56886800831984,
+        "wide_qdot_bf16_gbps_conc": 315.63615562147197,
+        "wide_qdot_bf16_gbps_serial": 239.98955550845704
       },
       "fused_barriers_1pass": 672,
-      "fused_beff_gbps": 198.90969022024728,
-      "fused_decode_tok_s": 64.7914300391685,
+      "fused_beff_gbps": 204.0346285976597,
+      "fused_decode_tok_s": 66.46079107415625,
       "fused_dispatches_1pass": 896,
-      "fused_gpu_ms_per_tok": 14.585104818252148,
-      "fused_host_overhead_ms_per_tok": 0.373447875,
-      "fused_wall_ms_per_tok": 15.43413996875,
+      "fused_gpu_ms_per_tok": 14.160364587951335,
+      "fused_host_overhead_ms_per_tok": 0.40063025,
+      "fused_wall_ms_per_tok": 15.0464655,
       "fused_waves_1pass": 673,
       "fusion_counts": {
         "dispatches_after": 896,
@@ -566,16 +566,16 @@
         "moe_shared": 40
       },
       "parity_rows": [],
-      "peak_rss_gb": 0.31039488,
+      "peak_rss_gb": 0.31096832,
       "process_idx": 2,
-      "startup_s": 0.075867958,
+      "startup_s": 0.074168375,
       "top_profile_after": [],
       "topk_exact_match": true,
       "unfused_barriers_1pass": 1288,
-      "unfused_decode_tok_s": 58.68575543124058,
+      "unfused_decode_tok_s": 55.05620248983073,
       "unfused_dispatches_1pass": 2052,
-      "unfused_gpu_ms_per_tok": 15.87459700203908,
-      "unfused_wall_ms_per_tok": 17.039910156250002,
+      "unfused_gpu_ms_per_tok": 15.160280594500364,
+      "unfused_wall_ms_per_tok": 18.1632578125,
       "unfused_waves_1pass": 1289
     }
   ],
@@ -584,77 +584,77 @@
     [
       "k_qmv_fast_q8",
       150,
-      2507.2499411180615
+      2507.500001229346
     ],
     [
       "k_fused_hc_read_down",
       81,
-      1962.8333393484352
+      1963.7916702777147
     ],
     [
       "k_qmv_fast_q4",
       120,
-      1751.3750353828073
+      1761.8749989196658
     ],
     [
       "k_fused_lm_head_argmax",
       1,
-      1515.4583379626274
+      1525.7083578035235
     ],
     [
       "k_fused_hc_read_up",
       81,
-      1341.8749440461395
+      1337.875030003488
     ],
     [
       "k_fused_moe_gate_up_swiglu",
       40,
-      1220.6248939037323
+      1270.7499554380774
     ],
     [
       "k_gather_fast_q4",
       40,
-      706.2500808387995
+      737.750087864697
     ],
     [
       "k_fused_shared_gate_up_swiglu",
       40,
-      591.4999637752771
-    ],
-    [
-      "k_sdpa_vector",
-      10,
-      552.7083994820714
+      574.2916837334633
     ],
     [
       "k_gdn_recurrence",
       30,
-      418.4166900813579
+      502.5416612625122
+    ],
+    [
+      "k_sdpa_vector",
+      10,
+      467.1249771490693
     ],
     [
       "k_hc_write",
       80,
-      254.33336850255728
+      227.37495601177216
     ],
     [
       "k_fused_gdn_pre",
       30,
-      223.8750457763672
+      224.6249932795763
     ],
     [
       "k_fused_router_select",
       40,
-      175.00005196779966
+      173.5833939164877
     ],
     [
       "k_moe_combine",
       40,
-      169.00000628083944
+      169.08335965126753
     ],
     [
       "k_rms_norm_row",
       23,
-      106.12490586936474
+      106.62502609193324
     ]
   ]
 }

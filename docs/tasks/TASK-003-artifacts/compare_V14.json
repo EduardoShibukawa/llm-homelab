@@ -101,18 +101,18 @@
     },
     {
       "gpu_argmax_match": true,
-      "max_logits_rel_l2": 0.0,
+      "max_logits_rel_l2": 3.811407957264014e-10,
       "pass": true,
       "pos0": 1024,
       "regime": "decode_1k_2pass",
       "row_bit_diffs": [
         0,
-        0,
+        1,
         0
       ],
       "row_rel_l2": [
         0.0,
-        0.0,
+        3.811407957264014e-10,
         0.0
       ],
       "row_top1_match": [
@@ -142,7 +142,7 @@
       "pass": true,
       "ple_history_exact": true,
       "regime": "P3_1pass",
-      "rollback_ms": 0.715125,
+      "rollback_ms": 0.593292,
       "rows": 3,
       "state_bit_diffs": 0
     },
@@ -153,7 +153,7 @@
       "pass": true,
       "ple_history_exact": true,
       "regime": "P3_1pass",
-      "rollback_ms": 0.598333,
+      "rollback_ms": 0.636458,
       "rows": 3,
       "state_bit_diffs": 0
     },
@@ -164,7 +164,7 @@
       "pass": true,
       "ple_history_exact": true,
       "regime": "P3_1pass",
-      "rollback_ms": 0.60825,
+      "rollback_ms": 0.629583,
       "rows": 3,
       "state_bit_diffs": 0
     },
@@ -175,7 +175,7 @@
       "pass": true,
       "ple_history_exact": true,
       "regime": "P3_1pass",
-      "rollback_ms": 0.617083,
+      "rollback_ms": 0.610625,
       "rows": 4,
       "state_bit_diffs": 0
     },
@@ -186,7 +186,7 @@
       "pass": true,
       "ple_history_exact": true,
       "regime": "P3_1pass",
-      "rollback_ms": 0.6128330000000001,
+      "rollback_ms": 0.5966250000000001,
       "rows": 4,
       "state_bit_diffs": 0
     },
@@ -197,7 +197,7 @@
       "pass": true,
       "ple_history_exact": true,
       "regime": "P3_1pass",
-      "rollback_ms": 0.626583,
+      "rollback_ms": 0.602833,
       "rows": 4,
       "state_bit_diffs": 0
     },
@@ -208,7 +208,7 @@
       "pass": true,
       "ple_history_exact": true,
       "regime": "P3_1pass",
-      "rollback_ms": 0.728625,
+      "rollback_ms": 0.638083,
       "rows": 4,
       "state_bit_diffs": 0
     },
@@ -219,7 +219,7 @@
       "pass": true,
       "ple_history_exact": true,
       "regime": "decode_1k_2pass",
-      "rollback_ms": 0.645209,
+      "rollback_ms": 0.6348750000000001,
       "rows": 3,
       "state_bit_diffs": 0
     }
@@ -231,7 +231,7 @@
     "logits_rel_l2": 0.01,
     "state_rel_l2": 0.001
   },
-  "max_logits_rel_l2": 0.0,
+  "max_logits_rel_l2": 3.811407957264014e-10,
   "max_state_rel_l2": 0.0,
   "mtp_rollback": {
     "after_truncate_len": 1,

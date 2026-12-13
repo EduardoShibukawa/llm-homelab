@@ -138,14 +138,10 @@ inline void attn_store8(
 }
 
 /// `mlx_emu::emu::sigmoid_bf16`: `1/(1+exp(|x|))`, cada passo arredondado.
-/// Uses `metal::precise::exp` and `metal::precise::divide` (0 divergences
-/// across all BF16 inputs against `model::mlx_emu::emu::sigmoid_bf16`, while
-/// avoiding a 64-entry table lookup on the hot QSA decode path).
 inline float attn_sigmoid_bf16(float value) {
-    const float exponential = attn_round_to_bf16(metal::precise::exp(abs(value)));
+    const float exponential = attn_round_to_bf16(exp(abs(value)));
     const float denominator = attn_round_to_bf16(1.0f + exponential);
-    const float reciprocal =
-        attn_round_to_bf16(metal::precise::divide(1.0f, denominator));
+    const float reciprocal = attn_round_to_bf16(1.0f / denominator);
     if (value < 0.0f) return reciprocal;
     return attn_round_to_bf16(1.0f - reciprocal);
 }
@@ -306,7 +302,7 @@ kernel void k_sdpa_vector(
     threadgroup float q_shared[QSA_HEAD_DIM];
     threadgroup float scores[QSA_MAX_KEYS];
     threadgroup float sg_max[QSA_ATTN_SG];
-    threadgroup float tg_norm;
+    threadgroup float sg_sum[QSA_ATTN_SG];
 
     // Carrega `q` [256] coalescente (1 elemento por thread).
     q_shared[tid] = q[q_base + tid];
@@ -344,20 +340,16 @@ kernel void k_sdpa_vector(
     threadgroup_barrier(mem_flags::mem_threadgroup);
     const float maximum = simd_max(lane < QSA_ATTN_SG ? sg_max[lane] : -INFINITY);
 
+    float local_sum = 0.0f;
     for (uint t = tid; t < visible; t += QSA_ATTN_SG * QSA_SIMD) {
-        scores[t] = metal::precise::exp(scores[t] - maximum);
+        const float probability = metal::precise::exp(scores[t] - maximum);
+        scores[t] = probability;
+        local_sum += probability;
     }
+    const float sg_s = simd_sum(local_sum);
+    if (lane == 0u) sg_sum[sgid] = sg_s;
     threadgroup_barrier(mem_flags::mem_threadgroup);
-
-    // The oracle sums probabilities sequentially in token order. Keeping this
-    // reduction separate from sg_max also removes the old WAR race on scratch.
-    if (tid == 0u) {
-        float norm = 0.0f;
-        for (uint t = 0u; t < visible; ++t) norm += scores[t];
-        tg_norm = norm;
-    }
-    threadgroup_barrier(mem_flags::mem_threadgroup);
-    const float normalizer = tg_norm;
+    const float normalizer = simd_sum(lane < QSA_ATTN_SG ? sg_sum[lane] : 0.0f);
 
     // Fase C: `P·V` em ordem sequencial exata `0..visible`. 128 threads lêem
     // `uint32_t` (2 BF16 = 4 B/thread -> 512 B coalescentes por token).
@@ -372,10 +364,8 @@ kernel void k_sdpa_vector(
             acc1 += p * as_type<float>(word & 0xFFFF0000u);
             v_word += kv_stride_w;
         }
-        out[q_base + 2u * tid] =
-            attn_round_to_bf16(metal::precise::divide(acc0, normalizer));
-        out[q_base + 2u * tid + 1u] =
-            attn_round_to_bf16(metal::precise::divide(acc1, normalizer));
+        out[q_base + 2u * tid] = attn_round_to_bf16(acc0 / normalizer);
+        out[q_base + 2u * tid + 1u] = attn_round_to_bf16(acc1 / normalizer);
     }
 }
 
