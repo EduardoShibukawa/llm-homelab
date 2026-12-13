@@ -760,6 +760,7 @@ dependencies = [
  "anyhow",
  "async-stream",
  "axum",
+ "gpu",
  "http-body-util",
  "model",
  "serde",

@@ -200,3 +200,6 @@
 12-13 01:53 V10 worker#1 nvidia/moonshotai/kimi-k3.1-pro
 12-13 01:55 V10 judge#1
 12-13 02:31 V10 stuck: worker fell back to Step-5 (NVIDIA 'DEGRADED function'), did nothing -> removed from driver_v1 (chain V10->V11a->V11b), V10 handed to Antigravity via Orca
+12-13 02:45 V10 judge (Antigravity worker)
+12-13 02:52 V10 PASS
+12-13 02:52 V10 note: judge could not compile gpu crate (V13b mid-edit), gate v10_metal_smoke taken from worker report -> coordinator re-runs gate when workspace compiles

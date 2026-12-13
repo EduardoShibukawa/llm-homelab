@@ -12,6 +12,7 @@ thiserror.workspace = true
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time"] }
 axum = "0.8"
 async-stream = "0.3"
+gpu = { path = "../gpu" }
 model = { path = "../model" }
 tokenizer = { path = "../tokenizer" }
 

@@ -1,0 +1,55 @@
+{
+  "metrics": [
+    {
+      "best": 49.201717007916066,
+      "direction": "max",
+      "eps": 0.0,
+      "file": "docs/tasks/TASK-003-artifacts/bench_V10.json",
+      "kind": "path",
+      "name": "V10.decode_bench.off_tok_s",
+      "path": [
+        "results",
+        0,
+        "results",
+        0,
+        "summary",
+        "decode_tps",
+        "median"
+      ]
+    },
+    {
+      "best": 49.22472703432331,
+      "direction": "max",
+      "eps": 0.0,
+      "file": "docs/tasks/TASK-003-artifacts/bench_V10.json",
+      "kind": "path",
+      "name": "V10.decode_bench.thinking_low_tok_s",
+      "path": [
+        "results",
+        1,
+        "results",
+        0,
+        "summary",
+        "decode_tps",
+        "median"
+      ]
+    },
+    {
+      "best": 21.764932666905224,
+      "direction": "min",
+      "eps": 0.0,
+      "file": "docs/tasks/TASK-003-artifacts/bench_V10.json",
+      "kind": "path",
+      "name": "V10.ttft_1k_s",
+      "path": [
+        "results",
+        0,
+        "results",
+        0,
+        "summary",
+        "ttft_s",
+        "median"
+      ]
+    }
+  ]
+}

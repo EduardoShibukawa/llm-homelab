@@ -1,0 +1,53 @@
+{
+  "test": "V10.metal_smoke",
+  "kind": "server_metal_smoke_and_parity",
+  "backend": "metal",
+  "pack": "/Users/shibuka/.cache/llm-homelab/pack-aligned",
+  "startup_seconds": 0.855564917,
+  "startup_limit_seconds": 20.0,
+  "health": {
+    "ok": true,
+    "model": "qwen4-mtplx"
+  },
+  "greedy_parity": {
+    "prompt_tokens": 33,
+    "expected_ids": [
+      16,
+      11,
+      220,
+      17,
+      11,
+      220,
+      18,
+      11,
+      220,
+      19,
+      11,
+      220,
+      20,
+      11,
+      220,
+      21
+    ],
+    "expected_text": "1, 2, 3, 4, 5, 6",
+    "non_stream_matches_direct_metal": true,
+    "stream_matches_direct_metal": true,
+    "sse_done": true
+  },
+  "thinking_stream": {
+    "prompt_tokens": 41,
+    "completion_tokens": 32,
+    "reasoning_tokens": 32,
+    "reasoning_chars": 48,
+    "sse_done": true
+  },
+  "tool_call_smoke": {
+    "finish_reason": "tool_calls",
+    "tool_call_count": 1,
+    "name": "get_weather",
+    "arguments": {
+      "city": "Paris"
+    }
+  },
+  "pass": true
+}
