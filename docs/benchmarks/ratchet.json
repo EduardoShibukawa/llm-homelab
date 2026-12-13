@@ -1061,6 +1061,26 @@
       },
       "kind_class": "correctness",
       "best_global_informational": 0.0001744848457948313
+    },
+    {
+      "name": "V6.ple_decode_us",
+      "file": "docs/tasks/TASK-003-artifacts/bench_V6.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "V6.ple_decode_us"
+      ],
+      "direction": "min",
+      "eps": 0.0,
+      "scope": "machine",
+      "by_machine": {
+        "05f31e0b530b": {
+          "best": 534.708,
+          "history": []
+        }
+      },
+      "kind_class": "perf",
+      "best_global_informational": 534.708
     }
   ],
   "targets": {

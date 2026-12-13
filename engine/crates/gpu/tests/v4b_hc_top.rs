@@ -1260,3 +1260,87 @@ fn library_and_shapes_are_sane() {
     assert!(!gpu::blk_hc::KERNEL_SOURCE.is_empty());
     assert!(!gpu::blk_top::KERNEL_SOURCE.is_empty());
 }
+
+#[test]
+#[ignore]
+fn diag_top_mixer_stages() {
+    use model::mlx_emu::{dense, emu};
+    use model::precision::round_bf16;
+
+    let pack_dir = pack_path().unwrap();
+    let dumps = dumps_path().unwrap();
+    let ctx = MetalContext::new().unwrap();
+    let cpu_pack = loader::Pack::open(&pack_dir).unwrap();
+    let gpu_pack = GpuPack::open(&ctx, &pack_dir).unwrap();
+    let pipelines = pipeline_cache(&ctx).unwrap();
+    let device = ctx.device.clone();
+    let mut arena = Arena::new(&device);
+    let mut recorder = Recorder::new(&ctx, &pipelines);
+
+    let (layer39, _) = load_npy(&dumps, "P3/layer_39_prefill_layer_out.npy", FLAT).unwrap();
+    let layer39 = &layer39[..P3_ROWS * FLAT];
+
+    let top = TopHead::open(&gpu_pack).unwrap();
+    let ws = HcWorkspace::new(&mut arena, P3_ROWS, HIDDEN, STREAMS, LOWRANK).unwrap();
+    let out = TopOutputs::new(&mut arena, P3_ROWS, HIDDEN, top.vocab()).unwrap();
+    let mut hyper_view = arena.alloc_f32(P3_ROWS * FLAT).unwrap();
+    hyper_view.fill_f32(layer39);
+    let mixed156 = sub_f32(&out.mixed, P3_ROWS * HIDDEN).unwrap();
+    recorder.begin_step().unwrap();
+    top.top_mixer(&mut recorder, &hyper_view, &ws, &mixed156, P3_ROWS).unwrap();
+    recorder.commit_and_wait().unwrap();
+
+    // CPU stage by stage
+    let base = "language_model.model.hyper_connection_mixer";
+    let (nf, _) = cpu_pack.tensor(&format!("{base}.hc_norm.weight")).unwrap();
+    let nb = nf.view_bytes(&format!("{base}.hc_norm.weight")).unwrap();
+    let norm_w: Vec<f32> = nb
+        .chunks_exact(2)
+        .map(|b| half::bf16::from_bits(u16::from_le_bytes([b[0], b[1]])).to_f32())
+        .collect();
+    let mut normed_ref = vec![0.0f32; layer39.len()];
+    for (inp, outp) in layer39.chunks_exact(FLAT).zip(normed_ref.chunks_exact_mut(FLAT)) {
+        outp.copy_from_slice(&emu::grouped_rms_norm(inp, &norm_w, HIDDEN, 1e-6));
+    }
+    let m_normed = metrics(&normed_ref, ws.normed.as_f32());
+    println!("stage 1 normed: mm={:.3e} ulp={} rel={:.3e}", m_normed.mismatch_frac, m_normed.max_ulp_bf16, m_normed.rel_l2);
+    for (i, (&a, &b)) in normed_ref.iter().zip(ws.normed.as_f32()).enumerate() {
+        if a.to_bits() != b.to_bits() {
+            println!("  normed diff at idx={i} (row={} stream={} col={}): ref={a} ({:#x}) gpu={b} ({:#x})",
+                i / FLAT, (i % FLAT) / HIDDEN, i % HIDDEN, a.to_bits(), b.to_bits());
+        }
+    }
+
+    let down_mat = dense::DenseMat::from_pack(&cpu_pack, &format!("{base}.input_mix_weight_down")).unwrap();
+    let mut mix_ref = dense::matmul(&down_mat, &normed_ref, P3_ROWS);
+    for v in &mut mix_ref { *v = emu::silu_bf16(round_bf16(*v / 4.0)); }
+    let m_mix = metrics(&mix_ref, ws.mix.as_f32());
+    println!("stage 2-3 mix: mm={:.3e} ulp={} rel={:.3e}", m_mix.mismatch_frac, m_mix.max_ulp_bf16, m_mix.rel_l2);
+    for (i, (&a, &b)) in mix_ref.iter().zip(ws.mix.as_f32()).enumerate() {
+        if a.to_bits() != b.to_bits() {
+            println!("  mix diff at idx={i} (row={} col={}): ref={a} ({:#x}) gpu={b} ({:#x})",
+                i / LOWRANK, i % LOWRANK, a.to_bits(), b.to_bits());
+        }
+    }
+
+    let up_mat = dense::DenseMat::from_pack(&cpu_pack, &format!("{base}.input_mix_weight_up")).unwrap();
+    let mut up_ref = dense::matmul(&up_mat, &mix_ref, P3_ROWS);
+    let mut gates_ref = up_ref.clone();
+    for v in &mut gates_ref { *v = emu::sigmoid_bf16(*v); }
+    let m_gates = metrics(&gates_ref, ws.gates.as_f32());
+    println!("stage 4-5 gates: mm={:.3e} ulp={} rel={:.3e}", m_gates.mismatch_frac, m_gates.max_ulp_bf16, m_gates.rel_l2);
+    for (i, (&a, &b)) in gates_ref.iter().zip(ws.gates.as_f32()).enumerate() {
+        if a.to_bits() != b.to_bits() {
+            println!("  gates diff at idx={i} (row={} col={}): up_ref={} ({:#x}) ref={a} ({:#x}) gpu={b} ({:#x})",
+                i / FLAT, i % FLAT, up_ref[i], up_ref[i].to_bits(), a.to_bits(), b.to_bits());
+        }
+    }
+
+    let prod_ref: Vec<f32> = gates_ref.iter().zip(&normed_ref).map(|(&g, &n)| round_bf16(g * n)).collect();
+    let m_prod = metrics(&prod_ref, ws.product.as_f32());
+    println!("stage 6 product: mm={:.3e} ulp={} rel={:.3e}", m_prod.mismatch_frac, m_prod.max_ulp_bf16, m_prod.rel_l2);
+
+    let mixed_ref = top_mixer_with_precision(&cpu_pack, layer39, P3_ROWS, Precision::Bf16Emu).unwrap();
+    let m_mixed = metrics(&mixed_ref, mixed156.as_f32());
+    println!("stage 7 mixed: mm={:.3e} ulp={} rel={:.3e}", m_mixed.mismatch_frac, m_mixed.max_ulp_bf16, m_mixed.rel_l2);
+}

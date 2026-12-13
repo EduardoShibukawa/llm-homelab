@@ -63,6 +63,14 @@ inline float gdn_exp_df(float x) {
         term = gdn_df_mul_float(gdn_df_mul(term, reduced), 1.0f / (float)i);
         sum = gdn_df_add(sum, term);
     }
+    if (nf < -126.0f) {
+        // Subnormal f32 values are integer multiples of 2^-149. Compute in
+        // that unit, round to nearest-even, and construct the bits directly;
+        // this avoids Metal flushing a subnormal multiplication to zero.
+        const GdnDf units_df = gdn_df_mul_float(sum, exp2(nf + 149.0f));
+        const float units = units_df.hi + units_df.lo;
+        return as_type<float>((uint)rint(units));
+    }
     return gdn_df_mul_float(sum, exp2(nf)).hi;
 }
 
@@ -84,7 +92,7 @@ kernel void k_gdn_compute_g_precise(
     const uint head = tid % GDN_VALUE_HEADS;
     const float log_decay = gdn_bf16_element(a_log, head);
     const float sp = softplus[tid];
-    g[tid] = precise::exp((-precise::exp(log_decay)) * sp);
+    g[tid] = gdn_exp_df((-gdn_exp_df(log_decay)) * sp);
     alt_exp[tid] = exp((-exp(log_decay)) * sp);
     alt_pexp2[tid] = precise::exp2((-precise::exp(log_decay)) * sp * 1.4426950408889634f);
     alt_exp2[tid] = exp2((-exp(log_decay)) * sp * 1.4426950408889634f);
