@@ -225,3 +225,6 @@
 12-13 05:01 chain_v1 start: V11b
 12-13 05:01 V11b worker#1 nvidia/moonshotai/kimi-k3.1-pro
 12-13 05:03 V8b PASS
+12-13 05:03 V12 worker#1 nvidia/moonshotai/kimi-k3.1-pro
+12-13 06:48 V11b judge#1
+12-13 06:56 V11b judge#1 PASS but RATCHET regression

@@ -9,7 +9,7 @@
         "V8a.qmv_wide_m3_gbps"
       ],
       "direction": "max",
-      "best": 203.90554591648632,
+      "best": 204.63201786054768,
       "eps": 0.0
     },
     {
@@ -21,7 +21,7 @@
         "V8a.qmv_wide_m3_q4_gbps"
       ],
       "direction": "max",
-      "best": 203.90554591648632,
+      "best": 204.63201786054768,
       "eps": 0.0
     },
     {
@@ -33,7 +33,7 @@
         "V8a.qmv_wide_lm_head_m3_gbps"
       ],
       "direction": "max",
-      "best": 384.6569555807994,
+      "best": 380.7383772929793,
       "eps": 0.0
     }
   ]

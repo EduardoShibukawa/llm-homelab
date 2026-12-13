@@ -17,6 +17,7 @@ pub const SRC_E3: &str = include_str!("../kernels/fused_e3_qmv_wide.metal");
 pub const SRC_GDN: &str = include_str!("../kernels/fused_gdn.metal");
 pub const SRC_HC: &str = include_str!("../kernels/fused_hc.metal");
 pub const SRC_MOE: &str = include_str!("../kernels/fused_moe.metal");
+pub const SRC_MOE_SHARED: &str = include_str!("../kernels/fused_moe_shared.metal");
 pub const SRC_TOP: &str = include_str!("../kernels/fused_top.metal");
 
 // Kernel names
@@ -120,11 +121,18 @@ impl Default for FusionConfig {
 /// `MetalEngine::kernel_source()`).
 pub fn kernel_source() -> String {
     let mut out = String::with_capacity(
-        SRC_E3.len() + SRC_GDN.len() + SRC_HC.len() + SRC_MOE.len() + SRC_TOP.len() + 64,
+        SRC_E3.len()
+            + SRC_GDN.len()
+            + SRC_HC.len()
+            + SRC_MOE.len()
+            + SRC_MOE_SHARED.len()
+            + SRC_TOP.len()
+            + 64,
     );
-    // Put E3 first so prior `fp contract(off)` pragmas never affect it if
-    // compiled standalone via `pipeline_cache`.
-    for src in [SRC_E3, SRC_GDN, SRC_HC, SRC_MOE, SRC_TOP] {
+    // Keep the original V11b source order stable: the GDN transcendentals are
+    // sensitive to the compiler's translation-unit context. The shared-expert
+    // source sets its own explicit FP mode, so it can safely come last.
+    for src in [SRC_E3, SRC_GDN, SRC_HC, SRC_MOE, SRC_TOP, SRC_MOE_SHARED] {
         out.push_str(src);
         out.push('\n');
     }

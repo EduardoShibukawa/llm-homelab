@@ -1495,6 +1495,30 @@
       },
       "kind_class": "correctness",
       "best_global_informational": 0.9423717653190126
+    },
+    {
+      "best": 201.7539317043883,
+      "direction": "max",
+      "eps": 0.0,
+      "file": "docs/tasks/TASK-003-artifacts/bench_V11b.json",
+      "kind": "path",
+      "name": "V11b.metal.beff_gbps",
+      "path": [
+        "metrics",
+        "V11b.metal.beff_gbps"
+      ]
+    },
+    {
+      "best": 0.978366893562998,
+      "direction": "max",
+      "eps": 0.0,
+      "file": "docs/tasks/TASK-003-artifacts/bench_V11b.json",
+      "kind": "path",
+      "name": "V11b.e3.qmv_wide_q4_m3_over_m1",
+      "path": [
+        "metrics",
+        "V11b.e3.qmv_wide_q4_m3_over_m1"
+      ]
     }
   ],
   "targets": {

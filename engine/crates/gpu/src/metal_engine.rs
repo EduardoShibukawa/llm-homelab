@@ -72,6 +72,14 @@ pub struct PlanSummary {
     pub qsa_layers: usize,
 }
 
+/// Snapshot do estado híbrido usado pelo gate V12 (GDN e cache KV).
+#[derive(Debug, Clone)]
+pub struct V12StateSnapshot {
+    pub layer: usize,
+    pub kind: &'static str,
+    pub tensors: Vec<Vec<f32>>,
+}
+
 /// One decoder layer and its persistent attention/PLE state.
 enum Attention {
     Gdn { block: BlkGdn, state: GdnStateGpu },
@@ -404,6 +412,249 @@ impl MetalEngine {
     /// parity. The `LmEngine` trait intentionally returns only the last row.
     pub fn prefill_all(&mut self, ids: &[u32]) -> Result<Vec<f32>> {
         self.prefill_impl(ids, true)
+    }
+
+    /// Prefill em lote na GPU (V12, marco V-M2.5).
+    ///
+    /// O caminho padrão de [`LmEngine::prefill`] continua sendo M=1 para não
+    /// alterar a paridade bit-exata aprovada pela V9/V11a.  Este entry point
+    /// explícito usa `M=T` nos chunks de até 512 tokens: projeções `qmm`,
+    /// MoE por `gather_qmm_rhs`, GDN com scan sequencial no mesmo dispatch e
+    /// atenção não fundida.  Uma cauda menor que 128 linhas cai no decode M=1
+    /// já validado.
+    pub fn prefill_batched(&mut self, ids: &[u32]) -> Result<Vec<f32>> {
+        validate_prefill_ids(ids, self.vocab_size)?;
+        self.reset();
+        if ids.is_empty() {
+            return Err(EngineError::EmptyPrefill.into());
+        }
+
+        let mut arena = Arena::new(&self.ctx.device);
+        let mut scratch_arena = Arena::new(&self.ctx.device);
+        let workspace = crate::prefill::PrefillWorkspace::new(
+            &mut arena,
+            crate::prefill::PREFILL_CHUNK,
+        )?;
+
+        let mut offset = 0usize;
+        let mut logits = Vec::new();
+        while ids.len() - offset >= crate::prefill::MIN_BATCH_ROWS {
+            let remaining = ids.len() - offset;
+            let mut rows = remaining.min(crate::prefill::PREFILL_CHUNK);
+            // Não deixe uma cauda de 1..127 linhas: nesse caso o chunk
+            // anterior recebe essas linhas e a cauda final fica >= 128.
+            if remaining > rows && remaining - rows < crate::prefill::MIN_BATCH_ROWS {
+                rows = remaining - crate::prefill::MIN_BATCH_ROWS;
+            }
+            let chunk = &ids[offset..offset + rows];
+            logits = self.prefill_batched_chunk(
+                chunk,
+                &workspace,
+                &mut scratch_arena,
+            )?;
+            self.history.extend_from_slice(chunk);
+            offset += rows;
+        }
+
+        // Cauda curta no regime M=1 aprovado.
+        for &id in &ids[offset..] {
+            logits = self.forward_token(id)?;
+            self.history.push(id);
+        }
+        ensure!(!logits.is_empty(), "prefill batched produziu logits vazios");
+        Ok(logits)
+    }
+
+    /// Snapshot somente-leitura do estado GDN/KV para o gate V12.
+    pub fn v12_state_snapshot(&self) -> Vec<V12StateSnapshot> {
+        let mut snapshots = Vec::new();
+        for (layer, item) in self.layers.iter().enumerate() {
+            match &item.attention {
+                Attention::Gdn { state, .. } => snapshots.push(V12StateSnapshot {
+                    layer,
+                    kind: "gdn",
+                    tensors: vec![state.conv.as_f32().to_vec(), state.rec.as_f32().to_vec()],
+                }),
+                Attention::Qsa(block) => {
+                    let cache = block.cache();
+                    snapshots.push(V12StateSnapshot {
+                        layer,
+                        kind: "qsa_kv",
+                        tensors: vec![cache.keys_f32(), cache.values_f32()],
+                    });
+                }
+            }
+        }
+        snapshots
+    }
+
+    fn prefill_batched_chunk(
+        &mut self,
+        ids: &[u32],
+        workspace: &crate::prefill::PrefillWorkspace,
+        scratch_arena: &mut Arena,
+    ) -> Result<Vec<f32>> {
+        let rows = ids.len();
+        ensure!(
+            rows >= crate::prefill::MIN_BATCH_ROWS && rows <= workspace.capacity,
+            "prefill batched: chunk inválido ({rows})"
+        );
+
+        let mut tokens = crate::prefill::slice_f32(&workspace.tokens, 0, rows)?;
+        crate::prefill::fill_u32(&mut tokens, ids)?;
+        let embedded = crate::prefill::slice_f32(&workspace.embedded, 0, rows * GDN_HIDDEN)?;
+        let hyper = crate::prefill::slice_f32(&workspace.hyper, 0, rows * DECODER_FLAT_HIDDEN)?;
+        let block_out = crate::prefill::slice_f32(&workspace.block_out, 0, rows * GDN_HIDDEN)?;
+
+        let mut rec = Recorder::new(&self.ctx, &self.pipelines);
+        rec.begin_step()?;
+        k_elem::embed_rows(
+            &mut rec,
+            &self.embed_weight,
+            &self.embed_scales,
+            &self.embed_biases,
+            &tokens,
+            &embedded,
+            GDN_HIDDEN,
+        )?;
+        k_elem::tile_embed(&mut rec, &embedded, &hyper, GDN_HIDDEN, 4)?;
+
+        let debug_layers = std::env::var("LLMH_V12_DEBUG_LAYERS")
+            .ok()
+            .and_then(|value| value.parse::<usize>().ok())
+            .unwrap_or(self.layers.len());
+        let profile_layers = std::env::var("LLMH_V12_PROFILE_LAYERS").is_ok();
+        for (layer_index, layer) in self.layers.iter_mut().enumerate().take(debug_layers) {
+            let stage_started = std::time::Instant::now();
+            if let Some(ple) = layer.ple.as_mut() {
+                let ple_output = ple.forward(&mut rec, scratch_arena, &hyper, ids)?;
+                k_elem::add_rp(&mut rec, &hyper, &ple_output.output, &hyper)?;
+            }
+
+            let hc_outputs = HcOutputs {
+                mixed: crate::prefill::slice_f32(
+                    &workspace.hc_outputs.mixed,
+                    0,
+                    rows * GDN_HIDDEN,
+                )?,
+                inject: crate::prefill::slice_f32(
+                    &workspace.hc_outputs.inject,
+                    0,
+                    rows * 4,
+                )?,
+            };
+            layer.attn_hc.read(
+                &mut rec,
+                &hyper,
+                &workspace.hc_workspace,
+                &hc_outputs,
+                rows,
+            )?;
+            let mixed = hc_outputs.mixed.clone();
+            let inject = hc_outputs.inject.clone();
+            match &mut layer.attention {
+                Attention::Gdn { block: _, state } => {
+                    let weights = crate::prefill::GdnWeights::open(&self.gpu_pack, layer_index)?;
+                    crate::prefill::gdn_layer(
+                        &mut rec,
+                        &weights,
+                        &mixed,
+                        &block_out,
+                        state,
+                        &workspace.gdn_workspace,
+                        &workspace.qmm_partials,
+                        rows,
+                    )?;
+                }
+                Attention::Qsa(block) => {
+                    let weights = crate::prefill::QsaWeights::open(&self.gpu_pack, layer_index)?;
+                    crate::prefill::qsa_layer(
+                        &mut rec,
+                        &weights,
+                        block.cache_mut(),
+                        &mixed,
+                        &block_out,
+                        &workspace.qsa_workspace,
+                        &workspace.qmm_partials,
+                        rows,
+                    )?;
+                }
+            }
+            layer.attn_hc.write(
+                &mut rec,
+                &hyper,
+                &block_out,
+                &inject,
+                &hyper,
+                rows,
+            )?;
+            if profile_layers {
+                rec.commit_and_wait()?;
+                eprintln!("V12 layer {layer_index} attn: {:.3}s", stage_started.elapsed().as_secs_f64());
+                rec = Recorder::new(&self.ctx, &self.pipelines);
+                rec.begin_step()?;
+            }
+
+            layer.mlp_hc.read(
+                &mut rec,
+                &hyper,
+                &workspace.hc_workspace,
+                &hc_outputs,
+                rows,
+            )?;
+            let mixed = hc_outputs.mixed.clone();
+            let weights = crate::prefill::MoeWeights::open(&self.gpu_pack, layer_index)?;
+            crate::prefill::moe_layer(
+                &mut rec,
+                &weights,
+                &mixed,
+                &block_out,
+                &workspace.moe_workspace,
+                &workspace.qmm_partials,
+                rows,
+            )?;
+            layer.mlp_hc.write(
+                &mut rec,
+                &hyper,
+                &block_out,
+                &inject,
+                &hyper,
+                rows,
+            )?;
+            if profile_layers {
+                rec.commit_and_wait()?;
+                eprintln!("V12 layer {layer_index} moe: {:.3}s", stage_started.elapsed().as_secs_f64());
+                rec = Recorder::new(&self.ctx, &self.pipelines);
+                rec.begin_step()?;
+            }
+        }
+
+        // O lm_head é avaliado só na última linha do chunk: é o único ponto
+        // observável do prefill e evita materializar T x vocab logits.
+        let last = crate::prefill::slice_f32(
+            &workspace.hyper,
+            (rows - 1) * DECODER_FLAT_HIDDEN,
+            DECODER_FLAT_HIDDEN,
+        )?;
+        self.top.step(
+            &mut rec,
+            &last,
+            &self.hc_workspace,
+            &self.top_outputs,
+            &self.argmax,
+            1,
+        )?;
+        rec.commit_and_wait()?;
+        self.last_stats = rec.stats();
+        self.last_gpu_seconds = rec.gpu_seconds();
+        self.last_host_prep_ns = 0;
+        ensure!(
+            self.last_stats.command_buffers == 1,
+            "prefill batched usou {} command buffers",
+            self.last_stats.command_buffers
+        );
+        scratch_arena.reset();
+        Ok(self.top_outputs.logits.as_f32().to_vec())
     }
 
     /// Run one layer with fresh state and teacher-forced input rows. This is a
@@ -932,6 +1183,8 @@ pub fn kernel_source() -> String {
         crate::k_qmv_wide::KERNEL_SOURCE,
         crate::blk_ple::KERNEL_SOURCE,
         crate::blk_top::KERNEL_SOURCE,
+        crate::k_qmm::KERNEL_SOURCE,
+        crate::prefill::KERNEL_SOURCE,
         fused_src.as_str(),
     ] {
         source.push('\n');

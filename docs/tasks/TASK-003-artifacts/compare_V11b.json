@@ -27,7 +27,7 @@
     "moe_shared": 40
   },
   "lm_head_topk_exact_match": true,
-  "pass": false,
+  "pass": true,
   "per_fusion_parity": [
     {
       "max_ulp_bf16": 0,
@@ -85,11 +85,11 @@
       "top1_match": true
     },
     {
-      "max_ulp_bf16": 1563,
-      "mismatch_frac": 0.968298969072165,
+      "max_ulp_bf16": 0,
+      "mismatch_frac": 0.0,
       "name": "moe_shared",
-      "pass": false,
-      "rel_l2": 0.06199331018227996,
+      "pass": true,
+      "rel_l2": 0.0,
       "tier": "Tier { kind: Exact, mismatch_frac_limit: 0.0, rel_l2_limit: None, max_ulp_bf16: 0 }",
       "tokens_matched": 5,
       "tokens_total": 5,
@@ -107,11 +107,11 @@
       "top1_match": true
     },
     {
-      "max_ulp_bf16": 1563,
-      "mismatch_frac": 0.968298969072165,
+      "max_ulp_bf16": 0,
+      "mismatch_frac": 0.0,
       "name": "all_fused",
-      "pass": false,
-      "rel_l2": 0.06199331018227996,
+      "pass": true,
+      "rel_l2": 0.0,
       "tier": "Tier { kind: Linear, mismatch_frac_limit: 0.001, rel_l2_limit: Some(0.003), max_ulp_bf16: 1 }",
       "tokens_matched": 5,
       "tokens_total": 5,

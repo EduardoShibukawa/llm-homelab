@@ -792,7 +792,7 @@ pub fn fuse_captured_dispatches(
                 shape: DispatchShape {
                     threadgroups: MTLSize {
                         width: 1,
-                        height: (out_size as usize).div_ceil(4) + 1,
+                        height: (out_size as usize).div_ceil(8) + 1,
                         depth: 1,
                     },
                     threads_per_threadgroup: MTLSize {
