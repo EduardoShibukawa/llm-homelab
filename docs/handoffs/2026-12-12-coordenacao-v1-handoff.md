@@ -65,3 +65,13 @@ Data: 2026-12-12 19:00. Leia junto com `docs/handoffs/2026-12-12-mvp-alpha-concl
   - `fast::exp`/`cos` do Metal não CR, o que deixa o P3 caótico (E1).
 - **Métrica de referência do MLX:** meça no **mesmo protocolo** (matrizes distintas, cadeia), não com uma matriz só em cache (lição da E3).
 - **Edição de scripts:** não edite `driver*.sh` nem `runpi.sh` enquanto estão rodando, porque o bash/zsh lê o script de forma incremental. Pare antes de editar e relance depois.
+
+## 6. Pendências técnicas abertas (coordenadora, 12-13)
+- **Bugs latentes em kernels compartilhados**, achados pelo worker da V13b (relatório `docs/tasks/_worker_reports/V13b.md`) e corrigidos só nos kernels dedicados de `mtp.rs`:
+  - `k_sdpa_vector`: corrida WAR em `sg_red`, e a redução do normalizador não é sequencial;
+  - `k_qmv_fast_{q4,q8}`: contração FMA (falta `#pragma METAL fp contract(off)`);
+  - `k_attn::qsa_output_gate`: `exp`/divisão aproximadas.
+
+  Os gates da V7 e da V1 passam com determinismo bit a bit, então o efeito hoje é latente. Mesmo assim, a corrida WAR é um bug real. **Ação:** corrigir nos kernels compartilhados, mantendo V1, V7, V9, V11b e o ratchet verdes, de preferência antes ou dentro da V14, que usa verify com r ≤ 4.
+- **Infra de modelos:** Kimi e Step-5 foram removidos da NVIDIA (404) em 12-13. Sobram MiniMax M3.1 e Nemotron 3 Ultra. Os runners já foram ajustados. Antigravity (Gemini) via Orca tem cota (~2 h de reset).
+- **Emenda E5:** `eps` de ruído no lm_head da V8a. Pendente de revisão do owner.

@@ -231,3 +231,6 @@
 12-13 06:56 V11b worker#2 nvidia/moonshotai/kimi-k3.1-pro
 12-13 06:57 V11b: judge PASS blocked by ratchet noise (lm_head -1.0%, V7 +0.7%) -> chain stopped before worker#2 edited; coordinator re-measures V7/V8a gates under lockf
 12-13 06:59 V11b PASS
+12-13 07:51 V13b judge (Antigravity worker)
+12-13 08:03 V12 judge#1
+12-13 08:09 V13b PASS

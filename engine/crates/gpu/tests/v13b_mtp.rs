@@ -324,46 +324,6 @@ fn run_bench(parity_pass: bool) -> Result<(f64, f64, f64, bool)> {
 }
 
 #[test]
-#[ignore = "temporary V13b layer diagnostic"]
-fn v13b_debug_first_layer() -> Result<()> {
-    let (widened, ids) = teacher_data()?;
-    let pack = loader::Pack::open(pack_path()?)?;
-    let embedding = embed_tokens(&pack, &ids[..1])?;
-    let prepared = MtpPrepare::load(&pack)?.prepare(&widened[..MTP_WIDENED], &embedding, 1)?;
-    let attn_hc = model::hc::HcWeights::load_with_prefix(&pack, model::mtp::MTP_LAYER_PREFIX, "attn")?;
-    let mlp_hc = model::hc::HcWeights::load_with_prefix(&pack, model::mtp::MTP_LAYER_PREFIX, "mlp")?;
-    let qsa = model::qsa::Qsa::new_with_prefix(&pack, model::mtp::MTP_ATTN_PREFIX, model::mtp::MTP_GROUP_SIZE)?;
-    let moe = model::moe_block::MoeWeights::open_with_prefix(
-        &pack,
-        model::mtp::MTP_MLP_PREFIX,
-        model::mtp::MTP_GROUP_SIZE,
-        model::mtp::MTP_DENSE_GROUP_SIZE,
-        Precision::Bf16Emu,
-    )?;
-    let (mixed, inject) = model::hc::hc_read_with_precision(&attn_hc, &prepared, 1, Precision::Bf16Emu)?;
-    let mut cache = KvCache::new(model::qsa::NUM_KV_HEADS, model::qsa::HEAD_DIM)?;
-    let qsa_out = qsa.forward_with_precision(&mixed, 1, &mut cache, Precision::Bf16Emu)?.output;
-    let hyper = model::hc::hc_write(&prepared, &qsa_out, &inject, 4, 2048)?;
-    let (mixed2, inject2) = model::hc::hc_read_with_precision(&mlp_hc, &hyper, 1, Precision::Bf16Emu)?;
-    let expected_moe = moe.forward(&mixed2, 1)?;
-    let expected_h = model::hc::hc_write(&hyper, &expected_moe.y, &inject2, 4, 2048)?;
-
-    let mut gpu = GpuMtpHead::open(pack_path()?)?;
-    let actual_h = gpu.update_history(&widened[..MTP_WIDENED], &ids[..1])?;
-    let actual_mixed = gpu.last_mlp_mixed();
-    let actual_moe = gpu.last_moe_output();
-    let actual_routing = gpu.last_moe_routing();
-    println!("DEBUG qsa_out_to_mlp_mixed rel_l2={} max_abs={}", rel_l2(&mixed2, &actual_mixed), max_abs(&mixed2, &actual_mixed));
-    println!("DEBUG moe rel_l2={} max_abs={}", rel_l2(&expected_moe.y, &actual_moe), max_abs(&expected_moe.y, &actual_moe));
-    println!("DEBUG final rel_l2={} max_abs={}", rel_l2(&expected_h, &actual_h), max_abs(&expected_h, &actual_h));
-    println!("DEBUG expected route {:?} / {:?}", expected_moe.routing.topk_idx, expected_moe.routing.topk_probs);
-    println!("DEBUG actual route {:?} / {:?}", actual_routing.topk_idx, actual_routing.topk_probs);
-    let actual_probs = gpu.last_moe_probs();
-    println!("DEBUG router probs rel_l2={} max_abs={}", rel_l2(&expected_moe.routing.router_probs, &actual_probs), max_abs(&expected_moe.routing.router_probs, &actual_probs));
-    Ok(())
-}
-
-#[test]
 #[ignore = "requires the real aligned pack, MTP capture, release mode, AC power and the pack lock"]
 fn v13b_mtp_gate() -> Result<()> {
     if std::env::var_os(CHILD_ENV).is_some() {

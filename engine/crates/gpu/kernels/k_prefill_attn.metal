@@ -123,6 +123,184 @@ kernel void k_prefill_moe_sort(
     }
 }
 
+/// Copia a linha do token de cada par ordenado para a entrada do
+/// `gather_qmv`, reproduzindo o `repeat_row` do decode sem readback.
+kernel void k_prefill_gather_rows(
+    device const float* x [[buffer(0)]],
+    device const uint32_t* token_indices [[buffer(1)]],
+    device float* y [[buffer(2)]],
+    constant uint& pairs [[buffer(3)]],
+    constant uint& width [[buffer(4)]],
+    uint tid [[thread_position_in_grid]]) {
+    const uint index = tid / width;
+    const uint column = tid % width;
+    if (index >= pairs) return;
+    const uint token = token_indices[index];
+    y[size_t(index) * width + column] = x[size_t(token) * width + column];
+}
+
+/// Carrega a fatia BF16 de x de uma lane e preserva a soma/pré-escala do
+/// `qmv_fast` da V1.
+template <uint BITS, uint VPT>
+inline void prefill_qmv_load_x(
+    device const float* xv,
+    thread float* x_thread,
+    thread float& sum) {
+    #pragma unroll
+    for (uint i = 0u; i < VPT; ++i) {
+        x_thread[i] = prefill_round_bf16(xv[i]);
+    }
+    sum = 0.0f;
+    if (BITS == 4u) {
+        #pragma unroll
+        for (uint i = 0u; i < VPT; i += 4u) {
+            const float partial = prefill_round_bf16(prefill_round_bf16(prefill_round_bf16(
+                x_thread[i] + x_thread[i + 1]) + x_thread[i + 2]) + x_thread[i + 3]);
+            sum += partial;
+            x_thread[i + 1] /= 16.0f;
+            x_thread[i + 2] /= 256.0f;
+            x_thread[i + 3] /= 4096.0f;
+        }
+    } else {
+        #pragma unroll
+        for (uint i = 0u; i < VPT; ++i) {
+            sum += x_thread[i];
+        }
+    }
+}
+
+/// `qdot_full` bit-exato do `qmv_fast` da V1.
+template <uint BITS, uint VPT>
+inline float prefill_qmv_qdot(
+    const device uint32_t* wl,
+    const thread float* x_thread,
+    float scale,
+    float bias,
+    float sum) {
+    float accum = 0.0f;
+    if (BITS == 4u) {
+        #pragma unroll
+        for (uint g = 0u; g < VPT / 4u; ++g) {
+            const uint word = wl[g >> 1u];
+            const uint packed = (g & 1u) != 0u ? (word >> 16u) : (word & 0xFFFFu);
+            const float product = x_thread[4u * g + 0u] * float(packed & 0x000Fu)
+                                + x_thread[4u * g + 1u] * float(packed & 0x00F0u)
+                                + x_thread[4u * g + 2u] * float(packed & 0x0F00u)
+                                + x_thread[4u * g + 3u] * float(packed & 0xF000u);
+            accum += product;
+        }
+    } else {
+        #pragma unroll
+        for (uint i = 0u; i < VPT; ++i) {
+            const uint word = wl[i >> 2u];
+            const uint quant = (word >> (8u * (i & 3u))) & 0xFFu;
+            accum += x_thread[i] * float(quant);
+        }
+    }
+    return fma(scale, accum, sum * bias);
+}
+
+/// Projeção quantizada M=T com a aritmética M=1 do `qmv_fast`.
+///
+/// Cada threadgroup mantém oito saídas e duas rows de x; os 32 lanes de cada
+/// simdgroup reduzem exatamente como no decode.  As rows são independentes,
+/// mas todos os tokens são despachados em um único comando.
+template <uint BITS>
+inline void prefill_qmv_batch_main(
+    device const float* x,
+    device const uint32_t* weight,
+    device const uint32_t* scales,
+    device const uint32_t* biases,
+    device float* y,
+    constant uint& K,
+    constant uint& N,
+    constant uint& M,
+    constant uint& GS,
+    uint3 tgid,
+    uint simd_gid,
+    uint simd_lid) {
+    constexpr uint PACKS_PER_THREAD = 2u;
+    constexpr uint PACK_FACTOR = 32u / BITS;
+    constexpr uint VALUES_PER_THREAD = PACK_FACTOR * PACKS_PER_THREAD;
+    constexpr uint BLOCK = VALUES_PER_THREAD * PREFILL_SIMD;
+    constexpr uint BLOCK_WORDS = BLOCK * BITS / 32u;
+
+    const uint row = tgid.y;
+    const uint out_base = tgid.x * 8u + simd_gid * 4u;
+    const uint words_per_row = K * BITS / 32u;
+    const uint groups_per_row = K / GS;
+    const uint lane_group = simd_lid / (GS / VALUES_PER_THREAD);
+    device const float* xv = x + size_t(row) * K + size_t(simd_lid) * VALUES_PER_THREAD;
+    device const uint32_t* wl = weight
+        + size_t(out_base) * words_per_row
+        + size_t(simd_lid) * PACKS_PER_THREAD;
+    thread float x_thread[VALUES_PER_THREAD];
+    float result[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+
+    for (uint k = 0u; k < K; k += BLOCK) {
+        float sum = 0.0f;
+        prefill_qmv_load_x<BITS, VALUES_PER_THREAD>(xv, x_thread, sum);
+        const uint group = k / GS;
+        #pragma unroll
+        for (uint output = 0u; output < 4u; ++output) {
+            const uint out_row = out_base + output;
+            if (out_row >= N) continue;
+            const device uint32_t* wr = wl
+                + size_t(output) * words_per_row
+                + BLOCK_WORDS * (k / BLOCK);
+            const float scale = prefill_bf16_at(
+                scales, size_t(out_row) * groups_per_row + group + lane_group);
+            const float bias = prefill_bf16_at(
+                biases, size_t(out_row) * groups_per_row + group + lane_group);
+            result[output] += prefill_qmv_qdot<BITS, VALUES_PER_THREAD>(
+                wr, x_thread, scale, bias, sum);
+        }
+        xv += BLOCK;
+    }
+    #pragma unroll
+    for (uint output = 0u; output < 4u; ++output) {
+        const uint out_row = out_base + output;
+        const float reduced = simd_sum(result[output]);
+        if (out_row < N && simd_lid == 0u) {
+            y[size_t(row) * N + out_row] = prefill_round_bf16(reduced);
+        }
+    }
+}
+
+kernel void k_prefill_qmv_batch_q4(
+    device const float* x [[buffer(0)]],
+    device const uint32_t* weight [[buffer(1)]],
+    device const uint32_t* scales [[buffer(2)]],
+    device const uint32_t* biases [[buffer(3)]],
+    device float* y [[buffer(4)]],
+    constant uint& K [[buffer(5)]],
+    constant uint& N [[buffer(6)]],
+    constant uint& M [[buffer(7)]],
+    constant uint& GS [[buffer(8)]],
+    uint3 tgid [[threadgroup_position_in_grid]],
+    uint simd_gid [[simdgroup_index_in_threadgroup]],
+    uint simd_lid [[thread_index_in_simdgroup]]) {
+    prefill_qmv_batch_main<4u>(
+        x, weight, scales, biases, y, K, N, M, GS, tgid, simd_gid, simd_lid);
+}
+
+kernel void k_prefill_qmv_batch_q8(
+    device const float* x [[buffer(0)]],
+    device const uint32_t* weight [[buffer(1)]],
+    device const uint32_t* scales [[buffer(2)]],
+    device const uint32_t* biases [[buffer(3)]],
+    device float* y [[buffer(4)]],
+    constant uint& K [[buffer(5)]],
+    constant uint& N [[buffer(6)]],
+    constant uint& M [[buffer(7)]],
+    constant uint& GS [[buffer(8)]],
+    uint3 tgid [[threadgroup_position_in_grid]],
+    uint simd_gid [[simdgroup_index_in_threadgroup]],
+    uint simd_lid [[thread_index_in_simdgroup]]) {
+    prefill_qmv_batch_main<8u>(
+        x, weight, scales, biases, y, K, N, M, GS, tgid, simd_gid, simd_lid);
+}
+
 /// Soma os oito experts na ordem de execução original e acrescenta o shared
 /// expert por último.  Cada produto e cada soma são materializados em BF16,
 /// exatamente como `moe_block::combine`.

@@ -29,11 +29,12 @@ use crate::blk_hc::{HcBlock, HcOutputs, HcWorkspace};
 use crate::blk_moe::{MoeBlock, MoeWorkspace, TOP_K};
 use crate::blk_qsa::{QsaWorkspace, project};
 use crate::k_attn::{
-    self, DEFAULT_KV_CAP, KvCacheGpu, QSA_HEAD_DIM, QSA_HEADS, QSA_KV_HEADS, QSA_Q_STREAM,
-    SdpaArgs, qsa_output_gate, rope_partial, sdpa, split_q_gate, sub_f32,
+    self, DEFAULT_KV_CAP, KvCacheGpu, QSA_ATTENTION_SCALE, QSA_HEAD_DIM, QSA_HEADS, QSA_KV_HEADS,
+    QSA_Q_STREAM, SDPA_2PASS_MIN_KEYS, SDPA_PARALLEL_THREADS, SdpaArgs, rope_partial, sdpa,
+    split_q_gate, sub_f32,
 };
 use crate::k_elem::{self, rms_norm_row};
-use crate::k_qmv::{Qmat, qmv};
+use crate::k_qmv::{Qmat, qmv, qmv_shape};
 use crate::pack::{GpuPack, GpuTensor};
 
 const EMBED_BASE: &str = "language_model.model.embed_tokens";
@@ -43,13 +44,28 @@ const LM_HEAD_BITS: u8 = 8;
 const PREPARE_THREADS_MAX: usize = 1024;
 
 pub const KERNEL_MTP_RMS_NORM: &str = "k_mtp_rms_norm_shifted";
+pub const KERNEL_MTP_QMV_FAST_Q4: &str = "k_mtp_qmv_fast_q4";
+pub const KERNEL_MTP_QMV_FAST_Q8: &str = "k_mtp_qmv_fast_q8";
+pub const KERNEL_MTP_SDPA_VECTOR: &str = "k_mtp_sdpa_vector";
+pub const KERNEL_MTP_OUTPUT_GATE: &str = "k_mtp_qsa_output_gate";
 
-/// MSL for the two zero-centred preparation norms. The reduction has the same
-/// four-values-per-lane FMA, SIMD butterfly and second 32-lane butterfly as
-/// V3. Widths above 4096 loop over another four-value chunk per thread.
+/// MSL helpers owned by V13b:
+/// 1. `k_mtp_rms_norm_shifted`: full-width (8192/2048) RMSNorm with `+1` weight
+///    shift for `pre_fc_norm_{hidden,embedding}`.
+/// 2. `k_mtp_qmv_fast_q4`: exact `qmv_fast_q4` compiled under `#pragma METAL fp
+///    contract(off)` (matching `k_gather.metal` and the CPU `qk32` oracle;
+///    `k_qmv.metal` omits `fp contract(off)`, causing 1-ULP FMA flips on MTP's
+///    g32 QSA projections).
+/// 3. `k_mtp_sdpa_vector`: race-free single-pass `sdpa_vector` (`kv_len < 1024`)
+///    with exact sequential `normalizer` and `P·V` reduction matching
+///    `model::qsa::dense_attention_head`.
+/// 4. `k_mtp_qsa_output_gate`: `round_bf16(attended * sigmoid_bf16(gate))`
+///    using `metal::precise::exp` (matching `model::mlx_emu::emu::sigmoid_bf16`
+///    and `blk_hc::hc_sigmoid`).
 const MTP_KERNEL_SOURCE: &str = r#"
 #include <metal_stdlib>
 using namespace metal;
+#pragma METAL fp contract(off)
 #pragma clang fp contract(off)
 
 inline float mtp_bf16_element(device const uint32_t* packed, uint index) {
@@ -64,6 +80,78 @@ inline float mtp_round_bf16(float value) {
     const uint lsb = (bits >> 16) & 1u;
     const uint rounded = (bits + (0x7FFFu + lsb)) & 0xFFFF0000u;
     return as_type<float>(rounded);
+}
+
+inline uint mtp_word_half(const device uint32_t* wl, uint g) {
+    const uint word = wl[g >> 1];
+    return (g & 1u) != 0u ? (word >> 16) : (word & 0xFFFFu);
+}
+
+constant constexpr uint MTP_EXP_T_HI[64] = {
+    0x3f800000u, 0x3f8164d2u, 0x3f82cd87u, 0x3f843a29u,
+    0x3f85aac3u, 0x3f871f62u, 0x3f88980fu, 0x3f8a14d5u,
+    0x3f8b95c2u, 0x3f8d1adfu, 0x3f8ea43au, 0x3f9031dcu,
+    0x3f91c3d3u, 0x3f935a2bu, 0x3f94f4f0u, 0x3f96942du,
+    0x3f9837f0u, 0x3f99e046u, 0x3f9b8d3au, 0x3f9d3edau,
+    0x3f9ef532u, 0x3fa0b051u, 0x3fa27043u, 0x3fa43516u,
+    0x3fa5fed7u, 0x3fa7cd94u, 0x3fa9a15bu, 0x3fab7a3au,
+    0x3fad583fu, 0x3faf3b79u, 0x3fb123f6u, 0x3fb311c4u,
+    0x3fb504f3u, 0x3fb6fd92u, 0x3fb8fbafu, 0x3fbaff5bu,
+    0x3fbd08a4u, 0x3fbf179au, 0x3fc12c4du, 0x3fc346cdu,
+    0x3fc5672au, 0x3fc78d75u, 0x3fc9b9beu, 0x3fcbec15u,
+    0x3fce248cu, 0x3fd06334u, 0x3fd2a81eu, 0x3fd4f35bu,
+    0x3fd744fdu, 0x3fd99d16u, 0x3fdbfbb8u, 0x3fde60f5u,
+    0x3fe0ccdfu, 0x3fe33f89u, 0x3fe5b907u, 0x3fe8396au,
+    0x3feac0c7u, 0x3fed4f30u, 0x3fefe4bau, 0x3ff28177u,
+    0x3ff5257du, 0x3ff7d0dfu, 0x3ffa83b3u, 0x3ffd3e0cu,
+};
+
+constant constexpr uint MTP_EXP_T_LO[64] = {
+    0x00000000u, 0xb1c43fd0u, 0xb34ea7a9u, 0xb2f14c87u,
+    0x334f9891u, 0xb352c2e6u, 0xb37eda4bu, 0x336a92deu,
+    0xb260aba1u, 0x3336fcb7u, 0xb3697465u, 0x330628cdu,
+    0x33675624u, 0x32bc4f9cu, 0xb32e0212u, 0x32dc8061u,
+    0x33231b71u, 0xb359be90u, 0xb30c5563u, 0xb331a601u,
+    0x33412342u, 0x31fb9715u, 0x30c3125au, 0xb323ec33u,
+    0xb32c9d5eu, 0xb3162d36u, 0xb3162b08u, 0xb314ad82u,
+    0xb22deaf6u, 0xb3252decu, 0xb37c5aa8u, 0x32154889u,
+    0x32cfe77au, 0xb266b974u, 0x330ec5f7u, 0xb31bd983u,
+    0xb3414fe8u, 0xb3130b1au, 0xb2d6663eu, 0xb2976da2u,
+    0x320aa837u, 0xb2dd5119u, 0xb37323a2u, 0xb006c6c0u,
+    0x3228fc24u, 0xb2944353u, 0xb35c1daau, 0xb3286024u,
+    0xb2d4a58au, 0xb2f61d41u, 0xb3504a1cu, 0xb37b43e3u,
+    0xb21eab59u, 0x33657d15u, 0xb2441be6u, 0x33207898u,
+    0xb24116deu, 0x3276cca1u, 0xb348464au, 0x32f167ffu,
+    0x32292436u, 0x336615a2u, 0xb2923758u, 0x31cf486cu,
+};
+
+inline float mtp_expf_exact(float x) {
+    if (x == 0.0f) return 1.0f;
+    if (x < -104.0f) return 0.0f;
+    if (x > 88.722839f) return INFINITY;
+    const float nf = rint(x * as_type<float>(0x42b8aa3bu));
+    const int n = int(nf);
+    // 4-part exact Cody-Waite reduction for ln(2)/64 (pure FMA, fast-math safe).
+    float r = fma(-nf, as_type<float>(0x3c314000u), x);
+    r = fma(-nf, as_type<float>(0x37484000u), r);
+    r = fma(-nf, as_type<float>(0x31fec000u), r);
+    r = fma(-nf, as_type<float>(0x2ce8e7bcu), r);
+    const uint j = uint(n) & 63u;
+    const int k = n >> 6;
+    const float t_hi = as_type<float>(MTP_EXP_T_HI[j]);
+    const float t_lo = as_type<float>(MTP_EXP_T_LO[j]);
+    const float q = fma(fma(as_type<float>(0x3d2aaaabu), r, as_type<float>(0x3e2aaaabu)), r, 0.5f);
+    const float poly = fma(q, r * r, r);
+    const float val = t_hi + fma(t_hi, poly, t_lo);
+    return ldexp(val, k);
+}
+
+inline float mtp_sigmoid_bf16(float value) {
+    const float exponential = mtp_round_bf16(mtp_expf_exact(abs(value)));
+    const float denominator = mtp_round_bf16(1.0f + exponential);
+    const float reciprocal = mtp_round_bf16(metal::precise::divide(1.0f, denominator));
+    if (value < 0.0f) return reciprocal;
+    return mtp_round_bf16(1.0f - reciprocal);
 }
 
 kernel void k_mtp_rms_norm_shifted(
@@ -113,10 +201,423 @@ kernel void k_mtp_rms_norm_shifted(
         y[i] = mtp_round_bf16(scaled * shifted);
     }
 }
+
+kernel void k_mtp_qmv_fast_q4(
+    device const float* x [[buffer(0)]],
+    device const uint32_t* w [[buffer(1)]],
+    device const uint32_t* scales [[buffer(2)]],
+    device const uint32_t* biases [[buffer(3)]],
+    device float* y [[buffer(4)]],
+    constant uint32_t& in_vec_size [[buffer(5)]],
+    constant uint32_t& out_vec_size [[buffer(6)]],
+    constant uint32_t& group_size [[buffer(7)]],
+    uint3 tid [[threadgroup_position_in_grid]],
+    uint simd_gid [[simdgroup_index_in_threadgroup]],
+    uint simd_lid [[thread_index_in_simdgroup]])
+{
+    constexpr uint MTP_SIMD = 32;
+    constexpr uint MTP_RES_SG = 4;
+    constexpr uint MTP_ROWS_TG = 8;
+    constexpr uint PACKS_PER_THREAD = 2;
+    constexpr uint VALUES_PER_THREAD = 16;
+    constexpr uint BLOCK = VALUES_PER_THREAD * MTP_SIMD;
+    constexpr uint BLOCK_WORDS = BLOCK / 8;
+
+    const uint out_row = tid.y * MTP_ROWS_TG + simd_gid * MTP_RES_SG;
+    const uint words_per_row = in_vec_size / 8;
+    const uint groups_per_row = in_vec_size / group_size;
+    const uint scale_step = group_size / VALUES_PER_THREAD;
+    const uint lane_group = simd_lid / scale_step;
+
+    device float* yv = y + size_t(tid.x) * out_vec_size + out_row;
+    device const uint32_t* wl =
+        w + size_t(out_row) * words_per_row + size_t(simd_lid) * PACKS_PER_THREAD;
+    device const float* xv =
+        x + size_t(tid.x) * in_vec_size + size_t(simd_lid) * VALUES_PER_THREAD;
+
+    thread float x_thread[VALUES_PER_THREAD];
+    float result[MTP_RES_SG] = {0.0f, 0.0f, 0.0f, 0.0f};
+
+    for (uint k = 0; k < in_vec_size; k += BLOCK) {
+        #pragma unroll
+        for (uint i = 0; i < VALUES_PER_THREAD; ++i) {
+            x_thread[i] = mtp_round_bf16(xv[i]);
+        }
+        float sum = 0.0f;
+        #pragma unroll
+        for (uint i = 0; i < VALUES_PER_THREAD; i += 4u) {
+            const float partial = mtp_round_bf16(mtp_round_bf16(mtp_round_bf16(
+                x_thread[i] + x_thread[i + 1]) + x_thread[i + 2]) + x_thread[i + 3]);
+            sum += partial;
+            x_thread[i + 1] /= 16.0f;
+            x_thread[i + 2] /= 256.0f;
+            x_thread[i + 3] /= 4096.0f;
+        }
+        const uint g_pass = k / group_size;
+        #pragma unroll
+        for (uint row = 0; row < MTP_RES_SG; ++row) {
+            const device uint32_t* wr = wl + size_t(row) * words_per_row;
+            const float s = mtp_bf16_element(
+                scales, size_t(out_row + row) * groups_per_row + g_pass + lane_group);
+            const float b = mtp_bf16_element(
+                biases, size_t(out_row + row) * groups_per_row + g_pass + lane_group);
+            float accum = 0.0f;
+            #pragma unroll
+            for (uint g = 0; g < VALUES_PER_THREAD / 4u; ++g) {
+                const uint packed = mtp_word_half(wr, g);
+                const float p = x_thread[4 * g + 0] * float(packed & 0x000Fu)
+                              + x_thread[4 * g + 1] * float(packed & 0x00F0u)
+                              + x_thread[4 * g + 2] * float(packed & 0x0F00u)
+                              + x_thread[4 * g + 3] * float(packed & 0xF000u);
+                accum += p;
+            }
+            result[row] += fma(s, accum, sum * b);
+        }
+        xv += BLOCK;
+        wl += BLOCK_WORDS;
+    }
+
+    #pragma unroll
+    for (uint row = 0; row < MTP_RES_SG; ++row) {
+        result[row] = simd_sum(result[row]);
+        if (simd_lid == 0u) {
+            yv[row] = mtp_round_bf16(result[row]);
+        }
+    }
+}
+
+kernel void k_mtp_qmv_fast_q8(
+    device const float* x [[buffer(0)]],
+    device const uint32_t* w [[buffer(1)]],
+    device const uint32_t* scales [[buffer(2)]],
+    device const uint32_t* biases [[buffer(3)]],
+    device float* y [[buffer(4)]],
+    constant uint32_t& in_vec_size [[buffer(5)]],
+    constant uint32_t& out_vec_size [[buffer(6)]],
+    constant uint32_t& group_size [[buffer(7)]],
+    uint3 tid [[threadgroup_position_in_grid]],
+    uint simd_gid [[simdgroup_index_in_threadgroup]],
+    uint simd_lid [[thread_index_in_simdgroup]])
+{
+    constexpr uint MTP_SIMD = 32;
+    constexpr uint MTP_RES_SG = 4;
+    constexpr uint MTP_ROWS_TG = 8;
+    constexpr uint PACKS_PER_THREAD = 2;
+    constexpr uint VALUES_PER_THREAD = 8;
+    constexpr uint BLOCK = VALUES_PER_THREAD * MTP_SIMD;
+    constexpr uint BLOCK_WORDS = BLOCK / 4;
+
+    const uint out_row = tid.y * MTP_ROWS_TG + simd_gid * MTP_RES_SG;
+    const uint words_per_row = in_vec_size / 4;
+    const uint groups_per_row = in_vec_size / group_size;
+    const uint scale_step = group_size / VALUES_PER_THREAD;
+    const uint lane_group = simd_lid / scale_step;
+
+    device float* yv = y + size_t(tid.x) * out_vec_size + out_row;
+    device const uint32_t* wl =
+        w + size_t(out_row) * words_per_row + size_t(simd_lid) * PACKS_PER_THREAD;
+    device const float* xv =
+        x + size_t(tid.x) * in_vec_size + size_t(simd_lid) * VALUES_PER_THREAD;
+
+    thread float x_thread[VALUES_PER_THREAD];
+    float result[MTP_RES_SG] = {0.0f, 0.0f, 0.0f, 0.0f};
+
+    for (uint k = 0; k < in_vec_size; k += BLOCK) {
+        float sum = 0.0f;
+        #pragma unroll
+        for (uint i = 0; i < VALUES_PER_THREAD; ++i) {
+            x_thread[i] = mtp_round_bf16(xv[i]);
+            sum += x_thread[i];
+        }
+        const uint g_pass = k / group_size;
+        #pragma unroll
+        for (uint row = 0; row < MTP_RES_SG; ++row) {
+            const device uint32_t* wr = wl + size_t(row) * words_per_row;
+            const float s = mtp_bf16_element(
+                scales, size_t(out_row + row) * groups_per_row + g_pass + lane_group);
+            const float b = mtp_bf16_element(
+                biases, size_t(out_row + row) * groups_per_row + g_pass + lane_group);
+            float accum = 0.0f;
+            #pragma unroll
+            for (uint i = 0; i < VALUES_PER_THREAD; ++i) {
+                const uint word = wr[i >> 2];
+                const uint q = (word >> (8u * (i & 3u))) & 0xFFu;
+                accum += x_thread[i] * float(q);
+            }
+            result[row] += fma(s, accum, sum * b);
+        }
+        xv += BLOCK;
+        wl += BLOCK_WORDS;
+    }
+
+    #pragma unroll
+    for (uint row = 0; row < MTP_RES_SG; ++row) {
+        result[row] = simd_sum(result[row]);
+        if (simd_lid == 0u) {
+            yv[row] = mtp_round_bf16(result[row]);
+        }
+    }
+}
+
+kernel void k_mtp_sdpa_vector(
+    device const float* q [[buffer(0)]],
+    device const uint32_t* kcache [[buffer(1)]],
+    device const uint32_t* vcache [[buffer(2)]],
+    device float* out [[buffer(3)]],
+    constant uint& heads [[buffer(4)]],
+    constant uint& kv_heads [[buffer(5)]],
+    constant uint& pos0 [[buffer(6)]],
+    constant float& scale [[buffer(7)]],
+    uint tgid [[threadgroup_position_in_grid]],
+    uint sgid [[simdgroup_index_in_threadgroup]],
+    uint lane [[thread_index_in_simdgroup]])
+{
+    constexpr uint MTP_HD = 256;
+    constexpr uint MTP_SIMD = 32;
+    constexpr uint MTP_SG = 8;
+    constexpr uint MTP_MAX_K = 1024;
+
+    const uint tid = sgid * MTP_SIMD + lane;
+    const uint row = tgid / heads;
+    const uint head = tgid - row * heads;
+    const uint kv_head = (head * kv_heads) / heads;
+    const uint visible = pos0 + row + 1u;
+    const uint q_base = tgid * MTP_HD;
+    const uint kv_offset_w = (kv_head * MTP_HD) >> 1;
+    const uint kv_stride_w = (kv_heads * MTP_HD) >> 1;
+
+    threadgroup float q_shared[MTP_HD];
+    threadgroup float scores[MTP_MAX_K];
+    threadgroup float sg_max[MTP_SG];
+    threadgroup float tg_norm;
+
+    q_shared[tid] = q[q_base + tid];
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+
+    for (uint t = tid; t < visible; t += MTP_SG * MTP_SIMD) {
+        device const uint4* kvec =
+            reinterpret_cast<device const uint4*>(kcache + t * kv_stride_w + kv_offset_w);
+        float acc = 0.0f;
+        for (uint g = 0u; g < MTP_HD / 8u; ++g) {
+            const uint4 w = kvec[g];
+            const uint d = g * 8u;
+            acc += q_shared[d + 0u] * as_type<float>(w.x << 16);
+            acc += q_shared[d + 1u] * as_type<float>(w.x & 0xFFFF0000u);
+            acc += q_shared[d + 2u] * as_type<float>(w.y << 16);
+            acc += q_shared[d + 3u] * as_type<float>(w.y & 0xFFFF0000u);
+            acc += q_shared[d + 4u] * as_type<float>(w.z << 16);
+            acc += q_shared[d + 5u] * as_type<float>(w.z & 0xFFFF0000u);
+            acc += q_shared[d + 6u] * as_type<float>(w.w << 16);
+            acc += q_shared[d + 7u] * as_type<float>(w.w & 0xFFFF0000u);
+        }
+        scores[t] = acc * scale;
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+
+    float local_max = -INFINITY;
+    for (uint t = tid; t < visible; t += MTP_SG * MTP_SIMD) {
+        local_max = max(local_max, scores[t]);
+    }
+    const float sg_m = simd_max(local_max);
+    if (lane == 0u) sg_max[sgid] = sg_m;
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    const float maximum = simd_max(lane < MTP_SG ? sg_max[lane] : -INFINITY);
+
+    for (uint t = tid; t < visible; t += MTP_SG * MTP_SIMD) {
+        scores[t] = mtp_expf_exact(scores[t] - maximum);
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+
+    if (tid == 0u) {
+        float norm = 0.0f;
+        for (uint t = 0u; t < visible; ++t) {
+            norm += scores[t];
+        }
+        tg_norm = norm;
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    const float normalizer = tg_norm;
+
+    if (tid < MTP_HD / 2u) {
+        float acc0 = 0.0f;
+        float acc1 = 0.0f;
+        uint v_word = kv_offset_w + tid;
+        for (uint tok = 0u; tok < visible; ++tok) {
+            const float p = scores[tok];
+            const uint word = vcache[v_word];
+            acc0 += p * as_type<float>(word << 16);
+            acc1 += p * as_type<float>(word & 0xFFFF0000u);
+            v_word += kv_stride_w;
+        }
+        out[q_base + 2u * tid] = mtp_round_bf16(metal::precise::divide(acc0, normalizer));
+        out[q_base + 2u * tid + 1u] = mtp_round_bf16(metal::precise::divide(acc1, normalizer));
+    }
+}
+
+kernel void k_mtp_qsa_output_gate(
+    device const float* attended [[buffer(0)]],
+    device const float* gate [[buffer(1)]],
+    device float* y [[buffer(2)]],
+    constant uint& n [[buffer(3)]],
+    uint tid [[thread_position_in_grid]])
+{
+    const uint n4 = n >> 2;
+    if (tid >= n4) return;
+    const float4 a = reinterpret_cast<device const float4*>(attended)[tid];
+    const float4 g = reinterpret_cast<device const float4*>(gate)[tid];
+    reinterpret_cast<device float4*>(y)[tid] = float4(
+        mtp_round_bf16(a.x * mtp_sigmoid_bf16(g.x)),
+        mtp_round_bf16(a.y * mtp_sigmoid_bf16(g.y)),
+        mtp_round_bf16(a.z * mtp_sigmoid_bf16(g.z)),
+        mtp_round_bf16(a.w * mtp_sigmoid_bf16(g.w))
+    );
+}
 "#;
 
 fn mtp_rms_norm_key() -> PipelineKey {
     PipelineKey::new(KERNEL_MTP_RMS_NORM)
+}
+
+fn mtp_qmv_fast_q4_key() -> PipelineKey {
+    PipelineKey::new(KERNEL_MTP_QMV_FAST_Q4)
+}
+
+fn mtp_qmv_fast_q8_key() -> PipelineKey {
+    PipelineKey::new(KERNEL_MTP_QMV_FAST_Q8)
+}
+
+fn mtp_sdpa_vector_key() -> PipelineKey {
+    PipelineKey::new(KERNEL_MTP_SDPA_VECTOR)
+}
+
+fn mtp_output_gate_key() -> PipelineKey {
+    PipelineKey::new(KERNEL_MTP_OUTPUT_GATE)
+}
+
+fn mtp_project_qsa(
+    rec: &mut Recorder<'_>,
+    mat: &Qmat,
+    x: &BufView,
+    y: &BufView,
+) -> Result<()> {
+    if mat.bits == 4 && mat.is_fast() {
+        ensure!(
+            mat.input % mat.group_size == 0 && mat.group_size % 16 == 0,
+            "{}: invalid q4 fast geometry K={} gs={}",
+            mat.weight.name,
+            mat.input,
+            mat.group_size
+        );
+        ensure!(
+            x.elements() >= mat.input && y.len_bytes() >= mat.out * 4,
+            "{}: buffer too small for {}x{}",
+            mat.weight.name,
+            mat.out,
+            mat.input
+        );
+        return rec.dispatch(
+            &mtp_qmv_fast_q4_key(),
+            &[
+                (x.buffer(), x.offset()),
+                (mat.weight.buffer(), mat.weight.offset),
+                (mat.scales.buffer(), mat.scales.offset),
+                (mat.biases.buffer(), mat.biases.offset),
+                (y.buffer(), y.offset()),
+            ],
+            &[mat.input as u32, mat.out as u32, mat.group_size as u32],
+            5,
+            qmv_shape(mat.out),
+        );
+    }
+    project(rec, mat, x, y, 1)
+}
+
+fn mtp_qmv_q8(
+    rec: &mut Recorder<'_>,
+    mat: &Qmat,
+    x: &BufView,
+    y: &BufView,
+) -> Result<()> {
+    if mat.bits == 8 && mat.is_fast() {
+        ensure!(
+            mat.input % mat.group_size == 0 && mat.group_size % 8 == 0,
+            "{}: invalid q8 fast geometry K={} gs={}",
+            mat.weight.name,
+            mat.input,
+            mat.group_size
+        );
+        ensure!(
+            x.elements() >= mat.input && y.len_bytes() >= mat.out * 4,
+            "{}: buffer too small for {}x{}",
+            mat.weight.name,
+            mat.out,
+            mat.input
+        );
+        return rec.dispatch(
+            &mtp_qmv_fast_q8_key(),
+            &[
+                (x.buffer(), x.offset()),
+                (mat.weight.buffer(), mat.weight.offset),
+                (mat.scales.buffer(), mat.scales.offset),
+                (mat.biases.buffer(), mat.biases.offset),
+                (y.buffer(), y.offset()),
+            ],
+            &[mat.input as u32, mat.out as u32, mat.group_size as u32],
+            5,
+            qmv_shape(mat.out),
+        );
+    }
+    qmv(rec, mat, x, y)
+}
+
+fn mtp_sdpa(rec: &mut Recorder<'_>, args: &SdpaArgs<'_>) -> Result<()> {
+    if args.kv_len < SDPA_2PASS_MIN_KEYS && args.rows == 1 {
+        return rec.dispatch(
+            &mtp_sdpa_vector_key(),
+            &[
+                (args.q.buffer(), args.q.offset()),
+                (args.keys.buffer(), args.keys.offset),
+                (args.values.buffer(), args.values.offset),
+                (args.out.buffer(), args.out.offset()),
+            ],
+            &[
+                args.heads as u32,
+                args.kv_heads as u32,
+                args.pos0 as u32,
+                QSA_ATTENTION_SCALE.to_bits(),
+            ],
+            4,
+            DispatchShape::linear(args.rows * args.heads, SDPA_PARALLEL_THREADS),
+        );
+    }
+    sdpa(rec, args)
+}
+
+fn mtp_output_gate(
+    rec: &mut Recorder<'_>,
+    attended: &BufView,
+    gate: &BufView,
+    y: &BufView,
+) -> Result<()> {
+    let n = attended.elements();
+    ensure!(
+        n % 4 == 0 && gate.elements() == n && y.elements() == n,
+        "mtp_output_gate: mismatched lengths ({}, {}, {})",
+        n,
+        gate.elements(),
+        y.elements()
+    );
+    rec.dispatch(
+        &mtp_output_gate_key(),
+        &[
+            (attended.buffer(), attended.offset()),
+            (gate.buffer(), gate.offset()),
+            (y.buffer(), y.offset()),
+        ],
+        &[n as u32],
+        3,
+        DispatchShape::linear((n / 4).div_ceil(256), 256),
+    )
 }
 
 /// Combined source used only by the MTP head. V9 already performs all the
@@ -298,9 +799,9 @@ impl MtpQsa {
         let v = sub_f32(&ws.v, QSA_KV_HEADS * QSA_HEAD_DIM)?;
         let attended = sub_f32(&ws.attended, QSA_HEADS * QSA_HEAD_DIM)?;
 
-        project(rec, &self.q_proj, x, &q_projected, 1)?;
-        project(rec, &self.k_proj, x, &k_raw, 1)?;
-        project(rec, &self.v_proj, x, &v, 1)?;
+        mtp_project_qsa(rec, &self.q_proj, x, &q_projected)?;
+        mtp_project_qsa(rec, &self.k_proj, x, &k_raw)?;
+        mtp_project_qsa(rec, &self.v_proj, x, &v)?;
         split_q_gate(rec, &q_projected, &q_raw, &gate, QSA_HEADS)?;
         rms_norm_row(
             rec,
@@ -324,7 +825,7 @@ impl MtpQsa {
 
         let keys = self.cache.keys().clone();
         let values = self.cache.values().clone();
-        sdpa(
+        mtp_sdpa(
             rec,
             &SdpaArgs {
                 q: &q_post,
@@ -339,8 +840,8 @@ impl MtpQsa {
                 scratch: &ws.two_pass,
             },
         )?;
-        qsa_output_gate(rec, &attended, &gate, &attended)?;
-        project(rec, &self.o_proj, &attended, out, 1)?;
+        mtp_output_gate(rec, &attended, &gate, &attended)?;
+        mtp_project_qsa(rec, &self.o_proj, &attended, out)?;
         Ok(())
     }
 }
@@ -562,24 +1063,6 @@ impl MtpHead {
         self.last_gpu_seconds
     }
 
-    /// Last MoE routing, after a completed draft/history step (diagnostics).
-    pub fn last_moe_routing(&self) -> crate::blk_moe::MoeRouting {
-        self.moe_workspace.routing()
-    }
-
-    /// Last block input/output, after `update_history` (diagnostics).
-    pub fn last_mlp_mixed(&self) -> Vec<f32> {
-        self.hc_outputs.mixed.as_f32().to_vec()
-    }
-
-    pub fn last_moe_output(&self) -> Vec<f32> {
-        self.block_out.as_f32().to_vec()
-    }
-
-    pub fn last_moe_probs(&self) -> Vec<f32> {
-        self.moe_workspace.probs.as_f32().to_vec()
-    }
-
     pub fn reset(&mut self) {
         self.layer.qsa.cache.clear();
         self.last_stats = RecorderStats::default();
@@ -706,7 +1189,7 @@ impl MtpHead {
             &self.hc_outputs.mixed,
             1,
         )?;
-        qmv(
+        mtp_qmv_q8(
             &mut rec,
             &self.lm_head,
             &self.hc_outputs.mixed,
@@ -790,15 +1273,22 @@ mod tests {
     }
 
     #[test]
-    fn combined_source_has_one_mtp_norm() {
+    fn combined_source_has_mtp_kernels_once() {
         let source = kernel_source();
-        assert_eq!(
-            source
-                .matches("kernel void k_mtp_rms_norm_shifted(")
-                .count(),
-            1
-        );
-        assert_eq!(source.matches("kernel void k_qmv_fast_q4(").count(), 1);
+        for name in [
+            KERNEL_MTP_RMS_NORM,
+            KERNEL_MTP_QMV_FAST_Q4,
+            KERNEL_MTP_QMV_FAST_Q8,
+            KERNEL_MTP_SDPA_VECTOR,
+            KERNEL_MTP_OUTPUT_GATE,
+            "k_qmv_fast_q4",
+        ] {
+            assert_eq!(
+                source.matches(&format!("kernel void {name}(")).count(),
+                1,
+                "kernel {name} must appear exactly once"
+            );
+        }
         assert_eq!(source.matches("kernel void k_sdpa_vector(").count(), 1);
     }
 }

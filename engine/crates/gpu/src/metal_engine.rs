@@ -431,7 +431,7 @@ impl MetalEngine {
 
         let mut arena = Arena::new(&self.ctx.device);
         let mut scratch_arena = Arena::new(&self.ctx.device);
-        let workspace = crate::prefill::PrefillWorkspace::new(
+        let mut workspace = crate::prefill::PrefillWorkspace::new(
             &mut arena,
             crate::prefill::PREFILL_CHUNK,
         )?;
@@ -449,7 +449,7 @@ impl MetalEngine {
             let chunk = &ids[offset..offset + rows];
             logits = self.prefill_batched_chunk(
                 chunk,
-                &workspace,
+                &mut workspace,
                 &mut scratch_arena,
             )?;
             self.history.extend_from_slice(chunk);
@@ -463,6 +463,11 @@ impl MetalEngine {
         }
         ensure!(!logits.is_empty(), "prefill batched produziu logits vazios");
         Ok(logits)
+    }
+
+    /// Snapshot somente-leitura do stream final para diagnóstico da V12.
+    pub fn v12_last_hidden(&self) -> Vec<f32> {
+        self.hyper.as_f32().to_vec()
     }
 
     /// Snapshot somente-leitura do estado GDN/KV para o gate V12.
@@ -488,10 +493,145 @@ impl MetalEngine {
         snapshots
     }
 
+    /// Executa uma camada isolada no regime de prefill em lote.
+    ///
+    /// Auxiliar de diagnóstico da V12: usa as mesmas larguras e kernels do
+    /// prefill, mas parte de uma entrada fornecida pelo teste.
+    pub fn teacher_forced_layer_batched(
+        &mut self,
+        layer_index: usize,
+        input: &[f32],
+        ids: &[u32],
+    ) -> Result<Vec<f32>> {
+        let rows = ids.len();
+        ensure!(
+            rows >= crate::prefill::MIN_BATCH_ROWS
+                && rows <= crate::prefill::PREFILL_CHUNK
+                && input.len() == rows * DECODER_FLAT_HIDDEN,
+            "teacher forced batched: shape inválido"
+        );
+        self.reset();
+        let mut arena = Arena::new(&self.ctx.device);
+        let mut scratch_arena = Arena::new(&self.ctx.device);
+        let mut workspace = crate::prefill::PrefillWorkspace::new(
+            &mut arena,
+            crate::prefill::PREFILL_CHUNK,
+        )?;
+        let mut hyper = crate::prefill::slice_f32(
+            &workspace.hyper,
+            0,
+            rows * DECODER_FLAT_HIDDEN,
+        )?;
+        hyper.fill_f32(input);
+        let block_out = crate::prefill::slice_f32(&workspace.block_out, 0, rows * GDN_HIDDEN)?;
+        let attn_hc_weights = crate::prefill::HcWeights::open(&self.gpu_pack, layer_index, true)?;
+        let mlp_hc_weights = crate::prefill::HcWeights::open(&self.gpu_pack, layer_index, false)?;
+        let mut rec = Recorder::new(&self.ctx, &self.pipelines);
+        rec.begin_step()?;
+        let layer = self.layers.get_mut(layer_index).context("camada V12 inválida")?;
+        if layer.ple.is_some() {
+            let ple_output = crate::prefill::ple_layer(
+                &mut rec,
+                &mut scratch_arena,
+                &self.cpu_pack,
+                &self.gpu_pack,
+                layer_index,
+                &hyper,
+                ids,
+                &mut workspace.ple_workspace,
+            )?;
+            k_elem::add_rp(&mut rec, &hyper, &ple_output, &hyper)?;
+        }
+        let hc_outputs = HcOutputs {
+            mixed: crate::prefill::slice_f32(
+                &workspace.hc_outputs.mixed,
+                0,
+                rows * GDN_HIDDEN,
+            )?,
+            inject: crate::prefill::slice_f32(&workspace.hc_outputs.inject, 0, rows * 4)?,
+        };
+        crate::prefill::hc_read(
+            &mut rec,
+            &attn_hc_weights,
+            &hyper,
+            &workspace.hc_workspace,
+            &hc_outputs,
+            rows,
+        )?;
+        let mixed = hc_outputs.mixed.clone();
+        let inject = hc_outputs.inject.clone();
+        match &mut layer.attention {
+            Attention::Gdn { block: _, state } => {
+                let weights = crate::prefill::GdnWeights::open(&self.gpu_pack, layer_index)?;
+                crate::prefill::gdn_layer(
+                    &mut rec,
+                    &weights,
+                    &mixed,
+                    &block_out,
+                    state,
+                    &workspace.gdn_workspace,
+                    &workspace.qmm_partials,
+                    rows,
+                )?;
+            }
+            Attention::Qsa(block) => {
+                let weights = crate::prefill::QsaWeights::open(&self.gpu_pack, layer_index)?;
+                crate::prefill::qsa_layer(
+                    &mut rec,
+                    &weights,
+                    block.cache_mut(),
+                    &mixed,
+                    &block_out,
+                    &workspace.qsa_workspace,
+                    &workspace.qmm_partials,
+                    rows,
+                )?;
+            }
+        }
+        layer.attn_hc.write(
+            &mut rec,
+            &hyper,
+            &block_out,
+            &inject,
+            &hyper,
+            rows,
+        )?;
+        crate::prefill::hc_read(
+            &mut rec,
+            &mlp_hc_weights,
+            &hyper,
+            &workspace.hc_workspace,
+            &hc_outputs,
+            rows,
+        )?;
+        let mixed = hc_outputs.mixed.clone();
+        let inject = hc_outputs.inject.clone();
+        let weights = crate::prefill::MoeWeights::open(&self.gpu_pack, layer_index)?;
+        crate::prefill::moe_layer(
+            &mut rec,
+            &weights,
+            &mixed,
+            &block_out,
+            &workspace.moe_workspace,
+            &workspace.qmm_partials,
+            rows,
+        )?;
+        layer.mlp_hc.write(
+            &mut rec,
+            &hyper,
+            &block_out,
+            &inject,
+            &hyper,
+            rows,
+        )?;
+        rec.commit_and_wait()?;
+        Ok(hyper.as_f32().to_vec())
+    }
+
     fn prefill_batched_chunk(
         &mut self,
         ids: &[u32],
-        workspace: &crate::prefill::PrefillWorkspace,
+        workspace: &mut crate::prefill::PrefillWorkspace,
         scratch_arena: &mut Arena,
     ) -> Result<Vec<f32>> {
         let rows = ids.len();
@@ -524,11 +664,28 @@ impl MetalEngine {
             .and_then(|value| value.parse::<usize>().ok())
             .unwrap_or(self.layers.len());
         let profile_layers = std::env::var("LLMH_V12_PROFILE_LAYERS").is_ok();
+        let hc_weights: Vec<(crate::prefill::HcWeights, crate::prefill::HcWeights)> = (0..self.layers.len())
+            .map(|layer| {
+                Ok((
+                    crate::prefill::HcWeights::open(&self.gpu_pack, layer, true)?,
+                    crate::prefill::HcWeights::open(&self.gpu_pack, layer, false)?,
+                ))
+            })
+            .collect::<Result<_>>()?;
         for (layer_index, layer) in self.layers.iter_mut().enumerate().take(debug_layers) {
             let stage_started = std::time::Instant::now();
-            if let Some(ple) = layer.ple.as_mut() {
-                let ple_output = ple.forward(&mut rec, scratch_arena, &hyper, ids)?;
-                k_elem::add_rp(&mut rec, &hyper, &ple_output.output, &hyper)?;
+            if layer.ple.is_some() {
+                let ple_output = crate::prefill::ple_layer(
+                    &mut rec,
+                    scratch_arena,
+                    &self.cpu_pack,
+                    &self.gpu_pack,
+                    layer_index,
+                    &hyper,
+                    ids,
+                    &mut workspace.ple_workspace,
+                )?;
+                k_elem::add_rp(&mut rec, &hyper, &ple_output, &hyper)?;
             }
 
             let hc_outputs = HcOutputs {
@@ -543,8 +700,9 @@ impl MetalEngine {
                     rows * 4,
                 )?,
             };
-            layer.attn_hc.read(
+            crate::prefill::hc_read(
                 &mut rec,
+                &hc_weights[layer_index].0,
                 &hyper,
                 &workspace.hc_workspace,
                 &hc_outputs,
@@ -595,14 +753,16 @@ impl MetalEngine {
                 rec.begin_step()?;
             }
 
-            layer.mlp_hc.read(
+            crate::prefill::hc_read(
                 &mut rec,
+                &hc_weights[layer_index].1,
                 &hyper,
                 &workspace.hc_workspace,
                 &hc_outputs,
                 rows,
             )?;
             let mixed = hc_outputs.mixed.clone();
+            let inject = hc_outputs.inject.clone();
             let weights = crate::prefill::MoeWeights::open(&self.gpu_pack, layer_index)?;
             crate::prefill::moe_layer(
                 &mut rec,
@@ -653,6 +813,14 @@ impl MetalEngine {
             "prefill batched usou {} command buffers",
             self.last_stats.command_buffers
         );
+        let last_hidden = crate::prefill::slice_f32(
+            &workspace.hyper,
+            (rows - 1) * DECODER_FLAT_HIDDEN,
+            DECODER_FLAT_HIDDEN,
+        )?;
+        self.hyper
+            .as_f32_mut()
+            .copy_from_slice(last_hidden.as_f32());
         scratch_arena.reset();
         Ok(self.top_outputs.logits.as_f32().to_vec())
     }
