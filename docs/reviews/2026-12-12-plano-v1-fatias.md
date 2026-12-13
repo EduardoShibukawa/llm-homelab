@@ -229,7 +229,7 @@ LLMH_PACK=$HOME/.cache/llm-homelab/pack-aligned lockf -k /tmp/llmh-pack.lock \
 
 - **Objetivo:** blocos `hc_read` (`hc.rs:253`) e `hc_write` (`hc.rs:385`) na GPU; `top_mixer` (`top_head.rs:30`) + lm_head q8 (`top_head.rs:166`, via V1); argmax na GPU (redução determinística em 2 passes).
 - **Dependências:** V1, V3, V4a.
-- **Arquivos editáveis:** `engine/crates/gpu/src/blk_hc.rs`, `engine/crates/gpu/src/blk_top.rs`, `engine/crates/gpu/tests/v4b_hc_top.rs`.
+- **Arquivos editáveis:** `engine/crates/gpu/src/blk_hc.rs`, `engine/crates/gpu/src/blk_top.rs`, `engine/crates/gpu/kernels/blk_hc.metal`, `engine/crates/gpu/kernels/blk_top.metal`, `engine/crates/gpu/tests/v4b_hc_top.rs`. (Errata 12-12 21:10, P4 do juiz V4b#1: os dois `.metal` já eram da V4b pela regra geral da §4 e pelos stubs da V0b.)
 - **Gate:** template com `--test v4b_hc_top`.
 - **Critérios:** HC por bloco × CPU com `rel_l2 ≤ 2e-3` em todas as camadas (attn e mlp), teacher-forced no P3; logits do top × CPU em T1, partindo de `layer_39_out`; argmax igual ao da CPU em 156/156 posições (empates resolvidos pelo índice menor, como `greedy_token` dos testes S8).
 - **Ratchet novas:** `V4b.top_head_us` (min).
