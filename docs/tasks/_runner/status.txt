@@ -204,3 +204,5 @@
 12-13 02:52 V10 PASS
 12-13 02:52 V10 note: judge could not compile gpu crate (V13b mid-edit), gate v10_metal_smoke taken from worker report -> coordinator re-runs gate when workspace compiles
 12-13 02:52 chain_v1 start: V11a V11b
+12-13 02:52 V11a worker#1 nvidia/moonshotai/kimi-k3.1-pro
+12-13 02:53 V11a: worker fell back to Step-5 (still DEGRADED) -> chain_v1 stopped, V11a handed to Antigravity via Orca
