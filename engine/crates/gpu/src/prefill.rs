@@ -28,7 +28,7 @@ use model::qsa::{HEAD_DIM, HIDDEN_SIZE, NUM_HEADS, NUM_KV_HEADS};
 
 use crate::arena::{Arena, BufView, ElementType};
 use crate::blk_gdn::{GdnStateGpu, KERNEL_COMPUTE_G_PRECISE, KERNEL_L2NORM_PRECISE};
-use crate::blk_hc::{HcOutputs, HcWorkspace, down_silu, hc_sigmoid, hc_write, inject_gate};
+use crate::blk_hc::{HcOutputs, HcWorkspace, down_silu, hc_write, inject_gate};
 use crate::blk_ple;
 use crate::blk_qsa::QsaWorkspace;
 use crate::blk_top::TopHead;
@@ -51,11 +51,17 @@ pub const KERNEL_QMV_BATCH_Q4: &str = "k_prefill_qmv_batch_q4";
 pub const KERNEL_QMV_BATCH_Q8: &str = "k_prefill_qmv_batch_q8";
 pub const KERNEL_QMM_Q4: &str = "k_prefill_qmm_q4";
 pub const KERNEL_QMM_Q8: &str = "k_prefill_qmm_q8";
+pub const KERNEL_QMM_SPLITK_Q4: &str = "k_prefill_qmm_splitk_q4";
+pub const KERNEL_QMM_SPLITK_Q8: &str = "k_prefill_qmm_splitk_q8";
+pub const KERNEL_DENSE_STEEL: &str = "k_prefill_dense_steel";
+pub const KERNEL_DENSE_NARROW_SPLITK: &str = "k_prefill_dense_narrow_splitk";
+pub const KERNEL_HC_GATE_MEAN: &str = "k_prefill_hc_gate_mean";
 pub const KERNEL_GATHER_Q4: &str = "k_prefill_gather_qmm_rhs_q4";
 pub const KERNEL_GATHER_Q8: &str = "k_prefill_gather_qmm_rhs_q8";
 pub const KERNEL_GATHER_DUAL_Q4: &str = "k_prefill_gather_qmm_rhs_dual_q4";
 pub const KERNEL_GATHER_DUAL_Q8: &str = "k_prefill_gather_qmm_rhs_dual_q8";
 pub const KERNEL_ATTENTION: &str = "k_prefill_attention";
+pub const KERNEL_ATTENTION_GQA8: &str = "k_prefill_attention_gqa8";
 
 /// Chunk canônico do prefill batched.
 pub const PREFILL_CHUNK: usize = 512;
@@ -208,7 +214,12 @@ impl MoeWorkspace {
             expert_indices: arena.alloc(pairs, ElementType::U32)?,
             x_pairs: arena.alloc_f32(pairs * MOE_HIDDEN)?,
             sorted_pos: arena.alloc(capacity * TOP_K, ElementType::U32)?,
-            pair_indices: arena.alloc(pairs, ElementType::U32)?,
+            pair_indices: {
+                let mut v = arena.alloc(pairs, ElementType::U32)?;
+                let seq: Vec<u32> = (0..pairs as u32).collect();
+                fill_u32(&mut v, &seq)?;
+                v
+            },
             gate: arena.alloc_f32(pairs * MOE_INTERMEDIATE)?,
             up: arena.alloc_f32(pairs * MOE_INTERMEDIATE)?,
             hidden: arena.alloc_f32(pairs * MOE_INTERMEDIATE)?,
@@ -428,7 +439,8 @@ impl HcWeights {
     }
 }
 
-/// GEMM denso BF16 no regime em lote do MLX.
+/// GEMM denso BF16 no regime em lote do MLX (`simdgroup_matrix` quando
+/// `K % 32 == 0` e `N >= 32`, preservando a ordem exata de `k_dense::dense_steel`).
 fn dense_matmul_rows(
     rec: &mut Recorder<'_>,
     x: &BufView,
@@ -444,9 +456,88 @@ fn dense_matmul_rows(
         weight.name,
         weight.shape
     );
-    k_dense::matmul(rec, x, weight, y, rows)
-        .with_context(|| format!("prefill: dense matmul {}", weight.name))?;
-    Ok(())
+    let kernel = k_dense::dense_kernel(rows, out, input);
+    let (partitions, partition) = match kernel {
+        k_dense::DenseKernel::Steel => (0usize, 0usize),
+        k_dense::DenseKernel::SplitK {
+            partitions,
+            partition,
+        } => (partitions, partition),
+        k_dense::DenseKernel::Gemv { .. } => {
+            k_dense::matmul(rec, x, weight, y, rows)
+                .with_context(|| format!("prefill: dense matmul {}", weight.name))?;
+            return Ok(());
+        }
+    };
+    if out <= 16 && partitions > 0 && partitions <= 32 && input % 4 == 0 {
+        return rec
+            .dispatch(
+                &PipelineKey::new(KERNEL_DENSE_NARROW_SPLITK),
+                &[
+                    (weight.buffer(), weight.offset),
+                    (x.buffer(), x.offset()),
+                    (y.buffer(), y.offset()),
+                ],
+                &[
+                    input as u32,
+                    out as u32,
+                    rows as u32,
+                    partitions as u32,
+                    partition as u32,
+                ],
+                3,
+                DispatchShape {
+                    threadgroups: MTLSize {
+                        width: out,
+                        height: rows,
+                        depth: 1,
+                    },
+                    threads_per_threadgroup: MTLSize {
+                        width: 32,
+                        height: 1,
+                        depth: 1,
+                    },
+                },
+            )
+            .with_context(|| format!("prefill: dense narrow {}", weight.name));
+    }
+    let fast_ok = out >= 32
+        && input % 32 == 0
+        && (partitions == 0 || (partition % 32 == 0 && (input - (partitions - 1) * partition) % 32 == 0));
+    if !fast_ok {
+        k_dense::matmul(rec, x, weight, y, rows)
+            .with_context(|| format!("prefill: dense matmul {}", weight.name))?;
+        return Ok(());
+    }
+    rec.dispatch(
+        &PipelineKey::new(KERNEL_DENSE_STEEL),
+        &[
+            (weight.buffer(), weight.offset),
+            (x.buffer(), x.offset()),
+            (y.buffer(), y.offset()),
+        ],
+        &[
+            input as u32,
+            out as u32,
+            rows as u32,
+            partitions as u32,
+            partition as u32,
+        ],
+        3,
+        DispatchShape {
+            threadgroups: MTLSize {
+                width: out.div_ceil(64),
+                height: rows.div_ceil(64),
+                depth: 1,
+            },
+            threads_per_threadgroup: MTLSize {
+                width: 256,
+                height: 1,
+                depth: 1,
+            },
+        },
+    )
+    .with_context(|| format!("prefill: dense steel {}", weight.name))
 }
 
 /// `hc_read` em largura `rows`, preservando a aritmética M=1 do decode.
@@ -467,16 +558,24 @@ pub fn hc_read(
     let normed = slice_f32(&ws.normed, 0, rows * flat)?;
     let mut mix = slice_f32(&ws.mix, 0, rows * LOWRANK)?;
     let gates = slice_f32(&ws.gates, 0, rows * flat)?;
-    let product = slice_f32(&ws.product, 0, rows * flat)?;
     let mixed = slice_f32(&out.mixed, 0, rows * HIDDEN)?;
 
     k_elem::grouped_rms_norm(rec, hyper, &weights.norm, &normed, HIDDEN, EPS)?;
     dense_matmul_rows(rec, &normed, &weights.down, &mut mix, rows, LOWRANK, flat)?;
     down_silu(rec, &mut mix, STREAMS)?;
     dense_matmul_rows(rec, &mix, &weights.up, &gates, rows, flat, LOWRANK)?;
-    hc_sigmoid(rec, &gates, &gates)?;
-    k_elem::mul_rp(rec, &gates, &normed, &product)?;
-    k_elem::mean_streams(rec, &product, &mixed, STREAMS, HIDDEN)?;
+    let n_out = rows * HIDDEN;
+    rec.dispatch(
+        &PipelineKey::new(KERNEL_HC_GATE_MEAN),
+        &[
+            (gates.buffer(), gates.offset()),
+            (normed.buffer(), normed.offset()),
+            (mixed.buffer(), mixed.offset()),
+        ],
+        &[n_out as u32, STREAMS as u32, HIDDEN as u32],
+        3,
+        DispatchShape::linear(n_out.div_ceil(PREFILL_COMBINE_THREADS), PREFILL_COMBINE_THREADS),
+    )?;
     let mut inject = slice_f32(&out.inject, 0, rows * STREAMS)?;
     dense_matmul_rows(rec, &normed, &weights.inject, &mut inject, rows, STREAMS, flat)?;
     inject_gate(rec, &mut inject, STREAMS)?;
@@ -610,6 +709,57 @@ pub fn qmm_batch(
     ensure!(rows >= min_rows, "prefill qmm: rows {rows} < {min_rows}");
     let split_k = k_qmm::choose_split_k(rows, mat.out, mat.input, mat.group_size);
     if split_k != 1 {
+        let partition = mat.input / split_k;
+        if partition % 32 == 0 && mat.out >= 16 {
+            let kernel = match mat.bits {
+                4 => KERNEL_QMM_SPLITK_Q4,
+                8 => KERNEL_QMM_SPLITK_Q8,
+                bits => return Err(anyhow!("prefill: bits {bits} não suportado")),
+            };
+            rec.dispatch(
+                &PipelineKey::new(kernel),
+                &[
+                    (x.buffer(), x.offset()),
+                    (mat.weight.buffer(), mat.weight.offset),
+                    (mat.scales.buffer(), mat.scales.offset),
+                    (mat.biases.buffer(), mat.biases.offset),
+                    (partials.buffer(), partials.offset()),
+                ],
+                &[
+                    mat.input as u32,
+                    mat.out as u32,
+                    rows as u32,
+                    mat.group_size as u32,
+                    partition as u32,
+                ],
+                5,
+                DispatchShape {
+                    threadgroups: MTLSize {
+                        width: mat.out.div_ceil(64),
+                        height: rows.div_ceil(64),
+                        depth: split_k,
+                    },
+                    threads_per_threadgroup: MTLSize {
+                        width: 256,
+                        height: 1,
+                        depth: 1,
+                    },
+                },
+            )
+            .with_context(|| format!("prefill: qmm splitk {}", mat.weight.name))?;
+            rec.dispatch(
+                &PipelineKey::new(k_qmm::QMM_SPLITK_REDUCE),
+                &[
+                    (partials.buffer(), partials.offset()),
+                    (y.buffer(), y.offset()),
+                ],
+                &[rows as u32, mat.out as u32, split_k as u32],
+                2,
+                k_qmm::splitk_reduce_shape(rows * mat.out),
+            )
+            .with_context(|| format!("prefill: qmm splitk reduce {}", mat.weight.name))?;
+            return Ok(());
+        }
         k_qmm::quantized_matmul(rec, mat, x, partials, y, rows)
             .with_context(|| format!("prefill: qmm split-k {}", mat.weight.name))?;
         return Ok(());
@@ -638,11 +788,11 @@ pub fn qmm_batch(
         DispatchShape {
             threadgroups: MTLSize {
                 width: mat.out.div_ceil(64),
-                height: rows.div_ceil(128),
+                height: rows.div_ceil(64),
                 depth: 1,
             },
             threads_per_threadgroup: MTLSize {
-                width: 512,
+                width: 256,
                 height: 1,
                 depth: 1,
             },
@@ -752,22 +902,20 @@ pub fn gdn_layer(
             GDN_ELEM_THREADS,
         ),
     )?;
-    if std::env::var_os("LLMH_V12_NATIVE_EXP_G").is_none() {
-        rec.dispatch(
-            &PipelineKey::new(KERNEL_COMPUTE_G_PRECISE),
-            &[
-                (softplus.buffer(), softplus.offset()),
-                (weights.a_log.buffer(), weights.a_log.offset),
-                (g.buffer(), g.offset()),
-            ],
-            &[(rows * GDN_VALUE_HEADS) as u32],
-            3,
-            DispatchShape::linear(
-                (rows * GDN_VALUE_HEADS).div_ceil(GDN_ELEM_THREADS),
-                GDN_ELEM_THREADS,
-            ),
-        )?;
-    }
+    rec.dispatch(
+        &PipelineKey::new(KERNEL_COMPUTE_G_PRECISE),
+        &[
+            (softplus.buffer(), softplus.offset()),
+            (weights.a_log.buffer(), weights.a_log.offset),
+            (g.buffer(), g.offset()),
+        ],
+        &[(rows * GDN_VALUE_HEADS) as u32],
+        3,
+        DispatchShape::linear(
+            (rows * GDN_VALUE_HEADS).div_ceil(GDN_ELEM_THREADS),
+            GDN_ELEM_THREADS,
+        ),
+    )?;
 
     // Delta-rule scan: um dispatch, sem barreira global, sequencial em T.
     let y = slice_f32(&ws.y, 0, rows * GDN_VALUE_DIM)?;
@@ -877,12 +1025,12 @@ pub fn gather_qmm_rhs_tiled(
         8,
         DispatchShape {
             threadgroups: MTLSize {
-                width: mat.out.div_ceil(32),
+                width: mat.out.div_ceil(64),
                 height: 1,
                 depth: NUM_EXPERTS,
             },
             threads_per_threadgroup: MTLSize {
-                width: 128,
+                width: 256,
                 height: 1,
                 depth: 1,
             },
@@ -890,9 +1038,9 @@ pub fn gather_qmm_rhs_tiled(
     )
 }
 
-/// Gate/up de um expert em um único dispatch, reutilizando o tile de x.
-#[allow(dead_code)]
-fn gather_qmm_rhs_dual_tiled(
+/// Gate + Up + SiLU(gate) * up de um expert em um único dispatch, reutilizando
+/// o tile de x e eliminando os buffers intermediários `gate` e `up`.
+pub fn gather_qmm_rhs_dual_silu_mul(
     rec: &mut Recorder<'_>,
     gate_mat: &GatherMat,
     up_mat: &GatherMat,
@@ -900,8 +1048,7 @@ fn gather_qmm_rhs_dual_tiled(
     row_indices: &BufView,
     offsets: &BufView,
     counts: &BufView,
-    gate: &BufView,
-    up: &BufView,
+    hidden_out: &BufView,
 ) -> Result<()> {
     ensure!(
         gate_mat.bits == up_mat.bits
@@ -930,23 +1077,22 @@ fn gather_qmm_rhs_dual_tiled(
             (row_indices.buffer(), row_indices.offset()),
             (offsets.buffer(), offsets.offset()),
             (counts.buffer(), counts.offset()),
-            (gate.buffer(), gate.offset()),
-            (up.buffer(), up.offset()),
+            (hidden_out.buffer(), hidden_out.offset()),
         ],
         &[
             gate_mat.input as u32,
             gate_mat.out as u32,
             gate_mat.group_size as u32,
         ],
-        12,
+        11,
         DispatchShape {
             threadgroups: MTLSize {
-                width: gate_mat.out.div_ceil(128),
+                width: gate_mat.out.div_ceil(64),
                 height: 1,
                 depth: NUM_EXPERTS,
             },
             threads_per_threadgroup: MTLSize {
-                width: 512,
+                width: 256,
                 height: 1,
                 depth: 1,
             },
@@ -954,11 +1100,11 @@ fn gather_qmm_rhs_dual_tiled(
     )
 }
 
-/// Uma camada MoE em largura `rows`.
-///
-/// O router e o shared expert usam `qmm`; os experts usam a mesma aritmética
-/// de `gather_qmm_rhs` da V8b depois da ordenação GPU por expert.
-pub fn moe_layer(
+/// Uma camada MoE em largura `rows`, opcionalmente com índices de roteamento
+/// teacher-forced (`forced_idx_asc`, `[rows * TOP_K]` na ordem ascendente do
+/// MLX `argpartition`, como exige a Emenda E7.1). As probabilidades do router e
+/// a normalização dos pesos continuam sendo calculadas na GPU a partir de `x`.
+pub fn moe_layer_with_forced_indices(
     rec: &mut Recorder<'_>,
     weights: &MoeWeights,
     x: &BufView,
@@ -966,6 +1112,7 @@ pub fn moe_layer(
     ws: &MoeWorkspace,
     partials: &BufView,
     rows: usize,
+    forced_idx_asc: Option<&[u32]>,
 ) -> Result<()> {
     ensure!(rows >= MIN_BATCH_ROWS, "prefill MoE: rows {rows} < {MIN_BATCH_ROWS}");
     let pairs = rows * TOP_K;
@@ -974,10 +1121,25 @@ pub fn moe_layer(
     let probs = slice_f32(&ws.router_probs, 0, rows * NUM_EXPERTS)?;
     router_softmax(rec, &logits, &probs, NUM_EXPERTS)?;
     let idx_desc = slice_f32(&ws.idx_desc, 0, rows * TOP_K)?;
-    let idx_asc = slice_f32(&ws.idx_asc, 0, rows * TOP_K)?;
+    let mut idx_asc = slice_f32(&ws.idx_asc, 0, rows * TOP_K)?;
     let w_desc = slice_f32(&ws.w_desc, 0, rows * TOP_K)?;
     let w_asc = slice_f32(&ws.w_asc, 0, rows * TOP_K)?;
-    router_topk(rec, &probs, &idx_desc, &idx_asc, NUM_EXPERTS, TOP_K)?;
+    if let Some(forced) = forced_idx_asc {
+        ensure!(
+            forced.len() == pairs,
+            "prefill MoE forced_idx_asc: {} != {pairs}",
+            forced.len()
+        );
+        fill_u32(&mut idx_asc, forced)?;
+        let mut desc_vec = Vec::with_capacity(pairs);
+        for row in forced.chunks_exact(TOP_K) {
+            desc_vec.extend(row.iter().rev().copied());
+        }
+        let mut idx_desc_mut = slice_f32(&ws.idx_desc, 0, rows * TOP_K)?;
+        fill_u32(&mut idx_desc_mut, &desc_vec)?;
+    } else {
+        router_topk(rec, &probs, &idx_desc, &idx_asc, NUM_EXPERTS, TOP_K)?;
+    }
     router_normalize(
         rec,
         &probs,
@@ -992,36 +1154,20 @@ pub fn moe_layer(
     // reutiliza cada tile de peso por até 16 pares, sem readback no host.
     sort_moe_pairs(rec, ws, rows)?;
     let token_indices = slice_f32(&ws.token_indices, 0, pairs)?;
-    let mut pair_indices = slice_f32(&ws.pair_indices, 0, pairs)?;
-    fill_u32(
-        &mut pair_indices,
-        &(0..pairs as u32).collect::<Vec<_>>(),
-    )?;
+    let pair_indices = slice_f32(&ws.pair_indices, 0, pairs)?;
     let offsets = slice_f32(&ws.offsets, 0, NUM_EXPERTS)?;
     let counts = slice_f32(&ws.counts, 0, NUM_EXPERTS)?;
-    let gate = slice_f32(&ws.gate, 0, pairs * MOE_INTERMEDIATE)?;
-    let up = slice_f32(&ws.up, 0, pairs * MOE_INTERMEDIATE)?;
-    gather_qmm_rhs_tiled(
+    let hidden = slice_f32(&ws.hidden, 0, pairs * MOE_INTERMEDIATE)?;
+    gather_qmm_rhs_dual_silu_mul(
         rec,
         &weights.expert_gate,
-        x,
-        &token_indices,
-        &offsets,
-        &counts,
-        &gate,
-    )?;
-    gather_qmm_rhs_tiled(
-        rec,
         &weights.expert_up,
         x,
         &token_indices,
         &offsets,
         &counts,
-        &up,
+        &hidden,
     )?;
-    k_elem::silu(rec, &gate, &gate)?;
-    let hidden = slice_f32(&ws.hidden, 0, pairs * MOE_INTERMEDIATE)?;
-    k_elem::mul_rp(rec, &gate, &up, &hidden)?;
     // O down projeta as ativações ordenadas; os índices de token continuam
     // sendo os mesmos pares e só endereçam a saída, nunca a entrada.
     let expert_out = slice_f32(&ws.expert_out, 0, pairs * MOE_HIDDEN)?;
@@ -1070,6 +1216,22 @@ pub fn moe_layer(
     Ok(())
 }
 
+/// Uma camada MoE em largura `rows`.
+///
+/// O router e o shared expert usam `qmm`; os experts usam a mesma aritmética
+/// de `gather_qmm_rhs` da V8b depois da ordenação GPU por expert.
+pub fn moe_layer(
+    rec: &mut Recorder<'_>,
+    weights: &MoeWeights,
+    x: &BufView,
+    out: &BufView,
+    ws: &MoeWorkspace,
+    partials: &BufView,
+    rows: usize,
+) -> Result<()> {
+    moe_layer_with_forced_indices(rec, weights, x, out, ws, partials, rows, None)
+}
+
 // ------------------------------------------------------------------ QSA
 
 /// Atenção não fundida da V12 (`q_len > 8`).
@@ -1090,6 +1252,26 @@ pub fn prefill_attention(
         "prefill attention: kv_len {kv_len} < pos0+rows"
     );
     let _ = scratch;
+    if kv_len <= 1024 && NUM_HEADS == NUM_KV_HEADS * 8 {
+        return rec.dispatch(
+            &PipelineKey::new(KERNEL_ATTENTION_GQA8),
+            &[
+                (q.buffer(), q.offset()),
+                (keys.buffer(), keys.offset),
+                (values.buffer(), values.offset),
+                (out.buffer(), out.offset()),
+            ],
+            &[
+                NUM_HEADS as u32,
+                NUM_KV_HEADS as u32,
+                kv_len as u32,
+                rows as u32,
+                k_attn::QSA_ATTENTION_SCALE.to_bits(),
+            ],
+            4,
+            DispatchShape::linear(rows * NUM_KV_HEADS, 128),
+        );
+    }
     rec.dispatch(
         &attention_key(),
         &[
@@ -1182,6 +1364,158 @@ pub fn qsa_layer(
     k_attn::qsa_output_gate(rec, &attended, &gate, &attended)?;
     qmm_project(rec, &weights.o_proj, &attended, partials, out, rows)?;
     Ok(())
+}
+
+/// Saída da execução teacher-forced de uma camada em lote (Emenda E7.1).
+pub struct TeacherForcedLayerResult {
+    /// Saída da camada com roteamento MoE próprio da GPU.
+    pub output_own: Vec<f32>,
+    /// Saída da camada com roteamento MoE teacher-forced (quando fornecido).
+    pub output_forced: Option<Vec<f32>>,
+    /// Índices MoE escolhidos pelo router da GPU (ordem ascendente, `[rows * TOP_K]`).
+    pub gpu_idx_asc: Vec<u32>,
+    /// Stream após PLE + atenção + `attn_hc.write` (sub-bloco pré-MoE).
+    pub post_attn_hyper: Vec<f32>,
+}
+
+/// Executa uma camada isolada no caminho batched da V12 retornando tanto o
+/// resultado com roteamento próprio quanto (opcionalmente) com roteamento MoE
+/// teacher-forced, além do stream pós-atenção para diagnóstico de sub-blocos.
+#[allow(clippy::too_many_arguments)]
+pub fn teacher_forced_layer_e7(
+    ctx: &backend::MetalContext,
+    pipelines: &backend::PipelineCache,
+    cpu_pack: &Pack,
+    gpu_pack: &GpuPack,
+    layer_index: usize,
+    input: &[f32],
+    ids: &[u32],
+    forced_idx_asc: Option<&[u32]>,
+) -> Result<TeacherForcedLayerResult> {
+    let rows = ids.len();
+    const FLAT: usize = HIDDEN_SIZE * 4;
+    ensure!(
+        rows >= MIN_BATCH_ROWS && rows <= PREFILL_CHUNK && input.len() == rows * FLAT,
+        "teacher_forced_layer_e7: shape inválido"
+    );
+    let mut arena = Arena::new(&ctx.device);
+    let mut scratch_arena = Arena::new(&ctx.device);
+    let mut ws = PrefillWorkspace::new(&mut arena, rows)?;
+    let mut hyper = slice_f32(&ws.hyper, 0, rows * FLAT)?;
+    hyper.fill_f32(input);
+    let block_out = slice_f32(&ws.block_out, 0, rows * HIDDEN_SIZE)?;
+    let hc_outputs = HcOutputs {
+        mixed: slice_f32(&ws.hc_outputs.mixed, 0, rows * HIDDEN_SIZE)?,
+        inject: slice_f32(&ws.hc_outputs.inject, 0, rows * 4)?,
+    };
+    let has_ple = gpu_pack
+        .tensor(&format!("language_model.model.layers.{layer_index}.ple.key_proj.weight"))
+        .is_some();
+    let is_qsa = gpu_pack
+        .tensor(&format!("language_model.model.layers.{layer_index}.self_attn.q_proj.weight"))
+        .is_some();
+    let attn_hc = HcWeights::open(gpu_pack, layer_index, true)?;
+    let mlp_hc = HcWeights::open(gpu_pack, layer_index, false)?;
+    let moe_w = MoeWeights::open(gpu_pack, layer_index)?;
+
+    let mut rec = Recorder::new(ctx, pipelines);
+    rec.begin_step()?;
+    if has_ple {
+        let ple_out = ple_layer(
+            &mut rec,
+            &mut scratch_arena,
+            cpu_pack,
+            gpu_pack,
+            layer_index,
+            &hyper,
+            ids,
+            &mut ws.ple_workspace,
+        )?;
+        k_elem::add_rp(&mut rec, &hyper, &ple_out, &hyper)?;
+    }
+    hc_read(&mut rec, &attn_hc, &hyper, &ws.hc_workspace, &hc_outputs, rows)?;
+    if is_qsa {
+        let weights = QsaWeights::open(gpu_pack, layer_index)?;
+        let mut cache = k_attn::KvCacheGpu::new(ctx, NUM_KV_HEADS, HEAD_DIM, rows)?;
+        qsa_layer(
+            &mut rec,
+            &weights,
+            &mut cache,
+            &hc_outputs.mixed,
+            &block_out,
+            &ws.qsa_workspace,
+            &ws.qmm_partials,
+            rows,
+        )?;
+    } else {
+        let weights = GdnWeights::open(gpu_pack, layer_index)?;
+        let state = GdnStateGpu::new(&mut arena)?;
+        gdn_layer(
+            &mut rec,
+            &weights,
+            &hc_outputs.mixed,
+            &block_out,
+            &state,
+            &ws.gdn_workspace,
+            &ws.qmm_partials,
+            rows,
+        )?;
+    }
+    hc_write(&mut rec, &hyper, &block_out, &hc_outputs.inject, &hyper, FLAT, HIDDEN_SIZE, 4)?;
+    rec.commit_and_wait()?;
+    scratch_arena.reset();
+    let post_attn_hyper = hyper.as_f32().to_vec();
+
+    // Caminho 1: roteamento próprio da GPU.
+    let mut rec = Recorder::new(ctx, pipelines);
+    rec.begin_step()?;
+    hc_read(&mut rec, &mlp_hc, &hyper, &ws.hc_workspace, &hc_outputs, rows)?;
+    moe_layer(
+        &mut rec,
+        &moe_w,
+        &hc_outputs.mixed,
+        &block_out,
+        &ws.moe_workspace,
+        &ws.qmm_partials,
+        rows,
+    )?;
+    hc_write(&mut rec, &hyper, &block_out, &hc_outputs.inject, &hyper, FLAT, HIDDEN_SIZE, 4)?;
+    rec.commit_and_wait()?;
+    let output_own = hyper.as_f32().to_vec();
+    let gpu_idx_asc: Vec<u32> = ws.moe_workspace.idx_asc.as_bytes()[..rows * TOP_K * 4]
+        .chunks_exact(4)
+        .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+        .collect();
+
+    // Caminho 2: roteamento MoE teacher-forced (quando fornecido).
+    let output_forced = if let Some(forced) = forced_idx_asc {
+        hyper.fill_f32(&post_attn_hyper);
+        let mut rec = Recorder::new(ctx, pipelines);
+        rec.begin_step()?;
+        hc_read(&mut rec, &mlp_hc, &hyper, &ws.hc_workspace, &hc_outputs, rows)?;
+        moe_layer_with_forced_indices(
+            &mut rec,
+            &moe_w,
+            &hc_outputs.mixed,
+            &block_out,
+            &ws.moe_workspace,
+            &ws.qmm_partials,
+            rows,
+            Some(forced),
+        )?;
+        hc_write(&mut rec, &hyper, &block_out, &hc_outputs.inject, &hyper, FLAT, HIDDEN_SIZE, 4)?;
+        rec.commit_and_wait()?;
+        Some(hyper.as_f32().to_vec())
+    } else {
+        None
+    };
+
+    Ok(TeacherForcedLayerResult {
+        output_own,
+        output_forced,
+        gpu_idx_asc,
+        post_attn_hyper,
+    })
 }
 
 /// Prefill em lote avaliando os logits de **todas** as posições (usado pelo

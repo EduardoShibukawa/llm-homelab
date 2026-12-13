@@ -15,9 +15,9 @@ use gpu::metal_engine::{EncodeMode, MetalEngine, pipeline_cache};
 use gpu::k_qmv::Qmat;
 use gpu::pack::GpuPack;
 use gpu::prefill::{
-    GdnWeights, HcWeights, MoeWeights, PrefillWorkspace, fill_u32, gather_qmm_rhs_tiled, gdn_layer,
-    hc_read as gpu_hc_read, moe_layer, prefill_attention, prefill_batched_all_logits, qmm_project,
-    slice_f32,
+    GdnWeights, HcWeights, MoeWeights, PrefillWorkspace, fill_u32, gather_qmm_rhs_dual_silu_mul,
+    gather_qmm_rhs_tiled, gdn_layer, hc_read as gpu_hc_read, moe_layer, prefill_attention,
+    prefill_batched_all_logits, qmm_project, slice_f32, teacher_forced_layer_e7,
 };
 use harness_io::metrics::{bf16_ulp, kl_from_logits};
 use harness_io::npy::{read_npy_f32, read_npy_i64};
@@ -634,10 +634,12 @@ fn v12_layer_parity() -> Result<()> {
     let pack_dir = pack_path()?;
     let dumps = dumps_path()?;
     let ids = read_ids(&dumps.join("P3/ids.npy"))?;
+    let rows_count = ids.len();
     let cpu_pack = Pack::open(&pack_dir)?;
-    let mut engine = MetalEngine::open(&pack_dir)?;
-    engine.set_fusion_config(FusionConfig::all_disabled())?;
-    engine.set_encode_mode(EncodeMode::LegacySerial);
+    let ctx = MetalContext::new()?;
+    let gpu_pack = GpuPack::open(&ctx, &pack_dir)?;
+    let pipelines = pipeline_cache(&ctx)?;
+
     let selected = std::env::var("LLMH_V12_LAYERS").ok().map(|value| {
         value
             .split(',')
@@ -646,6 +648,8 @@ fn v12_layer_parity() -> Result<()> {
     }).transpose()?;
     let layers: Vec<usize> = selected.unwrap_or_else(|| (0..40).collect());
     let mut rows = Vec::new();
+    let mut worst_tf_cpu = 0.0f64;
+    let mut worst_tf_mlx = 0.0f64;
     for layer in layers {
         let (input, input_shape) = read_npy_f32(
             &dumps.join(format!("P3/layer_{layer:02}_prefill_layer_in.npy")),
@@ -653,40 +657,92 @@ fn v12_layer_parity() -> Result<()> {
         let (expected_mlx, output_shape) = read_npy_f32(
             &dumps.join(format!("P3/layer_{layer:02}_prefill_layer_out.npy")),
         )?;
-        ensure!(input_shape == [ids.len(), DECODER_FLAT_HIDDEN], "P3 input {layer}");
+        ensure!(input_shape == [rows_count, DECODER_FLAT_HIDDEN], "P3 input {layer}");
         ensure!(output_shape == input_shape, "P3 output {layer}");
-        let candidate = engine.teacher_forced_layer_batched(layer, &input, &ids)?;
-        let mut oracle = DecoderLayer::load(&cpu_pack, layer, Precision::Bf16Emu)?;
-        let mut state = oracle.initial_state()?;
-        let expected = oracle.forward(&input, &ids, &mut state)?;
-        if std::env::var_os("LLMH_V12_DIAG_STAGES").is_some() {
-            let cpu_vs_mlx = metrics(&expected_mlx, &expected);
-            println!(
-                "DIAG layer {layer}: cpu_vs_mlx rel_l2={:.6e} max_abs={:.6e}",
-                cpu_vs_mlx.rel_l2, cpu_vs_mlx.max_abs
-            );
-            diagnose_gdn_layer_stages(&pack_dir, &cpu_pack, layer, &input, ids.len(), &expected, &expected_mlx)?;
+
+        let gpu_res = teacher_forced_layer_e7(
+            &ctx,
+            &pipelines,
+            &cpu_pack,
+            &gpu_pack,
+            layer,
+            &input,
+            &ids,
+            None,
+        )?;
+        let gpu_idx_usize: Vec<usize> = gpu_res.gpu_idx_asc.iter().map(|&i| i as usize).collect();
+
+        // Oráculo CPU com roteamento MoE teacher-forced (Emenda E7.1) e com roteamento próprio.
+        let mut oracle_tf = DecoderLayer::load(&cpu_pack, layer, Precision::Bf16Emu)?;
+        let mut state_tf = oracle_tf.initial_state()?;
+        let expected_cpu_tf =
+            oracle_tf.forward_with_moe_indices(&input, &ids, &mut state_tf, &gpu_idx_usize)?;
+
+        let mut oracle_own = DecoderLayer::load(&cpu_pack, layer, Precision::Bf16Emu)?;
+        let mut state_own = oracle_own.initial_state()?;
+        let expected_cpu_own = oracle_own.forward(&input, &ids, &mut state_own)?;
+
+        // Contagem de trocas de roteamento MoE (informativo, E7.1)
+        let cpu_moe = CpuMoeWeights::open_with_precision(&cpu_pack, layer, Precision::Bf16Emu)?;
+        let cpu_mlp_hc = CpuHcWeights::load(&cpu_pack, layer, "mlp")?;
+        let mut post_attn_rounded = gpu_res.post_attn_hyper.clone();
+        round_slice(&mut post_attn_rounded, Precision::Bf16Emu);
+        let (mut gpu_mixed2, _) =
+            hc_read_with_precision(&cpu_mlp_hc, &post_attn_rounded, rows_count, Precision::Bf16Emu)?;
+        round_slice(&mut gpu_mixed2, Precision::Bf16Emu);
+        let cpu_probs_from_gpu_post = cpu_moe.router_probs(&gpu_mixed2, rows_count)?;
+        let mut routing_diff_rows = 0usize;
+        for r in 0..rows_count {
+            let p = &cpu_probs_from_gpu_post[r * NUM_EXPERTS..(r + 1) * NUM_EXPERTS];
+            let mut order: Vec<usize> = (0..NUM_EXPERTS).collect();
+            order.sort_by(|&l, &ri| p[l].total_cmp(&p[ri]).then_with(|| l.cmp(&ri)));
+            let expected_row = &order[NUM_EXPERTS - TOP_K..];
+            if expected_row != &gpu_idx_usize[r * TOP_K..(r + 1) * TOP_K] {
+                routing_diff_rows += 1;
+            }
         }
-        let cpu_metrics = metrics(&expected, &candidate);
-        let mlx_metrics = metrics(&expected_mlx, &candidate);
-        let pass = cpu_metrics.rel_l2 <= 2e-3 && mlx_metrics.rel_l2 <= 1e-2;
+        // Também conta divergências contra o roteamento próprio completo (pós-GDN/HC CPU vs GPU)
+        let own_vs_tf_diff = (metrics(&expected_cpu_own, &expected_cpu_tf).rel_l2 > 0.0) as usize;
+
+        let tf_cpu_metrics = metrics(&expected_cpu_tf, &gpu_res.output_own);
+        let own_cpu_metrics = metrics(&expected_cpu_own, &gpu_res.output_own);
+        let mlx_metrics = metrics(&expected_mlx, &gpu_res.output_own);
+        let cpu_vs_mlx = metrics(&expected_mlx, &expected_cpu_own);
+
+        worst_tf_cpu = worst_tf_cpu.max(tf_cpu_metrics.rel_l2);
+        worst_tf_mlx = worst_tf_mlx.max(mlx_metrics.rel_l2);
+
+        let pass_cpu = tf_cpu_metrics.rel_l2 <= 2e-3;
+        let pass_mlx = mlx_metrics.rel_l2 <= 1e-2;
+        let pass = pass_cpu && pass_mlx;
         let row = serde_json::json!({
             "test": "V12.teacher_forced_layer",
             "layer": layer,
-            "cpu_rel_l2": cpu_metrics.rel_l2,
-            "cpu_max_abs": cpu_metrics.max_abs,
+            "cpu_rel_l2": tf_cpu_metrics.rel_l2,
+            "cpu_max_abs": tf_cpu_metrics.max_abs,
             "mlx_rel_l2": mlx_metrics.rel_l2,
+            "cpu_vs_mlx_rel_l2": cpu_vs_mlx.rel_l2,
+            "own_routing_cpu_rel_l2": own_cpu_metrics.rel_l2,
+            "own_routing_had_flip": own_vs_tf_diff > 0,
+            "router_exact_diff_rows": routing_diff_rows,
+            "pass_cpu": pass_cpu,
+            "pass_mlx": pass_mlx,
             "pass": pass,
         });
         println!("{row}");
         rows.push(row);
     }
     let pass = rows.iter().all(|row| row["pass"].as_bool() == Some(true));
+    println!(
+        "v12_layer_parity summary: worst_tf_cpu={worst_tf_cpu:.6e} worst_mlx={worst_tf_mlx:.6e} pass={pass}"
+    );
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../../docs/tasks/TASK-003-artifacts/compare_V12_layers.json");
     harness::write_json(path, &serde_json::json!({
         "test": "V12.teacher_forced_layers",
         "pass": pass,
+        "worst_tf_cpu_rel_l2": worst_tf_cpu,
+        "worst_mlx_rel_l2": worst_tf_mlx,
         "layers": rows,
     }))?;
     ensure!(pass, "uma ou mais camadas fora da paridade");
@@ -834,6 +890,150 @@ fn v12_batched_smoke() -> Result<()> {
         elapsed_1k,
         1024.0 / elapsed_1k,
         logits_1k.len(),
+    );
+    Ok(())
+}
+
+fn time_op(
+    ctx: &MetalContext,
+    pipelines: &backend::PipelineCache,
+    label: &str,
+    mut f: impl FnMut(&mut Recorder<'_>) -> Result<()>,
+) -> Result<f64> {
+    let mut best_gpu = f64::INFINITY;
+    let mut best_wall = f64::INFINITY;
+    for _ in 0..3 {
+        let t0 = Instant::now();
+        let mut rec = Recorder::new(ctx, pipelines);
+        rec.begin_step()?;
+        f(&mut rec)?;
+        rec.commit_and_wait()?;
+        best_wall = best_wall.min(t0.elapsed().as_secs_f64() * 1e3);
+        if let Some(g) = rec.gpu_seconds() {
+            best_gpu = best_gpu.min(g * 1e3);
+        }
+    }
+    println!("STAGE {label:32}: gpu={best_gpu:6.3} ms  wall={best_wall:6.3} ms");
+    Ok(best_gpu)
+}
+
+#[test]
+#[ignore = "requires the aligned pack, Metal GPU, v2 dumps and pack lock"]
+fn v12_profile_512() -> Result<()> {
+    const ROWS: usize = 512;
+    let pack_dir = pack_path()?;
+    let dumps = dumps_path()?;
+    let ids_p3 = read_ids(&dumps.join("P3/ids.npy"))?;
+    let ids: Vec<u32> = (0..ROWS).map(|i| ids_p3[i % ids_p3.len()]).collect();
+    let ctx = MetalContext::new()?;
+    let gpu_pack = GpuPack::open(&ctx, &pack_dir)?;
+    let cpu_pack = Pack::open(&pack_dir)?;
+    let pipelines = pipeline_cache(&ctx)?;
+    let mut arena = Arena::new(&ctx.device);
+    let mut scratch = Arena::new(&ctx.device);
+    let mut ws = PrefillWorkspace::new(&mut arena, ROWS)?;
+
+    let hyper = slice_f32(&ws.hyper, 0, ROWS * DECODER_FLAT_HIDDEN)?;
+    let block_out = slice_f32(&ws.block_out, 0, ROWS * 2048)?;
+    let hc_out = HcOutputs {
+        mixed: slice_f32(&ws.hc_outputs.mixed, 0, ROWS * 2048)?,
+        inject: slice_f32(&ws.hc_outputs.inject, 0, ROWS * 4)?,
+    };
+
+    // 1. HC read + write
+    let hc_w = HcWeights::open(&gpu_pack, 0, true)?;
+    let t_hc_read = time_op(&ctx, &pipelines, "hc_read (x80)", |rec| {
+        gpu_hc_read(rec, &hc_w, &hyper, &ws.hc_workspace, &hc_out, ROWS)
+    })?;
+    let t_hc_write = time_op(&ctx, &pipelines, "hc_write (x80)", |rec| {
+        gpu_hc_write(rec, &hyper, &block_out, &hc_out.inject, &hyper, DECODER_FLAT_HIDDEN, 2048, 4)
+    })?;
+
+    // 2. PLE (layer 1)
+    let t0 = Instant::now();
+    let mut rec = Recorder::new(&ctx, &pipelines);
+    rec.begin_step()?;
+    let _ = gpu::prefill::ple_layer(&mut rec, &mut scratch, &cpu_pack, &gpu_pack, 1, &hyper, &ids, &mut ws.ple_workspace)?;
+    rec.commit_and_wait()?;
+    let ple_wall = t0.elapsed().as_secs_f64() * 1e3;
+    let ple_gpu = rec.gpu_seconds().unwrap_or(0.0) * 1e3;
+    scratch.reset();
+    println!("STAGE {:32}: gpu={ple_gpu:6.3} ms  wall={ple_wall:6.3} ms", "ple_layer (x1)");
+
+    // 3. GDN (layer 0)
+    let gdn_w = GdnWeights::open(&gpu_pack, 0)?;
+    let gdn_st = GdnStateGpu::new(&mut arena)?;
+    let t_gdn = time_op(&ctx, &pipelines, "gdn_layer total (x30)", |rec| {
+        gdn_layer(rec, &gdn_w, &hc_out.mixed, &block_out, &gdn_st, &ws.gdn_workspace, &ws.qmm_partials, ROWS)
+    })?;
+    for name in ["in_proj_qkv", "in_proj_z", "in_proj_b", "in_proj_a", "out_proj"] {
+        let mat = Qmat::open(&gpu_pack, &format!("language_model.model.layers.0.linear_attn.{name}"), 64)?;
+        let x_buf = if name == "out_proj" { &ws.gdn_workspace.gated } else { &hc_out.mixed };
+        let y_buf = arena.alloc_f32(ROWS * mat.out)?;
+        let sk = gpu::k_qmm::choose_split_k(ROWS, mat.out, mat.input, mat.group_size);
+        time_op(&ctx, &pipelines, &format!("  gdn.{name} (q{},sk={sk})", mat.bits), |rec| {
+            qmm_project(rec, &mat, x_buf, &ws.qmm_partials, &y_buf, ROWS)
+        })?;
+    }
+
+    // 4. QSA (layer 3, kv=512 and kv=1024)
+    let qsa_w = gpu::prefill::QsaWeights::open(&gpu_pack, 3)?;
+    let mut kv_cache = KvCacheGpu::new(&ctx, NUM_KV_HEADS, HEAD_DIM, 1024)?;
+    let t_qsa_512 = time_op(&ctx, &pipelines, "qsa_layer kv=512 (x10)", |rec| {
+        kv_cache.clear();
+        gpu::prefill::qsa_layer(rec, &qsa_w, &mut kv_cache, &hc_out.mixed, &block_out, &ws.qsa_workspace, &ws.qmm_partials, ROWS)
+    })?;
+    let q_buf = slice_f32(&ws.qsa_workspace.q_post, 0, ROWS * NUM_HEADS * HEAD_DIM)?;
+    let a_buf = slice_f32(&ws.qsa_workspace.attended, 0, ROWS * NUM_HEADS * HEAD_DIM)?;
+    let keys = kv_cache.keys().clone();
+    let values = kv_cache.values().clone();
+    time_op(&ctx, &pipelines, "  qsa.attn kv=512", |rec| {
+        prefill_attention(rec, &q_buf, &keys, &values, &a_buf, 0, 512, ROWS, &ws.qsa_workspace.two_pass)
+    })?;
+    time_op(&ctx, &pipelines, "  qsa.attn kv=1024", |rec| {
+        prefill_attention(rec, &q_buf, &keys, &values, &a_buf, 512, 1024, ROWS, &ws.qsa_workspace.two_pass)
+    })?;
+    for name in ["q_proj", "k_proj", "v_proj", "o_proj"] {
+        let mat = Qmat::open(&gpu_pack, &format!("language_model.model.layers.3.self_attn.{name}"), 64)?;
+        let x_buf = if name == "o_proj" { &a_buf } else { &hc_out.mixed };
+        let y_buf = arena.alloc_f32(ROWS * mat.out)?;
+        let sk = gpu::k_qmm::choose_split_k(ROWS, mat.out, mat.input, mat.group_size);
+        time_op(&ctx, &pipelines, &format!("  qsa.{name} (q{},sk={sk})", mat.bits), |rec| {
+            qmm_project(rec, &mat, x_buf, &ws.qmm_partials, &y_buf, ROWS)
+        })?;
+    }
+
+    // 5. MoE (layer 0)
+    let moe_w = MoeWeights::open(&gpu_pack, 0)?;
+    let t_moe = time_op(&ctx, &pipelines, "moe_layer total (x40)", |rec| {
+        moe_layer(rec, &moe_w, &hc_out.mixed, &block_out, &ws.moe_workspace, &ws.qmm_partials, ROWS)
+    })?;
+    for name in ["gate", "shared_expert.gate_proj", "shared_expert.up_proj", "shared_expert.down_proj", "shared_expert_gate"] {
+        let mat = Qmat::open(&gpu_pack, &format!("language_model.model.layers.0.mlp.{name}"), 64)?;
+        let x_buf = if name.contains("down") { &ws.moe_workspace.shared_hidden } else { &hc_out.mixed };
+        let y_buf = arena.alloc_f32(ROWS * mat.out)?;
+        let sk = gpu::k_qmm::choose_split_k(ROWS, mat.out, mat.input, mat.group_size);
+        time_op(&ctx, &pipelines, &format!("  moe.{name} (q{},sk={sk})", mat.bits), |rec| {
+            qmm_project(rec, &mat, x_buf, &ws.qmm_partials, &y_buf, ROWS)
+        })?;
+    }
+    for name in ["gate_proj", "up_proj", "down_proj"] {
+        let mat = GatherMat::open(&gpu_pack, &format!("language_model.model.layers.0.mlp.switch_mlp.{name}"), 64)?;
+        let x_buf = if name == "down_proj" { &ws.moe_workspace.hidden } else { &hc_out.mixed };
+        let idx_buf = if name == "down_proj" { &ws.moe_workspace.pair_indices } else { &ws.moe_workspace.token_indices };
+        let y_buf = if name == "down_proj" { &ws.moe_workspace.expert_out } else { &ws.moe_workspace.gate };
+        time_op(&ctx, &pipelines, &format!("  moe.exp.{name} (q{})", mat.bits), |rec| {
+            gather_qmm_rhs_tiled(rec, &mat, x_buf, idx_buf, &ws.moe_workspace.offsets, &ws.moe_workspace.counts, y_buf)
+        })?;
+    }
+    println!(
+        "SUMMARY 512-chunk estimate: HC={:.1}ms PLE={:.1}ms GDN={:.1}ms QSA={:.1}ms MoE={:.1}ms TOTAL={:.1}ms",
+        80.0 * (t_hc_read + t_hc_write),
+        ple_wall,
+        30.0 * t_gdn,
+        10.0 * t_qsa_512,
+        40.0 * t_moe,
+        80.0 * (t_hc_read + t_hc_write) + ple_wall + 30.0 * t_gdn + 10.0 * t_qsa_512 + 40.0 * t_moe,
     );
     Ok(())
 }

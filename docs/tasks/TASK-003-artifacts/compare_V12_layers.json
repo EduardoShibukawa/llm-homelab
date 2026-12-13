@@ -1,22 +1,64 @@
 {
   "layers": [
     {
-      "cpu_max_abs": 0.043701171875,
-      "cpu_rel_l2": 0.0024224593994211603,
+      "cpu_max_abs": 0.015625,
+      "cpu_rel_l2": 0.00043407527887522664,
+      "cpu_vs_mlx_rel_l2": 0.0009049237181422686,
       "layer": 14,
       "mlx_rel_l2": 0.002589611377630215,
-      "pass": false,
+      "own_routing_cpu_rel_l2": 0.0024224593994211603,
+      "own_routing_had_flip": true,
+      "pass": true,
+      "pass_cpu": true,
+      "pass_mlx": true,
+      "router_exact_diff_rows": 0,
       "test": "V12.teacher_forced_layer"
     },
     {
-      "cpu_max_abs": 0.123046875,
-      "cpu_rel_l2": 0.002676381825369545,
-      "layer": 25,
-      "mlx_rel_l2": 0.0018773902712844635,
+      "cpu_max_abs": 0.03125,
+      "cpu_rel_l2": 0.0005786882876560498,
+      "cpu_vs_mlx_rel_l2": 0.011449668712073412,
+      "layer": 22,
+      "mlx_rel_l2": 0.011449066517882,
+      "own_routing_cpu_rel_l2": 0.0005781983497950865,
+      "own_routing_had_flip": true,
       "pass": false,
+      "pass_cpu": true,
+      "pass_mlx": false,
+      "router_exact_diff_rows": 0,
+      "test": "V12.teacher_forced_layer"
+    },
+    {
+      "cpu_max_abs": 0.0625,
+      "cpu_rel_l2": 0.0010641702085220544,
+      "cpu_vs_mlx_rel_l2": 0.001981412245102677,
+      "layer": 25,
+      "mlx_rel_l2": 0.00188192208936688,
+      "own_routing_cpu_rel_l2": 0.002679594055229758,
+      "own_routing_had_flip": true,
+      "pass": true,
+      "pass_cpu": true,
+      "pass_mlx": true,
+      "router_exact_diff_rows": 0,
+      "test": "V12.teacher_forced_layer"
+    },
+    {
+      "cpu_max_abs": 0.015625,
+      "cpu_rel_l2": 0.00008695849463179503,
+      "cpu_vs_mlx_rel_l2": 0.0018164548009389687,
+      "layer": 32,
+      "mlx_rel_l2": 0.0028430500820919666,
+      "own_routing_cpu_rel_l2": 0.0021870984673635144,
+      "own_routing_had_flip": true,
+      "pass": true,
+      "pass_cpu": true,
+      "pass_mlx": true,
+      "router_exact_diff_rows": 0,
       "test": "V12.teacher_forced_layer"
     }
   ],
   "pass": false,
-  "test": "V12.teacher_forced_layers"
+  "test": "V12.teacher_forced_layers",
+  "worst_mlx_rel_l2": 0.011449066517882,
+  "worst_tf_cpu_rel_l2": 0.0010641702085220544
 }

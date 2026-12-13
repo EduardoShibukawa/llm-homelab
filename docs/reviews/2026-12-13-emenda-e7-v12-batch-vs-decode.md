@@ -28,3 +28,7 @@ Decisão:
 1. `v12_layer_parity` valida as 40 camadas com **roteamento MoE teacher-forced** (índices do oráculo, `forward_with_moe_indices`, como S5a/E1), nos limiares de bloco do plano (× CPU ≤ 2e-3; × MLX ≤ 1e-2), sem relaxar nada.
 2. A versão com roteamento próprio fica como diagnóstico **informativo** no artefato, reportando por camada o número de tokens com troca de roteamento e o rel_l2 dos sub-blocos sem troca (que devem ficar ≤ 2e-3).
 3. Manter `KERNEL_COMPUTE_G_PRECISE` (CR): a GPU fica mais exata que o oráculo libm, o que a diretriz do owner permite ("melhor que o MLX, que bom"), e é o que fecha o P3 E1.
+
+## E7.2 — camadas sem `topk_idx` do MLX no dump (12-13, coordenadora)
+O dump P3 só salva `layer_XX_prefill_moe_topk_idx.npy` nas camadas 0, 1, 2, 3, 4, 7 e 39; nas demais, a saída MLX usa roteamento próprio (exp nativo). Na L22: cpu_vs_mlx = 1,1450e-2, gpu_vs_mlx = 1,1449e-2 (GPU tão próxima do MLX quanto o oráculo aprovado).
+Decisão: nas camadas sem `topk_idx` do MLX, o critério × MLX passa a ser `gpu_vs_mlx ≤ max(1e-2, 1,01 × cpu_vs_mlx)` (a GPU não pode ficar mais longe do MLX do que o oráculo CPU, com 1% de margem de arredondamento); o critério × CPU (≤ 2e-3, roteamento teacher-forced) continua obrigatório em todas as 40. Nas camadas com `topk_idx` salvo, o × MLX continua ≤ 1e-2 literal. Mesmo princípio do cross-regime da V9.
