@@ -329,7 +329,7 @@ LLMH_PACK=$HOME/.cache/llm-homelab/pack-aligned lockf -k /tmp/llmh-pack.lock \
 
 - **Objetivo:** com o perfil por kernel (timestamps da V0b), fundir o que o MTPLX também funde (`/tmp/mtplx-clean-v2/mtplx/kernels/`: `gdn_step_fused.py`, `gdn_conv_norm.py`, `gdn_out_fused.py`, `moe_glu_decode.py`, `hyper_connection_v3.py`, `fused_norm.py`, `logits_topk.py`). Lista inicial: GDN conv+silu+l2norm+gates; gated norm + `out_proj`; gather gate/up + swiglu; HC read (down + norm + up) num kernel; top-k/argmax no lm_head.
 - **Dependências:** V11a.
-- **Arquivos editáveis:** `engine/crates/gpu/kernels/fused_*.metal` (novos), `engine/crates/gpu/src/k_fused.rs` (novo), `engine/crates/gpu/src/plan.rs`, `engine/crates/gpu/tests/v11b_fused.rs`.
+- **Arquivos editáveis:** `engine/crates/gpu/kernels/fused_*.metal` (novos), `engine/crates/gpu/src/k_fused.rs` (novo), `engine/crates/gpu/src/plan.rs`, `engine/crates/gpu/tests/v11b_fused.rs`. (Errata 12-13 03:20, coordenadora: para a E4 também `engine/crates/gpu/kernels/k_attn.metal`, `engine/crates/gpu/src/k_attn.rs` e `engine/crates/gpu/tests/v7_qsa.rs` (só o critério/pisos do 2-pass, sem afrouxar); para a E3, os consumidores do `qmv_wide` em `engine/crates/gpu/src/metal_engine.rs` (só tipo de ativação). A V7 e a V8a já estão PASS; o E2E da V9 e os gates V7/V8a precisam continuar verdes.)
 - **Gate:** E2E da V9 + `--test v11b_fused` (cada fusão comparada ao par não fundido, no tier do pior componente).
 - **Critérios:** **decode ≥ 60 tok/s (V-M2)**; B_eff = 3,07 GB × tok/s ≥ 185 GB/s; nenhuma métrica de paridade V9 pior que o ratchet + eps.
 - **Ratchet novas:** `V11b.metal.beff_gbps` (max); atualiza `V9.metal.decode_tok_s`.

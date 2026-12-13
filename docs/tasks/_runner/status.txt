@@ -209,3 +209,4 @@
 12-13 03:10 V11a judge (Antigravity worker)
 12-13 03:15 V10 note resolved: coordinator re-ran v10_metal_smoke (release, lockf) -> ok (8.02s)
 12-13 03:15 V11a PASS
+12-13 03:16 V11b handed to Antigravity via Orca (Step-5 DEGRADED, Kimi slots busy); plan errata: V11b may edit k_attn.* / v7_qsa.rs (E4) and metal_engine.rs activations (E3)
