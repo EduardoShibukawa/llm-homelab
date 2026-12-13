@@ -1,7 +1,7 @@
 {
   "metrics": [
     {
-      "best": 1.318977972229895,
+      "best": 1.3229470815532052,
       "direction": "min",
       "eps": 0.0,
       "file": "docs/tasks/TASK-003-artifacts/bench_V14.json",
@@ -13,7 +13,7 @@
       ]
     },
     {
-      "best": 19.831521,
+      "best": 19.891271,
       "direction": "min",
       "eps": 0.0,
       "file": "docs/tasks/TASK-003-artifacts/bench_V14.json",
@@ -25,7 +25,7 @@
       ]
     },
     {
-      "best": 0.6035835,
+      "best": 0.6050415,
       "direction": "min",
       "eps": 0.0,
       "file": "docs/tasks/TASK-003-artifacts/bench_V14.json",

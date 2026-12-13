@@ -3,8 +3,8 @@
   "metrics": {
     "V13b.b_eff_reference_gbps": 156.71794702877716,
     "V13b.mtp_draft_budget_ms": 4.256151875101791,
-    "V13b.mtp_draft_gpu_ms": 1.940125017426908,
-    "V13b.mtp_draft_ms": 2.2791250000000005
+    "V13b.mtp_draft_gpu_ms": 1.9433124689385295,
+    "V13b.mtp_draft_ms": 2.281063
   },
   "parity_pass": true,
   "pass": true,
@@ -22,41 +22,41 @@
     {
       "cache_len": 65,
       "dispatches_last_draft": 65,
-      "draft_ms_max": 2.6423330000000003,
-      "draft_ms_median": 2.2791250000000005,
-      "draft_ms_min": 2.1362080000000003,
+      "draft_ms_max": 4.0057089999999995,
+      "draft_ms_median": 2.289354,
+      "draft_ms_min": 2.22025,
       "drafts": 64,
-      "gpu_ms_median": 1.9338749698363245,
+      "gpu_ms_median": 1.946583273820579,
       "on_ac_power": true,
       "one_command_buffer_per_draft": true,
       "repetition": 0,
-      "warmup_ms": 149.50354199999998
+      "warmup_ms": 115.234791
     },
     {
       "cache_len": 65,
       "dispatches_last_draft": 65,
-      "draft_ms_max": 3.159833,
-      "draft_ms_median": 2.274916,
-      "draft_ms_min": 2.115,
+      "draft_ms_max": 2.469333,
+      "draft_ms_median": 2.26725,
+      "draft_ms_min": 2.204083,
       "drafts": 64,
-      "gpu_ms_median": 1.9406041246838868,
+      "gpu_ms_median": 1.9433124689385295,
       "on_ac_power": true,
       "one_command_buffer_per_draft": true,
       "repetition": 1,
-      "warmup_ms": 122.450083
+      "warmup_ms": 119.02625
     },
     {
       "cache_len": 65,
       "dispatches_last_draft": 65,
-      "draft_ms_max": 2.462958,
-      "draft_ms_median": 2.287021,
-      "draft_ms_min": 2.11575,
+      "draft_ms_max": 4.219333,
+      "draft_ms_median": 2.281063,
+      "draft_ms_min": 2.194208,
       "drafts": 64,
-      "gpu_ms_median": 1.940125017426908,
+      "gpu_ms_median": 1.9339999998919664,
       "on_ac_power": true,
       "one_command_buffer_per_draft": true,
       "repetition": 2,
-      "warmup_ms": 113.807416
+      "warmup_ms": 115.605667
     }
   ],
   "test": "v13b_mtp_bench",
