@@ -1437,6 +1437,26 @@
       },
       "kind_class": "perf",
       "best_global_informational": 21.764932666905224
+    },
+    {
+      "direction": "min",
+      "eps": 0.0,
+      "file": "docs/tasks/TASK-003-artifacts/bench_V11a.json",
+      "kind": "path",
+      "name": "V11a.host_overhead_ms_per_token",
+      "path": [
+        "metrics",
+        "V11a.host_overhead_ms_per_token"
+      ],
+      "scope": "machine",
+      "by_machine": {
+        "05f31e0b530b": {
+          "best": 1.0612890993514377,
+          "history": []
+        }
+      },
+      "kind_class": "correctness",
+      "best_global_informational": 1.0612890993514377
     }
   ],
   "targets": {

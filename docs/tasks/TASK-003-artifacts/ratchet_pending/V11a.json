@@ -1,0 +1,28 @@
+{
+  "metrics": [
+    {
+      "best": 1.0612890993514377,
+      "direction": "min",
+      "eps": 0.0,
+      "file": "docs/tasks/TASK-003-artifacts/bench_V11a.json",
+      "kind": "path",
+      "name": "V11a.host_overhead_ms_per_token",
+      "path": [
+        "metrics",
+        "V11a.host_overhead_ms_per_token"
+      ]
+    },
+    {
+      "best": 58.88335977616346,
+      "direction": "max",
+      "eps": 0.0,
+      "file": "docs/tasks/TASK-003-artifacts/bench_V11a.json",
+      "kind": "path",
+      "name": "V9.metal.decode_tok_s",
+      "path": [
+        "metrics",
+        "V9.metal.decode_tok_s"
+      ]
+    }
+  ]
+}

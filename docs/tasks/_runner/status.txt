@@ -206,3 +206,6 @@
 12-13 02:52 chain_v1 start: V11a V11b
 12-13 02:52 V11a worker#1 nvidia/moonshotai/kimi-k3.1-pro
 12-13 02:53 V11a: worker fell back to Step-5 (still DEGRADED) -> chain_v1 stopped, V11a handed to Antigravity via Orca
+12-13 03:10 V11a judge (Antigravity worker)
+12-13 03:15 V10 note resolved: coordinator re-ran v10_metal_smoke (release, lockf) -> ok (8.02s)
+12-13 03:15 V11a PASS

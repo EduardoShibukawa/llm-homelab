@@ -609,13 +609,6 @@ impl MtpHead {
         Ok(())
     }
 
-    fn record_finished(&mut self, rec: Recorder<'_>) -> Result<()> {
-        let (stats, gpu_seconds) = finish_recorder(rec)?;
-        self.last_stats = stats;
-        self.last_gpu_seconds = gpu_seconds;
-        Ok(())
-    }
-
     /// Run only `_prepare_inputs_eager`, for parity diagnostics. This does not
     /// advance the MTP KV cache.
     pub fn prepare(&mut self, widened: &[f32], token: u32) -> Result<MtpPrepareOutput> {
@@ -624,7 +617,9 @@ impl MtpHead {
         let mut rec = Recorder::new(&self.ctx, &self.pipelines);
         rec.begin_step()?;
         self.encode_prepare(&mut rec)?;
-        self.record_finished(rec)?;
+        let (stats, gpu_seconds) = finish_recorder(rec)?;
+        self.last_stats = stats;
+        self.last_gpu_seconds = gpu_seconds;
         Ok(MtpPrepareOutput {
             hidden_norm: self.hidden_norm.as_f32().to_vec(),
             embedding_norm: self.embedding_norm.as_f32().to_vec(),
@@ -658,7 +653,9 @@ impl MtpHead {
             1,
         )?;
         qmv(&mut rec, &self.lm_head, &self.hc_outputs.mixed, &self.logits)?;
-        self.record_finished(rec)?;
+        let (stats, gpu_seconds) = finish_recorder(rec)?;
+        self.last_stats = stats;
+        self.last_gpu_seconds = gpu_seconds;
         Ok(MtpDraft {
             logits: self.logits.as_f32().to_vec(),
             h_pre_mixer: self.hyper.as_f32().to_vec(),
@@ -698,11 +695,24 @@ impl MtpHead {
                 &self.qsa_workspace,
                 &mut self.moe_workspace,
             )?;
-            self.record_finished(rec)?;
+            let (stats, gpu_seconds) = finish_recorder(rec)?;
+            self.last_stats = stats;
+            self.last_gpu_seconds = gpu_seconds;
             output.extend_from_slice(self.hyper.as_f32());
         }
         Ok(output)
     }
+}
+
+fn finish_recorder(mut rec: Recorder<'_>) -> Result<(RecorderStats, Option<f64>)> {
+    rec.commit_and_wait()?;
+    let stats = rec.stats();
+    ensure!(
+        stats.command_buffers == 1,
+        "MTP step used {} command buffers",
+        stats.command_buffers
+    );
+    Ok((stats, rec.gpu_seconds()))
 }
 
 #[cfg(test)]

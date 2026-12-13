@@ -1,0 +1,56 @@
+{
+  "test": "V11a",
+  "pass": true,
+  "rows": [
+    {
+      "test": "V11a.parity.P1_plan_serial_vs_v9",
+      "tensor": "P1_logits",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V11a.parity.P1_plan_concurrent_vs_v9",
+      "tensor": "P1_logits",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V11a.parity.P3_double_buffered_prefill_vs_v9",
+      "tensor": "P3_last_prefill_logits",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V11a.parity.P3_decode16_concurrent_vs_v9",
+      "tensor": "P3_decode_16_logits",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V11a.determinism.P3_decode16_concurrent",
+      "tensor": "P3_decode_16_runA_vs_runB",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    }
+  ]
+}

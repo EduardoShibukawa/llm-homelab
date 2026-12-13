@@ -1,15 +1,26 @@
-//! End-to-end Qwen4 decode on Metal (V-M1).
+//! End-to-end Qwen4 decode on Metal (V-M1 + V11a sync/encode).
 //!
 //! The engine composes the validated V2b/V4b/V5b/V6/V7 blocks. Weights stay
 //! in the aligned no-copy pack, recurrent state and activation workspaces are
 //! allocated once, and every token is encoded into exactly one command buffer.
-//! The only synchronization in production is the final wait required by
-//! `LmEngine`, whose API returns logits to the host.
+//!
+//! V11a adds [`plan::DecodePlan`]: at load time, all ~2,052 dispatches are
+//! captured once, scheduled into concurrent waves (`MTLDispatchType::Concurrent`
+//! with `memoryBarrierWithScope(Buffers)` only across real RAW/WAW/WAR edges),
+//! and replayed per token without pipeline-cache lookups, heap allocations, or
+//! kernel/arithmetic changes (bit-identical to V9). During `prefill`, a 2-slot
+//! double buffer overlaps CPU preparation and encoding of token `n+1` with GPU
+//! execution of token `n`.
+
+#[path = "plan.rs"]
+pub mod plan;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Instant;
 
 use anyhow::{Context, Result, bail, ensure};
+use backend::recorder::InFlightCommandBuffer;
 use backend::{MetalContext, PipelineCache, Recorder, RecorderStats};
 use loader::Pack;
 use model::config::{LayerType, ModelConfig};
@@ -18,6 +29,8 @@ use model::engine_api::LmEngine;
 use model::gdn::GDN_HIDDEN;
 use model::model40::{EngineError, MAX_CONTEXT, NUM_LAYERS};
 use model::moe_block::MOE_GROUP_SIZE;
+use model::ple::PLE_EMBED_DIM;
+use objc2::rc::autoreleasepool;
 
 use crate::arena::{Arena, BufView, ElementType};
 use crate::blk_gdn::{BlkGdn, GdnStateGpu, GdnWorkspace};
@@ -26,11 +39,37 @@ use crate::blk_moe::{MoeBlock, MoeWorkspace, TOP_K};
 use crate::blk_ple::PleBlock;
 use crate::blk_qsa::{BlkQsa, QsaWorkspace};
 use crate::blk_top::{ArgmaxScratch, TopHead, TopOutputs};
+use crate::k_attn;
 use crate::k_elem;
 use crate::pack::{GpuPack, GpuTensor};
 
+use self::plan::{DecodePlan, PlePlanSlot};
+
 const EMBED_BASE: &str = "language_model.model.embed_tokens";
 const TRUNK_GROUP_SIZE: usize = MOE_GROUP_SIZE;
+
+/// Encode strategy used by [`MetalEngine`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EncodeMode {
+    /// V11a default: pre-resolved `DecodePlan`, `MTLDispatchType::Concurrent`
+    /// with minimal DAG memory barriers, `commandBufferWithUnretainedReferences`,
+    /// precomputed RoPE tables, and double-buffered `prefill`.
+    PlanConcurrent,
+    /// Pre-resolved `DecodePlan` replayed on a serial encoder (for A/B analysis).
+    PlanSerial,
+    /// V9 baseline: dynamic per-block encoding on a serial encoder.
+    LegacySerial,
+}
+
+/// Static summary of the compiled decode plan (diagnostic/benchmark metadata).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PlanSummary {
+    pub dispatches_1pass: usize,
+    pub waves_1pass: usize,
+    pub barriers_1pass: usize,
+    pub dispatches_2pass: usize,
+    pub qsa_layers: usize,
+}
 
 /// One decoder layer and its persistent attention/PLE state.
 enum Attention {
@@ -62,14 +101,17 @@ impl MetalLayer<'_> {
 ///
 /// The `'static` PLE borrow follows the same ownership pattern as
 /// `model::model40::Qwen4Model`: `cpu_pack` is an `Arc` allocation whose address
-/// never changes, and `Drop` destroys every borrower before releasing it.
+/// never changes, and `Drop` destroys every borrower (`plan` and `layers`)
+/// before releasing it.
 // MTL objects are moved, never shared: every operation requires `&mut self`
 // and each command buffer is complete before the engine can be used again.
 // This is the threading contract required by `LmEngine: Send`.
 unsafe impl Send for MetalEngine {}
 
 pub struct MetalEngine {
-    // Borrowed layers must be dropped before `cpu_pack` (see `Drop`).
+    // Borrowed `DecodePlan` (PleWeights) and `layers` (PleBlock) MUST be
+    // dropped before `cpu_pack` (see `Drop`).
+    plan: Option<DecodePlan>,
     layers: Vec<MetalLayer<'static>>,
     #[allow(dead_code)]
     cpu_pack: Arc<Pack>,
@@ -80,8 +122,9 @@ pub struct MetalEngine {
     #[allow(dead_code)]
     pack_path: PathBuf,
 
-    // Persistent activation/state arena. `scratch_arena` is rewound per token
-    // and is used only by PLE's dynamically returned activation views.
+    // Persistent activation/state arena. `scratch_arena` holds PLE's static
+    // captured activation views (for `DecodePlan`) and is rewound only by
+    // `LegacySerial` / `teacher_forced_layer`.
     #[allow(dead_code)]
     arena: Arena,
     scratch_arena: Arena,
@@ -102,14 +145,17 @@ pub struct MetalEngine {
     top_outputs: TopOutputs,
     argmax: ArgmaxScratch,
 
+    encode_mode: EncodeMode,
     vocab_size: usize,
     history: Vec<u32>,
     last_stats: RecorderStats,
     last_gpu_seconds: Option<f64>,
+    last_host_prep_ns: u128,
 }
 
 impl MetalEngine {
-    /// Open the aligned pack and preallocate all decode state/workspaces.
+    /// Open the aligned pack, preallocate all decode state/workspaces, and
+    /// build the pre-resolved [`DecodePlan`].
     pub fn open(pack: impl AsRef<Path>) -> Result<Self> {
         let pack_path = pack.as_ref().to_path_buf();
         let ctx = MetalContext::new().context("create Metal context")?;
@@ -127,12 +173,14 @@ impl MetalEngine {
             .context("model config is missing text_config")?;
         validate_config(text)?;
 
-        // SAFETY: the Arc allocation is stable. `Drop` clears `layers` before
-        // the Arc is released, and no method exposes this borrowed reference.
+        // SAFETY: the Arc allocation is stable. `Drop` clears `plan` and
+        // `layers` before the Arc is released, and no method exposes this
+        // borrowed reference.
         let cpu_pack_ref: &'static Pack = unsafe { &*Arc::as_ptr(&cpu_pack) };
         let mut arena = Arena::new(&ctx.device);
-        let scratch_arena = Arena::new(&ctx.device);
+        let mut scratch_arena = Arena::new(&ctx.device);
         let token = arena.alloc(1, ElementType::U32)?;
+        let token_slot1 = arena.alloc(1, ElementType::U32)?;
         let embedded = arena.alloc_f32(GDN_HIDDEN)?;
         let hyper = arena.alloc_f32(DECODER_FLAT_HIDDEN)?;
         let block_out = arena.alloc_f32(GDN_HIDDEN)?;
@@ -140,6 +188,7 @@ impl MetalEngine {
         let hc_outputs = HcOutputs::new(&mut arena, 1, GDN_HIDDEN, 4)?;
         let gdn_workspace = GdnWorkspace::new(&mut arena, 1)?;
         let qsa_workspace = QsaWorkspace::new(&mut arena, 1)?;
+        let rope_slot1 = arena.alloc_f32(k_attn::QSA_ROTARY_DIM)?;
 
         let mut layers = Vec::with_capacity(NUM_LAYERS);
         for layer in 0..NUM_LAYERS {
@@ -184,7 +233,7 @@ impl MetalEngine {
         }
 
         let first_moe = layers.first().context("model has no decoder layers")?;
-        let moe_workspace = first_moe.moe.workspace(&mut arena, TOP_K)?;
+        let mut moe_workspace = first_moe.moe.workspace(&mut arena, TOP_K)?;
         let top = TopHead::open(&gpu_pack).context("open top mixer and lm_head")?;
         ensure!(
             top.vocab() == text.vocab_size,
@@ -203,7 +252,36 @@ impl MetalEngine {
         );
         let pipelines = pipeline_cache(&ctx).context("compile combined MetalEngine library")?;
 
+        // Build the pre-resolved DecodePlan once at load time (zero GPU work).
+        let plan = build_decode_plan(
+            &ctx,
+            &pipelines,
+            cpu_pack_ref,
+            &mut layers,
+            &mut arena,
+            &mut scratch_arena,
+            &token,
+            &token_slot1,
+            &embedded,
+            &hyper,
+            &block_out,
+            &hc_workspace,
+            &hc_outputs,
+            &gdn_workspace,
+            &qsa_workspace,
+            &rope_slot1,
+            &mut moe_workspace,
+            &embed_weight,
+            &embed_scales,
+            &embed_biases,
+            &top,
+            &top_outputs,
+            &argmax,
+        )
+        .context("build pre-resolved DecodePlan")?;
+
         Ok(Self {
+            plan: Some(plan),
             layers,
             cpu_pack,
             gpu_pack,
@@ -227,10 +305,12 @@ impl MetalEngine {
             top,
             top_outputs,
             argmax,
+            encode_mode: EncodeMode::PlanConcurrent,
             vocab_size: text.vocab_size,
             history: Vec::new(),
             last_stats: RecorderStats::default(),
             last_gpu_seconds: None,
+            last_host_prep_ns: 0,
         })
     }
 
@@ -246,6 +326,30 @@ impl MetalEngine {
         &self.history
     }
 
+    pub fn encode_mode(&self) -> EncodeMode {
+        self.encode_mode
+    }
+
+    /// Switch encode strategy (call before `prefill`/`reset`).
+    pub fn set_encode_mode(&mut self, mode: EncodeMode) {
+        self.encode_mode = mode;
+        if let Some(plan) = self.plan.as_mut() {
+            plan.set_concurrent(matches!(mode, EncodeMode::PlanConcurrent));
+        }
+    }
+
+    /// Static counts from the pre-resolved decode plan.
+    pub fn plan_summary(&self) -> Option<PlanSummary> {
+        let plan = self.plan.as_ref()?;
+        Some(PlanSummary {
+            dispatches_1pass: plan.dispatches_1pass(),
+            waves_1pass: plan.waves_1pass(),
+            barriers_1pass: plan.barriers_1pass(),
+            dispatches_2pass: plan.dispatches_2pass(),
+            qsa_layers: plan.qsa_layer_count(),
+        })
+    }
+
     /// Host/GPU accounting for the latest token (one command buffer).
     pub fn last_stats(&self) -> RecorderStats {
         self.last_stats
@@ -253,6 +357,12 @@ impl MetalEngine {
 
     pub fn last_gpu_seconds(&self) -> Option<f64> {
         self.last_gpu_seconds
+    }
+
+    /// Host-side input preparation nanoseconds (token write, RoPE copy, PLE
+    /// sidecar gather) for the latest token.
+    pub fn last_host_prep_ns(&self) -> u128 {
+        self.last_host_prep_ns
     }
 
     /// Inherent prefill retaining logits for every position, used by E2E
@@ -338,6 +448,9 @@ impl MetalEngine {
     fn prefill_impl(&mut self, ids: &[u32], all_logits: bool) -> Result<Vec<f32>> {
         validate_prefill_ids(ids, self.vocab_size)?;
         self.reset();
+        if !all_logits && ids.len() > 1 && self.encode_mode == EncodeMode::PlanConcurrent {
+            return self.prefill_double_buffered(ids);
+        }
         let mut result = Vec::with_capacity(if all_logits {
             ids.len() * self.vocab_size
         } else {
@@ -355,66 +468,163 @@ impl MetalEngine {
         Ok(result)
     }
 
-    fn forward_token(&mut self, id: u32) -> Result<Vec<f32>> {
-        debug_assert!((id as usize) < self.vocab_size);
-        self.scratch_arena.reset();
-        self.token.as_bytes_mut()[..4].copy_from_slice(&id.to_le_bytes());
-        let mut rec = Recorder::new(&self.ctx, &self.pipelines);
-        rec.begin_step()?;
-        k_elem::embed_rows(
-            &mut rec,
-            &self.embed_weight,
-            &self.embed_scales,
-            &self.embed_biases,
-            &self.token,
-            &self.embedded,
-            GDN_HIDDEN,
-        )?;
-        k_elem::tile_embed(&mut rec, &self.embedded, &self.hyper, GDN_HIDDEN, 4)?;
+    /// Double-buffered prefill: while the GPU executes token `n`, the CPU
+    /// prepares host inputs (`token`, RoPE, PLE sidecar gather) and encodes
+    /// token `n + 1` into the opposite buffer slot, eliminating the host-encode
+    /// bubble between consecutive tokens.
+    fn prefill_double_buffered(&mut self, ids: &[u32]) -> Result<Vec<f32>> {
+        let mut in_flight: [Option<(InFlightCommandBuffer, RecorderStats, u128)>; 2] = [None, None];
+        let mut last_slot = 0usize;
 
-        for layer in &mut self.layers {
-            encode_layer(
-                layer,
-                &mut rec,
-                &mut self.scratch_arena,
-                &self.hyper,
-                &self.block_out,
-                &self.hc_workspace,
-                &self.hc_outputs,
-                &self.gdn_workspace,
-                &self.qsa_workspace,
-                &mut self.moe_workspace,
-                id,
-            )?;
+        for (pos0, &id) in ids.iter().enumerate() {
+            let slot = pos0 & 1;
+            if let Some((cb, _stats, _prep)) = in_flight[slot].take() {
+                let _ = cb.wait()?;
+            }
+            let (cb, stats, prep_ns) = autoreleasepool(|_| -> Result<_> {
+                let prep_started = Instant::now();
+                let plan = self.plan.as_mut().context("decode plan missing")?;
+                plan.prepare_inputs(id, pos0, slot)?;
+                let prep_ns = prep_started.elapsed().as_nanos();
+
+                let mut rec = Recorder::new_concurrent(&self.ctx, &self.pipelines);
+                rec.set_unretained_references(true);
+                rec.begin_step()?;
+                plan.encode_step(&mut rec, pos0, slot)?;
+                let cb = rec.commit_in_flight()?;
+                let stats = rec.stats();
+                ensure!(
+                    stats.command_buffers == 1,
+                    "token used {} command buffers instead of one",
+                    stats.command_buffers
+                );
+                Ok((cb, stats, prep_ns))
+            })?;
+            in_flight[slot] = Some((cb, stats, prep_ns));
+            last_slot = slot;
+            self.history.push(id);
         }
-        self.top.step(
-            &mut rec,
-            &self.hyper,
-            &self.hc_workspace,
-            &self.top_outputs,
-            &self.argmax,
-            1,
-        )?;
-        rec.commit_and_wait()?;
-        self.last_stats = rec.stats();
-        self.last_gpu_seconds = rec.gpu_seconds();
-        ensure!(
-            self.last_stats.command_buffers == 1,
-            "token used {} command buffers instead of one",
-            self.last_stats.command_buffers
-        );
+
+        // Wait for the older in-flight token first, then the final token whose
+        // logits and stats are returned.
+        let prev_slot = 1 - last_slot;
+        if let Some((cb, _, _)) = in_flight[prev_slot].take() {
+            let _ = cb.wait()?;
+        }
+        if let Some((cb, mut stats, prep_ns)) = in_flight[last_slot].take() {
+            let (gpu_s, wait_ns) = cb.wait()?;
+            stats.commit_wait_ns += wait_ns;
+            self.last_stats = stats;
+            self.last_gpu_seconds = gpu_s;
+            self.last_host_prep_ns = prep_ns;
+        }
         Ok(self.top_outputs.logits.as_f32().to_vec())
     }
 
-    /// Clear sequence state while retaining all weights and allocations.
+    fn forward_token(&mut self, id: u32) -> Result<Vec<f32>> {
+        debug_assert!((id as usize) < self.vocab_size);
+        match self.encode_mode {
+            EncodeMode::PlanConcurrent | EncodeMode::PlanSerial => self.forward_token_planned(id),
+            EncodeMode::LegacySerial => self.forward_token_legacy(id),
+        }
+    }
+
+    fn forward_token_planned(&mut self, id: u32) -> Result<Vec<f32>> {
+        let pos0 = self.history.len();
+        let concurrent = self.encode_mode == EncodeMode::PlanConcurrent;
+        autoreleasepool(|_| {
+            let prep_started = Instant::now();
+            let plan = self.plan.as_mut().context("decode plan missing")?;
+            plan.prepare_inputs(id, pos0, 0)?;
+            let prep_ns = prep_started.elapsed().as_nanos();
+
+            let mut rec = if concurrent {
+                Recorder::new_concurrent(&self.ctx, &self.pipelines)
+            } else {
+                Recorder::new(&self.ctx, &self.pipelines)
+            };
+            rec.set_unretained_references(true);
+            rec.begin_step()?;
+            plan.encode_step(&mut rec, pos0, 0)?;
+            rec.commit_and_wait()?;
+            self.last_stats = rec.stats();
+            self.last_gpu_seconds = rec.gpu_seconds();
+            self.last_host_prep_ns = prep_ns;
+            ensure!(
+                self.last_stats.command_buffers == 1,
+                "token used {} command buffers instead of one",
+                self.last_stats.command_buffers
+            );
+            Ok(self.top_outputs.logits.as_f32().to_vec())
+        })
+    }
+
+    fn forward_token_legacy(&mut self, id: u32) -> Result<Vec<f32>> {
+        autoreleasepool(|_| {
+            self.scratch_arena.reset();
+            self.token.as_bytes_mut()[..4].copy_from_slice(&id.to_le_bytes());
+            let mut rec = Recorder::new(&self.ctx, &self.pipelines);
+            rec.begin_step()?;
+            k_elem::embed_rows(
+                &mut rec,
+                &self.embed_weight,
+                &self.embed_scales,
+                &self.embed_biases,
+                &self.token,
+                &self.embedded,
+                GDN_HIDDEN,
+            )?;
+            k_elem::tile_embed(&mut rec, &self.embedded, &self.hyper, GDN_HIDDEN, 4)?;
+
+            for layer in &mut self.layers {
+                encode_layer(
+                    layer,
+                    &mut rec,
+                    &mut self.scratch_arena,
+                    &self.hyper,
+                    &self.block_out,
+                    &self.hc_workspace,
+                    &self.hc_outputs,
+                    &self.gdn_workspace,
+                    &self.qsa_workspace,
+                    &mut self.moe_workspace,
+                    id,
+                )?;
+            }
+            self.top.step(
+                &mut rec,
+                &self.hyper,
+                &self.hc_workspace,
+                &self.top_outputs,
+                &self.argmax,
+                1,
+            )?;
+            rec.commit_and_wait()?;
+            self.last_stats = rec.stats();
+            self.last_gpu_seconds = rec.gpu_seconds();
+            self.last_host_prep_ns = 0;
+            ensure!(
+                self.last_stats.command_buffers == 1,
+                "token used {} command buffers instead of one",
+                self.last_stats.command_buffers
+            );
+            Ok(self.top_outputs.logits.as_f32().to_vec())
+        })
+    }
+
+    /// Clear sequence state while retaining all weights, allocations, and the
+    /// pre-resolved decode plan.
     pub fn reset(&mut self) {
         self.history.clear();
-        self.scratch_arena.reset();
         for layer in &mut self.layers {
             layer.reset();
         }
+        if let Some(plan) = self.plan.as_mut() {
+            plan.reset();
+        }
         self.last_stats = RecorderStats::default();
         self.last_gpu_seconds = None;
+        self.last_host_prep_ns = 0;
     }
 }
 
@@ -446,8 +656,114 @@ impl LmEngine for MetalEngine {
 impl Drop for MetalEngine {
     fn drop(&mut self) {
         // End every `'static` PLE borrow before `cpu_pack` can release its map.
+        self.plan = None;
         self.layers.clear();
     }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_decode_plan(
+    ctx: &MetalContext,
+    pipelines: &PipelineCache,
+    cpu_pack_ref: &'static Pack,
+    layers: &mut [MetalLayer<'static>],
+    arena: &mut Arena,
+    scratch_arena: &mut Arena,
+    token_slot0: &BufView,
+    token_slot1: &BufView,
+    embedded: &BufView,
+    hyper: &BufView,
+    block_out: &BufView,
+    hc_workspace: &HcWorkspace,
+    hc_outputs: &HcOutputs,
+    gdn_workspace: &GdnWorkspace,
+    qsa_workspace: &QsaWorkspace,
+    rope_slot1: &BufView,
+    moe_workspace: &mut MoeWorkspace,
+    embed_weight: &GpuTensor,
+    embed_scales: &GpuTensor,
+    embed_biases: &GpuTensor,
+    top: &TopHead,
+    top_outputs: &TopOutputs,
+    argmax: &ArgmaxScratch,
+) -> Result<DecodePlan> {
+    scratch_arena.reset();
+    let mut cap = Recorder::new_capture(ctx, pipelines);
+    cap.begin_step()?;
+    k_elem::embed_rows(
+        &mut cap,
+        embed_weight,
+        embed_scales,
+        embed_biases,
+        token_slot0,
+        embedded,
+        GDN_HIDDEN,
+    )?;
+    k_elem::tile_embed(&mut cap, embedded, hyper, GDN_HIDDEN, 4)?;
+
+    let mut ple_slots = Vec::new();
+    let mut two_pass_pairs = Vec::new();
+    for (layer_idx, layer) in layers.iter_mut().enumerate() {
+        if let Some(ple) = layer.ple.as_mut() {
+            let ple_output = ple.forward(&mut cap, scratch_arena, hyper, &[0])?;
+            k_elem::add_rp(&mut cap, hyper, &ple_output.output, hyper)?;
+            let slot1_emb = arena.alloc_f32(PLE_EMBED_DIM)?;
+            ple_slots.push(PlePlanSlot::open(
+                cpu_pack_ref,
+                layer_idx,
+                ple_output.embedding,
+                slot1_emb,
+            )?);
+        }
+        layer
+            .attn_hc
+            .read(&mut cap, hyper, hc_workspace, hc_outputs, 1)?;
+        match &mut layer.attention {
+            Attention::Gdn { block, state } => {
+                block.decode(&mut cap, &hc_outputs.mixed, block_out, state, gdn_workspace)?;
+            }
+            Attention::Qsa(block) => {
+                let keys = block.cache().keys().clone();
+                let values = block.cache().values().clone();
+                two_pass_pairs.push(DecodePlan::capture_qsa_two_pass(
+                    ctx,
+                    pipelines,
+                    qsa_workspace,
+                    &keys,
+                    &values,
+                )?);
+                block.forward(&mut cap, &hc_outputs.mixed, block_out, qsa_workspace, 1)?;
+            }
+        }
+        layer
+            .attn_hc
+            .write(&mut cap, hyper, block_out, &hc_outputs.inject, hyper, 1)?;
+        layer
+            .mlp_hc
+            .read(&mut cap, hyper, hc_workspace, hc_outputs, 1)?;
+        layer
+            .moe
+            .decode(&mut cap, moe_workspace, &hc_outputs.mixed, block_out)?;
+        layer
+            .mlp_hc
+            .write(&mut cap, hyper, block_out, &hc_outputs.inject, hyper, 1)?;
+    }
+    top.step(&mut cap, hyper, hc_workspace, top_outputs, argmax, 1)?;
+
+    // Reset any host-side sequence state mutated during capture (QSA cache len,
+    // PLE history).
+    for layer in layers.iter_mut() {
+        layer.reset();
+    }
+
+    let captured_1pass = cap.take_captured();
+    DecodePlan::build(
+        captured_1pass,
+        two_pass_pairs,
+        [token_slot0.clone(), token_slot1.clone()],
+        [qsa_workspace.rope_tables.clone(), rope_slot1.clone()],
+        ple_slots,
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
