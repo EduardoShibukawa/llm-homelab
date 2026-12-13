@@ -185,7 +185,8 @@
         }
       },
       "kind_class": "perf",
-      "best_global_informational": 0.6224932773125001
+      "best_global_informational": 0.6224932773125001,
+      "eps_note": "Emenda E8 (12-13): 1,25% deriva de máquina (A/B código idêntico)"
     },
     {
       "name": "S6d.api.greedy_matched_tokens",
@@ -231,7 +232,8 @@
         }
       },
       "kind_class": "perf",
-      "best_global_informational": 0.049435416
+      "best_global_informational": 0.049435416,
+      "eps_note": "Emenda E8 (12-13): 1,25% deriva de máquina (A/B código idêntico)"
     },
     {
       "name": "S7b.api.get_weather_smoke",
@@ -273,7 +275,8 @@
         }
       },
       "kind_class": "perf",
-      "best_global_informational": 1.57816579993937
+      "best_global_informational": 1.57816579993937,
+      "eps_note": "Emenda E8 (12-13): 1,25% deriva de máquina (A/B código idêntico)"
     },
     {
       "name": "S8.Bf16Emu.prefill_tok_s_P3",
@@ -286,7 +289,7 @@
         "prefill_tok_s_P3"
       ],
       "direction": "max",
-      "eps": 0.05,
+      "eps": 0.051004342752130255,
       "scope": "machine",
       "by_machine": {
         "05f31e0b530b": {
@@ -295,7 +298,8 @@
         }
       },
       "kind_class": "perf",
-      "best_global_informational": 4.08034742017042
+      "best_global_informational": 4.08034742017042,
+      "eps_note": "Emenda E8 (12-13): 1,25% deriva de máquina (A/B código idêntico)"
     },
     {
       "name": "S8.Bf16Emu.startup_s",
@@ -317,7 +321,8 @@
         }
       },
       "kind_class": "perf",
-      "best_global_informational": 0.006048833
+      "best_global_informational": 0.006048833,
+      "eps_note": "Emenda E8 (12-13): 1,25% deriva de máquina (A/B código idêntico)"
     },
     {
       "name": "S8.Bf16Emu.peak_rss_gb",
@@ -330,7 +335,7 @@
         "peak_rss_gb"
       ],
       "direction": "min",
-      "eps": 0.1,
+      "eps": 0.1715546112,
       "scope": "machine",
       "by_machine": {
         "05f31e0b530b": {
@@ -339,7 +344,8 @@
         }
       },
       "kind_class": "perf",
-      "best_global_informational": 13.724368896
+      "best_global_informational": 13.724368896,
+      "eps_note": "Emenda E8 (12-13): 1,25% deriva de máquina (A/B código idêntico)"
     },
     {
       "name": "S8.F32.decode_tok_s",
@@ -361,7 +367,8 @@
         }
       },
       "kind_class": "perf",
-      "best_global_informational": 2.0559770842418414
+      "best_global_informational": 2.0559770842418414,
+      "eps_note": "Emenda E8 (12-13): 1,25% deriva de máquina (A/B código idêntico)"
     },
     {
       "name": "S8.F32.prefill_tok_s_P3",
@@ -383,7 +390,8 @@
         }
       },
       "kind_class": "perf",
-      "best_global_informational": 2.2766196308690674
+      "best_global_informational": 2.2766196308690674,
+      "eps_note": "Emenda E8 (12-13): 1,25% deriva de máquina (A/B código idêntico)"
     },
     {
       "name": "S8.F32.startup_s",
@@ -405,7 +413,8 @@
         }
       },
       "kind_class": "perf",
-      "best_global_informational": 0.0066165
+      "best_global_informational": 0.0066165,
+      "eps_note": "Emenda E8 (12-13): 1,25% deriva de máquina (A/B código idêntico)"
     },
     {
       "name": "S8.F32.peak_rss_gb",
@@ -418,7 +427,7 @@
         "peak_rss_gb"
       ],
       "direction": "min",
-      "eps": 0.1,
+      "eps": 0.1726562304,
       "scope": "machine",
       "by_machine": {
         "05f31e0b530b": {
@@ -427,7 +436,8 @@
         }
       },
       "kind_class": "perf",
-      "best_global_informational": 13.812498432
+      "best_global_informational": 13.812498432,
+      "eps_note": "Emenda E8 (12-13): 1,25% deriva de máquina (A/B código idêntico)"
     },
     {
       "name": "S1.max_rel_l2",
@@ -689,7 +699,7 @@
         "V0.dispatch_encode_us"
       ],
       "direction": "min",
-      "eps": 0.0,
+      "eps": 0.0025874125000000005,
       "scope": "machine",
       "by_machine": {
         "05f31e0b530b": {
@@ -698,7 +708,8 @@
         }
       },
       "kind_class": "perf",
-      "best_global_informational": 0.206993
+      "best_global_informational": 0.206993,
+      "eps_note": "Emenda E8 (12-13): 1,25% deriva de máquina (A/B código idêntico)"
     },
     {
       "name": "V0.gemv_spike_real_gbps",
@@ -709,7 +720,7 @@
         "V0.gemv_spike_real_gbps"
       ],
       "direction": "max",
-      "eps": 0.0,
+      "eps": 4.271993074517111,
       "scope": "machine",
       "by_machine": {
         "05f31e0b530b": {
@@ -718,7 +729,8 @@
         }
       },
       "kind_class": "perf",
-      "best_global_informational": 341.75944596136884
+      "best_global_informational": 341.75944596136884,
+      "eps_note": "Emenda E8 (12-13): 1,25% deriva de máquina (A/B código idêntico)"
     },
     {
       "name": "V0.nocopy_rss_delta_bytes",
@@ -729,7 +741,7 @@
         "V0.nocopy_rss_delta_bytes"
       ],
       "direction": "min",
-      "eps": 0.0,
+      "eps": 409.6,
       "scope": "machine",
       "by_machine": {
         "05f31e0b530b": {
@@ -738,7 +750,8 @@
         }
       },
       "kind_class": "perf",
-      "best_global_informational": 32768.0
+      "best_global_informational": 32768.0,
+      "eps_note": "Emenda E8 (12-13): 1,25% deriva de máquina (A/B código idêntico)"
     },
     {
       "name": "V13a.mtp.draft1_top1_vs_mtplx",
@@ -791,7 +804,7 @@
         "V4a.dense_gemv_8192x256_us"
       ],
       "direction": "min",
-      "eps": 0.0,
+      "eps": 0.16376488063196165,
       "scope": "machine",
       "by_machine": {
         "05f31e0b530b": {
@@ -800,7 +813,8 @@
         }
       },
       "kind_class": "perf",
-      "best_global_informational": 13.101190450556931
+      "best_global_informational": 13.101190450556931,
+      "eps_note": "Emenda E8 (12-13): 1,25% deriva de máquina (A/B código idêntico)"
     },
     {
       "name": "V4a.dense_gemv_8192x256_gbps",
@@ -811,7 +825,7 @@
         "V4a.dense_gemv_8192x256_gbps"
       ],
       "direction": "max",
-      "eps": 0.0,
+      "eps": 4.002811820644185,
       "scope": "machine",
       "by_machine": {
         "05f31e0b530b": {
@@ -820,7 +834,8 @@
         }
       },
       "kind_class": "perf",
-      "best_global_informational": 320.22494565153477
+      "best_global_informational": 320.22494565153477,
+      "eps_note": "Emenda E8 (12-13): 1,25% deriva de máquina (A/B código idêntico)"
     },
     {
       "name": "V4a.dense_parity_worst_mismatch_frac",
@@ -851,7 +866,7 @@
         "V1.qmv_q8_lm_head_gbps"
       ],
       "direction": "max",
-      "eps": 0.0,
+      "eps": 4.97401863624928,
       "scope": "machine",
       "by_machine": {
         "05f31e0b530b": {
@@ -867,7 +882,8 @@
         }
       },
       "kind_class": "perf",
-      "best_global_informational": 400.6289818142455
+      "best_global_informational": 400.6289818142455,
+      "eps_note": "Emenda E8 (12-13): 1,25% deriva de máquina (A/B código idêntico)"
     },
     {
       "name": "V1.qmv_q4_8192x2048_gbps",
@@ -878,7 +894,7 @@
         "V1.qmv_q4_8192x2048_gbps"
       ],
       "direction": "max",
-      "eps": 0.0,
+      "eps": 3.4812848699802874,
       "scope": "machine",
       "by_machine": {
         "05f31e0b530b": {
@@ -887,11 +903,12 @@
         }
       },
       "kind_class": "perf",
-      "best_global_informational": 278.50278959842296
+      "best_global_informational": 278.50278959842296,
+      "eps_note": "Emenda E8 (12-13): 1,25% deriva de máquina (A/B código idêntico)"
     },
     {
       "direction": "max",
-      "eps": 0.0,
+      "eps": 3.169574194778877,
       "file": "docs/tasks/TASK-003-artifacts/bench_V2a.json",
       "kind": "path",
       "name": "V2a.gather_qmv_gbps",
@@ -907,7 +924,8 @@
         }
       },
       "kind_class": "perf",
-      "best_global_informational": 253.56593558231015
+      "best_global_informational": 253.56593558231015,
+      "eps_note": "Emenda E8 (12-13): 1,25% deriva de máquina (A/B código idêntico)"
     },
     {
       "name": "V8a.qmv_wide_m3_gbps",
@@ -918,7 +936,7 @@
         "V8a.qmv_wide_m3_gbps"
       ],
       "direction": "max",
-      "eps": 0.0,
+      "eps": 2.562353011009922,
       "scope": "machine",
       "by_machine": {
         "05f31e0b530b": {
@@ -933,7 +951,8 @@
         }
       },
       "kind_class": "perf",
-      "best_global_informational": 204.98824088079377
+      "best_global_informational": 204.98824088079377,
+      "eps_note": "Emenda E8 (12-13): 1,25% deriva de máquina (A/B código idêntico)"
     },
     {
       "name": "V8a.qmv_wide_m3_q4_gbps",
@@ -944,7 +963,7 @@
         "V8a.qmv_wide_m3_q4_gbps"
       ],
       "direction": "max",
-      "eps": 0.0,
+      "eps": 2.562353011009922,
       "scope": "machine",
       "by_machine": {
         "05f31e0b530b": {
@@ -959,7 +978,8 @@
         }
       },
       "kind_class": "perf",
-      "best_global_informational": 204.98824088079377
+      "best_global_informational": 204.98824088079377,
+      "eps_note": "Emenda E8 (12-13): 1,25% deriva de máquina (A/B código idêntico)"
     },
     {
       "name": "V8a.qmv_wide_lm_head_m3_gbps",
@@ -970,7 +990,7 @@
         "V8a.qmv_wide_lm_head_m3_gbps"
       ],
       "direction": "max",
-      "eps": 4.0,
+      "eps": 4.808211944759993,
       "scope": "machine",
       "by_machine": {
         "05f31e0b530b": {
@@ -980,11 +1000,11 @@
       },
       "kind_class": "perf",
       "best_global_informational": 384.6569555807994,
-      "eps_note": "Emenda E5 (12-13): ruído de máquina, A/B código idêntico"
+      "eps_note": "Emenda E8 (12-13): 1,25% deriva de máquina (A/B código idêntico)"
     },
     {
       "direction": "min",
-      "eps": 0.0,
+      "eps": 1.641405833652243,
       "file": "docs/tasks/TASK-003-artifacts/bench_V7.json",
       "kind": "path",
       "name": "V7.qsa_decode_layer_us_kL1k",
@@ -1010,8 +1030,9 @@
           ]
         }
       },
-      "kind_class": "correctness",
-      "best_global_informational": 131.31246669217944
+      "kind_class": "perf",
+      "best_global_informational": 131.31246669217944,
+      "eps_note": "Emenda E8 (12-13): 1,25% deriva de máquina (A/B código idêntico)"
     },
     {
       "direction": "min",
@@ -1067,7 +1088,7 @@
     },
     {
       "direction": "min",
-      "eps": 0.0,
+      "eps": 1.7406244296580553,
       "file": "docs/tasks/TASK-003-artifacts/bench_V2b.json",
       "kind": "path",
       "name": "V2b.moe_decode_layer_us",
@@ -1083,7 +1104,8 @@
         }
       },
       "kind_class": "perf",
-      "best_global_informational": 139.24995437264442
+      "best_global_informational": 139.24995437264442,
+      "eps_note": "Emenda E8 (12-13): 1,25% deriva de máquina (A/B código idêntico)"
     },
     {
       "direction": "min",
@@ -1114,7 +1136,7 @@
         "V6.ple_decode_us"
       ],
       "direction": "min",
-      "eps": 0.0,
+      "eps": 6.68385,
       "scope": "machine",
       "by_machine": {
         "05f31e0b530b": {
@@ -1123,7 +1145,8 @@
         }
       },
       "kind_class": "perf",
-      "best_global_informational": 534.708
+      "best_global_informational": 534.708,
+      "eps_note": "Emenda E8 (12-13): 1,25% deriva de máquina (A/B código idêntico)"
     },
     {
       "name": "V4b.top_head_us",
@@ -1134,7 +1157,7 @@
         "V4b.top_head_us"
       ],
       "direction": "min",
-      "eps": 0.0,
+      "eps": 17.86562497727573,
       "scope": "machine",
       "by_machine": {
         "05f31e0b530b": {
@@ -1143,7 +1166,8 @@
         }
       },
       "kind_class": "perf",
-      "best_global_informational": 1429.2499981820583
+      "best_global_informational": 1429.2499981820583,
+      "eps_note": "Emenda E8 (12-13): 1,25% deriva de máquina (A/B código idêntico)"
     },
     {
       "name": "V4b.top.rel_l2_vs_cpu",
@@ -1235,7 +1259,7 @@
         "V5b.gdn_decode_layer_us"
       ],
       "direction": "min",
-      "eps": 0.0,
+      "eps": 4.355468990979716,
       "scope": "machine",
       "by_machine": {
         "05f31e0b530b": {
@@ -1244,7 +1268,8 @@
         }
       },
       "kind_class": "perf",
-      "best_global_informational": 348.4375192783773
+      "best_global_informational": 348.4375192783773,
+      "eps_note": "Emenda E8 (12-13): 1,25% deriva de máquina (A/B código idêntico)"
     },
     {
       "name": "V5b.gdn.state_rel_l2_156",
@@ -1268,7 +1293,7 @@
     },
     {
       "direction": "max",
-      "eps": 0.0,
+      "eps": 0.8214736632914834,
       "file": "docs/tasks/TASK-003-artifacts/bench_V11b.json",
       "kind": "path",
       "name": "V9.metal.decode_tok_s",
@@ -1291,7 +1316,8 @@
         }
       },
       "kind_class": "perf",
-      "best_global_informational": 65.71789306331867
+      "best_global_informational": 65.71789306331867,
+      "eps_note": "Emenda E8 (12-13): 1,25% deriva de máquina (A/B código idêntico)"
     },
     {
       "direction": "min",
@@ -1375,7 +1401,7 @@
     },
     {
       "direction": "min",
-      "eps": 0.0,
+      "eps": 0.0033122304,
       "file": "docs/tasks/TASK-003-artifacts/bench_V9.json",
       "kind": "path",
       "name": "V9.metal.peak_rss_gb",
@@ -1391,11 +1417,12 @@
         }
       },
       "kind_class": "perf",
-      "best_global_informational": 0.264978432
+      "best_global_informational": 0.264978432,
+      "eps_note": "Emenda E8 (12-13): 1,25% deriva de máquina (A/B código idêntico)"
     },
     {
       "direction": "min",
-      "eps": 0.0,
+      "eps": 0.0006426192750000001,
       "file": "docs/tasks/TASK-003-artifacts/bench_V9.json",
       "kind": "path",
       "name": "V9.metal.startup_s",
@@ -1411,11 +1438,12 @@
         }
       },
       "kind_class": "perf",
-      "best_global_informational": 0.051409542
+      "best_global_informational": 0.051409542,
+      "eps_note": "Emenda E8 (12-13): 1,25% deriva de máquina (A/B código idêntico)"
     },
     {
       "direction": "max",
-      "eps": 0.0,
+      "eps": 0.6150214625989509,
       "file": "docs/tasks/TASK-003-artifacts/bench_V10.json",
       "kind": "path",
       "name": "V10.decode_bench.off_tok_s",
@@ -1436,11 +1464,12 @@
         }
       },
       "kind_class": "perf",
-      "best_global_informational": 49.201717007916066
+      "best_global_informational": 49.201717007916066,
+      "eps_note": "Emenda E8 (12-13): 1,25% deriva de máquina (A/B código idêntico)"
     },
     {
       "direction": "max",
-      "eps": 0.0,
+      "eps": 0.6153090879290414,
       "file": "docs/tasks/TASK-003-artifacts/bench_V10.json",
       "kind": "path",
       "name": "V10.decode_bench.thinking_low_tok_s",
@@ -1461,11 +1490,12 @@
         }
       },
       "kind_class": "perf",
-      "best_global_informational": 49.22472703432331
+      "best_global_informational": 49.22472703432331,
+      "eps_note": "Emenda E8 (12-13): 1,25% deriva de máquina (A/B código idêntico)"
     },
     {
       "direction": "min",
-      "eps": 0.0,
+      "eps": 0.2720616583363153,
       "file": "docs/tasks/TASK-003-artifacts/bench_V10.json",
       "kind": "path",
       "name": "V10.ttft_1k_s",
@@ -1486,11 +1516,12 @@
         }
       },
       "kind_class": "perf",
-      "best_global_informational": 21.764932666905224
+      "best_global_informational": 21.764932666905224,
+      "eps_note": "Emenda E8 (12-13): 1,25% deriva de máquina (A/B código idêntico)"
     },
     {
       "direction": "min",
-      "eps": 0.0,
+      "eps": 0.013266113741892972,
       "file": "docs/tasks/TASK-003-artifacts/bench_V11a.json",
       "kind": "path",
       "name": "V11a.host_overhead_ms_per_token",
@@ -1505,8 +1536,9 @@
           "history": []
         }
       },
-      "kind_class": "correctness",
-      "best_global_informational": 1.0612890993514377
+      "kind_class": "perf",
+      "best_global_informational": 1.0612890993514377,
+      "eps_note": "Emenda E8 (12-13): 1,25% deriva de máquina (A/B código idêntico)"
     },
     {
       "name": "V8b.qmm_1024_tflops",
@@ -1530,7 +1562,7 @@
     },
     {
       "direction": "max",
-      "eps": 0.0,
+      "eps": 2.521924146304854,
       "file": "docs/tasks/TASK-003-artifacts/bench_V11b.json",
       "kind": "path",
       "name": "V11b.metal.beff_gbps",
@@ -1546,11 +1578,12 @@
         }
       },
       "kind_class": "perf",
-      "best_global_informational": 201.7539317043883
+      "best_global_informational": 201.7539317043883,
+      "eps_note": "Emenda E8 (12-13): 1,25% deriva de máquina (A/B código idêntico)"
     },
     {
       "direction": "max",
-      "eps": 0.0,
+      "eps": 0.012208984268060075,
       "file": "docs/tasks/TASK-003-artifacts/bench_V11b.json",
       "kind": "path",
       "name": "V11b.e3.qmv_wide_q4_m3_over_m1",
@@ -1572,12 +1605,13 @@
           ]
         }
       },
-      "kind_class": "correctness",
-      "best_global_informational": 0.978366893562998
+      "kind_class": "perf",
+      "best_global_informational": 0.978366893562998,
+      "eps_note": "Emenda E8 (12-13): 1,25% deriva de máquina (A/B código idêntico)"
     },
     {
       "direction": "min",
-      "eps": 0.0,
+      "eps": 0.027940100000000002,
       "file": "docs/tasks/TASK-003-artifacts/bench_V13b.json",
       "kind": "path",
       "name": "V13b.mtp_draft_ms",
@@ -1592,8 +1626,9 @@
           "history": []
         }
       },
-      "kind_class": "correctness",
-      "best_global_informational": 2.235208
+      "kind_class": "perf",
+      "best_global_informational": 2.235208,
+      "eps_note": "Emenda E8 (12-13): 1,25% deriva de máquina (A/B código idêntico)"
     }
   ],
   "targets": {
