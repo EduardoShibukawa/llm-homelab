@@ -1182,6 +1182,46 @@
       },
       "kind_class": "correctness",
       "best_global_informational": 156.0
+    },
+    {
+      "name": "V5b.gdn_decode_layer_us",
+      "file": "docs/tasks/TASK-003-artifacts/bench_V5b.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "V5b.gdn_decode_layer_us"
+      ],
+      "direction": "min",
+      "eps": 0.0,
+      "scope": "machine",
+      "by_machine": {
+        "05f31e0b530b": {
+          "best": 348.4375192783773,
+          "history": []
+        }
+      },
+      "kind_class": "perf",
+      "best_global_informational": 348.4375192783773
+    },
+    {
+      "name": "V5b.gdn.state_rel_l2_156",
+      "file": "docs/tasks/TASK-003-artifacts/bench_V5b.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "V5b.gdn.state_rel_l2_156"
+      ],
+      "direction": "min",
+      "eps": 0.0,
+      "scope": "machine",
+      "by_machine": {
+        "05f31e0b530b": {
+          "best": 1.4627744378291496e-07,
+          "history": []
+        }
+      },
+      "kind_class": "correctness",
+      "best_global_informational": 1.4627744378291496e-07
     }
   ],
   "targets": {

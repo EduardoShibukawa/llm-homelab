@@ -286,7 +286,7 @@
     }
   ],
   "metrics": {
-    "V5b.gdn_decode_layer_us": 353.7916927598417,
+    "V5b.gdn_decode_layer_us": 348.4375192783773,
     "V5b.gdn.state_rel_l2_156": 1.4627744378291496e-7,
     "V5b.gdn.state_step_worst_rel_l2": 1.5501221483745837e-7,
     "V5b.gdn.block_worst_rel_l2_vs_cpu": 0.0014553661818241697,
@@ -299,7 +299,7 @@
     {
       "repetition": 0,
       "pass": true,
-      "gdn_decode_layer_us": 366.9166471809149,
+      "gdn_decode_layer_us": 348.81243482232094,
       "state_rel_l2_156": 1.4627744378291496e-7,
       "state_step_worst_rel_l2": 1.5501221483745837e-7,
       "block_worst_rel_l2_vs_cpu": 0.0014553661818241697,
@@ -310,7 +310,7 @@
     {
       "repetition": 1,
       "pass": true,
-      "gdn_decode_layer_us": 150.74998373165727,
+      "gdn_decode_layer_us": 134.93758160620928,
       "state_rel_l2_156": 1.4627744378291496e-7,
       "state_step_worst_rel_l2": 1.5501221483745837e-7,
       "block_worst_rel_l2_vs_cpu": 0.0014553661818241697,
@@ -321,7 +321,7 @@
     {
       "repetition": 2,
       "pass": true,
-      "gdn_decode_layer_us": 353.7916927598417,
+      "gdn_decode_layer_us": 348.4375192783773,
       "state_rel_l2_156": 1.4627744378291496e-7,
       "state_step_worst_rel_l2": 1.5501221483745837e-7,
       "block_worst_rel_l2_vs_cpu": 0.0014553661818241697,

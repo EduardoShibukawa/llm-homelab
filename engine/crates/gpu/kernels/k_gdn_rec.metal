@@ -4,8 +4,8 @@
 //
 // CPU oracle: model::gdn::emu_stages::{recurrence,sigmoid_gate}. The recurrent
 // state is always f32 [32,128,128]. One simdgroup owns one (value head,dv)
-// row for the whole call and loops over time, so no cross-time parallelism,
-// atomics or global barrier is needed. Each lane owns four contiguous dk.
+// row for the whole call and loops over time. Execution stays sequential in
+// time and needs no global barrier. Each lane owns four contiguous dk.
 
 #pragma clang fp contract(off)
 #pragma clang fp reassociate(off)
@@ -74,16 +74,17 @@ inline float gdn_exp_df(float x) {
     return gdn_df_mul_float(sum, exp2(nf)).hi;
 }
 
-/// Recompute q/k normalization with the correctly rounded precise rsqrt.
-/// V5a already copied v; this kernel only overwrites q_l2/q/k. The reduction
-/// layout is identical (32 lanes, four contiguous values, simd_sum).
+/// Split q/k/v and normalize q/k with the correctly rounded precise rsqrt.
+/// The reduction layout is identical to V5a (32 lanes, four contiguous values,
+/// simd_sum), and each key-head group copies its two associated value heads.
 kernel void k_gdn_l2norm_precise(
     device const float* x     [[buffer(0)]],
     device float*       q_l2  [[buffer(1)]],
     device float*       q     [[buffer(2)]],
     device float*       k     [[buffer(3)]],
-    constant float&     q_scale [[buffer(4)]],
-    constant float&     eps   [[buffer(5)]],
+    device float*       v     [[buffer(4)]],
+    constant float&     q_scale [[buffer(5)]],
+    constant float&     eps   [[buffer(6)]],
     uint tgid [[threadgroup_position_in_grid]],
     uint lane [[thread_index_in_simdgroup]])
 {
@@ -111,6 +112,19 @@ kernel void k_gdn_l2norm_precise(
         q[out_base + i] = gdn_round_bf16(q_scale * q_normalized);
         k[out_base + i] = gdn_round_bf16(x[k_base + start + i] * k_inverse);
     }
+
+    // GDN has two value heads per key head. v is an unmodified BF16 slice.
+    #pragma unroll
+    for (uint pair = 0u; pair < 2u; ++pair) {
+        const uint value_head = 2u * head + pair;
+        const uint value_base = row * GDN_VALUE_DIM + value_head * GDN_HEAD_DIM + start;
+        const uint input_base = row * GDN_CONV_DIM + 2u * GDN_KEY_DIM
+            + value_head * GDN_HEAD_DIM + start;
+        #pragma unroll
+        for (uint i = 0u; i < 4u; ++i) {
+            v[value_base + i] = x[input_base + i];
+        }
+    }
 }
 
 /// Recompute compute_g with the precise f32 transcendental used by the CPU
@@ -120,11 +134,7 @@ kernel void k_gdn_compute_g_precise(
     device const float*    softplus [[buffer(0)]],
     device const uint32_t* a_log    [[buffer(1)]],
     device float*          g        [[buffer(2)]],
-    device float*          alt_exp  [[buffer(3)]],
-    device float*          alt_pexp2 [[buffer(4)]],
-    device float*          alt_exp2 [[buffer(5)]],
-    device float*          alt_df   [[buffer(6)]],
-    constant uint&         n        [[buffer(7)]],
+    constant uint&         n        [[buffer(3)]],
     uint tid [[thread_position_in_grid]])
 {
     if (tid >= n) return;
@@ -132,10 +142,6 @@ kernel void k_gdn_compute_g_precise(
     const float log_decay = gdn_bf16_element(a_log, head);
     const float sp = softplus[tid];
     g[tid] = gdn_exp_df((-gdn_exp_df(log_decay)) * sp);
-    alt_exp[tid] = exp((-exp(log_decay)) * sp);
-    alt_pexp2[tid] = precise::exp2((-precise::exp(log_decay)) * sp * 1.4426950408889634f);
-    alt_exp2[tid] = exp2((-exp(log_decay)) * sp * 1.4426950408889634f);
-    alt_df[tid] = gdn_exp_df((-gdn_exp_df(log_decay)) * sp);
 }
 
 /// Optional checkpoint layout, in f32 elements, per input row:

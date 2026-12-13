@@ -229,8 +229,7 @@ fn dispatch_synthetic(
     let q = slice_f32(&ws.q, 0, rows * GDN_KEY_DIM)?;
     let k = slice_f32(&ws.k, 0, rows * GDN_KEY_DIM)?;
     let v = slice_f32(&ws.v, 0, rows * GDN_VALUE_DIM)?;
-    k_gdn::split_l2norm(rec, &activated, &q_l2, &q, &k, &v)?;
-    blk_gdn::l2norm_precise(rec, &activated, &q_l2, &q, &k, rows)?;
+    blk_gdn::l2norm_precise(rec, &activated, &q_l2, &q, &k, &v, rows)?;
     let g = slice_f32(&ws.g, 0, rows * GDN_VALUE_HEADS)?;
     let beta = slice_f32(&ws.beta, 0, rows * GDN_VALUE_HEADS)?;
     let a_plus = slice_f32(&ws.a_plus, 0, rows * GDN_VALUE_HEADS)?;
@@ -238,7 +237,7 @@ fn dispatch_synthetic(
     k_gdn::gates(
         rec, &a, &b, a_log, dt_bias, &g, &beta, &a_plus, &softplus,
     )?;
-    blk_gdn::compute_g_precise(rec, &softplus, a_log, &g, &a_plus, &a, &b, &q_l2)?;
+    blk_gdn::compute_g_precise(rec, &softplus, a_log, &g)?;
     let y = slice_f32(&ws.y, 0, rows * GDN_VALUE_DIM)?;
     recurrence(rec, &q, &k, &v, &g, &beta, &state.rec, &y, rows, Some(ckpt))?;
     let normed = slice_f32(&ws.normed, 0, rows * GDN_VALUE_DIM)?;
@@ -925,16 +924,7 @@ fn run_mlx_layer(
             &ws.a_plus,
             &ws.softplus,
         )?;
-        blk_gdn::compute_g_precise(
-            &mut recorder,
-            &ws.softplus,
-            a_log,
-            &ws.g,
-            &ws.a_plus,
-            &ws.a,
-            &ws.b,
-            &ws.q_l2,
-        )?;
+        blk_gdn::compute_g_precise(&mut recorder, &ws.softplus, a_log, &ws.g)?;
         recurrence(
             &mut recorder,
             &ws.q,

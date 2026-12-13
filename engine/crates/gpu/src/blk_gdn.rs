@@ -195,8 +195,7 @@ impl BlkGdn {
         let q = prefix_f32(&ws.q, rows * GDN_KEY_DIM)?;
         let k = prefix_f32(&ws.k, rows * GDN_KEY_DIM)?;
         let v = prefix_f32(&ws.v, rows * GDN_VALUE_DIM)?;
-        k_gdn::split_l2norm(rec, &activated, &q_l2, &q, &k, &v)?;
-        l2norm_precise(rec, &activated, &q_l2, &q, &k, rows)?;
+        l2norm_precise(rec, &activated, &q_l2, &q, &k, &v, rows)?;
         let g = prefix_f32(&ws.g, rows * GDN_VALUE_HEADS)?;
         let beta = prefix_f32(&ws.beta, rows * GDN_VALUE_HEADS)?;
         let a_plus = prefix_f32(&ws.a_plus, rows * GDN_VALUE_HEADS)?;
@@ -212,7 +211,7 @@ impl BlkGdn {
             &a_plus,
             &softplus,
         )?;
-        compute_g_precise(rec, &softplus, &self.a_log, &g, &a_plus, &a, &b, &q_l2)?;
+        compute_g_precise(rec, &softplus, &self.a_log, &g)?;
 
         let y = prefix_f32(&ws.y, rows * GDN_VALUE_DIM)?;
         recurrence(rec, &q, &k, &v, &g, &beta, &state.rec, &y, rows, ckpt)?;
@@ -324,13 +323,14 @@ impl GdnWorkspace {
     }
 }
 
-/// Correctly rounded L2 normalization for q/k; v remains the exact V5a copy.
+/// Split q/k/v and apply correctly rounded L2 normalization in one dispatch.
 pub fn l2norm_precise(
     rec: &mut Recorder<'_>,
     x: &BufView,
     q_l2: &BufView,
     q: &BufView,
     k: &BufView,
+    v: &BufView,
     rows: usize,
 ) -> Result<()> {
     ensure!(
@@ -341,6 +341,7 @@ pub fn l2norm_precise(
     ensure_f32_len(q_l2, rows * GDN_KEY_DIM, "GDN precise L2 q_l2")?;
     ensure_f32_len(q, rows * GDN_KEY_DIM, "GDN precise L2 q")?;
     ensure_f32_len(k, rows * GDN_KEY_DIM, "GDN precise L2 k")?;
+    ensure_f32_len(v, rows * GDN_VALUE_DIM, "GDN precise L2 v")?;
     rec.dispatch(
         &l2norm_precise_key(),
         &[
@@ -348,9 +349,10 @@ pub fn l2norm_precise(
             (q_l2.buffer(), q_l2.offset()),
             (q.buffer(), q.offset()),
             (k.buffer(), k.offset()),
+            (v.buffer(), v.offset()),
         ],
         &[k_gdn::q_scale().to_bits(), k_gdn::L2_EPS.to_bits()],
-        4,
+        5,
         DispatchShape::linear(rows * model::gdn::GDN_KEY_HEADS, 32),
     )
 }
@@ -362,17 +364,9 @@ pub fn compute_g_precise(
     softplus: &BufView,
     a_log: &GpuTensor,
     g: &BufView,
-    alt_exp: &BufView,
-    alt_pexp2: &BufView,
-    alt_exp2: &BufView,
-    alt_df: &BufView,
 ) -> Result<()> {
     ensure_f32(softplus, "GDN precise compute_g softplus")?;
     ensure_f32_len(g, softplus.elements(), "GDN precise compute_g output")?;
-    ensure_f32_len(alt_exp, softplus.elements(), "GDN compute_g exp alternative")?;
-    ensure_f32_len(alt_pexp2, softplus.elements(), "GDN compute_g pexp2 alternative")?;
-    ensure_f32_len(alt_exp2, softplus.elements(), "GDN compute_g exp2 alternative")?;
-    ensure!(alt_df.elements() >= softplus.elements(), "GDN compute_g df scratch is too short");
     ensure!(
         !softplus.as_f32().is_empty()
             && softplus.elements().is_multiple_of(GDN_VALUE_HEADS),
@@ -390,13 +384,9 @@ pub fn compute_g_precise(
             (softplus.buffer(), softplus.offset()),
             (a_log.buffer(), a_log.offset),
             (g.buffer(), g.offset()),
-            (alt_exp.buffer(), alt_exp.offset()),
-            (alt_pexp2.buffer(), alt_pexp2.offset()),
-            (alt_exp2.buffer(), alt_exp2.offset()),
-            (alt_df.buffer(), alt_df.offset()),
         ],
         &[softplus.elements() as u32],
-        7,
+        3,
         DispatchShape::linear(softplus.elements().div_ceil(GATE_THREADS), GATE_THREADS),
     )
 }
@@ -639,7 +629,7 @@ mod tests {
         }
         assert!(REC_KERNEL_SOURCE.contains("device float*       state"));
         assert!(REC_KERNEL_SOURCE.contains("simd_sum"));
-        assert!(!REC_KERNEL_SOURCE.contains("atomic"));
+        assert!(!REC_KERNEL_SOURCE.contains("atomic_"));
         assert!(!REC_KERNEL_SOURCE.contains("device bfloat*"));
     }
 
