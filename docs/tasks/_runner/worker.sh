@@ -2,16 +2,17 @@
 # usage: worker.sh SLICE [MODEL]
 SLICE=$1; MODEL=${2:-nvidia/moonshotai/kimi-k3.1-pro}
 case $MODEL in *mistral*|*step-5*) MODEL=nvidia/moonshotai/kimi-k3.1-pro;; esac  # mistral stalled overnight 12-11
-# 12-12 14:05: NVIDIA 503/429 with 4 parallel Kimi sessions -> spread load: max 2 concurrent Kimi workers
+# 12-13 05:05: NVIDIA removed Kimi and Step-5 functions (404). Health-check Kimi; fallback MiniMax;
+# max 2 concurrent MiniMax workers, then Nemotron. (judge.sh picks a different family automatically.)
 if [[ $MODEL == *kimi* ]]; then
   nk=$(pgrep -lf 'pi -p --no-session --model nvidia/moonshotai/kimi' 2>/dev/null | grep -c bun)
-  (( nk >= 2 )) && MODEL=nvidia/stepfun-ai/step-5-preview
-fi
-# 12-11 15:10: Kimi endpoint down -> health-check, fallback to Step-5
-if [[ $MODEL == *kimi* ]]; then
-  if ! timeout 60 pi -p --no-session --model $MODEL "Reply with just pong" 2>/dev/null | grep -qi pong; then
-    MODEL=nvidia/stepfun-ai/step-5-preview
+  if (( nk >= 2 )) || ! timeout 60 pi -p --no-session --model $MODEL "Reply with just pong" < /dev/null 2>/dev/null | grep -qi pong; then
+    MODEL=nvidia/minimaxai/minimax-m3.1-flash
   fi
+fi
+if [[ $MODEL == *minimax* ]]; then
+  nm=$(pgrep -lf 'pi -p --no-session --model nvidia/minimaxai' 2>/dev/null | grep -c bun)
+  (( nm >= 2 )) && MODEL=nvidia/nvidia/nemotron-3-ultra-550b-a55b
 fi
 ROOT=/Users/shibuka/Projetos/llm-homelab
 cd $ROOT

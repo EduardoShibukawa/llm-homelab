@@ -7,8 +7,12 @@ ROOT=/Users/shibuka/Projetos/llm-homelab
 cd $ROOT
 REP=$ROOT/docs/tasks/_judge_reports/$SLICE.md
 WM=$(head -1 $(ls -t $ROOT/docs/tasks/_logs/$SLICE-worker-*.log 2>/dev/null | head -1) 2>/dev/null | sed -n 's/.*model=\([^ ]*\).*/\1/p')
-CANDS=(nvidia/stepfun-ai/step-5-preview nvidia/minimaxai/minimax-m3.1-flash nvidia/nvidia/nemotron-3-ultra-550b-a55b)
-[[ $WM == *stepfun* ]] && CANDS=(nvidia/minimaxai/minimax-m3.1-flash nvidia/nvidia/nemotron-3-ultra-550b-a55b)
+# 12-13 05:05: NVIDIA removed Kimi and Step-5 functions (404). Pool = MiniMax + Nemotron.
+# Judge must be of a different family than the worker: drop any candidate whose vendor matches the worker's.
+ALL=(nvidia/minimaxai/minimax-m3.1-flash nvidia/nvidia/nemotron-3-ultra-550b-a55b)
+WV=$(echo $WM | cut -d/ -f2)
+CANDS=()
+for C in $ALL; do [[ -n $WV && $(echo $C | cut -d/ -f2) == $WV ]] || CANDS+=($C); done
 echo "# worker model for $SLICE: $WM -> judges: $CANDS" >&2
 for M in $CANDS; do
   LOG=$ROOT/docs/tasks/_logs/$SLICE-judge-$(date +%H%M%S).log
