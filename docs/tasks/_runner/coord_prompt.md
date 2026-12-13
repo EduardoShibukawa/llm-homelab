@@ -8,7 +8,7 @@ Levar a V1 até o fim, nesta ordem:
 3. V15 PASS
 4. V16a PASS (gate V1: decode off ≥ 0,95× MTPLX e thinking high ≥ 0,95×)
 
-Quando a V16a passar, escreva no status a linha `V1 COMPLETE` e pare.
+Quando a V16a passar, rode exatamente `echo "$(date '+%m-%d %H:%M') V1 COMPLETE" >> docs/tasks/_runner/status.txt` (a linha deve terminar em `V1 COMPLETE`, sem mais nada) e pare.
 
 ## Leia primeiro (sempre)
 - `docs/tasks/_runner/status.txt` (as últimas ~30 linhas)
@@ -51,7 +51,7 @@ Quando a V16a passar, escreva no status a linha `V1 COMPLETE` e pare.
 ## ESCALAR
 Acrescente em `docs/tasks/_runner/DECISIONS.md` um bloco `## <data> <FATIA> — <título>` com: o que aconteceu, a evidência (números e arquivos), as opções que você vê e o que fica parado. Escreva no status `[coord] DECISION NEEDED <FATIA>` e siga com as outras fatias que não dependem dela.
 
-Se TODAS as fatias restantes estiverem paradas por decisão aberta, escreva no status `COORD BLOCKED`. Isso acorda a supervisora.
+Se TODAS as fatias restantes estiverem paradas por decisão aberta, rode exatamente `echo "$(date '+%m-%d %H:%M') COORD BLOCKED" >> docs/tasks/_runner/status.txt` (a linha deve terminar em `COORD BLOCKED`). Isso acorda a supervisora.
 
 ## Estado inicial (12-13 12:45; a partir daqui, confie no status.txt)
 - **PASS:** V0a–V11b, V13a, V13b. O `driver_v1` está parado; você conduz o resto.
