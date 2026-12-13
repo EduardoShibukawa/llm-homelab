@@ -278,6 +278,30 @@ impl<'a> PleBlock<'a> {
         self.history
     }
 
+    /// Update the host-side n-gram history (used by V14 verify/commit rollback).
+    pub fn set_history(&mut self, history: [i64; PLE_CONTEXT_LEN]) {
+        self.history = history;
+    }
+
+    /// Persistent GPU convolution state view `[9, 8192]` (used by V14 verify/commit).
+    pub fn conv_state(&self) -> &BufView {
+        &self.conv_state
+    }
+
+    /// Mutable view of the persistent GPU convolution state (used by V14 commit rollback).
+    pub fn conv_state_mut(&mut self) -> &mut BufView {
+        &mut self.conv_state
+    }
+
+    /// Compute exact rows and gather the sidecar using an explicit starting history.
+    pub fn embedding_with_history(
+        &self,
+        ids: &[u32],
+        history: [i64; PLE_CONTEXT_LEN],
+    ) -> Result<PleEmbedding> {
+        self.cpu_weights.embedding(ids, history)
+    }
+
     /// Compute exact rows and gather the sidecar without changing block state.
     pub fn embedding(&self, ids: &[u32]) -> Result<PleEmbedding> {
         self.cpu_weights.embedding(ids, self.history)

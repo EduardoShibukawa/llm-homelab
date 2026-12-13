@@ -160,6 +160,10 @@ pub struct MetalEngine {
     last_stats: RecorderStats,
     last_gpu_seconds: Option<f64>,
     last_host_prep_ns: u128,
+
+    // V14 speculative verification state (lazily initialized on first `verify`).
+    verify_state: Option<Box<crate::verify::VerifyState>>,
+    pending_verify: Option<crate::verify::PendingVerify>,
 }
 
 impl MetalEngine {
@@ -328,6 +332,8 @@ impl MetalEngine {
             last_stats: RecorderStats::default(),
             last_gpu_seconds: None,
             last_host_prep_ns: 0,
+            verify_state: None,
+            pending_verify: None,
         })
     }
 
@@ -977,6 +983,10 @@ impl MetalEngine {
 
     fn forward_token(&mut self, id: u32) -> Result<Vec<f32>> {
         debug_assert!((id as usize) < self.vocab_size);
+        ensure!(
+            self.pending_verify.is_none(),
+            "decode called while a verify window is still uncommitted; call commit() first"
+        );
         match self.encode_mode {
             EncodeMode::PlanConcurrent | EncodeMode::PlanSerial => self.forward_token_planned(id),
             EncodeMode::LegacySerial => self.forward_token_legacy(id),
@@ -1070,6 +1080,7 @@ impl MetalEngine {
     /// pre-resolved decode plan.
     pub fn reset(&mut self) {
         self.history.clear();
+        self.pending_verify = None;
         for layer in &mut self.layers {
             layer.reset();
         }
@@ -1080,6 +1091,291 @@ impl MetalEngine {
         self.last_gpu_seconds = None;
         self.last_host_prep_ns = 0;
     }
+
+    /// Lazily compile and pre-allocate V14 speculative verify plans (`r ∈ {2,3,4}`).
+    pub fn prepare_verify(&mut self) -> Result<()> {
+        if self.verify_state.is_some() {
+            return Ok(());
+        }
+        let layer_refs: Vec<crate::verify::LayerStateRef<'_>> = self
+            .layers
+            .iter()
+            .map(|layer| match &layer.attention {
+                Attention::Gdn { state, .. } => crate::verify::LayerStateRef::Gdn {
+                    state,
+                    ple: layer.ple.as_ref(),
+                },
+                Attention::Qsa(block) => crate::verify::LayerStateRef::Qsa { block },
+            })
+            .collect();
+        let state = crate::verify::VerifyState::build(
+            &self.ctx,
+            &self.gpu_pack,
+            &self.embed_weight,
+            &self.embed_scales,
+            &self.embed_biases,
+            self.vocab_size,
+            &layer_refs,
+        )?;
+        self.verify_state = Some(Box::new(state));
+        Ok(())
+    }
+
+    /// Plan summary `(dispatches_1pass, waves_1pass, barriers_1pass)` for verify width `r`.
+    pub fn verify_plan_stats(&self, rows: usize) -> Option<(usize, usize, usize)> {
+        self.verify_state
+            .as_ref()
+            .and_then(|v| v.plan_stats(rows))
+    }
+
+    /// Profile every kernel in the verify plan for `rows` at `pos0` using GPU timestamps.
+    pub fn profile_verify_kernels(
+        &mut self,
+        rows: usize,
+        pos0: usize,
+    ) -> Result<Vec<(String, usize, f64)>> {
+        self.prepare_verify()?;
+        let state = self
+            .verify_state
+            .as_mut()
+            .context("verify state unavailable")?;
+        state.profile_kernels(&self.ctx, rows, pos0)
+    }
+
+    /// Speculative trunk verification of width `r ∈ {2, 3, 4}` (V14).
+    ///
+    /// Returns row-major logits `[r * vocab]`. Must be followed by [`commit`]
+    /// (or [`commit_with_mtp`]) before the next `decode` or `verify`.
+    pub fn verify(&mut self, tokens: &[u32]) -> Result<Vec<f32>> {
+        Ok(self.verify_tokens(tokens)?.logits)
+    }
+
+    /// Speculative trunk verification returning logits, GPU argmax tokens,
+    /// pre-mixer hidden states (for V15 MTP history), and GPU timing stats.
+    pub fn verify_tokens(&mut self, tokens: &[u32]) -> Result<crate::verify::VerifyResult> {
+        ensure!(
+            self.pending_verify.is_none(),
+            "verify called while a previous verify window is still uncommitted; call commit() first"
+        );
+        let rows = tokens.len();
+        ensure!(
+            (crate::verify::MIN_VERIFY_ROWS..=crate::verify::MAX_VERIFY_ROWS).contains(&rows),
+            "verify requires r in {}..={}, got {rows}",
+            crate::verify::MIN_VERIFY_ROWS,
+            crate::verify::MAX_VERIFY_ROWS
+        );
+        let base_pos = self.history.len();
+        if base_pos == 0 {
+            return Err(EngineError::DecodeWithoutPrefill.into());
+        }
+        if base_pos + rows > MAX_CONTEXT {
+            return Err(EngineError::ContextOverflow {
+                operation: "verify",
+                new_len: base_pos + rows,
+                max_context: MAX_CONTEXT,
+            }
+            .into());
+        }
+        for &id in tokens {
+            if id as usize >= self.vocab_size {
+                return Err(EngineError::TokenOutOfVocabulary {
+                    id,
+                    vocab_size: self.vocab_size,
+                }
+                .into());
+            }
+        }
+
+        self.prepare_verify()?;
+
+        // Read authoritative PLE n-gram history (kept in DecodePlan when planned,
+        // or in MetalLayer::ple when LegacySerial).
+        let initial_ple_history = match self.encode_mode {
+            EncodeMode::PlanConcurrent | EncodeMode::PlanSerial => self
+                .plan
+                .as_ref()
+                .and_then(DecodePlan::ple_history)
+                .unwrap_or([model::ple::PLE_EOS_ID; model::ple::PLE_CONTEXT_LEN]),
+            EncodeMode::LegacySerial => self
+                .layers
+                .iter()
+                .find_map(|l| l.ple.as_ref().map(PleBlock::history))
+                .unwrap_or([model::ple::PLE_EOS_ID; model::ple::PLE_CONTEXT_LEN]),
+        };
+        let ple_histories = crate::verify::ple_prefix_histories(initial_ple_history, tokens);
+
+        let ple_emb_values = if let Some(ple) = self.layers.iter().find_map(|l| l.ple.as_ref()) {
+            let emb = ple.embedding_with_history(tokens, initial_ple_history)?;
+            Some(emb.values)
+        } else {
+            None
+        };
+
+        let rope_cache = self
+            .plan
+            .as_ref()
+            .context("decode plan missing for RoPE table")?
+            .rope_cache();
+
+        let verify_state = self
+            .verify_state
+            .as_mut()
+            .context("verify state unavailable")?;
+        let result = verify_state.execute(
+            &self.ctx,
+            tokens,
+            base_pos,
+            rope_cache,
+            ple_emb_values.as_deref(),
+        )?;
+
+        // Advance logical QSA cache lengths to `base_pos + rows` so `commit()`
+        // performs an exact O(1) `truncate(base_pos + n_accept)`.
+        for layer in &mut self.layers {
+            if let Attention::Qsa(block) = &mut layer.attention {
+                block.cache_mut().set_len(base_pos + rows)?;
+            }
+        }
+        // Advance host PLE history to post-row `r-1` (rolled back by `commit`).
+        let final_ple_history = *ple_histories.last().unwrap();
+        for layer in &mut self.layers {
+            if let Some(ple) = layer.ple.as_mut() {
+                ple.set_history(final_ple_history);
+            }
+        }
+        if let Some(plan) = self.plan.as_mut() {
+            plan.set_ple_history(final_ple_history);
+        }
+
+        self.last_stats = result.stats;
+        self.last_gpu_seconds = result.gpu_seconds;
+        self.pending_verify = Some(crate::verify::PendingVerify {
+            base_pos,
+            tokens: tokens.to_vec(),
+            ple_histories,
+        });
+        Ok(result)
+    }
+
+    /// Commit `n_accept ∈ 0..=r` accepted tokens from the pending `verify()`
+    /// window, rolling back GDN checkpoints, QSA KV caches, and PLE state for
+    /// all rejected suffix tokens.
+    pub fn commit(&mut self, n_accept: usize) -> Result<()> {
+        let pending = self
+            .pending_verify
+            .take()
+            .context("commit called without a pending verify window")?;
+        let rows = pending.tokens.len();
+        ensure!(
+            n_accept <= rows,
+            "commit(n_accept={n_accept}) exceeds verified width r={rows}"
+        );
+
+        let target_len = pending.base_pos + n_accept;
+
+        // 1. Truncate QSA KV caches (O(1) on host).
+        for layer in &mut self.layers {
+            if let Attention::Qsa(block) = &mut layer.attention {
+                block.truncate(target_len)?;
+            }
+        }
+
+        // 2. Restore GDN checkpoints + PLE conv state when any verified token is rejected.
+        if n_accept < rows {
+            let verify_state = self
+                .verify_state
+                .as_mut()
+                .context("verify state missing during commit rollback")?;
+            let mut gdn_states: Vec<&GdnStateGpu> = Vec::with_capacity(30);
+            let mut ple_conv: Option<&mut BufView> = None;
+            for layer in &mut self.layers {
+                if let Some(ple) = layer.ple.as_mut() {
+                    ple_conv = Some(ple.conv_state_mut());
+                }
+                if let Attention::Gdn { state, .. } = &layer.attention {
+                    gdn_states.push(state);
+                }
+            }
+            verify_state.restore_gdn_and_ple(&self.ctx, n_accept, &gdn_states, ple_conv)?;
+        }
+
+        // 3. Restore PLE n-gram history on both `PleBlock` and `DecodePlan`.
+        let accepted_ple_history = pending.ple_histories[n_accept];
+        for layer in &mut self.layers {
+            if let Some(ple) = layer.ple.as_mut() {
+                ple.set_history(accepted_ple_history);
+            }
+        }
+        if let Some(plan) = self.plan.as_mut() {
+            plan.set_ple_history(accepted_ple_history);
+        }
+
+        // 4. Advance logical token history by `n_accept`.
+        self.history
+            .extend_from_slice(&pending.tokens[..n_accept]);
+        Ok(())
+    }
+
+    /// Commit `n_accept` trunk tokens and truncate an attached MTP draft head's
+    /// KV cache to `mtp_keep_len` (contract: V14 §3 + SPEC-002).
+    pub fn commit_with_mtp(
+        &mut self,
+        n_accept: usize,
+        mtp: &mut crate::mtp::MtpHead,
+        mtp_keep_len: usize,
+    ) -> Result<()> {
+        self.commit(n_accept)?;
+        mtp.truncate_history(mtp_keep_len)
+    }
+
+    /// Read back the 40 layers' routed expert indices `[rows * 8]` from the latest
+    /// `verify()` call (for measuring `U(r)`).
+    pub fn last_verify_experts(&self) -> Result<Vec<Vec<u32>>> {
+        let state = self
+            .verify_state
+            .as_ref()
+            .context("verify has not been called yet")?;
+        state.last_routed_experts()
+    }
+
+    /// Wall time (ms) of the latest rollback (`commit(n_accept < r)`).
+    pub fn last_rollback_ms(&self) -> Option<f64> {
+        self.verify_state
+            .as_deref()
+            .and_then(crate::verify::VerifyState::last_rollback_ms)
+    }
+
+    /// Snapshot of PLE conv state and n-gram history (for V14 state parity tests).
+    pub fn ple_state_snapshot(&self) -> Option<(Vec<f32>, [i64; model::ple::PLE_CONTEXT_LEN])> {
+        let conv = self
+            .layers
+            .iter()
+            .find_map(|l| l.ple.as_ref().map(|p| p.conv_state().as_f32().to_vec()))?;
+        let history = match self.encode_mode {
+            EncodeMode::PlanConcurrent | EncodeMode::PlanSerial => self
+                .plan
+                .as_ref()
+                .and_then(DecodePlan::ple_history)
+                .unwrap_or([model::ple::PLE_EOS_ID; model::ple::PLE_CONTEXT_LEN]),
+            EncodeMode::LegacySerial => self
+                .layers
+                .iter()
+                .find_map(|l| l.ple.as_ref().map(PleBlock::history))
+                .unwrap_or([model::ple::PLE_EOS_ID; model::ple::PLE_CONTEXT_LEN]),
+        };
+        Some((conv, history))
+    }
+
+    /// Synchronize `BlkQsa::cache.len()` with `self.history.len()` (used after
+    /// planned M=1 prefill/decode so state snapshots and verify/truncate agree).
+    fn sync_qsa_cache_lengths(&mut self) {
+        let len = self.history.len();
+        for layer in &mut self.layers {
+            if let Attention::Qsa(block) = &mut layer.attention {
+                let _ = block.cache_mut().set_len(len);
+            }
+        }
+    }
 }
 
 impl LmEngine for MetalEngine {
@@ -1088,13 +1384,16 @@ impl LmEngine for MetalEngine {
     }
 
     fn prefill(&mut self, ids: &[u32]) -> Result<Vec<f32>> {
-        self.prefill_impl(ids, false)
+        let logits = self.prefill_impl(ids, false)?;
+        self.sync_qsa_cache_lengths();
+        Ok(logits)
     }
 
     fn decode(&mut self, id: u32) -> Result<Vec<f32>> {
         validate_decode_id(id, self.history.len(), self.vocab_size)?;
         let logits = self.forward_token(id)?;
         self.history.push(id);
+        self.sync_qsa_cache_lengths();
         Ok(logits)
     }
 
@@ -1110,6 +1409,7 @@ impl LmEngine for MetalEngine {
 impl Drop for MetalEngine {
     fn drop(&mut self) {
         // End every `'static` PLE borrow before `cpu_pack` can release its map.
+        self.verify_state = None;
         self.plan = None;
         self.layers.clear();
     }

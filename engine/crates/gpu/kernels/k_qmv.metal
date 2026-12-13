@@ -44,12 +44,12 @@ constant constexpr uint ROWS_PER_THREADGROUP = NUM_SIMDGROUPS * RESULTS_PER_SIMD
 inline float round_to_bf16(float value) {
     const uint bits = as_type<uint>(value);
     const uint lsb = (bits >> 16) & 1u;
-    return as_type<float>(((bits + 0x7FFFu + lsb) >> 16) << 16);
+    return as_type<float>((bits + (0x7FFFu + lsb)) & 0xFFFF0000u);
 }
 
 // Elemento bf16 de um array [N] de BF16 empacotados 2 por uint32 (low, high),
 // como o pack grava (elemento 2j no meio abaixo, 2j+1 no meio alto).
-inline float bf16_element(device const uint32_t* packed, uint index) {
+inline float bf16_element(device const uint32_t* packed, size_t index) {
     const uint word = packed[index >> 1];
     return (index & 1u) != 0u ? as_type<float>(word & 0xFFFF0000u)
                               : as_type<float>(word << 16);
@@ -147,18 +147,39 @@ inline float qdot_full(
         #pragma unroll
         for (uint g = 0; g < VPT / 4u; ++g) {
             const uint packed = word_half(wl, g);
-            const float p = x_thread[4 * g + 0] * float(packed & 0x000Fu)
-                          + x_thread[4 * g + 1] * float(packed & 0x00F0u)
-                          + x_thread[4 * g + 2] * float(packed & 0x0F00u)
-                          + x_thread[4 * g + 3] * float(packed & 0xF000u);
+            // Each x_thread * masked_nibble product has <=12 significand bits
+            // (BF16 * 4-bit int), so explicit FMA is bit-identical to rounded
+            // mul + add while preserving full FMA throughput under contract(off).
+            float p = x_thread[4 * g + 0] * float(packed & 0x000Fu);
+            p = fma(x_thread[4 * g + 1], float(packed & 0x00F0u), p);
+            p = fma(x_thread[4 * g + 2], float(packed & 0x0F00u), p);
+            p = fma(x_thread[4 * g + 3], float(packed & 0xF000u), p);
             accum += p;
         }
+    } else if (VPT == 8u) {
+        // Fast q8 path (2 words per lane): single 64-bit load and hardware
+        // uchar4 byte extraction. Each x_thread * q product has <=16 significand
+        // bits (BF16 * 8-bit int), exact in f32, so explicit FMA is bit-identical
+        // to rounded mul + add.
+        const uint2 w = *reinterpret_cast<const device uint2*>(wl);
+        const uchar4 b0 = as_type<uchar4>(w.x);
+        const uchar4 b1 = as_type<uchar4>(w.y);
+        accum = x_thread[0] * float(b0.x);
+        accum = fma(x_thread[1], float(b0.y), accum);
+        accum = fma(x_thread[2], float(b0.z), accum);
+        accum = fma(x_thread[3], float(b0.w), accum);
+        accum = fma(x_thread[4], float(b1.x), accum);
+        accum = fma(x_thread[5], float(b1.y), accum);
+        accum = fma(x_thread[6], float(b1.z), accum);
+        accum = fma(x_thread[7], float(b1.w), accum);
     } else {
+        // Slow q8 path (1 word per lane).
+        accum = x_thread[0] * float(wl[0] & 0xFFu);
         #pragma unroll
-        for (uint i = 0; i < VPT; ++i) {
+        for (uint i = 1; i < VPT; ++i) {
             const uint word = wl[i >> 2];
             const uint q = (word >> (8u * (i & 3u))) & 0xFFu;
-            accum += x_thread[i] * float(q);
+            accum = fma(x_thread[i], float(q), accum);
         }
     }
     return fma(scale, accum, sum * bias);
@@ -230,22 +251,23 @@ METAL_FUNC void qmv_fast_impl(
 
     thread float x_thread[VALUES_PER_THREAD];
     float result[RESULTS_PER_SIMDGROUP] = {0.0f, 0.0f, 0.0f, 0.0f};
+    const uint groups_per_block = BLOCK / group_size;
+    size_t sb_base = size_t(out_row) * groups_per_row + lane_group;
 
     for (uint k = 0; k < in_vec_size; k += BLOCK) {
         float sum = 0.0f;
         load_qmv_x<BITS, VALUES_PER_THREAD>(xv, x_thread, sum);
-        const uint g_pass = k / group_size;
         #pragma unroll
         for (uint row = 0; row < RESULTS_PER_SIMDGROUP; ++row) {
             const device uint32_t* wr = wl + size_t(row) * words_per_row;
-            const float s = bf16_element(
-                scales, size_t(out_row + row) * groups_per_row + g_pass + lane_group);
-            const float b = bf16_element(
-                biases, size_t(out_row + row) * groups_per_row + g_pass + lane_group);
+            const size_t sb_idx = sb_base + size_t(row) * groups_per_row;
+            const float s = bf16_element(scales, sb_idx);
+            const float b = bf16_element(biases, sb_idx);
             result[row] += qdot_full<BITS, VALUES_PER_THREAD>(wr, x_thread, s, b, sum);
         }
         xv += BLOCK;
         wl += BLOCK_WORDS;
+        sb_base += groups_per_block;
     }
 
     #pragma unroll

@@ -240,3 +240,6 @@
 12-13 08:33 chain_v1 start: V14 V15 V16a
 12-13 08:33 V14 worker#1 nvidia/moonshotai/kimi-k3.1-pro
 12-13 10:37 V14 stuck: Kimi 429/503 overload for ~1h (worker in retry loop, 12 edits kept) -> chain_v1 stopped, V14 handed to Antigravity via Orca; V15/V16a relaunch after V14 PASS
+12-13 11:12 V12 judge#2
+12-13 11:41 V14 judge (Antigravity worker; Emenda E6 rebase lm_head q8 / E3 ratio)
+12-13 11:53 V12 judge#2 FAIL

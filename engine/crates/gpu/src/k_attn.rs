@@ -469,6 +469,18 @@ impl KvCacheGpu {
         Ok(())
     }
 
+    /// Sincroniza o comprimento lógico após dispatches pré-resolvidos
+    /// (`DecodePlan` / `VerifyPlan`), validando o cap do cache.
+    pub fn set_len(&mut self, len: usize) -> Result<()> {
+        ensure!(
+            len <= self.cap(),
+            "KvCacheGpu::set_len: {len} > cap {}",
+            self.cap()
+        );
+        self.len = len;
+        Ok(())
+    }
+
     /// `KvCache::clear`.
     pub fn clear(&mut self) {
         self.len = 0;

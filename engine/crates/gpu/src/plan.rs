@@ -32,6 +32,7 @@ use crate::arena::BufView;
 use crate::k_fused::{self, FusionConfig};
 use crate::{
     blk_gdn, blk_hc, blk_moe, blk_ple, blk_top, k_attn, k_dense, k_elem, k_gather, k_gdn, k_qmv,
+    verify,
 };
 
 /// Coordinates of one position-dependent `u32` parameter inside a scheduled plan.
@@ -152,6 +153,35 @@ pub fn kernel_rw_mask(kernel_name: &str, num_buffers: usize, params: &[u32]) -> 
         k_fused::KERNEL_SHARED_GATE_UP_SWIGLU => (0b0011_1111_1111, 0b1100_0000_0000),
         k_fused::KERNEL_LM_HEAD_ARGMAX | k_fused::KERNEL_LM_HEAD_TOPK => (0b000_1111, 0b111_0000),
         k_fused::KERNEL_TOPK_REDUCE => (0b0011, 0b1100),
+
+        // V14 speculative verify kernels
+        verify::KERNEL_QMV_WIDE_Q4_M2
+        | verify::KERNEL_QMV_WIDE_Q4_M3
+        | verify::KERNEL_QMV_WIDE_Q4_M4
+        | verify::KERNEL_QMV_WIDE_Q8_M2
+        | verify::KERNEL_QMV_WIDE_Q8_M3
+        | verify::KERNEL_QMV_WIDE_Q8_M4 => (0b0_1111, 0b1_0000),
+        verify::KERNEL_DENSE_GEMV_BN1_M2
+        | verify::KERNEL_DENSE_GEMV_BN1_M3
+        | verify::KERNEL_DENSE_GEMV_BN1_M4 => (0b011, 0b100),
+        verify::KERNEL_HC_READ_DOWN_M2
+        | verify::KERNEL_HC_READ_DOWN_M3
+        | verify::KERNEL_HC_READ_DOWN_M4 => (0b000_1111, 0b111_0000),
+        verify::KERNEL_HC_READ_UP_M2
+        | verify::KERNEL_HC_READ_UP_M3
+        | verify::KERNEL_HC_READ_UP_M4 => (0b01_1111, 0b10_0000),
+        verify::KERNEL_GDN_PRE_CKPT => (0b0_0000_0111_1111, 0b1_1111_1000_0100),
+        verify::KERNEL_GDN_RECURRENCE_CKPT => (0b0011_1111, 0b1110_0000),
+        verify::KERNEL_GDN_NORM_GATE => (0b0111, 0b1000),
+        verify::KERNEL_GDN_RESTORE => (0b001, 0b110),
+        verify::KERNEL_PLE_CONV1D_CKPT => (0b0_0111, 0b1_1100),
+        verify::KERNEL_ROUTER_SELECT => (0b00_0001, 0b11_1110),
+        verify::KERNEL_MOE_GATE_UP_SWIGLU => (0b0_1111_1111, 0b1_0000_0000),
+        verify::KERNEL_MOE_DOWN => (0b01_1111, 0b10_0000),
+        verify::KERNEL_SHARED_GATE_UP_M2
+        | verify::KERNEL_SHARED_GATE_UP_M3
+        | verify::KERNEL_SHARED_GATE_UP_M4 => (0b0011_1111_1111, 0b1100_0000_0000),
+        verify::KERNEL_MOE_COMBINE => (0b0_1111, 0b1_0000),
 
         _ => return None,
     };
@@ -457,6 +487,14 @@ impl PlePlanSlot {
 
     pub fn reset(&mut self) {
         self.history = [PLE_EOS_ID; PLE_CONTEXT_LEN];
+    }
+
+    pub fn history(&self) -> [i64; PLE_CONTEXT_LEN] {
+        self.history
+    }
+
+    pub fn set_history(&mut self, history: [i64; PLE_CONTEXT_LEN]) {
+        self.history = history;
     }
 
     pub fn embedding_views(&self) -> (&BufView, &BufView) {
@@ -1103,6 +1141,23 @@ impl DecodePlan {
         for ple in &mut self.ple_slots {
             ple.reset();
         }
+    }
+
+    /// Current PLE n-gram history tracked by `DecodePlan` (V14 verify/commit sync).
+    pub fn ple_history(&self) -> Option<[i64; PLE_CONTEXT_LEN]> {
+        self.ple_slots.first().map(PlePlanSlot::history)
+    }
+
+    /// Synchronize `DecodePlan`'s PLE n-gram history after V14 verify/commit.
+    pub fn set_ple_history(&mut self, history: [i64; PLE_CONTEXT_LEN]) {
+        for ple in &mut self.ple_slots {
+            ple.set_history(history);
+        }
+    }
+
+    /// Precomputed RoPE `cos/sin` lookup table shared with V14 verify.
+    pub fn rope_cache(&self) -> &[[f32; k_attn::QSA_ROTARY_DIM]] {
+        &self.rope_cache
     }
 
     /// Profile every kernel name in the active plan at `pos0` by replaying all

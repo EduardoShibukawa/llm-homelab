@@ -1,0 +1,52 @@
+{
+  "metrics": [
+    {
+      "best": 1.2617047953208982,
+      "direction": "min",
+      "eps": 0.0,
+      "file": "docs/tasks/TASK-003-artifacts/bench_V14.json",
+      "kind": "path",
+      "name": "V14.verify3_over_decode1",
+      "path": [
+        "metrics",
+        "V14.verify3_over_decode1"
+      ]
+    },
+    {
+      "best": 19.172103999999997,
+      "direction": "min",
+      "eps": 0.0,
+      "file": "docs/tasks/TASK-003-artifacts/bench_V14.json",
+      "kind": "path",
+      "name": "V14.verify3_ms",
+      "path": [
+        "metrics",
+        "V14.verify3_ms"
+      ]
+    },
+    {
+      "best": 0.6024165,
+      "direction": "min",
+      "eps": 0.0,
+      "file": "docs/tasks/TASK-003-artifacts/bench_V14.json",
+      "kind": "path",
+      "name": "V14.rollback_ms",
+      "path": [
+        "metrics",
+        "V14.rollback_ms"
+      ]
+    },
+    {
+      "best": 16.88125,
+      "direction": "min",
+      "eps": 0.0,
+      "file": "docs/tasks/TASK-003-artifacts/bench_V14.json",
+      "kind": "path",
+      "name": "V14.unique_experts_r3",
+      "path": [
+        "metrics",
+        "V14.unique_experts_r3"
+      ]
+    }
+  ]
+}

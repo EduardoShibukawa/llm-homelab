@@ -181,7 +181,8 @@ fn diagnose_moe_layer_zero() -> Result<()> {
 
 fn diagnose_gather_qmm_rhs() -> Result<()> {
     const TOKENS: usize = 128;
-    const PAIRS: usize = 1024;
+    const PER_EXPERT: usize = 20;
+    const PAIRS: usize = 256 * PER_EXPERT;
     let pack_dir = pack_path()?;
     let ctx = MetalContext::new()?;
     let pack = GpuPack::open(&ctx, &pack_dir)?;
@@ -199,8 +200,10 @@ fn diagnose_gather_qmm_rhs() -> Result<()> {
         x_data.extend_from_slice(&source[source_row * mat.input..(source_row + 1) * mat.input]);
     }
     let tokens: Vec<u32> = (0..PAIRS).map(|pair| (pair % TOKENS) as u32).collect();
-    let offsets: Vec<u32> = (0..mat.experts).map(|expert| (expert * 4) as u32).collect();
-    let counts = vec![4u32; mat.experts];
+    let offsets: Vec<u32> = (0..mat.experts)
+        .map(|expert| (expert * PER_EXPERT) as u32)
+        .collect();
+    let counts = vec![PER_EXPERT as u32; mat.experts];
     let mut arena = Arena::new(&ctx.device);
     let mut x = arena.alloc_f32(x_data.len())?;
     x.fill_f32(&x_data);
@@ -225,15 +228,15 @@ fn diagnose_gather_qmm_rhs() -> Result<()> {
     rec.commit_and_wait()?;
     let mut expected = vec![0.0f32; PAIRS * mat.out];
     for expert in 0..mat.experts {
-        let mut expert_x = Vec::with_capacity(4 * mat.input);
-        for pair in expert * 4..expert * 4 + 4 {
+        let mut expert_x = Vec::with_capacity(PER_EXPERT * mat.input);
+        for pair in expert * PER_EXPERT..(expert + 1) * PER_EXPERT {
             let token = tokens[pair] as usize;
             expert_x.extend_from_slice(&x_data[token * mat.input..(token + 1) * mat.input]);
         }
         let expert_mat = QMat::expert_from_pack(&cpu_pack, base, expert)?;
-        let values = qk::gather(&expert_mat, &expert_x, 4, PAIRS, mat.experts);
-        for local in 0..4 {
-            let pair = expert * 4 + local;
+        let values = qk::gather(&expert_mat, &expert_x, PER_EXPERT, PAIRS, mat.experts);
+        for local in 0..PER_EXPERT {
+            let pair = expert * PER_EXPERT + local;
             expected[pair * mat.out..(pair + 1) * mat.out]
                 .copy_from_slice(&values[local * mat.out..(local + 1) * mat.out]);
         }

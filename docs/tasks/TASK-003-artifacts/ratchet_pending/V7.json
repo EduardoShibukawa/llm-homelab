@@ -1,7 +1,7 @@
 {
   "metrics": [
     {
-      "best": 134.0624876320362,
+      "best": 131.8749855272472,
       "direction": "min",
       "eps": 0.0,
       "file": "docs/tasks/TASK-003-artifacts/bench_V7.json",

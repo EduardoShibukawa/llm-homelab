@@ -391,6 +391,8 @@ inline void prefill_qmm_main(
     uint group_size,
     uint3 tgid,
     uint tid) {
+    threadgroup bfloat* sx_data = &sx[0][0];
+    threadgroup bfloat* sw_data = &sw[0][0];
     const uint m0 = tgid.y * PREFILL_QMM_BM;
     const uint n0 = tgid.x * PREFILL_QMM_BN;
     const uint row_group = tid / 16u;
@@ -450,7 +452,7 @@ inline void prefill_qmm_main(
             for (uint i = 0u; i < 2u; ++i) {
                 simdgroup_load(
                     a[i],
-                    sx + (sg_m * 16u + i * 8u) * PREFILL_QMM_STRIDE + ks,
+                    sx_data + (sg_m * 16u + i * 8u) * PREFILL_QMM_STRIDE + ks,
                     PREFILL_QMM_STRIDE);
             }
             #pragma unroll
@@ -458,7 +460,7 @@ inline void prefill_qmm_main(
                 simdgroup_matrix<bfloat, 8, 8> b;
                 simdgroup_load(
                     b,
-                    sw + ks * PREFILL_QMM_SWSTRIDE + sg_n * 32u + j * 8u,
+                    sw_data + ks * PREFILL_QMM_SWSTRIDE + sg_n * 32u + j * 8u,
                     PREFILL_QMM_SWSTRIDE);
                 #pragma unroll
                 for (uint i = 0u; i < 2u; ++i) {
@@ -478,7 +480,7 @@ inline void prefill_qmm_main(
             rounded.thread_elements()[1] = bfloat(accumulator[i][j].thread_elements()[1]);
             simdgroup_store(
                 rounded,
-                sx + (sg_m * 16u + i * 8u) * PREFILL_QMM_STRIDE + sg_n * 32u + j * 8u,
+                sx_data + (sg_m * 16u + i * 8u) * PREFILL_QMM_STRIDE + sg_n * 32u + j * 8u,
                 PREFILL_QMM_STRIDE);
         }
     }
@@ -660,6 +662,8 @@ inline void prefill_gather_main(
     uint group_size,
     uint3 tgid,
     uint tid) {
+    threadgroup bfloat* sx_data = &sx[0][0];
+    threadgroup bfloat* sw_data = &sw[0][0];
     const uint n0 = tgid.x * PREFILL_GATHER_BN;
     const uint kpacked = K / (32u / BITS);
     const uint groups = K / group_size;
@@ -720,14 +724,14 @@ inline void prefill_gather_main(
                 for (uint ks = 0u; ks < PREFILL_GATHER_BK; ks += 8u) {
                     simdgroup_matrix<bfloat, 8, 8> a;
                     simdgroup_load(
-                        a, sx + sg_m * 8u * PREFILL_GATHER_STRIDE + ks,
+                        a, sx_data + sg_m * 8u * PREFILL_GATHER_STRIDE + ks,
                         PREFILL_GATHER_STRIDE);
                     #pragma unroll
                     for (uint j = 0u; j < 2u; ++j) {
                         simdgroup_matrix<bfloat, 8, 8> b;
                         simdgroup_load(
                             b,
-                            sw + ks * PREFILL_GATHER_SWSTRIDE + sg_n * 16u + j * 8u,
+                            sw_data + ks * PREFILL_GATHER_SWSTRIDE + sg_n * 16u + j * 8u,
                             PREFILL_GATHER_SWSTRIDE);
                         simdgroup_multiply_accumulate(
                             accumulator[j], a, b, accumulator[j]);
@@ -742,7 +746,7 @@ inline void prefill_gather_main(
                 rounded.thread_elements()[1] = bfloat(accumulator[j].thread_elements()[1]);
                 simdgroup_store(
                     rounded,
-                    sx + sg_m * 8u * PREFILL_GATHER_STRIDE + sg_n * 16u + j * 8u,
+                    sx_data + sg_m * 8u * PREFILL_GATHER_STRIDE + sg_n * 16u + j * 8u,
                     PREFILL_GATHER_STRIDE);
             }
             threadgroup_barrier(mem_flags::mem_threadgroup);
@@ -757,6 +761,7 @@ inline void prefill_gather_main(
                     }
                 }
             }
+            threadgroup_barrier(mem_flags::mem_threadgroup);
         }
     }
 }
