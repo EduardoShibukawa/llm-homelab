@@ -273,7 +273,7 @@ pub fn split_q_gate(
         &[(rows * per_head) as u32],
         3,
         DispatchShape::linear(
-            (rows * per_head).div_ceil(256),
+            (rows * per_head / 4).div_ceil(256),
             256,
         ),
     )
@@ -803,7 +803,7 @@ pub fn qsa_output_gate(
         ],
         &[attended.elements() as u32],
         3,
-        DispatchShape::linear(attended.elements().div_ceil(256), 256),
+        DispatchShape::linear((attended.elements() / 4).div_ceil(256), 256),
     )
 }
 

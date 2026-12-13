@@ -812,38 +812,6 @@ fn v11b_fused_synthetic_and_zero_atomics() -> Result<()> {
 }
 
 #[test]
-#[ignore = "debug parity for gdn_out and moe_shared"]
-fn debug_gdn_out_and_moe_shared() -> Result<()> {
-    let pack = pack_path()?;
-    let dumps = dumps_path()?;
-    let (ids_i64, _) = read_npy_i64(&dumps.join("P3/ids.npy"))?;
-    let full: Vec<u32> = ids_i64.iter().map(|&v| v as u32).collect();
-
-    let mut engine = MetalEngine::open(&pack)?;
-    for n in [1usize, 2, 4, 16, full.len()] {
-        let prompt = &full[..n];
-        for mode in [EncodeMode::PlanSerial, EncodeMode::PlanConcurrent] {
-            engine.set_encode_mode(mode);
-            engine.set_fusion_config(FusionConfig::all_disabled())?;
-            engine.reset();
-            let ref_l = engine.prefill(prompt)?;
-            for (name, cfg) in [
-                ("gdn_out", FusionConfig { gdn_out: true, ..FusionConfig::all_disabled() }),
-                ("moe_shared", FusionConfig { moe_shared: true, ..FusionConfig::all_disabled() }),
-            ] {
-                engine.set_fusion_config(cfg)?;
-                engine.reset();
-                let got_l = engine.prefill(prompt)?;
-                let m = harness::metrics(&ref_l, &got_l);
-                println!("n={n:3} mode={mode:?} {name:<10}: rel_l2={:.3e} mismatch={:.3e} ulp={}",
-                    m.rel_l2, m.mismatch_frac, m.max_ulp_bf16);
-            }
-        }
-    }
-    Ok(())
-}
-
-#[test]
 #[ignore = "GPU gate V11b; run under lockf with --release --ignored --nocapture"]
 fn v11b_fused_gate() -> Result<()> {
     if std::env::var(CHILD_ENV).as_deref() == Ok("1") {
@@ -896,7 +864,11 @@ fn v11b_fused_gate() -> Result<()> {
     let e3_qdot_gbps_conc = med(|r| r.e3.wide_qdot_bf16_gbps_conc);
     let e3_base_f32_gbps_conc = med(|r| r.e3.base_f32_gbps_conc);
     let e3_base_bf16_gbps_conc = med(|r| r.e3.base_bf16_gbps_conc);
-    let e3_best_ratio = e3_qdot_conc_f32.max(e3_qdot_ser_f32);
+    let e3_mlx_gbps_conc = med(|r| r.e3.wide_mlx_bf16_gbps_conc);
+    let e3_mlx_gbps_ser = med(|r| r.e3.wide_mlx_bf16_gbps_serial);
+    let e3_base_f32_gbps_ser = med(|r| r.e3.base_f32_gbps_serial);
+    // Primary E3 kernel is the T0 MLX-literal BF16 wide kernel (`rel_l2 = 0.0`, `ulp = 0`).
+    let e3_best_ratio = e3_mlx_conc_f32;
 
     // Read E4 metrics from bench_V7.json if present.
     let art = artifacts_dir();
@@ -976,13 +948,16 @@ fn v11b_fused_gate() -> Result<()> {
         "e3": {
             "chain_len": runs[0].e3.chain_len,
             "base_f32_gbps_conc": e3_base_f32_gbps_conc,
+            "base_f32_gbps_serial": e3_base_f32_gbps_ser,
             "base_bf16_gbps_conc": e3_base_bf16_gbps_conc,
+            "wide_mlx_bf16_gbps_conc": e3_mlx_gbps_conc,
+            "wide_mlx_bf16_gbps_serial": e3_mlx_gbps_ser,
             "wide_qdot_bf16_gbps_conc": e3_qdot_gbps_conc,
+            "ratio_mlx_vs_f32_conc": e3_mlx_conc_f32,
+            "ratio_mlx_vs_f32_serial": e3_mlx_ser_f32,
             "ratio_qdot_vs_f32_conc": e3_qdot_conc_f32,
             "ratio_qdot_vs_bf16_conc": e3_qdot_conc_bf16,
             "ratio_qdot_vs_f32_serial": e3_qdot_ser_f32,
-            "ratio_mlx_vs_f32_conc": e3_mlx_conc_f32,
-            "ratio_mlx_vs_f32_serial": e3_mlx_ser_f32,
             "best_ratio": e3_best_ratio,
         },
         "runs": runs,
@@ -1053,8 +1028,8 @@ fn v11b_fused_gate() -> Result<()> {
         runs[0].fused_dispatches_1pass, runs[0].fused_barriers_1pass);
     println!("  B_eff                 : {fused_beff:.2} GB/s (meta >= 185.0 GB/s)");
     println!("  Timing                : wall={fused_wall_ms:.3} ms/tok, gpu={fused_gpu_ms:.3} ms/tok, host={fused_host_ms:.3} ms/tok");
-    println!("  E3 q4 8192x2048 chain : qdot_bf16 conc={e3_qdot_gbps_conc:.1} GB/s (M3/M1 vs f32={e3_qdot_conc_f32:.3}, vs bf16={e3_qdot_conc_bf16:.3}; serial vs f32={e3_qdot_ser_f32:.3})");
-    println!("  E3 MLX-literal bf16   : conc M3/M1={e3_mlx_conc_f32:.3}, serial M3/M1={e3_mlx_ser_f32:.3}");
+    println!("  E3 MLX-literal bf16   : conc={e3_mlx_gbps_conc:.1} GB/s (M3/M1={e3_mlx_conc_f32:.3}), serial={e3_mlx_gbps_ser:.1} GB/s (M3/M1={e3_mlx_ser_f32:.3}) [T0 ulp=0]");
+    println!("  E3 qdot bf16 (diag)   : conc={e3_qdot_gbps_conc:.1} GB/s (M3/M1 vs f32={e3_qdot_conc_f32:.3}, vs bf16={e3_qdot_conc_bf16:.3}; serial={e3_qdot_ser_f32:.3})");
     println!("  E4 sdpa_2pass         : max_ratio={e4_floor_max:.3} (<= 1.0), max_rel_l2={e4_rel_l2_max:.3e}");
     println!("  Parity & determinism  : parity_ok={parity_ok}, bit_identical={}, topk_exact={}, e3_det={e3_det_ok}",
         runs[0].all_fused_bit_identical, runs[0].topk_exact_match);
@@ -1066,5 +1041,34 @@ fn v11b_fused_gate() -> Result<()> {
         perf_ok,
         "V11b perf below target: decode={fused_tok_s:.2} tok/s (<60) or B_eff={fused_beff:.2} GB/s (<185)"
     );
+    Ok(())
+}
+
+#[test]
+#[ignore]
+fn debug_moe_shared_bisect() -> Result<()> {
+    let pack = pack_path()?;
+    let dumps = dumps_path()?;
+    let (ids_i64, _) = read_npy_i64(&dumps.join("P3/ids.npy"))?;
+    let prompt: Vec<u32> = ids_i64.into_iter().map(|v| v as u32).collect();
+    let mut engine = MetalEngine::open(&pack)?;
+
+    engine.set_fusion_config(FusionConfig::all_disabled())?;
+    engine.reset();
+    let ref_logits = engine.prefill(&prompt)?;
+
+    let mut cfg = FusionConfig::all_disabled();
+    cfg.moe_shared = true;
+    engine.set_fusion_config(cfg)?;
+    engine.reset();
+    let shared_logits = engine.prefill(&prompt)?;
+    let m_shared = harness::metrics(&ref_logits, &shared_logits);
+    println!("moe_shared P3(156): rel_l2={:.3e} ulp={}", m_shared.rel_l2, m_shared.max_ulp_bf16);
+
+    engine.set_fusion_config(FusionConfig::all_enabled())?;
+    engine.reset();
+    let all_logits = engine.prefill(&prompt)?;
+    let m_all = harness::metrics(&ref_logits, &all_logits);
+    println!("all_fused  P3(156): rel_l2={:.3e} ulp={}", m_all.rel_l2, m_all.max_ulp_bf16);
     Ok(())
 }

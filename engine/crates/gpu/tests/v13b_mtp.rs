@@ -356,15 +356,11 @@ fn v13b_debug_first_layer() -> Result<()> {
     println!("DEBUG qsa_out_to_mlp_mixed rel_l2={} max_abs={}", rel_l2(&mixed2, &actual_mixed), max_abs(&mixed2, &actual_mixed));
     println!("DEBUG moe rel_l2={} max_abs={}", rel_l2(&expected_moe.y, &actual_moe), max_abs(&expected_moe.y, &actual_moe));
     println!("DEBUG final rel_l2={} max_abs={}", rel_l2(&expected_h, &actual_h), max_abs(&expected_h, &actual_h));
-    println!("DEBUG expected route {:?} / {:?}", expected_moe.routing.execution_idx, expected_moe.routing.execution_weights);
-    println!("DEBUG actual route {:?} / {:?}", actual_routing.execution_idx, actual_routing.execution_weights);
-    println!("DEBUG router probs rel_l2={} max_abs={}", rel_l2(&expected_moe.routing.router_probs, gpu_moe_probs(&gpu)), max_abs(&expected_moe.routing.router_probs, gpu_moe_probs(&gpu)));
+    println!("DEBUG expected route {:?} / {:?}", expected_moe.routing.topk_idx, expected_moe.routing.topk_probs);
+    println!("DEBUG actual route {:?} / {:?}", actual_routing.topk_idx, actual_routing.topk_probs);
+    let actual_probs = gpu.last_moe_probs();
+    println!("DEBUG router probs rel_l2={} max_abs={}", rel_l2(&expected_moe.routing.router_probs, &actual_probs), max_abs(&expected_moe.routing.router_probs, &actual_probs));
     Ok(())
-}
-
-fn gpu_moe_probs(_head: &GpuMtpHead) -> Vec<f32> {
-    // Placeholder replaced below by the public diagnostic getter.
-    Vec::new()
 }
 
 #[test]

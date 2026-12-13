@@ -16,7 +16,7 @@
     "pass": true
   },
   "fusion_counts": {
-    "dispatches_after": 866,
+    "dispatches_after": 896,
     "dispatches_before": 2052,
     "gdn_out": 30,
     "gdn_pre": 30,
@@ -41,11 +41,11 @@
       "top1_match": true
     },
     {
-      "max_ulp_bf16": 1529,
-      "mismatch_frac": 0.975366462628866,
+      "max_ulp_bf16": 0,
+      "mismatch_frac": 0.0,
       "name": "gdn_out",
-      "pass": false,
-      "rel_l2": 0.07866312123007543,
+      "pass": true,
+      "rel_l2": 0.0,
       "tier": "Tier { kind: Linear, mismatch_frac_limit: 0.001, rel_l2_limit: Some(0.003), max_ulp_bf16: 1 }",
       "tokens_matched": 5,
       "tokens_total": 5,
@@ -107,11 +107,11 @@
       "top1_match": true
     },
     {
-      "max_ulp_bf16": 1686,
-      "mismatch_frac": 0.973634826030928,
+      "max_ulp_bf16": 1563,
+      "mismatch_frac": 0.968298969072165,
       "name": "all_fused",
       "pass": false,
-      "rel_l2": 0.07330433899650168,
+      "rel_l2": 0.06199331018227996,
       "tier": "Tier { kind: Linear, mismatch_frac_limit: 0.001, rel_l2_limit: Some(0.003), max_ulp_bf16: 1 }",
       "tokens_matched": 5,
       "tokens_total": 5,

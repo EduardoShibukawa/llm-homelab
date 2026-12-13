@@ -64,14 +64,15 @@ constant constexpr uint QSA_ATTN_SG = 8;
 /// Máximo de cabeças de query por cabeça KV no passo 1 GQA (Qwen4 usa 8).
 constant constexpr uint QSA_MAX_GQA = 8;
 /// Blocos por threadgroup no passo 1 do 2-pass (`256 / 8 = 32` grupos × 2 KV =
-/// 64 TGs, saturando 40 cores com 32/32 lanes ativas nos dots `uint4`).
+/// 64 TGs com 32/32 lanes ativas em dot sequencial exato 0..255).
 constant constexpr uint QSA_2PASS_BLOCKS_PER_TG = 8;
-/// Tokens em staging no passo 1 (`32` tokens = 16 KB `kv_sh`: 8 blocos×4 em
-/// `kL<=1024` em 1 passo, ou 2×(4 blocos×8) em `kL>1024`, 100% lanes ativas).
+/// Tokens em staging no passo 1 (`32` tokens = 16 KB `kv_sh` com swizzle XOR).
 constant constexpr uint QSA_2PASS_TG_TOKENS = 32;
-/// Fatias de dimensão no passo 2 do 2-pass (`256 / 64 = 4` TGs × 64 threads
-/// por cabeça = 64 TGs / 128 SGs, 128 B coalescentes por bloco).
+/// Fatias de dimensão no passo 2 do 2-pass (`256 / 64 = 4` TGs × 2 SGs por
+/// cabeça = 64 TGs / 128 SGs, `ushort` = 128 B/linha de cache coalescente,
+/// metade dos `exp` e soma sequencial exata 0..255).
 constant constexpr uint QSA_2PASS2_DIM_SLICES = 4;
+constant constexpr uint QSA_2PASS2_SG = 2;
 /// Dimensões rotacionadas pelo RoPE parcial (`partial_rotary_factor = 0.25`).
 constant constexpr uint QSA_ROTARY_DIM = 64;
 /// `finfo(bfloat16).min`, a máscara causal da composição não fundida.
@@ -156,11 +157,15 @@ kernel void k_split_q_gate(
     device float* gate [[buffer(2)]],
     constant uint& n [[buffer(3)]],
     uint tid [[thread_position_in_grid]]) {
-    if (tid >= n) return;
-    const uint value = tid >> 8;         // tid / 256
-    const uint dim = tid & 255u;
-    q[tid] = q_projected[value * 512u + dim];
-    gate[tid] = q_projected[value * 512u + 256u + dim];
+    const uint n4 = n >> 2;
+    if (tid >= n4) return;
+    const uint value = tid >> 6;         // tid / 64 (256 floats = 64 float4)
+    const uint dim4 = tid & 63u;
+    device const float4* src = reinterpret_cast<device const float4*>(q_projected);
+    device float4* q4 = reinterpret_cast<device float4*>(q);
+    device float4* g4 = reinterpret_cast<device float4*>(gate);
+    q4[tid] = src[value * 128u + dim4];
+    g4[tid] = src[value * 128u + 64u + dim4];
 }
 
 // ------------------------------------------------------------------- RoPE
@@ -219,16 +224,16 @@ kernel void k_kv_append(
     constant uint& pairs [[buffer(6)]],
     uint tid [[thread_position_in_grid]]) {
     if (tid >= pairs) return;
-    // elementos por token no cache (kv_heads * head_dim); o par BF16 vira uma
-    // word de 32 bits, daí o `>> 1` abaixo.
     const uint per_token = kv_heads * QSA_HEAD_DIM;
     const uint element = 2u * tid;
-    const uint token = token0 + element / per_token;
-    const uint within = element % per_token;
-    const uint destination = token * per_token + within;
+    const uint destination = (element < per_token)
+        ? (token0 * per_token + element)
+        : ((token0 + element / per_token) * per_token + (element % per_token));
     const uint word = destination >> 1;
-    kcache[word] = attn_pack_bf16_pair(k[element], k[element + 1u]);
-    vcache[word] = attn_pack_bf16_pair(v[element], v[element + 1u]);
+    const float2 kf = *reinterpret_cast<device const float2*>(k + element);
+    const float2 vf = *reinterpret_cast<device const float2*>(v + element);
+    kcache[word] = attn_pack_bf16_pair(kf.x, kf.y);
+    vcache[word] = attn_pack_bf16_pair(vf.x, vf.y);
 }
 
 // --------------------------------------------------------------- atenção
@@ -363,11 +368,10 @@ kernel void k_sdpa_vector(
     }
 }
 
-/// `sdpa_vector_2pass` passo 1 (kL >= 1024, E4): um threadgroup por
-/// (linha, cabeça KV, grupo de 4 blocos) com `gqa` simdgroups (8 cabeças Q
-/// compartilham `q_sh` e cada leitura coalescente de K e V). Processa 4 blocos
-/// consecutivos por TG (64 grupos × 2 KV = 128 TGs): reduz 4× a leitura de Q
-/// e eleva a ocupação de lanes durante os dots sequenciais exatos.
+/// `sdpa_vector_2pass` passo 1 (kL >= 1024, E4): 64 TGs (32 grupos de 8 blocos
+/// × 2 cabeças KV) com `gqa` simdgroups, 32/32 lanes ativas em dot sequencial
+/// exato 0..255 e `kv_sh[32][32]` de `uint4` com swizzle XOR `col ^ row` (zero
+/// conflito de banco) reutilizado entre K e V.
 kernel void k_sdpa_vector_2pass_1(
     device const float* q [[buffer(0)]],
     device const uint32_t* kcache [[buffer(1)]],
@@ -398,61 +402,58 @@ kernel void k_sdpa_vector_2pass_1(
     const uint kv_offset_w = (kv_head * QSA_HEAD_DIM) >> 1;
     const uint kv_stride_w = (kv_heads * QSA_HEAD_DIM) >> 1;
 
-    // +4 uint32 de padding em `kv_sh` (stride 132 = 4*33, múltiplo de 16 B para
-    // `uint4` e coprimo com 32 bancos -> elimina conflito 32-way no dot!).
-    constexpr uint KV_SH_STRIDE = QSA_HEAD_DIM / 2u + 4u;
-    threadgroup uint32_t q_sh[QSA_MAX_GQA][QSA_HEAD_DIM / 2u];
-    threadgroup uint32_t kv_sh[QSA_2PASS_TG_TOKENS][KV_SH_STRIDE];
-    threadgroup float prob_sh[QSA_MAX_GQA][QSA_2PASS_TG_TOKENS];
+    threadgroup uint4 q_sh[QSA_MAX_GQA][QSA_HEAD_DIM / 8u];
+    threadgroup uint4 kv_sh[QSA_2PASS_TG_TOKENS][QSA_HEAD_DIM / 8u];
 
-    // 1. Cada simdgroup carrega sua cabeça Q empacotada em BF16 (`float4` × 2).
+    // 1. Cada simdgroup carrega sua cabeça Q empacotada em BF16 (`uint4`/lane).
     {
         const float4 q0 = *reinterpret_cast<device const float4*>(q + q_base + dim0);
         const float4 q1 = *reinterpret_cast<device const float4*>(q + q_base + dim0 + 4u);
-        const uint4 qp = uint4(
+        q_sh[sgid][lane] = uint4(
             (as_type<uint>(q0.x) >> 16) | (as_type<uint>(q0.y) & 0xFFFF0000u),
             (as_type<uint>(q0.z) >> 16) | (as_type<uint>(q0.w) & 0xFFFF0000u),
             (as_type<uint>(q1.x) >> 16) | (as_type<uint>(q1.y) & 0xFFFF0000u),
             (as_type<uint>(q1.z) >> 16) | (as_type<uint>(q1.w) & 0xFFFF0000u)
         );
-        *reinterpret_cast<threadgroup uint4*>(q_sh[sgid] + (dim0 >> 1)) = qp;
     }
 
-    // 2. Staging de 32 tokens (100% das 32 lanes ativas nos dots):
-    //    - `visible <= 1024`: todos os 8 blocos × <=4 tokens em 1 única passagem;
-    //    - `visible > 1024`: duas metades de 4 blocos × <=8 tokens.
+    // 2. Caminho `visible <= 1024`: 8 blocos × <=4 tokens = 32 lanes (100% ativas).
     if (visible <= 1024u) {
-        const uint b_lane = lane >> 2;  // 0..7 (todas as 32 lanes ativas!)
+        const uint b_lane = lane >> 2;  // 0..7
         const uint j_lane = lane & 3u;  // 0..3
         const uint my_block = block0 + b_lane;
-        const uint my_block_len = (visible > my_block)
-            ? (visible - my_block + QSA_ATTN_BLOCKS - 1u) / QSA_ATTN_BLOCKS
-            : 0u;
+        const bool full_1024 = (visible == 1024u);
+        const uint my_block_len = full_1024
+            ? 4u
+            : ((visible > my_block)
+                ? (visible - my_block + QSA_ATTN_BLOCKS - 1u) / QSA_ATTN_BLOCKS
+                : 0u);
 
         for (uint sub = sgid; sub < 32u; sub += gqa) {
             const uint bo = sub >> 2;
             const uint j = sub & 3u;
             const uint blk = block0 + bo;
-            const uint blen = (visible > blk)
-                ? (visible - blk + QSA_ATTN_BLOCKS - 1u) / QSA_ATTN_BLOCKS
-                : 0u;
+            const uint blen = full_1024
+                ? 4u
+                : ((visible > blk)
+                    ? (visible - blk + QSA_ATTN_BLOCKS - 1u) / QSA_ATTN_BLOCKS
+                    : 0u);
             if (j < blen) {
                 const uint token = blk + j * QSA_ATTN_BLOCKS;
-                const uint4 kw = *reinterpret_cast<device const uint4*>(
+                kv_sh[sub][lane ^ sub] = *reinterpret_cast<device const uint4*>(
                     kcache + token * kv_stride_w + kv_offset_w + (dim0 >> 1));
-                *reinterpret_cast<threadgroup uint4*>(kv_sh[sub] + (dim0 >> 1)) = kw;
             }
         }
         threadgroup_barrier(mem_flags::mem_threadgroup);
 
         float score = -INFINITY;
-        if (j_lane < my_block_len) {
+        const bool active = full_1024 || (j_lane < my_block_len);
+        if (active) {
             float acc = 0.0f;
-            threadgroup const uint4* kvec = reinterpret_cast<threadgroup const uint4*>(kv_sh[lane]);
-            threadgroup const uint4* qvec = reinterpret_cast<threadgroup const uint4*>(q_sh[sgid]);
+            #pragma unroll(4)
             for (uint g = 0u; g < QSA_HEAD_DIM / 8u; ++g) {
-                const uint4 kw = kvec[g];
-                const uint4 qw = qvec[g];
+                const uint4 kw = kv_sh[lane][g ^ lane];
+                const uint4 qw = q_sh[sgid][g];
                 acc += as_type<float>(qw.x << 16) * as_type<float>(kw.x << 16);
                 acc += as_type<float>(qw.x & 0xFFFF0000u) * as_type<float>(kw.x & 0xFFFF0000u);
                 acc += as_type<float>(qw.y << 16) * as_type<float>(kw.y << 16);
@@ -467,55 +468,74 @@ kernel void k_sdpa_vector_2pass_1(
         float maximum = score;
         maximum = max(maximum, simd_shuffle_xor(maximum, 1u));
         maximum = max(maximum, simd_shuffle_xor(maximum, 2u));
-        const float prob = (j_lane < my_block_len) ? metal::precise::exp(score - maximum) : 0.0f;
+        const float prob = active ? metal::precise::exp(score - maximum) : 0.0f;
         float normalizer = prob;
         normalizer += simd_shuffle_xor(normalizer, 1u);
         normalizer += simd_shuffle_xor(normalizer, 2u);
-        prob_sh[sgid][lane] = prob;
         if (j_lane == 0u) {
             const uint slot = row_head * QSA_ATTN_BLOCKS + my_block;
             sums[slot] = normalizer;
             maxs[slot] = my_block_len > 0u ? maximum : -INFINITY;
         }
-        threadgroup_barrier(mem_flags::mem_threadgroup);
 
+        threadgroup_barrier(mem_flags::mem_threadgroup);
         for (uint sub = sgid; sub < 32u; sub += gqa) {
             const uint bo = sub >> 2;
             const uint j = sub & 3u;
             const uint blk = block0 + bo;
-            const uint blen = (visible > blk)
-                ? (visible - blk + QSA_ATTN_BLOCKS - 1u) / QSA_ATTN_BLOCKS
-                : 0u;
+            const uint blen = full_1024
+                ? 4u
+                : ((visible > blk)
+                    ? (visible - blk + QSA_ATTN_BLOCKS - 1u) / QSA_ATTN_BLOCKS
+                    : 0u);
             if (j < blen) {
                 const uint token = blk + j * QSA_ATTN_BLOCKS;
-                const uint4 vw = *reinterpret_cast<device const uint4*>(
+                kv_sh[sub][lane ^ sub] = *reinterpret_cast<device const uint4*>(
                     vcache + token * kv_stride_w + kv_offset_w + (dim0 >> 1));
-                *reinterpret_cast<threadgroup uint4*>(kv_sh[sub] + (dim0 >> 1)) = vw;
             }
         }
         threadgroup_barrier(mem_flags::mem_threadgroup);
 
-        for (uint bo = 0u; bo < QSA_2PASS_BLOCKS_PER_TG; ++bo) {
+        for (uint bo = 0u; bo < 8u; ++bo) {
             const uint blk = block0 + bo;
-            const uint blen = (visible > blk)
-                ? (visible - blk + QSA_ATTN_BLOCKS - 1u) / QSA_ATTN_BLOCKS
-                : 0u;
+            const uint blen = full_1024
+                ? 4u
+                : ((visible > blk)
+                    ? (visible - blk + QSA_ATTN_BLOCKS - 1u) / QSA_ATTN_BLOCKS
+                    : 0u);
             float accumulator[QSA_DIMS_PER_LANE];
             #pragma unroll
             for (uint i = 0u; i < QSA_DIMS_PER_LANE; ++i) accumulator[i] = 0.0f;
             const uint sub0 = bo * 4u;
-            for (uint j = 0u; j < blen; ++j) {
-                const float p = prob_sh[sgid][sub0 + j];
-                const uint4 vw = *reinterpret_cast<threadgroup const uint4*>(
-                    kv_sh[sub0 + j] + (dim0 >> 1));
-                accumulator[0] += p * as_type<float>(vw.x << 16);
-                accumulator[1] += p * as_type<float>(vw.x & 0xFFFF0000u);
-                accumulator[2] += p * as_type<float>(vw.y << 16);
-                accumulator[3] += p * as_type<float>(vw.y & 0xFFFF0000u);
-                accumulator[4] += p * as_type<float>(vw.z << 16);
-                accumulator[5] += p * as_type<float>(vw.z & 0xFFFF0000u);
-                accumulator[6] += p * as_type<float>(vw.w << 16);
-                accumulator[7] += p * as_type<float>(vw.w & 0xFFFF0000u);
+            if (full_1024) {
+                #pragma unroll
+                for (uint j = 0u; j < 4u; ++j) {
+                    const uint sub = sub0 + j;
+                    const float p = simd_broadcast(prob, sub);
+                    const uint4 vw = kv_sh[sub][lane ^ sub];
+                    accumulator[0] += p * as_type<float>(vw.x << 16);
+                    accumulator[1] += p * as_type<float>(vw.x & 0xFFFF0000u);
+                    accumulator[2] += p * as_type<float>(vw.y << 16);
+                    accumulator[3] += p * as_type<float>(vw.y & 0xFFFF0000u);
+                    accumulator[4] += p * as_type<float>(vw.z << 16);
+                    accumulator[5] += p * as_type<float>(vw.z & 0xFFFF0000u);
+                    accumulator[6] += p * as_type<float>(vw.w << 16);
+                    accumulator[7] += p * as_type<float>(vw.w & 0xFFFF0000u);
+                }
+            } else {
+                for (uint j = 0u; j < blen; ++j) {
+                    const uint sub = sub0 + j;
+                    const float p = simd_broadcast(prob, sub);
+                    const uint4 vw = kv_sh[sub][lane ^ sub];
+                    accumulator[0] += p * as_type<float>(vw.x << 16);
+                    accumulator[1] += p * as_type<float>(vw.x & 0xFFFF0000u);
+                    accumulator[2] += p * as_type<float>(vw.y << 16);
+                    accumulator[3] += p * as_type<float>(vw.y & 0xFFFF0000u);
+                    accumulator[4] += p * as_type<float>(vw.z << 16);
+                    accumulator[5] += p * as_type<float>(vw.z & 0xFFFF0000u);
+                    accumulator[6] += p * as_type<float>(vw.w << 16);
+                    accumulator[7] += p * as_type<float>(vw.w & 0xFFFF0000u);
+                }
             }
             const uint slot = row_head * QSA_ATTN_BLOCKS + blk;
             attn_store8(partials, slot * QSA_HEAD_DIM + dim0, accumulator);
@@ -523,7 +543,8 @@ kernel void k_sdpa_vector_2pass_1(
         return;
     }
 
-    const uint b_lane = lane >> 3;      // 0..3 (todas as 32 lanes ativas!)
+    // 3. Caminho `visible > 1024`: 2 passagens de 4 blocos × <=8 tokens = 32 lanes.
+    const uint b_lane = lane >> 3;      // 0..3
     const uint j_lane = lane & 7u;      // 0..7
     for (uint hidx = 0u; hidx < 2u; ++hidx) {
         const uint hb0 = block0 + hidx * 4u;
@@ -541,21 +562,20 @@ kernel void k_sdpa_vector_2pass_1(
                 : 0u;
             if (j < blen) {
                 const uint token = blk + j * QSA_ATTN_BLOCKS;
-                const uint4 kw = *reinterpret_cast<device const uint4*>(
+                kv_sh[sub][lane ^ sub] = *reinterpret_cast<device const uint4*>(
                     kcache + token * kv_stride_w + kv_offset_w + (dim0 >> 1));
-                *reinterpret_cast<threadgroup uint4*>(kv_sh[sub] + (dim0 >> 1)) = kw;
             }
         }
         threadgroup_barrier(mem_flags::mem_threadgroup);
 
         float score = -INFINITY;
-        if (j_lane < my_block_len) {
+        const bool active = (j_lane < my_block_len);
+        if (active) {
             float acc = 0.0f;
-            threadgroup const uint4* kvec = reinterpret_cast<threadgroup const uint4*>(kv_sh[lane]);
-            threadgroup const uint4* qvec = reinterpret_cast<threadgroup const uint4*>(q_sh[sgid]);
+            #pragma unroll(4)
             for (uint g = 0u; g < QSA_HEAD_DIM / 8u; ++g) {
-                const uint4 kw = kvec[g];
-                const uint4 qw = qvec[g];
+                const uint4 kw = kv_sh[lane][g ^ lane];
+                const uint4 qw = q_sh[sgid][g];
                 acc += as_type<float>(qw.x << 16) * as_type<float>(kw.x << 16);
                 acc += as_type<float>(qw.x & 0xFFFF0000u) * as_type<float>(kw.x & 0xFFFF0000u);
                 acc += as_type<float>(qw.y << 16) * as_type<float>(kw.y << 16);
@@ -571,19 +591,18 @@ kernel void k_sdpa_vector_2pass_1(
         maximum = max(maximum, simd_shuffle_xor(maximum, 1u));
         maximum = max(maximum, simd_shuffle_xor(maximum, 2u));
         maximum = max(maximum, simd_shuffle_xor(maximum, 4u));
-        const float prob = (j_lane < my_block_len) ? metal::precise::exp(score - maximum) : 0.0f;
+        const float prob = active ? metal::precise::exp(score - maximum) : 0.0f;
         float normalizer = prob;
         normalizer += simd_shuffle_xor(normalizer, 1u);
         normalizer += simd_shuffle_xor(normalizer, 2u);
         normalizer += simd_shuffle_xor(normalizer, 4u);
-        prob_sh[sgid][lane] = prob;
         if (j_lane == 0u) {
             const uint slot = row_head * QSA_ATTN_BLOCKS + my_block;
             sums[slot] = normalizer;
             maxs[slot] = my_block_len > 0u ? maximum : -INFINITY;
         }
-        threadgroup_barrier(mem_flags::mem_threadgroup);
 
+        threadgroup_barrier(mem_flags::mem_threadgroup);
         for (uint sub = sgid; sub < 32u; sub += gqa) {
             const uint bo = sub >> 3;
             const uint j = sub & 7u;
@@ -593,9 +612,8 @@ kernel void k_sdpa_vector_2pass_1(
                 : 0u;
             if (j < blen) {
                 const uint token = blk + j * QSA_ATTN_BLOCKS;
-                const uint4 vw = *reinterpret_cast<device const uint4*>(
+                kv_sh[sub][lane ^ sub] = *reinterpret_cast<device const uint4*>(
                     vcache + token * kv_stride_w + kv_offset_w + (dim0 >> 1));
-                *reinterpret_cast<threadgroup uint4*>(kv_sh[sub] + (dim0 >> 1)) = vw;
             }
         }
         threadgroup_barrier(mem_flags::mem_threadgroup);
@@ -610,9 +628,9 @@ kernel void k_sdpa_vector_2pass_1(
             for (uint i = 0u; i < QSA_DIMS_PER_LANE; ++i) accumulator[i] = 0.0f;
             const uint sub0 = bo * QSA_BLOCK_TOKENS;
             for (uint j = 0u; j < blen; ++j) {
-                const float p = prob_sh[sgid][sub0 + j];
-                const uint4 vw = *reinterpret_cast<threadgroup const uint4*>(
-                    kv_sh[sub0 + j] + (dim0 >> 1));
+                const uint sub = sub0 + j;
+                const float p = simd_broadcast(prob, sub);
+                const uint4 vw = kv_sh[sub][lane ^ sub];
                 accumulator[0] += p * as_type<float>(vw.x << 16);
                 accumulator[1] += p * as_type<float>(vw.x & 0xFFFF0000u);
                 accumulator[2] += p * as_type<float>(vw.y << 16);
@@ -631,10 +649,10 @@ kernel void k_sdpa_vector_2pass_1(
     }
 }
 
-/// `sdpa_vector_2pass` passo 2 (E4): 4 threadgroups de 2 simdgroups (64 threads)
-/// por (linha, cabeça) = 64 TGs / 128 SGs saturando 40 cores; cada thread lê
-/// 1 BF16 (`ushort`, 128 B coalescentes por bloco por TG) com desenrolamento ×8
-/// em ordem sequencial exata `b = 0..255`.
+/// `sdpa_vector_2pass` passo 2 (E4): 4 TGs × 2 SGs (64 threads/TG) por cabeça
+/// = 64 TGs / 128 SGs saturando os 40 cores; 1 `ushort`/thread = 128 B
+/// coalescentes/bloco (linha de cache cheia), metade dos `exp` e soma
+/// sequencial exata 0..255 (ULP <= 1 estrutural!).
 kernel void k_sdpa_vector_2pass_2(
     device const uint32_t* partials [[buffer(0)]],
     device const float* sums [[buffer(1)]],
@@ -645,62 +663,61 @@ kernel void k_sdpa_vector_2pass_2(
     uint tgid [[threadgroup_position_in_grid]],
     uint sgid [[simdgroup_index_in_threadgroup]],
     uint lane [[thread_index_in_simdgroup]]) {
-    const uint tid = sgid * QSA_SIMD + lane; // 0..63
     const uint row_head = tgid / QSA_2PASS2_DIM_SLICES;
     const uint dim_slice = tgid - row_head * QSA_2PASS2_DIM_SLICES;
     const uint q_base = row_head * QSA_HEAD_DIM;
     const uint base = row_head * QSA_ATTN_BLOCKS;
-    const uint dim = dim_slice * 64u + tid; // 0..255
+    const uint tid = sgid * QSA_SIMD + lane;     // 0..63
+    const uint dim = dim_slice * 64u + tid;      // 0..255
 
     threadgroup float weights_sh[QSA_ATTN_BLOCKS];
-    threadgroup float sg_red[2];
+    threadgroup float sg_red[QSA_2PASS2_SG];
 
-    // 1. Máximo global sobre os 256 blocos (4 blocos por thread).
-    float local_max = -INFINITY;
-    #pragma unroll
-    for (uint k = 0u; k < 4u; ++k) {
-        local_max = max(local_max, maxs[base + k * 64u + tid]);
-    }
-    const float sg_m = simd_max(local_max);
+    const float m0 = maxs[base + tid];
+    const float m1 = maxs[base + 64u + tid];
+    const float m2 = maxs[base + 128u + tid];
+    const float m3 = maxs[base + 192u + tid];
+    const float sg_m = simd_max(max(max(m0, m1), max(m2, m3)));
     if (lane == 0u) sg_red[sgid] = sg_m;
     threadgroup_barrier(mem_flags::mem_threadgroup);
     const float maximum = max(sg_red[0], sg_red[1]);
 
-    // 2. Pesos `exp(max_b - maximum)` em 64 threads (4 exps/thread) e normalizador.
-    float local_norm = 0.0f;
-    #pragma unroll
-    for (uint k = 0u; k < 4u; ++k) {
-        const uint b = k * 64u + tid;
-        const float w = metal::precise::exp(maxs[base + b] - maximum);
-        weights_sh[b] = w;
-        local_norm += sums[base + b] * w;
-    }
-    const float sg_s = simd_sum(local_norm);
-    if (lane == 0u) sg_red[sgid] = sg_s;
+    const float w0 = metal::precise::exp(m0 - maximum);
+    const float w1 = metal::precise::exp(m1 - maximum);
+    const float w2 = metal::precise::exp(m2 - maximum);
+    const float w3 = metal::precise::exp(m3 - maximum);
+    weights_sh[tid] = w0;
+    weights_sh[64u + tid] = w1;
+    weights_sh[128u + tid] = w2;
+    weights_sh[192u + tid] = w3;
+    const float sg_n = simd_sum(
+        ((sums[base + tid] * w0 + sums[base + 64u + tid] * w1)
+         + sums[base + 128u + tid] * w2)
+        + sums[base + 192u + tid] * w3);
+    if (lane == 0u) sg_red[sgid] = sg_n;
     threadgroup_barrier(mem_flags::mem_threadgroup);
     const float normalizer = sg_red[0] + sg_red[1];
 
-    // 3. Soma sequencial exata `b = 0..255` (128 B coalescentes/TG, 8 loads em voo).
-    device const ushort* part_u16 = reinterpret_cast<device const ushort*>(partials);
     float acc = 0.0f;
+    device const ushort* p16 = reinterpret_cast<device const ushort*>(partials);
     size_t p_idx = size_t(base) * QSA_HEAD_DIM + dim;
     for (uint b = 0u; b < QSA_ATTN_BLOCKS; b += 8u) {
-        const ushort u0 = part_u16[p_idx];
-        const ushort u1 = part_u16[p_idx + 1u * QSA_HEAD_DIM];
-        const ushort u2 = part_u16[p_idx + 2u * QSA_HEAD_DIM];
-        const ushort u3 = part_u16[p_idx + 3u * QSA_HEAD_DIM];
-        const ushort u4 = part_u16[p_idx + 4u * QSA_HEAD_DIM];
-        const ushort u5 = part_u16[p_idx + 5u * QSA_HEAD_DIM];
-        const ushort u6 = part_u16[p_idx + 6u * QSA_HEAD_DIM];
-        const ushort u7 = part_u16[p_idx + 7u * QSA_HEAD_DIM];
-        acc += as_type<float>(uint(u0) << 16) * weights_sh[b + 0u];
-        acc += as_type<float>(uint(u1) << 16) * weights_sh[b + 1u];
-        acc += as_type<float>(uint(u2) << 16) * weights_sh[b + 2u];
-        acc += as_type<float>(uint(u3) << 16) * weights_sh[b + 3u];
-        acc += as_type<float>(uint(u4) << 16) * weights_sh[b + 4u];
-        acc += as_type<float>(uint(u5) << 16) * weights_sh[b + 5u];
-        acc += as_type<float>(uint(u6) << 16) * weights_sh[b + 6u];
-        acc += as_type<float>(uint(u7) << 16) * weights_sh[b + 7u];
+        const uint p0 = uint(p16[p_idx]) << 16;
+        const uint p1 = uint(p16[p_idx + 1u * QSA_HEAD_DIM]) << 16;
+        const uint p2 = uint(p16[p_idx + 2u * QSA_HEAD_DIM]) << 16;
+        const uint p3 = uint(p16[p_idx + 3u * QSA_HEAD_DIM]) << 16;
+        const uint p4 = uint(p16[p_idx + 4u * QSA_HEAD_DIM]) << 16;
+        const uint p5 = uint(p16[p_idx + 5u * QSA_HEAD_DIM]) << 16;
+        const uint p6 = uint(p16[p_idx + 6u * QSA_HEAD_DIM]) << 16;
+        const uint p7 = uint(p16[p_idx + 7u * QSA_HEAD_DIM]) << 16;
+        acc += as_type<float>(p0) * weights_sh[b + 0u];
+        acc += as_type<float>(p1) * weights_sh[b + 1u];
+        acc += as_type<float>(p2) * weights_sh[b + 2u];
+        acc += as_type<float>(p3) * weights_sh[b + 3u];
+        acc += as_type<float>(p4) * weights_sh[b + 4u];
+        acc += as_type<float>(p5) * weights_sh[b + 5u];
+        acc += as_type<float>(p6) * weights_sh[b + 6u];
+        acc += as_type<float>(p7) * weights_sh[b + 7u];
         p_idx += 8u * QSA_HEAD_DIM;
     }
     out[q_base + dim] = attn_round_to_bf16(acc / normalizer);
@@ -944,6 +961,14 @@ kernel void k_qsa_output_gate(
     device float* y [[buffer(2)]],
     constant uint& n [[buffer(3)]],
     uint tid [[thread_position_in_grid]]) {
-    if (tid >= n) return;
-    y[tid] = attn_round_to_bf16(attended[tid] * attn_sigmoid_bf16(gate[tid]));
+    const uint n4 = n >> 2;
+    if (tid >= n4) return;
+    const float4 a = reinterpret_cast<device const float4*>(attended)[tid];
+    const float4 g = reinterpret_cast<device const float4*>(gate)[tid];
+    reinterpret_cast<device float4*>(y)[tid] = float4(
+        attn_round_to_bf16(a.x * attn_sigmoid_bf16(g.x)),
+        attn_round_to_bf16(a.y * attn_sigmoid_bf16(g.y)),
+        attn_round_to_bf16(a.z * attn_sigmoid_bf16(g.z)),
+        attn_round_to_bf16(a.w * attn_sigmoid_bf16(g.w))
+    );
 }

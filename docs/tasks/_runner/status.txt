@@ -212,3 +212,7 @@
 12-13 03:16 V11b handed to Antigravity via Orca (Step-5 DEGRADED, Kimi slots busy); plan errata: V11b may edit k_attn.* / v7_qsa.rs (E4) and metal_engine.rs activations (E3)
 12-13 03:56 V13b judge#1
 12-13 04:02 V13b judge#1 FAIL
+12-13 04:02 V13b worker#2 nvidia/moonshotai/kimi-k3.1-pro
+12-13 04:49 V13b judge#2
+12-13 04:49 V8b judge#1
+12-13 04:59 V13b judge#2 FAIL

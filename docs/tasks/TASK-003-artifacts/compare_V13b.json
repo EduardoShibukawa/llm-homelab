@@ -4,18 +4,17 @@
     "pass": true
   },
   "dispatch": "native M=1 for every draft",
-  "elapsed_parity_seconds": 14.536497624999999,
+  "elapsed_parity_seconds": 14.612706542,
   "failures": [
-    "MTP layer: global rel_l2=4.893567e-3, worst row=9.051083e-3",
-    "draft logits failed T1: ParityRow { test: \"V13b.draft_logits\", tensor: \"P3 teacher-forced, native M=1, 156 positions\", tier: \"T1\", mismatch_frac: 0.5440771729612741, max_ulp_bf16: 2435, rel_l2: 0.006384510189592364, max_abs: 0.15625, pass: false }",
-    "top-1 agreement 0.987179 < 0.99",
+    "MTP layer: global rel_l2=4.014511e-3, worst row=9.160846e-3",
+    "draft logits failed T1: ParityRow { test: \"V13b.draft_logits\", tensor: \"P3 teacher-forced, native M=1, 156 positions\", tier: \"T1\", mismatch_frac: 0.35403271523096747, max_ulp_bf16: 15308, rel_l2: 0.005266898863770572, max_abs: 0.1640625, pass: false }",
     "update_history: rel_l2=4.159984e-3, next top1=true, cache=5"
   ],
   "mtp_layer": {
     "limit": 0.002,
     "pass": false,
-    "rel_l2": 0.004893567265100645,
-    "worst_row_rel_l2": 0.009051083348714167
+    "rel_l2": 0.004014511218173024,
+    "worst_row_rel_l2": 0.009160845668040164
   },
   "pass": false,
   "positions": 156,
@@ -63,11 +62,11 @@
   ],
   "rows": [
     {
-      "max_abs": 0.15625,
-      "max_ulp_bf16": 2435,
-      "mismatch_frac": 0.5440771729612741,
+      "max_abs": 0.1640625,
+      "max_ulp_bf16": 15308,
+      "mismatch_frac": 0.35403271523096747,
       "pass": false,
-      "rel_l2": 0.006384510189592364,
+      "rel_l2": 0.005266898863770572,
       "tensor": "P3 teacher-forced, native M=1, 156 positions",
       "test": "V13b.draft_logits",
       "tier": "T1"
@@ -75,10 +74,10 @@
   ],
   "test": "V13b",
   "top1": {
-    "agreement": 0.9871794871794872,
+    "agreement": 0.9935897435897436,
     "limit": 0.99,
-    "matched": 154,
-    "pass": false,
+    "matched": 155,
+    "pass": true,
     "positions": 156
   },
   "update_history": {

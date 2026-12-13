@@ -10,7 +10,7 @@
 #include <metal_stdlib>
 using namespace metal;
 
-#pragma METAL fp contract(off)
+#pragma clang fp contract(off)
 
 constant constexpr uint FMOE_SIMD = 32;
 constant constexpr uint FMOE_NUM_SG = 2;
@@ -286,6 +286,23 @@ kernel void k_fused_moe_gate_up_swiglu(
 /// - `tid.y == out/8`: `sg == 0` computes the single `shared_switch` row in
 ///   exact `k_qmv_slow_q8` order (`VPT=4, BLOCK=128`) + `sigmoid_bf16` -> `gain[0]`,
 ///   completely hiding the 484 us `k_qmv_slow_q8` bottleneck behind `shared_gate/up`!
+inline float fmoe_qdot_q8(
+    const device uint32_t* wr,
+    const thread float* x_thread,
+    float scale,
+    float bias,
+    float sum) {
+    #pragma clang fp contract(fast)
+    float accum = 0.0f;
+    #pragma unroll
+    for (uint i = 0u; i < 8u; ++i) {
+        const uint word = wr[i >> 2];
+        const uint q = (word >> (8u * (i & 3u))) & 0xFFu;
+        accum += x_thread[i] * float(q);
+    }
+    return fma(scale, accum, sum * bias);
+}
+
 kernel void k_fused_shared_gate_up_swiglu(
     device const float*    x          [[buffer(0)]],
     device const uint32_t* gate_w     [[buffer(1)]],
@@ -362,9 +379,11 @@ kernel void k_fused_shared_gate_up_swiglu(
         float sum = 0.0f;
         #pragma unroll
         for (uint i = 0u; i < VPT; ++i) {
-            const float val = fmoe_round_bf16(xv[i]);
-            x_thread[i] = val;
-            sum += val;
+            x_thread[i] = fmoe_round_bf16(xv[i]);
+        }
+        #pragma unroll
+        for (uint i = 0u; i < VPT; ++i) {
+            sum += x_thread[i];
         }
         const uint g_pass = k / group_size;
         #pragma unroll
@@ -372,33 +391,15 @@ kernel void k_fused_shared_gate_up_swiglu(
             const size_t g_idx = size_t(out_row + row) * groups_per_row + g_pass + lane_group;
             {
                 const device uint32_t* wr = g_wl + size_t(row) * words_per_row;
-                const uint w0 = wr[0];
-                const uint w1 = wr[1];
-                float accum = 0.0f;
-                accum = fma(x_thread[0], float(w0 & 0xFFu), accum);
-                accum = fma(x_thread[1], float((w0 >> 8u) & 0xFFu), accum);
-                accum = fma(x_thread[2], float((w0 >> 16u) & 0xFFu), accum);
-                accum = fma(x_thread[3], float((w0 >> 24u) & 0xFFu), accum);
-                accum = fma(x_thread[4], float(w1 & 0xFFu), accum);
-                accum = fma(x_thread[5], float((w1 >> 8u) & 0xFFu), accum);
-                accum = fma(x_thread[6], float((w1 >> 16u) & 0xFFu), accum);
-                accum = fma(x_thread[7], float((w1 >> 24u) & 0xFFu), accum);
-                g_res[row] += fma(fmoe_bf16_at(gate_s, g_idx), accum, sum * fmoe_bf16_at(gate_b, g_idx));
+                const float s = fmoe_bf16_at(gate_s, g_idx);
+                const float b = fmoe_bf16_at(gate_b, g_idx);
+                g_res[row] += fmoe_qdot_q8(wr, x_thread, s, b, sum);
             }
             {
                 const device uint32_t* wr = u_wl + size_t(row) * words_per_row;
-                const uint w0 = wr[0];
-                const uint w1 = wr[1];
-                float accum = 0.0f;
-                accum = fma(x_thread[0], float(w0 & 0xFFu), accum);
-                accum = fma(x_thread[1], float((w0 >> 8u) & 0xFFu), accum);
-                accum = fma(x_thread[2], float((w0 >> 16u) & 0xFFu), accum);
-                accum = fma(x_thread[3], float((w0 >> 24u) & 0xFFu), accum);
-                accum = fma(x_thread[4], float(w1 & 0xFFu), accum);
-                accum = fma(x_thread[5], float((w1 >> 8u) & 0xFFu), accum);
-                accum = fma(x_thread[6], float((w1 >> 16u) & 0xFFu), accum);
-                accum = fma(x_thread[7], float((w1 >> 24u) & 0xFFu), accum);
-                u_res[row] += fma(fmoe_bf16_at(up_s, g_idx), accum, sum * fmoe_bf16_at(up_b, g_idx));
+                const float s = fmoe_bf16_at(up_s, g_idx);
+                const float b = fmoe_bf16_at(up_b, g_idx);
+                u_res[row] += fmoe_qdot_q8(wr, x_thread, s, b, sum);
             }
         }
         xv += BLOCK;
