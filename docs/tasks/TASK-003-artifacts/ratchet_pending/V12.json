@@ -1,0 +1,52 @@
+{
+  "metrics": [
+    {
+      "best": 785.2936379403712,
+      "direction": "max",
+      "eps": 0.0,
+      "file": "docs/tasks/TASK-003-artifacts/bench_V12.json",
+      "kind": "path",
+      "name": "V12.metal.prefill_tok_s_1k",
+      "path": [
+        "metrics",
+        "V12.metal.prefill_tok_s_1k"
+      ]
+    },
+    {
+      "best": 1.303970834,
+      "direction": "min",
+      "eps": 0.0,
+      "file": "docs/tasks/TASK-003-artifacts/bench_V12.json",
+      "kind": "path",
+      "name": "V12.metal.ttft_1k_s",
+      "path": [
+        "metrics",
+        "V12.metal.ttft_1k_s"
+      ]
+    },
+    {
+      "best": 0.9294585674501593,
+      "direction": "min",
+      "eps": 0.0,
+      "file": "docs/tasks/TASK-003-artifacts/compare_V12.json",
+      "kind": "path",
+      "name": "V12.batch_vs_decode_logits_over_mlx_floor",
+      "path": [
+        "e7",
+        "batch_vs_decode_logits_over_mlx_floor"
+      ]
+    },
+    {
+      "best": 1.1996017064975764,
+      "direction": "min",
+      "eps": 0.0,
+      "file": "docs/tasks/TASK-003-artifacts/compare_V12.json",
+      "kind": "path",
+      "name": "V12.batch_vs_decode_state_over_mlx_floor",
+      "path": [
+        "e7",
+        "batch_vs_decode_state_over_mlx_floor"
+      ]
+    }
+  ]
+}

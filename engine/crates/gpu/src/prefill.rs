@@ -1718,7 +1718,23 @@ mod tests {
 
     #[test]
     fn source_contains_all_prefill_kernels() {
-        for name in [KERNEL_MOE_SORT, KERNEL_MOE_COMBINE, KERNEL_ATTENTION] {
+        for name in [
+            KERNEL_MOE_SORT,
+            KERNEL_MOE_COMBINE,
+            KERNEL_DENSE_STEEL,
+            KERNEL_DENSE_NARROW_SPLITK,
+            KERNEL_HC_GATE_MEAN,
+            KERNEL_QMM_Q4,
+            KERNEL_QMM_Q8,
+            KERNEL_QMM_SPLITK_Q4,
+            KERNEL_QMM_SPLITK_Q8,
+            KERNEL_GATHER_Q4,
+            KERNEL_GATHER_Q8,
+            KERNEL_GATHER_DUAL_Q4,
+            KERNEL_GATHER_DUAL_Q8,
+            KERNEL_ATTENTION,
+            KERNEL_ATTENTION_GQA8,
+        ] {
             assert!(KERNEL_SOURCE.contains(name), "kernel {name} ausente");
         }
         assert!(KERNEL_SOURCE.contains("PREFILL_BF16_MIN"));

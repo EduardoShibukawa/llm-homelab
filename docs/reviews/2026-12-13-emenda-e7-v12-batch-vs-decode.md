@@ -2,7 +2,7 @@
 id: EMENDA-E7
 title: "Emenda E7 — V12: critérios 'prefill em lote × prefill por decode' recalibrados pelo piso medido do MLX (mesmo fenômeno da E1)"
 date: 2026-12-13
-status: aprovada pela coordenadora; PENDENTE de revisão do owner
+status: aprovada pela coordenadora (autoridade delegada pelo owner); revisão do owner ao final da V1
 ---
 
 # Emenda E7 — V12 batched × token-a-token

@@ -1,0 +1,43 @@
+{
+  "test": "V12.prefill_1k_bench",
+  "machine": "Apple M3 Max 48GB (05f31e0b530b)",
+  "power": "AC",
+  "protocol": "N=3 isolated processes under lockf, --release, pack-aligned, warmup P3 then 1024 tokens (2x512 chunks)",
+  "tokens": 1024,
+  "chunk_size": 512,
+  "target_tok_s": 600.0,
+  "pass": true,
+  "samples": [
+    {
+      "process": 1,
+      "ttft_1k_s": 1.303970834,
+      "prefill_tok_s_1k": 785.2936379403712
+    },
+    {
+      "process": 2,
+      "ttft_1k_s": 1.29850075,
+      "prefill_tok_s_1k": 788.6017778580413
+    },
+    {
+      "process": 3,
+      "ttft_1k_s": 1.307691333,
+      "prefill_tok_s_1k": 783.059407185044
+    }
+  ],
+  "metrics": {
+    "V12.metal.prefill_tok_s_1k": 785.2936379403712,
+    "V12.metal.ttft_1k_s": 1.303970834
+  },
+  "stage_profile_512_gpu_ms": {
+    "hc_read_x80": 136.24,
+    "hc_write_x80": 8.48,
+    "ple_layer_x1_gpu": 4.897,
+    "ple_layer_x1_wall_cold": 28.261,
+    "gdn_layer_x30": 160.83,
+    "qsa_layer_kv512_x10": 39.6,
+    "qsa_attn_kv512_per_layer": 0.748,
+    "qsa_attn_kv1024_per_layer": 2.067,
+    "moe_layer_x40": 339.16,
+    "total_chunk_gpu_ms": 689.2
+  }
+}
