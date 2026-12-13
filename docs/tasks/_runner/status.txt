@@ -203,3 +203,4 @@
 12-13 02:45 V10 judge (Antigravity worker)
 12-13 02:52 V10 PASS
 12-13 02:52 V10 note: judge could not compile gpu crate (V13b mid-edit), gate v10_metal_smoke taken from worker report -> coordinator re-runs gate when workspace compiles
+12-13 02:52 chain_v1 start: V11a V11b
