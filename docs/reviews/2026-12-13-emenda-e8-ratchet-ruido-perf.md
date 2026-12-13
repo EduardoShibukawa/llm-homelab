@@ -25,3 +25,6 @@ O **mesmo código** (OLD) já não reproduz os bests de q8 (−0,6%) e V7 (+1,02
 2. Regressões maiores que 1,25% continuam bloqueando. Em particular, o A/B mostra que a V14 tem **custo real** (NEW < OLD de forma consistente): q4 −4% a −10%, decode −0,9%, B_eff −0,9% → a V14 volta para correção (recuperar desempenho mantendo a correção da corrida WAR).
 3. Qualquer outra suspeita de deriva segue o mesmo protocolo: A/B alternado de código idêntico antes de qualquer emenda.
 4. Correção de classificação: métricas de tempo/vazão que estavam marcadas como `correctness` por engano (ex.: `V7.qsa_decode_layer_us_kL1k`, a razão de vazão `V11b.e3.qmv_wide_q4_m3_over_m1`) foram reclassificadas como `perf` pelo nome (`_us`, `_ms`, `tok_s`, `gbps`, `ttft`, `startup`, `rss`, razões de vazão) e recebem o mesmo eps.
+
+## E8.1 — `V13b.mtp_draft_ms` (12-13 18:50)
+O juiz da V14 bloqueou só por `V13b.mtp_draft_ms` = 2,2716 ms (best 2,2352; eps E8 até 2,2631). A/B alternado de código idêntico (OLD = `0bde03f`, commit do PASS da V13b; NEW = árvore atual), lockf, release, AC: OLD 2,2535 / 2,2731 / 2,2758 ms; NEW 2,2601 / 2,2702 / 2,2791 ms. O próprio código da V13b fica até **1,82%** acima do best: deriva de máquina numa métrica curta (~2 ms), sem custo da V14. Decisão: para `V13b.mtp_draft_ms`, `eps = 2,5% do best` (deriva medida 1,82% + margem). Best inalterado.

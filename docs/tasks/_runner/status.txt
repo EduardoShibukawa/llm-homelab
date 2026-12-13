@@ -259,3 +259,6 @@
 12-13 17:52 AUTOPILOT start: V14:judge V12:judge V15 V16a
 12-13 17:52 V14 judge (autopilot #1)
 12-13 18:23 V14 judge FAIL (autopilot #1)
+12-13 18:23 V14 worker (autopilot #2)
+12-13 18:26 autopilot stopped: V14 judge FAIL only on V13b.mtp_draft_ms (+1.6%); supervisor running A/B identical code (0bde03f vs HEAD) on v13b_mtp
+12-13 18:28 A/B v13b_mtp identical code: OLD 2.254-2.276 ms vs NEW 2.260-2.279 ms -> drift; Emenda E8.1 (eps 2.5% on V13b.mtp_draft_ms). Autopilot relaunched

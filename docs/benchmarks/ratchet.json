@@ -1611,7 +1611,7 @@
     },
     {
       "direction": "min",
-      "eps": 0.027940100000000002,
+      "eps": 0.055880200000000005,
       "file": "docs/tasks/TASK-003-artifacts/bench_V13b.json",
       "kind": "path",
       "name": "V13b.mtp_draft_ms",
@@ -1628,7 +1628,7 @@
       },
       "kind_class": "perf",
       "best_global_informational": 2.235208,
-      "eps_note": "Emenda E8 (12-13): 1,25% deriva de máquina (A/B código idêntico)"
+      "eps_note": "Emenda E8.1: 2,5% (A/B código idêntico, deriva 1,82%)"
     }
   ],
   "targets": {

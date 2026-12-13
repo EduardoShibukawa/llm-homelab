@@ -3,8 +3,8 @@
   "metrics": {
     "V13b.b_eff_reference_gbps": 156.71794702877716,
     "V13b.mtp_draft_budget_ms": 4.256151875101791,
-    "V13b.mtp_draft_gpu_ms": 1.9304166780784728,
-    "V13b.mtp_draft_ms": 2.271625
+    "V13b.mtp_draft_gpu_ms": 1.940125017426908,
+    "V13b.mtp_draft_ms": 2.2791250000000005
   },
   "parity_pass": true,
   "pass": true,
@@ -22,41 +22,41 @@
     {
       "cache_len": 65,
       "dispatches_last_draft": 65,
-      "draft_ms_max": 2.531625,
-      "draft_ms_median": 2.2826245,
-      "draft_ms_min": 2.1783330000000003,
+      "draft_ms_max": 2.6423330000000003,
+      "draft_ms_median": 2.2791250000000005,
+      "draft_ms_min": 2.1362080000000003,
       "drafts": 64,
-      "gpu_ms_median": 1.9310417119413616,
+      "gpu_ms_median": 1.9338749698363245,
       "on_ac_power": true,
       "one_command_buffer_per_draft": true,
       "repetition": 0,
-      "warmup_ms": 113.54125
+      "warmup_ms": 149.50354199999998
     },
     {
       "cache_len": 65,
       "dispatches_last_draft": 65,
-      "draft_ms_max": 2.503542,
-      "draft_ms_median": 2.2664375000000003,
-      "draft_ms_min": 2.18725,
+      "draft_ms_max": 3.159833,
+      "draft_ms_median": 2.274916,
+      "draft_ms_min": 2.115,
       "drafts": 64,
-      "gpu_ms_median": 1.9253333448432384,
+      "gpu_ms_median": 1.9406041246838868,
       "on_ac_power": true,
       "one_command_buffer_per_draft": true,
       "repetition": 1,
-      "warmup_ms": 121.268625
+      "warmup_ms": 122.450083
     },
     {
       "cache_len": 65,
       "dispatches_last_draft": 65,
-      "draft_ms_max": 2.57675,
-      "draft_ms_median": 2.271625,
-      "draft_ms_min": 2.1277079999999997,
+      "draft_ms_max": 2.462958,
+      "draft_ms_median": 2.287021,
+      "draft_ms_min": 2.11575,
       "drafts": 64,
-      "gpu_ms_median": 1.9304166780784728,
+      "gpu_ms_median": 1.940125017426908,
       "on_ac_power": true,
       "one_command_buffer_per_draft": true,
       "repetition": 2,
-      "warmup_ms": 113.950542
+      "warmup_ms": 113.807416
     }
   ],
   "test": "v13b_mtp_bench",
