@@ -10,7 +10,7 @@ halt(){ log "AUTOPILOT HALT $*"; exit 1; }
 gitc(){ (cd $ROOT && git add -A && git commit -q -m "$1
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" >/dev/null 2>&1; true); }
-passed(){ grep -qE " $1 PASS$" $ST; }
+passed(){ grep -qE "^[0-9-]+ [0-9:]+ $1 PASS$" $ST; }
 verdict(){ tail -3 $T/_judge_reports/$1.md 2>/dev/null | grep -q 'VERDICT: PASS'; }
 judge(){ local S=$1 n=$2
   [ -f $T/_judge_reports/$S.md ] && mv $T/_judge_reports/$S.md $T/_judge_reports/$S.ap$n.prev.md
