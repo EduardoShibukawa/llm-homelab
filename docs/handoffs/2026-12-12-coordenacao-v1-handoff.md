@@ -75,3 +75,6 @@ Data: 2026-12-12 19:00. Leia junto com `docs/handoffs/2026-12-12-mvp-alpha-concl
   Os gates da V7 e da V1 passam com determinismo bit a bit, então o efeito hoje é latente. Mesmo assim, a corrida WAR é um bug real. **Ação:** corrigir nos kernels compartilhados, mantendo V1, V7, V9, V11b e o ratchet verdes, de preferência antes ou dentro da V14, que usa verify com r ≤ 4.
 - **Infra de modelos:** Kimi e Step-5 foram removidos da NVIDIA (404) em 12-13. Sobram MiniMax M3.1 e Nemotron 3 Ultra. Os runners já foram ajustados. Antigravity (Gemini) via Orca tem cota (~2 h de reset).
 - **Emenda E5:** `eps` de ruído no lm_head da V8a. Pendente de revisão do owner.
+
+## 7. Coordenação automática (12-13 12:50)
+A rotina mecânica passou para uma coordenadora automática: `docs/tasks/_runner/coord.sh` (pi + `numes/amazon/ergo-1.0:free`, uma rodada a cada ~30 min, sessão nova por rodada, prompt em `coord_prompt.md`). Ela NÃO decide critério/ratchet/emenda/escopo: escala em `docs/tasks/_runner/DECISIONS.md`. Sinais no status: `V1 COMPLETE` (fim), `COORD BLOCKED` (tudo parado por decisão), `COORD STOP` (para o laço). A supervisora (Claude) só valida no fim ou quando bloqueado.

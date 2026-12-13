@@ -245,3 +245,4 @@
 12-13 11:53 V12 judge#2 FAIL
 12-13 11:53 V12 worker#3 nvidia/moonshotai/kimi-k3.1-pro
 12-13 11:54 V12 failed 2x with pi -> driver_v1 subshell stopped (driver fully stopped now), V12 handed to Antigravity; Emenda E7 (batch×decode vs MLX floor informational)
+12-13 12:45 coordination handed to automatic coordinator (coord.sh, Ergo via numes); Claude supervises on V1 COMPLETE / COORD BLOCKED
