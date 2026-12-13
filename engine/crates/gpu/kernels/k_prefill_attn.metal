@@ -17,6 +17,7 @@
 // biblioteca combinada do engine sem colidir com as fatias irmãs.
 
 #include <metal_stdlib>
+#include <metal_simdgroup_matrix>
 using namespace metal;
 
 #pragma clang fp contract(off)
@@ -348,7 +349,7 @@ constant constexpr uint PREFILL_QMM_BM = 128;
 constant constexpr uint PREFILL_QMM_BN = 64;
 constant constexpr uint PREFILL_QMM_BK = 64;
 constant constexpr uint PREFILL_QMM_STRIDE = PREFILL_QMM_BK + 2;
-constant constexpr uint PREFILL_QMM_XSTRIDE = PREFILL_QMM_BM + 4;
+constant constexpr uint PREFILL_QMM_XSTRIDE = PREFILL_QMM_BK + 2;
 constant constexpr uint PREFILL_QMM_SWSTRIDE = PREFILL_QMM_BN + 4;
 constant constexpr uint PREFILL_QMM_THREADS = 512;
 
@@ -382,7 +383,7 @@ inline void prefill_qmm_main(
     device const uint16_t* scales,
     device const uint16_t* biases,
     device float* y,
-    threadgroup bfloat (&sx)[PREFILL_QMM_BK][PREFILL_QMM_XSTRIDE],
+    threadgroup bfloat (&sx)[PREFILL_QMM_BM][PREFILL_QMM_STRIDE],
     threadgroup bfloat (&sw)[PREFILL_QMM_BK][PREFILL_QMM_SWSTRIDE],
     uint K,
     uint N,
@@ -392,16 +393,23 @@ inline void prefill_qmm_main(
     uint tid) {
     const uint m0 = tgid.y * PREFILL_QMM_BM;
     const uint n0 = tgid.x * PREFILL_QMM_BN;
-    // 32 grupos de 4 linhas × 16 grupos de 4 colunas = 512 threads; cada
-    // thread mantém 16 acumuladores.  Cada leitura de x/peso alimenta quatro
-    // produtos, evitando o gargalo de bandwidth do threadgroup.
     const uint row_group = tid / 16u;
     const uint col_group = tid % 16u;
     const uint mi = row_group * 4u;
     const uint ni = col_group * 4u;
     const uint kpacked = K / (32u / BITS);
     const uint groups = K / group_size;
-    float4 accumulator[4] = {float4(0.0f), float4(0.0f), float4(0.0f), float4(0.0f)};
+    const uint simd_group = tid / PREFILL_SIMD;
+    const uint sg_m = simd_group / 2u;
+    const uint sg_n = simd_group % 2u;
+    simdgroup_matrix<float, 8, 8> accumulator[2][4];
+    #pragma unroll
+    for (uint i = 0u; i < 2u; ++i) {
+        #pragma unroll
+        for (uint j = 0u; j < 4u; ++j) {
+            accumulator[i][j] = simdgroup_matrix<float, 8, 8>(0.0f);
+        }
+    }
 
     for (uint k = 0u; k < K; k += PREFILL_QMM_BK) {
         for (uint base = tid * 8u; base < PREFILL_QMM_BM * PREFILL_QMM_BK; base += PREFILL_QMM_THREADS * 8u) {
@@ -410,7 +418,7 @@ inline void prefill_qmm_main(
             const uint logical_row = m0 + row;
             #pragma unroll
             for (uint index = 0u; index < 8u; ++index) {
-                sx[column + index][row] = bfloat(logical_row < M
+                sx[row][column + index] = bfloat(logical_row < M
                     ? prefill_round_bf16(x[size_t(logical_row) * K + k + column + index])
                     : 0.0f);
             }
@@ -436,33 +444,54 @@ inline void prefill_qmm_main(
         }
         threadgroup_barrier(mem_flags::mem_threadgroup);
         #pragma unroll
-        for (uint column = 0u; column < PREFILL_QMM_BK; ++column) {
-            const float4 w_value = float4(
-                float(sw[column][ni]),
-                float(sw[column][ni + 1u]),
-                float(sw[column][ni + 2u]),
-                float(sw[column][ni + 3u]));
+        for (uint ks = 0u; ks < PREFILL_QMM_BK; ks += 8u) {
+            simdgroup_matrix<bfloat, 8, 8> a[2];
             #pragma unroll
-            for (uint row = 0u; row < 4u; ++row) {
-                accumulator[row] = fma(
-                    float4(float(sx[column][mi + row])), w_value,
-                    accumulator[row]);
+            for (uint i = 0u; i < 2u; ++i) {
+                simdgroup_load(
+                    a[i],
+                    sx + (sg_m * 16u + i * 8u) * PREFILL_QMM_STRIDE + ks,
+                    PREFILL_QMM_STRIDE);
+            }
+            #pragma unroll
+            for (uint j = 0u; j < 4u; ++j) {
+                simdgroup_matrix<bfloat, 8, 8> b;
+                simdgroup_load(
+                    b,
+                    sw + ks * PREFILL_QMM_SWSTRIDE + sg_n * 32u + j * 8u,
+                    PREFILL_QMM_SWSTRIDE);
+                #pragma unroll
+                for (uint i = 0u; i < 2u; ++i) {
+                    simdgroup_multiply_accumulate(
+                        accumulator[i][j], a[i], b, accumulator[i][j]);
+                }
             }
         }
         threadgroup_barrier(mem_flags::mem_threadgroup);
     }
     #pragma unroll
+    for (uint i = 0u; i < 2u; ++i) {
+        #pragma unroll
+        for (uint j = 0u; j < 4u; ++j) {
+            simdgroup_matrix<bfloat, 8, 8> rounded;
+            rounded.thread_elements()[0] = bfloat(accumulator[i][j].thread_elements()[0]);
+            rounded.thread_elements()[1] = bfloat(accumulator[i][j].thread_elements()[1]);
+            simdgroup_store(
+                rounded,
+                sx + (sg_m * 16u + i * 8u) * PREFILL_QMM_STRIDE + sg_n * 32u + j * 8u,
+                PREFILL_QMM_STRIDE);
+        }
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    #pragma unroll
     for (uint row = 0u; row < 4u; ++row) {
         const uint m = m0 + mi + row;
         if (m >= M) continue;
-        const float4 value = accumulator[row];
-        const float components[4] = {value.x, value.y, value.z, value.w};
         #pragma unroll
         for (uint column_index = 0u; column_index < 4u; ++column_index) {
             const uint n = n0 + ni + column_index;
             if (n < N) {
-                y[size_t(m) * N + n] =
-                    prefill_round_bf16(components[column_index]);
+                y[size_t(m) * N + n] = float(sx[mi + row][ni + column_index]);
             }
         }
     }
@@ -480,7 +509,7 @@ kernel void k_prefill_qmm_q4(
     constant uint& GS [[buffer(8)]],
     uint3 tgid [[threadgroup_position_in_grid]],
     uint3 tid [[thread_position_in_threadgroup]]) {
-    threadgroup bfloat sx[PREFILL_QMM_BK][PREFILL_QMM_XSTRIDE];
+    threadgroup bfloat sx[PREFILL_QMM_BM][PREFILL_QMM_STRIDE];
     threadgroup bfloat sw[PREFILL_QMM_BK][PREFILL_QMM_SWSTRIDE];
     prefill_qmm_main<4u>(
         x, weight, scales, biases, y, sx, sw,
@@ -499,7 +528,7 @@ kernel void k_prefill_qmm_q8(
     constant uint& GS [[buffer(8)]],
     uint3 tgid [[threadgroup_position_in_grid]],
     uint3 tid [[thread_position_in_threadgroup]]) {
-    threadgroup bfloat sx[PREFILL_QMM_BK][PREFILL_QMM_XSTRIDE];
+    threadgroup bfloat sx[PREFILL_QMM_BM][PREFILL_QMM_STRIDE];
     threadgroup bfloat sw[PREFILL_QMM_BK][PREFILL_QMM_SWSTRIDE];
     prefill_qmm_main<8u>(
         x, weight, scales, biases, y, sx, sw,
@@ -634,9 +663,12 @@ inline void prefill_gather_main(
     const uint n0 = tgid.x * PREFILL_GATHER_BN;
     const uint kpacked = K / (32u / BITS);
     const uint groups = K / group_size;
-    // BM=16, BN=32, com quatro colunas por thread.
+    // BM=16, BN=32, com quatro colunas por thread na saída.
     const uint mi = tid / 8u;
     const uint ni = (tid % 8u) * 4u;
+    const uint simd_group = tid / PREFILL_SIMD;
+    const uint sg_m = simd_group / 2u;
+    const uint sg_n = simd_group % 2u;
 
     // Quatro experts por threadgroup: o launch e a occupancy melhoram sem
     // alterar a ordem aritmética de cada expert.
@@ -649,7 +681,9 @@ inline void prefill_gather_main(
         device const uint16_t* expert_biases = biases + size_t(expert) * N * groups;
 
         for (uint m0 = 0u; m0 < count; m0 += PREFILL_GATHER_BM) {
-            float4 accumulator = float4(0.0f);
+            simdgroup_matrix<float, 8, 8> accumulator[2];
+            accumulator[0] = simdgroup_matrix<float, 8, 8>(0.0f);
+            accumulator[1] = simdgroup_matrix<float, 8, 8>(0.0f);
             for (uint k = 0u; k < K; k += PREFILL_GATHER_BK) {
                 for (uint base = tid * 2u; base < PREFILL_GATHER_BM * PREFILL_GATHER_BK; base += PREFILL_GATHER_THREADS * 2u) {
                     const uint row = base / PREFILL_GATHER_BK;
@@ -683,28 +717,43 @@ inline void prefill_gather_main(
                 }
                 threadgroup_barrier(mem_flags::mem_threadgroup);
                 #pragma unroll
-                for (uint column = 0u; column < PREFILL_GATHER_BK; ++column) {
-                    const float x_value = float(sx[mi][column]);
-                    const float4 w_value = float4(
-                        float(sw[column][ni]),
-                        float(sw[column][ni + 1u]),
-                        float(sw[column][ni + 2u]),
-                        float(sw[column][ni + 3u]));
-                    accumulator = fma(float4(x_value), w_value, accumulator);
+                for (uint ks = 0u; ks < PREFILL_GATHER_BK; ks += 8u) {
+                    simdgroup_matrix<bfloat, 8, 8> a;
+                    simdgroup_load(
+                        a, sx + sg_m * 8u * PREFILL_GATHER_STRIDE + ks,
+                        PREFILL_GATHER_STRIDE);
+                    #pragma unroll
+                    for (uint j = 0u; j < 2u; ++j) {
+                        simdgroup_matrix<bfloat, 8, 8> b;
+                        simdgroup_load(
+                            b,
+                            sw + ks * PREFILL_GATHER_SWSTRIDE + sg_n * 16u + j * 8u,
+                            PREFILL_GATHER_SWSTRIDE);
+                        simdgroup_multiply_accumulate(
+                            accumulator[j], a, b, accumulator[j]);
+                    }
                 }
                 threadgroup_barrier(mem_flags::mem_threadgroup);
             }
+            #pragma unroll
+            for (uint j = 0u; j < 2u; ++j) {
+                simdgroup_matrix<bfloat, 8, 8> rounded;
+                rounded.thread_elements()[0] = bfloat(accumulator[j].thread_elements()[0]);
+                rounded.thread_elements()[1] = bfloat(accumulator[j].thread_elements()[1]);
+                simdgroup_store(
+                    rounded,
+                    sx + sg_m * 8u * PREFILL_GATHER_STRIDE + sg_n * 16u + j * 8u,
+                    PREFILL_GATHER_STRIDE);
+            }
+            threadgroup_barrier(mem_flags::mem_threadgroup);
             const uint logical_row = m0 + mi;
             if (logical_row < count) {
-                const float components[4] = {
-                    accumulator.x, accumulator.y, accumulator.z, accumulator.w
-                };
                 #pragma unroll
                 for (uint column_index = 0u; column_index < 4u; ++column_index) {
                     const uint logical_column = n0 + ni + column_index;
                     if (logical_column < N) {
                         y[size_t(offset + logical_row) * N + logical_column] =
-                            prefill_round_bf16(components[column_index]);
+                            float(sx[mi][ni + column_index]);
                     }
                 }
             }

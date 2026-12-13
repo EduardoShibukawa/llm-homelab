@@ -30,6 +30,10 @@
 #include <metal_stdlib>
 using namespace metal;
 
+// Match the oracle's separate multiply/add rounding; implicit FMA contraction
+// otherwise changes BF16 results in the fast q4/q8 paths.
+#pragma METAL fp contract(off)
+
 constant constexpr uint SIMD_WIDTH = 32;
 constant constexpr uint NUM_SIMDGROUPS = 2;
 constant constexpr uint RESULTS_PER_SIMDGROUP = 4;

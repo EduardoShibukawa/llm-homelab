@@ -132,10 +132,18 @@ pub fn kernel_source() -> String {
     // Keep the original V11b source order stable: the GDN transcendentals are
     // sensitive to the compiler's translation-unit context. The shared-expert
     // source sets its own explicit FP mode, so it can safely come last.
-    for src in [SRC_E3, SRC_GDN, SRC_HC, SRC_MOE, SRC_TOP, SRC_MOE_SHARED] {
+    for src in [SRC_E3, SRC_GDN, SRC_HC, SRC_MOE, SRC_TOP] {
         out.push_str(src);
         out.push('\n');
     }
+    // V14: the shared V1 qmv kernels now disable implicit FMA contraction.
+    // Keep the fused A/B path in the same FP mode instead of letting its
+    // historical file-scope `contract(fast)` override the corrected oracle.
+    out.push_str(&SRC_MOE_SHARED.replace(
+        "#pragma METAL fp contract(fast)",
+        "#pragma METAL fp contract(off)",
+    ));
+    out.push('\n');
     out
 }
 

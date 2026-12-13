@@ -1,0 +1,336 @@
+{
+  "test": "V12.mlx_batch_vs_token_by_token_floor",
+  "pack": "/Users/shibuka/.mtplx/models/Youssofal--Qwen4-35B-A3B-MTPLX-Bare-Speed",
+  "prompt": "P3",
+  "tokens": 156,
+  "logits_rel_l2": 0.36363989488730003,
+  "logits_top1_equal": true,
+  "hidden_rel_l2": 0.31488948184081655,
+  "states": [
+    {
+      "tensor": "layer_0_conv",
+      "rel_l2": 0.004566108231347734
+    },
+    {
+      "tensor": "layer_0_rec",
+      "rel_l2": 0.007120113655876077
+    },
+    {
+      "tensor": "layer_1_conv",
+      "rel_l2": 0.009478833789780611
+    },
+    {
+      "tensor": "layer_1_rec",
+      "rel_l2": 0.014445325660682677
+    },
+    {
+      "tensor": "layer_2_conv",
+      "rel_l2": 0.009267301101090746
+    },
+    {
+      "tensor": "layer_2_rec",
+      "rel_l2": 0.030841268415142724
+    },
+    {
+      "tensor": "layer_3_keys",
+      "rel_l2": 0.03288097791586623
+    },
+    {
+      "tensor": "layer_3_values",
+      "rel_l2": 0.03513113531547475
+    },
+    {
+      "tensor": "layer_4_conv",
+      "rel_l2": 0.014577711199308148
+    },
+    {
+      "tensor": "layer_4_rec",
+      "rel_l2": 0.019237469393147775
+    },
+    {
+      "tensor": "layer_5_conv",
+      "rel_l2": 0.025475748986947083
+    },
+    {
+      "tensor": "layer_5_rec",
+      "rel_l2": 0.04679629964713363
+    },
+    {
+      "tensor": "layer_6_conv",
+      "rel_l2": 0.02687671365276366
+    },
+    {
+      "tensor": "layer_6_rec",
+      "rel_l2": 0.04206959307433784
+    },
+    {
+      "tensor": "layer_7_keys",
+      "rel_l2": 0.03736063207436092
+    },
+    {
+      "tensor": "layer_7_values",
+      "rel_l2": 0.040290664972664945
+    },
+    {
+      "tensor": "layer_8_conv",
+      "rel_l2": 0.05653284982402591
+    },
+    {
+      "tensor": "layer_8_rec",
+      "rel_l2": 0.04435360299153463
+    },
+    {
+      "tensor": "layer_9_conv",
+      "rel_l2": 0.0681823712040899
+    },
+    {
+      "tensor": "layer_9_rec",
+      "rel_l2": 0.05185956361565417
+    },
+    {
+      "tensor": "layer_10_conv",
+      "rel_l2": 0.055651483219628754
+    },
+    {
+      "tensor": "layer_10_rec",
+      "rel_l2": 0.04089742722593688
+    },
+    {
+      "tensor": "layer_11_keys",
+      "rel_l2": 0.05954034580260304
+    },
+    {
+      "tensor": "layer_11_values",
+      "rel_l2": 0.031856977581007834
+    },
+    {
+      "tensor": "layer_12_conv",
+      "rel_l2": 0.05481380624174613
+    },
+    {
+      "tensor": "layer_12_rec",
+      "rel_l2": 0.053963265879459
+    },
+    {
+      "tensor": "layer_13_conv",
+      "rel_l2": 0.08103825538664557
+    },
+    {
+      "tensor": "layer_13_rec",
+      "rel_l2": 0.06504892993617545
+    },
+    {
+      "tensor": "layer_14_conv",
+      "rel_l2": 0.09223529804708455
+    },
+    {
+      "tensor": "layer_14_rec",
+      "rel_l2": 0.06499028265406824
+    },
+    {
+      "tensor": "layer_15_keys",
+      "rel_l2": 0.06083727338355005
+    },
+    {
+      "tensor": "layer_15_values",
+      "rel_l2": 0.05546194577601545
+    },
+    {
+      "tensor": "layer_16_conv",
+      "rel_l2": 0.12649728562787912
+    },
+    {
+      "tensor": "layer_16_rec",
+      "rel_l2": 0.07247247308218824
+    },
+    {
+      "tensor": "layer_17_conv",
+      "rel_l2": 0.1351620489578059
+    },
+    {
+      "tensor": "layer_17_rec",
+      "rel_l2": 0.1000927231274366
+    },
+    {
+      "tensor": "layer_18_conv",
+      "rel_l2": 0.16578912896706094
+    },
+    {
+      "tensor": "layer_18_rec",
+      "rel_l2": 0.10722520460609478
+    },
+    {
+      "tensor": "layer_19_keys",
+      "rel_l2": 0.08156709213935794
+    },
+    {
+      "tensor": "layer_19_values",
+      "rel_l2": 0.06536722479327035
+    },
+    {
+      "tensor": "layer_20_conv",
+      "rel_l2": 0.14640626829206765
+    },
+    {
+      "tensor": "layer_20_rec",
+      "rel_l2": 0.11043734321982476
+    },
+    {
+      "tensor": "layer_21_conv",
+      "rel_l2": 0.1571038712002591
+    },
+    {
+      "tensor": "layer_21_rec",
+      "rel_l2": 0.14297634129494724
+    },
+    {
+      "tensor": "layer_22_conv",
+      "rel_l2": 0.13941490088458774
+    },
+    {
+      "tensor": "layer_22_rec",
+      "rel_l2": 0.11238002942055401
+    },
+    {
+      "tensor": "layer_23_keys",
+      "rel_l2": 0.10049340970335661
+    },
+    {
+      "tensor": "layer_23_values",
+      "rel_l2": 0.09460270236466516
+    },
+    {
+      "tensor": "layer_24_conv",
+      "rel_l2": 0.18252280283145267
+    },
+    {
+      "tensor": "layer_24_rec",
+      "rel_l2": 0.14150463118050036
+    },
+    {
+      "tensor": "layer_25_conv",
+      "rel_l2": 0.1738447904817033
+    },
+    {
+      "tensor": "layer_25_rec",
+      "rel_l2": 0.1461205408427215
+    },
+    {
+      "tensor": "layer_26_conv",
+      "rel_l2": 0.158786816218283
+    },
+    {
+      "tensor": "layer_26_rec",
+      "rel_l2": 0.09373558934998429
+    },
+    {
+      "tensor": "layer_27_keys",
+      "rel_l2": 0.10957435352231118
+    },
+    {
+      "tensor": "layer_27_values",
+      "rel_l2": 0.0800108999997154
+    },
+    {
+      "tensor": "layer_28_conv",
+      "rel_l2": 0.1815632345828092
+    },
+    {
+      "tensor": "layer_28_rec",
+      "rel_l2": 0.11899660678970861
+    },
+    {
+      "tensor": "layer_29_conv",
+      "rel_l2": 0.16637427536603305
+    },
+    {
+      "tensor": "layer_29_rec",
+      "rel_l2": 0.14089745739515616
+    },
+    {
+      "tensor": "layer_30_conv",
+      "rel_l2": 0.12111050364757865
+    },
+    {
+      "tensor": "layer_30_rec",
+      "rel_l2": 0.07079177521082088
+    },
+    {
+      "tensor": "layer_31_keys",
+      "rel_l2": 0.12032972553868071
+    },
+    {
+      "tensor": "layer_31_values",
+      "rel_l2": 0.12684291012034735
+    },
+    {
+      "tensor": "layer_32_conv",
+      "rel_l2": 0.19874193643600052
+    },
+    {
+      "tensor": "layer_32_rec",
+      "rel_l2": 0.1516019339179818
+    },
+    {
+      "tensor": "layer_33_conv",
+      "rel_l2": 0.13897694653105278
+    },
+    {
+      "tensor": "layer_33_rec",
+      "rel_l2": 0.10645796615968028
+    },
+    {
+      "tensor": "layer_34_conv",
+      "rel_l2": 0.1905735983017691
+    },
+    {
+      "tensor": "layer_34_rec",
+      "rel_l2": 0.21648087469853564
+    },
+    {
+      "tensor": "layer_35_keys",
+      "rel_l2": 0.13955151928049536
+    },
+    {
+      "tensor": "layer_35_values",
+      "rel_l2": 0.19093481879000504
+    },
+    {
+      "tensor": "layer_36_conv",
+      "rel_l2": 0.1555139080534789
+    },
+    {
+      "tensor": "layer_36_rec",
+      "rel_l2": 0.17461104809347106
+    },
+    {
+      "tensor": "layer_37_conv",
+      "rel_l2": 0.13255852354573922
+    },
+    {
+      "tensor": "layer_37_rec",
+      "rel_l2": 0.1207157162857907
+    },
+    {
+      "tensor": "layer_38_conv",
+      "rel_l2": 0.1534914399827835
+    },
+    {
+      "tensor": "layer_38_rec",
+      "rel_l2": 0.15943729125685377
+    },
+    {
+      "tensor": "layer_39_keys",
+      "rel_l2": 0.1637504061724673
+    },
+    {
+      "tensor": "layer_39_values",
+      "rel_l2": 0.20214123151013097
+    }
+  ],
+  "worst_state_rel_l2": 0.21648087469853564,
+  "criteria": {
+    "logits": 0.01,
+    "state": 0.001
+  }
+}

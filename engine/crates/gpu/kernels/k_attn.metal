@@ -137,11 +137,72 @@ inline void attn_store8(
     *reinterpret_cast<device uint4*>(packed + (base >> 1)) = out;
 }
 
+// Correctly rounded expf, ported from the V13b MTP fix. The 64-entry
+// hi/lo table and four-part Cody-Waite reduction use explicit FMA so fast-math
+// cannot reassociate the precision-critical operations.
+constant constexpr uint ATTN_EXP_T_HI[64] = {
+    0x3f800000u, 0x3f8164d2u, 0x3f82cd87u, 0x3f843a29u,
+    0x3f85aac3u, 0x3f871f62u, 0x3f88980fu, 0x3f8a14d5u,
+    0x3f8b95c2u, 0x3f8d1adfu, 0x3f8ea43au, 0x3f9031dcu,
+    0x3f91c3d3u, 0x3f935a2bu, 0x3f94f4f0u, 0x3f96942du,
+    0x3f9837f0u, 0x3f99e046u, 0x3f9b8d3au, 0x3f9d3edau,
+    0x3f9ef532u, 0x3fa0b051u, 0x3fa27043u, 0x3fa43516u,
+    0x3fa5fed7u, 0x3fa7cd94u, 0x3fa9a15bu, 0x3fab7a3au,
+    0x3fad583fu, 0x3faf3b79u, 0x3fb123f6u, 0x3fb311c4u,
+    0x3fb504f3u, 0x3fb6fd92u, 0x3fb8fbafu, 0x3fbaff5bu,
+    0x3fbd08a4u, 0x3fbf179au, 0x3fc12c4du, 0x3fc346cdu,
+    0x3fc5672au, 0x3fc78d75u, 0x3fc9b9beu, 0x3fcbec15u,
+    0x3fce248cu, 0x3fd06334u, 0x3fd2a81eu, 0x3fd4f35bu,
+    0x3fd744fdu, 0x3fd99d16u, 0x3fdbfbb8u, 0x3fde60f5u,
+    0x3fe0ccdfu, 0x3fe33f89u, 0x3fe5b907u, 0x3fe8396au,
+    0x3feac0c7u, 0x3fed4f30u, 0x3fefe4bau, 0x3ff28177u,
+    0x3ff5257du, 0x3ff7d0dfu, 0x3ffa83b3u, 0x3ffd3e0cu,
+};
+constant constexpr uint ATTN_EXP_T_LO[64] = {
+    0x00000000u, 0xb1c43fd0u, 0xb34ea7a9u, 0xb2f14c87u,
+    0x334f9891u, 0xb352c2e6u, 0xb37eda4bu, 0x336a92deu,
+    0xb260aba1u, 0x3336fcb7u, 0xb3697465u, 0x330628cdu,
+    0x33675624u, 0x32bc4f9cu, 0xb32e0212u, 0x32dc8061u,
+    0x33231b71u, 0xb359be90u, 0xb30c5563u, 0xb331a601u,
+    0x33412342u, 0x31fb9715u, 0x30c3125au, 0xb323ec33u,
+    0xb32c9d5eu, 0xb3162d36u, 0xb3162b08u, 0xb314ad82u,
+    0xb22deaf6u, 0xb3252decu, 0xb37c5aa8u, 0x32154889u,
+    0x32cfe77au, 0xb266b974u, 0x330ec5f7u, 0xb31bd983u,
+    0xb3414fe8u, 0xb3130b1au, 0xb2d6663eu, 0xb2976da2u,
+    0x320aa837u, 0xb2dd5119u, 0xb37323a2u, 0xb006c6c0u,
+    0x3228fc24u, 0xb2944353u, 0xb35c1daau, 0xb3286024u,
+    0xb2d4a58au, 0xb2f61d41u, 0xb3504a1cu, 0xb37b43e3u,
+    0xb21eab59u, 0x33657d15u, 0xb2441be6u, 0x33207898u,
+    0xb24116deu, 0x3276cca1u, 0xb348464au, 0x32f167ffu,
+    0x32292436u, 0x336615a2u, 0xb2923758u, 0x31cf486cu,
+};
+inline float attn_expf_exact(float x) {
+    if (x == 0.0f) return 1.0f;
+    if (x < -104.0f) return 0.0f;
+    if (x > 88.722839f) return INFINITY;
+    const float nf = rint(x * as_type<float>(0x42b8aa3bu));
+    const int n = int(nf);
+    float r = fma(-nf, as_type<float>(0x3c314000u), x);
+    r = fma(-nf, as_type<float>(0x37484000u), r);
+    r = fma(-nf, as_type<float>(0x31fec000u), r);
+    r = fma(-nf, as_type<float>(0x2ce8e7bcu), r);
+    const uint j = uint(n) & 63u;
+    const int k = n >> 6;
+    const float t_hi = as_type<float>(ATTN_EXP_T_HI[j]);
+    const float t_lo = as_type<float>(ATTN_EXP_T_LO[j]);
+    const float q = fma(
+        fma(as_type<float>(0x3d2aaaabu), r, as_type<float>(0x3e2aaaabu)),
+        r, 0.5f);
+    const float poly = fma(q, r * r, r);
+    return ldexp(t_hi + fma(t_hi, poly, t_lo), k);
+}
+
 /// `mlx_emu::emu::sigmoid_bf16`: `1/(1+exp(|x|))`, cada passo arredondado.
 inline float attn_sigmoid_bf16(float value) {
-    const float exponential = attn_round_to_bf16(exp(abs(value)));
+    const float exponential = attn_round_to_bf16(attn_expf_exact(abs(value)));
     const float denominator = attn_round_to_bf16(1.0f + exponential);
-    const float reciprocal = attn_round_to_bf16(1.0f / denominator);
+    const float reciprocal =
+        attn_round_to_bf16(metal::precise::divide(1.0f, denominator));
     if (value < 0.0f) return reciprocal;
     return attn_round_to_bf16(1.0f - reciprocal);
 }
@@ -301,7 +362,8 @@ kernel void k_sdpa_vector(
 
     threadgroup float q_shared[QSA_HEAD_DIM];
     threadgroup float scores[QSA_MAX_KEYS];
-    threadgroup float sg_red[QSA_ATTN_SG];
+    threadgroup float sg_max[QSA_ATTN_SG];
+    threadgroup float tg_norm;
 
     // Carrega `q` [256] coalescente (1 elemento por thread).
     q_shared[tid] = q[q_base + tid];
@@ -335,20 +397,24 @@ kernel void k_sdpa_vector(
         local_max = max(local_max, scores[t]);
     }
     const float sg_m = simd_max(local_max);
-    if (lane == 0u) sg_red[sgid] = sg_m;
+    if (lane == 0u) sg_max[sgid] = sg_m;
     threadgroup_barrier(mem_flags::mem_threadgroup);
-    const float maximum = simd_max(lane < QSA_ATTN_SG ? sg_red[lane] : -INFINITY);
+    const float maximum = simd_max(lane < QSA_ATTN_SG ? sg_max[lane] : -INFINITY);
 
-    float local_sum = 0.0f;
     for (uint t = tid; t < visible; t += QSA_ATTN_SG * QSA_SIMD) {
-        const float probability = metal::precise::exp(scores[t] - maximum);
-        scores[t] = probability;
-        local_sum += probability;
+        scores[t] = metal::precise::exp(scores[t] - maximum);
     }
-    const float sg_s = simd_sum(local_sum);
-    if (lane == 0u) sg_red[sgid] = sg_s;
     threadgroup_barrier(mem_flags::mem_threadgroup);
-    const float normalizer = simd_sum(lane < QSA_ATTN_SG ? sg_red[lane] : 0.0f);
+
+    // The oracle sums probabilities sequentially in token order. Keeping this
+    // reduction separate from sg_max also removes the old WAR race on scratch.
+    if (tid == 0u) {
+        float norm = 0.0f;
+        for (uint t = 0u; t < visible; ++t) norm += scores[t];
+        tg_norm = norm;
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    const float normalizer = tg_norm;
 
     // Fase C: `P·V` em ordem sequencial exata `0..visible`. 128 threads lêem
     // `uint32_t` (2 BF16 = 4 B/thread -> 512 B coalescentes por token).
@@ -363,8 +429,10 @@ kernel void k_sdpa_vector(
             acc1 += p * as_type<float>(word & 0xFFFF0000u);
             v_word += kv_stride_w;
         }
-        out[q_base + 2u * tid] = attn_round_to_bf16(acc0 / normalizer);
-        out[q_base + 2u * tid + 1u] = attn_round_to_bf16(acc1 / normalizer);
+        out[q_base + 2u * tid] =
+            attn_round_to_bf16(metal::precise::divide(acc0, normalizer));
+        out[q_base + 2u * tid + 1u] =
+            attn_round_to_bf16(metal::precise::divide(acc1, normalizer));
     }
 }
 

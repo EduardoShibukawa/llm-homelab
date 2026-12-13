@@ -36,7 +36,7 @@ use crate::k_dense;
 use crate::k_elem;
 use crate::k_gather::{GatherMat, router_normalize, router_softmax, router_topk};
 use crate::k_gdn;
-use crate::k_qmm::{self, GatherQmat};
+use crate::k_qmm;
 use crate::k_qmv::Qmat;
 use crate::pack::{GpuPack, GpuTensor};
 
@@ -846,7 +846,7 @@ fn sort_moe_pairs(rec: &mut Recorder<'_>, ws: &MoeWorkspace, rows: usize) -> Res
 /// mesmo expert.  A API V8b fica disponível como oráculo de referência.
 pub fn gather_qmm_rhs_tiled(
     rec: &mut Recorder<'_>,
-    mat: &GatherQmat,
+    mat: &GatherMat,
     x: &BufView,
     row_indices: &BufView,
     offsets: &BufView,
@@ -895,8 +895,8 @@ pub fn gather_qmm_rhs_tiled(
 /// Gate/up de um expert em um único dispatch, reutilizando o tile de x.
 fn gather_qmm_rhs_dual_tiled(
     rec: &mut Recorder<'_>,
-    gate_mat: &GatherQmat,
-    up_mat: &GatherQmat,
+    gate_mat: &GatherMat,
+    up_mat: &GatherMat,
     x: &BufView,
     row_indices: &BufView,
     offsets: &BufView,
@@ -1074,7 +1074,7 @@ pub fn moe_layer(
 // ------------------------------------------------------------------ QSA
 
 /// Atenção não fundida da V12 (`q_len > 8`).
-fn prefill_attention(
+pub fn prefill_attention(
     rec: &mut Recorder<'_>,
     q: &BufView,
     keys: &GpuTensor,
@@ -1109,7 +1109,6 @@ fn prefill_attention(
         4,
         DispatchShape::linear(rows * NUM_HEADS, PREFILL_ATTN_THREADS),
     )
-}
 }
 
 /// Uma camada QSA em largura `rows`.

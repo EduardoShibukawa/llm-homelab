@@ -1,0 +1,326 @@
+{
+  "layers": [
+    {
+      "cpu_max_abs": 0.00390625,
+      "cpu_rel_l2": 0.00011578868924885604,
+      "layer": 0,
+      "mlx_rel_l2": 0.0022010562521001713,
+      "pass": true,
+      "test": "V12.teacher_forced_layer"
+    },
+    {
+      "cpu_max_abs": 0.0009765625,
+      "cpu_rel_l2": 0.00008964056762384612,
+      "layer": 1,
+      "mlx_rel_l2": 0.00022915688905919605,
+      "pass": true,
+      "test": "V12.teacher_forced_layer"
+    },
+    {
+      "cpu_max_abs": 0.001953125,
+      "cpu_rel_l2": 0.00011342143298391035,
+      "layer": 2,
+      "mlx_rel_l2": 0.00044483056972954366,
+      "pass": true,
+      "test": "V12.teacher_forced_layer"
+    },
+    {
+      "cpu_max_abs": 0.001953125,
+      "cpu_rel_l2": 0.0006271243115386631,
+      "layer": 3,
+      "mlx_rel_l2": 0.0006264798078763639,
+      "pass": true,
+      "test": "V12.teacher_forced_layer"
+    },
+    {
+      "cpu_max_abs": 0.001953125,
+      "cpu_rel_l2": 0.00010238715701354083,
+      "layer": 4,
+      "mlx_rel_l2": 0.0004565554331320237,
+      "pass": true,
+      "test": "V12.teacher_forced_layer"
+    },
+    {
+      "cpu_max_abs": 0.0,
+      "cpu_rel_l2": 0.0,
+      "layer": 5,
+      "mlx_rel_l2": 0.000469292869766784,
+      "pass": true,
+      "test": "V12.teacher_forced_layer"
+    },
+    {
+      "cpu_max_abs": 0.0009765625,
+      "cpu_rel_l2": 0.00006856306812610589,
+      "layer": 6,
+      "mlx_rel_l2": 0.0003056015365335828,
+      "pass": true,
+      "test": "V12.teacher_forced_layer"
+    },
+    {
+      "cpu_max_abs": 0.001953125,
+      "cpu_rel_l2": 0.000211438177828044,
+      "layer": 7,
+      "mlx_rel_l2": 0.0001921039129711135,
+      "pass": true,
+      "test": "V12.teacher_forced_layer"
+    },
+    {
+      "cpu_max_abs": 0.0,
+      "cpu_rel_l2": 0.0,
+      "layer": 8,
+      "mlx_rel_l2": 0.00037212101914333324,
+      "pass": true,
+      "test": "V12.teacher_forced_layer"
+    },
+    {
+      "cpu_max_abs": 0.00390625,
+      "cpu_rel_l2": 0.0001634346119145757,
+      "layer": 9,
+      "mlx_rel_l2": 0.00043420711596932533,
+      "pass": true,
+      "test": "V12.teacher_forced_layer"
+    },
+    {
+      "cpu_max_abs": 0.0009765625,
+      "cpu_rel_l2": 0.000032060542503586224,
+      "layer": 10,
+      "mlx_rel_l2": 0.0016968013785854438,
+      "pass": true,
+      "test": "V12.teacher_forced_layer"
+    },
+    {
+      "cpu_max_abs": 0.0,
+      "cpu_rel_l2": 0.0,
+      "layer": 11,
+      "mlx_rel_l2": 0.0001560516216479413,
+      "pass": true,
+      "test": "V12.teacher_forced_layer"
+    },
+    {
+      "cpu_max_abs": 0.0,
+      "cpu_rel_l2": 0.0,
+      "layer": 12,
+      "mlx_rel_l2": 0.0029773970070939805,
+      "pass": true,
+      "test": "V12.teacher_forced_layer"
+    },
+    {
+      "cpu_max_abs": 0.00390625,
+      "cpu_rel_l2": 0.00027152672424914646,
+      "layer": 13,
+      "mlx_rel_l2": 0.0007747944396571041,
+      "pass": true,
+      "test": "V12.teacher_forced_layer"
+    },
+    {
+      "cpu_max_abs": 0.043701171875,
+      "cpu_rel_l2": 0.0024224593994211603,
+      "layer": 14,
+      "mlx_rel_l2": 0.002589611377630215,
+      "pass": false,
+      "test": "V12.teacher_forced_layer"
+    },
+    {
+      "cpu_max_abs": 0.0,
+      "cpu_rel_l2": 0.0,
+      "layer": 15,
+      "mlx_rel_l2": 0.00010345179989617929,
+      "pass": true,
+      "test": "V12.teacher_forced_layer"
+    },
+    {
+      "cpu_max_abs": 0.00390625,
+      "cpu_rel_l2": 0.0001746721264437416,
+      "layer": 16,
+      "mlx_rel_l2": 0.0016840599888240724,
+      "pass": true,
+      "test": "V12.teacher_forced_layer"
+    },
+    {
+      "cpu_max_abs": 0.015625,
+      "cpu_rel_l2": 0.0004423743903196547,
+      "layer": 17,
+      "mlx_rel_l2": 0.004583767368363997,
+      "pass": true,
+      "test": "V12.teacher_forced_layer"
+    },
+    {
+      "cpu_max_abs": 0.015625,
+      "cpu_rel_l2": 0.00023225826086966717,
+      "layer": 18,
+      "mlx_rel_l2": 0.0025185182541369493,
+      "pass": true,
+      "test": "V12.teacher_forced_layer"
+    },
+    {
+      "cpu_max_abs": 0.0068359375,
+      "cpu_rel_l2": 0.00024251455588159197,
+      "layer": 19,
+      "mlx_rel_l2": 0.00019327929715512964,
+      "pass": true,
+      "test": "V12.teacher_forced_layer"
+    },
+    {
+      "cpu_max_abs": 0.00390625,
+      "cpu_rel_l2": 0.00018205083338760408,
+      "layer": 20,
+      "mlx_rel_l2": 0.0005696215531726768,
+      "pass": true,
+      "test": "V12.teacher_forced_layer"
+    },
+    {
+      "cpu_max_abs": 0.0078125,
+      "cpu_rel_l2": 0.0003073400946562927,
+      "layer": 21,
+      "mlx_rel_l2": 0.005968004213478559,
+      "pass": true,
+      "test": "V12.teacher_forced_layer"
+    },
+    {
+      "cpu_max_abs": 0.03125,
+      "cpu_rel_l2": 0.0005781983497950865,
+      "layer": 22,
+      "mlx_rel_l2": 0.011449066517882,
+      "pass": false,
+      "test": "V12.teacher_forced_layer"
+    },
+    {
+      "cpu_max_abs": 0.015625,
+      "cpu_rel_l2": 0.00020339680699302913,
+      "layer": 23,
+      "mlx_rel_l2": 0.0006736325127583405,
+      "pass": true,
+      "test": "V12.teacher_forced_layer"
+    },
+    {
+      "cpu_max_abs": 0.015625,
+      "cpu_rel_l2": 0.0002327611111990171,
+      "layer": 24,
+      "mlx_rel_l2": 0.00076742597907527,
+      "pass": true,
+      "test": "V12.teacher_forced_layer"
+    },
+    {
+      "cpu_max_abs": 0.123046875,
+      "cpu_rel_l2": 0.002679594055229758,
+      "layer": 25,
+      "mlx_rel_l2": 0.00188192208936688,
+      "pass": false,
+      "test": "V12.teacher_forced_layer"
+    },
+    {
+      "cpu_max_abs": 0.03125,
+      "cpu_rel_l2": 0.00025054364123808476,
+      "layer": 26,
+      "mlx_rel_l2": 0.0025484694838388455,
+      "pass": true,
+      "test": "V12.teacher_forced_layer"
+    },
+    {
+      "cpu_max_abs": 0.015625,
+      "cpu_rel_l2": 0.0001633317717268857,
+      "layer": 27,
+      "mlx_rel_l2": 0.00017188447096514847,
+      "pass": true,
+      "test": "V12.teacher_forced_layer"
+    },
+    {
+      "cpu_max_abs": 0.03125,
+      "cpu_rel_l2": 0.00015679082336398094,
+      "layer": 28,
+      "mlx_rel_l2": 0.000493562621673023,
+      "pass": true,
+      "test": "V12.teacher_forced_layer"
+    },
+    {
+      "cpu_max_abs": 0.03125,
+      "cpu_rel_l2": 0.00013731665173791666,
+      "layer": 29,
+      "mlx_rel_l2": 0.0004387780017997238,
+      "pass": true,
+      "test": "V12.teacher_forced_layer"
+    },
+    {
+      "cpu_max_abs": 0.03125,
+      "cpu_rel_l2": 0.0002461185873398381,
+      "layer": 30,
+      "mlx_rel_l2": 0.001413151517099492,
+      "pass": true,
+      "test": "V12.teacher_forced_layer"
+    },
+    {
+      "cpu_max_abs": 0.0,
+      "cpu_rel_l2": 0.0,
+      "layer": 31,
+      "mlx_rel_l2": 0.0001112955165218954,
+      "pass": true,
+      "test": "V12.teacher_forced_layer"
+    },
+    {
+      "cpu_max_abs": 0.16796875,
+      "cpu_rel_l2": 0.0021870984673635144,
+      "layer": 32,
+      "mlx_rel_l2": 0.0028430500820919666,
+      "pass": false,
+      "test": "V12.teacher_forced_layer"
+    },
+    {
+      "cpu_max_abs": 0.015625,
+      "cpu_rel_l2": 0.000055812195048920734,
+      "layer": 33,
+      "mlx_rel_l2": 0.002884798830790398,
+      "pass": true,
+      "test": "V12.teacher_forced_layer"
+    },
+    {
+      "cpu_max_abs": 0.015625,
+      "cpu_rel_l2": 0.0000420304925825238,
+      "layer": 34,
+      "mlx_rel_l2": 0.00033084532230803705,
+      "pass": true,
+      "test": "V12.teacher_forced_layer"
+    },
+    {
+      "cpu_max_abs": 0.0625,
+      "cpu_rel_l2": 0.00012971182665332917,
+      "layer": 35,
+      "mlx_rel_l2": 0.0001240945290739052,
+      "pass": true,
+      "test": "V12.teacher_forced_layer"
+    },
+    {
+      "cpu_max_abs": 0.0625,
+      "cpu_rel_l2": 0.0001427364522894613,
+      "layer": 36,
+      "mlx_rel_l2": 0.0032694553131752367,
+      "pass": true,
+      "test": "V12.teacher_forced_layer"
+    },
+    {
+      "cpu_max_abs": 0.0625,
+      "cpu_rel_l2": 0.00007063338201394827,
+      "layer": 37,
+      "mlx_rel_l2": 0.0003336018141727733,
+      "pass": true,
+      "test": "V12.teacher_forced_layer"
+    },
+    {
+      "cpu_max_abs": 0.0625,
+      "cpu_rel_l2": 0.00006627162479378265,
+      "layer": 38,
+      "mlx_rel_l2": 0.00037116295987617363,
+      "pass": true,
+      "test": "V12.teacher_forced_layer"
+    },
+    {
+      "cpu_max_abs": 0.03125,
+      "cpu_rel_l2": 0.00008127252425769027,
+      "layer": 39,
+      "mlx_rel_l2": 0.00018312996003512147,
+      "pass": true,
+      "test": "V12.teacher_forced_layer"
+    }
+  ],
+  "pass": false,
+  "test": "V12.teacher_forced_layers"
+}

@@ -238,3 +238,5 @@
 12-13 08:11 V12 worker#2 nvidia/moonshotai/kimi-k3.1-pro
 12-13 08:33 driver_v1 parent stopped (V12 subshell keeps running to completion); stage G (V14->V15->V16a, no dep on V12) started in parallel via chain_v1.sh
 12-13 08:33 chain_v1 start: V14 V15 V16a
+12-13 08:33 V14 worker#1 nvidia/moonshotai/kimi-k3.1-pro
+12-13 10:37 V14 stuck: Kimi 429/503 overload for ~1h (worker in retry loop, 12 edits kept) -> chain_v1 stopped, V14 handed to Antigravity via Orca; V15/V16a relaunch after V14 PASS
