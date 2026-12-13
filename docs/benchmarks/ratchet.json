@@ -1,5 +1,5 @@
 {
-  "description": "Ratchet de m\u00e9tricas do engine Rust Qwen4 (Emenda E1/E2). 'best' \u00e9 o limite atual: nunca piorar, sempre melhorar. Ponto de partida = piso do MLX (P3) e resultados aprovados por juiz. Atualizar s\u00f3 com `ratchet.py update` ap\u00f3s gate+juiz verdes. TODAS as m\u00e9tricas bloqueiam s\u00f3 contra o best DA M\u00c1QUINA (by_machine[id]); best_global_informational (melhor entre m\u00e1quinas) nunca bloqueia (E2.2). kind_class: perf|correctness. Bests de desempenho s\u00f3 sobem medidos na tomada (AC).",
+  "description": "Ratchet de métricas do engine Rust Qwen4 (Emenda E1/E2). 'best' é o limite atual: nunca piorar, sempre melhorar. Ponto de partida = piso do MLX (P3) e resultados aprovados por juiz. Atualizar só com `ratchet.py update` após gate+juiz verdes. TODAS as métricas bloqueiam só contra o best DA MÁQUINA (by_machine[id]); best_global_informational (melhor entre máquinas) nunca bloqueia (E2.2). kind_class: perf|correctness. Bests de desempenho só sobem medidos na tomada (AC).",
   "metrics": [
     {
       "name": "S5a.P3.mean_kl_eligible_vs_mlx",
@@ -20,7 +20,7 @@
           "history": [
             {
               "date": "2026-12-11T19:45",
-              "rebase": "Emenda E1.2: base mudou de todas as posi\u00e7\u00f5es (0.172821) para posi\u00e7\u00f5es eleg\u00edveis; mesmo forward, sem piora",
+              "rebase": "Emenda E1.2: base mudou de todas as posições (0.172821) para posições elegíveis; mesmo forward, sem piora",
               "from": 0.172821,
               "to": 0.1777126187962956
             }
@@ -750,7 +750,7 @@
       ],
       "direction": "max",
       "eps": 1e-06,
-      "note": "Concord\u00e2ncia de top-1 dos logits de draft depth 1 (teacher-forced, P3, 156 posi\u00e7\u00f5es) contra a captura MTPLX eager, nas 139 posi\u00e7\u00f5es eleg\u00edveis (margem >= 2 ULP bf16). Piso da fatia: 0.97.",
+      "note": "Concordância de top-1 dos logits de draft depth 1 (teacher-forced, P3, 156 posições) contra a captura MTPLX eager, nas 139 posições elegíveis (margem >= 2 ULP bf16). Piso da fatia: 0.97.",
       "scope": "machine",
       "by_machine": {
         "05f31e0b530b": {
@@ -771,7 +771,7 @@
       ],
       "direction": "min",
       "eps": 1e-06,
-      "note": "KL m\u00e9dio (refer\u00eancia -> candidato) dos logits de draft depth 1 teacher-forced contra a captura MTPLX eager. Limite da fatia: 1e-2.",
+      "note": "KL médio (referência -> candidato) dos logits de draft depth 1 teacher-forced contra a captura MTPLX eager. Limite da fatia: 1e-2.",
       "scope": "machine",
       "by_machine": {
         "05f31e0b530b": {
@@ -973,7 +973,7 @@
       },
       "kind_class": "perf",
       "best_global_informational": 384.6569555807994,
-      "eps_note": "Emenda E5 (12-13): ru\u00eddo de m\u00e1quina, A/B c\u00f3digo id\u00eantico"
+      "eps_note": "Emenda E5 (12-13): ruído de máquina, A/B código idêntico"
     },
     {
       "direction": "min",
@@ -1188,7 +1188,7 @@
       ],
       "direction": "min",
       "eps": 0.0,
-      "note": "informativo: GPU \u00d7 dumps MLX (global_prefill_logits)",
+      "note": "informativo: GPU × dumps MLX (global_prefill_logits)",
       "scope": "machine",
       "by_machine": {
         "05f31e0b530b": {
@@ -1262,7 +1262,7 @@
     {
       "direction": "max",
       "eps": 0.0,
-      "file": "docs/tasks/TASK-003-artifacts/bench_V9.json",
+      "file": "docs/tasks/TASK-003-artifacts/bench_V11b.json",
       "kind": "path",
       "name": "V9.metal.decode_tok_s",
       "path": [
@@ -1272,8 +1272,15 @@
       "scope": "machine",
       "by_machine": {
         "05f31e0b530b": {
-          "best": 51.0481912145854,
-          "history": []
+          "best": 65.71789306331867,
+          "history": [
+            {
+              "date": "2026-12-13T07:10",
+              "from": 51.0481912145854,
+              "to": 65.71789306331867,
+              "note": "decode com fusões (V11b); métrica passa a ler bench_V11b.json"
+            }
+          ]
         }
       },
       "kind_class": "perf",
@@ -1556,7 +1563,7 @@
     }
   ],
   "targets": {
-    "description": "Meta final (V1, gate oficial): tok_s_engine >= 0.95 x MTPLX no mesmo decode_bench (docs/benchmarks/2026-12-10-decode-referencia.md). N\u00e3o \u00e9 gate do MVP-\u03b1 (CPU); vira gate na rota GPU (Fase 4) + MTP (Fase 5). As m\u00e9tricas S8.* do ratchet medem o progresso rumo a estes alvos. N\u00fameros do MTPLX medidos na m\u00e1quina 05f31e0b530b (M3 Max 48GB, GPU 40 cores, macOS 27, AC). Em outra m\u00e1quina, re-medir o MTPLX (decode_bench frio) antes de comparar.",
+    "description": "Meta final (V1, gate oficial): tok_s_engine >= 0.95 x MTPLX no mesmo decode_bench (docs/benchmarks/2026-12-10-decode-referencia.md). Não é gate do MVP-α (CPU); vira gate na rota GPU (Fase 4) + MTP (Fase 5). As métricas S8.* do ratchet medem o progresso rumo a estes alvos. Números do MTPLX medidos na máquina 05f31e0b530b (M3 Max 48GB, GPU 40 cores, macOS 27, AC). Em outra máquina, re-medir o MTPLX (decode_bench frio) antes de comparar.",
     "mtplx_reference": {
       "decode_off_tok_s": 101.1,
       "decode_thinking_low_tok_s": 88.9,
