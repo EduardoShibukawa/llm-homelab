@@ -8,14 +8,14 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Instant;
 
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, ensure};
 use gpu::harness::{ParityRow, Tier, compare, write_json};
 use gpu::mtp::MtpHead as GpuMtpHead;
 use harness_io::metrics::{max_abs, rel_l2};
 use harness_io::npy::{read_npy_f32, read_npy_i64};
 use model::kvcache::KvCache;
 use model::model40::embed_tokens;
-use model::mtp::{MTP_HIDDEN, MTP_WIDENED, MtpHead as CpuMtpHead, MtpPrepare};
+use model::mtp::{MTP_WIDENED, MtpHead as CpuMtpHead, MtpPrepare};
 use model::precision::Precision;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -82,7 +82,11 @@ fn pending_path() -> PathBuf {
 
 fn read_ids(path: &Path) -> Result<Vec<u32>> {
     let (ids, shape) = read_npy_i64(path).with_context(|| format!("read {}", path.display()))?;
-    ensure!(shape.len() == 1 && !ids.is_empty(), "{} must be a non-empty [S]", path.display());
+    ensure!(
+        shape.len() == 1 && !ids.is_empty(),
+        "{} must be a non-empty [S]",
+        path.display()
+    );
     ids.into_iter()
         .map(|id| u32::try_from(id).with_context(|| format!("token id {id} does not fit u32")))
         .collect()
@@ -90,14 +94,21 @@ fn read_ids(path: &Path) -> Result<Vec<u32>> {
 
 fn read_f32(path: &Path, expected: &[usize]) -> Result<Vec<f32>> {
     let (values, shape) = read_npy_f32(path).with_context(|| format!("read {}", path.display()))?;
-    ensure!(shape == expected, "{} has shape {shape:?}, expected {expected:?}", path.display());
+    ensure!(
+        shape == expected,
+        "{} has shape {shape:?}, expected {expected:?}",
+        path.display()
+    );
     Ok(values)
 }
 
 fn teacher_data() -> Result<(Vec<f32>, Vec<u32>)> {
     let dumps = dumps_path()?;
     let ids = read_ids(&dumps.join("next_token_ids.npy"))?;
-    ensure!(ids.len() == EXPECTED_POSITIONS, "P3 MTP capture must contain {EXPECTED_POSITIONS} positions");
+    ensure!(
+        ids.len() == EXPECTED_POSITIONS,
+        "P3 MTP capture must contain {EXPECTED_POSITIONS} positions"
+    );
     let widened = read_f32(&dumps.join("widened.npy"), &[ids.len(), MTP_WIDENED])?;
     Ok((widened, ids))
 }
@@ -114,7 +125,11 @@ fn greedy_token(logits: &[f32]) -> Result<u32> {
 }
 
 fn on_ac_power() -> Result<bool> {
-    let output = Command::new("pmset").arg("-g").arg("batt").output().context("run pmset -g batt")?;
+    let output = Command::new("pmset")
+        .arg("-g")
+        .arg("batt")
+        .output()
+        .context("run pmset -g batt")?;
     ensure!(output.status.success(), "pmset -g batt failed");
     Ok(String::from_utf8_lossy(&output.stdout).contains("AC Power"))
 }
@@ -122,7 +137,11 @@ fn on_ac_power() -> Result<bool> {
 fn median(values: impl IntoIterator<Item = f64>) -> Result<f64> {
     let mut values = values.into_iter().collect::<Vec<_>>();
     ensure!(!values.is_empty(), "median requires at least one value");
-    ensure!(values.iter().all(|value| value.is_finite() && *value >= 0.0));
+    ensure!(
+        values
+            .iter()
+            .all(|value| value.is_finite() && *value >= 0.0)
+    );
     values.sort_by(f64::total_cmp);
     let middle = values.len() / 2;
     if values.len() % 2 == 0 {
@@ -155,7 +174,10 @@ fn run_child() -> Result<()> {
     let ac = on_ac_power()?;
     ensure!(ac, "V13b performance metrics must be measured on AC power");
     let (widened, ids) = teacher_data()?;
-    ensure!(ids.len() > BENCH_DRAFTS, "not enough P3 rows for the draft benchmark");
+    ensure!(
+        ids.len() > BENCH_DRAFTS,
+        "not enough P3 rows for the draft benchmark"
+    );
     let mut head = GpuMtpHead::open(pack_path()?)?;
 
     let warmup_started = Instant::now();
@@ -210,7 +232,8 @@ fn run_bench(parity_pass: bool) -> Result<(f64, f64, f64, bool)> {
     let process_id = std::process::id();
     let mut runs = Vec::new();
     for repetition in 0..REPETITIONS {
-        let run_path = std::env::temp_dir().join(format!("llmh-v13b-bench-{process_id}-{repetition}.json"));
+        let run_path =
+            std::env::temp_dir().join(format!("llmh-v13b-bench-{process_id}-{repetition}.json"));
         let _ = std::fs::remove_file(&run_path);
         let output = Command::new(&executable)
             .arg(TEST_NAME)
@@ -225,7 +248,11 @@ fn run_bench(parity_pass: bool) -> Result<(f64, f64, f64, bool)> {
         let stderr = String::from_utf8_lossy(&output.stderr);
         print!("{stdout}");
         eprint!("{stderr}");
-        ensure!(output.status.success(), "V13b bench child {repetition} failed: {}", output.status);
+        ensure!(
+            output.status.success(),
+            "V13b bench child {repetition} failed: {}",
+            output.status
+        );
         let measurement: RunMeasurement = serde_json::from_slice(
             &std::fs::read(&run_path).with_context(|| format!("read {}", run_path.display()))?,
         )?;
@@ -237,7 +264,9 @@ fn run_bench(parity_pass: bool) -> Result<(f64, f64, f64, bool)> {
     let draft_ms = median(runs.iter().map(|run| run.draft_ms_median))?;
     let gpu_ms = median(runs.iter().map(|run| run.gpu_ms_median))?;
     let pass = runs.len() == REPETITIONS
-        && runs.iter().all(|run| run.one_command_buffer_per_draft && run.on_ac_power)
+        && runs
+            .iter()
+            .all(|run| run.one_command_buffer_per_draft && run.on_ac_power)
         && draft_ms <= budget_ms;
     let document = serde_json::json!({
         "test": "v13b_mtp_bench",
@@ -295,6 +324,50 @@ fn run_bench(parity_pass: bool) -> Result<(f64, f64, f64, bool)> {
 }
 
 #[test]
+#[ignore = "temporary V13b layer diagnostic"]
+fn v13b_debug_first_layer() -> Result<()> {
+    let (widened, ids) = teacher_data()?;
+    let pack = loader::Pack::open(pack_path()?)?;
+    let embedding = embed_tokens(&pack, &ids[..1])?;
+    let prepared = MtpPrepare::load(&pack)?.prepare(&widened[..MTP_WIDENED], &embedding, 1)?;
+    let attn_hc = model::hc::HcWeights::load_with_prefix(&pack, model::mtp::MTP_LAYER_PREFIX, "attn")?;
+    let mlp_hc = model::hc::HcWeights::load_with_prefix(&pack, model::mtp::MTP_LAYER_PREFIX, "mlp")?;
+    let qsa = model::qsa::Qsa::new_with_prefix(&pack, model::mtp::MTP_ATTN_PREFIX, model::mtp::MTP_GROUP_SIZE)?;
+    let moe = model::moe_block::MoeWeights::open_with_prefix(
+        &pack,
+        model::mtp::MTP_MLP_PREFIX,
+        model::mtp::MTP_GROUP_SIZE,
+        model::mtp::MTP_DENSE_GROUP_SIZE,
+        Precision::Bf16Emu,
+    )?;
+    let (mixed, inject) = model::hc::hc_read_with_precision(&attn_hc, &prepared, 1, Precision::Bf16Emu)?;
+    let mut cache = KvCache::new(model::qsa::NUM_KV_HEADS, model::qsa::HEAD_DIM)?;
+    let qsa_out = qsa.forward_with_precision(&mixed, 1, &mut cache, Precision::Bf16Emu)?.output;
+    let hyper = model::hc::hc_write(&prepared, &qsa_out, &inject, 4, 2048)?;
+    let (mixed2, inject2) = model::hc::hc_read_with_precision(&mlp_hc, &hyper, 1, Precision::Bf16Emu)?;
+    let expected_moe = moe.forward(&mixed2, 1)?;
+    let expected_h = model::hc::hc_write(&hyper, &expected_moe.y, &inject2, 4, 2048)?;
+
+    let mut gpu = GpuMtpHead::open(pack_path()?)?;
+    let actual_h = gpu.update_history(&widened[..MTP_WIDENED], &ids[..1])?;
+    let actual_mixed = gpu.last_mlp_mixed();
+    let actual_moe = gpu.last_moe_output();
+    let actual_routing = gpu.last_moe_routing();
+    println!("DEBUG qsa_out_to_mlp_mixed rel_l2={} max_abs={}", rel_l2(&mixed2, &actual_mixed), max_abs(&mixed2, &actual_mixed));
+    println!("DEBUG moe rel_l2={} max_abs={}", rel_l2(&expected_moe.y, &actual_moe), max_abs(&expected_moe.y, &actual_moe));
+    println!("DEBUG final rel_l2={} max_abs={}", rel_l2(&expected_h, &actual_h), max_abs(&expected_h, &actual_h));
+    println!("DEBUG expected route {:?} / {:?}", expected_moe.routing.execution_idx, expected_moe.routing.execution_weights);
+    println!("DEBUG actual route {:?} / {:?}", actual_routing.execution_idx, actual_routing.execution_weights);
+    println!("DEBUG router probs rel_l2={} max_abs={}", rel_l2(&expected_moe.routing.router_probs, gpu_moe_probs(&gpu)), max_abs(&expected_moe.routing.router_probs, gpu_moe_probs(&gpu)));
+    Ok(())
+}
+
+fn gpu_moe_probs(_head: &GpuMtpHead) -> Vec<f32> {
+    // Placeholder replaced below by the public diagnostic getter.
+    Vec::new()
+}
+
+#[test]
 #[ignore = "requires the real aligned pack, MTP capture, release mode, AC power and the pack lock"]
 fn v13b_mtp_gate() -> Result<()> {
     if std::env::var_os(CHILD_ENV).is_some() {
@@ -311,18 +384,35 @@ fn v13b_mtp_gate() -> Result<()> {
     // Preparation diagnostics on the first real position, with the same M=1
     // dispatch as a draft (fc_hidden has four rows, one per HC substream).
     let embedding = embed_tokens(&pack, &ids[..1])?;
-    let expected_prepare = MtpPrepare::load(&pack)?.prepare_parts(
-        &widened[..MTP_WIDENED],
-        &embedding,
-        1,
-    )?;
+    let expected_prepare =
+        MtpPrepare::load(&pack)?.prepare_parts(&widened[..MTP_WIDENED], &embedding, 1)?;
     let actual_prepare = gpu.prepare(&widened[..MTP_WIDENED], ids[0])?;
     let prepare_pairs = [
-        ("hidden_norm", &expected_prepare.hidden_norm, &actual_prepare.hidden_norm),
-        ("embedding_norm", &expected_prepare.embedding_norm, &actual_prepare.embedding_norm),
-        ("hidden_proj", &expected_prepare.hidden_proj, &actual_prepare.hidden_proj),
-        ("embedding_proj", &expected_prepare.embedding_proj, &actual_prepare.embedding_proj),
-        ("prepared", &expected_prepare.prepared, &actual_prepare.prepared),
+        (
+            "hidden_norm",
+            &expected_prepare.hidden_norm,
+            &actual_prepare.hidden_norm,
+        ),
+        (
+            "embedding_norm",
+            &expected_prepare.embedding_norm,
+            &actual_prepare.embedding_norm,
+        ),
+        (
+            "hidden_proj",
+            &expected_prepare.hidden_proj,
+            &actual_prepare.hidden_proj,
+        ),
+        (
+            "embedding_proj",
+            &expected_prepare.embedding_proj,
+            &actual_prepare.embedding_proj,
+        ),
+        (
+            "prepared",
+            &expected_prepare.prepared,
+            &actual_prepare.prepared,
+        ),
     ];
     let mut prepare_results = Vec::new();
     for (name, reference, candidate) in prepare_pairs {
@@ -391,7 +481,9 @@ fn v13b_mtp_gate() -> Result<()> {
     let top1_agreement = top1_matched as f64 / ids.len() as f64;
     let top1_pass = top1_agreement >= TOP1_LIMIT;
     if !top1_pass {
-        failures.push(format!("top-1 agreement {top1_agreement:.6} < {TOP1_LIMIT}"));
+        failures.push(format!(
+            "top-1 agreement {top1_agreement:.6} < {TOP1_LIMIT}"
+        ));
     }
     println!(
         "{}",
@@ -424,8 +516,8 @@ fn v13b_mtp_gate() -> Result<()> {
     for row in 0..ids.len() {
         let input = &widened[row * MTP_WIDENED..(row + 1) * MTP_WIDENED];
         let repeat = gpu.draft(input, ids[row])?;
-        deterministic &= repeat.logits.as_slice()
-            == &candidate_logits[row * vocab..(row + 1) * vocab];
+        deterministic &=
+            repeat.logits.as_slice() == &candidate_logits[row * vocab..(row + 1) * vocab];
         deterministic &= repeat.h_pre_mixer.as_slice()
             == &candidate_hidden[row * MTP_WIDENED..(row + 1) * MTP_WIDENED];
     }
@@ -453,7 +545,8 @@ fn v13b_mtp_gate() -> Result<()> {
         let expected = cpu.forward(input, &ids[row..row + 1], &mut cache)?;
         expected_history.extend_from_slice(&expected.h_pre_mixer);
     }
-    let actual_history = gpu.update_history(&widened[..HISTORY_ROWS * MTP_WIDENED], &ids[..HISTORY_ROWS])?;
+    let actual_history =
+        gpu.update_history(&widened[..HISTORY_ROWS * MTP_WIDENED], &ids[..HISTORY_ROWS])?;
     let history_error = rel_l2(&expected_history, &actual_history);
     let expected_next = cpu.forward(
         &widened[HISTORY_ROWS * MTP_WIDENED..(HISTORY_ROWS + 1) * MTP_WIDENED],
@@ -464,7 +557,8 @@ fn v13b_mtp_gate() -> Result<()> {
         &widened[HISTORY_ROWS * MTP_WIDENED..(HISTORY_ROWS + 1) * MTP_WIDENED],
         ids[HISTORY_ROWS],
     )?;
-    let history_next_top1 = greedy_token(&expected_next.logits)? == greedy_token(&actual_next.logits)?;
+    let history_next_top1 =
+        greedy_token(&expected_next.logits)? == greedy_token(&actual_next.logits)?;
     let history_pass = history_error <= LAYER_REL_L2_LIMIT
         && history_next_top1
         && gpu.cache_len() == HISTORY_ROWS + 1;
@@ -475,7 +569,10 @@ fn v13b_mtp_gate() -> Result<()> {
         ));
     }
     gpu.truncate_history(2)?;
-    ensure!(gpu.cache_len() == 2, "truncate_history did not update the cache length");
+    ensure!(
+        gpu.cache_len() == 2,
+        "truncate_history did not update the cache length"
+    );
     println!(
         "{}",
         serde_json::to_string(&serde_json::json!({
@@ -524,7 +621,9 @@ fn v13b_mtp_gate() -> Result<()> {
 
     let (draft_ms, gpu_ms, budget_ms, bench_pass) = run_bench(parity_pass)?;
     if !bench_pass {
-        failures.push(format!("draft median {draft_ms:.3} ms exceeds {budget_ms:.3} ms"));
+        failures.push(format!(
+            "draft median {draft_ms:.3} ms exceeds {budget_ms:.3} ms"
+        ));
     }
     println!(
         "{}",

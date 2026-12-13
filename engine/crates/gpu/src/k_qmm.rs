@@ -154,8 +154,7 @@ fn validate_qmm(mat: &Qmat, x: &BufView, y: &BufView, rows: usize) -> Result<()>
         y.elements()
     );
     ensure!(
-        x.element_len_bytes() == x.elements() * 4
-            && y.element_len_bytes() == y.elements() * 4,
+        x.element_len_bytes() == x.elements() * 4 && y.element_len_bytes() == y.elements() * 4,
         "qmm usa views f32 para x/y"
     );
     ensure!(
@@ -219,7 +218,13 @@ fn dispatch_qmm_tiled(
 /// Direct `affine_qmm_t`: one BF16 output after a sequential f32 k chain.
 /// This is the low-level kernel; [`quantized_matmul`] selects split-k when the
 /// MLX dispatcher requires it.
-pub fn qmm(rec: &mut Recorder<'_>, mat: &Qmat, x: &BufView, y: &BufView, rows: usize) -> Result<()> {
+pub fn qmm(
+    rec: &mut Recorder<'_>,
+    mat: &Qmat,
+    x: &BufView,
+    y: &BufView,
+    rows: usize,
+) -> Result<()> {
     validate_qmm(mat, x, y, rows)?;
     dispatch_qmm_tiled(rec, mat, x, y, rows, 1)
 }
@@ -237,7 +242,11 @@ pub fn qmm_splitk(
 ) -> Result<usize> {
     validate_qmm(mat, x, y, rows)?;
     let split_k = choose_split_k(rows, mat.out, mat.input, mat.group_size);
-    ensure!(split_k > 1, "{}: dispatcher escolheu qmm direto (split_k=1)", mat.weight.name);
+    ensure!(
+        split_k > 1,
+        "{}: dispatcher escolheu qmm direto (split_k=1)",
+        mat.weight.name
+    );
     ensure!(
         split_k <= MAX_SPLIT_K,
         "{}: split_k={split_k} acima do caminho col_reduce implementado ({MAX_SPLIT_K})",
@@ -262,7 +271,10 @@ pub fn qmm_splitk(
     );
     rec.dispatch(
         &PipelineKey::new(QMM_SPLITK_REDUCE),
-        &[(partials.buffer(), partials.offset()), (y.buffer(), y.offset())],
+        &[
+            (partials.buffer(), partials.offset()),
+            (y.buffer(), y.offset()),
+        ],
         &[rows as u32, mat.out as u32, split_k as u32],
         2,
         splitk_reduce_shape(output_elements),
@@ -335,8 +347,7 @@ pub fn gather_qmm_rhs(
         y.elements()
     );
     ensure!(
-        x.element_len_bytes() == x.elements() * 4
-            && y.element_len_bytes() == y.elements() * 4,
+        x.element_len_bytes() == x.elements() * 4 && y.element_len_bytes() == y.elements() * 4,
         "gather_qmm_rhs usa views f32 para x/y"
     );
     ensure!(
@@ -393,7 +404,10 @@ mod tests {
         ];
         for (rows, out, input, gs, expected) in cases {
             assert_eq!(choose_split_k(rows, out, input, gs), expected);
-            assert_eq!(model::mlx_emu::qk::choose_split_k(rows, out, input, gs), expected);
+            assert_eq!(
+                model::mlx_emu::qk::choose_split_k(rows, out, input, gs),
+                expected
+            );
         }
     }
 
@@ -416,8 +430,13 @@ mod tests {
     #[test]
     fn source_has_all_paths_and_no_forbidden_hardware_or_atomics() {
         for name in [
-            QMM_Q4, QMM_Q8, QMM_SPLITK_Q4, QMM_SPLITK_Q8, QMM_SPLITK_REDUCE,
-            GATHER_RHS_Q4, GATHER_RHS_Q8,
+            QMM_Q4,
+            QMM_Q8,
+            QMM_SPLITK_Q4,
+            QMM_SPLITK_Q8,
+            QMM_SPLITK_REDUCE,
+            GATHER_RHS_Q4,
+            GATHER_RHS_Q8,
         ] {
             assert!(KERNEL_SOURCE.contains(name), "kernel {name} ausente");
         }

@@ -1,0 +1,16 @@
+{
+  "metrics": [
+    {
+      "name": "V8b.qmm_1024_tflops",
+      "file": "docs/tasks/TASK-003-artifacts/bench_V8b.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "V8b.qmm_1024_tflops"
+      ],
+      "direction": "max",
+      "best": 0.9415325154217128,
+      "eps": 0.0
+    }
+  ]
+}

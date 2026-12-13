@@ -1,0 +1,64 @@
+{
+  "metrics": [
+    {
+      "best": 202.98294764307354,
+      "direction": "max",
+      "eps": 0.0,
+      "file": "docs/tasks/TASK-003-artifacts/bench_V11b.json",
+      "kind": "path",
+      "name": "V11b.metal.beff_gbps",
+      "path": [
+        "metrics",
+        "V11b.metal.beff_gbps"
+      ]
+    },
+    {
+      "best": 66.11822398797185,
+      "direction": "max",
+      "eps": 0.0,
+      "file": "docs/tasks/TASK-003-artifacts/bench_V11b.json",
+      "kind": "path",
+      "name": "V9.metal.decode_tok_s",
+      "path": [
+        "metrics",
+        "V9.metal.decode_tok_s"
+      ]
+    },
+    {
+      "best": 0.8620138520326547,
+      "direction": "min",
+      "eps": 0.0,
+      "file": "docs/tasks/TASK-003-artifacts/bench_V7.json",
+      "kind": "path",
+      "name": "V7.sdpa_2pass_over_mlx_floor_max",
+      "path": [
+        "metrics",
+        "V7.sdpa_2pass_over_mlx_floor_max"
+      ]
+    },
+    {
+      "best": 0.0011631254266148913,
+      "direction": "min",
+      "eps": 0.0,
+      "file": "docs/tasks/TASK-003-artifacts/bench_V7.json",
+      "kind": "path",
+      "name": "V7.sdpa_2pass_vs_dense_rel_l2_max",
+      "path": [
+        "metrics",
+        "V7.sdpa_2pass_vs_dense_rel_l2_max"
+      ]
+    },
+    {
+      "best": 0.8104043605373684,
+      "direction": "max",
+      "eps": 0.0,
+      "file": "docs/tasks/TASK-003-artifacts/bench_V11b.json",
+      "kind": "path",
+      "name": "V11b.e3.qmv_wide_q4_m3_over_m1",
+      "path": [
+        "metrics",
+        "V11b.e3.qmv_wide_q4_m3_over_m1"
+      ]
+    }
+  ]
+}

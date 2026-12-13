@@ -1,0 +1,122 @@
+{
+  "all_fused_bit_identical": true,
+  "e3_parity": {
+    "mlx_bit_identical": true,
+    "mlx_literal_bf16_max_ulp": 0,
+    "mlx_literal_bf16_rel_l2": 0.0,
+    "qdot_bf16_max_ulp": 1175,
+    "qdot_bf16_mismatch_frac": 0.7730712890625,
+    "qdot_bf16_rel_l2": 0.008183199787782619,
+    "qdot_bit_identical": true
+  },
+  "e4": {
+    "V7.sdpa_2pass_over_mlx_floor_max": 0.8620138520326547,
+    "V7.sdpa_2pass_vs_dense_rel_l2_max": 0.0011631254266148913,
+    "factor_limit": 1.0,
+    "pass": true
+  },
+  "fusion_counts": {
+    "dispatches_after": 866,
+    "dispatches_before": 2052,
+    "gdn_out": 30,
+    "gdn_pre": 30,
+    "hc_read": 81,
+    "lm_head_argmax": 1,
+    "moe_gate_up": 40,
+    "moe_router": 40,
+    "moe_shared": 40
+  },
+  "lm_head_topk_exact_match": true,
+  "pass": false,
+  "per_fusion_parity": [
+    {
+      "max_ulp_bf16": 0,
+      "mismatch_frac": 0.0,
+      "name": "gdn_pre",
+      "pass": true,
+      "rel_l2": 0.0,
+      "tier": "Tier { kind: Linear, mismatch_frac_limit: 0.001, rel_l2_limit: Some(0.003), max_ulp_bf16: 1 }",
+      "tokens_matched": 5,
+      "tokens_total": 5,
+      "top1_match": true
+    },
+    {
+      "max_ulp_bf16": 1529,
+      "mismatch_frac": 0.975366462628866,
+      "name": "gdn_out",
+      "pass": false,
+      "rel_l2": 0.07866312123007543,
+      "tier": "Tier { kind: Linear, mismatch_frac_limit: 0.001, rel_l2_limit: Some(0.003), max_ulp_bf16: 1 }",
+      "tokens_matched": 5,
+      "tokens_total": 5,
+      "top1_match": true
+    },
+    {
+      "max_ulp_bf16": 0,
+      "mismatch_frac": 0.0,
+      "name": "hc_read",
+      "pass": true,
+      "rel_l2": 0.0,
+      "tier": "Tier { kind: Linear, mismatch_frac_limit: 0.001, rel_l2_limit: Some(0.003), max_ulp_bf16: 1 }",
+      "tokens_matched": 5,
+      "tokens_total": 5,
+      "top1_match": true
+    },
+    {
+      "max_ulp_bf16": 0,
+      "mismatch_frac": 0.0,
+      "name": "moe_router",
+      "pass": true,
+      "rel_l2": 0.0,
+      "tier": "Tier { kind: Exact, mismatch_frac_limit: 0.0, rel_l2_limit: None, max_ulp_bf16: 0 }",
+      "tokens_matched": 5,
+      "tokens_total": 5,
+      "top1_match": true
+    },
+    {
+      "max_ulp_bf16": 0,
+      "mismatch_frac": 0.0,
+      "name": "moe_gate_up",
+      "pass": true,
+      "rel_l2": 0.0,
+      "tier": "Tier { kind: Exact, mismatch_frac_limit: 0.0, rel_l2_limit: None, max_ulp_bf16: 0 }",
+      "tokens_matched": 5,
+      "tokens_total": 5,
+      "top1_match": true
+    },
+    {
+      "max_ulp_bf16": 1563,
+      "mismatch_frac": 0.968298969072165,
+      "name": "moe_shared",
+      "pass": false,
+      "rel_l2": 0.06199331018227996,
+      "tier": "Tier { kind: Exact, mismatch_frac_limit: 0.0, rel_l2_limit: None, max_ulp_bf16: 0 }",
+      "tokens_matched": 5,
+      "tokens_total": 5,
+      "top1_match": true
+    },
+    {
+      "max_ulp_bf16": 0,
+      "mismatch_frac": 0.0,
+      "name": "lm_head_argmax",
+      "pass": true,
+      "rel_l2": 0.0,
+      "tier": "Tier { kind: Exact, mismatch_frac_limit: 0.0, rel_l2_limit: None, max_ulp_bf16: 0 }",
+      "tokens_matched": 5,
+      "tokens_total": 5,
+      "top1_match": true
+    },
+    {
+      "max_ulp_bf16": 1686,
+      "mismatch_frac": 0.973634826030928,
+      "name": "all_fused",
+      "pass": false,
+      "rel_l2": 0.07330433899650168,
+      "tier": "Tier { kind: Linear, mismatch_frac_limit: 0.001, rel_l2_limit: Some(0.003), max_ulp_bf16: 1 }",
+      "tokens_matched": 5,
+      "tokens_total": 5,
+      "top1_match": true
+    }
+  ],
+  "test": "v11b_fused"
+}

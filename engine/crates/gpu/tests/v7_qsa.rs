@@ -123,11 +123,12 @@ const MLX_2PASS_VS_DENSE_FLOOR_V7: [(usize, usize, f64); 9] = [
     (2048, 2, 0.0014202839568630346),
     (2048, 4, 0.0011859018596733005),
 ];
-/// Emenda E4, Revisão R1: o `sdpa_vector_2pass` despachado (kL >= 1.024) passa
-/// se `rel_l2(GPU × dense) <= 2,0 × piso do MLX` do mesmo caso (o ULP × dense é
-/// só reportado), **e** em T1 contra o oráculo estrutural do 2-pass
+/// Emenda E4, Revisão R1 + V11b: o `sdpa_vector_2pass` despachado (kL >= 1.024)
+/// passa se `rel_l2(GPU × dense) <= 1,0 × piso do MLX` do mesmo caso (o ULP ×
+/// dense é só reportado), **e** em T1 contra o oráculo estrutural do 2-pass
 /// (`oracle_sdpa_vector_2pass`). Caso sem piso tabelado = falha.
-const MAX_2PASS_OVER_MLX_FLOOR_V7: f64 = 2.0;
+/// Na V7 o piso provisório era 2,0; na V11b baixou para a meta definitiva 1,0.
+const MAX_2PASS_OVER_MLX_FLOOR_V7: f64 = 1.0;
 
 /// Piso do MLX do caso `(kL, rows)`, se tabelado (E4 R1).
 fn mlx_2pass_floor(key_lens: usize, rows: usize) -> Option<f64> {

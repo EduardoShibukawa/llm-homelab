@@ -1,0 +1,16 @@
+{
+  "metrics": [
+    {
+      "best": 2.2464375,
+      "direction": "min",
+      "eps": 0.0,
+      "file": "docs/tasks/TASK-003-artifacts/bench_V13b.json",
+      "kind": "path",
+      "name": "V13b.mtp_draft_ms",
+      "path": [
+        "metrics",
+        "V13b.mtp_draft_ms"
+      ]
+    }
+  ]
+}

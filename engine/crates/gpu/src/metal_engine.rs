@@ -41,9 +41,10 @@ use crate::blk_qsa::{BlkQsa, QsaWorkspace};
 use crate::blk_top::{ArgmaxScratch, TopHead, TopOutputs};
 use crate::k_attn;
 use crate::k_elem;
+use crate::k_fused::{self, FusionConfig};
 use crate::pack::{GpuPack, GpuTensor};
 
-use self::plan::{DecodePlan, PlePlanSlot};
+use self::plan::{DecodePlan, FusionScratch, FusionStats, PlePlanSlot};
 
 const EMBED_BASE: &str = "language_model.model.embed_tokens";
 const TRUNK_GROUP_SIZE: usize = MOE_GROUP_SIZE;
@@ -251,6 +252,12 @@ impl MetalEngine {
             "embedding vocabulary differs from config"
         );
         let pipelines = pipeline_cache(&ctx).context("compile combined MetalEngine library")?;
+        let fused_chunks = k_fused::lm_head_fused_chunks(top.vocab());
+        let fusion_scratch = FusionScratch {
+            hc_rms: arena.alloc_f32(4)?,
+            top_cand_val: arena.alloc_f32(fused_chunks)?,
+            top_cand_idx: arena.alloc(fused_chunks, ElementType::U32)?,
+        };
 
         // Build the pre-resolved DecodePlan once at load time (zero GPU work).
         let plan = build_decode_plan(
@@ -277,6 +284,8 @@ impl MetalEngine {
             &top,
             &top_outputs,
             &argmax,
+            FusionConfig::all_enabled(),
+            fusion_scratch,
         )
         .context("build pre-resolved DecodePlan")?;
 
@@ -338,6 +347,26 @@ impl MetalEngine {
         }
     }
 
+    /// Reconfigure active V11b kernel fusions in place (for A/B benchmarking
+    /// and per-fusion parity tests).
+    pub fn set_fusion_config(&mut self, config: FusionConfig) -> Result<()> {
+        let plan = self
+            .plan
+            .as_mut()
+            .context("DecodePlan unavailable for fusion reconfiguration")?;
+        plan.rebuild_with_fusions(&self.pipelines, config)
+    }
+
+    /// Active V11b fusion flags.
+    pub fn fusion_config(&self) -> Option<FusionConfig> {
+        self.plan.as_ref().map(DecodePlan::fusion_config)
+    }
+
+    /// Rewrite statistics from the last fusion pass.
+    pub fn fusion_stats(&self) -> Option<&FusionStats> {
+        self.plan.as_ref().map(DecodePlan::fusion_stats)
+    }
+
     /// Static counts from the pre-resolved decode plan.
     pub fn plan_summary(&self) -> Option<PlanSummary> {
         let plan = self.plan.as_ref()?;
@@ -348,6 +377,12 @@ impl MetalEngine {
             dispatches_2pass: plan.dispatches_2pass(),
             qsa_layers: plan.qsa_layer_count(),
         })
+    }
+
+    /// Profile every kernel in the decode plan at `pos0` using GPU timestamps.
+    pub fn profile_decode_kernels(&mut self, pos0: usize) -> Result<Vec<(String, usize, f64)>> {
+        let plan = self.plan.as_mut().context("decode plan missing")?;
+        plan.profile_by_kernel(&self.ctx, &self.pipelines, pos0)
     }
 
     /// Host/GPU accounting for the latest token (one command buffer).
@@ -686,6 +721,8 @@ fn build_decode_plan(
     top: &TopHead,
     top_outputs: &TopOutputs,
     argmax: &ArgmaxScratch,
+    fusion_config: FusionConfig,
+    fusion_scratch: FusionScratch,
 ) -> Result<DecodePlan> {
     scratch_arena.reset();
     let mut cap = Recorder::new_capture(ctx, pipelines);
@@ -763,6 +800,9 @@ fn build_decode_plan(
         [token_slot0.clone(), token_slot1.clone()],
         [qsa_workspace.rope_tables.clone(), rope_slot1.clone()],
         ple_slots,
+        pipelines,
+        fusion_config,
+        fusion_scratch,
     )
 }
 
@@ -882,6 +922,7 @@ fn validate_decode_id(id: u32, history_len: usize, vocab_size: usize) -> Result<
 /// V4b, V5a/V5b, V6, V7 and V8a helpers have region-specific names.
 pub fn kernel_source() -> String {
     let mut source = blk_moe_source();
+    let fused_src = crate::k_fused::kernel_source();
     for text in [
         crate::k_dense::KERNEL_SOURCE,
         crate::blk_hc::KERNEL_SOURCE,
@@ -891,6 +932,7 @@ pub fn kernel_source() -> String {
         crate::k_qmv_wide::KERNEL_SOURCE,
         crate::blk_ple::KERNEL_SOURCE,
         crate::blk_top::KERNEL_SOURCE,
+        fused_src.as_str(),
     ] {
         source.push('\n');
         source.push_str(text);

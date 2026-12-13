@@ -1,0 +1,91 @@
+{
+  "determinism": {
+    "bit_identical": true,
+    "pass": true
+  },
+  "dispatch": "native M=1 for every draft",
+  "elapsed_parity_seconds": 14.536497624999999,
+  "failures": [
+    "MTP layer: global rel_l2=4.893567e-3, worst row=9.051083e-3",
+    "draft logits failed T1: ParityRow { test: \"V13b.draft_logits\", tensor: \"P3 teacher-forced, native M=1, 156 positions\", tier: \"T1\", mismatch_frac: 0.5440771729612741, max_ulp_bf16: 2435, rel_l2: 0.006384510189592364, max_abs: 0.15625, pass: false }",
+    "top-1 agreement 0.987179 < 0.99",
+    "update_history: rel_l2=4.159984e-3, next top1=true, cache=5"
+  ],
+  "mtp_layer": {
+    "limit": 0.002,
+    "pass": false,
+    "rel_l2": 0.004893567265100645,
+    "worst_row_rel_l2": 0.009051083348714167
+  },
+  "pass": false,
+  "positions": 156,
+  "prepare": [
+    {
+      "limit": 0.002,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "hidden_norm",
+      "test": "V13b.prepare"
+    },
+    {
+      "limit": 0.002,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "embedding_norm",
+      "test": "V13b.prepare"
+    },
+    {
+      "limit": 0.002,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "hidden_proj",
+      "test": "V13b.prepare"
+    },
+    {
+      "limit": 0.002,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "embedding_proj",
+      "test": "V13b.prepare"
+    },
+    {
+      "limit": 0.002,
+      "max_abs": 0.0,
+      "pass": true,
+      "rel_l2": 0.0,
+      "tensor": "prepared",
+      "test": "V13b.prepare"
+    }
+  ],
+  "rows": [
+    {
+      "max_abs": 0.15625,
+      "max_ulp_bf16": 2435,
+      "mismatch_frac": 0.5440771729612741,
+      "pass": false,
+      "rel_l2": 0.006384510189592364,
+      "tensor": "P3 teacher-forced, native M=1, 156 positions",
+      "test": "V13b.draft_logits",
+      "tier": "T1"
+    }
+  ],
+  "test": "V13b",
+  "top1": {
+    "agreement": 0.9871794871794872,
+    "limit": 0.99,
+    "matched": 154,
+    "pass": false,
+    "positions": 156
+  },
+  "update_history": {
+    "next_top1_equal": true,
+    "pass": false,
+    "rel_l2": 0.004159983770025942,
+    "rows": 4,
+    "truncate_to_2": true
+  }
+}

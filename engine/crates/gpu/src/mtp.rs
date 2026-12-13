@@ -16,9 +16,7 @@
 use std::path::Path;
 
 use anyhow::{Context, Result, ensure};
-use backend::{
-    DispatchShape, MetalContext, PipelineCache, PipelineKey, Recorder, RecorderStats,
-};
+use backend::{DispatchShape, MetalContext, PipelineCache, PipelineKey, Recorder, RecorderStats};
 use loader::DType;
 use model::mtp::{
     MTP_ATTN_PREFIX, MTP_DENSE_GROUP_SIZE, MTP_GROUP_SIZE, MTP_HIDDEN, MTP_LAYER_PREFIX,
@@ -42,7 +40,6 @@ const EMBED_BASE: &str = "language_model.model.embed_tokens";
 const LM_HEAD_BASE: &str = "language_model.lm_head";
 const LM_HEAD_GROUP_SIZE: usize = 64;
 const LM_HEAD_BITS: u8 = 8;
-const EMBED_GROUP_SIZE: usize = 64;
 const PREPARE_THREADS_MAX: usize = 1024;
 
 pub const KERNEL_MTP_RMS_NORM: &str = "k_mtp_rms_norm_shifted";
@@ -175,7 +172,10 @@ fn dense_tensor(pack: &GpuPack, base: &str) -> Result<GpuTensor> {
 }
 
 fn prepare_threads(width: usize) -> Result<usize> {
-    ensure!(width > 0 && width % 4 == 0, "norm width {width} is not a multiple of four");
+    ensure!(
+        width > 0 && width % 4 == 0,
+        "norm width {width} is not a multiple of four"
+    );
     let threads = (width / 4).min(PREPARE_THREADS_MAX).next_multiple_of(32);
     ensure!(
         threads <= PREPARE_THREADS_MAX,
@@ -241,7 +241,10 @@ impl MtpQsa {
             (o_proj.out, HIDDEN_SIZE, "o_proj out"),
             (o_proj.input, NUM_HEADS * HEAD_DIM, "o_proj in"),
         ] {
-            ensure!(actual == expected, "{prefix} {label}: got {actual}, expected {expected}");
+            ensure!(
+                actual == expected,
+                "{prefix} {label}: got {actual}, expected {expected}"
+            );
         }
         for (name, mat) in [
             ("q_proj", &q_proj),
@@ -299,26 +302,43 @@ impl MtpQsa {
         project(rec, &self.k_proj, x, &k_raw, 1)?;
         project(rec, &self.v_proj, x, &v, 1)?;
         split_q_gate(rec, &q_projected, &q_raw, &gate, QSA_HEADS)?;
-        rms_norm_row(rec, &q_raw, Some(&self.q_norm), &q_normed, HEAD_DIM, MTP_RMS_NORM_EPS)?;
+        rms_norm_row(
+            rec,
+            &q_raw,
+            Some(&self.q_norm),
+            &q_normed,
+            HEAD_DIM,
+            MTP_RMS_NORM_EPS,
+        )?;
         rope_partial(rec, &q_normed, &q_post, &table_view, QSA_HEADS)?;
-        rms_norm_row(rec, &k_raw, Some(&self.k_norm), &k_normed, HEAD_DIM, MTP_RMS_NORM_EPS)?;
+        rms_norm_row(
+            rec,
+            &k_raw,
+            Some(&self.k_norm),
+            &k_normed,
+            HEAD_DIM,
+            MTP_RMS_NORM_EPS,
+        )?;
         rope_partial(rec, &k_normed, &k_post, &table_view, QSA_KV_HEADS)?;
         self.cache.append(rec, &k_post, &v, 1)?;
 
         let keys = self.cache.keys().clone();
         let values = self.cache.values().clone();
-        sdpa(rec, &SdpaArgs {
-            q: &q_post,
-            keys: &keys,
-            values: &values,
-            out: &attended,
-            heads: QSA_HEADS,
-            kv_heads: QSA_KV_HEADS,
-            kv_len: self.cache.len(),
-            pos0,
-            rows: 1,
-            scratch: &ws.two_pass,
-        })?;
+        sdpa(
+            rec,
+            &SdpaArgs {
+                q: &q_post,
+                keys: &keys,
+                values: &values,
+                out: &attended,
+                heads: QSA_HEADS,
+                kv_heads: QSA_KV_HEADS,
+                kv_len: self.cache.len(),
+                pos0,
+                rows: 1,
+                scratch: &ws.two_pass,
+            },
+        )?;
         qsa_output_gate(rec, &attended, &gate, &attended)?;
         project(rec, &self.o_proj, &attended, out, 1)?;
         Ok(())
@@ -345,11 +365,15 @@ impl MtpLayerGpu {
         moe_workspace: &mut MoeWorkspace,
     ) -> Result<()> {
         self.attn_hc.read(rec, hyper, hc_workspace, hc_outputs, 1)?;
-        self.qsa.forward(rec, &hc_outputs.mixed, block_out, qsa_workspace)?;
-        self.attn_hc.write(rec, hyper, block_out, &hc_outputs.inject, hyper, 1)?;
+        self.qsa
+            .forward(rec, &hc_outputs.mixed, block_out, qsa_workspace)?;
+        self.attn_hc
+            .write(rec, hyper, block_out, &hc_outputs.inject, hyper, 1)?;
         self.mlp_hc.read(rec, hyper, hc_workspace, hc_outputs, 1)?;
-        self.moe.decode(rec, moe_workspace, &hc_outputs.mixed, block_out)?;
-        self.mlp_hc.write(rec, hyper, block_out, &hc_outputs.inject, hyper, 1)?;
+        self.moe
+            .decode(rec, moe_workspace, &hc_outputs.mixed, block_out)?;
+        self.mlp_hc
+            .write(rec, hyper, block_out, &hc_outputs.inject, hyper, 1)?;
         Ok(())
     }
 }
@@ -469,16 +493,10 @@ impl MtpHead {
             embed_weight.shape.first().copied() == Some(vocab),
             "embedding/lm_head vocabulary mismatch"
         );
-        let pre_fc_norm_hidden = norm_tensor(
-            &gpu_pack,
-            "mtp.pre_fc_norm_hidden.weight",
-            MTP_WIDENED,
-        )?;
-        let pre_fc_norm_embedding = norm_tensor(
-            &gpu_pack,
-            "mtp.pre_fc_norm_embedding.weight",
-            MTP_HIDDEN,
-        )?;
+        let pre_fc_norm_hidden =
+            norm_tensor(&gpu_pack, "mtp.pre_fc_norm_hidden.weight", MTP_WIDENED)?;
+        let pre_fc_norm_embedding =
+            norm_tensor(&gpu_pack, "mtp.pre_fc_norm_embedding.weight", MTP_HIDDEN)?;
         let fc_hidden = dense_tensor(&gpu_pack, "mtp.fc_hidden")?;
         let fc_embedding = dense_tensor(&gpu_pack, "mtp.fc_embedding")?;
         let pipelines = pipeline_cache(&ctx).context("compile MTP Metal library")?;
@@ -544,6 +562,24 @@ impl MtpHead {
         self.last_gpu_seconds
     }
 
+    /// Last MoE routing, after a completed draft/history step (diagnostics).
+    pub fn last_moe_routing(&self) -> crate::blk_moe::MoeRouting {
+        self.moe_workspace.routing()
+    }
+
+    /// Last block input/output, after `update_history` (diagnostics).
+    pub fn last_mlp_mixed(&self) -> Vec<f32> {
+        self.hc_outputs.mixed.as_f32().to_vec()
+    }
+
+    pub fn last_moe_output(&self) -> Vec<f32> {
+        self.block_out.as_f32().to_vec()
+    }
+
+    pub fn last_moe_probs(&self) -> Vec<f32> {
+        self.moe_workspace.probs.as_f32().to_vec()
+    }
+
     pub fn reset(&mut self) {
         self.layer.qsa.cache.clear();
         self.last_stats = RecorderStats::default();
@@ -602,9 +638,27 @@ impl MtpHead {
             &self.embedding_norm,
             MTP_HIDDEN,
         )?;
-        crate::k_dense::matmul(rec, &self.hidden_norm, &self.fc_hidden, &self.hidden_proj, MTP_STREAMS)?;
-        crate::k_dense::matmul(rec, &self.embedding_norm, &self.fc_embedding, &self.embedding_proj, 1)?;
-        k_elem::tile_embed(rec, &self.embedding_proj, &self.embedding_tile, MTP_HIDDEN, MTP_STREAMS)?;
+        crate::k_dense::matmul(
+            rec,
+            &self.hidden_norm,
+            &self.fc_hidden,
+            &self.hidden_proj,
+            MTP_STREAMS,
+        )?;
+        crate::k_dense::matmul(
+            rec,
+            &self.embedding_norm,
+            &self.fc_embedding,
+            &self.embedding_proj,
+            1,
+        )?;
+        k_elem::tile_embed(
+            rec,
+            &self.embedding_proj,
+            &self.embedding_tile,
+            MTP_HIDDEN,
+            MTP_STREAMS,
+        )?;
         k_elem::add_rp(rec, &self.hidden_proj, &self.embedding_tile, &self.hyper)?;
         Ok(())
     }
@@ -652,7 +706,12 @@ impl MtpHead {
             &self.hc_outputs.mixed,
             1,
         )?;
-        qmv(&mut rec, &self.lm_head, &self.hc_outputs.mixed, &self.logits)?;
+        qmv(
+            &mut rec,
+            &self.lm_head,
+            &self.hc_outputs.mixed,
+            &self.logits,
+        )?;
         let (stats, gpu_seconds) = finish_recorder(rec)?;
         self.last_stats = stats;
         self.last_gpu_seconds = gpu_seconds;
@@ -667,7 +726,10 @@ impl MtpHead {
     /// processed in order and share the persistent MTP cache. The flattened
     /// pre-mixer outputs are returned for parity/rollback diagnostics.
     pub fn update_history(&mut self, widened_rows: &[f32], tokens: &[u32]) -> Result<Vec<f32>> {
-        ensure!(!tokens.is_empty(), "MTP history update requires at least one token");
+        ensure!(
+            !tokens.is_empty(),
+            "MTP history update requires at least one token"
+        );
         ensure!(
             widened_rows.len() == tokens.len() * MTP_WIDENED,
             "MTP history expects {} widened values, got {}",
@@ -730,7 +792,12 @@ mod tests {
     #[test]
     fn combined_source_has_one_mtp_norm() {
         let source = kernel_source();
-        assert_eq!(source.matches("kernel void k_mtp_rms_norm_shifted(").count(), 1);
+        assert_eq!(
+            source
+                .matches("kernel void k_mtp_rms_norm_shifted(")
+                .count(),
+            1
+        );
         assert_eq!(source.matches("kernel void k_qmv_fast_q4(").count(), 1);
         assert_eq!(source.matches("kernel void k_sdpa_vector(").count(), 1);
     }

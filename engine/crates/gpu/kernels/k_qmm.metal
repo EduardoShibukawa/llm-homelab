@@ -5,7 +5,7 @@
 // are rounded to bf16 before the multiply. BK=32 tiles only stage data and do
 // not change that order. Split-k stores each partition as bf16 and uses the
 // exact col_reduce_small / col_reduce_looped order from MLX. No atomics and no
-// NAX / simdgroup_matrix instructions (the M3 is generation 15).
+// generation-17 matrix instructions (the M3 is generation 15).
 
 #include <metal_stdlib>
 using namespace metal;
@@ -40,7 +40,7 @@ inline float v8b_weight_bf16(
     uint kpacked,
     uint groups,
     uint group_size) {
-    constant constexpr uint VALUES_PER_WORD = 32u / BITS;
+    constexpr uint VALUES_PER_WORD = 32u / BITS;
     const uint word = weight[size_t(row) * kpacked + column / VALUES_PER_WORD];
     const uint shift = (column % VALUES_PER_WORD) * BITS;
     const uint q = (word >> shift) & ((1u << BITS) - 1u);
@@ -120,14 +120,14 @@ inline void v8b_qmm_main(
     device const ushort* scales,
     device const ushort* biases,
     device float* y,
+    threadgroup float (&sx)[V8B_BM][V8B_STRIDE],
+    threadgroup float (&sw)[V8B_BN][V8B_STRIDE],
     uint K,
     uint N,
     uint M,
     uint group_size,
     uint3 tgid,
     uint tid) {
-    threadgroup float sx[V8B_BM][V8B_STRIDE];
-    threadgroup float sw[V8B_BN][V8B_STRIDE];
     const uint m0 = tgid.y * V8B_BM;
     const uint n0 = tgid.x * V8B_BN;
     const uint mi = tid / V8B_BN;
@@ -148,8 +148,10 @@ kernel void k_qmm_q4(
     device float* y [[buffer(4)]], constant uint& K [[buffer(5)]],
     constant uint& N [[buffer(6)]], constant uint& M [[buffer(7)]],
     constant uint& GS [[buffer(8)]], uint3 tgid [[threadgroup_position_in_grid]],
-    uint tid [[thread_position_in_threadgroup]]) {
-    v8b_qmm_main<4u>(x, w, s, b, y, K, N, M, GS, tgid, tid);
+    uint3 tid [[thread_position_in_threadgroup]]) {
+    threadgroup float sx[V8B_BM][V8B_STRIDE];
+    threadgroup float sw[V8B_BN][V8B_STRIDE];
+    v8b_qmm_main<4u>(x, w, s, b, y, sx, sw, K, N, M, GS, tgid, tid.x);
 }
 
 kernel void k_qmm_q8(
@@ -158,8 +160,10 @@ kernel void k_qmm_q8(
     device float* y [[buffer(4)]], constant uint& K [[buffer(5)]],
     constant uint& N [[buffer(6)]], constant uint& M [[buffer(7)]],
     constant uint& GS [[buffer(8)]], uint3 tgid [[threadgroup_position_in_grid]],
-    uint tid [[thread_position_in_threadgroup]]) {
-    v8b_qmm_main<8u>(x, w, s, b, y, K, N, M, GS, tgid, tid);
+    uint3 tid [[thread_position_in_threadgroup]]) {
+    threadgroup float sx[V8B_BM][V8B_STRIDE];
+    threadgroup float sw[V8B_BN][V8B_STRIDE];
+    v8b_qmm_main<8u>(x, w, s, b, y, sx, sw, K, N, M, GS, tgid, tid.x);
 }
 
 template <uint BITS>
@@ -169,6 +173,8 @@ inline void v8b_splitk_main(
     device const ushort* scales,
     device const ushort* biases,
     device float* partials,
+    threadgroup float (&sx)[V8B_BM][V8B_STRIDE],
+    threadgroup float (&sw)[V8B_BN][V8B_STRIDE],
     uint K,
     uint N,
     uint M,
@@ -176,8 +182,6 @@ inline void v8b_splitk_main(
     uint partition,
     uint3 tgid,
     uint tid) {
-    threadgroup float sx[V8B_BM][V8B_STRIDE];
-    threadgroup float sw[V8B_BN][V8B_STRIDE];
     const uint m0 = tgid.y * V8B_BM;
     const uint n0 = tgid.x * V8B_BN;
     const uint mi = tid / V8B_BN;
@@ -201,8 +205,10 @@ kernel void k_qmm_splitk_q4(
     constant uint& N [[buffer(6)]], constant uint& M [[buffer(7)]],
     constant uint& GS [[buffer(8)]], constant uint& PARTITION [[buffer(9)]],
     uint3 tgid [[threadgroup_position_in_grid]],
-    uint tid [[thread_position_in_threadgroup]]) {
-    v8b_splitk_main<4u>(x, w, s, b, partials, K, N, M, GS, PARTITION, tgid, tid);
+    uint3 tid [[thread_position_in_threadgroup]]) {
+    threadgroup float sx[V8B_BM][V8B_STRIDE];
+    threadgroup float sw[V8B_BN][V8B_STRIDE];
+    v8b_splitk_main<4u>(x, w, s, b, partials, sx, sw, K, N, M, GS, PARTITION, tgid, tid.x);
 }
 
 kernel void k_qmm_splitk_q8(
@@ -212,8 +218,10 @@ kernel void k_qmm_splitk_q8(
     constant uint& N [[buffer(6)]], constant uint& M [[buffer(7)]],
     constant uint& GS [[buffer(8)]], constant uint& PARTITION [[buffer(9)]],
     uint3 tgid [[threadgroup_position_in_grid]],
-    uint tid [[thread_position_in_threadgroup]]) {
-    v8b_splitk_main<8u>(x, w, s, b, partials, K, N, M, GS, PARTITION, tgid, tid);
+    uint3 tid [[thread_position_in_threadgroup]]) {
+    threadgroup float sx[V8B_BM][V8B_STRIDE];
+    threadgroup float sw[V8B_BN][V8B_STRIDE];
+    v8b_splitk_main<8u>(x, w, s, b, partials, sx, sw, K, N, M, GS, PARTITION, tgid, tid.x);
 }
 
 // One output per thread. This is intentionally scalar: it makes every BF16
@@ -275,12 +283,12 @@ inline void v8b_gather_rhs_main(
     device const uint* token_indices,
     device const uint* expert_indices,
     device float* y,
+    threadgroup float (&sx)[V8B_BK],
     uint K,
     uint N,
     uint group_size,
     uint3 tgid,
     uint tid) {
-    threadgroup float sx[V8B_BK];
     const uint pair = tgid.y;
     const uint token = token_indices[pair];
     const uint expert = expert_indices[pair];
@@ -316,9 +324,10 @@ kernel void k_gather_qmm_rhs_q4(
     device const uint* expert_indices [[buffer(5)]], device float* y [[buffer(6)]],
     constant uint& K [[buffer(7)]], constant uint& N [[buffer(8)]],
     constant uint& GS [[buffer(9)]], uint3 tgid [[threadgroup_position_in_grid]],
-    uint tid [[thread_position_in_threadgroup]]) {
-    v8b_gather_rhs_main<4u>(x, w, s, b, token_indices, expert_indices, y,
-                            K, N, GS, tgid, tid);
+    uint3 tid [[thread_position_in_threadgroup]]) {
+    threadgroup float sx[V8B_BK];
+    v8b_gather_rhs_main<4u>(x, w, s, b, token_indices, expert_indices, y, sx,
+                            K, N, GS, tgid, tid.x);
 }
 
 kernel void k_gather_qmm_rhs_q8(
@@ -328,7 +337,8 @@ kernel void k_gather_qmm_rhs_q8(
     device const uint* expert_indices [[buffer(5)]], device float* y [[buffer(6)]],
     constant uint& K [[buffer(7)]], constant uint& N [[buffer(8)]],
     constant uint& GS [[buffer(9)]], uint3 tgid [[threadgroup_position_in_grid]],
-    uint tid [[thread_position_in_threadgroup]]) {
-    v8b_gather_rhs_main<8u>(x, w, s, b, token_indices, expert_indices, y,
-                            K, N, GS, tgid, tid);
+    uint3 tid [[thread_position_in_threadgroup]]) {
+    threadgroup float sx[V8B_BK];
+    v8b_gather_rhs_main<8u>(x, w, s, b, token_indices, expert_indices, y, sx,
+                            K, N, GS, tgid, tid.x);
 }

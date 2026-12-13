@@ -1,7 +1,7 @@
 {
   "metrics": [
     {
-      "best": 131.79169036448002,
+      "best": 133.75002890825272,
       "direction": "min",
       "eps": 0.0,
       "file": "docs/tasks/TASK-003-artifacts/bench_V7.json",
@@ -13,7 +13,7 @@
       ]
     },
     {
-      "best": 0.0020098665644596313,
+      "best": 0.0011631254266148913,
       "direction": "min",
       "eps": 0.0,
       "file": "docs/tasks/TASK-003-artifacts/bench_V7.json",
@@ -25,7 +25,7 @@
       ]
     },
     {
-      "best": 1.9422716438895076,
+      "best": 0.8620138520326547,
       "direction": "min",
       "eps": 0.0,
       "file": "docs/tasks/TASK-003-artifacts/bench_V7.json",

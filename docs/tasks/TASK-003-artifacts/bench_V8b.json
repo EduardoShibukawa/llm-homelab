@@ -1,0 +1,109 @@
+{
+  "test": "v8b_qmm",
+  "pack": "/Users/shibuka/.cache/llm-homelab/pack-aligned",
+  "pass": true,
+  "protocol": {
+    "processes": 3,
+    "samples_per_process": 9,
+    "warmup_steps": 2,
+    "timing": "GPUStartTime/GPUEndTime; mediana de p50 por processo; AC",
+    "shape_m_k_n": [
+      1024,
+      2048,
+      8192
+    ]
+  },
+  "parity_cases": 15,
+  "parity_pass": true,
+  "gather": {
+    "base": "language_model.model.layers.0.mlp.switch_mlp.gate_proj",
+    "pairs": 1024,
+    "experts": 256,
+    "out": 512,
+    "input": 2048,
+    "kernel": "k_gather_qmm_rhs_q4",
+    "command_buffers_first_run": 1,
+    "dispatches_first_run": 1,
+    "sorted_by_expert": true,
+    "deterministic": true,
+    "mismatch_frac": 0.0,
+    "max_ulp_bf16": 0,
+    "rel_l2": 0.0,
+    "pass": true
+  },
+  "determinism": true,
+  "metrics": {
+    "V8b.qmm_1024_tflops": 0.9415325154217128
+  },
+  "runs": [
+    {
+      "repetition": 0,
+      "rows": 1024,
+      "input": 2048,
+      "out": 8192,
+      "split_k": 1,
+      "tflops_p50": 0.9418400654592036,
+      "ms_p50": 36.481500021182,
+      "samples_ms": [
+        36.62087500561029,
+        36.0297083389014,
+        36.613333388231695,
+        36.40633332543075,
+        37.23216662183404,
+        36.481500021182,
+        36.557791638188064,
+        36.34254168719053,
+        35.920375026762486
+      ],
+      "deterministic": true,
+      "compared_values": 8388608,
+      "pass": true
+    },
+    {
+      "repetition": 1,
+      "rows": 1024,
+      "input": 2048,
+      "out": 8192,
+      "split_k": 1,
+      "tflops_p50": 0.9415325154217128,
+      "ms_p50": 36.49341664277017,
+      "samples_ms": [
+        36.56687494367361,
+        36.00995824672282,
+        36.63133329246193,
+        36.4479583222419,
+        35.996208316646516,
+        36.81120835244656,
+        36.49341664277017,
+        36.03845834732056,
+        36.72662505414337
+      ],
+      "deterministic": true,
+      "compared_values": 8388608,
+      "pass": true
+    },
+    {
+      "repetition": 2,
+      "rows": 1024,
+      "input": 2048,
+      "out": 8192,
+      "split_k": 1,
+      "tflops_p50": 0.9412821032514826,
+      "ms_p50": 36.50312509853393,
+      "samples_ms": [
+        36.50312509853393,
+        36.03112499695271,
+        36.97733324952424,
+        36.27574990969151,
+        36.55787499155849,
+        36.57587501220405,
+        35.980000044219196,
+        36.64258331991732,
+        36.36966657359153
+      ],
+      "deterministic": true,
+      "compared_values": 8388608,
+      "pass": true
+    }
+  ]
+}

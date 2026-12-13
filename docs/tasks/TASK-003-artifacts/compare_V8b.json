@@ -1,0 +1,166 @@
+{
+  "test": "v8b_qmm",
+  "pass": true,
+  "rows": [
+    {
+      "test": "V8b.qmm",
+      "tensor": "in_proj_qkv q4/g64 (8192x2048) M=13 split_k=2",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V8b.qmm",
+      "tensor": "in_proj_qkv q4/g64 (8192x2048) M=23 split_k=2",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V8b.qmm",
+      "tensor": "in_proj_qkv q4/g64 (8192x2048) M=64 split_k=1",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V8b.qmm",
+      "tensor": "in_proj_qkv q4/g64 (8192x2048) M=156 split_k=1",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V8b.qmm",
+      "tensor": "in_proj_qkv q4/g64 (8192x2048) M=512 split_k=1",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V8b.qmm",
+      "tensor": "q_proj q8/g64 (8192x2048) M=13 split_k=2",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V8b.qmm",
+      "tensor": "q_proj q8/g64 (8192x2048) M=23 split_k=2",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V8b.qmm",
+      "tensor": "q_proj q8/g64 (8192x2048) M=64 split_k=1",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V8b.qmm",
+      "tensor": "q_proj q8/g64 (8192x2048) M=156 split_k=1",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V8b.qmm",
+      "tensor": "q_proj q8/g64 (8192x2048) M=512 split_k=1",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V8b.qmm",
+      "tensor": "q_proj q4/g32 MTP (8192x2048) M=13 split_k=2",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V8b.qmm",
+      "tensor": "q_proj q4/g32 MTP (8192x2048) M=23 split_k=2",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V8b.qmm",
+      "tensor": "q_proj q4/g32 MTP (8192x2048) M=64 split_k=1",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V8b.qmm",
+      "tensor": "q_proj q4/g32 MTP (8192x2048) M=156 split_k=1",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V8b.qmm",
+      "tensor": "q_proj q4/g32 MTP (8192x2048) M=512 split_k=1",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    },
+    {
+      "test": "V8b.gather_qmm_rhs",
+      "tensor": "language_model.model.layers.0.mlp.switch_mlp.gate_proj",
+      "tier": "T0",
+      "mismatch_frac": 0.0,
+      "max_ulp_bf16": 0,
+      "rel_l2": 0.0,
+      "max_abs": 0.0,
+      "pass": true
+    }
+  ]
+}

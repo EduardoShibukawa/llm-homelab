@@ -81,10 +81,12 @@ pub const DEFAULT_KV_CAP: usize = model::kvcache::DEFAULT_MAX_CONTEXT;
 pub const SDPA_2PASS_MIN_KEYS: usize = 1024;
 /// Teto do cache no kernel (`threadgroup float scores[QSA_MAX_KEYS]`).
 pub const MAX_KV_CAP: usize = 2048;
-/// Blocos do `sdpa_vector_2pass` (a referência usa 32 chaves intercaladas).
-pub const SDPA_2PASS_BLOCKS: usize = 32;
-/// Threads por threadgroup da atenção: um simdgroup por (linha, cabeça[, bloco]).
+/// Blocos do `sdpa_vector_2pass` (E4 / V11b: 256 blocos intercalados).
+pub const SDPA_2PASS_BLOCKS: usize = 256;
+/// Threads por threadgroup do `k_sdpa_unfused` (1 simdgroup).
 pub const SDPA_THREADS: usize = 32;
+/// Threads por threadgroup do `k_sdpa_vector` (1-pass) e `k_sdpa_vector_2pass_2` (8 simdgroups).
+pub const SDPA_PARALLEL_THREADS: usize = 256;
 
 /// Frequências inversas do RoPE parcial, calculadas com a **mesma expressão**
 /// do oráculo (`qsa.rs:363` `rope_tables`): `1 / theta^(2f/64)` em f32.
@@ -629,17 +631,22 @@ pub fn sdpa_vector(rec: &mut Recorder<'_>, args: &SdpaArgs<'_>) -> Result<()> {
             args.scale().to_bits(),
         ],
         4,
-        DispatchShape::linear(args.rows * args.heads, SDPA_THREADS),
+        DispatchShape::linear(args.rows * args.heads, SDPA_PARALLEL_THREADS),
     )
 }
 
-/// `sdpa_vector_2pass` (kL >= 1024): 32 blocos de chaves intercaladas, cada um
-/// com maximo/normalizador proprios, parciais em **BF16** (o dtype do
-/// intermediario do MLX) e somas/maximos em f32; o passo 2 combina pelo maximo
+/// `sdpa_vector_2pass` (kL >= 1024, E4): 256 blocos de chaves intercaladas com
+/// carregamento cooperativo GQA por cabeça KV no passo 1, parciais em **BF16**
+/// e somas/maximos em f32; o passo 2 combina em 8 simdgroups pelo maximo
 /// global e divide no fim. Dois dispatches, um command buffer.
 pub fn sdpa_vector_2pass(rec: &mut Recorder<'_>, args: &SdpaArgs<'_>) -> Result<()> {
     args.validate()?;
     args.scratch.check(args)?;
+    let gqa = args.heads / args.kv_heads;
+    ensure!(
+        (1..=8).contains(&gqa),
+        "sdpa_vector_2pass: GQA factor {gqa} fora do limite 1..=8 do kernel"
+    );
     rec.dispatch(
         &sdpa_key(true),
         &[
@@ -658,7 +665,7 @@ pub fn sdpa_vector_2pass(rec: &mut Recorder<'_>, args: &SdpaArgs<'_>) -> Result<
             args.rows as u32,
         ],
         6,
-        DispatchShape::linear(args.rows * args.heads * SDPA_2PASS_BLOCKS, SDPA_THREADS),
+        DispatchShape::linear(args.rows * args.kv_heads * (SDPA_2PASS_BLOCKS / 8), gqa * 32),
     )?;
     rec.dispatch(
         &sdpa_combine_key(),
@@ -670,7 +677,7 @@ pub fn sdpa_vector_2pass(rec: &mut Recorder<'_>, args: &SdpaArgs<'_>) -> Result<
         ],
         &[args.heads as u32, args.rows as u32],
         4,
-        DispatchShape::linear(args.rows * args.heads, SDPA_THREADS),
+        DispatchShape::linear(args.rows * args.heads * 4, SDPA_THREADS * 2),
     )
 }
 
@@ -979,8 +986,8 @@ mod tests {
         assert_eq!(SDPA_2PASS_MIN_KEYS, 1024);
         assert_eq!(DEFAULT_KV_CAP, 2048);
         assert_eq!(MAX_KV_CAP, 2048);
-        assert_eq!(SDPA_2PASS_BLOCKS, 32);
-        // teto de tokens por bloco do 2-pass: 2048 / 32 = 64
-        assert_eq!(MAX_KV_CAP / SDPA_2PASS_BLOCKS, 64);
+        assert_eq!(SDPA_2PASS_BLOCKS, 256);
+        // teto de tokens por bloco do 2-pass: 2048 / 256 = 8
+        assert_eq!(MAX_KV_CAP / SDPA_2PASS_BLOCKS, 8);
     }
 }

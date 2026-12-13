@@ -19,16 +19,17 @@ use std::collections::HashMap;
 
 use anyhow::{Context, Result, ensure};
 use backend::recorder::{CapturedDispatch, ResolvedDispatch};
-use backend::{MetalContext, PipelineCache, Recorder};
+use backend::{DispatchShape, MetalContext, PipelineCache, PipelineKey, Recorder};
 use loader::Pack;
 use model::model40::MAX_CONTEXT;
 use model::ple::{PLE_CONTEXT_LEN, PLE_EMBED_DIM, PLE_EOS_ID, PleWeights};
 use objc2::Message;
 use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
-use objc2_metal::MTLBuffer;
+use objc2_metal::{MTLBuffer, MTLSize};
 
 use crate::arena::BufView;
+use crate::k_fused::{self, FusionConfig};
 use crate::{
     blk_gdn, blk_hc, blk_moe, blk_ple, blk_top, k_attn, k_dense, k_elem, k_gather, k_gdn, k_qmv,
 };
@@ -44,6 +45,7 @@ pub struct PosPatch {
 #[derive(Debug, Clone)]
 pub struct ScheduledPlan {
     pub dispatches: Vec<ResolvedDispatch>,
+    pub kernel_names: Vec<String>,
     pub waves: usize,
     pub barriers: usize,
     pub unknown_kernels: usize,
@@ -139,6 +141,18 @@ pub fn kernel_rw_mask(kernel_name: &str, num_buffers: usize, params: &[u32]) -> 
         blk_top::KERNEL_ARGMAX_BLOCK => (0b001, 0b110),
         blk_top::KERNEL_ARGMAX_REDUCE => (0b0011, 0b1100),
 
+        // V11b profile-guided fused kernels
+        k_fused::KERNEL_GDN_PRE => (0b0000_0111_1111, 0b1111_1000_0100), // 2:conv_state RW, 7..11:out
+        k_fused::KERNEL_GDN_NORM_GATE => (0b0111, 0b1000),
+        k_fused::KERNEL_GDN_OUT => (0b011_1111, 0b100_0000),
+        k_fused::KERNEL_HC_READ_DOWN => (0b000_1111, 0b111_0000),
+        k_fused::KERNEL_HC_READ_UP => (0b01_1111, 0b10_0000),
+        k_fused::KERNEL_ROUTER_SELECT => (0b0_0001, 0b1_1110),
+        k_fused::KERNEL_MOE_GATE_UP_SWIGLU => (0b0_1111_1111, 0b1_0000_0000),
+        k_fused::KERNEL_SHARED_GATE_UP_SWIGLU => (0b0011_1111_1111, 0b1100_0000_0000),
+        k_fused::KERNEL_LM_HEAD_ARGMAX | k_fused::KERNEL_LM_HEAD_TOPK => (0b000_1111, 0b111_0000),
+        k_fused::KERNEL_TOPK_REDUCE => (0b0011, 0b1100),
+
         _ => return None,
     };
     Some(pair)
@@ -162,6 +176,7 @@ pub fn schedule_concurrent(captured: Vec<CapturedDispatch>) -> ScheduledPlan {
     if n == 0 {
         return ScheduledPlan {
             dispatches: Vec::new(),
+            kernel_names: Vec::new(),
             waves: 0,
             barriers: 0,
             unknown_kernels: 0,
@@ -254,6 +269,7 @@ pub fn schedule_concurrent(captured: Vec<CapturedDispatch>) -> ScheduledPlan {
 
     let mut slots: Vec<Option<CapturedDispatch>> = captured.into_iter().map(Some).collect();
     let mut dispatches = Vec::with_capacity(n);
+    let mut kernel_names = Vec::with_capacity(n);
     let mut pos_patches = Vec::new();
     let mut barriers = 0usize;
     let mut prev_wave = 0usize;
@@ -277,11 +293,13 @@ pub fn schedule_concurrent(captured: Vec<CapturedDispatch>) -> ScheduledPlan {
                 param_idx,
             });
         }
+        kernel_names.push(cap.kernel_name.clone());
         dispatches.push(ResolvedDispatch::from_captured(cap, barrier_before));
     }
 
     ScheduledPlan {
         dispatches,
+        kernel_names,
         waves: max_wave + 1,
         barriers,
         unknown_kernels,
@@ -294,6 +312,7 @@ pub fn schedule_concurrent(captured: Vec<CapturedDispatch>) -> ScheduledPlan {
 pub fn schedule_serial(captured: Vec<CapturedDispatch>) -> ScheduledPlan {
     let n = captured.len();
     let mut dispatches = Vec::with_capacity(n);
+    let mut kernel_names = Vec::with_capacity(n);
     let mut pos_patches = Vec::new();
     let mut unknown_kernels = 0usize;
     for (idx, cap) in captured.into_iter().enumerate() {
@@ -306,10 +325,12 @@ pub fn schedule_serial(captured: Vec<CapturedDispatch>) -> ScheduledPlan {
                 param_idx,
             });
         }
+        kernel_names.push(cap.kernel_name.clone());
         dispatches.push(ResolvedDispatch::from_captured(cap, false));
     }
     ScheduledPlan {
         dispatches,
+        kernel_names,
         waves: n,
         barriers: 0,
         unknown_kernels,
@@ -443,12 +464,414 @@ impl PlePlanSlot {
     }
 }
 
+/// Scratch views allocated once in the engine arena for V11b fused kernels.
+#[derive(Debug, Clone)]
+pub struct FusionScratch {
+    /// 4 f32 stream RMS inverses passed from `k_fused_hc_read_down` to `k_fused_hc_read_up`.
+    pub hc_rms: BufView,
+    /// `lm_head_fused_chunks(vocab)` candidate values for `k_fused_lm_head_argmax`.
+    pub top_cand_val: BufView,
+    /// `lm_head_fused_chunks(vocab)` candidate indices for `k_fused_lm_head_argmax`.
+    pub top_cand_idx: BufView,
+}
+
+/// Counts of graph rewrites applied by [`fuse_captured_dispatches`].
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FusionStats {
+    pub gdn_pre: usize,
+    pub gdn_out: usize,
+    pub hc_read: usize,
+    pub moe_router: usize,
+    pub moe_gate_up: usize,
+    pub moe_shared: usize,
+    pub lm_head_argmax: usize,
+    pub dispatches_before: usize,
+    pub dispatches_after: usize,
+}
+
+fn buf_eq(
+    a: &(Retained<ProtocolObject<dyn MTLBuffer>>, usize),
+    b: &(Retained<ProtocolObject<dyn MTLBuffer>>, usize),
+) -> bool {
+    Retained::as_ptr(&a.0) == Retained::as_ptr(&b.0) && a.1 == b.1
+}
+
+fn view_binding(v: &BufView) -> (Retained<ProtocolObject<dyn MTLBuffer>>, usize) {
+    (v.buffer().retain(), v.offset())
+}
+
+/// Rewrite a captured unfused decode dispatch stream into its fused equivalent
+/// according to `config`. Every fusion is independently toggleable so the
+/// unfused path remains intact for A/B benchmarking and per-fusion parity.
+pub fn fuse_captured_dispatches(
+    captured: &[CapturedDispatch],
+    pipelines: &PipelineCache,
+    config: FusionConfig,
+    scratch: &FusionScratch,
+) -> Result<(Vec<CapturedDispatch>, FusionStats)> {
+    let mut stats = FusionStats {
+        dispatches_before: captured.len(),
+        ..FusionStats::default()
+    };
+    if !config.any_enabled() {
+        stats.dispatches_after = captured.len();
+        return Ok((captured.to_vec(), stats));
+    }
+
+    let mut out = Vec::with_capacity(captured.len());
+    let len = captured.len();
+    let mut i = 0usize;
+
+    while i < len {
+        // 1. Hyper-Connection read: 9 dispatches (layer HC) or 7 (top mixer) -> 2.
+        // Note: `dense_gemv_bn{1,8}` binds `[w(0), x(1), y(2)]`.
+        if config.hc_read
+            && i + 7 <= len
+            && captured[i].kernel_name == k_elem::KERNEL_RMS_NORM_ROW
+            && captured[i].params.first() == Some(&2048)
+            && captured[i].params.get(4) == Some(&4)
+            && captured[i + 1].kernel_name == k_dense::KERNEL_GEMV_BN8
+            && buf_eq(&captured[i + 1].buffers[1], &captured[i].buffers[2])
+            && captured[i + 2].kernel_name == blk_hc::KERNEL_DOWN_SILU
+            && buf_eq(&captured[i + 2].buffers[0], &captured[i + 1].buffers[2])
+            && captured[i + 3].kernel_name == k_dense::KERNEL_GEMV_BN1
+            && buf_eq(&captured[i + 3].buffers[1], &captured[i + 1].buffers[2])
+            && captured[i + 4].kernel_name == blk_hc::KERNEL_SIGMOID
+            && buf_eq(&captured[i + 4].buffers[0], &captured[i + 3].buffers[2])
+            && captured[i + 5].kernel_name == k_elem::KERNEL_MUL_RP
+            && buf_eq(&captured[i + 5].buffers[0], &captured[i + 3].buffers[2])
+            && buf_eq(&captured[i + 5].buffers[1], &captured[i].buffers[2])
+            && captured[i + 6].kernel_name == k_elem::KERNEL_MEAN_STREAMS
+            && buf_eq(&captured[i + 6].buffers[0], &captured[i + 5].buffers[2])
+        {
+            let has_inject = i + 9 <= len
+                && captured[i + 7].kernel_name == k_dense::KERNEL_GEMV_BN8
+                && buf_eq(&captured[i + 7].buffers[1], &captured[i].buffers[2])
+                && captured[i + 8].kernel_name == blk_hc::KERNEL_INJECT
+                && buf_eq(&captured[i + 8].buffers[0], &captured[i + 7].buffers[2]);
+
+            let hyper = captured[i].buffers[0].clone();
+            let norm_w = captured[i].buffers[1].clone();
+            let eps_bits = captured[i].params[3];
+            let down_w = captured[i + 1].buffers[0].clone();
+            let mix = captured[i + 1].buffers[2].clone();
+            let up_w = captured[i + 3].buffers[0].clone();
+            let mixed_out = captured[i + 6].buffers[1].clone();
+            let (inject_w, inject_out) = if has_inject {
+                (
+                    captured[i + 7].buffers[0].clone(),
+                    captured[i + 7].buffers[2].clone(),
+                )
+            } else {
+                (down_w.clone(), mix.clone())
+            };
+            let total_rows = if has_inject { 260usize } else { 256usize };
+            let rms_buf = view_binding(&scratch.hc_rms);
+
+            out.push(CapturedDispatch {
+                kernel_name: k_fused::KERNEL_HC_READ_DOWN.to_string(),
+                pipeline: pipelines.get(&PipelineKey::new(k_fused::KERNEL_HC_READ_DOWN))?.state,
+                buffers: vec![
+                    hyper.clone(),
+                    norm_w.clone(),
+                    down_w,
+                    inject_w,
+                    mix.clone(),
+                    inject_out,
+                    rms_buf.clone(),
+                ],
+                params: vec![eps_bits, u32::from(has_inject)],
+                first_param_index: 7,
+                shape: DispatchShape::linear(total_rows.div_ceil(4), 256),
+            });
+            out.push(CapturedDispatch {
+                kernel_name: k_fused::KERNEL_HC_READ_UP.to_string(),
+                pipeline: pipelines.get(&PipelineKey::new(k_fused::KERNEL_HC_READ_UP))?.state,
+                buffers: vec![mix, up_w, hyper, norm_w, rms_buf, mixed_out],
+                params: Vec::new(),
+                first_param_index: 6,
+                shape: DispatchShape::linear(256, 256),
+            });
+            stats.hc_read += 1;
+            i += if has_inject { 9 } else { 7 };
+            continue;
+        }
+
+        // 2. GDN pre-recurrence: conv1d + silu + l2norm_precise + gates + compute_g_precise (5 -> 1).
+        if config.gdn_pre
+            && i + 5 <= len
+            && captured[i].kernel_name == k_gdn::KERNEL_CONV1D
+            && captured[i + 1].kernel_name == k_elem::KERNEL_SILU_COMPILED
+            && buf_eq(&captured[i + 1].buffers[0], &captured[i].buffers[3])
+            && captured[i + 2].kernel_name == blk_gdn::KERNEL_L2NORM_PRECISE
+            && buf_eq(&captured[i + 2].buffers[0], &captured[i + 1].buffers[1])
+            && captured[i + 3].kernel_name == k_gdn::KERNEL_GATES
+            && captured[i + 4].kernel_name == blk_gdn::KERNEL_COMPUTE_G_PRECISE
+            && buf_eq(&captured[i + 4].buffers[0], &captured[i + 3].buffers[7])
+            && buf_eq(&captured[i + 4].buffers[2], &captured[i + 3].buffers[4])
+        {
+            out.push(CapturedDispatch {
+                kernel_name: k_fused::KERNEL_GDN_PRE.to_string(),
+                pipeline: pipelines.get(&PipelineKey::new(k_fused::KERNEL_GDN_PRE))?.state,
+                buffers: vec![
+                    captured[i].buffers[0].clone(),     // qkv
+                    captured[i].buffers[1].clone(),     // conv_w
+                    captured[i].buffers[2].clone(),     // conv_state (RW)
+                    captured[i + 3].buffers[0].clone(), // a
+                    captured[i + 3].buffers[1].clone(), // b
+                    captured[i + 3].buffers[2].clone(), // a_log
+                    captured[i + 3].buffers[3].clone(), // dt_bias
+                    captured[i + 2].buffers[2].clone(), // q_out
+                    captured[i + 2].buffers[3].clone(), // k_out
+                    captured[i + 2].buffers[4].clone(), // v_out
+                    captured[i + 3].buffers[4].clone(), // g_out
+                    captured[i + 3].buffers[5].clone(), // beta_out
+                ],
+                params: captured[i + 2].params.clone(), // [q_scale, eps]
+                first_param_index: 12,
+                shape: DispatchShape::linear(17, 32),
+            });
+            stats.gdn_pre += 1;
+            i += 5;
+            continue;
+        }
+
+        // 3. GDN gated norm: per-head RMSNorm + f32 sigmoid gate (2 -> 1), keeping
+        //    8.6 MB `out_proj` at full 256-TG `qmv_fast_q8` bandwidth (profile-guided:
+        //    fusing `out_proj` itself regressed +0.635 ms/tok due to 64x norm recompute).
+        if config.gdn_out
+            && i + 2 <= len
+            && captured[i].kernel_name == k_elem::KERNEL_RMS_NORM_ROW
+            && captured[i].params.first() == Some(&128)
+            && captured[i].params.get(4) == Some(&1)
+            && captured[i + 1].kernel_name == blk_gdn::KERNEL_SIGMOID_GATE
+            && buf_eq(&captured[i + 1].buffers[0], &captured[i].buffers[2])
+        {
+            let eps_bits = captured[i].params[3];
+            out.push(CapturedDispatch {
+                kernel_name: k_fused::KERNEL_GDN_NORM_GATE.to_string(),
+                pipeline: pipelines.get(&PipelineKey::new(k_fused::KERNEL_GDN_NORM_GATE))?.state,
+                buffers: vec![
+                    captured[i].buffers[0].clone(),     // y
+                    captured[i + 1].buffers[1].clone(), // z
+                    captured[i].buffers[1].clone(),     // norm_w
+                    captured[i + 1].buffers[2].clone(), // gated_out
+                ],
+                params: vec![eps_bits],
+                first_param_index: 4,
+                shape: DispatchShape::linear(32, 32),
+            });
+            stats.gdn_out += 1;
+            i += 2;
+            continue;
+        }
+
+        // 4. MoE router softmax + top-8 + normalize (3 -> 1).
+        if config.moe_router
+            && i + 3 <= len
+            && captured[i].kernel_name == k_gather::KERNEL_ROUTER_SOFTMAX
+            && captured[i + 1].kernel_name == k_gather::KERNEL_ROUTER_TOPK
+            && buf_eq(&captured[i + 1].buffers[0], &captured[i].buffers[1])
+            && captured[i + 1].params.first() == Some(&256)
+            && captured[i + 1].params.get(1) == Some(&8)
+            && captured[i + 2].kernel_name == k_gather::KERNEL_ROUTER_NORM
+            && buf_eq(&captured[i + 2].buffers[0], &captured[i].buffers[1])
+        {
+            out.push(CapturedDispatch {
+                kernel_name: k_fused::KERNEL_ROUTER_SELECT.to_string(),
+                pipeline: pipelines.get(&PipelineKey::new(k_fused::KERNEL_ROUTER_SELECT))?.state,
+                buffers: vec![
+                    captured[i].buffers[0].clone(),     // logits
+                    captured[i + 1].buffers[1].clone(), // idx_desc
+                    captured[i + 1].buffers[2].clone(), // idx_asc
+                    captured[i + 2].buffers[3].clone(), // w_asc
+                    captured[i + 2].buffers[4].clone(), // w_desc
+                ],
+                params: captured[i + 1].params.clone(), // [experts, top_k]
+                first_param_index: 5,
+                shape: DispatchShape::linear(1, 64),
+            });
+            stats.moe_router += 1;
+            i += 3;
+            continue;
+        }
+
+        // 5. MoE routed experts: repeat_row + gather gate/up + silu + mul (5 -> 1).
+        if config.moe_gate_up
+            && i + 5 <= len
+            && captured[i].kernel_name == blk_moe::KERNEL_REPEAT_ROW
+            && captured[i + 1].kernel_name == k_gather::KERNEL_GATHER_FAST_Q4
+            && buf_eq(&captured[i + 1].buffers[0], &captured[i].buffers[1])
+            && captured[i + 2].kernel_name == k_gather::KERNEL_GATHER_FAST_Q4
+            && buf_eq(&captured[i + 2].buffers[0], &captured[i].buffers[1])
+            && buf_eq(&captured[i + 2].buffers[4], &captured[i + 1].buffers[4])
+            && captured[i + 3].kernel_name == k_elem::KERNEL_SILU_COMPILED
+            && buf_eq(&captured[i + 3].buffers[0], &captured[i + 1].buffers[5])
+            && captured[i + 4].kernel_name == k_elem::KERNEL_MUL_RP
+            && buf_eq(&captured[i + 4].buffers[0], &captured[i + 3].buffers[1])
+            && buf_eq(&captured[i + 4].buffers[1], &captured[i + 2].buffers[5])
+        {
+            let in_size = captured[i + 1].params[0];
+            let out_size = captured[i + 1].params[1];
+            let group_size = captured[i + 1].params[2];
+            let pairs = captured[i + 1].shape.threadgroups.width;
+            out.push(CapturedDispatch {
+                kernel_name: k_fused::KERNEL_MOE_GATE_UP_SWIGLU.to_string(),
+                pipeline: pipelines.get(&PipelineKey::new(k_fused::KERNEL_MOE_GATE_UP_SWIGLU))?.state,
+                buffers: vec![
+                    captured[i].buffers[0].clone(),     // x
+                    captured[i + 1].buffers[1].clone(), // gate_w
+                    captured[i + 1].buffers[2].clone(), // gate_s
+                    captured[i + 1].buffers[3].clone(), // gate_b
+                    captured[i + 2].buffers[1].clone(), // up_w
+                    captured[i + 2].buffers[2].clone(), // up_s
+                    captured[i + 2].buffers[3].clone(), // up_b
+                    captured[i + 1].buffers[4].clone(), // experts (idx_asc)
+                    captured[i + 4].buffers[2].clone(), // hidden_out
+                ],
+                params: vec![in_size, out_size, group_size],
+                first_param_index: 9,
+                shape: DispatchShape {
+                    threadgroups: MTLSize {
+                        width: 1,
+                        height: (out_size as usize).div_ceil(4),
+                        depth: pairs,
+                    },
+                    threads_per_threadgroup: MTLSize {
+                        width: 64,
+                        height: 1,
+                        depth: 1,
+                    },
+                },
+            });
+            stats.moe_gate_up += 1;
+            i += 5;
+            continue;
+        }
+
+        // 6. MoE shared expert: gate/up + silu + mul + (keep shared_down) + shared_switch + sigmoid (7 -> 2).
+        if config.moe_shared
+            && i + 7 <= len
+            && captured[i].kernel_name == k_qmv::KERNEL_FAST_Q8
+            && captured[i + 1].kernel_name == k_qmv::KERNEL_FAST_Q8
+            && buf_eq(&captured[i + 1].buffers[0], &captured[i].buffers[0])
+            && captured[i + 2].kernel_name == k_elem::KERNEL_SILU_COMPILED
+            && buf_eq(&captured[i + 2].buffers[0], &captured[i].buffers[4])
+            && captured[i + 3].kernel_name == k_elem::KERNEL_MUL_RP
+            && buf_eq(&captured[i + 3].buffers[0], &captured[i + 2].buffers[1])
+            && buf_eq(&captured[i + 3].buffers[1], &captured[i + 1].buffers[4])
+            && captured[i + 4].kernel_name == k_qmv::KERNEL_FAST_Q8
+            && buf_eq(&captured[i + 4].buffers[0], &captured[i + 3].buffers[2])
+            && captured[i + 5].kernel_name == k_qmv::KERNEL_SLOW_Q8
+            && buf_eq(&captured[i + 5].buffers[0], &captured[i].buffers[0])
+            && captured[i + 6].kernel_name == k_elem::KERNEL_SIGMOID_BF16
+            && buf_eq(&captured[i + 6].buffers[0], &captured[i + 5].buffers[4])
+        {
+            let in_size = captured[i].params[0];
+            let out_size = captured[i].params[1];
+            let group_size = captured[i].params[2];
+            out.push(CapturedDispatch {
+                kernel_name: k_fused::KERNEL_SHARED_GATE_UP_SWIGLU.to_string(),
+                pipeline: pipelines.get(&PipelineKey::new(k_fused::KERNEL_SHARED_GATE_UP_SWIGLU))?.state,
+                buffers: vec![
+                    captured[i].buffers[0].clone(),     // x
+                    captured[i].buffers[1].clone(),     // gate_w
+                    captured[i].buffers[2].clone(),     // gate_s
+                    captured[i].buffers[3].clone(),     // gate_b
+                    captured[i + 1].buffers[1].clone(), // up_w
+                    captured[i + 1].buffers[2].clone(), // up_s
+                    captured[i + 1].buffers[3].clone(), // up_b
+                    captured[i + 5].buffers[1].clone(), // sw_w
+                    captured[i + 5].buffers[2].clone(), // sw_s
+                    captured[i + 5].buffers[3].clone(), // sw_b
+                    captured[i + 3].buffers[2].clone(), // shared_hidden
+                    captured[i + 6].buffers[1].clone(), // gain_out
+                ],
+                params: vec![in_size, out_size, group_size],
+                first_param_index: 12,
+                shape: DispatchShape {
+                    threadgroups: MTLSize {
+                        width: 1,
+                        height: (out_size as usize).div_ceil(4) + 1,
+                        depth: 1,
+                    },
+                    threads_per_threadgroup: MTLSize {
+                        width: 64,
+                        height: 1,
+                        depth: 1,
+                    },
+                },
+            });
+            out.push(captured[i + 4].clone()); // shared_down
+            stats.moe_shared += 1;
+            i += 7;
+            continue;
+        }
+
+        // 7. Top head: lm_head q8 + argmax pass 1 + argmax reduce (3 -> 2).
+        if config.lm_head_argmax
+            && i + 3 <= len
+            && captured[i].kernel_name == k_qmv::KERNEL_FAST_Q8
+            && captured[i + 1].kernel_name == blk_top::KERNEL_ARGMAX_BLOCK
+            && buf_eq(&captured[i + 1].buffers[0], &captured[i].buffers[4])
+            && captured[i + 2].kernel_name == blk_top::KERNEL_ARGMAX_REDUCE
+            && buf_eq(&captured[i + 2].buffers[0], &captured[i + 1].buffers[1])
+        {
+            let in_size = captured[i].params[0];
+            let vocab = captured[i].params[1] as usize;
+            let group_size = captured[i].params[2];
+            let chunks = k_fused::lm_head_fused_chunks(vocab);
+            ensure!(
+                chunks <= 256,
+                "k_fused_lm_head_argmax: chunks {chunks} exceeds argmax_reduce limit 256"
+            );
+            let cand_val = view_binding(&scratch.top_cand_val);
+            let cand_idx = view_binding(&scratch.top_cand_idx);
+            out.push(CapturedDispatch {
+                kernel_name: k_fused::KERNEL_LM_HEAD_ARGMAX.to_string(),
+                pipeline: pipelines.get(&PipelineKey::new(k_fused::KERNEL_LM_HEAD_ARGMAX))?.state,
+                buffers: vec![
+                    captured[i].buffers[0].clone(), // x
+                    captured[i].buffers[1].clone(), // w
+                    captured[i].buffers[2].clone(), // s
+                    captured[i].buffers[3].clone(), // b
+                    captured[i].buffers[4].clone(), // logits
+                    cand_val.clone(),
+                    cand_idx.clone(),
+                ],
+                params: vec![in_size, vocab as u32, group_size],
+                first_param_index: 7,
+                shape: DispatchShape::linear(chunks, 128),
+            });
+            let mut reduce = captured[i + 2].clone();
+            reduce.buffers[0] = cand_val;
+            reduce.buffers[1] = cand_idx;
+            reduce.params = vec![chunks as u32];
+            out.push(reduce);
+            stats.lm_head_argmax += 1;
+            i += 3;
+            continue;
+        }
+
+        out.push(captured[i].clone());
+        i += 1;
+    }
+
+    stats.dispatches_after = out.len();
+    Ok((out, stats))
+}
+
 /// Complete pre-resolved decode plan for `MetalEngine`.
 pub struct DecodePlan {
     rope_cache: Vec<[f32; k_attn::QSA_ROTARY_DIM]>,
     token_views: [BufView; 2],
     rope_views: [BufView; 2],
     ple_slots: Vec<PlePlanSlot>,
+    raw_captured_1pass: Vec<CapturedDispatch>,
+    two_pass_pairs: Vec<[CapturedDispatch; 2]>,
+    fusion_scratch: FusionScratch,
+    fusion_config: FusionConfig,
+    fusion_stats: FusionStats,
     plan_1pass: [ScheduledPlan; 2],
     plan_2pass: [ScheduledPlan; 2],
     plan_1pass_serial: ScheduledPlan,
@@ -465,13 +888,54 @@ impl DecodePlan {
         token_views: [BufView; 2],
         rope_views: [BufView; 2],
         ple_slots: Vec<PlePlanSlot>,
+        pipelines: &PipelineCache,
+        fusion_config: FusionConfig,
+        fusion_scratch: FusionScratch,
     ) -> Result<Self> {
         let qsa_layer_count = two_pass_pairs.len();
-        let captured_2pass = splice_two_pass_sdpa(&captured_1pass, two_pass_pairs)?;
+        let (fused_1pass, fusion_stats) =
+            fuse_captured_dispatches(&captured_1pass, pipelines, fusion_config, &fusion_scratch)?;
+        let (plan_1pass, plan_2pass, plan_1pass_serial, plan_2pass_serial) = Self::compile_plans(
+            &fused_1pass,
+            &two_pass_pairs,
+            &token_views,
+            &rope_views,
+            &ple_slots,
+            qsa_layer_count,
+        )?;
+        let rope_cache = precompute_rope_tables(MAX_CONTEXT);
 
-        let plan_1pass_serial = schedule_serial(captured_1pass.clone());
+        Ok(Self {
+            rope_cache,
+            token_views,
+            rope_views,
+            ple_slots,
+            raw_captured_1pass: captured_1pass,
+            two_pass_pairs,
+            fusion_scratch,
+            fusion_config,
+            fusion_stats,
+            plan_1pass,
+            plan_2pass,
+            plan_1pass_serial,
+            plan_2pass_serial,
+            use_concurrent: true,
+            qsa_layer_count,
+        })
+    }
+
+    fn compile_plans(
+        fused_1pass: &[CapturedDispatch],
+        two_pass_pairs: &[[CapturedDispatch; 2]],
+        token_views: &[BufView; 2],
+        rope_views: &[BufView; 2],
+        ple_slots: &[PlePlanSlot],
+        qsa_layer_count: usize,
+    ) -> Result<([ScheduledPlan; 2], [ScheduledPlan; 2], ScheduledPlan, ScheduledPlan)> {
+        let captured_2pass = splice_two_pass_sdpa(fused_1pass, two_pass_pairs.to_vec())?;
+        let plan_1pass_serial = schedule_serial(fused_1pass.to_vec());
         let plan_2pass_serial = schedule_serial(captured_2pass.clone());
-        let plan_1pass_slot0 = schedule_concurrent(captured_1pass);
+        let plan_1pass_slot0 = schedule_concurrent(fused_1pass.to_vec());
         let plan_2pass_slot0 = schedule_concurrent(captured_2pass);
 
         ensure!(
@@ -492,27 +956,56 @@ impl DecodePlan {
         let mut swaps: Vec<(&BufView, &BufView)> = Vec::with_capacity(2 + ple_slots.len());
         swaps.push((&token_views[0], &token_views[1]));
         swaps.push((&rope_views[0], &rope_views[1]));
-        for ple in &ple_slots {
+        for ple in ple_slots {
             swaps.push(ple.embedding_views());
         }
 
         let plan_1pass_slot1 = clone_plan_with_swaps(&plan_1pass_slot0, &swaps);
         let plan_2pass_slot1 = clone_plan_with_swaps(&plan_2pass_slot0, &swaps);
 
-        let rope_cache = precompute_rope_tables(MAX_CONTEXT);
-
-        Ok(Self {
-            rope_cache,
-            token_views,
-            rope_views,
-            ple_slots,
-            plan_1pass: [plan_1pass_slot0, plan_1pass_slot1],
-            plan_2pass: [plan_2pass_slot0, plan_2pass_slot1],
+        Ok((
+            [plan_1pass_slot0, plan_1pass_slot1],
+            [plan_2pass_slot0, plan_2pass_slot1],
             plan_1pass_serial,
             plan_2pass_serial,
-            use_concurrent: true,
-            qsa_layer_count,
-        })
+        ))
+    }
+
+    /// Rebuild scheduled plans in place for a different [`FusionConfig`] (fast A/B).
+    pub fn rebuild_with_fusions(
+        &mut self,
+        pipelines: &PipelineCache,
+        config: FusionConfig,
+    ) -> Result<()> {
+        let (fused_1pass, fusion_stats) = fuse_captured_dispatches(
+            &self.raw_captured_1pass,
+            pipelines,
+            config,
+            &self.fusion_scratch,
+        )?;
+        let (plan_1pass, plan_2pass, plan_1pass_serial, plan_2pass_serial) = Self::compile_plans(
+            &fused_1pass,
+            &self.two_pass_pairs,
+            &self.token_views,
+            &self.rope_views,
+            &self.ple_slots,
+            self.qsa_layer_count,
+        )?;
+        self.fusion_config = config;
+        self.fusion_stats = fusion_stats;
+        self.plan_1pass = plan_1pass;
+        self.plan_2pass = plan_2pass;
+        self.plan_1pass_serial = plan_1pass_serial;
+        self.plan_2pass_serial = plan_2pass_serial;
+        Ok(())
+    }
+
+    pub fn fusion_config(&self) -> FusionConfig {
+        self.fusion_config
+    }
+
+    pub fn fusion_stats(&self) -> &FusionStats {
+        &self.fusion_stats
     }
 
     /// Capture the 2-pass SDPA dispatch pair for one QSA layer at load time.
@@ -610,6 +1103,55 @@ impl DecodePlan {
         for ple in &mut self.ple_slots {
             ple.reset();
         }
+    }
+
+    /// Profile every kernel name in the active plan at `pos0` by replaying all
+    /// dispatches of each kernel name together in one command buffer (with
+    /// warmup) and returning `(kernel_name, dispatch_count, total_gpu_us)`
+    /// sorted descending by GPU time.
+    pub fn profile_by_kernel(
+        &mut self,
+        ctx: &MetalContext,
+        pipelines: &PipelineCache,
+        pos0: usize,
+    ) -> Result<Vec<(String, usize, f64)>> {
+        let two_pass = pos0 + 1 >= k_attn::SDPA_2PASS_MIN_KEYS;
+        let plan = if two_pass {
+            &mut self.plan_2pass_serial
+        } else {
+            &mut self.plan_1pass_serial
+        };
+        plan.patch_position(pos0);
+
+        let mut grouped: HashMap<String, Vec<usize>> = HashMap::new();
+        for (idx, name) in plan.kernel_names.iter().enumerate() {
+            grouped.entry(name.clone()).or_default().push(idx);
+        }
+
+        let mut results = Vec::with_capacity(grouped.len());
+        let mut rec = Recorder::new(ctx, pipelines);
+        for (name, indices) in grouped {
+            let subset: Vec<ResolvedDispatch> = indices
+                .iter()
+                .map(|&i| plan.dispatches[i].clone())
+                .collect();
+            // Warmup
+            rec.begin_step()?;
+            rec.replay_resolved(&subset)?;
+            rec.commit_and_wait()?;
+            // Measure median of 3
+            let mut samples = [0.0f64; 3];
+            for s in &mut samples {
+                rec.begin_step()?;
+                rec.replay_resolved(&subset)?;
+                rec.commit_and_wait()?;
+                *s = rec.gpu_seconds().unwrap_or(0.0) * 1e6;
+            }
+            samples.sort_by(f64::total_cmp);
+            results.push((name, indices.len(), samples[1]));
+        }
+        results.sort_by(|a, b| b.2.total_cmp(&a.2));
+        Ok(results)
     }
 }
 
@@ -748,6 +1290,17 @@ mod tests {
             blk_moe::KERNEL_COMBINE,
             blk_top::KERNEL_ARGMAX_BLOCK,
             blk_top::KERNEL_ARGMAX_REDUCE,
+            k_fused::KERNEL_GDN_PRE,
+            k_fused::KERNEL_GDN_NORM_GATE,
+            k_fused::KERNEL_GDN_OUT,
+            k_fused::KERNEL_HC_READ_DOWN,
+            k_fused::KERNEL_HC_READ_UP,
+            k_fused::KERNEL_ROUTER_SELECT,
+            k_fused::KERNEL_MOE_GATE_UP_SWIGLU,
+            k_fused::KERNEL_SHARED_GATE_UP_SWIGLU,
+            k_fused::KERNEL_LM_HEAD_ARGMAX,
+            k_fused::KERNEL_LM_HEAD_TOPK,
+            k_fused::KERNEL_TOPK_REDUCE,
         ] {
             assert!(
                 kernel_rw_mask(name, 8, &[0, 0, 0]).is_some(),
