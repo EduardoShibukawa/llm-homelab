@@ -216,3 +216,5 @@
 12-13 04:49 V13b judge#2
 12-13 04:49 V8b judge#1
 12-13 04:59 V13b judge#2 FAIL
+12-13 04:59 V13b worker#3 nvidia/moonshotai/kimi-k3.1-pro
+12-13 04:59 V13b failed 2x with pi workers -> removed from driver_v1, handed to Antigravity via Orca
