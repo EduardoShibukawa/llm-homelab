@@ -28,9 +28,10 @@ use model::qsa::{HEAD_DIM, HIDDEN_SIZE, NUM_HEADS, NUM_KV_HEADS};
 
 use crate::arena::{Arena, BufView, ElementType};
 use crate::blk_gdn::{GdnStateGpu, KERNEL_COMPUTE_G_PRECISE, KERNEL_L2NORM_PRECISE};
-use crate::blk_hc::{HcOutputs, HcWorkspace, down_silu, hc_sigmoid, inject_gate};
+use crate::blk_hc::{HcOutputs, HcWorkspace, down_silu, hc_sigmoid, hc_write, inject_gate};
 use crate::blk_ple;
 use crate::blk_qsa::QsaWorkspace;
+use crate::blk_top::TopHead;
 use crate::k_attn;
 use crate::k_dense;
 use crate::k_elem;
@@ -78,10 +79,6 @@ fn moe_sort_key() -> PipelineKey {
 
 fn moe_combine_key() -> PipelineKey {
     PipelineKey::new(KERNEL_MOE_COMBINE)
-}
-
-fn gather_rows_key() -> PipelineKey {
-    PipelineKey::new(KERNEL_GATHER_ROWS)
 }
 
 fn attention_key() -> PipelineKey {
@@ -524,22 +521,20 @@ pub fn ple_layer(
 
     let mut embedding_gpu = scratch_arena.alloc_f32(rows * PLE_EMBED_DIM)?;
     embedding_gpu.fill_f32(&embedding.values);
-    let key = scratch_arena.alloc_f32(rows * PLE_FLAT)?;
     let value = scratch_arena.alloc_f32(rows * PLE_HIDDEN)?;
-    let key_normed = scratch_arena.alloc_f32(rows * PLE_FLAT)?;
-    let query_normed = scratch_arena.alloc_f32(rows * PLE_FLAT)?;
     let gates = scratch_arena.alloc_f32(rows * PLE_STREAMS)?;
-    let gated = scratch_arena.alloc_f32(rows * PLE_FLAT)?;
-    let normed_gated = scratch_arena.alloc_f32(rows * PLE_FLAT)?;
-    let convolution = scratch_arena.alloc_f32(rows * PLE_FLAT)?;
-    let activated = scratch_arena.alloc_f32(rows * PLE_FLAT)?;
-    let output = scratch_arena.alloc_f32(rows * PLE_FLAT)?;
+    // Reutiliza três buffers de largura PLE_FLAT (3 x 16 MiB = 48 MiB em 512
+    // linhas, abaixo do limite de 64 MiB de scratch f32) sem sobreposição
+    // entre entrada e saída em nenhum kernel.
+    let buf_a = scratch_arena.alloc_f32(rows * PLE_FLAT)?;
+    let buf_b = scratch_arena.alloc_f32(rows * PLE_FLAT)?;
+    let buf_c = scratch_arena.alloc_f32(rows * PLE_FLAT)?;
 
     dense_matmul_rows(
         rec,
         &embedding_gpu,
         &key_proj,
-        &key,
+        &buf_a,
         rows,
         PLE_FLAT,
         PLE_EMBED_DIM,
@@ -555,9 +550,9 @@ pub fn ple_layer(
     )?;
     k_elem::grouped_rms_norm(
         rec,
-        &key,
+        &buf_a,
         &norm_key,
-        &key_normed,
+        &buf_b,
         PLE_HIDDEN,
         blk_ple::RMS_EPS,
     )?;
@@ -565,37 +560,37 @@ pub fn ple_layer(
         rec,
         hidden,
         &norm_query,
-        &query_normed,
+        &buf_a,
         PLE_HIDDEN,
         blk_ple::RMS_EPS,
     )?;
     blk_ple::gate(
         rec,
-        &key_normed,
-        &query_normed,
+        &buf_b,
+        &buf_a,
         &value,
-        &gated,
+        &buf_c,
         &gates,
     )?;
     k_elem::grouped_rms_norm(
         rec,
-        &gated,
+        &buf_c,
         &norm_conv,
-        &normed_gated,
+        &buf_a,
         PLE_HIDDEN,
         blk_ple::RMS_EPS,
     )?;
     blk_ple::conv1d(
         rec,
-        &normed_gated,
+        &buf_a,
         &conv_weight,
         &ws.conv_state,
-        &convolution,
+        &buf_b,
     )?;
-    k_elem::silu(rec, &convolution, &activated)?;
-    k_elem::add_rp(rec, &gated, &activated, &output)?;
+    k_elem::silu(rec, &buf_b, &buf_a)?;
+    k_elem::add_rp(rec, &buf_c, &buf_a, &buf_b)?;
     ws.history = embedding.next_history;
-    Ok(output)
+    Ok(buf_b)
 }
 
 // ------------------------------------------------------------------ GDN
@@ -611,7 +606,8 @@ pub fn qmm_batch(
     y: &BufView,
     rows: usize,
 ) -> Result<()> {
-    ensure!(rows >= MIN_BATCH_ROWS, "prefill qmm: rows {rows} < {MIN_BATCH_ROWS}");
+    let min_rows = model::mlx_emu::qk::batch_limit(mat.input, mat.out);
+    ensure!(rows >= min_rows, "prefill qmm: rows {rows} < {min_rows}");
     let split_k = k_qmm::choose_split_k(rows, mat.out, mat.input, mat.group_size);
     if split_k != 1 {
         k_qmm::quantized_matmul(rec, mat, x, partials, y, rows)
@@ -756,20 +752,22 @@ pub fn gdn_layer(
             GDN_ELEM_THREADS,
         ),
     )?;
-    rec.dispatch(
-        &PipelineKey::new(KERNEL_COMPUTE_G_PRECISE),
-        &[
-            (softplus.buffer(), softplus.offset()),
-            (weights.a_log.buffer(), weights.a_log.offset),
-            (g.buffer(), g.offset()),
-        ],
-        &[(rows * GDN_VALUE_HEADS) as u32],
-        3,
-        DispatchShape::linear(
-            (rows * GDN_VALUE_HEADS).div_ceil(GDN_ELEM_THREADS),
-            GDN_ELEM_THREADS,
-        ),
-    )?;
+    if std::env::var_os("LLMH_V12_NATIVE_EXP_G").is_none() {
+        rec.dispatch(
+            &PipelineKey::new(KERNEL_COMPUTE_G_PRECISE),
+            &[
+                (softplus.buffer(), softplus.offset()),
+                (weights.a_log.buffer(), weights.a_log.offset),
+                (g.buffer(), g.offset()),
+            ],
+            &[(rows * GDN_VALUE_HEADS) as u32],
+            3,
+            DispatchShape::linear(
+                (rows * GDN_VALUE_HEADS).div_ceil(GDN_ELEM_THREADS),
+                GDN_ELEM_THREADS,
+            ),
+        )?;
+    }
 
     // Delta-rule scan: um dispatch, sem barreira global, sequencial em T.
     let y = slice_f32(&ws.y, 0, rows * GDN_VALUE_DIM)?;
@@ -893,6 +891,7 @@ pub fn gather_qmm_rhs_tiled(
 }
 
 /// Gate/up de um expert em um único dispatch, reutilizando o tile de x.
+#[allow(dead_code)]
 fn gather_qmm_rhs_dual_tiled(
     rec: &mut Recorder<'_>,
     gate_mat: &GatherMat,
@@ -1183,6 +1182,191 @@ pub fn qsa_layer(
     k_attn::qsa_output_gate(rec, &attended, &gate, &attended)?;
     qmm_project(rec, &weights.o_proj, &attended, partials, out, rows)?;
     Ok(())
+}
+
+/// Prefill em lote avaliando os logits de **todas** as posições (usado pelo
+/// gate P3 da Emenda E1/E7 sobre todas as 156 posições, reutilizando exatamente
+/// os mesmos blocos e kernels do `prefill_batched` do motor).
+pub fn prefill_batched_all_logits(
+    ctx: &backend::MetalContext,
+    pipelines: &backend::PipelineCache,
+    cpu_pack: &Pack,
+    gpu_pack: &GpuPack,
+    ids: &[u32],
+) -> Result<Vec<f32>> {
+    let rows = ids.len();
+    ensure!(
+        rows >= MIN_BATCH_ROWS && rows <= PREFILL_CHUNK,
+        "prefill_batched_all_logits: rows={rows} fora de [{MIN_BATCH_ROWS}, {PREFILL_CHUNK}]"
+    );
+    const NUM_LAYERS: usize = 40;
+    const FLAT: usize = HIDDEN_SIZE * 4;
+
+    let mut arena = Arena::new(&ctx.device);
+    let mut scratch_arena = Arena::new(&ctx.device);
+    let mut workspace = PrefillWorkspace::new(&mut arena, rows)?;
+
+    let embed_w = tensor(gpu_pack, "language_model.model.embed_tokens.weight")?;
+    let embed_s = tensor(gpu_pack, "language_model.model.embed_tokens.scales")?;
+    let embed_b = tensor(gpu_pack, "language_model.model.embed_tokens.biases")?;
+    let top = TopHead::open(gpu_pack)?;
+    let vocab = top.vocab();
+
+    enum LayerAttn {
+        Gdn { weights: GdnWeights, state: GdnStateGpu },
+        Qsa { weights: QsaWeights, cache: k_attn::KvCacheGpu },
+    }
+    struct LayerEntry {
+        has_ple: bool,
+        attn_hc: HcWeights,
+        mlp_hc: HcWeights,
+        attn: LayerAttn,
+        moe: MoeWeights,
+    }
+    let mut layers = Vec::with_capacity(NUM_LAYERS);
+    for layer in 0..NUM_LAYERS {
+        let has_ple = gpu_pack
+            .tensor(&format!("language_model.model.layers.{layer}.ple.key_proj.weight"))
+            .is_some();
+        let is_qsa = gpu_pack
+            .tensor(&format!("language_model.model.layers.{layer}.self_attn.q_proj.weight"))
+            .is_some();
+        let attn = if is_qsa {
+            LayerAttn::Qsa {
+                weights: QsaWeights::open(gpu_pack, layer)?,
+                cache: k_attn::KvCacheGpu::new(ctx, NUM_KV_HEADS, HEAD_DIM, rows)?,
+            }
+        } else {
+            LayerAttn::Gdn {
+                weights: GdnWeights::open(gpu_pack, layer)?,
+                state: GdnStateGpu::new(&mut arena)?,
+            }
+        };
+        layers.push(LayerEntry {
+            has_ple,
+            attn_hc: HcWeights::open(gpu_pack, layer, true)?,
+            mlp_hc: HcWeights::open(gpu_pack, layer, false)?,
+            attn,
+            moe: MoeWeights::open(gpu_pack, layer)?,
+        });
+    }
+
+    let mut tokens = slice_f32(&workspace.tokens, 0, rows)?;
+    fill_u32(&mut tokens, ids)?;
+    let embedded = slice_f32(&workspace.embedded, 0, rows * HIDDEN_SIZE)?;
+    let hyper = slice_f32(&workspace.hyper, 0, rows * FLAT)?;
+    let block_out = slice_f32(&workspace.block_out, 0, rows * HIDDEN_SIZE)?;
+    let hc_outputs = HcOutputs {
+        mixed: slice_f32(&workspace.hc_outputs.mixed, 0, rows * HIDDEN_SIZE)?,
+        inject: slice_f32(&workspace.hc_outputs.inject, 0, rows * 4)?,
+    };
+
+    let mut rec = Recorder::new(ctx, pipelines);
+    rec.begin_step()?;
+    k_elem::embed_rows(&mut rec, &embed_w, &embed_s, &embed_b, &tokens, &embedded, HIDDEN_SIZE)?;
+    k_elem::tile_embed(&mut rec, &embedded, &hyper, HIDDEN_SIZE, 4)?;
+    for (layer_index, layer) in layers.iter_mut().enumerate() {
+        if layer.has_ple {
+            let ple_out = ple_layer(
+                &mut rec,
+                &mut scratch_arena,
+                cpu_pack,
+                gpu_pack,
+                layer_index,
+                &hyper,
+                ids,
+                &mut workspace.ple_workspace,
+            )?;
+            k_elem::add_rp(&mut rec, &hyper, &ple_out, &hyper)?;
+        }
+        hc_read(
+            &mut rec,
+            &layer.attn_hc,
+            &hyper,
+            &workspace.hc_workspace,
+            &hc_outputs,
+            rows,
+        )?;
+        match &mut layer.attn {
+            LayerAttn::Gdn { weights, state } => {
+                gdn_layer(
+                    &mut rec,
+                    weights,
+                    &hc_outputs.mixed,
+                    &block_out,
+                    state,
+                    &workspace.gdn_workspace,
+                    &workspace.qmm_partials,
+                    rows,
+                )?;
+            }
+            LayerAttn::Qsa { weights, cache } => {
+                qsa_layer(
+                    &mut rec,
+                    weights,
+                    cache,
+                    &hc_outputs.mixed,
+                    &block_out,
+                    &workspace.qsa_workspace,
+                    &workspace.qmm_partials,
+                    rows,
+                )?;
+            }
+        }
+        hc_write(&mut rec, &hyper, &block_out, &hc_outputs.inject, &hyper, FLAT, HIDDEN_SIZE, 4)?;
+        hc_read(
+            &mut rec,
+            &layer.mlp_hc,
+            &hyper,
+            &workspace.hc_workspace,
+            &hc_outputs,
+            rows,
+        )?;
+        moe_layer(
+            &mut rec,
+            &layer.moe,
+            &hc_outputs.mixed,
+            &block_out,
+            &workspace.moe_workspace,
+            &workspace.qmm_partials,
+            rows,
+        )?;
+        hc_write(&mut rec, &hyper, &block_out, &hc_outputs.inject, &hyper, FLAT, HIDDEN_SIZE, 4)?;
+    }
+
+    // Mixer final sobre todas as `rows` posições.
+    let top_mixed = slice_f32(&workspace.block_out, 0, rows * HIDDEN_SIZE)?;
+    top.top_mixer(&mut rec, &hyper, &workspace.hc_workspace, &top_mixed, rows)?;
+    rec.commit_and_wait()?;
+    scratch_arena.reset();
+
+    // Avalia `lm_head` em fatias de até 32 linhas (≤ 32 MiB f32 na GPU) mantendo
+    // `M >= VL=13` para usar o mesmo `qmm` do prefill em lote.
+    const LOGIT_SLICE: usize = 32;
+    let slice_buf = arena.alloc_f32(LOGIT_SLICE * vocab)?;
+    let mut all_logits = Vec::with_capacity(rows * vocab);
+    let mut offset = 0usize;
+    let vl = model::mlx_emu::qk::batch_limit(top.lm_head().input, top.lm_head().out);
+    while offset < rows {
+        let remaining = rows - offset;
+        let mut take = remaining.min(LOGIT_SLICE);
+        if remaining > take && remaining - take < vl {
+            take = remaining - vl;
+        }
+        let x_slice = slice_f32(&top_mixed, offset * HIDDEN_SIZE, take * HIDDEN_SIZE)?;
+        let y_slice = slice_f32(&slice_buf, 0, take * vocab)?;
+        let mut rec = Recorder::new(ctx, pipelines);
+        rec.begin_step()?;
+        if take >= vl {
+            qmm_project(&mut rec, top.lm_head(), &x_slice, &workspace.qmm_partials, &y_slice, take)?;
+        } else {
+            top.logits(&mut rec, &x_slice, &y_slice, take)?;
+        }
+        rec.commit_and_wait()?;
+        all_logits.extend_from_slice(y_slice.as_f32());
+        offset += take;
+    }
+    Ok(all_logits)
 }
 
 #[cfg(test)]

@@ -21,3 +21,10 @@ status: aprovada pela coordenadora; PENDENTE de revisão do owner
    c. **P3 com prefill em lote no piso E1** (KL elegível médio e top-1 médio sobre as posições do P3, mesmos limiares da E1 usados na V9) — obrigatório, medido em todas as posições, não só no último token.
 3. Desempenho: **prefill 1K ≥ 600 tok/s** permanece (hoje 419,9).
 4. **Owner:** revisar quando possível.
+
+## E7.1 — paridade por camada com roteamento MoE teacher-forced (12-13, coordenadora)
+Evidência do worker V12 (Antigravity): nenhuma falha de kernel (qmm/gather/moe/gdn sub-blocos bit-exatos com entrada exata). As 4 camadas que falhavam (14, 22, 25, 32 no P3) divergem só por **1–4 de 156 empates de fronteira no roteamento MoE BF16**, disparados por (i) `exp` CR × `exp` nativo do Metal no `compute_g` (L22: o próprio oráculo CPU fica a 1,145e-2 do MLX) e (ii) `f32::exp` do oráculo CPU (libm do macOS) com erro de 1 ULP em 43/4992 entradas, enquanto o `gdn_exp_df` da GPU é CR bit-exato contra f64. Com `exp` nativo, as 40 passam × MLX, mas 12 falham × CPU e o P3 E1 cai para top-1 0,859; com `exp` CR, o P3 E1 em lote **passa** (KL eleg. 0,1039 ≤ 0,2129; top-1 0,9195 ≥ 0,8926).
+Decisão:
+1. `v12_layer_parity` valida as 40 camadas com **roteamento MoE teacher-forced** (índices do oráculo, `forward_with_moe_indices`, como S5a/E1), nos limiares de bloco do plano (× CPU ≤ 2e-3; × MLX ≤ 1e-2), sem relaxar nada.
+2. A versão com roteamento próprio fica como diagnóstico **informativo** no artefato, reportando por camada o número de tokens com troca de roteamento e o rel_l2 dos sub-blocos sem troca (que devem ficar ≤ 2e-3).
+3. Manter `KERNEL_COMPUTE_G_PRECISE` (CR): a GPU fica mais exata que o oráculo libm, o que a diretriz do owner permite ("melhor que o MLX, que bom"), e é o que fecha o P3 E1.

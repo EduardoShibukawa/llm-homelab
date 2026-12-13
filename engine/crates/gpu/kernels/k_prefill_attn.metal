@@ -1051,7 +1051,7 @@ kernel void k_prefill_attention(
     threadgroup_barrier(mem_flags::mem_threadgroup);
 
     for (uint token = lane; token < visible; token += PREFILL_SIMD) {
-        scores[token] = metal::precise::exp(scores[token] - maximum);
+        scores[token] = metal::fast::exp(scores[token] - maximum);
     }
     threadgroup_barrier(mem_flags::mem_threadgroup);
 

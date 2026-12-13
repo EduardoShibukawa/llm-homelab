@@ -4,6 +4,8 @@ use std::time::Instant;
 use anyhow::{Context, Result, ensure};
 use backend::{MetalContext, Recorder};
 use gpu::arena::{Arena, ElementType};
+use gpu::blk_gdn::GdnStateGpu;
+use gpu::blk_hc::{HcOutputs, hc_write as gpu_hc_write};
 use gpu::blk_moe::MoeBlock;
 use gpu::harness::{self, Tier, compare, metrics};
 use gpu::k_attn::{KvCacheGpu, TwoPassScratch};
@@ -13,17 +15,21 @@ use gpu::metal_engine::{EncodeMode, MetalEngine, pipeline_cache};
 use gpu::k_qmv::Qmat;
 use gpu::pack::GpuPack;
 use gpu::prefill::{
-    MoeWeights, PrefillWorkspace, fill_u32, gather_qmm_rhs_tiled, moe_layer,
-    prefill_attention, qmm_project, slice_f32,
+    GdnWeights, HcWeights, MoeWeights, PrefillWorkspace, fill_u32, gather_qmm_rhs_tiled, gdn_layer,
+    hc_read as gpu_hc_read, moe_layer, prefill_attention, prefill_batched_all_logits, qmm_project,
+    slice_f32,
 };
-use harness_io::metrics::kl_from_logits;
+use harness_io::metrics::{bf16_ulp, kl_from_logits};
 use harness_io::npy::{read_npy_f32, read_npy_i64};
 use model::decoder::DECODER_FLAT_HIDDEN;
 use loader::Pack;
 use model::decoder::DecoderLayer;
 use model::engine_api::LmEngine;
+use model::gdn::{GdnState, GdnWeights as CpuGdnWeights};
+use model::hc::{HcWeights as CpuHcWeights, hc_read_with_precision, hc_write as cpu_hc_write};
 use model::mlx_emu::{attn, qk::{self, QMat}};
-use model::precision::Precision;
+use model::moe_block::{MoeWeights as CpuMoeWeights, NUM_EXPERTS, TOP_K};
+use model::precision::{Precision, rp as round_slice};
 use model::qsa::{ATTENTION_SCALE, HEAD_DIM, NUM_HEADS, NUM_KV_HEADS};
 
 const VOCAB: usize = 248_320;
@@ -129,7 +135,7 @@ fn diagnose_moe_layer_zero() -> Result<()> {
         .collect();
     let mut x = arena.alloc_f32(x_data.len())?;
     x.fill_f32(&x_data);
-    let mut output = arena.alloc_f32(ROWS * HIDDEN)?;
+    let output = arena.alloc_f32(ROWS * HIDDEN)?;
     let mut rec = Recorder::new(&ctx, &pipelines);
     rec.begin_step()?;
     moe_layer(
@@ -146,7 +152,7 @@ fn diagnose_moe_layer_zero() -> Result<()> {
 
     let block = MoeBlock::open(&pack, 0, 64)?;
     let mut decode_workspace = block.workspace(&mut arena, 8)?;
-    let mut decode_output = arena.alloc_f32(HIDDEN)?;
+    let decode_output = arena.alloc_f32(HIDDEN)?;
     let mut decoded = vec![0.0f32; ROWS * HIDDEN];
     for row in 0..ROWS {
         let x_row = slice_f32(&x, row * HIDDEN, HIDDEN)?;
@@ -373,6 +379,246 @@ fn diagnose_prefill_attention() -> Result<()> {
     Ok(())
 }
 
+fn diagnose_gdn_layer_stages(
+    pack_dir: &Path,
+    cpu_pack: &Pack,
+    layer: usize,
+    input: &[f32],
+    rows: usize,
+    _expected_cpu: &[f32],
+    _expected_mlx: &[f32],
+) -> Result<()> {
+    let ctx = MetalContext::new()?;
+    let gpu_pack = GpuPack::open(&ctx, pack_dir)?;
+    let pipelines = pipeline_cache(&ctx)?;
+    let mut arena = Arena::new(&ctx.device);
+    let ws = PrefillWorkspace::new(&mut arena, rows)?;
+
+    let mut hyper = slice_f32(&ws.hyper, 0, rows * DECODER_FLAT_HIDDEN)?;
+    hyper.fill_f32(input);
+    let block_out = slice_f32(&ws.block_out, 0, rows * 2048)?;
+    let attn_hc_w = HcWeights::open(&gpu_pack, layer, true)?;
+    let mlp_hc_w = HcWeights::open(&gpu_pack, layer, false)?;
+    let gdn_w = GdnWeights::open(&gpu_pack, layer)?;
+    let moe_w = MoeWeights::open(&gpu_pack, layer)?;
+    let gdn_state = GdnStateGpu::new(&mut arena)?;
+    let hc_out = HcOutputs {
+        mixed: slice_f32(&ws.hc_outputs.mixed, 0, rows * 2048)?,
+        inject: slice_f32(&ws.hc_outputs.inject, 0, rows * 4)?,
+    };
+
+    // CPU stages
+    let mut cpu_hyper = input.to_vec();
+    round_slice(&mut cpu_hyper, Precision::Bf16Emu);
+    let cpu_attn_hc = CpuHcWeights::load(cpu_pack, layer, "attn")?;
+    let (mut cpu_mixed1, mut cpu_inj1) = hc_read_with_precision(&cpu_attn_hc, &cpu_hyper, rows, Precision::Bf16Emu)?;
+    round_slice(&mut cpu_mixed1, Precision::Bf16Emu);
+    round_slice(&mut cpu_inj1, Precision::Bf16Emu);
+
+    // GPU attn_hc_read
+    let mut rec = Recorder::new(&ctx, &pipelines);
+    rec.begin_step()?;
+    gpu_hc_read(&mut rec, &attn_hc_w, &hyper, &ws.hc_workspace, &hc_out, rows)?;
+    rec.commit_and_wait()?;
+    println!(
+        "  attn_hc_read: mixed rel_l2={:.6e} max_abs={:.6e}, inject rel_l2={:.6e}",
+        metrics(&cpu_mixed1, hc_out.mixed.as_f32()).rel_l2,
+        metrics(&cpu_mixed1, hc_out.mixed.as_f32()).max_abs,
+        metrics(&cpu_inj1, hc_out.inject.as_f32()).rel_l2,
+    );
+    if layer == 22 {
+        let mut worst_r = 0;
+        let mut worst_l2 = 0.0f64;
+        let mut big_rows = Vec::new();
+        for r in 0..rows {
+            let m = metrics(
+                &_expected_mlx[r * DECODER_FLAT_HIDDEN..(r + 1) * DECODER_FLAT_HIDDEN],
+                &_expected_cpu[r * DECODER_FLAT_HIDDEN..(r + 1) * DECODER_FLAT_HIDDEN],
+            );
+            if m.rel_l2 > worst_l2 {
+                worst_l2 = m.rel_l2;
+                worst_r = r;
+            }
+            if m.rel_l2 > 1e-2 {
+                big_rows.push((r, m.rel_l2));
+            }
+        }
+        println!("  L22 cpu_vs_mlx per-row: worst_row={worst_r} rel_l2={worst_l2:.4e}, rows>1e-2={big_rows:?}");
+    }
+
+    // GDN
+    let cpu_gdn = CpuGdnWeights::load_with_precision(cpu_pack, layer, Precision::Bf16Emu)?;
+    let mut cpu_gdn_state = GdnState::new();
+    let mut cpu_gdn_out = cpu_gdn.forward(&cpu_mixed1, &mut cpu_gdn_state)?;
+    round_slice(&mut cpu_gdn_out, Precision::Bf16Emu);
+
+    let mut rec = Recorder::new(&ctx, &pipelines);
+    rec.begin_step()?;
+    gdn_layer(&mut rec, &gdn_w, &hc_out.mixed, &block_out, &gdn_state, &ws.gdn_workspace, &ws.qmm_partials, rows)?;
+    rec.commit_and_wait()?;
+    println!(
+        "  gdn_layer: out rel_l2={:.6e} max_abs={:.6e} (state_conv={:.6e}, state_rec={:.6e})",
+        metrics(&cpu_gdn_out, block_out.as_f32()).rel_l2,
+        metrics(&cpu_gdn_out, block_out.as_f32()).max_abs,
+        metrics(&cpu_gdn_state.conv, gdn_state.conv.as_f32()).rel_l2,
+        metrics(&cpu_gdn_state.rec, gdn_state.rec.as_f32()).rel_l2,
+    );
+    // Check GDN sub-stages with exact cpu_mixed1 input
+    {
+        let mut exact_x = arena.alloc_f32(rows * 2048)?;
+        exact_x.fill_f32(&cpu_mixed1);
+        let st2 = GdnStateGpu::new(&mut arena)?;
+        let out2 = arena.alloc_f32(rows * 2048)?;
+        let mut rec = Recorder::new(&ctx, &pipelines);
+        rec.begin_step()?;
+        gdn_layer(&mut rec, &gdn_w, &exact_x, &out2, &st2, &ws.gdn_workspace, &ws.qmm_partials, rows)?;
+        rec.commit_and_wait()?;
+        let p = format!("language_model.model.layers.{layer}.linear_attn");
+        let qkv_cpu = qk::forward(&QMat::from_pack(cpu_pack, &format!("{p}.in_proj_qkv"))?, &cpu_mixed1, rows);
+        let z_cpu = qk::forward(&QMat::from_pack(cpu_pack, &format!("{p}.in_proj_z"))?, &cpu_mixed1, rows);
+        let a_cpu = qk::forward(&QMat::from_pack(cpu_pack, &format!("{p}.in_proj_a"))?, &cpu_mixed1, rows);
+        let b_cpu = qk::forward(&QMat::from_pack(cpu_pack, &format!("{p}.in_proj_b"))?, &cpu_mixed1, rows);
+        let mut cs = vec![0.0f32; model::gdn::GDN_CONV_STATE_LEN];
+        let load_bf16 = |name: &str| -> Result<Vec<f32>> {
+            let (st, _meta) = cpu_pack.tensor(name).with_context(|| format!("missing {name}"))?;
+            let bytes = st.view_bytes(name)?;
+            Ok(bytes
+                .chunks_exact(2)
+                .map(|c| harness::bf16_to_f32(u16::from_le_bytes([c[0], c[1]])))
+                .collect())
+        };
+        let cw = load_bf16(&format!("{p}.conv1d.weight"))?;
+        let conv_cpu = model::gdn::emu_stages::conv1d(&qkv_cpu, rows, &cw, &mut cs);
+        let act_cpu: Vec<f32> = conv_cpu.iter().map(|&v| model::mlx_emu::emu::silu_bf16(v)).collect();
+        let (_, q_cpu, k_cpu, v_cpu) = model::gdn::emu_stages::split_l2norm(&act_cpu, rows);
+        let a_log = load_bf16(&format!("{p}.A_log"))?;
+        let dt_bias = load_bf16(&format!("{p}.dt_bias"))?;
+        let (g_cpu, beta_cpu, _, sp_cpu) = model::gdn::emu_stages::gates(&a_cpu, &b_cpu, &a_log, &dt_bias);
+        let mut rs = vec![0.0f32; model::gdn::GDN_REC_STATE_LEN];
+        let y_cpu = model::gdn::emu_stages::recurrence(&q_cpu, &k_cpu, &v_cpu, &g_cpu, &beta_cpu, &mut rs);
+        let nw = load_bf16(&format!("{p}.norm.weight"))?;
+        let normed_cpu = model::gdn::emu_stages::rms_norm_heads(&y_cpu, &nw);
+        let gated_cpu = model::gdn::emu_stages::sigmoid_gate(&normed_cpu, &z_cpu);
+        let out_cpu = qk::forward(&QMat::from_pack(cpu_pack, &format!("{p}.out_proj"))?, &gated_cpu, rows);
+        println!(
+            "  gdn_sub(exact_in): qkv={:.2e} z={:.2e} a={:.2e} b={:.2e} conv={:.2e} act={:.2e} q={:.2e} k={:.2e} sp={:.2e} g={:.2e} beta={:.2e} y={:.2e} normed={:.2e} gated={:.2e} out={:.2e}",
+            metrics(&qkv_cpu, &ws.gdn_workspace.qkv.as_f32()[..qkv_cpu.len()]).rel_l2,
+            metrics(&z_cpu, &ws.gdn_workspace.z.as_f32()[..z_cpu.len()]).rel_l2,
+            metrics(&a_cpu, &ws.gdn_workspace.a.as_f32()[..a_cpu.len()]).rel_l2,
+            metrics(&b_cpu, &ws.gdn_workspace.b.as_f32()[..b_cpu.len()]).rel_l2,
+            metrics(&conv_cpu, &ws.gdn_workspace.conv.as_f32()[..conv_cpu.len()]).rel_l2,
+            metrics(&act_cpu, &ws.gdn_workspace.activated.as_f32()[..act_cpu.len()]).rel_l2,
+            metrics(&q_cpu, &ws.gdn_workspace.q.as_f32()[..q_cpu.len()]).rel_l2,
+            metrics(&k_cpu, &ws.gdn_workspace.k.as_f32()[..k_cpu.len()]).rel_l2,
+            metrics(&sp_cpu, &ws.gdn_workspace.softplus.as_f32()[..sp_cpu.len()]).rel_l2,
+            metrics(&g_cpu, &ws.gdn_workspace.g.as_f32()[..g_cpu.len()]).rel_l2,
+            metrics(&beta_cpu, &ws.gdn_workspace.beta.as_f32()[..beta_cpu.len()]).rel_l2,
+            metrics(&y_cpu, &ws.gdn_workspace.y.as_f32()[..y_cpu.len()]).rel_l2,
+            metrics(&normed_cpu, &ws.gdn_workspace.normed.as_f32()[..normed_cpu.len()]).rel_l2,
+            metrics(&gated_cpu, &ws.gdn_workspace.gated.as_f32()[..gated_cpu.len()]).rel_l2,
+            metrics(&out_cpu, out2.as_f32()).rel_l2,
+        );
+        let g_gpu = &ws.gdn_workspace.g.as_f32()[..g_cpu.len()];
+        let mut g_diffs = 0usize;
+        for i in 0..g_cpu.len() {
+            if g_cpu[i].to_bits() != g_gpu[i].to_bits() {
+                if g_diffs < 3 {
+                    let head = i % 32;
+                    println!(
+                        "    g_diff[{i}] head={head} a_log={:.8e} sp={:.8e} cpu={:08x}({:.9e}) gpu={:08x}({:.9e})",
+                        a_log[head], sp_cpu[i], g_cpu[i].to_bits(), g_cpu[i], g_gpu[i].to_bits(), g_gpu[i]
+                    );
+                }
+                g_diffs += 1;
+            }
+        }
+        println!("    total g_diffs={g_diffs}/{}", g_cpu.len());
+    }
+
+    // attn_hc_write + mlp_hc_read
+    let mut cpu_hyper2 = cpu_hc_write(&cpu_hyper, &cpu_gdn_out, &cpu_inj1, 4, 2048)?;
+    round_slice(&mut cpu_hyper2, Precision::Bf16Emu);
+    let cpu_mlp_hc = CpuHcWeights::load(cpu_pack, layer, "mlp")?;
+    let (mut cpu_mixed2, mut cpu_inj2) = hc_read_with_precision(&cpu_mlp_hc, &cpu_hyper2, rows, Precision::Bf16Emu)?;
+    round_slice(&mut cpu_mixed2, Precision::Bf16Emu);
+    round_slice(&mut cpu_inj2, Precision::Bf16Emu);
+
+    let mut rec = Recorder::new(&ctx, &pipelines);
+    rec.begin_step()?;
+    gpu_hc_write(&mut rec, &hyper, &block_out, &hc_out.inject, &hyper, DECODER_FLAT_HIDDEN, 2048, 4)?;
+    gpu_hc_read(&mut rec, &mlp_hc_w, &hyper, &ws.hc_workspace, &hc_out, rows)?;
+    rec.commit_and_wait()?;
+    println!(
+        "  after attn_hc_write: hyper rel_l2={:.6e}, mlp_hc_read mixed rel_l2={:.6e} max_abs={:.6e}",
+        metrics(&cpu_hyper2, hyper.as_f32()).rel_l2,
+        metrics(&cpu_mixed2, hc_out.mixed.as_f32()).rel_l2,
+        metrics(&cpu_mixed2, hc_out.mixed.as_f32()).max_abs,
+    );
+
+    // MoE
+    let cpu_moe = CpuMoeWeights::open_with_precision(cpu_pack, layer, Precision::Bf16Emu)?;
+    let cpu_probs = cpu_moe.router_probs(&cpu_mixed2, rows)?;
+    let mut cpu_indices = Vec::with_capacity(rows * TOP_K);
+    for row in cpu_probs.chunks_exact(NUM_EXPERTS) {
+        let mut order: Vec<usize> = (0..NUM_EXPERTS).collect();
+        order.sort_by(|&l, &r| row[l].total_cmp(&row[r]).then_with(|| l.cmp(&r)));
+        cpu_indices.extend_from_slice(&order[NUM_EXPERTS - TOP_K..]);
+    }
+    let mut cpu_moe_out = cpu_moe.forward_forced(&cpu_mixed2, rows, &cpu_indices)?;
+    round_slice(&mut cpu_moe_out, Precision::Bf16Emu);
+
+    let mut rec = Recorder::new(&ctx, &pipelines);
+    rec.begin_step()?;
+    moe_layer(&mut rec, &moe_w, &hc_out.mixed, &block_out, &ws.moe_workspace, &ws.qmm_partials, rows)?;
+    rec.commit_and_wait()?;
+    let gpu_probs = &ws.moe_workspace.router_probs.as_f32()[..rows * NUM_EXPERTS];
+    let gpu_idx_bytes = ws.moe_workspace.idx_asc.as_bytes();
+    let gpu_idx: Vec<usize> = gpu_idx_bytes[..rows * TOP_K * 4]
+        .chunks_exact(4)
+        .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize)
+        .collect();
+    let mut diff_rows = 0usize;
+    let mut first_diff = None;
+    for r in 0..rows {
+        let c = &cpu_indices[r * TOP_K..(r + 1) * TOP_K];
+        let g = &gpu_idx[r * TOP_K..(r + 1) * TOP_K];
+        if c != g {
+            diff_rows += 1;
+            if first_diff.is_none() {
+                first_diff = Some((r, c.to_vec(), g.to_vec()));
+            }
+        }
+    }
+    println!(
+        "  moe_layer: probs rel_l2={:.6e} max_abs={:.6e}, routing diff_rows={diff_rows}/{rows} first={first_diff:?}, out rel_l2={:.6e} max_abs={:.6e}",
+        metrics(&cpu_probs, gpu_probs).rel_l2,
+        metrics(&cpu_probs, gpu_probs).max_abs,
+        metrics(&cpu_moe_out, block_out.as_f32()).rel_l2,
+        metrics(&cpu_moe_out, block_out.as_f32()).max_abs,
+    );
+    // Also test MoE with exact cpu_mixed2 input
+    {
+        let mut exact_m = arena.alloc_f32(rows * 2048)?;
+        exact_m.fill_f32(&cpu_mixed2);
+        let out_m = arena.alloc_f32(rows * 2048)?;
+        let mut rec = Recorder::new(&ctx, &pipelines);
+        rec.begin_step()?;
+        moe_layer(&mut rec, &moe_w, &exact_m, &out_m, &ws.moe_workspace, &ws.qmm_partials, rows)?;
+        rec.commit_and_wait()?;
+        let gpu_idx2: Vec<usize> = ws.moe_workspace.idx_asc.as_bytes()[..rows * TOP_K * 4]
+            .chunks_exact(4)
+            .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize)
+            .collect();
+        let diff2 = (0..rows).filter(|&r| cpu_indices[r*TOP_K..(r+1)*TOP_K] != gpu_idx2[r*TOP_K..(r+1)*TOP_K]).count();
+        println!(
+            "  moe_exact_in: probs={:.2e}, routing diff={diff2}/{rows}, out={:.2e}",
+            metrics(&cpu_probs, &ws.moe_workspace.router_probs.as_f32()[..rows * NUM_EXPERTS]).rel_l2,
+            metrics(&cpu_moe_out, out_m.as_f32()).rel_l2,
+        );
+    }
+    Ok(())
+}
+
 #[test]
 #[ignore = "requires the aligned pack, Metal GPU, v2 dumps and pack lock"]
 fn v12_kernel_parity() -> Result<()> {
@@ -413,6 +659,14 @@ fn v12_layer_parity() -> Result<()> {
         let mut oracle = DecoderLayer::load(&cpu_pack, layer, Precision::Bf16Emu)?;
         let mut state = oracle.initial_state()?;
         let expected = oracle.forward(&input, &ids, &mut state)?;
+        if std::env::var_os("LLMH_V12_DIAG_STAGES").is_some() {
+            let cpu_vs_mlx = metrics(&expected_mlx, &expected);
+            println!(
+                "DIAG layer {layer}: cpu_vs_mlx rel_l2={:.6e} max_abs={:.6e}",
+                cpu_vs_mlx.rel_l2, cpu_vs_mlx.max_abs
+            );
+            diagnose_gdn_layer_stages(&pack_dir, &cpu_pack, layer, &input, ids.len(), &expected, &expected_mlx)?;
+        }
         let cpu_metrics = metrics(&expected, &candidate);
         let mlx_metrics = metrics(&expected_mlx, &candidate);
         let pass = cpu_metrics.rel_l2 <= 2e-3 && mlx_metrics.rel_l2 <= 1e-2;
@@ -580,6 +834,68 @@ fn v12_batched_smoke() -> Result<()> {
         elapsed_1k,
         1024.0 / elapsed_1k,
         logits_1k.len(),
+    );
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires the aligned pack, Metal GPU, v2 dumps and pack lock"]
+fn v12_p3_batched_e1() -> Result<()> {
+    let pack_dir = pack_path()?;
+    let dumps = dumps_path()?;
+    let ids = read_ids(&dumps.join("P3/ids.npy"))?;
+    ensure!(ids.len() == 156, "P3 deve ter 156 tokens");
+    let (reference, shape) = read_npy_f32(&dumps.join("P3/global_prefill_logits.npy"))?;
+    ensure!(shape == [ids.len(), VOCAB], "shape P3: {shape:?}");
+
+    let ctx = MetalContext::new()?;
+    let gpu_pack = GpuPack::open(&ctx, &pack_dir)?;
+    let cpu_pack = Pack::open(&pack_dir)?;
+    let pipelines = pipeline_cache(&ctx)?;
+
+    let candidate = prefill_batched_all_logits(&ctx, &pipelines, &cpu_pack, &gpu_pack, &ids)?;
+    ensure!(candidate.len() == reference.len());
+
+    let mut total_kl = 0.0f64;
+    let mut eligible_kl = 0.0f64;
+    let mut eligible = 0usize;
+    let mut top1_matches = 0usize;
+    let mut max_kl = 0.0f64;
+    for pos in 0..ids.len() {
+        let r = &reference[pos * VOCAB..(pos + 1) * VOCAB];
+        let c = &candidate[pos * VOCAB..(pos + 1) * VOCAB];
+        let kl = kl_from_logits(r, c);
+        ensure!(kl.is_finite(), "non-finite KL at pos {pos}");
+        total_kl += kl;
+        max_kl = max_kl.max(kl);
+        let r_top1 = top1(r);
+        let c_top1 = top1(c);
+        let best = r[r_top1];
+        let second = r
+            .iter()
+            .enumerate()
+            .filter(|&(i, _)| i != r_top1)
+            .map(|(_, &v)| v)
+            .fold(f32::NEG_INFINITY, f32::max);
+        let margin = best - second;
+        if margin >= 2.0 * bf16_ulp(best) {
+            eligible += 1;
+            eligible_kl += kl;
+            if r_top1 == c_top1 {
+                top1_matches += 1;
+            }
+        }
+    }
+    let mean_kl_eligible = eligible_kl / eligible as f64;
+    let mean_kl_all = total_kl / ids.len() as f64;
+    let top1_acc = top1_matches as f64 / eligible as f64;
+    println!(
+        "V12 P3 batched E1: eligible={eligible}/{} mean_kl_eligible={mean_kl_eligible:.6} (limit <= 0.212894) mean_kl_all={mean_kl_all:.6} max_kl={max_kl:.6} top1={top1_acc:.6} ({top1_matches}/{eligible}, limit >= 0.8926)",
+        ids.len()
+    );
+    ensure!(
+        mean_kl_eligible <= 0.212894 && top1_acc >= 0.8926,
+        "P3 batched fora do piso E1: kl={mean_kl_eligible:.6}, top1={top1_acc:.6}"
     );
     Ok(())
 }
