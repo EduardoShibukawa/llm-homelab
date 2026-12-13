@@ -243,3 +243,5 @@
 12-13 11:12 V12 judge#2
 12-13 11:41 V14 judge (Antigravity worker; Emenda E6 rebase lm_head q8 / E3 ratio)
 12-13 11:53 V12 judge#2 FAIL
+12-13 11:53 V12 worker#3 nvidia/moonshotai/kimi-k3.1-pro
+12-13 11:54 V12 failed 2x with pi -> driver_v1 subshell stopped (driver fully stopped now), V12 handed to Antigravity; Emenda E7 (batch×decode vs MLX floor informational)
