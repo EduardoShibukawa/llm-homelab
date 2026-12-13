@@ -915,12 +915,18 @@
       "scope": "machine",
       "by_machine": {
         "05f31e0b530b": {
-          "best": 203.90554591648632,
-          "history": []
+          "best": 204.98824088079377,
+          "history": [
+            {
+              "date": "2026-12-13T06:59",
+              "from": 203.90554591648632,
+              "to": 204.98824088079377
+            }
+          ]
         }
       },
       "kind_class": "perf",
-      "best_global_informational": 203.90554591648632
+      "best_global_informational": 204.98824088079377
     },
     {
       "name": "V8a.qmv_wide_m3_q4_gbps",
@@ -935,12 +941,18 @@
       "scope": "machine",
       "by_machine": {
         "05f31e0b530b": {
-          "best": 203.90554591648632,
-          "history": []
+          "best": 204.98824088079377,
+          "history": [
+            {
+              "date": "2026-12-13T06:59",
+              "from": 203.90554591648632,
+              "to": 204.98824088079377
+            }
+          ]
         }
       },
       "kind_class": "perf",
-      "best_global_informational": 203.90554591648632
+      "best_global_informational": 204.98824088079377
     },
     {
       "name": "V8a.qmv_wide_lm_head_m3_gbps",
@@ -951,7 +963,7 @@
         "V8a.qmv_wide_lm_head_m3_gbps"
       ],
       "direction": "max",
-      "eps": 0.0,
+      "eps": 4.0,
       "scope": "machine",
       "by_machine": {
         "05f31e0b530b": {
@@ -960,7 +972,8 @@
         }
       },
       "kind_class": "perf",
-      "best_global_informational": 384.6569555807994
+      "best_global_informational": 384.6569555807994,
+      "eps_note": "Emenda E5 (12-13): ru\u00eddo de m\u00e1quina, A/B c\u00f3digo id\u00eantico"
     },
     {
       "direction": "min",
@@ -975,18 +988,23 @@
       "scope": "machine",
       "by_machine": {
         "05f31e0b530b": {
-          "best": 131.31252489984035,
+          "best": 131.31246669217944,
           "history": [
             {
               "date": "2026-12-13T05:03",
               "from": 131.79169036448002,
               "to": 131.31252489984035
+            },
+            {
+              "date": "2026-12-13T06:59",
+              "from": 131.31252489984035,
+              "to": 131.31246669217944
             }
           ]
         }
       },
       "kind_class": "correctness",
-      "best_global_informational": 131.31252489984035
+      "best_global_informational": 131.31246669217944
     },
     {
       "direction": "min",
@@ -1497,7 +1515,6 @@
       "best_global_informational": 0.9423717653190126
     },
     {
-      "best": 201.7539317043883,
       "direction": "max",
       "eps": 0.0,
       "file": "docs/tasks/TASK-003-artifacts/bench_V11b.json",
@@ -1506,10 +1523,18 @@
       "path": [
         "metrics",
         "V11b.metal.beff_gbps"
-      ]
+      ],
+      "scope": "machine",
+      "by_machine": {
+        "05f31e0b530b": {
+          "best": 201.7539317043883,
+          "history": []
+        }
+      },
+      "kind_class": "perf",
+      "best_global_informational": 201.7539317043883
     },
     {
-      "best": 0.978366893562998,
       "direction": "max",
       "eps": 0.0,
       "file": "docs/tasks/TASK-003-artifacts/bench_V11b.json",
@@ -1518,7 +1543,16 @@
       "path": [
         "metrics",
         "V11b.e3.qmv_wide_q4_m3_over_m1"
-      ]
+      ],
+      "scope": "machine",
+      "by_machine": {
+        "05f31e0b530b": {
+          "best": 0.978366893562998,
+          "history": []
+        }
+      },
+      "kind_class": "correctness",
+      "best_global_informational": 0.978366893562998
     }
   ],
   "targets": {

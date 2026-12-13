@@ -332,7 +332,7 @@ kernel void k_prefill_qmm_q8(
 
 constant constexpr uint PREFILL_GATHER_BM = 16;
 constant constexpr uint PREFILL_GATHER_BN = 32;
-constant constexpr uint PREFILL_GATHER_BK = 64;
+constant constexpr uint PREFILL_GATHER_BK = 128;
 constant constexpr uint PREFILL_GATHER_STRIDE = PREFILL_GATHER_BK + 2;
 constant constexpr uint PREFILL_GATHER_SWSTRIDE = PREFILL_GATHER_BN + 4;
 constant constexpr uint PREFILL_GATHER_THREADS = 128;

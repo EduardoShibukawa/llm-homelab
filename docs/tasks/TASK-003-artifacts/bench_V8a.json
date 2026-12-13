@@ -26,49 +26,49 @@
     "pass": true
   },
   "chain": {
-    "wide_m3_gbps_p50": 204.63201786054768,
-    "base_m1_gbps_p50": 307.44698292462584,
-    "wide_over_base": 0.665584732411297,
-    "wide_ms_p50": 1.4384998939931393,
-    "base_ms_p50": 0.9557915618643164,
+    "wide_m3_gbps_p50": 204.98824088079377,
+    "base_m1_gbps_p50": 308.67148979916584,
+    "wide_over_base": 0.6640983947502486,
+    "wide_ms_p50": 1.4360001077875495,
+    "base_ms_p50": 0.9519999148324132,
     "wide_bytes_per_step": 294363136,
     "base_bytes_per_step": 293855232
   },
   "lm_head": {
-    "wide_m3_gbps_p50": 380.7383772929793,
-    "base_m1_gbps_p50": 396.2148967851916,
-    "wide_over_base": 0.9609390772083894,
-    "wide_ms_p50": 11.35412510484457,
-    "base_ms_p50": 10.91029169037938,
+    "wide_m3_gbps_p50": 381.7091151506319,
+    "base_m1_gbps_p50": 397.2450015294158,
+    "wide_over_base": 0.960890920416947,
+    "wide_ms_p50": 11.325250030495226,
+    "base_ms_p50": 10.881999973207712,
     "wide_bytes_per_step": 4322951168,
     "base_bytes_per_step": 4322820096
   },
   "ratio_target": 0.9,
   "determinism": true,
   "metrics": {
-    "V8a.qmv_wide_m3_gbps": 204.63201786054768,
-    "V8a.qmv_wide_lm_head_m3_gbps": 380.7383772929793,
-    "V8a.qmv_wide_m3_q4_gbps": 204.63201786054768,
-    "V8a.qmv_m1_q4_base_gbps": 307.44698292462584
+    "V8a.qmv_wide_m3_gbps": 204.98824088079377,
+    "V8a.qmv_wide_lm_head_m3_gbps": 381.7091151506319,
+    "V8a.qmv_wide_m3_q4_gbps": 204.98824088079377,
+    "V8a.qmv_m1_q4_base_gbps": 308.67148979916584
   },
   "runs": [
     {
       "repetition": 0,
       "chain": {
-        "wide_m3_gbps_p50": 205.23836748069056,
-        "base_m1_gbps_p50": 307.24602390282064,
-        "wide_over_base": 0.6679935670887828,
-        "wide_ms_p50": 1.4342500362545252,
-        "base_ms_p50": 0.9564167121425272,
+        "wide_m3_gbps_p50": 204.51352976593972,
+        "base_m1_gbps_p50": 308.2667058764533,
+        "wide_over_base": 0.6634304836277207,
+        "wide_ms_p50": 1.4393333112820983,
+        "base_ms_p50": 0.9532499825581908,
         "wide_bytes_per_step": 294363136,
         "base_bytes_per_step": 293855232
       },
       "lm_head": {
-        "wide_m3_gbps_p50": 381.0404203146102,
-        "base_m1_gbps_p50": 396.3208460068886,
-        "wide_over_base": 0.961444304920532,
-        "wide_ms_p50": 11.345124919898808,
-        "base_ms_p50": 10.90737502090633,
+        "wide_m3_gbps_p50": 381.7105198374278,
+        "base_m1_gbps_p50": 397.2450015294158,
+        "wide_over_base": 0.9608944564886168,
+        "wide_ms_p50": 11.325208353810012,
+        "base_ms_p50": 10.881999973207712,
         "wide_bytes_per_step": 4322951168,
         "base_bytes_per_step": 4322820096
       },
@@ -79,20 +79,20 @@
     {
       "repetition": 1,
       "chain": {
-        "wide_m3_gbps_p50": 204.63201786054768,
-        "base_m1_gbps_p50": 307.7017961843308,
-        "wide_over_base": 0.6650335500087933,
-        "wide_ms_p50": 1.4384998939931393,
-        "base_ms_p50": 0.9550000540912152,
+        "wide_m3_gbps_p50": 205.0239596678764,
+        "base_m1_gbps_p50": 308.67148979916584,
+        "wide_over_base": 0.6642141125546557,
+        "wide_ms_p50": 1.4357499312609434,
+        "base_ms_p50": 0.9519999148324132,
         "wide_bytes_per_step": 294363136,
         "base_bytes_per_step": 293855232
       },
       "lm_head": {
-        "wide_m3_gbps_p50": 380.7383772929793,
-        "base_m1_gbps_p50": 396.2148967851916,
-        "wide_over_base": 0.9609390772083896,
-        "wide_ms_p50": 11.35412510484457,
-        "base_ms_p50": 10.91029169037938,
+        "wide_m3_gbps_p50": 381.7091151506319,
+        "base_m1_gbps_p50": 397.2754233230332,
+        "wide_over_base": 0.9608173391593268,
+        "wide_ms_p50": 11.325250030495226,
+        "base_ms_p50": 10.881166672334077,
         "wide_bytes_per_step": 4322951168,
         "base_bytes_per_step": 4322820096
       },
@@ -103,20 +103,20 @@
     {
       "repetition": 2,
       "chain": {
-        "wide_m3_gbps_p50": 204.24153873994732,
-        "base_m1_gbps_p50": 307.44698292462584,
-        "wide_over_base": 0.6643146626357347,
-        "wide_ms_p50": 1.4412500895559788,
-        "base_ms_p50": 0.9557915618643164,
+        "wide_m3_gbps_p50": 204.98824088079377,
+        "base_m1_gbps_p50": 314.74655996008187,
+        "wide_over_base": 0.651280321877995,
+        "wide_ms_p50": 1.4360001077875495,
+        "base_ms_p50": 0.9336249204352498,
         "wide_bytes_per_step": 294363136,
         "base_bytes_per_step": 293855232
       },
       "lm_head": {
-        "wide_m3_gbps_p50": 380.32664840889464,
-        "base_m1_gbps_p50": 396.1649696643915,
-        "wide_over_base": 0.9600208941519636,
-        "wide_ms_p50": 11.366416700184343,
-        "base_ms_p50": 10.91166667174548,
+        "wide_m3_gbps_p50": 381.1944175085989,
+        "base_m1_gbps_p50": 397.07624055426294,
+        "wide_over_base": 0.960003089020146,
+        "wide_ms_p50": 11.340541648678482,
+        "base_ms_p50": 10.886624921113253,
         "wide_bytes_per_step": 4322951168,
         "base_bytes_per_step": 4322820096
       },
