@@ -14,7 +14,7 @@
     ]
   },
   "metrics": {
-    "V7.qsa_decode_layer_us_kL1k": 132.8125363215804,
+    "V7.qsa_decode_layer_us_kL1k": 132.14588398113847,
     "V7.qsa_block_worst_rel_l2_vs_cpu": 0.0013305140462257213,
     "V7.qsa_block_worst_rel_l2_vs_mlx": 0.00006046257971696862,
     "V7.qsa_kernel_worst_mismatch_frac": 0.00048828125,
@@ -48,7 +48,7 @@
       "rel_l2": 0.0,
       "max_abs": 0.0,
       "determinism_bit_identical": true,
-      "us_p50": 10.166666470468044,
+      "us_p50": 10.583316907286644,
       "bytes": 196608,
       "pass": true
     },
@@ -61,7 +61,7 @@
       "rel_l2": 0.0,
       "max_abs": 0.0,
       "determinism_bit_identical": true,
-      "us_p50": 10.166666470468044,
+      "us_p50": 10.583316907286644,
       "bytes": 98304,
       "pass": true
     },
@@ -74,7 +74,7 @@
       "rel_l2": 0.0,
       "max_abs": 0.0,
       "determinism_bit_identical": true,
-      "us_p50": 10.583316907286644,
+      "us_p50": 10.458286851644516,
       "bytes": 65536,
       "pass": true
     },
@@ -87,7 +87,7 @@
       "rel_l2": 0.0,
       "max_abs": 0.0,
       "determinism_bit_identical": true,
-      "us_p50": 10.583316907286644,
+      "us_p50": 10.458403266966345,
       "bytes": 65536,
       "pass": true
     },
@@ -100,7 +100,7 @@
       "rel_l2": 0.0,
       "max_abs": 0.0,
       "determinism_bit_identical": true,
-      "us_p50": 10.041636414825916,
+      "us_p50": 10.49996353685856,
       "bytes": 65536,
       "pass": true
     },
@@ -113,7 +113,7 @@
       "rel_l2": 0.0,
       "max_abs": 0.0,
       "determinism_bit_identical": true,
-      "us_p50": 11.083320714533327,
+      "us_p50": 10.375049896538258,
       "bytes": 65536,
       "pass": true
     },
@@ -126,7 +126,7 @@
       "rel_l2": 0.0,
       "max_abs": 0.0,
       "determinism_bit_identical": true,
-      "us_p50": 9.958399459719658,
+      "us_p50": 10.249903425574304,
       "bytes": 65536,
       "pass": true
     },
@@ -139,7 +139,7 @@
       "rel_l2": 0.0,
       "max_abs": 0.0,
       "determinism_bit_identical": true,
-      "us_p50": 10.375049896538258,
+      "us_p50": 10.208343155682089,
       "bytes": 65536,
       "pass": true
     },
@@ -152,7 +152,7 @@
       "rel_l2": 0.0,
       "max_abs": 0.0,
       "determinism_bit_identical": true,
-      "us_p50": 6.583286449313164,
+      "us_p50": 12.125005014240742,
       "bytes": 98304,
       "pass": true
     },
@@ -165,7 +165,7 @@
       "rel_l2": 0.0,
       "max_abs": 0.0,
       "determinism_bit_identical": true,
-      "us_p50": 11.333264410495758,
+      "us_p50": 22.500054910779,
       "bytes": 2048,
       "pass": true
     },
@@ -178,7 +178,7 @@
       "rel_l2": 0.0,
       "max_abs": 0.0,
       "determinism_bit_identical": true,
-      "us_p50": 28.99998798966408,
+      "us_p50": 63.74996155500412,
       "bytes": 2048,
       "pass": true
     },
@@ -191,7 +191,7 @@
       "rel_l2": 0.000013981216024588092,
       "max_abs": 0.0009765625,
       "determinism_bit_identical": true,
-      "us_p50": 19.249971956014633,
+      "us_p50": 40.33336881548166,
       "bytes": 47104,
       "pass": true
     },
@@ -204,7 +204,7 @@
       "rel_l2": 0.000013981216024588092,
       "max_abs": 0.0009765625,
       "determinism_bit_identical": true,
-      "us_p50": 31.87498077750206,
+      "us_p50": 44.7083730250597,
       "bytes": 47104,
       "pass": true
     },
@@ -217,7 +217,7 @@
       "rel_l2": 0.0,
       "max_abs": 0.0,
       "determinism_bit_identical": true,
-      "us_p50": 18.000020645558834,
+      "us_p50": 26.74991264939308,
       "bytes": 47104,
       "pass": true
     },
@@ -230,7 +230,7 @@
       "rel_l2": 0.0,
       "max_abs": 0.0,
       "determinism_bit_identical": true,
-      "us_p50": 33.33331551402807,
+      "us_p50": 77.83330511301756,
       "bytes": 47104,
       "pass": true
     },
@@ -243,7 +243,7 @@
       "rel_l2": 7.936032344948027e-7,
       "max_abs": 0.0001220703125,
       "determinism_bit_identical": true,
-      "us_p50": 13.416633009910583,
+      "us_p50": 26.87494270503521,
       "bytes": 47104,
       "pass": true
     },
@@ -256,7 +256,7 @@
       "rel_l2": 7.936032344948027e-7,
       "max_abs": 0.0001220703125,
       "determinism_bit_identical": true,
-      "us_p50": 31.87498077750206,
+      "us_p50": 60.04166789352894,
       "bytes": 47104,
       "pass": true
     },
@@ -269,7 +269,7 @@
       "rel_l2": 0.0,
       "max_abs": 0.0,
       "determinism_bit_identical": true,
-      "us_p50": 44.87507976591587,
+      "us_p50": 45.58335058391094,
       "bytes": 319488,
       "pass": true
     },
@@ -282,7 +282,7 @@
       "rel_l2": 0.0,
       "max_abs": 0.0,
       "determinism_bit_identical": true,
-      "us_p50": 25.291694328188896,
+      "us_p50": 24.916604161262512,
       "bytes": 319488,
       "pass": true
     },
@@ -295,7 +295,7 @@
       "rel_l2": 2.808209680701608e-6,
       "max_abs": 0.000244140625,
       "determinism_bit_identical": true,
-      "us_p50": 44.87496335059405,
+      "us_p50": 45.874970965087414,
       "bytes": 319488,
       "pass": true
     },
@@ -308,7 +308,7 @@
       "rel_l2": 2.808209680701608e-6,
       "max_abs": 0.000244140625,
       "determinism_bit_identical": true,
-      "us_p50": 30.083348974585533,
+      "us_p50": 30.791619792580605,
       "bytes": 319488,
       "pass": true
     },
@@ -321,7 +321,7 @@
       "rel_l2": 0.0,
       "max_abs": 0.0,
       "determinism_bit_identical": true,
-      "us_p50": 43.70836541056633,
+      "us_p50": 44.99999340623617,
       "bytes": 319488,
       "pass": true
     },
@@ -334,7 +334,7 @@
       "rel_l2": 0.0,
       "max_abs": 0.0,
       "determinism_bit_identical": true,
-      "us_p50": 37.87502646446228,
+      "us_p50": 39.375037886202335,
       "bytes": 319488,
       "pass": true
     },
@@ -347,7 +347,7 @@
       "rel_l2": 0.0006571821328663054,
       "max_abs": 0.015625,
       "determinism_bit_identical": true,
-      "us_p50": 27.208239771425724,
+      "us_p50": 27.000089175999165,
       "bytes": 2097152,
       "pass": true
     },
@@ -360,7 +360,7 @@
       "rel_l2": 0.00001504596719044254,
       "max_abs": 0.0009765625,
       "determinism_bit_identical": true,
-      "us_p50": 27.208239771425724,
+      "us_p50": 27.000089175999165,
       "bytes": 2097152,
       "pass": true
     },
@@ -373,7 +373,7 @@
       "rel_l2": 0.0010421232264453185,
       "max_abs": 0.03125,
       "determinism_bit_identical": true,
-      "us_p50": 35.958364605903625,
+      "us_p50": 36.375015042722225,
       "bytes": 2097152,
       "pass": true
     },
@@ -386,7 +386,7 @@
       "rel_l2": 6.392635536336389e-6,
       "max_abs": 0.00048828125,
       "determinism_bit_identical": true,
-      "us_p50": 35.958364605903625,
+      "us_p50": 36.375015042722225,
       "bytes": 2097152,
       "pass": true
     },
@@ -399,7 +399,7 @@
       "rel_l2": 0.0003732428708995293,
       "max_abs": 0.015625,
       "determinism_bit_identical": true,
-      "us_p50": 184.5416845753789,
+      "us_p50": 106.24993592500688,
       "bytes": 2097152,
       "pass": true
     },
@@ -412,7 +412,7 @@
       "rel_l2": 7.2418924919622e-7,
       "max_abs": 0.0001220703125,
       "determinism_bit_identical": true,
-      "us_p50": 184.5416845753789,
+      "us_p50": 106.24993592500688,
       "bytes": 2097152,
       "pass": true
     },
@@ -425,7 +425,7 @@
       "rel_l2": 0.0005444908671027938,
       "max_abs": 0.015625,
       "determinism_bit_identical": true,
-      "us_p50": 30.75005952268839,
+      "us_p50": 34.08337943255901,
       "bytes": 2252800,
       "pass": true
     },
@@ -438,7 +438,7 @@
       "rel_l2": 0.0,
       "max_abs": 0.0,
       "determinism_bit_identical": true,
-      "us_p50": 30.75005952268839,
+      "us_p50": 34.08337943255901,
       "bytes": 2252800,
       "pass": true
     },
@@ -451,7 +451,7 @@
       "rel_l2": 0.0010126237191625171,
       "max_abs": 0.03125,
       "determinism_bit_identical": true,
-      "us_p50": 45.45843694359064,
+      "us_p50": 45.75005732476711,
       "bytes": 2252800,
       "pass": true
     },
@@ -464,7 +464,7 @@
       "rel_l2": 0.0,
       "max_abs": 0.0,
       "determinism_bit_identical": true,
-      "us_p50": 45.45843694359064,
+      "us_p50": 45.75005732476711,
       "bytes": 2252800,
       "pass": true
     },
@@ -477,7 +477,7 @@
       "rel_l2": 0.0006384628428113055,
       "max_abs": 0.015625,
       "determinism_bit_identical": true,
-      "us_p50": 241.8749500066042,
+      "us_p50": 240.9582957625389,
       "bytes": 2252800,
       "pass": true
     },
@@ -490,7 +490,7 @@
       "rel_l2": 0.0,
       "max_abs": 0.0,
       "determinism_bit_identical": true,
-      "us_p50": 241.8749500066042,
+      "us_p50": 240.9582957625389,
       "bytes": 2252800,
       "pass": true
     },
@@ -503,7 +503,7 @@
       "rel_l2": 0.0007762756071607538,
       "max_abs": 0.015625,
       "determinism_bit_identical": true,
-      "us_p50": 59.62490104138851,
+      "us_p50": 61.37497257441282,
       "bytes": 4194304,
       "pass": true
     },
@@ -516,7 +516,7 @@
       "rel_l2": 5.781789577907681e-10,
       "max_abs": 2.9802322387695312e-8,
       "determinism_bit_identical": true,
-      "us_p50": 59.62490104138851,
+      "us_p50": 61.37497257441282,
       "bytes": 4194304,
       "pass": true
     },
@@ -529,7 +529,7 @@
       "rel_l2": 0.0011631254266148913,
       "max_abs": 0.03125,
       "determinism_bit_identical": true,
-      "us_p50": 83.37490726262331,
+      "us_p50": 73.29159416258335,
       "bytes": 4194304,
       "pass": true
     },
@@ -542,7 +542,7 @@
       "rel_l2": 0.0,
       "max_abs": 0.0,
       "determinism_bit_identical": true,
-      "us_p50": 83.37490726262331,
+      "us_p50": 73.29159416258335,
       "bytes": 4194304,
       "pass": true
     },
@@ -555,7 +555,7 @@
       "rel_l2": 0.0008825316672024211,
       "max_abs": 0.03125,
       "determinism_bit_identical": true,
-      "us_p50": 282.5416158884764,
+      "us_p50": 161.25000547617674,
       "bytes": 4194304,
       "pass": true
     },
@@ -568,7 +568,7 @@
       "rel_l2": 2.709760879747604e-7,
       "max_abs": 0.000030517578125,
       "determinism_bit_identical": true,
-      "us_p50": 282.5416158884764,
+      "us_p50": 161.25000547617674,
       "bytes": 4194304,
       "pass": true
     },
@@ -581,7 +581,7 @@
       "rel_l2": 0.0,
       "max_abs": 0.0,
       "determinism_bit_identical": true,
-      "us_p50": 32.00001083314419,
+      "us_p50": 32.624928280711174,
       "bytes": 47104,
       "pass": true
     },
@@ -594,7 +594,7 @@
       "rel_l2": 0.0,
       "max_abs": 0.0,
       "determinism_bit_identical": true,
-      "us_p50": 15.500001609325407,
+      "us_p50": 27.250032871961594,
       "bytes": 47104,
       "pass": true
     },
@@ -607,7 +607,7 @@
       "rel_l2": 0.0,
       "max_abs": 0.0,
       "determinism_bit_identical": true,
-      "us_p50": 20.37500962615013,
+      "us_p50": 34.499913454055786,
       "bytes": 47104,
       "pass": true
     },
@@ -620,7 +620,7 @@
       "rel_l2": 0.0,
       "max_abs": 0.0,
       "determinism_bit_identical": true,
-      "us_p50": 71.9584058970213,
+      "us_p50": 71.12498860806227,
       "bytes": 319488,
       "pass": true
     },
@@ -633,7 +633,7 @@
       "rel_l2": 0.0,
       "max_abs": 0.0,
       "determinism_bit_identical": true,
-      "us_p50": 69.91671398282051,
+      "us_p50": 70.16665767878294,
       "bytes": 319488,
       "pass": true
     },
@@ -646,7 +646,7 @@
       "rel_l2": 0.0,
       "max_abs": 0.0,
       "determinism_bit_identical": true,
-      "us_p50": 111.24997399747372,
+      "us_p50": 110.24996638298036,
       "bytes": 319488,
       "pass": true
     },
@@ -659,7 +659,7 @@
       "rel_l2": 0.0,
       "max_abs": 0.0,
       "determinism_bit_identical": true,
-      "us_p50": 745.9999760612845,
+      "us_p50": 1474.7499953955412,
       "bytes": 2252800,
       "pass": true
     },
@@ -672,7 +672,7 @@
       "rel_l2": 0.0,
       "max_abs": 0.0,
       "determinism_bit_identical": true,
-      "us_p50": 1019.8749369010328,
+      "us_p50": 736.5000201389194,
       "bytes": 2252800,
       "pass": true
     },
@@ -685,7 +685,7 @@
       "rel_l2": 0.0,
       "max_abs": 0.0,
       "determinism_bit_identical": true,
-      "us_p50": 776.9999792799354,
+      "us_p50": 2398.4999861568213,
       "bytes": 2252800,
       "pass": true
     },
@@ -763,7 +763,7 @@
       "rel_l2": 0.0,
       "max_abs": 0.0,
       "determinism_bit_identical": true,
-      "us_p50": 9.291688911616802,
+      "us_p50": 9.499955922365189,
       "bytes": 32768,
       "pass": true
     },
@@ -776,7 +776,7 @@
       "rel_l2": 0.0,
       "max_abs": 0.0,
       "determinism_bit_identical": true,
-      "us_p50": 9.208335541188715,
+      "us_p50": 9.750016033649445,
       "bytes": 4096,
       "pass": true
     },
@@ -789,7 +789,7 @@
       "rel_l2": 0.0,
       "max_abs": 0.0,
       "determinism_bit_identical": true,
-      "us_p50": 137.49999925494194,
+      "us_p50": 137.12490908801556,
       "bytes": 319488,
       "pass": true
     },
@@ -802,7 +802,7 @@
       "rel_l2": 0.0,
       "max_abs": 0.0,
       "determinism_bit_identical": true,
-      "us_p50": 135.24992391467094,
+      "us_p50": 134.3749463558197,
       "bytes": 319488,
       "pass": true
     },
@@ -815,7 +815,7 @@
       "rel_l2": 0.0,
       "max_abs": 0.0,
       "determinism_bit_identical": true,
-      "us_p50": 133.87505896389484,
+      "us_p50": 134.50009282678366,
       "bytes": 319488,
       "pass": true
     },
@@ -854,7 +854,7 @@
       "rel_l2": 0.0,
       "max_abs": 0.0,
       "determinism_bit_identical": true,
-      "us_p50": 9.916606359183788,
+      "us_p50": 9.750016033649445,
       "bytes": 32768,
       "pass": true
     },
@@ -867,7 +867,7 @@
       "rel_l2": 0.0,
       "max_abs": 0.0,
       "determinism_bit_identical": true,
-      "us_p50": 9.625102393329144,
+      "us_p50": 9.958399459719658,
       "bytes": 4096,
       "pass": true
     },
@@ -880,7 +880,7 @@
       "rel_l2": 9.820957245977584e-6,
       "max_abs": 0.0009765625,
       "determinism_bit_identical": true,
-      "us_p50": 139.54169116914272,
+      "us_p50": 141.3749996572733,
       "bytes": 319488,
       "pass": true
     },
@@ -893,7 +893,7 @@
       "rel_l2": 6.951063619838648e-6,
       "max_abs": 0.0009765625,
       "determinism_bit_identical": true,
-      "us_p50": 132.0833107456565,
+      "us_p50": 139.87498823553324,
       "bytes": 319488,
       "pass": true
     },
@@ -906,7 +906,7 @@
       "rel_l2": 4.592474745863812e-6,
       "max_abs": 0.0009765625,
       "determinism_bit_identical": true,
-      "us_p50": 130.58329932391644,
+      "us_p50": 138.16659338772297,
       "bytes": 319488,
       "pass": true
     },
@@ -919,7 +919,7 @@
       "rel_l2": 0.0,
       "max_abs": 0.0,
       "determinism_bit_identical": true,
-      "us_p50": 9045.333368703725,
+      "us_p50": 9353.83327305317,
       "bytes": 17833984,
       "pass": true
     },
@@ -932,7 +932,7 @@
       "rel_l2": 0.0,
       "max_abs": 0.0,
       "determinism_bit_identical": true,
-      "us_p50": 702.6250241324306,
+      "us_p50": 706.2916411086917,
       "bytes": 1122304,
       "pass": true
     },
@@ -945,7 +945,7 @@
       "rel_l2": 0.0,
       "max_abs": 0.0,
       "determinism_bit_identical": true,
-      "us_p50": 706.7499682307243,
+      "us_p50": 706.2084041535854,
       "bytes": 1122304,
       "pass": true
     },
@@ -958,7 +958,7 @@
       "rel_l2": 0.0,
       "max_abs": 0.0,
       "determinism_bit_identical": true,
-      "us_p50": 6449.999986216426,
+      "us_p50": 6444.66676749289,
       "bytes": 8929280,
       "pass": true
     },
@@ -971,7 +971,7 @@
       "rel_l2": 0.0,
       "max_abs": 0.0,
       "determinism_bit_identical": true,
-      "us_p50": 58362.291660159826,
+      "us_p50": 58796.50008864701,
       "bytes": 17833984,
       "pass": true
     },
@@ -984,7 +984,7 @@
       "rel_l2": 0.0,
       "max_abs": 0.0,
       "determinism_bit_identical": true,
-      "us_p50": 2764.750039204955,
+      "us_p50": 2846.2500777095556,
       "bytes": 1122304,
       "pass": true
     },
@@ -997,7 +997,7 @@
       "rel_l2": 0.0,
       "max_abs": 0.0,
       "determinism_bit_identical": true,
-      "us_p50": 3025.375073775649,
+      "us_p50": 3510.6249852105975,
       "bytes": 1122304,
       "pass": true
     },
@@ -1010,7 +1010,7 @@
       "rel_l2": 0.0,
       "max_abs": 0.0,
       "determinism_bit_identical": true,
-      "us_p50": 32714.625005610287,
+      "us_p50": 32923.833350650966,
       "bytes": 8929280,
       "pass": true
     },
@@ -1621,7 +1621,7 @@
     {
       "repetition": 0,
       "pass": true,
-      "qsa_decode_layer_us_kL1k": 132.5207995250821,
+      "qsa_decode_layer_us_kL1k": 131.5625268034637,
       "block_worst_rel_l2": 0.0013305140462257213,
       "mlx_worst_rel_l2": 0.00006046257971696862,
       "mlx_prefill_qsa_out_worst_rel_l2": 0.0,
@@ -18357,7 +18357,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 10.166666470468044,
+          "us_p50": 10.583316907286644,
           "bytes": 196608,
           "pass": true
         },
@@ -18370,7 +18370,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 10.166666470468044,
+          "us_p50": 10.583316907286644,
           "bytes": 98304,
           "pass": true
         },
@@ -18383,7 +18383,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 10.583316907286644,
+          "us_p50": 10.458286851644516,
           "bytes": 65536,
           "pass": true
         },
@@ -18396,7 +18396,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 10.583316907286644,
+          "us_p50": 10.458403266966345,
           "bytes": 65536,
           "pass": true
         },
@@ -18409,7 +18409,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 10.041636414825916,
+          "us_p50": 10.49996353685856,
           "bytes": 65536,
           "pass": true
         },
@@ -18422,7 +18422,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 11.083320714533327,
+          "us_p50": 10.375049896538258,
           "bytes": 65536,
           "pass": true
         },
@@ -18435,7 +18435,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 9.958399459719658,
+          "us_p50": 10.249903425574304,
           "bytes": 65536,
           "pass": true
         },
@@ -18448,7 +18448,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 10.375049896538258,
+          "us_p50": 10.208343155682089,
           "bytes": 65536,
           "pass": true
         },
@@ -18461,7 +18461,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 6.583286449313164,
+          "us_p50": 12.125005014240742,
           "bytes": 98304,
           "pass": true
         },
@@ -18474,7 +18474,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 11.333264410495758,
+          "us_p50": 22.500054910779,
           "bytes": 2048,
           "pass": true
         },
@@ -18487,7 +18487,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 28.99998798966408,
+          "us_p50": 63.74996155500412,
           "bytes": 2048,
           "pass": true
         },
@@ -18500,7 +18500,7 @@
           "rel_l2": 0.000013981216024588092,
           "max_abs": 0.0009765625,
           "determinism_bit_identical": true,
-          "us_p50": 19.249971956014633,
+          "us_p50": 40.33336881548166,
           "bytes": 47104,
           "pass": true
         },
@@ -18513,7 +18513,7 @@
           "rel_l2": 0.000013981216024588092,
           "max_abs": 0.0009765625,
           "determinism_bit_identical": true,
-          "us_p50": 31.87498077750206,
+          "us_p50": 44.7083730250597,
           "bytes": 47104,
           "pass": true
         },
@@ -18526,7 +18526,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 18.000020645558834,
+          "us_p50": 26.74991264939308,
           "bytes": 47104,
           "pass": true
         },
@@ -18539,7 +18539,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 33.33331551402807,
+          "us_p50": 77.83330511301756,
           "bytes": 47104,
           "pass": true
         },
@@ -18552,7 +18552,7 @@
           "rel_l2": 7.936032344948027e-7,
           "max_abs": 0.0001220703125,
           "determinism_bit_identical": true,
-          "us_p50": 13.416633009910583,
+          "us_p50": 26.87494270503521,
           "bytes": 47104,
           "pass": true
         },
@@ -18565,7 +18565,7 @@
           "rel_l2": 7.936032344948027e-7,
           "max_abs": 0.0001220703125,
           "determinism_bit_identical": true,
-          "us_p50": 31.87498077750206,
+          "us_p50": 60.04166789352894,
           "bytes": 47104,
           "pass": true
         },
@@ -18578,7 +18578,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 44.87507976591587,
+          "us_p50": 45.58335058391094,
           "bytes": 319488,
           "pass": true
         },
@@ -18591,7 +18591,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 25.291694328188896,
+          "us_p50": 24.916604161262512,
           "bytes": 319488,
           "pass": true
         },
@@ -18604,7 +18604,7 @@
           "rel_l2": 2.808209680701608e-6,
           "max_abs": 0.000244140625,
           "determinism_bit_identical": true,
-          "us_p50": 44.87496335059405,
+          "us_p50": 45.874970965087414,
           "bytes": 319488,
           "pass": true
         },
@@ -18617,7 +18617,7 @@
           "rel_l2": 2.808209680701608e-6,
           "max_abs": 0.000244140625,
           "determinism_bit_identical": true,
-          "us_p50": 30.083348974585533,
+          "us_p50": 30.791619792580605,
           "bytes": 319488,
           "pass": true
         },
@@ -18630,7 +18630,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 43.70836541056633,
+          "us_p50": 44.99999340623617,
           "bytes": 319488,
           "pass": true
         },
@@ -18643,7 +18643,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 37.87502646446228,
+          "us_p50": 39.375037886202335,
           "bytes": 319488,
           "pass": true
         },
@@ -18656,7 +18656,7 @@
           "rel_l2": 0.0006571821328663054,
           "max_abs": 0.015625,
           "determinism_bit_identical": true,
-          "us_p50": 27.208239771425724,
+          "us_p50": 27.000089175999165,
           "bytes": 2097152,
           "pass": true
         },
@@ -18669,7 +18669,7 @@
           "rel_l2": 0.00001504596719044254,
           "max_abs": 0.0009765625,
           "determinism_bit_identical": true,
-          "us_p50": 27.208239771425724,
+          "us_p50": 27.000089175999165,
           "bytes": 2097152,
           "pass": true
         },
@@ -18682,7 +18682,7 @@
           "rel_l2": 0.0010421232264453185,
           "max_abs": 0.03125,
           "determinism_bit_identical": true,
-          "us_p50": 35.958364605903625,
+          "us_p50": 36.375015042722225,
           "bytes": 2097152,
           "pass": true
         },
@@ -18695,7 +18695,7 @@
           "rel_l2": 6.392635536336389e-6,
           "max_abs": 0.00048828125,
           "determinism_bit_identical": true,
-          "us_p50": 35.958364605903625,
+          "us_p50": 36.375015042722225,
           "bytes": 2097152,
           "pass": true
         },
@@ -18708,7 +18708,7 @@
           "rel_l2": 0.0003732428708995293,
           "max_abs": 0.015625,
           "determinism_bit_identical": true,
-          "us_p50": 184.5416845753789,
+          "us_p50": 106.24993592500688,
           "bytes": 2097152,
           "pass": true
         },
@@ -18721,7 +18721,7 @@
           "rel_l2": 7.2418924919622e-7,
           "max_abs": 0.0001220703125,
           "determinism_bit_identical": true,
-          "us_p50": 184.5416845753789,
+          "us_p50": 106.24993592500688,
           "bytes": 2097152,
           "pass": true
         },
@@ -18734,7 +18734,7 @@
           "rel_l2": 0.0005444908671027938,
           "max_abs": 0.015625,
           "determinism_bit_identical": true,
-          "us_p50": 30.75005952268839,
+          "us_p50": 34.08337943255901,
           "bytes": 2252800,
           "pass": true
         },
@@ -18747,7 +18747,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 30.75005952268839,
+          "us_p50": 34.08337943255901,
           "bytes": 2252800,
           "pass": true
         },
@@ -18760,7 +18760,7 @@
           "rel_l2": 0.0010126237191625171,
           "max_abs": 0.03125,
           "determinism_bit_identical": true,
-          "us_p50": 45.45843694359064,
+          "us_p50": 45.75005732476711,
           "bytes": 2252800,
           "pass": true
         },
@@ -18773,7 +18773,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 45.45843694359064,
+          "us_p50": 45.75005732476711,
           "bytes": 2252800,
           "pass": true
         },
@@ -18786,7 +18786,7 @@
           "rel_l2": 0.0006384628428113055,
           "max_abs": 0.015625,
           "determinism_bit_identical": true,
-          "us_p50": 241.8749500066042,
+          "us_p50": 240.9582957625389,
           "bytes": 2252800,
           "pass": true
         },
@@ -18799,7 +18799,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 241.8749500066042,
+          "us_p50": 240.9582957625389,
           "bytes": 2252800,
           "pass": true
         },
@@ -18812,7 +18812,7 @@
           "rel_l2": 0.0007762756071607538,
           "max_abs": 0.015625,
           "determinism_bit_identical": true,
-          "us_p50": 59.62490104138851,
+          "us_p50": 61.37497257441282,
           "bytes": 4194304,
           "pass": true
         },
@@ -18825,7 +18825,7 @@
           "rel_l2": 5.781789577907681e-10,
           "max_abs": 2.9802322387695312e-8,
           "determinism_bit_identical": true,
-          "us_p50": 59.62490104138851,
+          "us_p50": 61.37497257441282,
           "bytes": 4194304,
           "pass": true
         },
@@ -18838,7 +18838,7 @@
           "rel_l2": 0.0011631254266148913,
           "max_abs": 0.03125,
           "determinism_bit_identical": true,
-          "us_p50": 83.37490726262331,
+          "us_p50": 73.29159416258335,
           "bytes": 4194304,
           "pass": true
         },
@@ -18851,7 +18851,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 83.37490726262331,
+          "us_p50": 73.29159416258335,
           "bytes": 4194304,
           "pass": true
         },
@@ -18864,7 +18864,7 @@
           "rel_l2": 0.0008825316672024211,
           "max_abs": 0.03125,
           "determinism_bit_identical": true,
-          "us_p50": 282.5416158884764,
+          "us_p50": 161.25000547617674,
           "bytes": 4194304,
           "pass": true
         },
@@ -18877,7 +18877,7 @@
           "rel_l2": 2.709760879747604e-7,
           "max_abs": 0.000030517578125,
           "determinism_bit_identical": true,
-          "us_p50": 282.5416158884764,
+          "us_p50": 161.25000547617674,
           "bytes": 4194304,
           "pass": true
         },
@@ -18890,7 +18890,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 32.00001083314419,
+          "us_p50": 32.624928280711174,
           "bytes": 47104,
           "pass": true
         },
@@ -18903,7 +18903,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 15.500001609325407,
+          "us_p50": 27.250032871961594,
           "bytes": 47104,
           "pass": true
         },
@@ -18916,7 +18916,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 20.37500962615013,
+          "us_p50": 34.499913454055786,
           "bytes": 47104,
           "pass": true
         },
@@ -18929,7 +18929,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 71.9584058970213,
+          "us_p50": 71.12498860806227,
           "bytes": 319488,
           "pass": true
         },
@@ -18942,7 +18942,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 69.91671398282051,
+          "us_p50": 70.16665767878294,
           "bytes": 319488,
           "pass": true
         },
@@ -18955,7 +18955,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 111.24997399747372,
+          "us_p50": 110.24996638298036,
           "bytes": 319488,
           "pass": true
         },
@@ -18968,7 +18968,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 745.9999760612845,
+          "us_p50": 1474.7499953955412,
           "bytes": 2252800,
           "pass": true
         },
@@ -18981,7 +18981,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 1019.8749369010328,
+          "us_p50": 736.5000201389194,
           "bytes": 2252800,
           "pass": true
         },
@@ -18994,7 +18994,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 776.9999792799354,
+          "us_p50": 2398.4999861568213,
           "bytes": 2252800,
           "pass": true
         },
@@ -19072,7 +19072,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 9.291688911616802,
+          "us_p50": 9.499955922365189,
           "bytes": 32768,
           "pass": true
         },
@@ -19085,7 +19085,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 9.208335541188715,
+          "us_p50": 9.750016033649445,
           "bytes": 4096,
           "pass": true
         },
@@ -19098,7 +19098,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 137.49999925494194,
+          "us_p50": 137.12490908801556,
           "bytes": 319488,
           "pass": true
         },
@@ -19111,7 +19111,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 135.24992391467094,
+          "us_p50": 134.3749463558197,
           "bytes": 319488,
           "pass": true
         },
@@ -19124,7 +19124,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 133.87505896389484,
+          "us_p50": 134.50009282678366,
           "bytes": 319488,
           "pass": true
         },
@@ -19163,7 +19163,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 9.916606359183788,
+          "us_p50": 9.750016033649445,
           "bytes": 32768,
           "pass": true
         },
@@ -19176,7 +19176,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 9.625102393329144,
+          "us_p50": 9.958399459719658,
           "bytes": 4096,
           "pass": true
         },
@@ -19189,7 +19189,7 @@
           "rel_l2": 9.820957245977584e-6,
           "max_abs": 0.0009765625,
           "determinism_bit_identical": true,
-          "us_p50": 139.54169116914272,
+          "us_p50": 141.3749996572733,
           "bytes": 319488,
           "pass": true
         },
@@ -19202,7 +19202,7 @@
           "rel_l2": 6.951063619838648e-6,
           "max_abs": 0.0009765625,
           "determinism_bit_identical": true,
-          "us_p50": 132.0833107456565,
+          "us_p50": 139.87498823553324,
           "bytes": 319488,
           "pass": true
         },
@@ -19215,7 +19215,7 @@
           "rel_l2": 4.592474745863812e-6,
           "max_abs": 0.0009765625,
           "determinism_bit_identical": true,
-          "us_p50": 130.58329932391644,
+          "us_p50": 138.16659338772297,
           "bytes": 319488,
           "pass": true
         },
@@ -19228,7 +19228,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 9045.333368703725,
+          "us_p50": 9353.83327305317,
           "bytes": 17833984,
           "pass": true
         },
@@ -19241,7 +19241,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 702.6250241324306,
+          "us_p50": 706.2916411086917,
           "bytes": 1122304,
           "pass": true
         },
@@ -19254,7 +19254,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 706.7499682307243,
+          "us_p50": 706.2084041535854,
           "bytes": 1122304,
           "pass": true
         },
@@ -19267,7 +19267,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 6449.999986216426,
+          "us_p50": 6444.66676749289,
           "bytes": 8929280,
           "pass": true
         },
@@ -19280,7 +19280,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 58362.291660159826,
+          "us_p50": 58796.50008864701,
           "bytes": 17833984,
           "pass": true
         },
@@ -19293,7 +19293,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 2764.750039204955,
+          "us_p50": 2846.2500777095556,
           "bytes": 1122304,
           "pass": true
         },
@@ -19306,7 +19306,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 3025.375073775649,
+          "us_p50": 3510.6249852105975,
           "bytes": 1122304,
           "pass": true
         },
@@ -19319,7 +19319,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 32714.625005610287,
+          "us_p50": 32923.833350650966,
           "bytes": 8929280,
           "pass": true
         },
@@ -19930,7 +19930,7 @@
     {
       "repetition": 1,
       "pass": true,
-      "qsa_decode_layer_us_kL1k": 132.8125363215804,
+      "qsa_decode_layer_us_kL1k": 132.14588398113847,
       "block_worst_rel_l2": 0.0013305140462257213,
       "mlx_worst_rel_l2": 0.00006046257971696862,
       "mlx_prefill_qsa_out_worst_rel_l2": 0.0,
@@ -36666,7 +36666,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 10.49996353685856,
+          "us_p50": 10.041752830147743,
           "bytes": 196608,
           "pass": true
         },
@@ -36679,7 +36679,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 10.49996353685856,
+          "us_p50": 10.041752830147743,
           "bytes": 98304,
           "pass": true
         },
@@ -36692,7 +36692,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 10.4167265817523,
+          "us_p50": 10.5416402220726,
           "bytes": 65536,
           "pass": true
         },
@@ -36705,7 +36705,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 10.624993592500688,
+          "us_p50": 10.25001984089613,
           "bytes": 65536,
           "pass": true
         },
@@ -36718,7 +36718,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 10.4167265817523,
+          "us_p50": 10.66667027771473,
           "bytes": 65536,
           "pass": true
         },
@@ -36731,7 +36731,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 10.583433322608473,
+          "us_p50": 10.916613973677158,
           "bytes": 65536,
           "pass": true
         },
@@ -36744,7 +36744,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 10.208343155682089,
+          "us_p50": 10.750023648142816,
           "bytes": 65536,
           "pass": true
         },
@@ -36757,7 +36757,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 11.2500274553895,
+          "us_p50": 10.37493348121643,
           "bytes": 65536,
           "pass": true
         },
@@ -36770,7 +36770,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 12.37494871020317,
+          "us_p50": 11.958298273384573,
           "bytes": 98304,
           "pass": true
         },
@@ -36783,7 +36783,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 23.625092580914497,
+          "us_p50": 23.583299480378628,
           "bytes": 2048,
           "pass": true
         },
@@ -36796,7 +36796,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 64.16661199182272,
+          "us_p50": 64.83332253992558,
           "bytes": 2048,
           "pass": true
         },
@@ -36809,7 +36809,7 @@
           "rel_l2": 0.000013981216024588092,
           "max_abs": 0.0009765625,
           "determinism_bit_identical": true,
-          "us_p50": 13.625016435980797,
+          "us_p50": 13.25004268437624,
           "bytes": 47104,
           "pass": true
         },
@@ -36822,7 +36822,7 @@
           "rel_l2": 0.000013981216024588092,
           "max_abs": 0.0009765625,
           "determinism_bit_identical": true,
-          "us_p50": 23.416709154844284,
+          "us_p50": 23.62497616559267,
           "bytes": 47104,
           "pass": true
         },
@@ -36835,7 +36835,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 13.041659258306026,
+          "us_p50": 13.37495632469654,
           "bytes": 47104,
           "pass": true
         },
@@ -36848,7 +36848,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 25.04163421690464,
+          "us_p50": 25.12498758733273,
           "bytes": 47104,
           "pass": true
         },
@@ -36861,7 +36861,7 @@
           "rel_l2": 7.936032344948027e-7,
           "max_abs": 0.0001220703125,
           "determinism_bit_identical": true,
-          "us_p50": 13.999990187585354,
+          "us_p50": 13.541663065552711,
           "bytes": 47104,
           "pass": true
         },
@@ -36874,7 +36874,7 @@
           "rel_l2": 7.936032344948027e-7,
           "max_abs": 0.0001220703125,
           "determinism_bit_identical": true,
-          "us_p50": 32.00001083314419,
+          "us_p50": 31.87498077750206,
           "bytes": 47104,
           "pass": true
         },
@@ -36887,7 +36887,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 45.041670091450214,
+          "us_p50": 45.1250234618783,
           "bytes": 319488,
           "pass": true
         },
@@ -36900,7 +36900,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 25.583431124687195,
+          "us_p50": 25.250017642974857,
           "bytes": 319488,
           "pass": true
         },
@@ -36913,7 +36913,7 @@
           "rel_l2": 2.808209680701608e-6,
           "max_abs": 0.000244140625,
           "determinism_bit_identical": true,
-          "us_p50": 45.91664765030146,
+          "us_p50": 45.87508738040924,
           "bytes": 319488,
           "pass": true
         },
@@ -36926,7 +36926,7 @@
           "rel_l2": 2.808209680701608e-6,
           "max_abs": 0.000244140625,
           "determinism_bit_identical": true,
-          "us_p50": 31.25006332993507,
+          "us_p50": 31.249946914613247,
           "bytes": 319488,
           "pass": true
         },
@@ -36939,7 +36939,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 44.70825660973787,
+          "us_p50": 44.45831291377544,
           "bytes": 319488,
           "pass": true
         },
@@ -36952,7 +36952,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 37.541729398071766,
+          "us_p50": 37.958379834890366,
           "bytes": 319488,
           "pass": true
         },
@@ -36965,7 +36965,7 @@
           "rel_l2": 0.0006571821328663054,
           "max_abs": 0.015625,
           "determinism_bit_identical": true,
-          "us_p50": 27.37506292760372,
+          "us_p50": 26.666675694286823,
           "bytes": 2097152,
           "pass": true
         },
@@ -36978,7 +36978,7 @@
           "rel_l2": 0.00001504596719044254,
           "max_abs": 0.0009765625,
           "determinism_bit_identical": true,
-          "us_p50": 27.37506292760372,
+          "us_p50": 26.666675694286823,
           "bytes": 2097152,
           "pass": true
         },
@@ -36991,7 +36991,7 @@
           "rel_l2": 0.0010421232264453185,
           "max_abs": 0.03125,
           "determinism_bit_identical": true,
-          "us_p50": 36.08327824622393,
+          "us_p50": 36.375015042722225,
           "bytes": 2097152,
           "pass": true
         },
@@ -37004,7 +37004,7 @@
           "rel_l2": 6.392635536336389e-6,
           "max_abs": 0.00048828125,
           "determinism_bit_identical": true,
-          "us_p50": 36.08327824622393,
+          "us_p50": 36.375015042722225,
           "bytes": 2097152,
           "pass": true
         },
@@ -37017,7 +37017,7 @@
           "rel_l2": 0.0003732428708995293,
           "max_abs": 0.015625,
           "determinism_bit_identical": true,
-          "us_p50": 52.83334758132696,
+          "us_p50": 52.87502426654101,
           "bytes": 2097152,
           "pass": true
         },
@@ -37030,7 +37030,7 @@
           "rel_l2": 7.2418924919622e-7,
           "max_abs": 0.0001220703125,
           "determinism_bit_identical": true,
-          "us_p50": 52.83334758132696,
+          "us_p50": 52.87502426654101,
           "bytes": 2097152,
           "pass": true
         },
@@ -37043,7 +37043,7 @@
           "rel_l2": 0.0005444908671027938,
           "max_abs": 0.015625,
           "determinism_bit_identical": true,
-          "us_p50": 42.08332393318415,
+          "us_p50": 46.6667115688324,
           "bytes": 2252800,
           "pass": true
         },
@@ -37056,7 +37056,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 42.08332393318415,
+          "us_p50": 46.6667115688324,
           "bytes": 2252800,
           "pass": true
         },
@@ -37069,7 +37069,7 @@
           "rel_l2": 0.0010126237191625171,
           "max_abs": 0.03125,
           "determinism_bit_identical": true,
-          "us_p50": 45.79161759465933,
+          "us_p50": 45.83329427987337,
           "bytes": 2252800,
           "pass": true
         },
@@ -37082,7 +37082,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 45.79161759465933,
+          "us_p50": 45.83329427987337,
           "bytes": 2252800,
           "pass": true
         },
@@ -37095,7 +37095,7 @@
           "rel_l2": 0.0006384628428113055,
           "max_abs": 0.015625,
           "determinism_bit_identical": true,
-          "us_p50": 137.16670218855143,
+          "us_p50": 83.62496737390757,
           "bytes": 2252800,
           "pass": true
         },
@@ -37108,7 +37108,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 137.16670218855143,
+          "us_p50": 83.62496737390757,
           "bytes": 2252800,
           "pass": true
         },
@@ -37121,7 +37121,7 @@
           "rel_l2": 0.0007762756071607538,
           "max_abs": 0.015625,
           "determinism_bit_identical": true,
-          "us_p50": 124.1250429302454,
+          "us_p50": 61.62503268569708,
           "bytes": 4194304,
           "pass": true
         },
@@ -37134,7 +37134,7 @@
           "rel_l2": 5.781789577907681e-10,
           "max_abs": 2.9802322387695312e-8,
           "determinism_bit_identical": true,
-          "us_p50": 124.1250429302454,
+          "us_p50": 61.62503268569708,
           "bytes": 4194304,
           "pass": true
         },
@@ -37147,7 +37147,7 @@
           "rel_l2": 0.0011631254266148913,
           "max_abs": 0.03125,
           "determinism_bit_identical": true,
-          "us_p50": 52.166637033224106,
+          "us_p50": 49.79176446795464,
           "bytes": 4194304,
           "pass": true
         },
@@ -37160,7 +37160,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 52.166637033224106,
+          "us_p50": 49.79176446795464,
           "bytes": 4194304,
           "pass": true
         },
@@ -37173,7 +37173,7 @@
           "rel_l2": 0.0008825316672024211,
           "max_abs": 0.03125,
           "determinism_bit_identical": true,
-          "us_p50": 111.29165068268776,
+          "us_p50": 119.74992230534554,
           "bytes": 4194304,
           "pass": true
         },
@@ -37186,7 +37186,7 @@
           "rel_l2": 2.709760879747604e-7,
           "max_abs": 0.000030517578125,
           "determinism_bit_identical": true,
-          "us_p50": 111.29165068268776,
+          "us_p50": 119.74992230534554,
           "bytes": 4194304,
           "pass": true
         },
@@ -37199,7 +37199,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 22.124964743852615,
+          "us_p50": 16.249949112534523,
           "bytes": 47104,
           "pass": true
         },
@@ -37212,7 +37212,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 22.875028662383556,
+          "us_p50": 15.791738405823708,
           "bytes": 47104,
           "pass": true
         },
@@ -37225,7 +37225,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 26.499968953430653,
+          "us_p50": 20.625069737434387,
           "bytes": 47104,
           "pass": true
         },
@@ -37238,7 +37238,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 71.12498860806227,
+          "us_p50": 70.70833817124367,
           "bytes": 319488,
           "pass": true
         },
@@ -37251,7 +37251,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 70.8333682268858,
+          "us_p50": 70.5416314303875,
           "bytes": 319488,
           "pass": true
         },
@@ -37264,7 +37264,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 110.16661301255226,
+          "us_p50": 110.16672942787407,
           "bytes": 319488,
           "pass": true
         },
@@ -37277,7 +37277,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 610.6250220909715,
+          "us_p50": 700.8749525994062,
           "bytes": 2252800,
           "pass": true
         },
@@ -37290,7 +37290,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 459.50000640004873,
+          "us_p50": 744.7917014360428,
           "bytes": 2252800,
           "pass": true
         },
@@ -37303,7 +37303,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 1256.749965250492,
+          "us_p50": 1258.166623301804,
           "bytes": 2252800,
           "pass": true
         },
@@ -37381,7 +37381,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 10.124989785254002,
+          "us_p50": 9.25001222640276,
           "bytes": 32768,
           "pass": true
         },
@@ -37394,7 +37394,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 9.875046089291573,
+          "us_p50": 9.124982170760632,
           "bytes": 4096,
           "pass": true
         },
@@ -37407,7 +37407,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 138.5000068694353,
+          "us_p50": 136.49999164044857,
           "bytes": 319488,
           "pass": true
         },
@@ -37420,7 +37420,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 136.87496539205313,
+          "us_p50": 138.24994675815103,
           "bytes": 319488,
           "pass": true
         },
@@ -37433,7 +37433,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 134.2500327154994,
+          "us_p50": 133.87494254857302,
           "bytes": 319488,
           "pass": true
         },
@@ -37472,7 +37472,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 9.874929673969746,
+          "us_p50": 9.458395652472973,
           "bytes": 32768,
           "pass": true
         },
@@ -37485,7 +37485,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 9.333365596830845,
+          "us_p50": 9.25001222640276,
           "bytes": 4096,
           "pass": true
         },
@@ -37498,7 +37498,7 @@
           "rel_l2": 9.820957245977584e-6,
           "max_abs": 0.0009765625,
           "determinism_bit_identical": true,
-          "us_p50": 136.125017888844,
+          "us_p50": 138.5833602398634,
           "bytes": 319488,
           "pass": true
         },
@@ -37511,7 +37511,7 @@
           "rel_l2": 6.951063619838648e-6,
           "max_abs": 0.0009765625,
           "determinism_bit_identical": true,
-          "us_p50": 136.2083712592721,
+          "us_p50": 134.91662684828043,
           "bytes": 319488,
           "pass": true
         },
@@ -37524,7 +37524,7 @@
           "rel_l2": 4.592474745863812e-6,
           "max_abs": 0.0009765625,
           "determinism_bit_identical": true,
-          "us_p50": 135.87495777755976,
+          "us_p50": 133.08331836014986,
           "bytes": 319488,
           "pass": true
         },
@@ -37537,7 +37537,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 9300.500038079916,
+          "us_p50": 9277.25003566593,
           "bytes": 17833984,
           "pass": true
         },
@@ -37550,7 +37550,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 705.9166673570871,
+          "us_p50": 705.0832500681281,
           "bytes": 1122304,
           "pass": true
         },
@@ -37563,7 +37563,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 707.3750020936131,
+          "us_p50": 707.9166825860739,
           "bytes": 1122304,
           "pass": true
         },
@@ -37576,7 +37576,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 6468.250066973269,
+          "us_p50": 6468.375097028911,
           "bytes": 8929280,
           "pass": true
         },
@@ -37589,7 +37589,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 57858.54172427207,
+          "us_p50": 58296.87509685755,
           "bytes": 17833984,
           "pass": true
         },
@@ -37602,7 +37602,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 3036.875044927001,
+          "us_p50": 2540.0000158697367,
           "bytes": 1122304,
           "pass": true
         },
@@ -37615,7 +37615,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 3493.9582692459226,
+          "us_p50": 2545.29167432338,
           "bytes": 1122304,
           "pass": true
         },
@@ -37628,7 +37628,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 31927.249976433817,
+          "us_p50": 32851.62500105798,
           "bytes": 8929280,
           "pass": true
         },
@@ -38239,7 +38239,7 @@
     {
       "repetition": 2,
       "pass": true,
-      "qsa_decode_layer_us_kL1k": 132.95834651216865,
+      "qsa_decode_layer_us_kL1k": 133.25002510100603,
       "block_worst_rel_l2": 0.0013305140462257213,
       "mlx_worst_rel_l2": 0.00006046257971696862,
       "mlx_prefill_qsa_out_worst_rel_l2": 0.0,
@@ -54975,7 +54975,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 10.624993592500688,
+          "us_p50": 10.37493348121643,
           "bytes": 196608,
           "pass": true
         },
@@ -54988,7 +54988,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 10.624993592500688,
+          "us_p50": 10.37493348121643,
           "bytes": 98304,
           "pass": true
         },
@@ -55001,7 +55001,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 11.00008375942707,
+          "us_p50": 10.458286851644516,
           "bytes": 65536,
           "pass": true
         },
@@ -55014,7 +55014,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 11.124997399747372,
+          "us_p50": 10.49996353685856,
           "bytes": 65536,
           "pass": true
         },
@@ -55027,7 +55027,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 10.708346962928772,
+          "us_p50": 10.66667027771473,
           "bytes": 65536,
           "pass": true
         },
@@ -55040,7 +55040,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 11.041760444641112,
+          "us_p50": 9.875046089291573,
           "bytes": 65536,
           "pass": true
         },
@@ -55053,7 +55053,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 11.00008375942707,
+          "us_p50": 10.458403266966345,
           "bytes": 65536,
           "pass": true
         },
@@ -55066,7 +55066,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 10.624993592500688,
+          "us_p50": 10.124989785254002,
           "bytes": 65536,
           "pass": true
         },
@@ -55079,7 +55079,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 12.916629202663898,
+          "us_p50": 11.999974958598614,
           "bytes": 98304,
           "pass": true
         },
@@ -55092,7 +55092,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 23.333239369094372,
+          "us_p50": 23.250002413988113,
           "bytes": 2048,
           "pass": true
         },
@@ -55105,7 +55105,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 64.6666157990694,
+          "us_p50": 64.62505552917719,
           "bytes": 2048,
           "pass": true
         },
@@ -55118,7 +55118,7 @@
           "rel_l2": 0.000013981216024588092,
           "max_abs": 0.0009765625,
           "determinism_bit_identical": true,
-          "us_p50": 13.291602954268456,
+          "us_p50": 13.37495632469654,
           "bytes": 47104,
           "pass": true
         },
@@ -55131,7 +55131,7 @@
           "rel_l2": 0.000013981216024588092,
           "max_abs": 0.0009765625,
           "determinism_bit_identical": true,
-          "us_p50": 23.50006252527237,
+          "us_p50": 23.7500062212348,
           "bytes": 47104,
           "pass": true
         },
@@ -55144,7 +55144,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 13.166689313948154,
+          "us_p50": 13.125012628734112,
           "bytes": 47104,
           "pass": true
         },
@@ -55157,7 +55157,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 25.250017642974857,
+          "us_p50": 24.9999575316906,
           "bytes": 47104,
           "pass": true
         },
@@ -55170,7 +55170,7 @@
           "rel_l2": 7.936032344948027e-7,
           "max_abs": 0.0001220703125,
           "determinism_bit_identical": true,
-          "us_p50": 13.625016435980797,
+          "us_p50": 13.541663065552711,
           "bytes": 47104,
           "pass": true
         },
@@ -55183,7 +55183,7 @@
           "rel_l2": 7.936032344948027e-7,
           "max_abs": 0.0001220703125,
           "determinism_bit_identical": true,
-          "us_p50": 33.208285458385944,
+          "us_p50": 32.29174762964249,
           "bytes": 47104,
           "pass": true
         },
@@ -55196,7 +55196,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 45.37508357316256,
+          "us_p50": 45.1250234618783,
           "bytes": 319488,
           "pass": true
         },
@@ -55209,7 +55209,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 25.499961338937283,
+          "us_p50": 25.416607968509197,
           "bytes": 319488,
           "pass": true
         },
@@ -55222,7 +55222,7 @@
           "rel_l2": 2.808209680701608e-6,
           "max_abs": 0.000244140625,
           "determinism_bit_identical": true,
-          "us_p50": 46.00000102072954,
+          "us_p50": 44.87496335059405,
           "bytes": 319488,
           "pass": true
         },
@@ -55235,7 +55235,7 @@
           "rel_l2": 2.808209680701608e-6,
           "max_abs": 0.000244140625,
           "determinism_bit_identical": true,
-          "us_p50": 31.374976970255375,
+          "us_p50": 29.541668482124805,
           "bytes": 319488,
           "pass": true
         },
@@ -55248,7 +55248,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 44.04166247695685,
+          "us_p50": 43.874955736100674,
           "bytes": 319488,
           "pass": true
         },
@@ -55261,7 +55261,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 38.70832733809948,
+          "us_p50": 36.99993249028921,
           "bytes": 319488,
           "pass": true
         },
@@ -55274,7 +55274,7 @@
           "rel_l2": 0.0006571821328663054,
           "max_abs": 0.015625,
           "determinism_bit_identical": true,
-          "us_p50": 27.20835618674755,
+          "us_p50": 29.62502185255289,
           "bytes": 2097152,
           "pass": true
         },
@@ -55287,7 +55287,7 @@
           "rel_l2": 0.00001504596719044254,
           "max_abs": 0.0009765625,
           "determinism_bit_identical": true,
-          "us_p50": 27.20835618674755,
+          "us_p50": 29.62502185255289,
           "bytes": 2097152,
           "pass": true
         },
@@ -55300,7 +55300,7 @@
           "rel_l2": 0.0010421232264453185,
           "max_abs": 0.03125,
           "determinism_bit_identical": true,
-          "us_p50": 35.958364605903625,
+          "us_p50": 36.2499849870801,
           "bytes": 2097152,
           "pass": true
         },
@@ -55313,7 +55313,7 @@
           "rel_l2": 6.392635536336389e-6,
           "max_abs": 0.00048828125,
           "determinism_bit_identical": true,
-          "us_p50": 35.958364605903625,
+          "us_p50": 36.2499849870801,
           "bytes": 2097152,
           "pass": true
         },
@@ -55326,7 +55326,7 @@
           "rel_l2": 0.0003732428708995293,
           "max_abs": 0.015625,
           "determinism_bit_identical": true,
-          "us_p50": 52.24999040365219,
+          "us_p50": 52.41669714450836,
           "bytes": 2097152,
           "pass": true
         },
@@ -55339,7 +55339,7 @@
           "rel_l2": 7.2418924919622e-7,
           "max_abs": 0.0001220703125,
           "determinism_bit_identical": true,
-          "us_p50": 52.24999040365219,
+          "us_p50": 52.41669714450836,
           "bytes": 2097152,
           "pass": true
         },
@@ -55352,7 +55352,7 @@
           "rel_l2": 0.0005444908671027938,
           "max_abs": 0.015625,
           "determinism_bit_identical": true,
-          "us_p50": 67.2084279358387,
+          "us_p50": 46.58335819840431,
           "bytes": 2252800,
           "pass": true
         },
@@ -55365,7 +55365,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 67.2084279358387,
+          "us_p50": 46.58335819840431,
           "bytes": 2252800,
           "pass": true
         },
@@ -55378,7 +55378,7 @@
           "rel_l2": 0.0010126237191625171,
           "max_abs": 0.03125,
           "determinism_bit_identical": true,
-          "us_p50": 47.66660276800394,
+          "us_p50": 45.2499371021986,
           "bytes": 2252800,
           "pass": true
         },
@@ -55391,7 +55391,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 47.66660276800394,
+          "us_p50": 45.2499371021986,
           "bytes": 2252800,
           "pass": true
         },
@@ -55404,7 +55404,7 @@
           "rel_l2": 0.0006384628428113055,
           "max_abs": 0.015625,
           "determinism_bit_identical": true,
-          "us_p50": 66.83333776891232,
+          "us_p50": 138.00000306218865,
           "bytes": 2252800,
           "pass": true
         },
@@ -55417,7 +55417,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 66.83333776891232,
+          "us_p50": 138.00000306218865,
           "bytes": 2252800,
           "pass": true
         },
@@ -55430,7 +55430,7 @@
           "rel_l2": 0.0007762756071607538,
           "max_abs": 0.015625,
           "determinism_bit_identical": true,
-          "us_p50": 51.749986596405506,
+          "us_p50": 52.49993409961462,
           "bytes": 4194304,
           "pass": true
         },
@@ -55443,7 +55443,7 @@
           "rel_l2": 5.781789577907681e-10,
           "max_abs": 2.9802322387695312e-8,
           "determinism_bit_identical": true,
-          "us_p50": 51.749986596405506,
+          "us_p50": 52.49993409961462,
           "bytes": 4194304,
           "pass": true
         },
@@ -55456,7 +55456,7 @@
           "rel_l2": 0.0011631254266148913,
           "max_abs": 0.03125,
           "determinism_bit_identical": true,
-          "us_p50": 65.24997297674417,
+          "us_p50": 52.49993409961462,
           "bytes": 4194304,
           "pass": true
         },
@@ -55469,7 +55469,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 65.24997297674417,
+          "us_p50": 52.49993409961462,
           "bytes": 4194304,
           "pass": true
         },
@@ -55482,7 +55482,7 @@
           "rel_l2": 0.0008825316672024211,
           "max_abs": 0.03125,
           "determinism_bit_identical": true,
-          "us_p50": 127.87501327693462,
+          "us_p50": 127.79165990650654,
           "bytes": 4194304,
           "pass": true
         },
@@ -55495,7 +55495,7 @@
           "rel_l2": 2.709760879747604e-7,
           "max_abs": 0.000030517578125,
           "determinism_bit_identical": true,
-          "us_p50": 127.87501327693462,
+          "us_p50": 127.79165990650654,
           "bytes": 4194304,
           "pass": true
         },
@@ -55508,7 +55508,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 24.87492747604847,
+          "us_p50": 24.250010028481483,
           "bytes": 47104,
           "pass": true
         },
@@ -55521,7 +55521,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 15.750061720609663,
+          "us_p50": 15.916652046144009,
           "bytes": 47104,
           "pass": true
         },
@@ -55534,7 +55534,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 21.37490082532167,
+          "us_p50": 20.37500962615013,
           "bytes": 47104,
           "pass": true
         },
@@ -55547,7 +55547,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 71.08342833817005,
+          "us_p50": 75.62502287328243,
           "bytes": 319488,
           "pass": true
         },
@@ -55560,7 +55560,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 66.45824760198593,
+          "us_p50": 70.33324800431728,
           "bytes": 319488,
           "pass": true
         },
@@ -55573,7 +55573,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 107.50000365078448,
+          "us_p50": 110.66661681979896,
           "bytes": 319488,
           "pass": true
         },
@@ -55586,7 +55586,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 738.3333286270499,
+          "us_p50": 738.6249490082264,
           "bytes": 2252800,
           "pass": true
         },
@@ -55599,7 +55599,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 838.1250081583858,
+          "us_p50": 562.7917125821114,
           "bytes": 2252800,
           "pass": true
         },
@@ -55612,7 +55612,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 1575.8750960230827,
+          "us_p50": 1458.3750162273643,
           "bytes": 2252800,
           "pass": true
         },
@@ -55690,7 +55690,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 9.375042282044888,
+          "us_p50": 9.958399459719658,
           "bytes": 32768,
           "pass": true
         },
@@ -55703,7 +55703,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 9.624985978007317,
+          "us_p50": 9.791692718863487,
           "bytes": 4096,
           "pass": true
         },
@@ -55716,7 +55716,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 136.25004794448614,
+          "us_p50": 138.75006698071957,
           "bytes": 319488,
           "pass": true
         },
@@ -55729,7 +55729,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 132.416607812047,
+          "us_p50": 137.41664588451383,
           "bytes": 319488,
           "pass": true
         },
@@ -55742,7 +55742,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 131.45827688276768,
+          "us_p50": 136.37507800012827,
           "bytes": 319488,
           "pass": true
         },
@@ -55781,7 +55781,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 9.916606359183788,
+          "us_p50": 10.249903425574304,
           "bytes": 32768,
           "pass": true
         },
@@ -55794,7 +55794,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 10.0000761449337,
+          "us_p50": 9.750016033649445,
           "bytes": 4096,
           "pass": true
         },
@@ -55807,7 +55807,7 @@
           "rel_l2": 9.820957245977584e-6,
           "max_abs": 0.0009765625,
           "determinism_bit_identical": true,
-          "us_p50": 137.16670218855143,
+          "us_p50": 134.666683152318,
           "bytes": 319488,
           "pass": true
         },
@@ -55820,7 +55820,7 @@
           "rel_l2": 6.951063619838648e-6,
           "max_abs": 0.0009765625,
           "determinism_bit_identical": true,
-          "us_p50": 134.74992010742426,
+          "us_p50": 139.50001448392868,
           "bytes": 319488,
           "pass": true
         },
@@ -55833,7 +55833,7 @@
           "rel_l2": 4.592474745863812e-6,
           "max_abs": 0.0009765625,
           "determinism_bit_identical": true,
-          "us_p50": 133.12511146068573,
+          "us_p50": 136.49999164044857,
           "bytes": 319488,
           "pass": true
         },
@@ -55846,7 +55846,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 9052.91666276753,
+          "us_p50": 9417.916648089886,
           "bytes": 17833984,
           "pass": true
         },
@@ -55859,7 +55859,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 705.749960616231,
+          "us_p50": 706.625054590404,
           "bytes": 1122304,
           "pass": true
         },
@@ -55872,7 +55872,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 705.125043168664,
+          "us_p50": 706.0000207275152,
           "bytes": 1122304,
           "pass": true
         },
@@ -55885,7 +55885,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 6439.4999062642455,
+          "us_p50": 6445.75001206249,
           "bytes": 8929280,
           "pass": true
         },
@@ -55898,7 +55898,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 58466.416667215526,
+          "us_p50": 58210.625080391765,
           "bytes": 17833984,
           "pass": true
         },
@@ -55911,7 +55911,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 3296.91672232002,
+          "us_p50": 2880.375017412007,
           "bytes": 1122304,
           "pass": true
         },
@@ -55924,7 +55924,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 2541.666734032333,
+          "us_p50": 2593.916724435985,
           "bytes": 1122304,
           "pass": true
         },
@@ -55937,7 +55937,7 @@
           "rel_l2": 0.0,
           "max_abs": 0.0,
           "determinism_bit_identical": true,
-          "us_p50": 32397.500006482005,
+          "us_p50": 32386.749982833862,
           "bytes": 8929280,
           "pass": true
         },

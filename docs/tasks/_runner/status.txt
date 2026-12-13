@@ -256,3 +256,6 @@
 12-13 17:52 AUTOPILOT start: V14:judge V12:judge V15 V16a
 12-13 17:52 V12 judge (autopilot #1)
 12-13 17:52 autopilot restarted: passed() was matching free text ('...after V14 PASS'); now anchored
+12-13 17:52 AUTOPILOT start: V14:judge V12:judge V15 V16a
+12-13 17:52 V14 judge (autopilot #1)
+12-13 18:23 V14 judge FAIL (autopilot #1)
