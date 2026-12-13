@@ -1,6 +1,6 @@
 #!/bin/bash
 # Piloto automático determinístico da V1 (sem LLM na coordenação).
-# usage: autopilot.sh ITEM [ITEM...]   ITEM = SLICE (worker+juiz) ou SLICE:judge (só juiz; worker já entregou)
+# usage: autopilot.sh ITEM [ITEM...]   ITEM = SLICE (worker+juiz) | SLICE:judge (só juiz) | SLICE:verdict (lê veredito de juiz já em curso)
 # Para, gravando "<data> AUTOPILOT HALT <motivo>" no status, quando algo exige decisão:
 #   2 FAIL de juiz na mesma fatia, PASS do juiz com ratchet vermelho, ou worker sem relatório.
 # Fim normal: "<data> AUTOPILOT DONE". A V16a com PASS grava também "<data> V1 COMPLETE".
@@ -27,6 +27,12 @@ log "AUTOPILOT start: $*"
 for ITEM in "$@"; do
   S=${ITEM%%:*}; MODE=${ITEM#*:}; [ "$MODE" = "$ITEM" ] && MODE=full
   passed $S && continue
+  if [ "$MODE" = verdict ]; then  # só lê o veredito já produzido (espera juiz em curso terminar)
+    while pgrep -f "judge.sh $S" >/dev/null; do sleep 60; done
+    if verdict $S; then accept $S; else log "$S judge FAIL (veredito lido pelo autopilot)"; MODE=full; fi
+    passed $S && { [ $S = V16a ] && log "V1 COMPLETE"; continue; }
+    halt "$S: veredito FAIL -> decisão da supervisora"
+  fi
   fails=0
   for a in 1 2; do
     if [ "$MODE" = full ] || [ $a -gt 1 ]; then
