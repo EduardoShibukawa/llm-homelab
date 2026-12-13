@@ -8,6 +8,7 @@
 // atomics or global barrier is needed. Each lane owns four contiguous dk.
 
 #pragma clang fp contract(off)
+#pragma clang fp fast-math(off)
 
 constant constexpr uint GDN_REC_CONV_STATE_LEN = (GDN_CONV_KERNEL - 1u) * GDN_CONV_DIM;
 
