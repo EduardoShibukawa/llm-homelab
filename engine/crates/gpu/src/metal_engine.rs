@@ -476,6 +476,43 @@ impl MetalEngine {
         self.hyper.as_f32().to_vec()
     }
 
+    /// Pre-mixer widened hidden state (`[8192]`) of the most recent committed
+    /// trunk position (V15 minimal wiring for `SpecMetalEngine`).
+    pub fn last_pre_mixer_hidden(&self) -> &[f32] {
+        self.hyper.as_f32()
+    }
+
+    /// Path of the aligned pack opened by this engine (V15 minimal wiring).
+    pub fn pack_path(&self) -> &Path {
+        &self.pack_path
+    }
+
+    /// Borrow the underlying Metal context (V15 minimal wiring).
+    pub fn metal_context(&self) -> &MetalContext {
+        &self.ctx
+    }
+
+    /// Borrow the loaded aligned GPU pack (V15 minimal wiring).
+    pub fn gpu_pack(&self) -> &GpuPack {
+        &self.gpu_pack
+    }
+
+    /// M=1 prefill returning `(last_logits, all_pre_mixer_hiddens)` so V15 can
+    /// seed the persistent MTP KV cache with `(h[0..P-1], ids[1..P])`.
+    pub fn prefill_with_hidden(&mut self, ids: &[u32]) -> Result<(Vec<f32>, Vec<f32>)> {
+        validate_prefill_ids(ids, self.vocab_size)?;
+        self.reset();
+        let mut hiddens = Vec::with_capacity(ids.len() * DECODER_FLAT_HIDDEN);
+        let mut last_logits = Vec::new();
+        for &id in ids {
+            last_logits = self.forward_token(id)?;
+            hiddens.extend_from_slice(self.hyper.as_f32());
+            self.history.push(id);
+        }
+        self.sync_qsa_cache_lengths();
+        Ok((last_logits, hiddens))
+    }
+
     /// Snapshot somente-leitura do estado GDN/KV para o gate V12.
     pub fn v12_state_snapshot(&self) -> Vec<V12StateSnapshot> {
         let mut snapshots = Vec::new();

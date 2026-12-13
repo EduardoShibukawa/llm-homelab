@@ -1,8 +1,10 @@
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use anyhow::{Result, bail};
+use gpu::spec::{SpecLmEngine, TokenPolicy, VerifyStepOutcome};
 use model::engine_api::LmEngine;
 use serde_json::Value;
 
@@ -241,7 +243,7 @@ impl ThinkingRegistration {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone, Copy)]
 struct BudgetState {
     in_think: bool,
     reasoning_tokens: usize,
@@ -267,8 +269,12 @@ impl BudgetState {
         }
     }
 
+    fn would_apply(&self) -> bool {
+        self.in_think && self.reasoning_tokens >= self.budget_tokens
+    }
+
     fn apply(&self, logits: &mut [f32]) -> Result<()> {
-        if !self.in_think || self.reasoning_tokens < self.budget_tokens {
+        if !self.would_apply() {
             return Ok(());
         }
         let vocab = logits.len();
@@ -282,26 +288,139 @@ impl BudgetState {
     }
 }
 
-/// Engine decorator that forces only the close-token logit after the committed
-/// reasoning count reaches its cap. Every other prefill/decode vector is
-/// returned untouched.
-pub(crate) struct ThinkingEngine {
-    inner: Box<dyn LmEngine>,
+/// Per-position thinking logit processor exposed by [`ThinkingEngine`] for
+/// speculative verification (V15).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ThinkingLogitProcessor {
+    budget: Option<BudgetState>,
+}
+
+impl ThinkingLogitProcessor {
+    /// Create a standalone processor for a known prompt and optional budget.
+    pub fn for_prompt(enabled: bool, budget_tokens: Option<usize>, prompt_ids: &[u32]) -> Self {
+        Self {
+            budget: BudgetState::new(
+                GenerationPlan {
+                    enabled,
+                    budget_tokens,
+                },
+                prompt_ids,
+            ),
+        }
+    }
+
+    /// Advance the reasoning token counter with one committed token.
+    pub fn observe(&mut self, token: u32) {
+        if let Some(budget) = &mut self.budget {
+            budget.observe(token);
+        }
+    }
+
+    /// True if the next position must force-close `</think>`.
+    pub fn would_apply(&self) -> bool {
+        self.budget.is_some_and(|b| b.would_apply())
+    }
+
+    /// Apply the thinking budget logit boost for the current position.
+    pub fn apply(&self, logits: &mut [f32]) -> Result<()> {
+        if let Some(budget) = &self.budget {
+            budget.apply(logits)?;
+        }
+        Ok(())
+    }
+
+    /// Number of reasoning tokens observed so far under the active budget.
+    pub fn reasoning_tokens(&self) -> usize {
+        self.budget.map_or(0, |b| b.reasoning_tokens)
+    }
+
+    /// Whether the active budget tracker is currently inside `<think>...</think>`.
+    pub fn in_think(&self) -> bool {
+        self.budget.is_some_and(|b| b.in_think)
+    }
+}
+
+/// Wraps a [`TokenPolicy`] so every verified and bonus position receives
+/// [`ThinkingLogitProcessor`] in lockstep with accepted tokens.
+struct ThinkingTokenPolicy<'a> {
+    inner: &'a mut dyn TokenPolicy,
+    processor: ThinkingLogitProcessor,
+}
+
+impl TokenPolicy for ThinkingTokenPolicy<'_> {
+    fn is_greedy(&self) -> bool {
+        self.inner.is_greedy()
+    }
+
+    fn can_use_raw_argmax(&self) -> bool {
+        self.inner.can_use_raw_argmax() && !self.processor.would_apply()
+    }
+
+    fn max_new_tokens(&self) -> Option<usize> {
+        self.inner.max_new_tokens()
+    }
+
+    fn is_stop_token(&self, token: u32) -> bool {
+        self.inner.is_stop_token(token)
+    }
+
+    fn process_logits(&mut self, logits: &mut [f32]) -> Result<()> {
+        self.processor.apply(logits)?;
+        self.inner.process_logits(logits)
+    }
+
+    fn sample_draft(&mut self, draft_logits: &[f32]) -> Result<(u32, Option<Vec<f64>>)> {
+        self.inner.sample_draft(draft_logits)
+    }
+
+    fn verify_draft(
+        &mut self,
+        target_logits: &mut [f32],
+        gpu_argmax: Option<u32>,
+        draft_token: u32,
+        draft_probs: Option<&[f64]>,
+    ) -> Result<VerifyStepOutcome> {
+        let effective_argmax = if self.processor.would_apply() {
+            self.processor.apply(target_logits)?;
+            None
+        } else {
+            gpu_argmax
+        };
+        let outcome =
+            self.inner
+                .verify_draft(target_logits, effective_argmax, draft_token, draft_probs)?;
+        self.processor.observe(outcome.token);
+        Ok(outcome)
+    }
+
+    fn sample_bonus(&mut self, target_logits: &mut [f32], gpu_argmax: Option<u32>) -> Result<u32> {
+        let effective_argmax = if self.processor.would_apply() {
+            self.processor.apply(target_logits)?;
+            None
+        } else {
+            gpu_argmax
+        };
+        let token = self.inner.sample_bonus(target_logits, effective_argmax)?;
+        self.processor.observe(token);
+        Ok(token)
+    }
+}
+
+struct ThinkingSpecCore {
+    inner: Box<dyn SpecLmEngine>,
     registry: ThinkingRegistry,
     budget: Option<BudgetState>,
 }
 
-impl ThinkingEngine {
-    pub(crate) fn new(inner: Box<dyn LmEngine>, registry: ThinkingRegistry) -> Self {
-        Self {
-            inner,
-            registry,
-            budget: None,
+impl ThinkingSpecCore {
+    fn logit_processor(&self) -> ThinkingLogitProcessor {
+        ThinkingLogitProcessor {
+            budget: self.budget,
         }
     }
 }
 
-impl LmEngine for ThinkingEngine {
+impl LmEngine for ThinkingSpecCore {
     fn reset(&mut self) {
         self.budget = None;
         self.inner.reset();
@@ -335,6 +454,201 @@ impl LmEngine for ThinkingEngine {
 
     fn max_context(&self) -> usize {
         self.inner.max_context()
+    }
+}
+
+impl SpecLmEngine for ThinkingSpecCore {
+    fn spec_step(&mut self, last: u32, policy: &mut dyn TokenPolicy) -> Result<Vec<u32>> {
+        let mut processor = self.logit_processor();
+        processor.observe(last);
+        let mut wrapped = ThinkingTokenPolicy {
+            inner: policy,
+            processor,
+        };
+        let emitted = self.inner.spec_step(last, &mut wrapped)?;
+        if !emitted.is_empty()
+            && let Some(budget) = &mut self.budget
+        {
+            budget.observe(last);
+            for &token in &emitted[..emitted.len() - 1] {
+                budget.observe(token);
+            }
+        }
+        Ok(emitted)
+    }
+}
+
+type PendingSpecSlot = Arc<Mutex<Option<Box<dyn SpecLmEngine>>>>;
+
+static NEXT_THINKING_SPEC_TAG: AtomicU64 = AtomicU64::new(1);
+
+thread_local! {
+    static PENDING_THINKING_SPEC: RefCell<Option<(u64, PendingSpecSlot)>> = const { RefCell::new(None) };
+}
+
+pub(crate) fn take_pending_thinking_spec() -> Option<Box<dyn SpecLmEngine>> {
+    PENDING_THINKING_SPEC.with(|cell| {
+        let (_, slot) = cell.borrow_mut().take()?;
+        slot.lock().unwrap_or_else(|e| e.into_inner()).take()
+    })
+}
+
+enum ThinkingBackend {
+    Plain {
+        inner: Box<dyn LmEngine>,
+        registry: ThinkingRegistry,
+        budget: Option<BudgetState>,
+    },
+    Spec {
+        slot: PendingSpecSlot,
+        tag: u64,
+        vocab: usize,
+        max_context: usize,
+    },
+}
+
+/// Engine decorator that forces only the close-token logit after the committed
+/// reasoning count reaches its cap. Every other prefill/decode vector is
+/// returned untouched.
+///
+/// When the wrapped engine supports [`SpecLmEngine`], `ThinkingEngine` exposes
+/// the per-position logit processor ([`ThinkingLogitProcessor`]) and applies it
+/// to every verified and bonus position inside `spec_step`.
+pub(crate) struct ThinkingEngine {
+    backend: ThinkingBackend,
+}
+
+impl ThinkingEngine {
+    pub(crate) fn new(inner: Box<dyn LmEngine>, registry: ThinkingRegistry) -> Self {
+        if let Some(spec) = crate::engine_thread::take_spec_engine(&*inner) {
+            let vocab = spec.vocab();
+            let max_context = spec.max_context();
+            let core: Box<dyn SpecLmEngine> = Box::new(ThinkingSpecCore {
+                inner: spec,
+                registry,
+                budget: None,
+            });
+            let slot: PendingSpecSlot = Arc::new(Mutex::new(Some(core)));
+            let tag = NEXT_THINKING_SPEC_TAG.fetch_add(1, Ordering::Relaxed);
+            PENDING_THINKING_SPEC.with(|cell| {
+                *cell.borrow_mut() = Some((tag, Arc::clone(&slot)));
+            });
+            return Self {
+                backend: ThinkingBackend::Spec {
+                    slot,
+                    tag,
+                    vocab,
+                    max_context,
+                },
+            };
+        }
+        Self {
+            backend: ThinkingBackend::Plain {
+                inner,
+                registry,
+                budget: None,
+            },
+        }
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn logit_processor(&self) -> ThinkingLogitProcessor {
+        match &self.backend {
+            ThinkingBackend::Plain { budget, .. } => ThinkingLogitProcessor { budget: *budget },
+            ThinkingBackend::Spec { .. } => ThinkingLogitProcessor::default(),
+        }
+    }
+}
+
+impl Drop for ThinkingEngine {
+    fn drop(&mut self) {
+        if let ThinkingBackend::Spec { tag, .. } = &self.backend {
+            let my_tag = *tag;
+            PENDING_THINKING_SPEC.with(|cell| {
+                let mut guard = cell.borrow_mut();
+                if guard.as_ref().is_some_and(|(t, _)| *t == my_tag) {
+                    *guard = None;
+                }
+            });
+        }
+    }
+}
+
+impl LmEngine for ThinkingEngine {
+    fn reset(&mut self) {
+        match &mut self.backend {
+            ThinkingBackend::Plain { inner, budget, .. } => {
+                *budget = None;
+                inner.reset();
+            }
+            ThinkingBackend::Spec { slot, .. } => {
+                if let Some(engine) = slot.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+                    engine.reset();
+                }
+            }
+        }
+    }
+
+    fn prefill(&mut self, ids: &[u32]) -> Result<Vec<f32>> {
+        match &mut self.backend {
+            ThinkingBackend::Plain {
+                inner,
+                registry,
+                budget,
+            } => {
+                let plan = registry.take(ids).unwrap_or(GenerationPlan {
+                    enabled: false,
+                    budget_tokens: None,
+                });
+                *budget = BudgetState::new(plan, ids);
+                let mut logits = inner.prefill(ids)?;
+                if let Some(b) = budget {
+                    b.apply(&mut logits)?;
+                }
+                Ok(logits)
+            }
+            ThinkingBackend::Spec { slot, .. } => {
+                let mut guard = slot.lock().unwrap_or_else(|e| e.into_inner());
+                let engine = guard
+                    .as_mut()
+                    .ok_or_else(|| anyhow::anyhow!("spec engine moved to worker thread"))?;
+                engine.prefill(ids)
+            }
+        }
+    }
+
+    fn decode(&mut self, id: u32) -> Result<Vec<f32>> {
+        match &mut self.backend {
+            ThinkingBackend::Plain { inner, budget, .. } => {
+                let mut logits = inner.decode(id)?;
+                if let Some(b) = budget {
+                    b.observe(id);
+                    b.apply(&mut logits)?;
+                }
+                Ok(logits)
+            }
+            ThinkingBackend::Spec { slot, .. } => {
+                let mut guard = slot.lock().unwrap_or_else(|e| e.into_inner());
+                let engine = guard
+                    .as_mut()
+                    .ok_or_else(|| anyhow::anyhow!("spec engine moved to worker thread"))?;
+                engine.decode(id)
+            }
+        }
+    }
+
+    fn vocab(&self) -> usize {
+        match &self.backend {
+            ThinkingBackend::Plain { inner, .. } => inner.vocab(),
+            ThinkingBackend::Spec { vocab, .. } => *vocab,
+        }
+    }
+
+    fn max_context(&self) -> usize {
+        match &self.backend {
+            ThinkingBackend::Plain { inner, .. } => inner.max_context(),
+            ThinkingBackend::Spec { max_context, .. } => *max_context,
+        }
     }
 }
 

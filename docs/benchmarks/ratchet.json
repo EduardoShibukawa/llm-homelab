@@ -1720,6 +1720,96 @@
       },
       "kind_class": "correctness",
       "best_global_informational": 16.7
+    },
+    {
+      "direction": "max",
+      "eps": 0.0,
+      "file": "docs/tasks/TASK-003-artifacts/bench_V12.json",
+      "kind": "path",
+      "name": "V12.metal.prefill_tok_s_1k",
+      "path": [
+        "metrics",
+        "V12.metal.prefill_tok_s_1k"
+      ],
+      "scope": "machine",
+      "by_machine": {
+        "05f31e0b530b": {
+          "best": 785.2936379403712,
+          "history": []
+        }
+      },
+      "kind_class": "perf",
+      "best_global_informational": 785.2936379403712
+    },
+    {
+      "direction": "min",
+      "eps": 0.0,
+      "file": "docs/tasks/TASK-003-artifacts/bench_V12.json",
+      "kind": "path",
+      "name": "V12.metal.ttft_1k_s",
+      "path": [
+        "metrics",
+        "V12.metal.ttft_1k_s"
+      ],
+      "scope": "machine",
+      "by_machine": {
+        "05f31e0b530b": {
+          "best": 1.303970834,
+          "history": []
+        }
+      },
+      "kind_class": "perf",
+      "best_global_informational": 1.303970834
+    },
+    {
+      "direction": "min",
+      "eps": 0.0,
+      "file": "docs/tasks/TASK-003-artifacts/compare_V12.json",
+      "kind": "path",
+      "name": "V12.batch_vs_decode_logits_over_mlx_floor",
+      "path": [
+        "e7",
+        "batch_vs_decode_logits_over_mlx_floor"
+      ],
+      "informational": true,
+      "informational_note": "Emenda E7: m\u00e9trica ca\u00f3tica (empates MoE BF16), n\u00e3o bloqueia",
+      "scope": "machine",
+      "by_machine": {
+        "05f31e0b530b": {
+          "best": 0.9049654596420459,
+          "history": [
+            {
+              "date": "2026-12-13T20:24",
+              "from": 0.9294585674501593,
+              "to": 0.9049654596420459
+            }
+          ]
+        }
+      },
+      "kind_class": "correctness",
+      "best_global_informational": 0.9049654596420459
+    },
+    {
+      "direction": "min",
+      "eps": 0.0,
+      "file": "docs/tasks/TASK-003-artifacts/compare_V12.json",
+      "kind": "path",
+      "name": "V12.batch_vs_decode_state_over_mlx_floor",
+      "path": [
+        "e7",
+        "batch_vs_decode_state_over_mlx_floor"
+      ],
+      "informational": true,
+      "informational_note": "Emenda E7: m\u00e9trica ca\u00f3tica (empates MoE BF16), n\u00e3o bloqueia",
+      "scope": "machine",
+      "by_machine": {
+        "05f31e0b530b": {
+          "best": 1.1996017064975764,
+          "history": []
+        }
+      },
+      "kind_class": "correctness",
+      "best_global_informational": 1.1996017064975764
     }
   ],
   "targets": {

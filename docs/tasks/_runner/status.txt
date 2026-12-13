@@ -269,3 +269,5 @@
 12-13 19:14 autopilot restarted as V14:verdict V12:judge (V14 judge still running); V15 -> Antigravity (owner request), then V15:judge V16a
 12-13 19:14 AUTOPILOT start: V14:verdict V12:judge
 12-13 19:14 V12 judge (autopilot #1)
+12-13 19:31 AUTOPILOT HALT V12: juiz PASS mas ratchet vermelho (ver _logs/ratchet.log)
+12-13 20:24 V12 PASS

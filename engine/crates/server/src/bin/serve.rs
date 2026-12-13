@@ -7,8 +7,10 @@ use std::time::Instant;
 
 use anyhow::{Context as _, Result, bail};
 use gpu::metal_engine::MetalEngine;
+use gpu::spec::{SpecMetalEngine, mtp_depth_from_env};
 use model::engine_api::LmEngine;
 use model::model40::Qwen4Model;
+use server::engine_thread::into_lm_engine;
 use server::{
     Qwen4ChatEncoder, ServerConfig, app_with_config, stop_token_ids_from_generation_config,
 };
@@ -84,12 +86,25 @@ fn pack_dir(backend: Backend) -> Result<PathBuf> {
     )
 }
 
-fn open_engine(backend: Backend, pack: &std::path::Path) -> Result<Box<dyn LmEngine>> {
+fn open_engine(
+    backend: Backend,
+    pack: &std::path::Path,
+    mtp_depth: usize,
+) -> Result<Box<dyn LmEngine>> {
     match backend {
         Backend::Cpu => Ok(Box::new(
             Qwen4Model::open(pack)
                 .with_context(|| format!("load Qwen4 CPU engine from {}", pack.display()))?,
         )),
+        Backend::Metal if mtp_depth > 0 => {
+            let engine = SpecMetalEngine::open(pack, mtp_depth).with_context(|| {
+                format!(
+                    "load Qwen4 Metal speculative engine (depth={mtp_depth}) from {}",
+                    pack.display()
+                )
+            })?;
+            Ok(into_lm_engine(Box::new(engine)))
+        }
         Backend::Metal => Ok(Box::new(
             MetalEngine::open(pack)
                 .with_context(|| format!("load Qwen4 Metal engine from {}", pack.display()))?,
@@ -101,6 +116,7 @@ fn open_engine(backend: Backend, pack: &std::path::Path) -> Result<Box<dyn LmEng
 async fn main() -> Result<()> {
     let startup_started = Instant::now();
     let backend = Backend::from_env()?;
+    let mtp_depth = mtp_depth_from_env()?;
     let pack = pack_dir(backend)?;
     let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../../docs/tasks/TASK-002-artifacts/goldens/tokenizer_manifest.json");
@@ -115,7 +131,7 @@ async fn main() -> Result<()> {
         ..ServerConfig::default()
     };
 
-    let engine = open_engine(backend, &pack)?;
+    let engine = open_engine(backend, &pack, mtp_depth)?;
     let app = app_with_config(engine, codec, config)?;
     let address: SocketAddr = std::env::var("LLMH_BIND")
         .unwrap_or_else(|_| "127.0.0.1:8000".to_string())
@@ -123,11 +139,18 @@ async fn main() -> Result<()> {
         .context("LLMH_BIND must be a socket address")?;
     let listener = tokio::net::TcpListener::bind(address).await?;
     let listening_address = listener.local_addr()?;
-    println!(
-        "Qwen4 real-engine server ({}) listening on {listening_address} (startup {:.3}s)",
-        backend.as_str(),
-        startup_started.elapsed().as_secs_f64()
-    );
+    match backend {
+        Backend::Metal => println!(
+            "Qwen4 real-engine server ({}) listening on {listening_address} (startup {:.3}s, mtp_depth={mtp_depth})",
+            backend.as_str(),
+            startup_started.elapsed().as_secs_f64()
+        ),
+        Backend::Cpu => println!(
+            "Qwen4 real-engine server ({}) listening on {listening_address} (startup {:.3}s)",
+            backend.as_str(),
+            startup_started.elapsed().as_secs_f64()
+        ),
+    }
     let _ = std::io::stdout().flush();
     axum::serve(listener, app)
         .with_graceful_shutdown(shutdown_signal())

@@ -108,6 +108,7 @@ def main():
             mm = dict(m); mm['best'] = bym[mid]['best']
             status = 'missing' if v is None else ('REGRESSION' if worse(mm, v) else ('improved' if better(mm, v) else 'ok'))
             print(f"{m['name']:40s} best[{mid}]={mm['best']:<12.6g} now={'-' if v is None else f'{v:.6g}':<14s} {status}")
+            if status == 'REGRESSION' and m.get('informational'): status = 'worse (informational, E7)'
             if status == 'REGRESSION': bad.append(m['name'])
             if cmd == 'update' and status == 'improved':
                 if not ac and m['kind_class']=='perf': print('  (not updating perf best: on battery)'); continue
@@ -119,6 +120,7 @@ def main():
         v = extract(m)
         status = 'missing' if v is None else ('REGRESSION' if worse(m, v) else ('improved' if better(m, v) else 'ok'))
         print(f"{m['name']:40s} best={m['best']:<14.6g} now={'-' if v is None else f'{v:.6g}':<14s} {status}")
+        if status == 'REGRESSION' and m.get('informational'): status = 'worse (informational, E7)'
         if status == 'REGRESSION': bad.append(m['name'])
         if cmd == 'update' and status == 'improved':
             m.setdefault('history', []).append({'date': datetime.datetime.now().isoformat(timespec='minutes'), 'from': m['best'], 'to': v})

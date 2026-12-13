@@ -1,0 +1,639 @@
+{
+  "depth_sweep": [
+    {
+      "accept_host_ms_per_step": 0.0009392708333333332,
+      "acceptance_rate": 0.7762237762237763,
+      "commit_rollback_ms_per_step": 0.14299828472222215,
+      "decode_tok_s_off": 87.56192197130365,
+      "depth": 1,
+      "draft_ms_per_step": 2.734807298611112,
+      "mtp_update_history_ms_per_step": 0.005342597222222222,
+      "step_ms": 20.220843736111128,
+      "tokens_per_step": 1.7708333333333333,
+      "verify_ms_per_step": 17.22048722222222
+    },
+    {
+      "accept_host_ms_per_step": 0.0009534322033898308,
+      "acceptance_rate": 0.5805084745762712,
+      "commit_rollback_ms_per_step": 0.4023078898305084,
+      "decode_tok_s_off": 71.49152953288801,
+      "depth": 2,
+      "draft_ms_per_step": 5.5486214661016975,
+      "mtp_update_history_ms_per_step": 0.0010533220338983052,
+      "step_ms": 30.223010627118644,
+      "tokens_per_step": 2.1610169491525424,
+      "verify_ms_per_step": 24.26861401694915
+    },
+    {
+      "accept_host_ms_per_step": 0.0007366434782608699,
+      "acceptance_rate": 0.4069767441860465,
+      "commit_rollback_ms_per_step": 0.6334641304347827,
+      "decode_tok_s_off": 59.511678671008525,
+      "depth": 3,
+      "draft_ms_per_step": 7.594116295652173,
+      "mtp_update_history_ms_per_step": 0.001371017391304348,
+      "step_ms": 37.25611379130436,
+      "tokens_per_step": 2.217391304347826,
+      "verify_ms_per_step": 29.02475542608696
+    }
+  ],
+  "elapsed_s": 501.651840792,
+  "metrics": {
+    "V15.spec.decode_tok_s_off": 71.49152953288801,
+    "V15.spec.tokens_per_step_off": 2.1610169491525424,
+    "V15.spec.tokens_per_step_thinking": 2.4056603773584904
+  },
+  "on_ac_power": true,
+  "pass": false,
+  "processes": 3,
+  "runs": [
+    {
+      "ar_off_tok_s": 73.16210078373466,
+      "depth_sweep": [
+        {
+          "accept_host_ms_per_step": 0.0011258472222222217,
+          "acceptance_rate": 0.7762237762237763,
+          "accepted_by_depth": [
+            111,
+            0,
+            0
+          ],
+          "accepted_drafts": 111,
+          "commit_rollback_ms_per_step": 0.1414562638888889,
+          "completion_tokens": 256,
+          "decode_s": 2.738885291,
+          "decode_tok_s": 93.10357057958292,
+          "depth": 1,
+          "draft_gpu_ms_per_step": 2.2967667876703977,
+          "draft_ms_per_step": 2.597482652777776,
+          "drafted": 143,
+          "drafted_by_depth": [
+            143,
+            0,
+            0
+          ],
+          "mtp_update_history_ms_per_step": 0.0048652013888888885,
+          "prompt_tokens": 1026,
+          "rollbacks": 32,
+          "step_ms": 19.016598638888897,
+          "steps": 144,
+          "tokens_per_step": 1.7708333333333333,
+          "verify_gpu_ms_per_step": 14.999427662890715,
+          "verify_ms_per_step": 16.165954263888896
+        },
+        {
+          "accept_host_ms_per_step": 0.0009534322033898308,
+          "acceptance_rate": 0.5805084745762712,
+          "accepted_by_depth": [
+            90,
+            47,
+            0
+          ],
+          "accepted_drafts": 137,
+          "commit_rollback_ms_per_step": 0.373506686440678,
+          "completion_tokens": 256,
+          "decode_s": 2.81007075,
+          "decode_tok_s": 90.74504618789402,
+          "depth": 2,
+          "draft_gpu_ms_per_step": 4.395306852283114,
+          "draft_ms_per_step": 4.690210127118648,
+          "drafted": 236,
+          "drafted_by_depth": [
+            118,
+            118,
+            0
+          ],
+          "mtp_update_history_ms_per_step": 0.0008566440677966101,
+          "prompt_tokens": 1026,
+          "rollbacks": 71,
+          "step_ms": 23.810804406779667,
+          "steps": 118,
+          "tokens_per_step": 2.1610169491525424,
+          "verify_gpu_ms_per_step": 17.92959286338034,
+          "verify_ms_per_step": 18.744113737288128
+        },
+        {
+          "accept_host_ms_per_step": 0.0007366434782608699,
+          "acceptance_rate": 0.4069767441860465,
+          "accepted_by_depth": [
+            88,
+            46,
+            6
+          ],
+          "accepted_drafts": 140,
+          "commit_rollback_ms_per_step": 0.5654072000000003,
+          "completion_tokens": 256,
+          "decode_s": 3.980631666,
+          "decode_tok_s": 64.06018476365102,
+          "depth": 3,
+          "draft_gpu_ms_per_step": 6.334390576280978,
+          "draft_ms_per_step": 6.6323946000000005,
+          "drafted": 344,
+          "drafted_by_depth": [
+            115,
+            115,
+            114
+          ],
+          "mtp_update_history_ms_per_step": 0.0010199565217391302,
+          "prompt_tokens": 1026,
+          "rollbacks": 108,
+          "step_ms": 34.61077059130435,
+          "steps": 115,
+          "tokens_per_step": 2.217391304347826,
+          "verify_gpu_ms_per_step": 21.558859420980777,
+          "verify_ms_per_step": 27.40997900869564
+        }
+      ],
+      "process_idx": 0,
+      "spec_off_d2": {
+        "accept_host_ms_per_step": 0.0009534322033898308,
+        "acceptance_rate": 0.5805084745762712,
+        "accepted_by_depth": [
+          90,
+          47,
+          0
+        ],
+        "accepted_drafts": 137,
+        "commit_rollback_ms_per_step": 0.373506686440678,
+        "completion_tokens": 256,
+        "decode_s": 2.81007075,
+        "decode_tok_s": 90.74504618789402,
+        "depth": 2,
+        "draft_gpu_ms_per_step": 4.395306852283114,
+        "draft_ms_per_step": 4.690210127118648,
+        "drafted": 236,
+        "drafted_by_depth": [
+          118,
+          118,
+          0
+        ],
+        "mtp_update_history_ms_per_step": 0.0008566440677966101,
+        "prompt_tokens": 1026,
+        "rollbacks": 71,
+        "step_ms": 23.810804406779667,
+        "steps": 118,
+        "tokens_per_step": 2.1610169491525424,
+        "verify_gpu_ms_per_step": 17.92959286338034,
+        "verify_ms_per_step": 18.744113737288128
+      },
+      "spec_thinking_high_d2": {
+        "accept_host_ms_per_step": 0.0006434782608695652,
+        "acceptance_rate": 0.611353711790393,
+        "accepted_by_depth": [
+          94,
+          46,
+          0
+        ],
+        "accepted_drafts": 140,
+        "commit_rollback_ms_per_step": 0.38408083478260874,
+        "completion_tokens": 256,
+        "decode_s": 4.155832292,
+        "decode_tok_s": 61.359550165408834,
+        "depth": 2,
+        "draft_gpu_ms_per_step": 4.501776091511482,
+        "draft_ms_per_step": 4.828322452173914,
+        "drafted": 229,
+        "drafted_by_depth": [
+          115,
+          114,
+          0
+        ],
+        "mtp_update_history_ms_per_step": 0.0010148608695652174,
+        "prompt_tokens": 1025,
+        "rollbacks": 68,
+        "step_ms": 36.13429639999999,
+        "steps": 115,
+        "tokens_per_step": 2.217391304347826,
+        "verify_gpu_ms_per_step": 18.764646741075683,
+        "verify_ms_per_step": 30.918856565217386
+      },
+      "spec_thinking_low_d2": {
+        "accept_host_ms_per_step": 0.0006643867924528308,
+        "acceptance_rate": 0.7028301886792453,
+        "accepted_by_depth": [
+          93,
+          56,
+          0
+        ],
+        "accepted_drafts": 149,
+        "commit_rollback_ms_per_step": 0.307234320754717,
+        "completion_tokens": 256,
+        "decode_s": 3.488968291,
+        "decode_tok_s": 73.08750860756963,
+        "depth": 2,
+        "draft_gpu_ms_per_step": 4.579657629430997,
+        "draft_ms_per_step": 4.90812883962264,
+        "drafted": 212,
+        "drafted_by_depth": [
+          106,
+          106,
+          0
+        ],
+        "mtp_update_history_ms_per_step": 0.0010491132075471695,
+        "prompt_tokens": 1025,
+        "rollbacks": 50,
+        "step_ms": 32.91141236792453,
+        "steps": 106,
+        "tokens_per_step": 2.4056603773584904,
+        "verify_gpu_ms_per_step": 18.70878537862017,
+        "verify_ms_per_step": 27.69306012264152
+      }
+    },
+    {
+      "ar_off_tok_s": 67.16772914600051,
+      "depth_sweep": [
+        {
+          "accept_host_ms_per_step": 0.0009392708333333332,
+          "acceptance_rate": 0.7762237762237763,
+          "accepted_by_depth": [
+            111,
+            0,
+            0
+          ],
+          "accepted_drafts": 111,
+          "commit_rollback_ms_per_step": 0.14299828472222215,
+          "completion_tokens": 256,
+          "decode_s": 2.912224792,
+          "decode_tok_s": 87.56192197130365,
+          "depth": 1,
+          "draft_gpu_ms_per_step": 2.43318171285662,
+          "draft_ms_per_step": 2.734807298611112,
+          "drafted": 143,
+          "drafted_by_depth": [
+            143,
+            0,
+            0
+          ],
+          "mtp_update_history_ms_per_step": 0.005342597222222222,
+          "prompt_tokens": 1026,
+          "rollbacks": 32,
+          "step_ms": 20.220843736111128,
+          "steps": 144,
+          "tokens_per_step": 1.7708333333333333,
+          "verify_gpu_ms_per_step": 16.35569704618926,
+          "verify_ms_per_step": 17.22048722222222
+        },
+        {
+          "accept_host_ms_per_step": 0.0010783728813559329,
+          "acceptance_rate": 0.5805084745762712,
+          "accepted_by_depth": [
+            90,
+            47,
+            0
+          ],
+          "accepted_drafts": 137,
+          "commit_rollback_ms_per_step": 0.4023078898305084,
+          "completion_tokens": 256,
+          "decode_s": 3.566856125,
+          "decode_tok_s": 71.49152953288801,
+          "depth": 2,
+          "draft_gpu_ms_per_step": 5.187141243368387,
+          "draft_ms_per_step": 5.5486214661016975,
+          "drafted": 236,
+          "drafted_by_depth": [
+            118,
+            118,
+            0
+          ],
+          "mtp_update_history_ms_per_step": 0.0010533220338983052,
+          "prompt_tokens": 1026,
+          "rollbacks": 71,
+          "step_ms": 30.223010627118644,
+          "steps": 118,
+          "tokens_per_step": 2.1610169491525424,
+          "verify_gpu_ms_per_step": 23.193051205884856,
+          "verify_ms_per_step": 24.26861401694915
+        },
+        {
+          "accept_host_ms_per_step": 0.0005330173913043482,
+          "acceptance_rate": 0.4069767441860465,
+          "accepted_by_depth": [
+            88,
+            46,
+            6
+          ],
+          "accepted_drafts": 140,
+          "commit_rollback_ms_per_step": 0.6334641304347827,
+          "completion_tokens": 256,
+          "decode_s": 4.28487325,
+          "decode_tok_s": 59.511678671008525,
+          "depth": 3,
+          "draft_gpu_ms_per_step": 7.225851091029852,
+          "draft_ms_per_step": 7.594116295652173,
+          "drafted": 344,
+          "drafted_by_depth": [
+            115,
+            115,
+            114
+          ],
+          "mtp_update_history_ms_per_step": 0.0014699217391304345,
+          "prompt_tokens": 1026,
+          "rollbacks": 108,
+          "step_ms": 37.25611379130436,
+          "steps": 115,
+          "tokens_per_step": 2.217391304347826,
+          "verify_gpu_ms_per_step": 28.12502862399687,
+          "verify_ms_per_step": 29.02475542608696
+        }
+      ],
+      "process_idx": 1,
+      "spec_off_d2": {
+        "accept_host_ms_per_step": 0.0010783728813559329,
+        "acceptance_rate": 0.5805084745762712,
+        "accepted_by_depth": [
+          90,
+          47,
+          0
+        ],
+        "accepted_drafts": 137,
+        "commit_rollback_ms_per_step": 0.4023078898305084,
+        "completion_tokens": 256,
+        "decode_s": 3.566856125,
+        "decode_tok_s": 71.49152953288801,
+        "depth": 2,
+        "draft_gpu_ms_per_step": 5.187141243368387,
+        "draft_ms_per_step": 5.5486214661016975,
+        "drafted": 236,
+        "drafted_by_depth": [
+          118,
+          118,
+          0
+        ],
+        "mtp_update_history_ms_per_step": 0.0010533220338983052,
+        "prompt_tokens": 1026,
+        "rollbacks": 71,
+        "step_ms": 30.223010627118644,
+        "steps": 118,
+        "tokens_per_step": 2.1610169491525424,
+        "verify_gpu_ms_per_step": 23.193051205884856,
+        "verify_ms_per_step": 24.26861401694915
+      },
+      "spec_thinking_high_d2": {
+        "accept_host_ms_per_step": 0.0004800869565217392,
+        "acceptance_rate": 0.611353711790393,
+        "accepted_by_depth": [
+          94,
+          46,
+          0
+        ],
+        "accepted_drafts": 140,
+        "commit_rollback_ms_per_step": 0.4134978869565217,
+        "completion_tokens": 256,
+        "decode_s": 3.899212375,
+        "decode_tok_s": 65.39782281030539,
+        "depth": 2,
+        "draft_gpu_ms_per_step": 5.618094198365251,
+        "draft_ms_per_step": 5.970366965217389,
+        "drafted": 229,
+        "drafted_by_depth": [
+          115,
+          114,
+          0
+        ],
+        "mtp_update_history_ms_per_step": 0.0010583304347826087,
+        "prompt_tokens": 1025,
+        "rollbacks": 68,
+        "step_ms": 33.903159104347836,
+        "steps": 115,
+        "tokens_per_step": 2.217391304347826,
+        "verify_gpu_ms_per_step": 26.59477608318886,
+        "verify_ms_per_step": 27.51635546086957
+      },
+      "spec_thinking_low_d2": {
+        "accept_host_ms_per_step": 0.0011643113207547174,
+        "acceptance_rate": 0.7028301886792453,
+        "accepted_by_depth": [
+          93,
+          56,
+          0
+        ],
+        "accepted_drafts": 149,
+        "commit_rollback_ms_per_step": 0.325658396226415,
+        "completion_tokens": 256,
+        "decode_s": 3.38318125,
+        "decode_tok_s": 75.37284619320943,
+        "depth": 2,
+        "draft_gpu_ms_per_step": 5.460688671896691,
+        "draft_ms_per_step": 5.8273530094339625,
+        "drafted": 212,
+        "drafted_by_depth": [
+          106,
+          106,
+          0
+        ],
+        "mtp_update_history_ms_per_step": 0.0011816132075471695,
+        "prompt_tokens": 1025,
+        "rollbacks": 50,
+        "step_ms": 31.91330704716982,
+        "steps": 106,
+        "tokens_per_step": 2.4056603773584904,
+        "verify_gpu_ms_per_step": 24.729460293321676,
+        "verify_ms_per_step": 25.756551490566043
+      }
+    },
+    {
+      "ar_off_tok_s": 52.18822631723228,
+      "depth_sweep": [
+        {
+          "accept_host_ms_per_step": 0.00032612500000000024,
+          "acceptance_rate": 0.7762237762237763,
+          "accepted_by_depth": [
+            111,
+            0,
+            0
+          ],
+          "accepted_drafts": 111,
+          "commit_rollback_ms_per_step": 0.15020312500000008,
+          "completion_tokens": 256,
+          "decode_s": 3.976134958,
+          "decode_tok_s": 64.13263198899699,
+          "depth": 1,
+          "draft_gpu_ms_per_step": 3.205127031833399,
+          "draft_ms_per_step": 3.5169875555555543,
+          "drafted": 143,
+          "drafted_by_depth": [
+            143,
+            0,
+            0
+          ],
+          "mtp_update_history_ms_per_step": 0.007488993055555556,
+          "prompt_tokens": 1026,
+          "rollbacks": 32,
+          "step_ms": 27.609601256944455,
+          "steps": 144,
+          "tokens_per_step": 1.7708333333333333,
+          "verify_gpu_ms_per_step": 22.93055035342049,
+          "verify_ms_per_step": 23.78231743055556
+        },
+        {
+          "accept_host_ms_per_step": 0.000704084745762712,
+          "acceptance_rate": 0.5805084745762712,
+          "accepted_by_depth": [
+            90,
+            47,
+            0
+          ],
+          "accepted_drafts": 137,
+          "commit_rollback_ms_per_step": 0.43303993220339,
+          "completion_tokens": 256,
+          "decode_s": 4.5938388329999995,
+          "decode_tok_s": 55.5091306573924,
+          "depth": 2,
+          "draft_gpu_ms_per_step": 6.539004232331921,
+          "draft_ms_per_step": 6.900197381355936,
+          "drafted": 236,
+          "drafted_by_depth": [
+            118,
+            118,
+            0
+          ],
+          "mtp_update_history_ms_per_step": 0.001118271186440678,
+          "prompt_tokens": 1026,
+          "rollbacks": 71,
+          "step_ms": 38.92757024576272,
+          "steps": 118,
+          "tokens_per_step": 2.1610169491525424,
+          "verify_gpu_ms_per_step": 30.62649646584513,
+          "verify_ms_per_step": 31.590995084745753
+        },
+        {
+          "accept_host_ms_per_step": 0.0008684956521739129,
+          "acceptance_rate": 0.4069767441860465,
+          "accepted_by_depth": [
+            88,
+            46,
+            6
+          ],
+          "accepted_drafts": 140,
+          "commit_rollback_ms_per_step": 0.6621449043478261,
+          "completion_tokens": 256,
+          "decode_s": 5.673791417,
+          "decode_tok_s": 44.94349214811821,
+          "depth": 3,
+          "draft_gpu_ms_per_step": 9.525272462759975,
+          "draft_ms_per_step": 9.88790685217391,
+          "drafted": 344,
+          "drafted_by_depth": [
+            115,
+            115,
+            114
+          ],
+          "mtp_update_history_ms_per_step": 0.001371017391304348,
+          "prompt_tokens": 1026,
+          "rollbacks": 108,
+          "step_ms": 49.33327427826086,
+          "steps": 115,
+          "tokens_per_step": 2.217391304347826,
+          "verify_gpu_ms_per_step": 37.82866376593871,
+          "verify_ms_per_step": 38.77929496521739
+        }
+      ],
+      "process_idx": 2,
+      "spec_off_d2": {
+        "accept_host_ms_per_step": 0.000704084745762712,
+        "acceptance_rate": 0.5805084745762712,
+        "accepted_by_depth": [
+          90,
+          47,
+          0
+        ],
+        "accepted_drafts": 137,
+        "commit_rollback_ms_per_step": 0.43303993220339,
+        "completion_tokens": 256,
+        "decode_s": 4.5938388329999995,
+        "decode_tok_s": 55.5091306573924,
+        "depth": 2,
+        "draft_gpu_ms_per_step": 6.539004232331921,
+        "draft_ms_per_step": 6.900197381355936,
+        "drafted": 236,
+        "drafted_by_depth": [
+          118,
+          118,
+          0
+        ],
+        "mtp_update_history_ms_per_step": 0.001118271186440678,
+        "prompt_tokens": 1026,
+        "rollbacks": 71,
+        "step_ms": 38.92757024576272,
+        "steps": 118,
+        "tokens_per_step": 2.1610169491525424,
+        "verify_gpu_ms_per_step": 30.62649646584513,
+        "verify_ms_per_step": 31.590995084745753
+      },
+      "spec_thinking_high_d2": {
+        "accept_host_ms_per_step": 0.0008985217391304347,
+        "acceptance_rate": 0.611353711790393,
+        "accepted_by_depth": [
+          94,
+          46,
+          0
+        ],
+        "accepted_drafts": 140,
+        "commit_rollback_ms_per_step": 0.3849851391304348,
+        "completion_tokens": 256,
+        "decode_s": 4.202005375,
+        "decode_tok_s": 60.68531028473518,
+        "depth": 2,
+        "draft_gpu_ms_per_step": 6.3042989182893345,
+        "draft_ms_per_step": 6.634560539130435,
+        "drafted": 229,
+        "drafted_by_depth": [
+          115,
+          114,
+          0
+        ],
+        "mtp_update_history_ms_per_step": 0.0009249826086956525,
+        "prompt_tokens": 1025,
+        "rollbacks": 68,
+        "step_ms": 36.53562429565217,
+        "steps": 115,
+        "tokens_per_step": 2.217391304347826,
+        "verify_gpu_ms_per_step": 28.567976444838163,
+        "verify_ms_per_step": 29.513076478260867
+      },
+      "spec_thinking_low_d2": {
+        "accept_host_ms_per_step": 0.0013985283018867925,
+        "acceptance_rate": 0.7028301886792453,
+        "accepted_by_depth": [
+          93,
+          56,
+          0
+        ],
+        "accepted_drafts": 149,
+        "commit_rollback_ms_per_step": 0.3479288113207547,
+        "completion_tokens": 256,
+        "decode_s": 4.088936375,
+        "decode_tok_s": 62.36340618041531,
+        "depth": 2,
+        "draft_gpu_ms_per_step": 6.6434127357700525,
+        "draft_ms_per_step": 7.180452056603771,
+        "drafted": 212,
+        "drafted_by_depth": [
+          106,
+          106,
+          0
+        ],
+        "mtp_update_history_ms_per_step": 0.0015739056603773576,
+        "prompt_tokens": 1025,
+        "rollbacks": 50,
+        "step_ms": 38.568497650943385,
+        "steps": 106,
+        "tokens_per_step": 2.4056603773584904,
+        "verify_gpu_ms_per_step": 29.616113598370607,
+        "verify_ms_per_step": 31.035472047169808
+      }
+    }
+  ],
+  "slice": "V15",
+  "summary": {
+    "acceptance_off": 0.5805084745762712,
+    "acceptance_thinking_high": 0.611353711790393,
+    "acceptance_thinking_low": 0.7028301886792453,
+    "ar_off_tok_s": 67.16772914600051,
+    "decode_tok_s_off": 71.49152953288801,
+    "decode_tok_s_thinking_high": 61.359550165408834,
+    "decode_tok_s_thinking_low": 73.08750860756963,
+    "tokens_per_step_off": 2.1610169491525424,
+    "tokens_per_step_thinking": 2.4056603773584904
+  }
+}

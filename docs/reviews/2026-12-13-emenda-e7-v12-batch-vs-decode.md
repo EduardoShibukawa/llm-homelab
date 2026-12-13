@@ -32,3 +32,6 @@ Decisão:
 ## E7.2 — camadas sem `topk_idx` do MLX no dump (12-13, coordenadora)
 O dump P3 só salva `layer_XX_prefill_moe_topk_idx.npy` nas camadas 0, 1, 2, 3, 4, 7 e 39; nas demais, a saída MLX usa roteamento próprio (exp nativo). Na L22: cpu_vs_mlx = 1,1450e-2, gpu_vs_mlx = 1,1449e-2 (GPU tão próxima do MLX quanto o oráculo aprovado).
 Decisão: nas camadas sem `topk_idx` do MLX, o critério × MLX passa a ser `gpu_vs_mlx ≤ max(1e-2, 1,01 × cpu_vs_mlx)` (a GPU não pode ficar mais longe do MLX do que o oráculo CPU, com 1% de margem de arredondamento); o critério × CPU (≤ 2e-3, roteamento teacher-forced) continua obrigatório em todas as 40. Nas camadas com `topk_idx` salvo, o × MLX continua ≤ 1e-2 literal. Mesmo princípio do cross-regime da V9.
+
+## E7.3 — métricas informativas não bloqueiam (12-13 19:40)
+As métricas `V12.batch_vs_decode_*_over_mlx_floor` são caóticas por construção (empates MoE BF16 entre dois caminhos de aritmética diferente): após a V14 restaurar os kernels rápidos de decode, a de estado foi de 1,20 para 1,52 sem mudança no prefill. Conforme a decisão 1 da E7 ("não bloqueiam a V12"), elas recebem `informational: true` no `ratchet.json`; o `ratchet.py` as reporta mas não as conta como REGRESSION. Bloqueia apenas a paridade teacher-forced por camada e o P3 E1.

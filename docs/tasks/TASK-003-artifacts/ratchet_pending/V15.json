@@ -1,0 +1,80 @@
+{
+  "informational": {
+    "V15.spec.depth_sweep": [
+      {
+        "accept_host_ms_per_step": 0.0009392708333333332,
+        "acceptance_rate": 0.7762237762237763,
+        "commit_rollback_ms_per_step": 0.14299828472222215,
+        "decode_tok_s_off": 87.56192197130365,
+        "depth": 1,
+        "draft_ms_per_step": 2.734807298611112,
+        "mtp_update_history_ms_per_step": 0.005342597222222222,
+        "step_ms": 20.220843736111128,
+        "tokens_per_step": 1.7708333333333333,
+        "verify_ms_per_step": 17.22048722222222
+      },
+      {
+        "accept_host_ms_per_step": 0.0009534322033898308,
+        "acceptance_rate": 0.5805084745762712,
+        "commit_rollback_ms_per_step": 0.4023078898305084,
+        "decode_tok_s_off": 71.49152953288801,
+        "depth": 2,
+        "draft_ms_per_step": 5.5486214661016975,
+        "mtp_update_history_ms_per_step": 0.0010533220338983052,
+        "step_ms": 30.223010627118644,
+        "tokens_per_step": 2.1610169491525424,
+        "verify_ms_per_step": 24.26861401694915
+      },
+      {
+        "accept_host_ms_per_step": 0.0007366434782608699,
+        "acceptance_rate": 0.4069767441860465,
+        "commit_rollback_ms_per_step": 0.6334641304347827,
+        "decode_tok_s_off": 59.511678671008525,
+        "depth": 3,
+        "draft_ms_per_step": 7.594116295652173,
+        "mtp_update_history_ms_per_step": 0.001371017391304348,
+        "step_ms": 37.25611379130436,
+        "tokens_per_step": 2.217391304347826,
+        "verify_ms_per_step": 29.02475542608696
+      }
+    ]
+  },
+  "metrics": [
+    {
+      "best": 2.1610169491525424,
+      "direction": "max",
+      "eps": 0.0,
+      "file": "docs/tasks/TASK-003-artifacts/bench_V15.json",
+      "kind": "path",
+      "name": "V15.spec.tokens_per_step_off",
+      "path": [
+        "metrics",
+        "V15.spec.tokens_per_step_off"
+      ]
+    },
+    {
+      "best": 2.4056603773584904,
+      "direction": "max",
+      "eps": 0.0,
+      "file": "docs/tasks/TASK-003-artifacts/bench_V15.json",
+      "kind": "path",
+      "name": "V15.spec.tokens_per_step_thinking",
+      "path": [
+        "metrics",
+        "V15.spec.tokens_per_step_thinking"
+      ]
+    },
+    {
+      "best": 71.49152953288801,
+      "direction": "max",
+      "eps": 0.0,
+      "file": "docs/tasks/TASK-003-artifacts/bench_V15.json",
+      "kind": "path",
+      "name": "V15.spec.decode_tok_s_off",
+      "path": [
+        "metrics",
+        "V15.spec.decode_tok_s_off"
+      ]
+    }
+  ]
+}

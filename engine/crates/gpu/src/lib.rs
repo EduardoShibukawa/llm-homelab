@@ -70,6 +70,7 @@ pub mod verify;
 pub use backend::{BufferHandle, MetalContext, NoCopyRegion};
 pub use harness::{ParityRow, Tier, compare};
 pub use pack::{GpuPack, GpuTensor};
+pub use spec::{SpecLmEngine, SpecMetalEngine, SpecStats, TokenPolicy};
 
 /// Pipeline cache shared by the whole process, compiled once per kernel set.
 pub type KernelSource = &'static str;
