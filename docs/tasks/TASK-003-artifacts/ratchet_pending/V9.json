@@ -1,0 +1,88 @@
+{
+  "metrics": [
+    {
+      "best": 51.0481912145854,
+      "direction": "max",
+      "eps": 0.0,
+      "file": "docs/tasks/TASK-003-artifacts/bench_V9.json",
+      "kind": "path",
+      "name": "V9.metal.decode_tok_s",
+      "path": [
+        "metrics",
+        "V9.metal.decode_tok_s"
+      ]
+    },
+    {
+      "best": 0.16584386825745,
+      "direction": "min",
+      "eps": 0.0,
+      "file": "docs/tasks/TASK-003-artifacts/bench_V9.json",
+      "kind": "path",
+      "name": "V9.metal.P3.mean_kl_eligible_vs_mlx",
+      "path": [
+        "metrics",
+        "V9.metal.P3.mean_kl_eligible_vs_mlx"
+      ]
+    },
+    {
+      "best": 0.8993288590604027,
+      "direction": "max",
+      "eps": 0.0,
+      "file": "docs/tasks/TASK-003-artifacts/bench_V9.json",
+      "kind": "path",
+      "name": "V9.metal.P3.top1_vs_mlx",
+      "path": [
+        "metrics",
+        "V9.metal.P3.top1_vs_mlx"
+      ]
+    },
+    {
+      "best": 0.0010809333371724736,
+      "direction": "min",
+      "eps": 0.0,
+      "file": "docs/tasks/TASK-003-artifacts/bench_V9.json",
+      "kind": "path",
+      "name": "V9.metal.P2.worst_layer_rel_l2",
+      "path": [
+        "metrics",
+        "V9.metal.P2.worst_layer_rel_l2"
+      ]
+    },
+    {
+      "best": 25.0,
+      "direction": "max",
+      "eps": 0.0,
+      "file": "docs/tasks/TASK-003-artifacts/bench_V9.json",
+      "kind": "path",
+      "name": "V9.metal.greedy_matched_prefix",
+      "path": [
+        "metrics",
+        "V9.metal.greedy_matched_prefix"
+      ]
+    },
+    {
+      "best": 0.264978432,
+      "direction": "min",
+      "eps": 0.0,
+      "file": "docs/tasks/TASK-003-artifacts/bench_V9.json",
+      "kind": "path",
+      "name": "V9.metal.peak_rss_gb",
+      "path": [
+        "metrics",
+        "V9.metal.peak_rss_gb"
+      ]
+    },
+    {
+      "best": 0.051409542,
+      "direction": "min",
+      "eps": 0.0,
+      "file": "docs/tasks/TASK-003-artifacts/bench_V9.json",
+      "kind": "path",
+      "name": "V9.metal.startup_s",
+      "path": [
+        "metrics",
+        "V9.metal.startup_s"
+      ]
+    }
+  ]
+}

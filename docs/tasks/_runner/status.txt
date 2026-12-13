@@ -192,3 +192,6 @@
 12-12 21:56 V4b PASS
 12-12 22:35 V5b judge#2
 12-12 22:44 V5b PASS
+12-12 22:44 V9 worker#1 nvidia/moonshotai/kimi-k3.1-pro
+12-13 01:45 V9 judge#1
+12-13 01:53 V9 PASS
