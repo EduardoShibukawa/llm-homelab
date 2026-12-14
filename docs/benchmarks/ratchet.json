@@ -1741,7 +1741,7 @@
     },
     {
       "direction": "max",
-      "eps": 0.0,
+      "eps": 9.816170474255,
       "file": "docs/tasks/TASK-003-artifacts/bench_V12.json",
       "kind": "path",
       "name": "V12.metal.prefill_tok_s_1k",
@@ -1757,11 +1757,12 @@
         }
       },
       "kind_class": "perf",
-      "best_global_informational": 785.2936379403712
+      "best_global_informational": 785.2936379403712,
+      "eps_note": "Emenda E8 (aprovada pelo owner 2026-12-14): eps = 1,25% do best para m\u00e9tricas perf criadas ap\u00f3s a emenda"
     },
     {
       "direction": "min",
-      "eps": 0.0,
+      "eps": 0.016299635425,
       "file": "docs/tasks/TASK-003-artifacts/bench_V12.json",
       "kind": "path",
       "name": "V12.metal.ttft_1k_s",
@@ -1777,7 +1778,8 @@
         }
       },
       "kind_class": "perf",
-      "best_global_informational": 1.303970834
+      "best_global_informational": 1.303970834,
+      "eps_note": "Emenda E8 (aprovada pelo owner 2026-12-14): eps = 1,25% do best para m\u00e9tricas perf criadas ap\u00f3s a emenda"
     },
     {
       "direction": "min",
@@ -1871,7 +1873,7 @@
     },
     {
       "direction": "max",
-      "eps": 0.0,
+      "eps": 1.236262164627,
       "file": "docs/tasks/TASK-003-artifacts/bench_V15.json",
       "kind": "path",
       "name": "V15.spec.decode_tok_s_off",
@@ -1893,12 +1895,13 @@
         }
       },
       "kind_class": "perf",
-      "best_global_informational": 98.900973170175
+      "best_global_informational": 98.900973170175,
+      "eps_note": "Emenda E8 (aprovada pelo owner 2026-12-14): eps = 1,25% do best para m\u00e9tricas perf criadas ap\u00f3s a emenda"
     },
     {
       "name": "V16a.decode_bench.off_tok_s",
       "direction": "max",
-      "eps": 0.0,
+      "eps": 1.23721990794,
       "kind": "path",
       "file": "docs/tasks/TASK-003-artifacts/bench_V16a.json",
       "path": [
@@ -1913,12 +1916,13 @@
         }
       },
       "kind_class": "perf",
-      "best_global_informational": 98.97759263522526
+      "best_global_informational": 98.97759263522526,
+      "eps_note": "Emenda E8 (aprovada pelo owner 2026-12-14): eps = 1,25% do best para m\u00e9tricas perf criadas ap\u00f3s a emenda"
     },
     {
       "name": "V16a.decode_bench.thinking_high_tok_s",
       "direction": "max",
-      "eps": 0.0,
+      "eps": 1.211463830548,
       "kind": "path",
       "file": "docs/tasks/TASK-003-artifacts/bench_V16a.json",
       "path": [
@@ -1933,7 +1937,8 @@
         }
       },
       "kind_class": "perf",
-      "best_global_informational": 96.91710644385007
+      "best_global_informational": 96.91710644385007,
+      "eps_note": "Emenda E8 (aprovada pelo owner 2026-12-14): eps = 1,25% do best para m\u00e9tricas perf criadas ap\u00f3s a emenda"
     },
     {
       "name": "V16a.peak_phys_gb",
@@ -1958,7 +1963,7 @@
     {
       "name": "V16a.startup_s",
       "direction": "min",
-      "eps": 0.0,
+      "eps": 0.010301210413,
       "kind": "path",
       "file": "docs/tasks/TASK-003-artifacts/bench_V16a.json",
       "path": [
@@ -1973,7 +1978,8 @@
         }
       },
       "kind_class": "perf",
-      "best_global_informational": 0.824096833
+      "best_global_informational": 0.824096833,
+      "eps_note": "Emenda E8 (aprovada pelo owner 2026-12-14): eps = 1,25% do best para m\u00e9tricas perf criadas ap\u00f3s a emenda"
     }
   ],
   "targets": {

@@ -2,7 +2,7 @@
 id: EMENDA-E6
 title: "Emenda E6 — V14: correção de bugs latentes nos kernels compartilhados; rebase de 2 bests (lm_head q8 −0,68%; razão E3 por melhora do denominador)"
 date: 2026-12-13
-status: aprovada pela coordenadora (autoridade delegada pelo owner para emendas com evidência medida, como E3/E4/E5); revisão do owner ao final da V1
+status: APROVADA PELO OWNER em 2026-12-14 (revisão final da V1): bests rebaixados mantidos (lm_head q8 397,92; razão E3 0,9767), correção de FMA/WAR mantida
 ---
 
 # Emenda E6 — custo medido da correção de FMA/WAR (V14)

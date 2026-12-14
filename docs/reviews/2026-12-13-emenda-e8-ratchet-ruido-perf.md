@@ -2,7 +2,7 @@
 id: EMENDA-E8
 title: "Emenda E8 — tolerância de deriva da máquina para métricas de desempenho do ratchet, calibrada por A/B de código idêntico"
 date: 2026-12-13
-status: aprovada pela coordenadora (autoridade delegada pelo owner); revisão do owner ao final da V1
+status: APROVADA PELO OWNER em 2026-12-14 (revisão final da V1); regra aplicada também às métricas perf criadas depois (V12, V15, V16a), que estavam com eps=0
 ---
 
 # Emenda E8 — deriva de máquina em métricas de desempenho

@@ -285,3 +285,4 @@
 12-14 00:36 V16a PASS
 12-14 00:36 V1 COMPLETE
 12-14 00:36 AUTOPILOT DONE
+12-14 owner: E5 APROVADA; E6 APROVADA; E8/E8.1 APROVADAS; E8 aplicada a metricas perf criadas depois (eps=0 -> 1,25%)

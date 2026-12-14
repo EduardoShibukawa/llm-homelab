@@ -2,7 +2,7 @@
 id: EMENDA-E5
 title: "Emenda E5 — tolerância de ruído (eps) para V8a.qmv_wide_lm_head_m3_gbps, calibrada por A/B com código idêntico"
 date: 2026-12-13
-status: aprovada pela coordenadora (diretriz do owner: métricas calibradas pelo piso de ruído; ratchet nunca piora)
+status: APROVADA PELO OWNER em 2026-12-14 (revisão final da V1), após aprovação da coordenadora
 ---
 
 # Emenda E5 — ruído de máquina no lm_head da V8a
