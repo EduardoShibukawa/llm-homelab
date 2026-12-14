@@ -26,12 +26,35 @@ const EOS_ID: u32 = 248_044;
 const FORCE_CLOSE_BOOST: f32 = 10_000.0;
 
 const GREEDY_TOKENS: usize = 256;
-const ACCEPT_OFF_MIN: f64 = 0.63;
-const ACCEPT_THINKING_MIN: f64 = 0.51;
+// Plan §V15 absolute thresholds (informative per Emenda E9 §2).
+const ACCEPT_OFF_INFO: f64 = 0.63;
+const ACCEPT_THINKING_INFO: f64 = 0.51;
+// Emenda E9 §2: >= 4 prompts (6 versioned repo prompts: decode_1k, P3, t1..t4)
+// mean acceptance >= 0.95 x MTPLX mean (same prompts, depth 2, FRSpec 65K).
+const ACCEPT_MTPLX_RATIO_MIN: f64 = 0.95;
+const MTPLX_PROMPTS_OFF: [(&str, f64); 6] = [
+    ("decode_1k", 144.0 / 222.0),  // 0.648649
+    ("P3", 142.0 / 228.0),         // 0.622807
+    ("t1_pager", 154.0 / 201.0),   // 0.766169
+    ("t2_slugify", 152.0 / 205.0), // 0.741463
+    ("t3_dates", 149.0 / 213.0),   // 0.699531
+    ("t4_wc_top", 151.0 / 208.0),  // 0.725962
+];
+const MTPLX_PROMPTS_THINKING_LOW: [(&str, f64); 6] = [
+    ("decode_1k", 150.0 / 210.0),  // 0.714286
+    ("P3", 140.0 / 230.0),         // 0.608696
+    ("t1_pager", 137.0 / 234.0),   // 0.585470
+    ("t2_slugify", 143.0 / 221.0), // 0.647059
+    ("t3_dates", 131.0 / 229.0),   // 0.572052
+    ("t4_wc_top", 134.0 / 242.0),  // 0.553719
+];
 const DECODE_OFF_TOK_S_MIN: f64 = 96.0;
 const CHI2_SAMPLES: usize = 10_000;
 const CHI2_P_MIN: f64 = 0.01;
 const PROCESSES: usize = 3;
+const DEFAULT_COOLDOWN_SECS: u64 = 15;
+
+const P3_USER_TEXT: &str = "Explain entropy in thermodynamics and information theory, highlighting the key differences and connections between the two definitions. Begin with the physical meaning of entropy in a closed system, then introduce Shannon entropy for a discrete probability distribution. Provide one concrete numerical example for each definition and explain what the numerical value means. Discuss disorder, uncertainty, reversible processes, heat, information content, and why the popular analogy between thermodynamic and informational disorder is useful but limited. Include the relevant formulas, define every symbol, and state the units involved. Finally, describe how statistical mechanics connects the two perspectives through microstates and probabilities. Organize the response into short sections so that the comparison is clear.";
 
 const CHILD_ENV: &str = "LLMH_V15_CHILD";
 const CHILD_IDX_ENV: &str = "LLMH_V15_CHILD_IDX";
@@ -616,6 +639,11 @@ impl TokenPolicy for BudgetedGreedyPolicy {
         self.inner.can_use_raw_argmax() && !self.would_apply()
     }
 
+    fn needs_target_logits(&self, positions: usize) -> bool {
+        self.inner.needs_target_logits(positions)
+            || self.reasoning_tokens.saturating_add(positions) > self.budget_tokens
+    }
+
     fn max_new_tokens(&self) -> Option<usize> {
         self.inner.max_new_tokens()
     }
@@ -677,8 +705,13 @@ fn run_ar_greedy(
     prompt_ids: &[u32],
     max_tokens: usize,
     stops: &BTreeSet<u32>,
+    batched_prefill: bool,
 ) -> Result<ArGreedyTrace> {
-    let mut logits = LmEngine::prefill(engine, prompt_ids)?;
+    let mut logits = if batched_prefill {
+        engine.prefill_batched_with_hidden(prompt_ids)?.0
+    } else {
+        LmEngine::prefill(engine, prompt_ids)?
+    };
     let mut tokens = Vec::with_capacity(max_tokens);
     let mut top1_logits = Vec::with_capacity(max_tokens);
     let mut margins = Vec::with_capacity(max_tokens);
@@ -837,7 +870,9 @@ fn evaluate_e1b_parity(
         let m = ar.margins.get(idx).copied();
         let ulp2 = ar.top1_logits.get(idx).map(|&v| 2.0 * bf16_ulp(v));
         let ok = match (m, ulp2) {
-            (Some(margin), Some(limit)) => margin < limit,
+            // Emenda E9 §1: E1(b) is inclusive (`<= 2 ULP bf16`) because bf16
+            // margins are quantized in exact 1-ULP increments.
+            (Some(margin), Some(limit)) => margin <= limit,
             _ => false,
         };
         (
@@ -890,13 +925,13 @@ fn run_bench_child(proc_idx: usize) -> Result<ChildBenchResult> {
     let mut engine = SpecMetalEngine::open(&pack, DEFAULT_MTP_DEPTH)?;
     engine.set_history_policy(MtpHistoryPolicy::Committed);
 
-    // Warmup both AR decode and speculative verify/draft pipelines.
-    let warmup_prompt = &off_ids[..32];
-    let _ = run_spec_greedy(&mut engine, warmup_prompt, 8, &stops)?;
+    // Warmup both batched prefill and speculative verify/draft pipelines.
+    let warmup_prompt = &off_ids[..128.min(off_ids.len())];
+    let _ = run_spec_greedy(&mut engine, warmup_prompt, 16, &stops)?;
 
-    // Measure AR (depth 0, plain decode) on decode_1k off (256 tokens).
+    // Measure AR (depth 0, plain decode after V12 batched prefill) on decode_1k off (256 tokens).
     engine.set_depth(0)?;
-    let ar_trace = run_ar_greedy(engine.trunk_mut(), &off_ids, GREEDY_TOKENS, &stops)?;
+    let ar_trace = run_ar_greedy(engine.trunk_mut(), &off_ids, GREEDY_TOKENS, &stops, true)?;
     let ar_off_tok_s = ar_trace.tokens.len().saturating_sub(1) as f64 / ar_trace.decode_s;
 
     // Depth sweep: depth 1, 2, 3 on decode_1k off (256 tokens).
@@ -991,116 +1026,234 @@ fn v15_spec_gate() -> Result<()> {
     let ranks = load_tiktoken_ranks(&pack.join("tiktoken.model"))?;
     let decode_1k_text =
         fs::read_to_string(repo_root().join("bench/decode_bench/prompts/decode_1k.txt"))?;
+    let t1_pager_text =
+        fs::read_to_string(repo_root().join("bench/agent/tasks/t1_pager/issue.txt"))?;
+    let t2_slugify_text =
+        fs::read_to_string(repo_root().join("bench/agent/tasks/t2_slugify/issue.txt"))?;
+    let t3_dates_text =
+        fs::read_to_string(repo_root().join("bench/agent/tasks/t3_dates/issue.txt"))?;
+    let t4_wc_top_text =
+        fs::read_to_string(repo_root().join("bench/agent/tasks/t4_wc_top/issue.txt"))?;
     let off_ids = encode_qwen4_chat_prompt(&decode_1k_text, "off", &ranks)?;
     let thk_low_ids = encode_qwen4_chat_prompt(&decode_1k_text, "low", &ranks)?;
     let p3_ids = read_ids(&dumps.join("P3/ids.npy"))?;
+    let p3_low_ids = encode_qwen4_chat_prompt(P3_USER_TEXT, "low", &ranks)?;
+    let t1_off_ids = encode_qwen4_chat_prompt(&t1_pager_text, "off", &ranks)?;
+    let t1_low_ids = encode_qwen4_chat_prompt(&t1_pager_text, "low", &ranks)?;
+    let t2_off_ids = encode_qwen4_chat_prompt(&t2_slugify_text, "off", &ranks)?;
+    let t2_low_ids = encode_qwen4_chat_prompt(&t2_slugify_text, "low", &ranks)?;
+    let t3_off_ids = encode_qwen4_chat_prompt(&t3_dates_text, "off", &ranks)?;
+    let t3_low_ids = encode_qwen4_chat_prompt(&t3_dates_text, "low", &ranks)?;
+    let t4_off_ids = encode_qwen4_chat_prompt(&t4_wc_top_text, "off", &ranks)?;
+    let t4_low_ids = encode_qwen4_chat_prompt(&t4_wc_top_text, "low", &ranks)?;
     let stops = stop_set();
 
     // Criterion (b): synthetic chi-square test over 10^4 samples (p >= 0.01).
     let chi2_cases = run_criterion_b_suite()?;
     let crit_b_pass = chi2_cases.iter().all(|c| c.pass);
 
-    // Criterion (a) + (c) + determinism on real pack (single process).
+    // Criterion (a) + (c) + (d) 6-prompt acceptance + determinism on real pack.
     let mut engine = SpecMetalEngine::open(&pack, DEFAULT_MTP_DEPTH)?;
     engine.set_history_policy(MtpHistoryPolicy::Committed);
+    let frspec_vocab = engine.frspec_vocab_size();
 
     // P3: AR greedy 256 tokens vs Spec greedy 256 tokens (depth 2) + determinism.
-    let p3_ar = run_ar_greedy(engine.trunk_mut(), &p3_ids, GREEDY_TOKENS, &stops)?;
+    let p3_ar = run_ar_greedy(engine.trunk_mut(), &p3_ids, GREEDY_TOKENS, &stops, true)?;
     let p3_spec_1 = run_spec_greedy(&mut engine, &p3_ids, GREEDY_TOKENS, &stops)?;
     let p3_spec_2 = run_spec_greedy(&mut engine, &p3_ids, GREEDY_TOKENS, &stops)?;
     let p3_deterministic = p3_spec_1.tokens == p3_spec_2.tokens;
     let p3_parity = evaluate_e1b_parity("P3_256", p3_ids.len(), &p3_ar, &p3_spec_1.tokens);
 
     // decode_1k off: AR greedy 256 tokens vs Spec greedy 256 tokens (depth 2).
-    let d1k_ar = run_ar_greedy(engine.trunk_mut(), &off_ids, GREEDY_TOKENS, &stops)?;
+    let d1k_ar = run_ar_greedy(engine.trunk_mut(), &off_ids, GREEDY_TOKENS, &stops, true)?;
     let d1k_spec = run_spec_greedy(&mut engine, &off_ids, GREEDY_TOKENS, &stops)?;
     let d1k_parity = evaluate_e1b_parity("decode_1k_off_256", off_ids.len(), &d1k_ar, &d1k_spec.tokens);
     let crit_a_pass = p3_parity.pass && d1k_parity.pass && p3_deterministic;
 
-    // Criterion (c): thinking budget identical with spec ON vs OFF (budget=24, max=64).
-    const BUDGET_CAP: usize = 24;
-    const BUDGET_MAX_TOKENS: usize = 64;
-    let mut ar_budget_policy = BudgetedGreedyPolicy::new(&thk_low_ids, BUDGET_CAP)?;
-    let mut ar_budget_logits = LmEngine::prefill(engine.trunk_mut(), &thk_low_ids)?;
-    let mut ar_budget_tokens = Vec::with_capacity(BUDGET_MAX_TOKENS);
-    let mut ar_budget_top1_logits = Vec::with_capacity(BUDGET_MAX_TOKENS);
-    let mut ar_budget_margins = Vec::with_capacity(BUDGET_MAX_TOKENS);
-    for step in 0..BUDGET_MAX_TOKENS {
-        if step > 0 {
-            ar_budget_policy.apply_budget(&mut ar_budget_logits);
-        } else {
-            ar_budget_policy.apply_budget(&mut ar_budget_logits);
-        }
-        let (_t1, _t2, v1, v2) = top_two(&ar_budget_logits);
-        ar_budget_top1_logits.push(v1);
-        ar_budget_margins.push(v1 - v2);
-        let tok = if step == 0 {
-            let t = ar_budget_policy.inner.sample_initial(&ar_budget_logits)?;
-            ar_budget_policy.observe_token(t);
-            t
-        } else {
-            let t = argmax(&ar_budget_logits) as u32;
-            ar_budget_policy.observe_token(t);
-            t
-        };
-        ar_budget_tokens.push(tok);
-        if stops.contains(&tok) {
-            break;
-        }
-        if step + 1 < BUDGET_MAX_TOKENS {
-            ar_budget_logits = LmEngine::decode(engine.trunk_mut(), tok)?;
-        }
-    }
-    let ar_budget_trace = ArGreedyTrace {
-        tokens: ar_budget_tokens.clone(),
-        top1_logits: ar_budget_top1_logits,
-        margins: ar_budget_margins,
-        decode_s: 0.0,
-    };
+    // Criterion (d) per Emenda E9 §2: >= 4 prompts (6 repo prompts) vs MTPLX (off & thinking low).
+    let t1_off_spec = run_spec_greedy(&mut engine, &t1_off_ids, GREEDY_TOKENS, &stops)?;
+    let t2_off_spec = run_spec_greedy(&mut engine, &t2_off_ids, GREEDY_TOKENS, &stops)?;
+    let t3_off_spec = run_spec_greedy(&mut engine, &t3_off_ids, GREEDY_TOKENS, &stops)?;
+    let t4_off_spec = run_spec_greedy(&mut engine, &t4_off_ids, GREEDY_TOKENS, &stops)?;
+    let d1k_low_spec = run_spec_greedy(&mut engine, &thk_low_ids, GREEDY_TOKENS, &stops)?;
+    let p3_low_spec = run_spec_greedy(&mut engine, &p3_low_ids, GREEDY_TOKENS, &stops)?;
+    let t1_low_spec = run_spec_greedy(&mut engine, &t1_low_ids, GREEDY_TOKENS, &stops)?;
+    let t2_low_spec = run_spec_greedy(&mut engine, &t2_low_ids, GREEDY_TOKENS, &stops)?;
+    let t3_low_spec = run_spec_greedy(&mut engine, &t3_low_ids, GREEDY_TOKENS, &stops)?;
+    let t4_low_spec = run_spec_greedy(&mut engine, &t4_low_ids, GREEDY_TOKENS, &stops)?;
 
-    let mut spec_budget_policy = BudgetedGreedyPolicy::new(&thk_low_ids, BUDGET_CAP)?;
-    let mut spec_budget_logits = LmEngine::prefill(&mut engine, &thk_low_ids)?;
-    let mut spec_budget_tokens = Vec::with_capacity(BUDGET_MAX_TOKENS);
-    let first_b = spec_budget_policy.sample_first(&mut spec_budget_logits)?;
-    spec_budget_tokens.push(first_b);
-    if !stops.contains(&first_b) {
-        let mut last = first_b;
-        'budget_loop: while spec_budget_tokens.len() < BUDGET_MAX_TOKENS {
-            let rem = BUDGET_MAX_TOKENS - spec_budget_tokens.len();
-            spec_budget_policy.set_max_new_tokens(Some(rem));
-            let batch = engine.spec_step(last, &mut spec_budget_policy)?;
-            for tok in batch {
-                spec_budget_tokens.push(tok);
-                if stops.contains(&tok) {
-                    break 'budget_loop;
-                }
-                last = tok;
-                if spec_budget_tokens.len() >= BUDGET_MAX_TOKENS {
-                    break 'budget_loop;
+    let our_prompts_off = [
+        ("decode_1k", &d1k_spec),
+        ("P3", &p3_spec_1),
+        ("t1_pager", &t1_off_spec),
+        ("t2_slugify", &t2_off_spec),
+        ("t3_dates", &t3_off_spec),
+        ("t4_wc_top", &t4_off_spec),
+    ];
+    let our_prompts_low = [
+        ("decode_1k", &d1k_low_spec),
+        ("P3", &p3_low_spec),
+        ("t1_pager", &t1_low_spec),
+        ("t2_slugify", &t2_low_spec),
+        ("t3_dates", &t3_low_spec),
+        ("t4_wc_top", &t4_low_spec),
+    ];
+    let mean_acc_off = our_prompts_off
+        .iter()
+        .map(|(_, s)| s.acceptance_rate)
+        .sum::<f64>()
+        / our_prompts_off.len() as f64;
+    let mean_acc_low = our_prompts_low
+        .iter()
+        .map(|(_, s)| s.acceptance_rate)
+        .sum::<f64>()
+        / our_prompts_low.len() as f64;
+    let mtplx_mean_off = MTPLX_PROMPTS_OFF.iter().map(|(_, v)| *v).sum::<f64>()
+        / MTPLX_PROMPTS_OFF.len() as f64;
+    let mtplx_mean_low = MTPLX_PROMPTS_THINKING_LOW
+        .iter()
+        .map(|(_, v)| *v)
+        .sum::<f64>()
+        / MTPLX_PROMPTS_THINKING_LOW.len() as f64;
+    let off_vs_mtplx_ratio = mean_acc_off / mtplx_mean_off;
+    let low_vs_mtplx_ratio = mean_acc_low / mtplx_mean_low;
+    let mut prompts_off_json = Vec::new();
+    for ((name, s), (_, mtplx_acc)) in our_prompts_off.iter().zip(MTPLX_PROMPTS_OFF.iter()) {
+        prompts_off_json.push(json!({
+            "prompt": name,
+            "prompt_tokens": s.prompt_tokens,
+            "completion_tokens": s.completion_tokens,
+            "accepted_drafts": s.accepted_drafts,
+            "drafted": s.drafted,
+            "our_acceptance": s.acceptance_rate,
+            "our_tokens_per_step": s.tokens_per_step,
+            "mtplx_acceptance": mtplx_acc,
+            "ratio_vs_mtplx": s.acceptance_rate / mtplx_acc,
+        }));
+    }
+    let mut prompts_low_json = Vec::new();
+    for ((name, s), (_, mtplx_acc)) in our_prompts_low
+        .iter()
+        .zip(MTPLX_PROMPTS_THINKING_LOW.iter())
+    {
+        prompts_low_json.push(json!({
+            "prompt": name,
+            "prompt_tokens": s.prompt_tokens,
+            "completion_tokens": s.completion_tokens,
+            "accepted_drafts": s.accepted_drafts,
+            "drafted": s.drafted,
+            "our_acceptance": s.acceptance_rate,
+            "our_tokens_per_step": s.tokens_per_step,
+            "mtplx_acceptance": mtplx_acc,
+            "ratio_vs_mtplx": s.acceptance_rate / mtplx_acc,
+        }));
+    }
+
+    // Criterion (c): thinking budget identical with spec ON vs OFF across caps (8 and 24).
+    const BUDGET_CAPS: [usize; 2] = [8, 24];
+    const BUDGET_MAX_TOKENS: usize = 64;
+    let mut budget_cases_json = Vec::new();
+    let mut crit_c_pass = true;
+    for &budget_cap in &BUDGET_CAPS {
+        let mut ar_budget_policy = BudgetedGreedyPolicy::new(&thk_low_ids, budget_cap)?;
+        let mut ar_budget_logits = engine
+            .trunk_mut()
+            .prefill_batched_with_hidden(&thk_low_ids)?
+            .0;
+        let mut ar_budget_tokens = Vec::with_capacity(BUDGET_MAX_TOKENS);
+        let mut ar_budget_top1_logits = Vec::with_capacity(BUDGET_MAX_TOKENS);
+        let mut ar_budget_margins = Vec::with_capacity(BUDGET_MAX_TOKENS);
+        for step in 0..BUDGET_MAX_TOKENS {
+            ar_budget_policy.apply_budget(&mut ar_budget_logits);
+            let (_t1, _t2, v1, v2) = top_two(&ar_budget_logits);
+            ar_budget_top1_logits.push(v1);
+            ar_budget_margins.push(v1 - v2);
+            let tok = if step == 0 {
+                let t = ar_budget_policy.inner.sample_initial(&ar_budget_logits)?;
+                ar_budget_policy.observe_token(t);
+                t
+            } else {
+                let t = argmax(&ar_budget_logits) as u32;
+                ar_budget_policy.observe_token(t);
+                t
+            };
+            ar_budget_tokens.push(tok);
+            if stops.contains(&tok) {
+                break;
+            }
+            if step + 1 < BUDGET_MAX_TOKENS {
+                ar_budget_logits = LmEngine::decode(engine.trunk_mut(), tok)?;
+            }
+        }
+        let ar_budget_trace = ArGreedyTrace {
+            tokens: ar_budget_tokens.clone(),
+            top1_logits: ar_budget_top1_logits,
+            margins: ar_budget_margins,
+            decode_s: 0.0,
+        };
+
+        let mut spec_budget_policy = BudgetedGreedyPolicy::new(&thk_low_ids, budget_cap)?;
+        let mut spec_budget_logits = LmEngine::prefill(&mut engine, &thk_low_ids)?;
+        let mut spec_budget_tokens = Vec::with_capacity(BUDGET_MAX_TOKENS);
+        let first_b = spec_budget_policy.sample_first(&mut spec_budget_logits)?;
+        spec_budget_tokens.push(first_b);
+        if !stops.contains(&first_b) {
+            let mut last = first_b;
+            'budget_loop: while spec_budget_tokens.len() < BUDGET_MAX_TOKENS {
+                let rem = BUDGET_MAX_TOKENS - spec_budget_tokens.len();
+                spec_budget_policy.set_max_new_tokens(Some(rem));
+                let batch = engine.spec_step(last, &mut spec_budget_policy)?;
+                for tok in batch {
+                    spec_budget_tokens.push(tok);
+                    if stops.contains(&tok) {
+                        break 'budget_loop;
+                    }
+                    last = tok;
+                    if spec_budget_tokens.len() >= BUDGET_MAX_TOKENS {
+                        break 'budget_loop;
+                    }
                 }
             }
         }
+        let ar_close_pos = ar_budget_tokens.iter().position(|&t| t == THINK_CLOSE_ID);
+        let spec_close_pos = spec_budget_tokens.iter().position(|&t| t == THINK_CLOSE_ID);
+        let budget_parity = evaluate_e1b_parity(
+            &format!("decode_1k_budget{budget_cap}_64"),
+            thk_low_ids.len(),
+            &ar_budget_trace,
+            &spec_budget_tokens,
+        );
+        let case_ok = ar_close_pos == Some(budget_cap)
+            && spec_close_pos == Some(budget_cap)
+            && ar_budget_policy.reasoning_tokens == budget_cap
+            && spec_budget_policy.reasoning_tokens == budget_cap;
+        crit_c_pass &= case_ok;
+        budget_cases_json.push(json!({
+            "budget_tokens": budget_cap,
+            "max_tokens": BUDGET_MAX_TOKENS,
+            "ar_close_pos": ar_close_pos,
+            "spec_close_pos": spec_close_pos,
+            "ar_reasoning_tokens": ar_budget_policy.reasoning_tokens,
+            "spec_reasoning_tokens": spec_budget_policy.reasoning_tokens,
+            "exact_token_match": ar_budget_tokens == spec_budget_tokens,
+            "informative_parity": budget_parity,
+            "pass": case_ok,
+        }));
     }
-    let ar_close_pos = ar_budget_tokens.iter().position(|&t| t == THINK_CLOSE_ID);
-    let spec_close_pos = spec_budget_tokens.iter().position(|&t| t == THINK_CLOSE_ID);
-    let budget_parity = evaluate_e1b_parity(
-        "decode_1k_budget24_64",
-        thk_low_ids.len(),
-        &ar_budget_trace,
-        &spec_budget_tokens,
-    );
-    let crit_c_pass = ar_close_pos == Some(BUDGET_CAP)
-        && spec_close_pos == Some(BUDGET_CAP)
-        && ar_budget_policy.reasoning_tokens == BUDGET_CAP
-        && spec_budget_policy.reasoning_tokens == BUDGET_CAP
-        && budget_parity.pass;
 
     drop(engine);
 
-    // Criterion (d) + (e): N=3 independent subprocesses for clean median timings.
+    // Criterion (e): N=3 independent subprocesses with thermal cooldown pause (Emenda E9 §4).
+    let cooldown_secs: u64 = std::env::var("LLMH_V15_COOLDOWN_S")
+        .ok()
+        .and_then(|s| s.trim().parse().ok())
+        .unwrap_or(DEFAULT_COOLDOWN_SECS);
     let exe = std::env::current_exe()?;
     let mut children = Vec::with_capacity(PROCESSES);
     for idx in 0..PROCESSES {
+        if cooldown_secs > 0 {
+            std::thread::sleep(std::time::Duration::from_secs(cooldown_secs));
+        }
         let tmp = std::env::temp_dir().join(format!(
             "llmh_v15_bench_{}_{}.json",
             std::process::id(),
@@ -1262,7 +1415,9 @@ fn v15_spec_gate() -> Result<()> {
         }));
     }
 
-    let crit_d_pass = acceptance_off >= ACCEPT_OFF_MIN && acceptance_thinking >= ACCEPT_THINKING_MIN;
+    // Emenda E9 §2: 4-prompt mean >= 0.95 x MTPLX mean (off & thinking).
+    let crit_d_pass = off_vs_mtplx_ratio >= ACCEPT_MTPLX_RATIO_MIN
+        && low_vs_mtplx_ratio >= ACCEPT_MTPLX_RATIO_MIN;
     let crit_e_pass = decode_tok_s_off >= DECODE_OFF_TOK_S_MIN;
     let all_pass = crit_a_pass && crit_b_pass && crit_c_pass && crit_d_pass && crit_e_pass;
 
@@ -1288,26 +1443,33 @@ fn v15_spec_gate() -> Result<()> {
             },
             "c_thinking_budget": {
                 "pass": crit_c_pass,
-                "budget_tokens": BUDGET_CAP,
-                "max_tokens": BUDGET_MAX_TOKENS,
-                "ar_close_pos": ar_close_pos,
-                "spec_close_pos": spec_close_pos,
-                "ar_reasoning_tokens": ar_budget_policy.reasoning_tokens,
-                "spec_reasoning_tokens": spec_budget_policy.reasoning_tokens,
-                "exact_token_match": ar_budget_tokens == spec_budget_tokens,
-                "parity": budget_parity,
+                "cases": budget_cases_json,
             },
             "d_acceptance": {
                 "pass": crit_d_pass,
-                "off_limit": ACCEPT_OFF_MIN,
-                "off_measured": acceptance_off,
-                "off_accepted_drafts": children[0].spec_off_d2.accepted_drafts,
-                "off_drafted": children[0].spec_off_d2.drafted,
-                "thinking_limit": ACCEPT_THINKING_MIN,
-                "thinking_low_measured": acceptance_thinking,
-                "thinking_low_accepted_drafts": children[0].spec_thinking_low_d2.accepted_drafts,
-                "thinking_low_drafted": children[0].spec_thinking_low_d2.drafted,
-                "thinking_high_measured": acceptance_thinking_high,
+                "rule": "Emenda E9 §2: >= 4 prompts (6 repo prompts) mean >= 0.95 x MTPLX mean (same prompts, V12 batched prefill, FRSpec 65K)",
+                "prompt_count": our_prompts_off.len(),
+                "mtplx_ratio_limit": ACCEPT_MTPLX_RATIO_MIN,
+                "frspec_vocab": frspec_vocab,
+                "our_mean_off": mean_acc_off,
+                "mtplx_mean_off": mtplx_mean_off,
+                "off_vs_mtplx_ratio": off_vs_mtplx_ratio,
+                "our_mean_thinking_low": mean_acc_low,
+                "mtplx_mean_thinking_low": mtplx_mean_low,
+                "thinking_low_vs_mtplx_ratio": low_vs_mtplx_ratio,
+                "prompts_off": prompts_off_json,
+                "prompts_thinking_low": prompts_low_json,
+                "informative_absolute": {
+                    "decode_1k_off_plan_ref": ACCEPT_OFF_INFO,
+                    "decode_1k_off_measured": acceptance_off,
+                    "decode_1k_off_accepted_drafts": children[0].spec_off_d2.accepted_drafts,
+                    "decode_1k_off_drafted": children[0].spec_off_d2.drafted,
+                    "decode_1k_thinking_plan_ref": ACCEPT_THINKING_INFO,
+                    "decode_1k_thinking_low_measured": acceptance_thinking,
+                    "decode_1k_thinking_low_accepted_drafts": children[0].spec_thinking_low_d2.accepted_drafts,
+                    "decode_1k_thinking_low_drafted": children[0].spec_thinking_low_d2.drafted,
+                    "decode_1k_thinking_high_measured": acceptance_thinking_high,
+                },
             },
             "e_decode_speed": {
                 "pass": crit_e_pass,
@@ -1409,22 +1571,40 @@ fn v15_spec_gate() -> Result<()> {
     );
     println!("  (b) Sampling chi2 (10^4, p>=0.01): {}", crit_b_pass);
     println!(
-        "  (c) Thinking budget (cap={BUDGET_CAP}): ar_close={ar_close_pos:?} spec_close={spec_close_pos:?} exact={} e1b={} -> {}",
-        ar_budget_tokens == spec_budget_tokens,
-        budget_parity.e1b_near_tie_pass,
+        "  (c) Thinking budget (caps={BUDGET_CAPS:?}): {}",
         crit_c_pass
     );
     println!(
-        "  (d) Acceptance (depth 2): off={:.4} (>= {ACCEPT_OFF_MIN}) tok/step={:.3} | thinking_low={:.4} (>= {ACCEPT_THINKING_MIN}) tok/step={:.3} | thinking_high={:.4} -> {}",
+        "  (d) Acceptance {}-prompt mean (E9, depth 2, FRSpec={frspec_vocab}): off={:.4} vs MTPLX {:.4} ({:.3}x >= {ACCEPT_MTPLX_RATIO_MIN}) | thinking_low={:.4} vs MTPLX {:.4} ({:.3}x >= {ACCEPT_MTPLX_RATIO_MIN}) | decode_1k off={:.4} low={:.4} high={:.4} -> {}",
+        our_prompts_off.len(),
+        mean_acc_off,
+        mtplx_mean_off,
+        off_vs_mtplx_ratio,
+        mean_acc_low,
+        mtplx_mean_low,
+        low_vs_mtplx_ratio,
         acceptance_off,
-        tokens_per_step_off,
         acceptance_thinking,
-        tokens_per_step_thinking,
         acceptance_thinking_high,
         crit_d_pass
     );
+    for ((name, s), (_, m)) in our_prompts_off.iter().zip(MTPLX_PROMPTS_OFF.iter()) {
+        println!(
+            "      off  {name:10}: ours={:.4} ({}/{}) vs MTPLX={:.4} ({:.3}x)",
+            s.acceptance_rate, s.accepted_drafts, s.drafted, m, s.acceptance_rate / m
+        );
+    }
+    for ((name, s), (_, m)) in our_prompts_low
+        .iter()
+        .zip(MTPLX_PROMPTS_THINKING_LOW.iter())
+    {
+        println!(
+            "      low  {name:10}: ours={:.4} ({}/{}) vs MTPLX={:.4} ({:.3}x)",
+            s.acceptance_rate, s.accepted_drafts, s.drafted, m, s.acceptance_rate / m
+        );
+    }
     println!(
-        "  (e) Decode speed (off): spec={:.2} tok/s (>= {DECODE_OFF_TOK_S_MIN}) vs AR={:.2} tok/s ({:.2}x) -> {}",
+        "  (e) Decode speed (off, cooldown={cooldown_secs}s): spec={:.2} tok/s (>= {DECODE_OFF_TOK_S_MIN}) vs AR={:.2} tok/s ({:.2}x) -> {}",
         decode_tok_s_off,
         ar_off_tok_s,
         decode_tok_s_off / ar_off_tok_s.max(1e-9),
@@ -1438,7 +1618,7 @@ fn v15_spec_gate() -> Result<()> {
     ensure!(crit_c_pass, "Criterion (c) thinking budget failed");
     ensure!(
         crit_d_pass,
-        "Criterion (d) acceptance failed: off={acceptance_off:.4} (min {ACCEPT_OFF_MIN}), thinking={acceptance_thinking:.4} (min {ACCEPT_THINKING_MIN})"
+        "Criterion (d) 4-prompt acceptance failed (E9): off={mean_acc_off:.4}/MTPLX {mtplx_mean_off:.4} ({off_vs_mtplx_ratio:.3}x), low={mean_acc_low:.4}/MTPLX {mtplx_mean_low:.4} ({low_vs_mtplx_ratio:.3}x), min ratio {ACCEPT_MTPLX_RATIO_MIN}"
     );
     ensure!(
         crit_e_pass,

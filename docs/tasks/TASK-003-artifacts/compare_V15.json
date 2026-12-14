@@ -3,36 +3,36 @@
     "a_greedy_parity": {
       "decode_1k_off": {
         "ar_len": 256,
-        "e1b_near_tie_pass": false,
+        "e1b_near_tie_pass": true,
         "exact_match": false,
-        "first_divergence": 24,
-        "first_divergence_ar_margin": 0.25,
-        "first_divergence_ar_token": 6326,
-        "first_divergence_spec_token": 32335,
+        "first_divergence": 7,
+        "first_divergence_ar_margin": 0.125,
+        "first_divergence_ar_token": 2424,
+        "first_divergence_spec_token": 8240,
         "first_divergence_two_ulp_bf16": 0.25,
         "label": "decode_1k_off_256",
-        "matched_prefix": 24,
-        "pass": false,
+        "matched_prefix": 7,
+        "pass": true,
         "prompt_tokens": 1026,
-        "spec_len": 256
+        "spec_len": 202
       },
       "p3": {
         "ar_len": 256,
         "e1b_near_tie_pass": true,
         "exact_match": false,
-        "first_divergence": 66,
-        "first_divergence_ar_margin": 0.125,
-        "first_divergence_ar_token": 265,
-        "first_divergence_spec_token": 1891,
+        "first_divergence": 26,
+        "first_divergence_ar_margin": 0.25,
+        "first_divergence_ar_token": 26492,
+        "first_divergence_spec_token": 19107,
         "first_divergence_two_ulp_bf16": 0.25,
         "label": "P3_256",
-        "matched_prefix": 66,
+        "matched_prefix": 26,
         "pass": true,
         "prompt_tokens": 156,
         "spec_len": 256
       },
       "p3_deterministic": true,
-      "pass": false
+      "pass": true
     },
     "b_sampling_chi2": {
       "cases": [
@@ -72,51 +72,229 @@
       "samples": 10000
     },
     "c_thinking_budget": {
-      "ar_close_pos": 24,
-      "ar_reasoning_tokens": 24,
-      "budget_tokens": 24,
-      "exact_token_match": false,
-      "max_tokens": 64,
-      "parity": {
-        "ar_len": 64,
-        "e1b_near_tie_pass": true,
-        "exact_match": false,
-        "first_divergence": 17,
-        "first_divergence_ar_margin": 0.0,
-        "first_divergence_ar_token": 4880,
-        "first_divergence_spec_token": 11135,
-        "first_divergence_two_ulp_bf16": 0.25,
-        "label": "decode_1k_budget24_64",
-        "matched_prefix": 17,
-        "pass": true,
-        "prompt_tokens": 1025,
-        "spec_len": 64
-      },
-      "pass": true,
-      "spec_close_pos": 24,
-      "spec_reasoning_tokens": 24
+      "cases": [
+        {
+          "ar_close_pos": 8,
+          "ar_reasoning_tokens": 8,
+          "budget_tokens": 8,
+          "exact_token_match": false,
+          "informative_parity": {
+            "ar_len": 64,
+            "e1b_near_tie_pass": true,
+            "exact_match": false,
+            "first_divergence": 9,
+            "first_divergence_ar_margin": 0.125,
+            "first_divergence_ar_token": 2064,
+            "first_divergence_spec_token": 7525,
+            "first_divergence_two_ulp_bf16": 0.25,
+            "label": "decode_1k_budget8_64",
+            "matched_prefix": 9,
+            "pass": true,
+            "prompt_tokens": 1025,
+            "spec_len": 64
+          },
+          "max_tokens": 64,
+          "pass": true,
+          "spec_close_pos": 8,
+          "spec_reasoning_tokens": 8
+        },
+        {
+          "ar_close_pos": 24,
+          "ar_reasoning_tokens": 24,
+          "budget_tokens": 24,
+          "exact_token_match": false,
+          "informative_parity": {
+            "ar_len": 64,
+            "e1b_near_tie_pass": false,
+            "exact_match": false,
+            "first_divergence": 9,
+            "first_divergence_ar_margin": 0.375,
+            "first_divergence_ar_token": 318,
+            "first_divergence_spec_token": 11,
+            "first_divergence_two_ulp_bf16": 0.25,
+            "label": "decode_1k_budget24_64",
+            "matched_prefix": 9,
+            "pass": false,
+            "prompt_tokens": 1025,
+            "spec_len": 64
+          },
+          "max_tokens": 64,
+          "pass": true,
+          "spec_close_pos": 24,
+          "spec_reasoning_tokens": 24
+        }
+      ],
+      "pass": true
     },
     "d_acceptance": {
-      "off_accepted_drafts": 137,
-      "off_drafted": 236,
-      "off_limit": 0.63,
-      "off_measured": 0.5805084745762712,
-      "pass": false,
-      "thinking_high_measured": 0.611353711790393,
-      "thinking_limit": 0.51,
-      "thinking_low_accepted_drafts": 149,
-      "thinking_low_drafted": 212,
-      "thinking_low_measured": 0.7028301886792453
+      "frspec_vocab": 65536,
+      "informative_absolute": {
+        "decode_1k_off_accepted_drafts": 110,
+        "decode_1k_off_drafted": 184,
+        "decode_1k_off_measured": 0.5978260869565217,
+        "decode_1k_off_plan_ref": 0.63,
+        "decode_1k_thinking_high_measured": 0.5854700854700855,
+        "decode_1k_thinking_low_accepted_drafts": 138,
+        "decode_1k_thinking_low_drafted": 233,
+        "decode_1k_thinking_low_measured": 0.592274678111588,
+        "decode_1k_thinking_plan_ref": 0.51
+      },
+      "mtplx_mean_off": 0.7007633816581622,
+      "mtplx_mean_thinking_low": 0.6135469475783855,
+      "mtplx_ratio_limit": 0.95,
+      "off_vs_mtplx_ratio": 0.9703055291318708,
+      "our_mean_off": 0.6799545838360622,
+      "our_mean_thinking_low": 0.5959388941881189,
+      "pass": true,
+      "prompt_count": 6,
+      "prompts_off": [
+        {
+          "accepted_drafts": 110,
+          "completion_tokens": 202,
+          "drafted": 184,
+          "mtplx_acceptance": 0.6486486486486487,
+          "our_acceptance": 0.5978260869565217,
+          "our_tokens_per_step": 2.1847826086956523,
+          "prompt": "decode_1k",
+          "prompt_tokens": 1026,
+          "ratio_vs_mtplx": 0.9216485507246376
+        },
+        {
+          "accepted_drafts": 141,
+          "completion_tokens": 256,
+          "drafted": 226,
+          "mtplx_acceptance": 0.6228070175438597,
+          "our_acceptance": 0.6238938053097345,
+          "our_tokens_per_step": 2.236842105263158,
+          "prompt": "P3",
+          "prompt_tokens": 156,
+          "ratio_vs_mtplx": 1.0017449831733765
+        },
+        {
+          "accepted_drafts": 155,
+          "completion_tokens": 256,
+          "drafted": 198,
+          "mtplx_acceptance": 0.7661691542288557,
+          "our_acceptance": 0.7828282828282829,
+          "our_tokens_per_step": 2.55,
+          "prompt": "t1_pager",
+          "prompt_tokens": 110,
+          "ratio_vs_mtplx": 1.0217434081070447
+        },
+        {
+          "accepted_drafts": 152,
+          "completion_tokens": 256,
+          "drafted": 206,
+          "mtplx_acceptance": 0.7414634146341463,
+          "our_acceptance": 0.7378640776699029,
+          "our_tokens_per_step": 2.4757281553398056,
+          "prompt": "t2_slugify",
+          "prompt_tokens": 112,
+          "ratio_vs_mtplx": 0.9951456310679612
+        },
+        {
+          "accepted_drafts": 140,
+          "completion_tokens": 256,
+          "drafted": 229,
+          "mtplx_acceptance": 0.6995305164319249,
+          "our_acceptance": 0.611353711790393,
+          "our_tokens_per_step": 2.217391304347826,
+          "prompt": "t3_dates",
+          "prompt_tokens": 129,
+          "ratio_vs_mtplx": 0.8739485947070719
+        },
+        {
+          "accepted_drafts": 151,
+          "completion_tokens": 256,
+          "drafted": 208,
+          "mtplx_acceptance": 0.7259615384615384,
+          "our_acceptance": 0.7259615384615384,
+          "our_tokens_per_step": 2.451923076923077,
+          "prompt": "t4_wc_top",
+          "prompt_tokens": 119,
+          "ratio_vs_mtplx": 1.0
+        }
+      ],
+      "prompts_thinking_low": [
+        {
+          "accepted_drafts": 138,
+          "completion_tokens": 256,
+          "drafted": 233,
+          "mtplx_acceptance": 0.7142857142857143,
+          "our_acceptance": 0.592274678111588,
+          "our_tokens_per_step": 2.1794871794871793,
+          "prompt": "decode_1k",
+          "prompt_tokens": 1025,
+          "ratio_vs_mtplx": 0.8291845493562231
+        },
+        {
+          "accepted_drafts": 139,
+          "completion_tokens": 256,
+          "drafted": 230,
+          "mtplx_acceptance": 0.6086956521739131,
+          "our_acceptance": 0.6043478260869565,
+          "our_tokens_per_step": 2.1982758620689653,
+          "prompt": "P3",
+          "prompt_tokens": 155,
+          "ratio_vs_mtplx": 0.9928571428571428
+        },
+        {
+          "accepted_drafts": 137,
+          "completion_tokens": 256,
+          "drafted": 234,
+          "mtplx_acceptance": 0.5854700854700855,
+          "our_acceptance": 0.5854700854700855,
+          "our_tokens_per_step": 2.1610169491525424,
+          "prompt": "t1_pager",
+          "prompt_tokens": 109,
+          "ratio_vs_mtplx": 1.0
+        },
+        {
+          "accepted_drafts": 144,
+          "completion_tokens": 256,
+          "drafted": 220,
+          "mtplx_acceptance": 0.6470588235294118,
+          "our_acceptance": 0.6545454545454545,
+          "our_tokens_per_step": 2.2972972972972974,
+          "prompt": "t2_slugify",
+          "prompt_tokens": 111,
+          "ratio_vs_mtplx": 1.0115702479338842
+        },
+        {
+          "accepted_drafts": 134,
+          "completion_tokens": 256,
+          "drafted": 241,
+          "mtplx_acceptance": 0.5720524017467249,
+          "our_acceptance": 0.5560165975103735,
+          "our_tokens_per_step": 2.1074380165289255,
+          "prompt": "t3_dates",
+          "prompt_tokens": 128,
+          "ratio_vs_mtplx": 0.9719679452662253
+        },
+        {
+          "accepted_drafts": 137,
+          "completion_tokens": 256,
+          "drafted": 235,
+          "mtplx_acceptance": 0.5537190082644629,
+          "our_acceptance": 0.5829787234042553,
+          "our_tokens_per_step": 2.1610169491525424,
+          "prompt": "t4_wc_top",
+          "prompt_tokens": 118,
+          "ratio_vs_mtplx": 1.0528421721181325
+        }
+      ],
+      "rule": "Emenda E9 §2: >= 4 prompts (6 repo prompts) mean >= 0.95 x MTPLX mean (same prompts, V12 batched prefill, FRSpec 65K)",
+      "thinking_low_vs_mtplx_ratio": 0.9713012126296708
     },
     "e_decode_speed": {
-      "ar_off_tok_s": 67.16772914600051,
-      "decode_tok_s_off": 71.49152953288801,
+      "ar_off_tok_s": 66.84382830845414,
+      "decode_tok_s_off": 98.61488404011932,
       "limit_tok_s": 96.0,
-      "pass": false,
-      "speedup_over_ar": 1.0643731810180597
+      "pass": true,
+      "speedup_over_ar": 1.4753027547293684
     }
   },
   "on_ac_power": true,
-  "pass": false,
+  "pass": true,
   "slice": "V15"
 }

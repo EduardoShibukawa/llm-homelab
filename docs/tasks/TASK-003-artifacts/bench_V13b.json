@@ -3,8 +3,8 @@
   "metrics": {
     "V13b.b_eff_reference_gbps": 156.71794702877716,
     "V13b.mtp_draft_budget_ms": 4.256151875101791,
-    "V13b.mtp_draft_gpu_ms": 1.9433124689385295,
-    "V13b.mtp_draft_ms": 2.281063
+    "V13b.mtp_draft_gpu_ms": 1.9297291291877627,
+    "V13b.mtp_draft_ms": 2.259354
   },
   "parity_pass": true,
   "pass": true,
@@ -22,41 +22,41 @@
     {
       "cache_len": 65,
       "dispatches_last_draft": 65,
-      "draft_ms_max": 4.0057089999999995,
-      "draft_ms_median": 2.289354,
-      "draft_ms_min": 2.22025,
+      "draft_ms_max": 3.755958,
+      "draft_ms_median": 2.259354,
+      "draft_ms_min": 2.104042,
       "drafts": 64,
-      "gpu_ms_median": 1.946583273820579,
+      "gpu_ms_median": 1.925479096826166,
       "on_ac_power": true,
       "one_command_buffer_per_draft": true,
       "repetition": 0,
-      "warmup_ms": 115.234791
+      "warmup_ms": 81.839375
     },
     {
       "cache_len": 65,
       "dispatches_last_draft": 65,
-      "draft_ms_max": 2.469333,
-      "draft_ms_median": 2.26725,
-      "draft_ms_min": 2.204083,
+      "draft_ms_max": 2.436625,
+      "draft_ms_median": 2.2856665,
+      "draft_ms_min": 2.144583,
       "drafts": 64,
-      "gpu_ms_median": 1.9433124689385295,
+      "gpu_ms_median": 1.9322083098813891,
       "on_ac_power": true,
       "one_command_buffer_per_draft": true,
       "repetition": 1,
-      "warmup_ms": 119.02625
+      "warmup_ms": 82.052041
     },
     {
       "cache_len": 65,
       "dispatches_last_draft": 65,
-      "draft_ms_max": 4.219333,
-      "draft_ms_median": 2.281063,
-      "draft_ms_min": 2.194208,
+      "draft_ms_max": 4.3570839999999995,
+      "draft_ms_median": 2.2544585,
+      "draft_ms_min": 2.0917079999999997,
       "drafts": 64,
-      "gpu_ms_median": 1.9339999998919664,
+      "gpu_ms_median": 1.9297291291877627,
       "on_ac_power": true,
       "one_command_buffer_per_draft": true,
       "repetition": 2,
-      "warmup_ms": 115.605667
+      "warmup_ms": 82.246583
     }
   ],
   "test": "v13b_mtp_bench",

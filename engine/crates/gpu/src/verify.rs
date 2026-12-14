@@ -3113,6 +3113,21 @@ impl VerifyState {
         rope_cache: &[[f32; QSA_ROTARY_DIM]],
         ple_embedding_values: Option<&[f32]>,
     ) -> Result<VerifyResult> {
+        self.execute_with_logits_copy(ctx, tokens, pos0, rope_cache, ple_embedding_values, true)
+    }
+
+    /// Execute one speculative verification pass, optionally skipping the
+    /// `[r * vocab]` host logits copy when the caller only needs GPU argmax
+    /// tokens (V15 greedy fast path, bit-identical argmax).
+    pub fn execute_with_logits_copy(
+        &mut self,
+        ctx: &MetalContext,
+        tokens: &[u32],
+        pos0: usize,
+        rope_cache: &[[f32; QSA_ROTARY_DIM]],
+        ple_embedding_values: Option<&[f32]>,
+        copy_logits: bool,
+    ) -> Result<VerifyResult> {
         let rows = tokens.len();
         ensure!(
             (MIN_VERIFY_ROWS..=MAX_VERIFY_ROWS).contains(&rows),
@@ -3173,7 +3188,11 @@ impl VerifyState {
         })?;
 
         self.last_rows = rows;
-        let logits = self.top_logits.as_f32()[..rows * self.vocab_size].to_vec();
+        let logits = if copy_logits {
+            self.top_logits.as_f32()[..rows * self.vocab_size].to_vec()
+        } else {
+            Vec::new()
+        };
         let argmax_tokens: Vec<u32> = self.top_tokens.as_bytes()[..rows * 4]
             .chunks_exact(4)
             .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))

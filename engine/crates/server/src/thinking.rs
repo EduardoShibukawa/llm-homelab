@@ -321,6 +321,13 @@ impl ThinkingLogitProcessor {
         self.budget.is_some_and(|b| b.would_apply())
     }
 
+    /// True if any of the next `positions` verified/bonus tokens could reach
+    /// the thinking budget cap (conservative: covers `<think>` opening mid-step).
+    pub fn may_apply_within(&self, positions: usize) -> bool {
+        self.budget
+            .is_some_and(|b| b.reasoning_tokens.saturating_add(positions) > b.budget_tokens)
+    }
+
     /// Apply the thinking budget logit boost for the current position.
     pub fn apply(&self, logits: &mut [f32]) -> Result<()> {
         if let Some(budget) = &self.budget {
@@ -354,6 +361,10 @@ impl TokenPolicy for ThinkingTokenPolicy<'_> {
 
     fn can_use_raw_argmax(&self) -> bool {
         self.inner.can_use_raw_argmax() && !self.processor.would_apply()
+    }
+
+    fn needs_target_logits(&self, positions: usize) -> bool {
+        self.inner.needs_target_logits(positions) || self.processor.may_apply_within(positions)
     }
 
     fn max_new_tokens(&self) -> Option<usize> {

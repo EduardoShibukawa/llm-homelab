@@ -270,6 +270,13 @@ pub trait TokenPolicy {
         false
     }
 
+    /// True if any of the next `positions` verified/bonus rows could require
+    /// host access to `target_logits` (e.g., stochastic sampling, active
+    /// penalties, or a thinking budget that may trigger within `positions`).
+    fn needs_target_logits(&self, _positions: usize) -> bool {
+        !self.can_use_raw_argmax()
+    }
+
     /// Maximum number of new tokens allowed from this `spec_step` (`None` = unbounded).
     fn max_new_tokens(&self) -> Option<usize> {
         None
@@ -521,6 +528,282 @@ impl TokenPolicy for SamplerTokenPolicy {
 }
 
 // ---------------------------------------------------------------------------
+// FRSpec: frequency-ranked pruned DRAFT lm_head (Emenda E9, zero weight copy)
+// ---------------------------------------------------------------------------
+
+pub const FRSPEC_N_ENV: &str = "LLMH_FRSPEC_N";
+pub const FRSPEC_VOCAB_ENV: &str = "LLMH_FRSPEC_VOCAB";
+pub const FRSPEC_DEFAULT_N: usize = 65_536;
+const QWEN4_SPECIAL_START: u32 = 248_044;
+const QWEN4_SPECIAL_COUNT: usize = 256;
+
+const KERNEL_FRSPEC_LM_HEAD_Q8: &str = "k_frspec_lm_head_argmax_q8";
+const KERNEL_FRSPEC_ARGMAX_FINAL: &str = "k_frspec_argmax_final";
+
+/// Zero-copy FRSpec draft LM-head argmax kernels.
+///
+/// Reads directly from the existing page-aligned Q8 `lm_head` weight buffer at
+/// the sorted row indices in `row_ids[0..short_vocab]` (zero weight copy, zero
+/// extra RAM) and emits the full-vocabulary winning token ID in `out_token[0]`.
+/// Target verification always runs over the full 248,320 vocabulary.
+const FRSPEC_KERNEL_SOURCE: &str = r#"
+inline float frspec_round_bf16(float v) {
+    return float(bfloat(v));
+}
+
+inline float frspec_round_bf16_barrier(float v) {
+    const uint bits = as_type<uint>(v);
+    const uint lsb = (bits >> 16) & 1u;
+    return as_type<float>(((bits + 0x7FFFu + lsb) >> 16) << 16);
+}
+
+inline float frspec_bf16_at(device const uint32_t* packed, size_t index) {
+    const uint word = packed[index >> 1];
+    return (index & 1u) != 0u ? as_type<float>(word & 0xFFFF0000u)
+                              : as_type<float>(word << 16u);
+}
+
+kernel void k_frspec_lm_head_argmax_q8(
+    device const float*    x         [[buffer(0)]],
+    device const uint32_t* w         [[buffer(1)]],
+    device const uint32_t* scales    [[buffer(2)]],
+    device const uint32_t* biases    [[buffer(3)]],
+    device const uint32_t* row_ids   [[buffer(4)]],
+    device float*          cand_vals   [[buffer(5)]],
+    device uint32_t*       cand_ids    [[buffer(6)]],
+    constant uint32_t&     in_vec_size [[buffer(7)]],
+    constant uint32_t&     short_vocab [[buffer(8)]],
+    constant uint32_t&     group_size  [[buffer(9)]],
+    uint3 tid [[threadgroup_position_in_grid]],
+    uint sg   [[simdgroup_index_in_threadgroup]],
+    uint sl   [[thread_index_in_simdgroup]]) {
+    constexpr uint VPT = 8u;
+    constexpr uint BLOCK = VPT * 32u;       // 256
+    constexpr uint ROWS_PER_SG = 4u;
+    constexpr uint ROWS_PER_TG = 8u;
+
+    const uint short_base = tid.x * ROWS_PER_TG + sg * ROWS_PER_SG;
+    const uint words_per_row = in_vec_size / 4u;
+    const uint groups_per_row = in_vec_size / group_size;
+    const uint scale_step = group_size / VPT;
+    const uint lane_group = sl / scale_step;
+
+    uint rids[ROWS_PER_SG];
+    bool valid[ROWS_PER_SG];
+    float acc[ROWS_PER_SG];
+    #pragma unroll
+    for (uint r = 0u; r < ROWS_PER_SG; ++r) {
+        const uint si = short_base + r;
+        valid[r] = (si < short_vocab);
+        rids[r] = valid[r] ? row_ids[si] : 0u;
+        acc[r] = 0.0f;
+    }
+
+    const size_t w_lane = size_t(sl) * 2u;
+    for (uint k = 0u; k < in_vec_size; k += BLOCK) {
+        device const float4* xv4 = reinterpret_cast<device const float4*>(x + k + sl * VPT);
+        const float4 f0 = xv4[0];
+        const float4 f1 = xv4[1];
+        const float x0 = frspec_round_bf16(f0.x);
+        const float x1 = frspec_round_bf16(f0.y);
+        const float x2 = frspec_round_bf16(f0.z);
+        const float x3 = frspec_round_bf16(f0.w);
+        const float x4 = frspec_round_bf16(f1.x);
+        const float x5 = frspec_round_bf16(f1.y);
+        const float x6 = frspec_round_bf16(f1.z);
+        const float x7 = frspec_round_bf16(f1.w);
+        const float x_sum = (((x0 + x1) + x2) + x3) + (((x4 + x5) + x6) + x7);
+        const size_t k_words = size_t(k / 4u) + w_lane;
+        const size_t k_groups = size_t(k / group_size) + lane_group;
+
+        #pragma unroll
+        for (uint r = 0u; r < ROWS_PER_SG; ++r) {
+            if (valid[r]) {
+                const size_t row = size_t(rids[r]);
+                const uint2 wp = *reinterpret_cast<const device uint2*>(
+                    w + row * words_per_row + k_words);
+                const size_t sb_idx = row * groups_per_row + k_groups;
+                const float sc = frspec_bf16_at(scales, sb_idx);
+                const float bi = frspec_bf16_at(biases, sb_idx);
+                const uchar4 c0 = as_type<uchar4>(wp.x);
+                const uchar4 c1 = as_type<uchar4>(wp.y);
+                float dot = x0 * float(c0.x);
+                dot = fma(x1, float(c0.y), dot);
+                dot = fma(x2, float(c0.z), dot);
+                dot = fma(x3, float(c0.w), dot);
+                dot = fma(x4, float(c1.x), dot);
+                dot = fma(x5, float(c1.y), dot);
+                dot = fma(x6, float(c1.z), dot);
+                dot = fma(x7, float(c1.w), dot);
+                acc[r] += fma(sc, dot, x_sum * bi);
+            }
+        }
+    }
+
+    threadgroup float sg_best_val[2];
+    threadgroup uint  sg_best_id[2];
+
+    float my_best_v = -INFINITY;
+    uint  my_best_id = 0xFFFFFFFFu;
+    #pragma unroll
+    for (uint r = 0u; r < ROWS_PER_SG; ++r) {
+        const float total = simd_sum(acc[r]);
+        if (sl == 0u && valid[r]) {
+            const float val = frspec_round_bf16_barrier(total);
+            const uint id = rids[r];
+            if (val > my_best_v || (val == my_best_v && id < my_best_id)) {
+                my_best_v = val;
+                my_best_id = id;
+            }
+        }
+    }
+    if (sl == 0u) {
+        sg_best_val[sg] = my_best_v;
+        sg_best_id[sg] = my_best_id;
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    if (sg == 0u && sl == 0u) {
+        float bv = sg_best_val[0];
+        uint  bi_id = sg_best_id[0];
+        if (sg_best_val[1] > bv || (sg_best_val[1] == bv && sg_best_id[1] < bi_id)) {
+            bv = sg_best_val[1];
+            bi_id = sg_best_id[1];
+        }
+        cand_vals[tid.x] = bv;
+        cand_ids[tid.x] = bi_id;
+    }
+}
+
+kernel void k_frspec_argmax_final(
+    device const float*    cand_vals [[buffer(0)]],
+    device const uint32_t* cand_ids  [[buffer(1)]],
+    device uint32_t*       out_token  [[buffer(2)]],
+    device float*          out_max    [[buffer(3)]],
+    constant uint32_t&     num_blocks [[buffer(4)]],
+    uint lid [[thread_index_in_threadgroup]],
+    uint sg  [[simdgroup_index_in_threadgroup]],
+    uint sl  [[thread_index_in_simdgroup]]) {
+    float bv = -INFINITY;
+    uint  bid = 0xFFFFFFFFu;
+    for (uint i = lid; i < num_blocks; i += 256u) {
+        const float v = cand_vals[i];
+        const uint  id = cand_ids[i];
+        if (v > bv || (v == bv && id < bid)) {
+            bv = v;
+            bid = id;
+        }
+    }
+    #pragma unroll
+    for (uint off = 16u; off > 0u; off >>= 1u) {
+        const float ov = simd_shuffle_down(bv, off);
+        const uint  oid = simd_shuffle_down(bid, off);
+        if (ov > bv || (ov == bv && oid < bid)) {
+            bv = ov;
+            bid = oid;
+        }
+    }
+    threadgroup float sg_v[8];
+    threadgroup uint  sg_id[8];
+    if (sl == 0u) {
+        sg_v[sg] = bv;
+        sg_id[sg] = bid;
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    if (lid == 0u) {
+        float fv = sg_v[0];
+        uint  fid = sg_id[0];
+        for (uint i = 1u; i < 8u; ++i) {
+            if (sg_v[i] > fv || (sg_v[i] == fv && sg_id[i] < fid)) {
+                fv = sg_v[i];
+                fid = sg_id[i];
+            }
+        }
+        out_token[0] = fid;
+        out_max[0] = fv;
+    }
+}
+"#;
+
+/// Resolve the sorted FRSpec draft-vocabulary row indices (`None` = full vocab).
+///
+/// Default: top 65,280 BPE frequency ranks (`0..65280`) + 256 Qwen4 special
+/// tokens (`248044..248300`) = 65,536 sorted unique row IDs (`26.4%` of vocab).
+/// Set `LLMH_FRSPEC_N=0` to disable FRSpec and use the full `lm_head`.
+fn resolve_frspec_ids(vocab: usize) -> Result<Option<Vec<u32>>> {
+    if let Ok(path_str) = std::env::var(FRSPEC_VOCAB_ENV) {
+        let trimmed = path_str.trim();
+        if !trimmed.is_empty() {
+            let bytes = std::fs::read(trimmed)
+                .with_context(|| format!("read {FRSPEC_VOCAB_ENV}={trimmed}"))?;
+            let mut ids: Vec<u32> = if trimmed.ends_with(".npy") {
+                ensure!(
+                    bytes.len() >= 10 && &bytes[..6] == b"\x93NUMPY",
+                    "invalid .npy magic in {trimmed}"
+                );
+                let major = bytes[6];
+                let (hdr_len, data_off) = if major == 1 {
+                    let l = u16::from_le_bytes([bytes[8], bytes[9]]) as usize;
+                    (l, 10 + l)
+                } else {
+                    let l = u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]) as usize;
+                    (l, 12 + l)
+                };
+                let hdr = std::str::from_utf8(&bytes[data_off - hdr_len..data_off])?;
+                ensure!(
+                    hdr.contains("'<i4'") || hdr.contains("'<u4'"),
+                    "unsupported FRSpec .npy dtype in {trimmed}: {hdr}"
+                );
+                bytes[data_off..]
+                    .chunks_exact(4)
+                    .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+                    .collect()
+            } else {
+                let text = std::str::from_utf8(&bytes)?;
+                let mut out = Vec::new();
+                for tok in text.split(|c: char| !c.is_ascii_digit()) {
+                    if !tok.is_empty() {
+                        out.push(tok.parse::<u32>()?);
+                    }
+                }
+                out
+            };
+            ids.retain(|&id| (id as usize) < vocab);
+            ids.sort_unstable();
+            ids.dedup();
+            if ids.is_empty() || ids.len() >= vocab {
+                return Ok(None);
+            }
+            return Ok(Some(ids));
+        }
+    }
+
+    let n = match std::env::var(FRSPEC_N_ENV) {
+        Ok(raw) if !raw.trim().is_empty() => raw
+            .trim()
+            .parse::<usize>()
+            .with_context(|| format!("invalid {FRSPEC_N_ENV}={raw:?}"))?,
+        _ => FRSPEC_DEFAULT_N,
+    };
+    if n == 0 || n >= vocab {
+        return Ok(None);
+    }
+    let special_end = (QWEN4_SPECIAL_START as usize + QWEN4_SPECIAL_COUNT).min(vocab);
+    let special_start = (QWEN4_SPECIAL_START as usize).min(vocab);
+    let special_count = special_end.saturating_sub(special_start);
+    let bpe_count = n.saturating_sub(special_count);
+    let mut ids = Vec::with_capacity(bpe_count + special_count);
+    for id in 0..bpe_count {
+        ids.push(id as u32);
+    }
+    for id in special_start..special_end {
+        if id >= bpe_count {
+            ids.push(id as u32);
+        }
+    }
+    Ok(Some(ids))
+}
+
+// ---------------------------------------------------------------------------
 // FastMtp: shared-context, V11b-fused, single-CB chained MTP runner
 // ---------------------------------------------------------------------------
 
@@ -575,11 +858,14 @@ struct FastMtp {
     hist_plans: Vec<PlanPair>,
     draft_plans: Vec<PlanPair>,
     vocab: usize,
+    frspec_vocab: usize,
 }
 
 impl FastMtp {
     fn build(ctx: &MetalContext, pack: &GpuPack) -> Result<Self> {
-        let pipelines = mtp::pipeline_cache(ctx).context("compile FastMtp Metal library")?;
+        let source = format!("{}\n{}", mtp::kernel_source(), FRSPEC_KERNEL_SOURCE);
+        let pipelines =
+            PipelineCache::new(ctx, &source).context("compile FastMtp + FRSpec Metal library")?;
         let mut arena = Arena::new(&ctx.device);
 
         // Open MTP weights from the trunk's shared GpuPack (zero extra mmaps).
@@ -661,6 +947,27 @@ impl FastMtp {
             top_cand_val: arena.alloc_f32(fused_chunks)?,
             top_cand_idx: arena.alloc(fused_chunks, ElementType::U32)?,
         };
+
+        // FRSpec zero-copy draft vocabulary pruning (Emenda E9).
+        let frspec_ids_vec = resolve_frspec_ids(vocab)?;
+        let frspec_vocab = frspec_ids_vec.as_ref().map_or(vocab, Vec::len);
+        let frspec_state: Option<(BufView, BufView, BufView, usize)> =
+            if let Some(ref ids) = frspec_ids_vec {
+                let n = ids.len();
+                let mut id_buf = arena.alloc(n, ElementType::U32)?;
+                {
+                    let dst = id_buf.as_bytes_mut();
+                    for (i, &id) in ids.iter().enumerate() {
+                        dst[i * 4..(i + 1) * 4].copy_from_slice(&id.to_le_bytes());
+                    }
+                }
+                let blocks = n.div_ceil(8);
+                let cand_vals = arena.alloc_f32(blocks)?;
+                let cand_ids = arena.alloc(blocks, ElementType::U32)?;
+                Some((id_buf, cand_vals, cand_ids, n))
+            } else {
+                None
+            };
 
         // Helper closure: capture prepare + MTP layer (optional mixer + lm_head + argmax).
         let capture_mtp = |widened_in: &BufView,
@@ -787,18 +1094,53 @@ impl FastMtp {
                 moe.decode(&mut cap, moe_workspace, &hc_outputs.mixed, &block_out)?;
                 mlp_hc.write(&mut cap, hyper_out, &block_out, &hc_outputs.inject, hyper_out, 1)?;
 
-                // 4. Draft tail: mixer + lm_head + argmax.
+                // 4. Draft tail: mixer + (FRSpec pruned OR full) lm_head + argmax.
                 mixer.read_mixed_only(&mut cap, hyper_out, &hc_workspace, &hc_outputs.mixed, 1)?;
-                qmv(&mut cap, &lm_head, &hc_outputs.mixed, &logits)?;
-                crate::blk_top::argmax(
-                    &mut cap,
-                    &logits,
-                    &argmax_scratch,
-                    tok_out,
-                    &max_val,
-                    vocab,
-                    1,
-                )?;
+                if let Some((ref id_buf, ref cand_vals, ref cand_ids, short_n)) = frspec_state {
+                    let blocks = short_n.div_ceil(8);
+                    cap.dispatch(
+                        &PipelineKey::new(KERNEL_FRSPEC_LM_HEAD_Q8),
+                        &[
+                            (hc_outputs.mixed.buffer(), hc_outputs.mixed.offset()),
+                            (lm_head.weight.buffer.as_ref(), lm_head.weight.offset),
+                            (lm_head.scales.buffer.as_ref(), lm_head.scales.offset),
+                            (lm_head.biases.buffer.as_ref(), lm_head.biases.offset),
+                            (id_buf.buffer(), id_buf.offset()),
+                            (cand_vals.buffer(), cand_vals.offset()),
+                            (cand_ids.buffer(), cand_ids.offset()),
+                        ],
+                        &[
+                            lm_head.input as u32,
+                            short_n as u32,
+                            lm_head.group_size as u32,
+                        ],
+                        7,
+                        DispatchShape::linear(blocks, 64),
+                    )?;
+                    cap.dispatch(
+                        &PipelineKey::new(KERNEL_FRSPEC_ARGMAX_FINAL),
+                        &[
+                            (cand_vals.buffer(), cand_vals.offset()),
+                            (cand_ids.buffer(), cand_ids.offset()),
+                            (tok_out.buffer(), tok_out.offset()),
+                            (max_val.buffer(), max_val.offset()),
+                        ],
+                        &[blocks as u32],
+                        4,
+                        DispatchShape::linear(1, 256),
+                    )?;
+                } else {
+                    qmv(&mut cap, &lm_head, &hc_outputs.mixed, &logits)?;
+                    crate::blk_top::argmax(
+                        &mut cap,
+                        &logits,
+                        &argmax_scratch,
+                        tok_out,
+                        &max_val,
+                        vocab,
+                        1,
+                    )?;
+                }
             } else {
                 attn_hc.read_mixed_only(&mut cap, hyper_out, &hc_workspace, &hc_outputs.mixed, 1)?;
                 let k_raw = sub_f32(&qsa_workspace.k_raw, QSA_KV_HEADS * QSA_HEAD_DIM)?;
@@ -918,7 +1260,12 @@ impl FastMtp {
             hist_plans,
             draft_plans,
             vocab,
+            frspec_vocab,
         })
+    }
+
+    fn frspec_vocab(&self) -> usize {
+        self.frspec_vocab
     }
 
     fn cache_len(&self) -> usize {
@@ -1228,6 +1575,7 @@ pub struct SpecMetalEngine {
     mtp: FastMtp,
     depth: usize,
     history_policy: MtpHistoryPolicy,
+    use_batched_prefill: bool,
     last_trunk_hidden: Vec<f32>,
     pending_mtp_hiddens: Vec<f32>,
     pending_mtp_tokens: Vec<u32>,
@@ -1260,11 +1608,24 @@ impl SpecMetalEngine {
             mtp,
             depth,
             history_policy: MtpHistoryPolicy::Committed,
+            use_batched_prefill: true,
             last_trunk_hidden: Vec::new(),
             pending_mtp_hiddens: Vec::new(),
             pending_mtp_tokens: Vec::new(),
             stats: SpecStats::default(),
         })
+    }
+
+    pub fn frspec_vocab_size(&self) -> usize {
+        self.mtp.frspec_vocab()
+    }
+
+    pub fn set_use_batched_prefill(&mut self, enabled: bool) {
+        self.use_batched_prefill = enabled;
+    }
+
+    pub fn use_batched_prefill(&self) -> bool {
+        self.use_batched_prefill
     }
 
     pub fn depth(&self) -> usize {
@@ -1384,7 +1745,11 @@ impl LmEngine for SpecMetalEngine {
         self.pending_mtp_tokens.clear();
         self.stats = SpecStats::default();
         if self.history_policy == MtpHistoryPolicy::Committed && self.depth > 0 && ids.len() > 1 {
-            let (logits, hiddens) = self.trunk.prefill_with_hidden(ids)?;
+            let (logits, hiddens) = if self.use_batched_prefill {
+                self.trunk.prefill_batched_with_hidden(ids)?
+            } else {
+                self.trunk.prefill_with_hidden(ids)?
+            };
             let last_start = (ids.len() - 1) * DECODER_FLAT_HIDDEN;
             self.last_trunk_hidden.clear();
             self.last_trunk_hidden
@@ -1398,7 +1763,11 @@ impl LmEngine for SpecMetalEngine {
             )?;
             Ok(logits)
         } else {
-            let logits = LmEngine::prefill(&mut self.trunk, ids)?;
+            let logits = if self.use_batched_prefill && ids.len() >= crate::prefill::MIN_BATCH_ROWS {
+                self.trunk.prefill_batched_with_hidden(ids)?.0
+            } else {
+                LmEngine::prefill(&mut self.trunk, ids)?
+            };
             self.last_trunk_hidden.clear();
             self.last_trunk_hidden
                 .extend_from_slice(self.trunk.last_pre_mixer_hidden());
@@ -1509,11 +1878,19 @@ impl SpecLmEngine for SpecMetalEngine {
         self.stats.draft_s += draft_started.elapsed().as_secs_f64();
 
         // 2. Verify r = k + 1 tokens [last, d_0, ..., d_{k-1}] on the trunk.
+        //    Skip copying [r * vocab] logits to host when raw GPU argmax is
+        //    guaranteed sufficient across all r positions (greedy, no penalties,
+        //    no thinking budget triggering in this window).
         let verify_started = Instant::now();
         let mut verify_tokens = Vec::with_capacity(k + 1);
         verify_tokens.push(last);
         verify_tokens.extend_from_slice(&draft_tokens);
-        let mut vr = self.trunk.verify_tokens(&verify_tokens)?;
+        let need_logits = policy.needs_target_logits(k + 1);
+        let mut vr = if need_logits {
+            self.trunk.verify_tokens(&verify_tokens)?
+        } else {
+            self.trunk.verify_tokens_greedy(&verify_tokens)?
+        };
         self.stats.verify_s += verify_started.elapsed().as_secs_f64();
         if let Some(gpu_s) = vr.gpu_seconds {
             self.stats.verify_gpu_s += gpu_s;
@@ -1524,8 +1901,13 @@ impl SpecLmEngine for SpecMetalEngine {
         let vocab = self.trunk.vocab();
         let mut emitted = Vec::with_capacity(k + 1);
         let mut stopped_or_rejected = false;
+        let mut empty_logits: [f32; 0] = [];
         for i in 0..k {
-            let row_logits = &mut vr.logits[i * vocab..(i + 1) * vocab];
+            let row_logits = if vr.logits.is_empty() {
+                &mut empty_logits[..]
+            } else {
+                &mut vr.logits[i * vocab..(i + 1) * vocab]
+            };
             let gpu_argmax = policy.can_use_raw_argmax().then_some(vr.argmax_tokens[i]);
             let outcome = policy.verify_draft(
                 row_logits,
@@ -1551,7 +1933,11 @@ impl SpecLmEngine for SpecMetalEngine {
             }
         }
         if !stopped_or_rejected {
-            let row_logits = &mut vr.logits[k * vocab..(k + 1) * vocab];
+            let row_logits = if vr.logits.is_empty() {
+                &mut empty_logits[..]
+            } else {
+                &mut vr.logits[k * vocab..(k + 1) * vocab]
+            };
             let gpu_argmax = policy.can_use_raw_argmax().then_some(vr.argmax_tokens[k]);
             let bonus = policy.sample_bonus(row_logits, gpu_argmax)?;
             emitted.push(bonus);

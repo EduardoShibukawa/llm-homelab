@@ -513,6 +513,68 @@ impl MetalEngine {
         Ok((last_logits, hiddens))
     }
 
+    /// Batched prefill (V12) returning `(last_logits, all_pre_mixer_hiddens)`
+    /// and syncing PLE/QSA state so decode/verify/MTP can immediately follow
+    /// (V15 minimal wiring per Emenda E9).
+    pub fn prefill_batched_with_hidden(&mut self, ids: &[u32]) -> Result<(Vec<f32>, Vec<f32>)> {
+        validate_prefill_ids(ids, self.vocab_size)?;
+        self.reset();
+        if ids.is_empty() {
+            return Err(EngineError::EmptyPrefill.into());
+        }
+        if ids.len() < crate::prefill::MIN_BATCH_ROWS {
+            return self.prefill_with_hidden(ids);
+        }
+
+        let mut arena = Arena::new(&self.ctx.device);
+        let mut scratch_arena = Arena::new(&self.ctx.device);
+        let mut workspace = crate::prefill::PrefillWorkspace::new(
+            &mut arena,
+            crate::prefill::PREFILL_CHUNK,
+        )?;
+        let mut hiddens = Vec::with_capacity(ids.len() * DECODER_FLAT_HIDDEN);
+        let mut offset = 0usize;
+        let mut logits = Vec::new();
+        while ids.len() - offset >= crate::prefill::MIN_BATCH_ROWS {
+            let remaining = ids.len() - offset;
+            let mut rows = remaining.min(crate::prefill::PREFILL_CHUNK);
+            if remaining > rows && remaining - rows < crate::prefill::MIN_BATCH_ROWS {
+                rows = remaining - crate::prefill::MIN_BATCH_ROWS;
+            }
+            let chunk = &ids[offset..offset + rows];
+            logits = self.prefill_batched_chunk(chunk, &mut workspace, &mut scratch_arena)?;
+            hiddens.extend_from_slice(&workspace.hyper.as_f32()[..rows * DECODER_FLAT_HIDDEN]);
+            self.history.extend_from_slice(chunk);
+            offset += rows;
+        }
+
+        // Sync PLE conv_state and n-gram history from the batched workspace back
+        // into the live decode/verify layer and DecodePlan before any tail or decode.
+        if offset > 0 {
+            let ple_hist = workspace.ple_workspace.history;
+            let ple_conv = workspace.ple_workspace.conv_state.as_f32();
+            for layer in &mut self.layers {
+                if let Some(ple) = layer.ple.as_mut() {
+                    ple.conv_state_mut().as_f32_mut().copy_from_slice(ple_conv);
+                    ple.set_history(ple_hist);
+                }
+            }
+            if let Some(plan) = self.plan.as_mut() {
+                plan.set_ple_history(ple_hist);
+            }
+            self.sync_qsa_cache_lengths();
+        }
+
+        for &id in &ids[offset..] {
+            logits = self.forward_token(id)?;
+            hiddens.extend_from_slice(self.hyper.as_f32());
+            self.history.push(id);
+        }
+        self.sync_qsa_cache_lengths();
+        ensure!(!logits.is_empty(), "prefill batched produziu logits vazios");
+        Ok((logits, hiddens))
+    }
+
     /// Snapshot somente-leitura do estado GDN/KV para o gate V12.
     pub fn v12_state_snapshot(&self) -> Vec<V12StateSnapshot> {
         let mut snapshots = Vec::new();
@@ -1190,6 +1252,21 @@ impl MetalEngine {
     /// Speculative trunk verification returning logits, GPU argmax tokens,
     /// pre-mixer hidden states (for V15 MTP history), and GPU timing stats.
     pub fn verify_tokens(&mut self, tokens: &[u32]) -> Result<crate::verify::VerifyResult> {
+        self.verify_tokens_impl(tokens, true)
+    }
+
+    /// Greedy speculative trunk verification skipping the `[r * vocab]` host
+    /// logits copy (returns `argmax_tokens` + `pre_mixer_hidden` bit-identical
+    /// to [`verify_tokens`]; V15 minimal wiring per Emenda E9).
+    pub fn verify_tokens_greedy(&mut self, tokens: &[u32]) -> Result<crate::verify::VerifyResult> {
+        self.verify_tokens_impl(tokens, false)
+    }
+
+    fn verify_tokens_impl(
+        &mut self,
+        tokens: &[u32],
+        copy_logits: bool,
+    ) -> Result<crate::verify::VerifyResult> {
         ensure!(
             self.pending_verify.is_none(),
             "verify called while a previous verify window is still uncommitted; call commit() first"
@@ -1258,12 +1335,13 @@ impl MetalEngine {
             .verify_state
             .as_mut()
             .context("verify state unavailable")?;
-        let result = verify_state.execute(
+        let result = verify_state.execute_with_logits_copy(
             &self.ctx,
             tokens,
             base_pos,
             rope_cache,
             ple_emb_values.as_deref(),
+            copy_logits,
         )?;
 
         // Advance logical QSA cache lengths to `base_pos + rows` so `commit()`
