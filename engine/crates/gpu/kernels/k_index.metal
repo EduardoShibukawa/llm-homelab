@@ -130,10 +130,223 @@ kernel void k_index_score(
     scores[gid] = score;
 }
 
+/// Chave monotônica do valor f32: comparar chaves ordena como comparar floats.
+inline uint index_key(float value) {
+    const uint bits = as_type<uint>(value);
+    return (bits & 0x80000000u) != 0u ? ~bits : (bits | 0x80000000u);
+}
+
+/// Threads por linha do top-k paralelo.
+constant constexpr uint TOPK_THREADS = 256;
+
 /// Top-k por consulta, com ids em ordem cronológica.
 ///
-/// Um thread por linha, threadgroup de 1: a ordem é a mesma do oráculo
-/// (`select_blocks`). `top_k <= 512` é o teto do índice deste kernel.
+/// Um threadgroup por linha. O corte é achado por busca binária na chave
+/// monotônica das pontuações (`TOPK_THREADS` threads contando por rodada);
+/// depois cada thread grava os blocos acima do corte num array de threadgroup,
+/// e um thread ordena os ids. Determinístico: a ordem final não depende de
+/// quem chegou primeiro.
+///
+/// A chave de desempate já vem aplicada na pontuação (`-blk * 1e-12`), então o
+/// corte separa exatamente `top_k` blocos quando as pontuações são distintas.
+/// Empate exato cai na ordem crescente de id, como na referência.
+kernel void k_index_topk_parallel(
+    device const float* scores  [[buffer(0)]],
+    device uint*        ids     [[buffer(1)]],
+    device uint*        valid   [[buffer(2)]],
+    constant uint&      rows    [[buffer(3)]],
+    constant uint&      n_blocks [[buffer(4)]],
+    constant uint&      top_k   [[buffer(5)]],
+    uint row [[threadgroup_position_in_grid]],
+    uint tid [[thread_position_in_threadgroup]],
+    uint lane [[thread_index_in_simdgroup]],
+    uint sgid [[simdgroup_index_in_threadgroup]])
+{
+    constexpr uint MAX_TOP_K = 512u;
+    constexpr uint SIMD_GROUPS = TOPK_THREADS / 32u;
+    if (row >= rows || top_k == 0u || top_k > MAX_TOP_K) {
+        return;
+    }
+    threadgroup uint partials[SIMD_GROUPS];
+    threadgroup uint chosen[MAX_TOP_K];
+    threadgroup uint wanted;
+    threadgroup uint threshold;
+    threadgroup atomic_uint slots;
+
+    const device float* row_scores = scores + row * n_blocks;
+
+    // 1. Quantos blocos são válidos (finitos).
+    uint local_finite = 0u;
+    for (uint blk = tid; blk < n_blocks; blk += TOPK_THREADS) {
+        if (isfinite(row_scores[blk])) {
+            ++local_finite;
+        }
+    }
+    // `simd_sum` é coletivo: todas as lanes chamam, só a lane 0 grava.
+    const uint finite_sum = simd_sum(local_finite);
+    if (lane == 0u) {
+        partials[sgid] = finite_sum;
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    if (tid == 0u) {
+        uint finite = 0u;
+        for (uint group = 0u; group < SIMD_GROUPS; ++group) {
+            finite += partials[group];
+        }
+        wanted = min(top_k, finite);
+        threshold = 0u;
+        atomic_store_explicit(&slots, 0u, memory_order_relaxed);
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+
+    // 2. Busca binária do corte: maior chave `t` com `#(chave >= t) >= wanted`.
+    uint lo = 0u;
+    uint hi = 0xffffffffu;
+    while (lo < hi) {
+        // Em `ulong` para não estourar quando `hi - lo + 1` passa de 2^32.
+        const uint mid = (uint)(((ulong)lo + (ulong)hi + 1ul) >> 1);
+        uint local = 0u;
+        for (uint blk = tid; blk < n_blocks; blk += TOPK_THREADS) {
+            const float score = row_scores[blk];
+            if (isfinite(score) && index_key(score) >= mid) {
+                ++local;
+            }
+        }
+        const uint local_sum = simd_sum(local);
+        if (lane == 0u) {
+            partials[sgid] = local_sum;
+        }
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+        uint accepted = 0u;
+        if (tid == 0u) {
+            uint total = 0u;
+            for (uint group = 0u; group < SIMD_GROUPS; ++group) {
+                total += partials[group];
+            }
+            if (total >= wanted) {
+                threshold = mid;
+                accepted = 1u;
+            }
+            partials[0] = accepted;
+        }
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+        accepted = partials[0];
+        if (accepted != 0u) {
+            lo = mid;
+        } else {
+            hi = mid - 1u;
+        }
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+    }
+
+    // 3. Quantos blocos ficam acima do corte. Com pontuações distintas são
+    //    exatamente `wanted`; com empate exato passa.
+    uint local_over = 0u;
+    for (uint blk = tid; blk < n_blocks; blk += TOPK_THREADS) {
+        const float score = row_scores[blk];
+        if (isfinite(score) && index_key(score) >= threshold) {
+            ++local_over;
+        }
+    }
+    const uint over_sum = simd_sum(local_over);
+    if (lane == 0u) {
+        partials[sgid] = over_sum;
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+
+    // 4. Sem empate cada thread reivindica as vagas do seu pedaço, em paralelo.
+    //    Com empate, o thread 0 escolhe em ordem de id (o desempate da
+    //    referência), porque a vaga reivindicada em paralelo não tem ordem.
+    if (tid == 0u) {
+        uint over = 0u;
+        for (uint group = 0u; group < SIMD_GROUPS; ++group) {
+            over += partials[group];
+        }
+        partials[0] = (over == wanted) ? 1u : 0u;
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    const bool no_ties = partials[0] != 0u;
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    if (no_ties) {
+        for (uint blk = tid; blk < n_blocks; blk += TOPK_THREADS) {
+            const float score = row_scores[blk];
+            if (!isfinite(score) || index_key(score) < threshold) {
+                continue;
+            }
+            const uint slot = atomic_fetch_add_explicit(&slots, 1u, memory_order_relaxed);
+            if (slot < MAX_TOP_K) {
+                chosen[slot] = blk;
+            }
+        }
+    } else {
+        if (tid == 0u) {
+            // Caminho raro: empate no corte. Ordena por (chave desc, id asc) e
+            // fica com os `wanted` primeiros, que é o desempate da referência.
+            uint count = 0u;
+            for (uint blk = 0u; blk < n_blocks; ++blk) {
+                const float score = row_scores[blk];
+                if (!isfinite(score) || index_key(score) < threshold) {
+                    continue;
+                }
+                const uint key = index_key(score);
+                uint pos = 0u;
+                while (pos < count) {
+                    const uint prev = chosen[pos];
+                    const uint prev_key = index_key(row_scores[prev]);
+                    if (prev_key > key || (prev_key == key && prev < blk)) {
+                        ++pos;
+                    } else {
+                        break;
+                    }
+                }
+                if (pos >= wanted) {
+                    continue;
+                }
+                for (uint j = min(count, wanted - 1u); j > pos; --j) {
+                    chosen[j] = chosen[j - 1u];
+                }
+                chosen[pos] = blk;
+                if (count < wanted) {
+                    ++count;
+                }
+            }
+            atomic_store_explicit(&slots, count, memory_order_relaxed);
+        }
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+
+    uint count = min(atomic_load_explicit(&slots, memory_order_relaxed), MAX_TOP_K);
+    if (count == 0u && wanted > 0u) {
+        count = wanted;
+    }
+    count = min(count, wanted);
+    if (tid == 0u) {
+        for (uint i = 1u; i < count; ++i) {
+            const uint id = chosen[i];
+            uint j = i;
+            while (j > 0u && chosen[j - 1u] > id) {
+                chosen[j] = chosen[j - 1u];
+                --j;
+            }
+            chosen[j] = id;
+        }
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+
+    device uint* out_ids = ids + row * top_k;
+    device uint* out_valid = valid + row * top_k;
+    for (uint slot = tid; slot < top_k; slot += TOPK_THREADS) {
+        if (slot < count) {
+            out_ids[slot] = chosen[slot];
+            out_valid[slot] = 1u;
+        } else {
+            out_ids[slot] = 0u;
+            out_valid[slot] = 0u;
+        }
+    }
+}
+
+/// Top-k serial (referência de paridade e caminho de 1 linha).
 kernel void k_index_topk(
     device const float* scores  [[buffer(0)]],
     device uint*        ids     [[buffer(1)]],

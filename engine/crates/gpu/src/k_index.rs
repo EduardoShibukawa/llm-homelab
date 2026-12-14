@@ -18,6 +18,7 @@ pub const KERNEL_SOURCE: &str = include_str!("../kernels/k_index.metal");
 pub const KERNEL_POOL: &str = "k_index_pool";
 pub const KERNEL_SCORE: &str = "k_index_score";
 pub const KERNEL_TOPK: &str = "k_index_topk";
+pub const KERNEL_TOPK_PARALLEL: &str = "k_index_topk_parallel";
 
 /// Teto do top-k do kernel (tamanho do array em memória de threadgroup).
 pub const MAX_TOP_K: usize = 512;
@@ -36,6 +37,13 @@ pub fn score_key() -> PipelineKey {
 pub fn topk_key() -> PipelineKey {
     PipelineKey::new(KERNEL_TOPK)
 }
+
+pub fn topk_parallel_key() -> PipelineKey {
+    PipelineKey::new(KERNEL_TOPK_PARALLEL)
+}
+
+/// Threads por linha do top-k paralelo (mesmo valor do kernel).
+pub const TOPK_THREADS: usize = 256;
 
 /// Parâmetros do indexer que os kernels precisam.
 #[derive(Debug, Clone, Copy)]
@@ -195,6 +203,47 @@ pub fn topk_blocks(
     )
 }
 
+/// Top-k paralelo: um threadgroup por consulta, corte por busca binária.
+///
+/// Mesmo contrato de [`topk_blocks`], e mesma saída. Use este no motor: o
+/// serial é só a referência de paridade.
+pub fn topk_blocks_parallel(
+    rec: &mut Recorder<'_>,
+    scores: &BufView,
+    ids: &BufView,
+    valid: &BufView,
+    rows: usize,
+    n_blocks: usize,
+    top_k: usize,
+) -> Result<()> {
+    ensure!(rows > 0, "k_index_topk_parallel: sem consultas");
+    ensure!(
+        top_k > 0 && top_k <= MAX_TOP_K,
+        "k_index_topk_parallel: top_k {top_k} fora de [1, {MAX_TOP_K}]"
+    );
+    ensure!(n_blocks > 0, "k_index_topk_parallel: sem blocos");
+    ensure!(
+        scores.elements() >= rows * n_blocks,
+        "k_index_topk_parallel: scores com {} elementos",
+        scores.elements()
+    );
+    ensure!(
+        ids.elements() >= rows * top_k && valid.elements() >= rows * top_k,
+        "k_index_topk_parallel: saída pequena"
+    );
+    rec.dispatch(
+        &topk_parallel_key(),
+        &[
+            (scores.buffer(), scores.offset()),
+            (ids.buffer(), ids.offset()),
+            (valid.buffer(), valid.offset()),
+        ],
+        &[rows as u32, n_blocks as u32, top_k as u32],
+        3,
+        DispatchShape::linear(rows, TOPK_THREADS),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -213,7 +262,7 @@ mod tests {
     #[test]
     fn kernel_source_is_embedded() {
         assert!(!KERNEL_SOURCE.is_empty());
-        for name in [KERNEL_POOL, KERNEL_SCORE, KERNEL_TOPK] {
+        for name in [KERNEL_POOL, KERNEL_SCORE, KERNEL_TOPK, KERNEL_TOPK_PARALLEL] {
             assert!(
                 KERNEL_SOURCE.contains(&format!("kernel void {name}(")),
                 "kernel {name} ausente no fonte"

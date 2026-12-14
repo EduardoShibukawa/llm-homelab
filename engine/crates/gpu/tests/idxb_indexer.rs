@@ -13,7 +13,7 @@ use std::path::PathBuf;
 use anyhow::{Context, Result};
 use backend::{DispatchShape, MetalContext, PipelineKey, Recorder};
 use gpu::arena::Arena;
-use gpu::k_index::{IndexDims, pool_blocks, score_blocks, topk_blocks};
+use gpu::k_index::{IndexDims, pool_blocks, score_blocks, topk_blocks, topk_blocks_parallel};
 use gpu::metal_engine::pipeline_cache;
 use harness_io::npy::{read_npy_f32, read_npy_i64};
 use model::qsa_indexer::{IndexerConfig, prepare_blocks, select_blocks};
@@ -67,6 +67,8 @@ fn check_case(dir: &str) -> Result<()> {
     let scores_buf = arena.alloc_f32(n_blocks)?;
     let ids_buf = arena.alloc(n_blocks, gpu::arena::ElementType::U32)?;
     let valid_buf = arena.alloc(n_blocks, gpu::arena::ElementType::U32)?;
+    let par_ids_buf = arena.alloc(n_blocks, gpu::arena::ElementType::U32)?;
+    let par_valid_buf = arena.alloc(n_blocks, gpu::arena::ElementType::U32)?;
     {
         let mut raw_view = raw_buf.clone();
         raw_view.fill_f32(&raw);
@@ -98,6 +100,15 @@ fn check_case(dir: &str) -> Result<()> {
         n_blocks,
         top_k,
     )?;
+    topk_blocks_parallel(
+        &mut rec,
+        &scores_buf,
+        &par_ids_buf,
+        &par_valid_buf,
+        1,
+        n_blocks,
+        top_k,
+    )?;
     rec.commit_and_wait()?;
 
     let pooled_gpu: Vec<f32> = pooled_buf.as_f32().to_vec();
@@ -113,6 +124,15 @@ fn check_case(dir: &str) -> Result<()> {
         .filter(|(_, flag)| **flag != 0)
         .map(|(id, _)| *id)
         .collect();
+    let par_ids: Vec<u32> = par_ids_buf.as_u32().to_vec();
+    let par_got: Vec<u32> = par_ids
+        .iter()
+        .zip(par_valid_buf.as_u32())
+        .filter(|(_, flag)| **flag != 0)
+        .map(|(id, _)| *id)
+        .collect();
+    assert_eq!(par_got, got, "{dir}: top-k paralelo diferente do serial");
+
     let missing: Vec<u32> = want.iter().copied().filter(|id| !got.contains(id)).collect();
     let extra: Vec<u32> = got.iter().copied().filter(|id| !want.contains(id)).collect();
     println!(
@@ -167,3 +187,72 @@ fn pipelines_compile() -> Result<()> {
 }
 
 
+
+/// Custo do top-k no tamanho de 65K de contexto (16.384 blocos), nos dois
+/// caminhos do kernel, com paridade contra a versão serial.
+#[test]
+fn topk_parallel_matches_serial_and_is_faster_at_16k() -> Result<()> {
+    const BLOCKS: usize = 16_384;
+    const TOP_K: usize = 512;
+    let ctx = MetalContext::new()?;
+    let pipelines = pipeline_cache(&ctx)?;
+    let mut arena = Arena::new(&ctx.device);
+    let scores_buf = arena.alloc_f32(BLOCKS)?;
+    let serial_ids = arena.alloc(TOP_K, gpu::arena::ElementType::U32)?;
+    let serial_valid = arena.alloc(TOP_K, gpu::arena::ElementType::U32)?;
+    let par_ids = arena.alloc(TOP_K, gpu::arena::ElementType::U32)?;
+    let par_valid = arena.alloc(TOP_K, gpu::arena::ElementType::U32)?;
+
+    // "distinto": pontuações únicas, o caso normal (o desempate `-blk*1e-12`
+    // já separa os blocos). "empatado": muitas pontuações iguais, que força o
+    // caminho serial do desempate.
+    let sets = [
+        ("distinto", false),
+        ("empatado", true),
+    ];
+    for (label, tied) in sets {
+        {
+            let mut scores = scores_buf.clone();
+            let values: Vec<f32> = (0..BLOCKS)
+                .map(|i| {
+                    if tied {
+                        (i % 997) as f32
+                    } else {
+                        (BLOCKS - i) as f32
+                    }
+                })
+                .collect();
+            scores.fill_f32(&values);
+        }
+        let mut rec = Recorder::new(&ctx, &pipelines);
+        rec.begin_step()?;
+        topk_blocks(&mut rec, &scores_buf, &serial_ids, &serial_valid, 1, BLOCKS, TOP_K)?;
+        rec.commit_and_wait()?;
+        let serial_gpu = rec.gpu_seconds().unwrap_or(f64::NAN) * 1e3;
+
+        let mut rec = Recorder::new(&ctx, &pipelines);
+        rec.begin_step()?;
+        topk_blocks_parallel(&mut rec, &scores_buf, &par_ids, &par_valid, 1, BLOCKS, TOP_K)?;
+        rec.commit_and_wait()?;
+        let parallel_gpu = rec.gpu_seconds().unwrap_or(f64::NAN) * 1e3;
+
+        let collect = |ids: &gpu::arena::BufView, valid: &gpu::arena::BufView| -> Vec<u32> {
+            ids.as_u32()
+                .iter()
+                .zip(valid.as_u32())
+                .filter(|(_, flag)| **flag != 0)
+                .map(|(id, _)| *id)
+                .collect()
+        };
+        let serial = collect(&serial_ids, &serial_valid);
+        let parallel = collect(&par_ids, &par_valid);
+        println!(
+            "16K blocos ({label}): serial {serial_gpu:.3} ms, paralelo {parallel_gpu:.3} ms, {:.1}x; ids iguais: {}",
+            serial_gpu / parallel_gpu,
+            serial == parallel
+        );
+        assert_eq!(serial.len(), TOP_K);
+        assert_eq!(parallel, serial, "top-k paralelo diferente do serial em 16K ({label})");
+    }
+    Ok(())
+}

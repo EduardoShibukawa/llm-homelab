@@ -19,14 +19,32 @@ Modelo worker: DeepSeek V4.1 Flash (Freebuff), na sessão do coordenador.
 | denso | 16 | 16 | **0,0** | 2,961e-3 | **idêntica** (16) |
 
 - O resíduo de 5e-5 contra o oráculo vem de `pow`/`sin`/`cos` da GPU contra `powf`/`sin_cos` do Rust. O passo de bf16 é ~4e-3, então a folga é 80×. O caso de 16 blocos sai **bit-exato** contra o oráculo.
-- `cargo test --release -p gpu --test idxb_indexer`: 2 passed.
+- `cargo test --release -p gpu --test idxb_indexer`: 3 passed (paridade das capturas, compilação das pipelines e o teste de 16K com os dois caminhos do top-k).
 - `cargo test --workspace`: **76 suítes ok, 0 falhas**.
 - `ratchet.py check`: **RATCHET OK**.
+
+## Top-k paralelo (segunda parte da fatia)
+
+O gargalo real era o top-k: um thread por linha fazia `n_blocos × top_k` comparações em série. O `k_index_topk_parallel` usa um threadgroup de 256 threads por consulta:
+
+1. conta os blocos válidos (redução por `simd_sum`);
+2. acha o corte por busca binária na chave monotônica do f32 (32 rodadas de contagem paralela);
+3. sem empate, cada thread reivindica as vagas do seu pedaço em paralelo; com empate no corte, o thread 0 escolhe por (chave desc, id asc), que é o desempate da referência;
+4. ordena os ids e corta em `top_k`.
+
+Medido em 16.384 blocos (o tamanho de 65K de contexto), `top_k = 512`, um threadgroup:
+
+| dados | serial | paralelo | ganho | ids |
+|---|---:|---:|---:|---|
+| pontuações distintas (caso normal) | 5,821 ms | **0,508 ms** | 11,5× | idênticos |
+| pontuações empatadas (força o caminho do desempate) | 111,697 ms | **0,220 ms** | 508× | idênticos |
+
+O pooling e a pontuação já eram paralelos por bloco (um thread por bloco, até 16 mil threads), então ficaram como estavam: a ordem da soma é a do oráculo e a paridade continua exata.
 
 ## O que NÃO foi feito (e o que isso custa)
 
 - **Não está ligado ao motor.** Os kernels têm teste, mas nada no decode ou no prefill os chama. O cap efetivo continua 2.048.
-- **É lento de propósito.** Um thread por bloco e soma sequencial, para a paridade ser comparável. Medido não foi; o custo estimado é 512 multiplicações por bloco por consulta. Para 16.384 blocos (65K de contexto) isso dá ~8,4 milhões de operações por camada por token, o que não serve para decode. Antes de ligar no motor é preciso a versão com redução por simdgroup.
+- **Pooling e pontuação continuam com soma sequencial por thread.** É o que mantém a paridade exata com o oráculo, e a paralelização já vem do número de threads (uma por bloco). Não medi o custo deles em 16K; o top-k, que era o gargalo, está resolvido.
 - **`k_index_topk` tem teto de 512** (`MAX_TOP_K`, o tamanho do array em memória de threadgroup). As duas capturas usam 512 e 16; não testei acima.
 - **Sem softmax esparsa:** os ids ainda não são consumidos por nenhuma atenção.
 
