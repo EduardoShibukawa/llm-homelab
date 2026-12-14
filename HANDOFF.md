@@ -179,3 +179,11 @@ Criar um inference engine próprio (Rust + Metal/MSL) para Apple Silicon (M3 Max
   (vs 28,4 s). Texto coerente, sem NaN.
 - Testes: `idxb_sparse.rs` rel_l2 3,633e-3; `idxc_plan.rs` (novo) valida
   plano fundido vs serial. `cargo test --workspace` = 79 suites ok; ratchet OK.
+
+### Estratégia de modelos (orquestração, 14/12/2026)
+
+- Tarefas simples (docs, testes, small edits): pi com modelos gratuitos (MiniMax, Nemotron, GLM). Barato e rápido.
+- Tarefas complexas (kernels, fusão, bugs de memória): OpenCode Go com DeepSeek. Melhor raciocínio.
+- Juiz: sempre família diferente do worker. Pool: MiniMax, Nemotron, DeepSeek. Se worker for DeepSeek, juiz usa MiniMax/Nemotron.
+- Orquestrador: Freebuff (esta sessão). Claude só valida no fim.
+- Runners: worker.sh (default DeepSeek), judge.sh (pool com DeepSeek), runoc.sh, autopilot.sh (default DeepSeek).
