@@ -8,8 +8,8 @@ use anyhow::{Context, Result, ensure};
 use gpu::metal_engine::MetalEngine;
 use gpu::spec::{
     DEFAULT_MTP_DEPTH, MAX_MTP_DEPTH, MtpHistoryPolicy, SamplerTokenPolicy, SpecLmEngine,
-    SpecMetalEngine, TokenPolicy, VerifyStepOutcome, parse_mtp_depth, sample_from_distribution,
-    speculative_output_marginal, verify_one_token,
+    SpecMetalEngine, TokenPolicy, VerifyStepOutcome, canonical_frspec_ids, parse_mtp_depth,
+    sample_from_distribution, speculative_output_marginal, verify_one_token,
 };
 use harness_io::metrics::bf16_ulp;
 use harness_io::npy::read_npy_i64;
@@ -97,6 +97,46 @@ fn read_ids(path: &Path) -> Result<Vec<u32>> {
     ids.into_iter()
         .map(|id| u32::try_from(id).with_context(|| format!("token {id} does not fit u32")))
         .collect()
+}
+
+/// Read a one-dimensional little-endian int32/uint32 NumPy array. The
+/// canonical MTPLX FRSpec artifact uses int32, unlike the dump IDs (int64).
+fn read_u32_npy(path: &Path) -> Result<Vec<u32>> {
+    let bytes = fs::read(path).with_context(|| format!("read {}", path.display()))?;
+    ensure!(
+        bytes.len() >= 12 && &bytes[..6] == b"\x93NUMPY",
+        "invalid .npy magic in {}",
+        path.display()
+    );
+    let major = bytes[6];
+    let (header_len, data_offset) = if major == 1 {
+        let len = u16::from_le_bytes([bytes[8], bytes[9]]) as usize;
+        (len, 10 + len)
+    } else {
+        let len = u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]) as usize;
+        (len, 12 + len)
+    };
+    ensure!(
+        data_offset <= bytes.len(),
+        "truncated .npy header in {}",
+        path.display()
+    );
+    let header = std::str::from_utf8(&bytes[data_offset - header_len..data_offset])?;
+    ensure!(
+        header.contains("'<i4'") || header.contains("'<u4'"),
+        "unsupported .npy dtype in {}: {header}",
+        path.display()
+    );
+    let payload = &bytes[data_offset..];
+    ensure!(
+        payload.len() % 4 == 0,
+        "invalid int32 payload length in {}",
+        path.display()
+    );
+    Ok(payload
+        .chunks_exact(4)
+        .map(|chunk| u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]))
+        .collect())
 }
 
 fn median(values: &[f64]) -> f64 {
@@ -344,10 +384,7 @@ fn decode_base64(input: &str) -> Result<Vec<u8>> {
             _ => anyhow::bail!("invalid base64 byte {b}"),
         }
     }
-    let bytes: Vec<u8> = input
-        .bytes()
-        .filter(|b| !b.is_ascii_whitespace())
-        .collect();
+    let bytes: Vec<u8> = input.bytes().filter(|b| !b.is_ascii_whitespace()).collect();
     ensure!(bytes.len() % 4 == 0, "base64 length must be multiple of 4");
     let mut out = Vec::with_capacity((bytes.len() / 4) * 3);
     for chunk in bytes.chunks_exact(4) {
@@ -442,10 +479,7 @@ fn split_ascii_pieces(text: &str) -> Vec<&[u8]> {
         {
             let start = i;
             i += 1;
-            while i < b.len()
-                && !b[i].is_ascii_whitespace()
-                && !is_letter(b[i])
-                && !is_digit(b[i])
+            while i < b.len() && !b[i].is_ascii_whitespace() && !is_letter(b[i]) && !is_digit(b[i])
             {
                 i += 1;
             }
@@ -457,10 +491,7 @@ fn split_ascii_pieces(text: &str) -> Vec<&[u8]> {
         }
         if !b[i].is_ascii_whitespace() {
             let start = i;
-            while i < b.len()
-                && !b[i].is_ascii_whitespace()
-                && !is_letter(b[i])
-                && !is_digit(b[i])
+            while i < b.len() && !b[i].is_ascii_whitespace() && !is_letter(b[i]) && !is_digit(b[i])
             {
                 i += 1;
             }
@@ -686,6 +717,87 @@ impl TokenPolicy for BudgetedGreedyPolicy {
         let tok = self.inner.sample_bonus(target_logits, argmax_opt)?;
         self.observe_token(tok);
         Ok(tok)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Capturing stochastic policy for the real-pack delivery-path test
+// ---------------------------------------------------------------------------
+
+struct StochasticCapturePolicy {
+    inner: SamplerTokenPolicy,
+    draft_logits: Option<Vec<f32>>,
+    draft_probs: Option<Vec<f64>>,
+    draft_token: Option<u32>,
+    target_logits: Option<Vec<f32>>,
+    verified_draft_probs: Option<Vec<f64>>,
+}
+
+impl StochasticCapturePolicy {
+    fn new(config: SamplerConfig, prompt_ids: &[u32]) -> Result<Self> {
+        Ok(Self {
+            inner: SamplerTokenPolicy::new(config, prompt_ids, BTreeSet::new())?,
+            draft_logits: None,
+            draft_probs: None,
+            draft_token: None,
+            target_logits: None,
+            verified_draft_probs: None,
+        })
+    }
+
+    fn sample_initial(&mut self, logits: &[f32]) -> Result<u32> {
+        self.inner.sample_initial(logits)
+    }
+}
+
+impl TokenPolicy for StochasticCapturePolicy {
+    fn is_greedy(&self) -> bool {
+        self.inner.is_greedy()
+    }
+
+    fn can_use_raw_argmax(&self) -> bool {
+        self.inner.can_use_raw_argmax()
+    }
+
+    fn needs_target_logits(&self, positions: usize) -> bool {
+        self.inner.needs_target_logits(positions)
+    }
+
+    fn max_new_tokens(&self) -> Option<usize> {
+        self.inner.max_new_tokens()
+    }
+
+    fn is_stop_token(&self, token: u32) -> bool {
+        self.inner.is_stop_token(token)
+    }
+
+    fn sample_draft(&mut self, draft_logits: &[f32]) -> Result<(u32, Option<Vec<f64>>)> {
+        let (token, probs) = self.inner.sample_draft(draft_logits)?;
+        if self.draft_logits.is_none() {
+            self.draft_logits = Some(draft_logits.to_vec());
+            self.draft_probs = probs.clone();
+            self.draft_token = Some(token);
+        }
+        Ok((token, probs))
+    }
+
+    fn verify_draft(
+        &mut self,
+        target_logits: &mut [f32],
+        gpu_argmax: Option<u32>,
+        draft_token: u32,
+        draft_probs: Option<&[f64]>,
+    ) -> Result<VerifyStepOutcome> {
+        if self.target_logits.is_none() {
+            self.target_logits = Some(target_logits.to_vec());
+            self.verified_draft_probs = draft_probs.map(<[f64]>::to_vec);
+        }
+        self.inner
+            .verify_draft(target_logits, gpu_argmax, draft_token, draft_probs)
+    }
+
+    fn sample_bonus(&mut self, target_logits: &mut [f32], gpu_argmax: Option<u32>) -> Result<u32> {
+        self.inner.sample_bonus(target_logits, gpu_argmax)
     }
 }
 
@@ -949,8 +1061,7 @@ fn run_bench_child(proc_idx: usize) -> Result<ChildBenchResult> {
     // Thinking (low and high) at depth 2 on decode_1k (256 tokens).
     engine.set_depth(DEFAULT_MTP_DEPTH)?;
     let spec_thinking_low_d2 = run_spec_greedy(&mut engine, &thk_low_ids, GREEDY_TOKENS, &stops)?;
-    let spec_thinking_high_d2 =
-        run_spec_greedy(&mut engine, &thk_high_ids, GREEDY_TOKENS, &stops)?;
+    let spec_thinking_high_d2 = run_spec_greedy(&mut engine, &thk_high_ids, GREEDY_TOKENS, &stops)?;
 
     Ok(ChildBenchResult {
         process_idx: proc_idx,
@@ -1049,26 +1160,65 @@ fn v15_spec_gate() -> Result<()> {
     let stops = stop_set();
 
     // Criterion (b): synthetic chi-square test over 10^4 samples (p >= 0.01).
-    let chi2_cases = run_criterion_b_suite()?;
-    let crit_b_pass = chi2_cases.iter().all(|c| c.pass);
+    let mut chi2_cases = run_criterion_b_suite()?;
+
+    // The embedded default must be exactly the canonical MTPLX ranked set;
+    // compare the complete sets, not only their cardinality.
+    let canonical_frspec_path =
+        Path::new("/tmp/mtplx-clean-v2/mtplx/data/qwen38_code_ranked_64k.npy");
+    let canonical_frspec_external = read_u32_npy(canonical_frspec_path)?;
+    let canonical_frspec_builtin = canonical_frspec_ids()?;
+    ensure!(
+        canonical_frspec_external == canonical_frspec_builtin,
+        "embedded canonical FRSpec set differs from {}",
+        canonical_frspec_path.display()
+    );
 
     // Criterion (a) + (c) + (d) 6-prompt acceptance + determinism on real pack.
     let mut engine = SpecMetalEngine::open(&pack, DEFAULT_MTP_DEPTH)?;
     engine.set_history_policy(MtpHistoryPolicy::Committed);
     let frspec_vocab = engine.frspec_vocab_size();
+    ensure!(
+        frspec_vocab == canonical_frspec_builtin.len(),
+        "engine FRSpec cardinality {frspec_vocab} differs from canonical {}",
+        canonical_frspec_builtin.len()
+    );
 
-    // P3: AR greedy 256 tokens vs Spec greedy 256 tokens (depth 2) + determinism.
-    let p3_ar = run_ar_greedy(engine.trunk_mut(), &p3_ids, GREEDY_TOKENS, &stops, true)?;
-    let p3_spec_1 = run_spec_greedy(&mut engine, &p3_ids, GREEDY_TOKENS, &stops)?;
-    let p3_spec_2 = run_spec_greedy(&mut engine, &p3_ids, GREEDY_TOKENS, &stops)?;
+    // Criterion (a) explicitly compares 256 generated tokens. Ignore stop
+    // tokens in this parity-only branch; acceptance/bench runs below retain
+    // the production stop behavior.
+    let parity_stops = BTreeSet::new();
+    let p3_ar = run_ar_greedy(
+        engine.trunk_mut(),
+        &p3_ids,
+        GREEDY_TOKENS,
+        &parity_stops,
+        true,
+    )?;
+    let p3_spec_1 = run_spec_greedy(&mut engine, &p3_ids, GREEDY_TOKENS, &parity_stops)?;
+    let p3_spec_2 = run_spec_greedy(&mut engine, &p3_ids, GREEDY_TOKENS, &parity_stops)?;
     let p3_deterministic = p3_spec_1.tokens == p3_spec_2.tokens;
     let p3_parity = evaluate_e1b_parity("P3_256", p3_ids.len(), &p3_ar, &p3_spec_1.tokens);
 
     // decode_1k off: AR greedy 256 tokens vs Spec greedy 256 tokens (depth 2).
-    let d1k_ar = run_ar_greedy(engine.trunk_mut(), &off_ids, GREEDY_TOKENS, &stops, true)?;
-    let d1k_spec = run_spec_greedy(&mut engine, &off_ids, GREEDY_TOKENS, &stops)?;
-    let d1k_parity = evaluate_e1b_parity("decode_1k_off_256", off_ids.len(), &d1k_ar, &d1k_spec.tokens);
+    let d1k_ar = run_ar_greedy(
+        engine.trunk_mut(),
+        &off_ids,
+        GREEDY_TOKENS,
+        &parity_stops,
+        true,
+    )?;
+    let d1k_parity_spec = run_spec_greedy(&mut engine, &off_ids, GREEDY_TOKENS, &parity_stops)?;
+    let d1k_parity = evaluate_e1b_parity(
+        "decode_1k_off_256",
+        off_ids.len(),
+        &d1k_ar,
+        &d1k_parity_spec.tokens,
+    );
     let crit_a_pass = p3_parity.pass && d1k_parity.pass && p3_deterministic;
+
+    // Keep the production stop behavior for the acceptance comparison.
+    let d1k_spec = run_spec_greedy(&mut engine, &off_ids, GREEDY_TOKENS, &stops)?;
 
     // Criterion (d) per Emenda E9 §2: >= 4 prompts (6 repo prompts) vs MTPLX (off & thinking low).
     let t1_off_spec = run_spec_greedy(&mut engine, &t1_off_ids, GREEDY_TOKENS, &stops)?;
@@ -1108,8 +1258,8 @@ fn v15_spec_gate() -> Result<()> {
         .map(|(_, s)| s.acceptance_rate)
         .sum::<f64>()
         / our_prompts_low.len() as f64;
-    let mtplx_mean_off = MTPLX_PROMPTS_OFF.iter().map(|(_, v)| *v).sum::<f64>()
-        / MTPLX_PROMPTS_OFF.len() as f64;
+    let mtplx_mean_off =
+        MTPLX_PROMPTS_OFF.iter().map(|(_, v)| *v).sum::<f64>() / MTPLX_PROMPTS_OFF.len() as f64;
     let mtplx_mean_low = MTPLX_PROMPTS_THINKING_LOW
         .iter()
         .map(|(_, v)| *v)
@@ -1241,6 +1391,106 @@ fn v15_spec_gate() -> Result<()> {
         }));
     }
 
+    // Criterion (b), delivered path: exercise the real Metal stochastic draft,
+    // capture the actual target row p and draft row q, then compare the
+    // probability-ratio+residual marginal against p by Monte Carlo sampling.
+    let stochastic_config = SamplerConfig {
+        temperature: 4.0,
+        top_p: 0.95,
+        top_k: 32,
+        min_p: 0.0,
+        presence_penalty: 0.0,
+        frequency_penalty: 0.0,
+        repetition_penalty: 1.0,
+        seed: Some(0x5150_0004),
+    };
+    let mut stochastic_policy = StochasticCapturePolicy::new(stochastic_config.clone(), &p3_ids)?;
+    let stochastic_prefill = LmEngine::prefill(&mut engine, &p3_ids)?;
+    let stochastic_first = stochastic_policy.sample_initial(&stochastic_prefill)?;
+    engine.reset_stats();
+    let stochastic_emitted = engine.spec_step(stochastic_first, &mut stochastic_policy)?;
+    ensure!(
+        !stochastic_emitted.is_empty(),
+        "real stochastic speculative step emitted no token"
+    );
+    let stochastic_draft_logits = stochastic_policy
+        .draft_logits
+        .clone()
+        .context("real stochastic path did not provide draft logits")?;
+    let stochastic_q = stochastic_policy
+        .draft_probs
+        .clone()
+        .context("real stochastic path did not provide draft probabilities")?;
+    let stochastic_target_logits = stochastic_policy
+        .target_logits
+        .clone()
+        .context("real stochastic path did not provide target logits")?;
+    let stochastic_verified_q = stochastic_policy
+        .verified_draft_probs
+        .clone()
+        .context("real stochastic path did not verify a draft distribution")?;
+    ensure!(
+        stochastic_q.len() == stochastic_target_logits.len(),
+        "draft/target vocabulary lengths differ: {} vs {}",
+        stochastic_q.len(),
+        stochastic_target_logits.len()
+    );
+    ensure!(
+        stochastic_verified_q == stochastic_q,
+        "the sampler verified a different q than the draft head produced"
+    );
+    let prompt_usize: Vec<usize> = p3_ids.iter().map(|&token| token as usize).collect();
+    let completion_usize = vec![stochastic_first as usize];
+    let stochastic_p = shaped_distribution(
+        &stochastic_target_logits,
+        &stochastic_config,
+        &prompt_usize,
+        &completion_usize,
+    )?;
+    let stochastic_q_expected = shaped_distribution(
+        &stochastic_draft_logits,
+        &stochastic_config,
+        &prompt_usize,
+        &completion_usize,
+    )?;
+    let stochastic_q_max_error = stochastic_q
+        .iter()
+        .zip(stochastic_q_expected.iter())
+        .map(|(actual, expected)| (actual - expected).abs())
+        .fold(0.0f64, f64::max);
+    ensure!(
+        stochastic_q_max_error < 1e-15,
+        "captured draft q differs from the CPU-shaped draft row: {stochastic_q_max_error:.3e}"
+    );
+    ensure!(
+        stochastic_q
+            .iter()
+            .filter(|&&probability| probability > 0.0)
+            .count()
+            > 1,
+        "real stochastic draft q is degenerate"
+    );
+    for (token, &probability) in stochastic_q.iter().enumerate() {
+        if probability > 0.0 {
+            ensure!(
+                canonical_frspec_builtin
+                    .binary_search(&(token as u32))
+                    .is_ok(),
+                "stochastic draft q has non-zero mass outside the canonical FRSpec support: {token}"
+            );
+        }
+    }
+    let pack_real_chi2 = run_chi2_case(
+        "pack_real_stochastic",
+        &stochastic_p,
+        &stochastic_q,
+        CHI2_SAMPLES,
+        0x5150_0005,
+    )?;
+    chi2_cases.push(pack_real_chi2.clone());
+    let crit_b_pass = chi2_cases.iter().all(|case| case.pass);
+    let pack_real_acceptance = engine.stats().acceptance_rate();
+
     drop(engine);
 
     // Criterion (e): N=3 independent subprocesses with thermal cooldown pause (Emenda E9 §4).
@@ -1266,7 +1516,10 @@ fn v15_spec_gate() -> Result<()> {
             .env(CHILD_OUT_ENV, &tmp)
             .status()
             .with_context(|| format!("spawn V15 bench child {idx}"))?;
-        ensure!(status.success(), "V15 bench child {idx} exited with {status}");
+        ensure!(
+            status.success(),
+            "V15 bench child {idx} exited with {status}"
+        );
         let res: ChildBenchResult = serde_json::from_slice(&fs::read(&tmp)?)?;
         let _ = fs::remove_file(&tmp);
         println!(
@@ -1440,6 +1693,17 @@ fn v15_spec_gate() -> Result<()> {
                 "p_min": CHI2_P_MIN,
                 "samples": CHI2_SAMPLES,
                 "cases": chi2_cases,
+                "canonical_frspec": {
+                    "path": canonical_frspec_path.display().to_string(),
+                    "count": canonical_frspec_external.len(),
+                    "exact_set_match": canonical_frspec_external == canonical_frspec_builtin,
+                },
+                "pack_real_stochastic": {
+                    "acceptance_rate": pack_real_acceptance,
+                    "emitted_tokens": stochastic_emitted.len(),
+                    "q_max_error_vs_cpu_shaped": stochastic_q_max_error,
+                    "chi2": pack_real_chi2,
+                },
             },
             "c_thinking_budget": {
                 "pass": crit_c_pass,
@@ -1569,7 +1833,12 @@ fn v15_spec_gate() -> Result<()> {
         p3_deterministic,
         crit_a_pass
     );
-    println!("  (b) Sampling chi2 (10^4, p>=0.01): {}", crit_b_pass);
+    println!(
+        "  (b) Sampling chi2 (10^4, p>=0.01): {} | canonical FRSpec exact=true ({}) | pack-real acc={:.4}",
+        crit_b_pass,
+        canonical_frspec_builtin.len(),
+        pack_real_acceptance
+    );
     println!(
         "  (c) Thinking budget (caps={BUDGET_CAPS:?}): {}",
         crit_c_pass
@@ -1591,7 +1860,11 @@ fn v15_spec_gate() -> Result<()> {
     for ((name, s), (_, m)) in our_prompts_off.iter().zip(MTPLX_PROMPTS_OFF.iter()) {
         println!(
             "      off  {name:10}: ours={:.4} ({}/{}) vs MTPLX={:.4} ({:.3}x)",
-            s.acceptance_rate, s.accepted_drafts, s.drafted, m, s.acceptance_rate / m
+            s.acceptance_rate,
+            s.accepted_drafts,
+            s.drafted,
+            m,
+            s.acceptance_rate / m
         );
     }
     for ((name, s), (_, m)) in our_prompts_low
@@ -1600,7 +1873,11 @@ fn v15_spec_gate() -> Result<()> {
     {
         println!(
             "      low  {name:10}: ours={:.4} ({}/{}) vs MTPLX={:.4} ({:.3}x)",
-            s.acceptance_rate, s.accepted_drafts, s.drafted, m, s.acceptance_rate / m
+            s.acceptance_rate,
+            s.accepted_drafts,
+            s.drafted,
+            m,
+            s.acceptance_rate / m
         );
     }
     println!(
@@ -1610,10 +1887,16 @@ fn v15_spec_gate() -> Result<()> {
         decode_tok_s_off / ar_off_tok_s.max(1e-9),
         crit_e_pass
     );
-    println!("  Depth sweep (off): {}", serde_json::to_string(&depth_sweep_json)?);
+    println!(
+        "  Depth sweep (off): {}",
+        serde_json::to_string(&depth_sweep_json)?
+    );
     println!("V15 gate: {}", if all_pass { "PASS" } else { "FAIL" });
 
-    ensure!(crit_a_pass, "Criterion (a) failed: P3={p3_parity:?}, d1k={d1k_parity:?}, det={p3_deterministic}");
+    ensure!(
+        crit_a_pass,
+        "Criterion (a) failed: P3={p3_parity:?}, d1k={d1k_parity:?}, det={p3_deterministic}"
+    );
     ensure!(crit_b_pass, "Criterion (b) chi2 failed: {chi2_cases:?}");
     ensure!(crit_c_pass, "Criterion (c) thinking budget failed");
     ensure!(

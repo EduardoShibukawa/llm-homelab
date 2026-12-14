@@ -235,10 +235,7 @@ impl ChatCodec for TestCodec {
     }
 
     fn decode_token(&self, token: u32) -> Result<Vec<u8>> {
-        self.generated
-            .lock()
-            .expect("generated lock")
-            .push(token);
+        self.generated.lock().expect("generated lock").push(token);
         let bytes = match token {
             THINK_OPEN_ID => b"<think>".to_vec(),
             THINK_CLOSE_ID => b"</think>".to_vec(),
@@ -404,7 +401,10 @@ async fn spec_engine_matches_ar_for_non_stream_and_sse() {
     let (spec_status, spec_body) = post_json(spec.app, req.clone()).await;
     assert_eq!(ar_status, StatusCode::OK);
     assert_eq!(spec_status, StatusCode::OK);
-    assert_eq!(ar_body["choices"][0]["message"], spec_body["choices"][0]["message"]);
+    assert_eq!(
+        ar_body["choices"][0]["message"],
+        spec_body["choices"][0]["message"]
+    );
     assert_eq!(ar_body["usage"], spec_body["usage"]);
     assert_eq!(
         *ar.generated.lock().unwrap(),
@@ -482,8 +482,7 @@ async fn spec_thinking_budget_is_identical_to_ar_across_positions_and_depths() {
             assert_eq!(s1, StatusCode::OK);
             assert_eq!(s2, StatusCode::OK);
             assert_eq!(
-                ar_body["choices"][0]["message"],
-                spec_body["choices"][0]["message"],
+                ar_body["choices"][0]["message"], spec_body["choices"][0]["message"],
                 "depth={depth} budget={budget}"
             );
             assert_eq!(
@@ -491,8 +490,7 @@ async fn spec_thinking_budget_is_identical_to_ar_across_positions_and_depths() {
                 "depth={depth} budget={budget}"
             );
             assert_eq!(
-                spec_body["usage"]["completion_tokens_details"]["reasoning_tokens"],
-                budget,
+                spec_body["usage"]["completion_tokens_details"]["reasoning_tokens"], budget,
                 "depth={depth} budget={budget}"
             );
             assert_eq!(
@@ -548,7 +546,10 @@ async fn spec_penalties_are_never_skipped_and_match_ar() {
         *ar.generated.lock().unwrap(),
         *spec.generated.lock().unwrap()
     );
-    assert_eq!(ar_body["choices"][0]["message"], spec_body["choices"][0]["message"]);
+    assert_eq!(
+        ar_body["choices"][0]["message"],
+        spec_body["choices"][0]["message"]
+    );
     assert!(spec.spec_calls.load(Ordering::Relaxed) > 0);
 }
 
@@ -587,8 +588,7 @@ async fn spec_stop_token_at_every_position_matches_ar() {
         assert_eq!(ar_body["choices"][0]["finish_reason"], "stop");
         assert_eq!(spec_body["choices"][0]["finish_reason"], "stop");
         assert_eq!(
-            ar_body["choices"][0]["message"],
-            spec_body["choices"][0]["message"],
+            ar_body["choices"][0]["message"], spec_body["choices"][0]["message"],
             "stop_pos={stop_pos}"
         );
         assert_eq!(ar_body["usage"], spec_body["usage"], "stop_pos={stop_pos}");
@@ -699,6 +699,16 @@ fn v15_spec_server_metal_budget_and_greedy_parity() -> Result<()> {
         "thinking_budget": 16,
         "stream": false
     });
+    let stochastic_req = json!({
+        "model": DEFAULT_MODEL_ID,
+        "messages": [{"role": "user", "content": "Name three primary colors."}],
+        "temperature": 1.0,
+        "top_k": 50,
+        "seed": 7,
+        "max_tokens": 24,
+        "enable_thinking": false,
+        "stream": false
+    });
 
     // Run AR server (LLMH_MTP_DEPTH=0)
     let started = Instant::now();
@@ -713,6 +723,7 @@ fn v15_spec_server_metal_budget_and_greedy_parity() -> Result<()> {
     ensure!(banner_spec.contains("(metal)") && banner_spec.contains("mtp_depth=2"));
     let spec_greedy = http_post(addr_spec, &greedy_req)?;
     let spec_budget = http_post(addr_spec, &budget_req)?;
+    let spec_stochastic = http_post(addr_spec, &stochastic_req)?;
     drop(guard_spec);
 
     ensure!(
@@ -729,8 +740,22 @@ fn v15_spec_server_metal_budget_and_greedy_parity() -> Result<()> {
         "expected exactly 16 reasoning tokens, got: {}",
         spec_budget["usage"]
     );
+    let stochastic_text = spec_stochastic["choices"][0]["message"]["content"]
+        .as_str()
+        .unwrap_or_default();
+    ensure!(
+        !stochastic_text.is_empty(),
+        "real Metal stochastic speculative request returned no text: {spec_stochastic}"
+    );
+    ensure!(
+        spec_stochastic["usage"]["completion_tokens"]
+            .as_u64()
+            .unwrap_or_default()
+            > 0,
+        "real Metal stochastic speculative request consumed no completion tokens: {spec_stochastic}"
+    );
     println!(
-        "V15 server Metal parity + thinking budget PASS in {:.2}s",
+        "V15 server Metal parity + thinking budget + stochastic path PASS in {:.2}s",
         started.elapsed().as_secs_f64()
     );
     Ok(())

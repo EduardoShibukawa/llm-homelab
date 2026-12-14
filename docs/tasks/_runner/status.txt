@@ -274,3 +274,4 @@
 12-13 21:10 AUTOPILOT start: V15:judge V16a
 12-13 21:10 V15 judge (autopilot #1)
 12-13 22:02 V15 judge FAIL (autopilot #1)
+12-13 22:02 V15 worker (autopilot #2)

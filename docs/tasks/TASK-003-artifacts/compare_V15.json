@@ -14,7 +14,7 @@
         "matched_prefix": 7,
         "pass": true,
         "prompt_tokens": 1026,
-        "spec_len": 202
+        "spec_len": 256
       },
       "p3": {
         "ar_len": 256,
@@ -35,6 +35,11 @@
       "pass": true
     },
     "b_sampling_chi2": {
+      "canonical_frspec": {
+        "count": 65536,
+        "exact_set_match": true,
+        "path": "/tmp/mtplx-clean-v2/mtplx/data/qwen38_code_ranked_64k.npy"
+      },
       "cases": [
         {
           "accept_rate": 0.7188,
@@ -65,9 +70,34 @@
           "p_value": 0.10412368159460765,
           "pass": true,
           "samples": 10000
+        },
+        {
+          "accept_rate": 0.5093,
+          "chi2": 30.11657359436095,
+          "df": 31,
+          "max_marginal_err_vs_target": 1.1102230246251565e-16,
+          "name": "pack_real_stochastic",
+          "p_value": 0.5112820004877123,
+          "pass": true,
+          "samples": 10000
         }
       ],
       "p_min": 0.01,
+      "pack_real_stochastic": {
+        "acceptance_rate": 0.5,
+        "chi2": {
+          "accept_rate": 0.5093,
+          "chi2": 30.11657359436095,
+          "df": 31,
+          "max_marginal_err_vs_target": 1.1102230246251565e-16,
+          "name": "pack_real_stochastic",
+          "p_value": 0.5112820004877123,
+          "pass": true,
+          "samples": 10000
+        },
+        "emitted_tokens": 2,
+        "q_max_error_vs_cpu_shaped": 0.0
+      },
       "pass": true,
       "samples": 10000
     },
@@ -287,11 +317,11 @@
       "thinking_low_vs_mtplx_ratio": 0.9741613153800132
     },
     "e_decode_speed": {
-      "ar_off_tok_s": 66.27369110618555,
-      "decode_tok_s_off": 98.58270804124068,
+      "ar_off_tok_s": 66.77546921960196,
+      "decode_tok_s_off": 98.83026878575645,
       "limit_tok_s": 96.0,
       "pass": true,
-      "speedup_over_ar": 1.487508940512891
+      "speedup_over_ar": 1.4800385521925286
     }
   },
   "on_ac_power": true,
