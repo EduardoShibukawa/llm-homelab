@@ -100,7 +100,7 @@ impl ScheduledPlan {
                     dispatch.params[3] = n_blocks as u32;
                     dispatch.params[5] = pos;
                     dispatch.shape = DispatchShape::linear(
-                        n_blocks.div_ceil(k_index::INDEX_THREADS).max(1),
+                        n_blocks.div_ceil(k_index::INDEX_SCORE_BLOCKS_PER_TG).max(1),
                         k_index::INDEX_THREADS,
                     );
                 }
@@ -173,8 +173,11 @@ pub fn kernel_rw_mask(kernel_name: &str, num_buffers: usize, params: &[u32]) -> 
         k_attn::KERNEL_SPLIT_Q_GATE => (0b001, 0b110),
         k_attn::KERNEL_ROPE_PARTIAL => (0b101, 0b010), // 0:x, 1:y(W), 2:tables
         k_attn::KERNEL_KV_APPEND => (0b0011, 0b1100),  // 0:k, 1:v, 2:keys(W), 3:values(W)
-        k_attn::KERNEL_SDPA_VECTOR | k_attn::KERNEL_SDPA_2PASS_COMBINE => (0b0111, 0b1000),
+        k_attn::KERNEL_SDPA_VECTOR
+        | k_attn::KERNEL_SDPA_2PASS_COMBINE
+        | k_attn::KERNEL_ATTN_SPARSE_2PASS_2 => (0b0111, 0b1000),
         k_attn::KERNEL_ATTN_SPARSE => (0b110111, 0b01000),
+        k_attn::KERNEL_ATTN_SPARSE_2PASS_1 => (0b1100_0111, 0b0011_1000),
         k_attn::KERNEL_SDPA_2PASS => (0b00_0111, 0b11_1000),
         k_attn::KERNEL_OUTPUT_GATE => (0b011, 0b100),
 
@@ -184,6 +187,7 @@ pub fn kernel_rw_mask(kernel_name: &str, num_buffers: usize, params: &[u32]) -> 
         k_index::KERNEL_TOPK | k_index::KERNEL_TOPK_PARALLEL => (0b001, 0b110),
         k_index::KERNEL_SPLIT_QK => (0b001, 0b110),
         k_index::KERNEL_PREPARE => (0b011, 0b100),
+        k_index::KERNEL_PREP_POOL => (0b01_0111, 0b11_1000),
 
         // V2a / V2b MoE
         k_gather::KERNEL_ROUTER_SOFTMAX | blk_moe::KERNEL_REPEAT_ROW => (0b01, 0b10),
@@ -249,9 +253,12 @@ fn pos_patch_spec(kernel_name: &str, index_ratio: usize) -> Option<(usize, PosPa
     match kernel_name {
         k_attn::KERNEL_KV_APPEND => Some((1, PosPatchKind::Pos0)),
         k_attn::KERNEL_SDPA_VECTOR | k_attn::KERNEL_SDPA_2PASS => Some((2, PosPatchKind::Pos0)),
-        k_attn::KERNEL_ATTN_SPARSE => Some((2, PosPatchKind::Pos0Plus1)),
+        k_attn::KERNEL_ATTN_SPARSE | k_attn::KERNEL_ATTN_SPARSE_2PASS_1 => {
+            Some((2, PosPatchKind::Pos0Plus1))
+        }
         k_index::KERNEL_SPLIT_QK => Some((3, PosPatchKind::Pos0)),
         k_index::KERNEL_PREPARE => Some((4, PosPatchKind::Pos0)),
+        k_index::KERNEL_PREP_POOL => Some((0, PosPatchKind::Pos0)),
         k_index::KERNEL_POOL => Some((0, PosPatchKind::IndexPool)),
         k_index::KERNEL_SCORE => Some((5, PosPatchKind::IndexScore)),
         k_index::KERNEL_TOPK_PARALLEL => Some((1, PosPatchKind::IndexTopk { ratio: index_ratio })),
@@ -600,6 +607,7 @@ pub struct FusionStats {
     pub moe_gate_up: usize,
     pub moe_shared: usize,
     pub lm_head_argmax: usize,
+    pub index_prep_pool: usize,
     pub dispatches_before: usize,
     pub dispatches_after: usize,
 }
@@ -968,6 +976,49 @@ pub fn fuse_captured_dispatches(
             continue;
         }
 
+        // 8. T-IDX indexer: split_qk + prepare + pool (3 -> 1) em M=1.
+        if config.index_prep_pool
+            && i + 3 <= len
+            && captured[i].kernel_name == k_index::KERNEL_SPLIT_QK
+            && captured[i].params.first() == Some(&1)
+            && captured[i + 1].kernel_name == k_index::KERNEL_PREPARE
+            && buf_eq(&captured[i + 1].buffers[0], &captured[i].buffers[1])
+            && captured[i + 1].params.get(2) == Some(&128)
+            && captured[i + 1].params.get(3) == Some(&64)
+            && captured[i + 2].kernel_name == k_index::KERNEL_POOL
+            && buf_eq(&captured[i + 2].buffers[0], &captured[i].buffers[2])
+            && captured[i + 2].params.get(2) == Some(&128)
+            && captured[i + 2].params.get(3) == Some(&64)
+        {
+            let n_heads = captured[i].params[1];
+            let head_dim = captured[i].params[2];
+            let rotary_dim = captured[i + 1].params[3];
+            let ratio = captured[i + 2].params[1];
+            let rope_theta = captured[i + 1].params[5];
+            let eps = captured[i + 1].params[6];
+            out.push(CapturedDispatch {
+                kernel_name: k_index::KERNEL_PREP_POOL.to_string(),
+                pipeline: pipelines.get(&PipelineKey::new(k_index::KERNEL_PREP_POOL))?.state,
+                buffers: vec![
+                    captured[i].buffers[0].clone(),     // qk
+                    captured[i + 1].buffers[1].clone(), // q_norm_w
+                    captured[i + 2].buffers[1].clone(), // k_norm_w
+                    captured[i + 1].buffers[2].clone(), // q_out
+                    captured[i].buffers[2].clone(),     // raw_keys (RW)
+                    captured[i + 2].buffers[2].clone(), // pooled
+                ],
+                params: vec![0, n_heads, head_dim, rotary_dim, ratio, rope_theta, eps],
+                first_param_index: 6,
+                shape: DispatchShape::linear(
+                    n_heads as usize + 1,
+                    k_index::INDEX_SIMD_THREADS,
+                ),
+            });
+            stats.index_prep_pool += 1;
+            i += 3;
+            continue;
+        }
+
         out.push(captured[i].clone());
         i += 1;
     }
@@ -1020,6 +1071,7 @@ impl DecodePlan {
             &rope_views,
             &ple_slots,
             qsa_layer_count,
+            fusion_stats.index_prep_pool,
         )?;
         let rope_cache = precompute_rope_tables(max_context);
 
@@ -1049,6 +1101,7 @@ impl DecodePlan {
         rope_views: &[BufView; 2],
         ple_slots: &[PlePlanSlot],
         qsa_layer_count: usize,
+        fused_index_prep_pool: usize,
     ) -> Result<([ScheduledPlan; 2], [ScheduledPlan; 2], ScheduledPlan, ScheduledPlan)> {
         let captured_2pass = if two_pass_pairs.is_empty() {
             fused_1pass.to_vec()
@@ -1067,9 +1120,10 @@ impl DecodePlan {
             plan_2pass_slot0.unknown_kernels
         );
         // Denso: KV_APPEND + SDPA (2 por camada QSA).
-        // Indexer: KV_APPEND + split_qk + prepare + pool + score + topk_parallel + attn_sparse (7 por camada QSA).
+        // Indexer: KV_APPEND + split_qk + prepare + pool + score + topk_parallel + attn_sparse (7 por camada QSA,
+        // reduzido em 2 por camada quando `index_prep_pool` funde split_qk + prepare + pool).
         let expected_patches = if two_pass_pairs.is_empty() && qsa_layer_count > 0 {
-            qsa_layer_count * 7
+            qsa_layer_count * 7 - fused_index_prep_pool * 2
         } else {
             qsa_layer_count * 2
         };
@@ -1119,6 +1173,7 @@ impl DecodePlan {
             &self.rope_views,
             &self.ple_slots,
             self.qsa_layer_count,
+            fusion_stats.index_prep_pool,
         )?;
         self.fusion_config = config;
         self.fusion_stats = fusion_stats;
@@ -1430,6 +1485,8 @@ mod tests {
             k_attn::KERNEL_SDPA_2PASS,
             k_attn::KERNEL_SDPA_2PASS_COMBINE,
             k_attn::KERNEL_ATTN_SPARSE,
+            k_attn::KERNEL_ATTN_SPARSE_2PASS_1,
+            k_attn::KERNEL_ATTN_SPARSE_2PASS_2,
             k_attn::KERNEL_OUTPUT_GATE,
             k_index::KERNEL_POOL,
             k_index::KERNEL_SCORE,
@@ -1437,6 +1494,7 @@ mod tests {
             k_index::KERNEL_TOPK_PARALLEL,
             k_index::KERNEL_SPLIT_QK,
             k_index::KERNEL_PREPARE,
+            k_index::KERNEL_PREP_POOL,
             k_gather::KERNEL_ROUTER_SOFTMAX,
             k_gather::KERNEL_ROUTER_TOPK,
             k_gather::KERNEL_ROUTER_NORM,

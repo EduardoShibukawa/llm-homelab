@@ -25,12 +25,17 @@ pub const KERNEL_TOPK: &str = "k_index_topk";
 pub const KERNEL_TOPK_PARALLEL: &str = "k_index_topk_parallel";
 pub const KERNEL_SPLIT_QK: &str = "k_index_split_qk";
 pub const KERNEL_PREPARE: &str = "k_index_prepare";
+pub const KERNEL_PREP_POOL: &str = "k_index_prep_pool";
 
 /// Teto do top-k do kernel (tamanho do array em memória de threadgroup).
 pub const MAX_TOP_K: usize = 512;
 
-/// Threads por despacho dos kernels de pooling e pontuação.
+/// Threads por despacho dos kernels de separação e pontuação.
 pub const INDEX_THREADS: usize = 128;
+/// Blocos pontuados por threadgroup em `k_index_score` (4 SGs × 8 blocos).
+pub const INDEX_SCORE_BLOCKS_PER_TG: usize = 32;
+/// Threads por bloco/cabeça em `k_index_pool`, `k_index_prepare` e `k_index_prep_pool`.
+pub const INDEX_SIMD_THREADS: usize = 32;
 
 pub fn pool_key() -> PipelineKey {
     PipelineKey::new(KERNEL_POOL)
@@ -129,7 +134,7 @@ pub fn pool_blocks_at(
         pooled.elements(),
         end_blocks * dims.head_dim
     );
-    let groups = n_blocks.div_ceil(INDEX_THREADS).max(1);
+    let groups = n_blocks.max(1);
     rec.dispatch(
         &pool_key(),
         &[
@@ -147,7 +152,7 @@ pub fn pool_blocks_at(
             block_offset as u32,
         ],
         3,
-        DispatchShape::linear(groups, INDEX_THREADS),
+        DispatchShape::linear(groups, INDEX_SIMD_THREADS),
     )
 }
 
@@ -193,8 +198,8 @@ fn score_blocks_allow_empty(
         scores.elements(),
         rows * n_blocks
     );
-    let threads = rows * n_blocks;
-    let groups = threads.div_ceil(INDEX_THREADS).max(1);
+    let tg_per_row = n_blocks.div_ceil(INDEX_SCORE_BLOCKS_PER_TG).max(1);
+    let groups = rows * tg_per_row;
     rec.dispatch(
         &score_key(),
         &[
@@ -670,7 +675,6 @@ pub fn prepare_queries(
         dims.head_dim * 2
     );
     let total = rows * dims.n_heads;
-    let groups = total.div_ceil(INDEX_THREADS);
     rec.dispatch(
         &prepare_key(),
         &[
@@ -688,7 +692,7 @@ pub fn prepare_queries(
             dims.rms_eps.to_bits(),
         ],
         3,
-        DispatchShape::linear(groups, INDEX_THREADS),
+        DispatchShape::linear(total, INDEX_SIMD_THREADS),
     )
 }
 
@@ -770,6 +774,7 @@ mod tests {
             KERNEL_TOPK_PARALLEL,
             KERNEL_SPLIT_QK,
             KERNEL_PREPARE,
+            KERNEL_PREP_POOL,
         ] {
             assert!(
                 KERNEL_SOURCE.contains(&format!("kernel void {name}(")),

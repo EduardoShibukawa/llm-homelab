@@ -547,12 +547,17 @@ mod context_cap_tests {
     }
 
     #[test]
-    fn a_larger_cap_is_held_at_the_kernel_limit_until_idxb() {
+    fn a_larger_cap_is_held_at_the_kernel_limit() {
+        // 8192 com indexer: dentro do teto do kernel (LONG_CONTEXT=32768).
         let cap = ContextCap::parse(Some("8192"), Some("1")).expect("indexer ligado");
         assert_eq!(cap.requested, 8192);
         assert!(cap.indexer);
-        // O kernel ainda só aloca até 2048: o efetivo não passa daí.
-        assert_eq!(cap.effective_limit(65_536), KERNEL_CONTEXT_LIMIT);
+        assert_eq!(cap.effective_limit(65_536), 8192);
+        // Acima do teto do kernel: o efetivo fica preso a LONG_CONTEXT.
+        assert_eq!(
+            ContextCap::parse(Some("65536"), Some("1")).unwrap().effective_limit(65_536),
+            KERNEL_CONTEXT_LIMIT
+        );
         assert_eq!(ContextCap::parse(Some("1024"), Some("1")).unwrap().effective_limit(65_536), 1024);
         // O motor também limita: o menor vence.
         assert_eq!(ContextCap::parse(Some("1024"), None).unwrap().effective_limit(512), 512);

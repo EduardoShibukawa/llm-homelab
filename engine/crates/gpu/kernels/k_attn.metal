@@ -919,19 +919,13 @@ inline void attn_sparse_token_value(
     }
 }
 
-/// Atenção esparsa: cada consulta lê só os blocos escolhidos pelo indexer mais
-/// a cauda incompleta.
-///
-/// Um threadgroup (um simdgroup, 32 lanes) por `(linha, cabeça)`. Cada lane
-/// segura `QSA_DIMS_PER_LANE` dimensões; o escore de um token é o `simd_sum`
-/// das parciais. O softmax é online (máximo e normalizador correntes, saída
-/// rescalada quando o máximo sobe), então uma passagem só sobre os tokens
-/// visíveis resolve.
-///
-/// A ordem de leitura é a dos ids crescentes do bloco e, dentro do bloco, a
-/// dos tokens crescentes. Com todos os blocos escolhidos o resultado não é
-/// bit-idêntico ao caminho denso (o denso soma o escore em ordem 0..255 num
-/// thread só), mas é o mesmo valor até arredondamento.
+/// Partições do `k_attn_sparse_2pass` (32 partições × 2 KV = 64 TGs × 8 SGs
+/// = 512 SGs saturando os 40 cores do M3 Max com carregamento cooperativo GQA-8).
+constant constexpr uint QSA_SPARSE_2PASS_PARTS = 32;
+
+/// Atenção esparsa (1-pass, usada para `rows > 1` no prefill em lote ou sem scratch):
+/// cada consulta lê só os blocos escolhidos pelo indexer mais a cauda incompleta,
+/// com cargas vetorizadas `uint4` e softmax online por bloco de 4 tokens.
 kernel void k_attn_sparse(
     device const float* q [[buffer(0)]],
     device const uint32_t* kcache [[buffer(1)]],
@@ -954,95 +948,477 @@ kernel void k_attn_sparse(
     const uint kv_head = (head * kv_heads) / heads;
     const uint dim0 = lane * QSA_DIMS_PER_LANE;
     const uint q_base = tgid * QSA_HEAD_DIM;
-    const uint kv_offset = kv_head * QSA_HEAD_DIM;
-    const uint kv_stride = kv_heads * QSA_HEAD_DIM;
+    const uint kv_offset_w = (kv_head * QSA_HEAD_DIM) >> 1;
+    const uint kv_stride_w = (kv_heads * QSA_HEAD_DIM) >> 1;
+    const uint lane_w = dim0 >> 1;
 
     // Tokens visíveis da linha e a primeira posição da cauda incompleta.
     const uint visible = kv_len - q_len + row + 1u;
     const uint complete_blocks = visible / ratio;
     const uint tail_start = complete_blocks * ratio;
 
-    float q_lane[QSA_DIMS_PER_LANE];
-    for (uint j = 0u; j < QSA_DIMS_PER_LANE; ++j) {
-        q_lane[j] = scale * q[q_base + dim0 + j];
-    }
+    const float4 q0 = *reinterpret_cast<device const float4*>(q + q_base + dim0);
+    const float4 q1 = *reinterpret_cast<device const float4*>(q + q_base + dim0 + 4u);
+    const float q_lane[QSA_DIMS_PER_LANE] = {
+        scale * q0.x, scale * q0.y, scale * q0.z, scale * q0.w,
+        scale * q1.x, scale * q1.y, scale * q1.z, scale * q1.w,
+    };
 
-    float accumulator[QSA_DIMS_PER_LANE];
-    for (uint j = 0u; j < QSA_DIMS_PER_LANE; ++j) {
-        accumulator[j] = 0.0f;
-    }
+    float accumulator[QSA_DIMS_PER_LANE] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
     float running_max = -INFINITY;
     float running_sum = 0.0f;
 
     const device uint* row_ids = block_ids + row * top_k;
     const device uint* row_valid = block_valid + row * top_k;
 
-    // 1. Blocos escolhidos, em ordem crescente de id (a lista já vem ordenada).
-    for (uint slot = 0u; slot < top_k; ++slot) {
-        if (row_valid[slot] == 0u) {
-            continue;
-        }
-        const uint blk = row_ids[slot];
-        if (blk >= complete_blocks) {
-            continue;
-        }
-        const uint first = blk * ratio;
-        for (uint t = first; t < first + ratio; ++t) {
-            float key[QSA_DIMS_PER_LANE];
-            attn_load8(kcache, t * kv_stride + kv_offset + dim0, key);
-            float partial = 0.0f;
-            #pragma unroll
-            for (uint j = 0u; j < QSA_DIMS_PER_LANE; ++j) {
-                partial += q_lane[j] * key[j];
+    // 1. Blocos escolhidos, em ordem crescente de id (válidos sempre vêm primeiro).
+    if (ratio == 4u) {
+        for (uint slot = 0u; slot < top_k; ++slot) {
+            if (row_valid[slot] == 0u) {
+                break;
             }
-            const float score = simd_sum(partial);
-            if (score > running_max) {
-                const float factor = exp(running_max - score);
+            const uint blk = row_ids[slot];
+            if (blk >= complete_blocks) {
+                continue;
+            }
+            const uint first = blk * 4u;
+            float s[4];
+            #pragma unroll
+            for (uint b = 0u; b < 4u; ++b) {
+                const uint4 kw = *reinterpret_cast<device const uint4*>(
+                    kcache + (first + b) * kv_stride_w + kv_offset_w + lane_w);
+                float partial = 0.0f;
+                partial += q_lane[0] * as_type<float>(kw.x << 16);
+                partial += q_lane[1] * as_type<float>(kw.x & 0xFFFF0000u);
+                partial += q_lane[2] * as_type<float>(kw.y << 16);
+                partial += q_lane[3] * as_type<float>(kw.y & 0xFFFF0000u);
+                partial += q_lane[4] * as_type<float>(kw.z << 16);
+                partial += q_lane[5] * as_type<float>(kw.z & 0xFFFF0000u);
+                partial += q_lane[6] * as_type<float>(kw.w << 16);
+                partial += q_lane[7] * as_type<float>(kw.w & 0xFFFF0000u);
+                s[b] = simd_sum(partial);
+            }
+            const float bmax = max(max(s[0], s[1]), max(s[2], s[3]));
+            if (bmax > running_max) {
+                const float factor = (running_max > -INFINITY)
+                    ? metal::precise::exp(running_max - bmax)
+                    : 0.0f;
                 running_sum *= factor;
+                #pragma unroll
                 for (uint j = 0u; j < QSA_DIMS_PER_LANE; ++j) {
                     accumulator[j] *= factor;
                 }
-                running_max = score;
-                running_sum += 1.0f;
-                attn_sparse_token_value(vcache, t * kv_stride + kv_offset + dim0, 1.0f, accumulator);
-            } else {
-                const float weight = exp(score - running_max);
+                running_max = bmax;
+            }
+            const float w0 = metal::precise::exp(s[0] - running_max);
+            const float w1 = metal::precise::exp(s[1] - running_max);
+            const float w2 = metal::precise::exp(s[2] - running_max);
+            const float w3 = metal::precise::exp(s[3] - running_max);
+            running_sum += (w0 + w1) + (w2 + w3);
+            const float ws[4] = {w0, w1, w2, w3};
+            #pragma unroll
+            for (uint b = 0u; b < 4u; ++b) {
+                const float wb = ws[b];
+                const uint4 vw = *reinterpret_cast<device const uint4*>(
+                    vcache + (first + b) * kv_stride_w + kv_offset_w + lane_w);
+                accumulator[0] += wb * as_type<float>(vw.x << 16);
+                accumulator[1] += wb * as_type<float>(vw.x & 0xFFFF0000u);
+                accumulator[2] += wb * as_type<float>(vw.y << 16);
+                accumulator[3] += wb * as_type<float>(vw.y & 0xFFFF0000u);
+                accumulator[4] += wb * as_type<float>(vw.z << 16);
+                accumulator[5] += wb * as_type<float>(vw.z & 0xFFFF0000u);
+                accumulator[6] += wb * as_type<float>(vw.w << 16);
+                accumulator[7] += wb * as_type<float>(vw.w & 0xFFFF0000u);
+            }
+        }
+    } else {
+        for (uint slot = 0u; slot < top_k; ++slot) {
+            if (row_valid[slot] == 0u) {
+                break;
+            }
+            const uint blk = row_ids[slot];
+            if (blk >= complete_blocks) {
+                continue;
+            }
+            const uint first = blk * ratio;
+            for (uint t = first; t < first + ratio; ++t) {
+                const uint4 kw = *reinterpret_cast<device const uint4*>(
+                    kcache + t * kv_stride_w + kv_offset_w + lane_w);
+                float partial = 0.0f;
+                partial += q_lane[0] * as_type<float>(kw.x << 16);
+                partial += q_lane[1] * as_type<float>(kw.x & 0xFFFF0000u);
+                partial += q_lane[2] * as_type<float>(kw.y << 16);
+                partial += q_lane[3] * as_type<float>(kw.y & 0xFFFF0000u);
+                partial += q_lane[4] * as_type<float>(kw.z << 16);
+                partial += q_lane[5] * as_type<float>(kw.z & 0xFFFF0000u);
+                partial += q_lane[6] * as_type<float>(kw.w << 16);
+                partial += q_lane[7] * as_type<float>(kw.w & 0xFFFF0000u);
+                const float score = simd_sum(partial);
+                float weight;
+                if (score > running_max) {
+                    const float factor = (running_max > -INFINITY)
+                        ? metal::precise::exp(running_max - score)
+                        : 0.0f;
+                    running_sum *= factor;
+                    #pragma unroll
+                    for (uint j = 0u; j < QSA_DIMS_PER_LANE; ++j) {
+                        accumulator[j] *= factor;
+                    }
+                    running_max = score;
+                    weight = 1.0f;
+                } else {
+                    weight = metal::precise::exp(score - running_max);
+                }
                 running_sum += weight;
-                attn_sparse_token_value(vcache, t * kv_stride + kv_offset + dim0, weight, accumulator);
+                const uint4 vw = *reinterpret_cast<device const uint4*>(
+                    vcache + t * kv_stride_w + kv_offset_w + lane_w);
+                accumulator[0] += weight * as_type<float>(vw.x << 16);
+                accumulator[1] += weight * as_type<float>(vw.x & 0xFFFF0000u);
+                accumulator[2] += weight * as_type<float>(vw.y << 16);
+                accumulator[3] += weight * as_type<float>(vw.y & 0xFFFF0000u);
+                accumulator[4] += weight * as_type<float>(vw.z << 16);
+                accumulator[5] += weight * as_type<float>(vw.z & 0xFFFF0000u);
+                accumulator[6] += weight * as_type<float>(vw.w << 16);
+                accumulator[7] += weight * as_type<float>(vw.w & 0xFFFF0000u);
             }
         }
     }
 
     // 2. Cauda incompleta: sempre visível (não entrou no pooling).
     for (uint t = tail_start; t < visible; ++t) {
-        float key[QSA_DIMS_PER_LANE];
-        attn_load8(kcache, t * kv_stride + kv_offset + dim0, key);
+        const uint4 kw = *reinterpret_cast<device const uint4*>(
+            kcache + t * kv_stride_w + kv_offset_w + lane_w);
         float partial = 0.0f;
-        #pragma unroll
-        for (uint j = 0u; j < QSA_DIMS_PER_LANE; ++j) {
-            partial += q_lane[j] * key[j];
-        }
+        partial += q_lane[0] * as_type<float>(kw.x << 16);
+        partial += q_lane[1] * as_type<float>(kw.x & 0xFFFF0000u);
+        partial += q_lane[2] * as_type<float>(kw.y << 16);
+        partial += q_lane[3] * as_type<float>(kw.y & 0xFFFF0000u);
+        partial += q_lane[4] * as_type<float>(kw.z << 16);
+        partial += q_lane[5] * as_type<float>(kw.z & 0xFFFF0000u);
+        partial += q_lane[6] * as_type<float>(kw.w << 16);
+        partial += q_lane[7] * as_type<float>(kw.w & 0xFFFF0000u);
         const float score = simd_sum(partial);
+        float weight;
         if (score > running_max) {
-            const float factor = exp(running_max - score);
+            const float factor = (running_max > -INFINITY)
+                ? metal::precise::exp(running_max - score)
+                : 0.0f;
             running_sum *= factor;
+            #pragma unroll
             for (uint j = 0u; j < QSA_DIMS_PER_LANE; ++j) {
                 accumulator[j] *= factor;
             }
             running_max = score;
-            running_sum += 1.0f;
-            attn_sparse_token_value(vcache, t * kv_stride + kv_offset + dim0, 1.0f, accumulator);
+            weight = 1.0f;
         } else {
-            const float weight = exp(score - running_max);
-            running_sum += weight;
-            attn_sparse_token_value(vcache, t * kv_stride + kv_offset + dim0, weight, accumulator);
+            weight = metal::precise::exp(score - running_max);
         }
+        running_sum += weight;
+        const uint4 vw = *reinterpret_cast<device const uint4*>(
+            vcache + t * kv_stride_w + kv_offset_w + lane_w);
+        accumulator[0] += weight * as_type<float>(vw.x << 16);
+        accumulator[1] += weight * as_type<float>(vw.x & 0xFFFF0000u);
+        accumulator[2] += weight * as_type<float>(vw.y << 16);
+        accumulator[3] += weight * as_type<float>(vw.y & 0xFFFF0000u);
+        accumulator[4] += weight * as_type<float>(vw.z << 16);
+        accumulator[5] += weight * as_type<float>(vw.z & 0xFFFF0000u);
+        accumulator[6] += weight * as_type<float>(vw.w << 16);
+        accumulator[7] += weight * as_type<float>(vw.w & 0xFFFF0000u);
     }
 
     const float reciprocal = running_sum > 0.0f ? 1.0f / running_sum : 0.0f;
-    for (uint j = 0u; j < QSA_DIMS_PER_LANE; ++j) {
-        out[q_base + dim0 + j] = accumulator[j] * reciprocal;
+    device float4* out4 = reinterpret_cast<device float4*>(out + q_base + dim0);
+    out4[0] = float4(
+        accumulator[0] * reciprocal,
+        accumulator[1] * reciprocal,
+        accumulator[2] * reciprocal,
+        accumulator[3] * reciprocal
+    );
+    out4[1] = float4(
+        accumulator[4] * reciprocal,
+        accumulator[5] * reciprocal,
+        accumulator[6] * reciprocal,
+        accumulator[7] * reciprocal
+    );
+}
+
+/// Atenção esparsa 2-pass, passo 1 (M=1 / decode): 64 TGs (32 partições × 2 KV)
+/// × `gqa` simdgroups = 512 SGs saturando os 40 cores do M3 Max.
+///
+/// Cada TG compartilha o carregamento de K e V entre as 8 cabeças GQA (redução
+/// de 8× no tráfego de memória): SGs 0..3 carregam K[0..3] e SGs 4..7 carregam
+/// V[0..3] de cada bloco de 4 tokens em `k_sh`/`v_sh` (4 KB total, 1 `uint4`
+/// coalescente por thread), seguido de softmax online por bloco em f32.
+/// As parciais são gravadas em f32 no buffer `TwoPassScratch::partials`
+/// (32 × 256 × 4 B = 32 KB/cabeça <= 128 KB já alocados).
+kernel void k_attn_sparse_2pass_1(
+    device const float* q [[buffer(0)]],
+    device const uint32_t* kcache [[buffer(1)]],
+    device const uint32_t* vcache [[buffer(2)]],
+    device float* partials [[buffer(3)]],
+    device float* sums [[buffer(4)]],
+    device float* maxs [[buffer(5)]],
+    device const uint* block_ids [[buffer(6)]],
+    device const uint* block_valid [[buffer(7)]],
+    constant uint& heads [[buffer(8)]],
+    constant uint& kv_heads [[buffer(9)]],
+    constant uint& kv_len [[buffer(10)]],
+    constant uint& q_len [[buffer(11)]],
+    constant uint& top_k [[buffer(12)]],
+    constant uint& ratio [[buffer(13)]],
+    constant float& scale [[buffer(14)]],
+    uint tgid [[threadgroup_position_in_grid]],
+    uint sgid [[simdgroup_index_in_threadgroup]],
+    uint lane [[thread_index_in_simdgroup]])
+{
+    const uint gqa = heads / kv_heads;
+    const uint part = tgid % QSA_SPARSE_2PASS_PARTS;
+    const uint kv_row = tgid / QSA_SPARSE_2PASS_PARTS;
+    const uint row = kv_row / kv_heads;
+    const uint kv_head = kv_row - row * kv_heads;
+    const uint head = kv_head * gqa + sgid;
+    const uint row_head = row * heads + head;
+    const uint dim0 = lane * QSA_DIMS_PER_LANE;
+    const uint q_base = row_head * QSA_HEAD_DIM;
+    const uint kv_offset_w = (kv_head * QSA_HEAD_DIM) >> 1;
+    const uint kv_stride_w = (kv_heads * QSA_HEAD_DIM) >> 1;
+    const uint lane_w = dim0 >> 1;
+
+    const uint visible = kv_len - q_len + row + 1u;
+    const uint complete_blocks = visible / ratio;
+    const uint tail_start = complete_blocks * ratio;
+
+    const float4 q0 = *reinterpret_cast<device const float4*>(q + q_base + dim0);
+    const float4 q1 = *reinterpret_cast<device const float4*>(q + q_base + dim0 + 4u);
+    const float q_lane[QSA_DIMS_PER_LANE] = {
+        scale * q0.x, scale * q0.y, scale * q0.z, scale * q0.w,
+        scale * q1.x, scale * q1.y, scale * q1.z, scale * q1.w,
+    };
+
+    float acc[QSA_DIMS_PER_LANE] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+    float running_max = -INFINITY;
+    float running_sum = 0.0f;
+
+    const device uint* row_ids = block_ids + row * top_k;
+    const device uint* row_valid = block_valid + row * top_k;
+
+    threadgroup uint4 k_sh[4][QSA_HEAD_DIM / 8u];
+    threadgroup uint4 v_sh[4][QSA_HEAD_DIM / 8u];
+
+    if (ratio == 4u && gqa == 8u) {
+        for (uint slot = part; slot < top_k; slot += QSA_SPARSE_2PASS_PARTS) {
+            if (row_valid[slot] == 0u) {
+                break;
+            }
+            const uint blk = row_ids[slot];
+            if (blk >= complete_blocks) {
+                continue;
+            }
+            const uint first = blk * 4u;
+            if (sgid < 4u) {
+                const uint tok = first + sgid;
+                k_sh[sgid][lane] = *reinterpret_cast<device const uint4*>(
+                    kcache + tok * kv_stride_w + kv_offset_w + lane_w);
+            } else {
+                const uint tok = first + (sgid - 4u);
+                v_sh[sgid - 4u][lane] = *reinterpret_cast<device const uint4*>(
+                    vcache + tok * kv_stride_w + kv_offset_w + lane_w);
+            }
+            threadgroup_barrier(mem_flags::mem_threadgroup);
+
+            float s[4];
+            #pragma unroll
+            for (uint b = 0u; b < 4u; ++b) {
+                const uint4 kw = k_sh[b][lane];
+                float p = 0.0f;
+                p += q_lane[0] * as_type<float>(kw.x << 16);
+                p += q_lane[1] * as_type<float>(kw.x & 0xFFFF0000u);
+                p += q_lane[2] * as_type<float>(kw.y << 16);
+                p += q_lane[3] * as_type<float>(kw.y & 0xFFFF0000u);
+                p += q_lane[4] * as_type<float>(kw.z << 16);
+                p += q_lane[5] * as_type<float>(kw.z & 0xFFFF0000u);
+                p += q_lane[6] * as_type<float>(kw.w << 16);
+                p += q_lane[7] * as_type<float>(kw.w & 0xFFFF0000u);
+                s[b] = simd_sum(p);
+            }
+            const float bmax = max(max(s[0], s[1]), max(s[2], s[3]));
+            if (bmax > running_max) {
+                const float factor = (running_max > -INFINITY)
+                    ? metal::precise::exp(running_max - bmax)
+                    : 0.0f;
+                running_sum *= factor;
+                #pragma unroll
+                for (uint j = 0u; j < QSA_DIMS_PER_LANE; ++j) {
+                    acc[j] *= factor;
+                }
+                running_max = bmax;
+            }
+            const float w0 = metal::precise::exp(s[0] - running_max);
+            const float w1 = metal::precise::exp(s[1] - running_max);
+            const float w2 = metal::precise::exp(s[2] - running_max);
+            const float w3 = metal::precise::exp(s[3] - running_max);
+            running_sum += (w0 + w1) + (w2 + w3);
+            const float ws[4] = {w0, w1, w2, w3};
+            #pragma unroll
+            for (uint b = 0u; b < 4u; ++b) {
+                const float wb = ws[b];
+                const uint4 vw = v_sh[b][lane];
+                acc[0] += wb * as_type<float>(vw.x << 16);
+                acc[1] += wb * as_type<float>(vw.x & 0xFFFF0000u);
+                acc[2] += wb * as_type<float>(vw.y << 16);
+                acc[3] += wb * as_type<float>(vw.y & 0xFFFF0000u);
+                acc[4] += wb * as_type<float>(vw.z << 16);
+                acc[5] += wb * as_type<float>(vw.z & 0xFFFF0000u);
+                acc[6] += wb * as_type<float>(vw.w << 16);
+                acc[7] += wb * as_type<float>(vw.w & 0xFFFF0000u);
+            }
+            threadgroup_barrier(mem_flags::mem_threadgroup);
+        }
+    } else {
+        for (uint slot = part; slot < top_k; slot += QSA_SPARSE_2PASS_PARTS) {
+            if (row_valid[slot] == 0u) {
+                break;
+            }
+            const uint blk = row_ids[slot];
+            if (blk >= complete_blocks) {
+                continue;
+            }
+            const uint first = blk * ratio;
+            for (uint t = first; t < first + ratio; ++t) {
+                const uint4 kw = *reinterpret_cast<device const uint4*>(
+                    kcache + t * kv_stride_w + kv_offset_w + lane_w);
+                float p = 0.0f;
+                p += q_lane[0] * as_type<float>(kw.x << 16);
+                p += q_lane[1] * as_type<float>(kw.x & 0xFFFF0000u);
+                p += q_lane[2] * as_type<float>(kw.y << 16);
+                p += q_lane[3] * as_type<float>(kw.y & 0xFFFF0000u);
+                p += q_lane[4] * as_type<float>(kw.z << 16);
+                p += q_lane[5] * as_type<float>(kw.z & 0xFFFF0000u);
+                p += q_lane[6] * as_type<float>(kw.w << 16);
+                p += q_lane[7] * as_type<float>(kw.w & 0xFFFF0000u);
+                const float score = simd_sum(p);
+                float weight;
+                if (score > running_max) {
+                    const float factor = (running_max > -INFINITY)
+                        ? metal::precise::exp(running_max - score)
+                        : 0.0f;
+                    running_sum *= factor;
+                    #pragma unroll
+                    for (uint j = 0u; j < QSA_DIMS_PER_LANE; ++j) {
+                        acc[j] *= factor;
+                    }
+                    running_max = score;
+                    weight = 1.0f;
+                } else {
+                    weight = metal::precise::exp(score - running_max);
+                }
+                running_sum += weight;
+                const uint4 vw = *reinterpret_cast<device const uint4*>(
+                    vcache + t * kv_stride_w + kv_offset_w + lane_w);
+                acc[0] += weight * as_type<float>(vw.x << 16);
+                acc[1] += weight * as_type<float>(vw.x & 0xFFFF0000u);
+                acc[2] += weight * as_type<float>(vw.y << 16);
+                acc[3] += weight * as_type<float>(vw.y & 0xFFFF0000u);
+                acc[4] += weight * as_type<float>(vw.z << 16);
+                acc[5] += weight * as_type<float>(vw.z & 0xFFFF0000u);
+                acc[6] += weight * as_type<float>(vw.w << 16);
+                acc[7] += weight * as_type<float>(vw.w & 0xFFFF0000u);
+            }
+        }
     }
+
+    // Cauda incompleta: só a partição 0 processa os 0..ratio-1 tokens finais.
+    if (part == 0u) {
+        for (uint t = tail_start; t < visible; ++t) {
+            const uint4 kw = *reinterpret_cast<device const uint4*>(
+                kcache + t * kv_stride_w + kv_offset_w + lane_w);
+            float p = 0.0f;
+            p += q_lane[0] * as_type<float>(kw.x << 16);
+            p += q_lane[1] * as_type<float>(kw.x & 0xFFFF0000u);
+            p += q_lane[2] * as_type<float>(kw.y << 16);
+            p += q_lane[3] * as_type<float>(kw.y & 0xFFFF0000u);
+            p += q_lane[4] * as_type<float>(kw.z << 16);
+            p += q_lane[5] * as_type<float>(kw.z & 0xFFFF0000u);
+            p += q_lane[6] * as_type<float>(kw.w << 16);
+            p += q_lane[7] * as_type<float>(kw.w & 0xFFFF0000u);
+            const float score = simd_sum(p);
+            float weight;
+            if (score > running_max) {
+                const float factor = (running_max > -INFINITY)
+                    ? metal::precise::exp(running_max - score)
+                    : 0.0f;
+                running_sum *= factor;
+                #pragma unroll
+                for (uint j = 0u; j < QSA_DIMS_PER_LANE; ++j) {
+                    acc[j] *= factor;
+                }
+                running_max = score;
+                weight = 1.0f;
+            } else {
+                weight = metal::precise::exp(score - running_max);
+            }
+            running_sum += weight;
+            const uint4 vw = *reinterpret_cast<device const uint4*>(
+                vcache + t * kv_stride_w + kv_offset_w + lane_w);
+            acc[0] += weight * as_type<float>(vw.x << 16);
+            acc[1] += weight * as_type<float>(vw.x & 0xFFFF0000u);
+            acc[2] += weight * as_type<float>(vw.y << 16);
+            acc[3] += weight * as_type<float>(vw.y & 0xFFFF0000u);
+            acc[4] += weight * as_type<float>(vw.z << 16);
+            acc[5] += weight * as_type<float>(vw.z & 0xFFFF0000u);
+            acc[6] += weight * as_type<float>(vw.w << 16);
+            acc[7] += weight * as_type<float>(vw.w & 0xFFFF0000u);
+        }
+    }
+
+    const uint pslot = row_head * QSA_SPARSE_2PASS_PARTS + part;
+    if (lane == 0u) {
+        sums[pslot] = running_sum;
+        maxs[pslot] = running_max;
+    }
+    device float4* pout = reinterpret_cast<device float4*>(partials + pslot * QSA_HEAD_DIM + dim0);
+    pout[0] = float4(acc[0], acc[1], acc[2], acc[3]);
+    pout[1] = float4(acc[4], acc[5], acc[6], acc[7]);
+}
+
+/// Atenção esparsa 2-pass, passo 2: combina as 32 partições em f32 sem memória
+/// de threadgroup e sem barreiras (`QSA_SPARSE_2PASS_PARTS == 32 == QSA_SIMD`).
+/// 4 TGs × 64 threads por cabeça = 64 TGs saturando o M3 Max.
+kernel void k_attn_sparse_2pass_2(
+    device const float* partials [[buffer(0)]],
+    device const float* sums [[buffer(1)]],
+    device const float* maxs [[buffer(2)]],
+    device float* out [[buffer(3)]],
+    constant uint& heads [[buffer(4)]],
+    constant uint& q_len [[buffer(5)]],
+    uint tgid [[threadgroup_position_in_grid]],
+    uint sgid [[simdgroup_index_in_threadgroup]],
+    uint lane [[thread_index_in_simdgroup]])
+{
+    const uint row_head = tgid / QSA_2PASS2_DIM_SLICES;
+    const uint dim_slice = tgid - row_head * QSA_2PASS2_DIM_SLICES;
+    const uint tid = sgid * QSA_SIMD + lane;
+    const uint dim = dim_slice * 64u + tid;
+    const uint base = row_head * QSA_SPARSE_2PASS_PARTS;
+    const uint q_base = row_head * QSA_HEAD_DIM;
+
+    const float m = maxs[base + lane];
+    const float s = sums[base + lane];
+    const float global_max = simd_max(m);
+    const float w = (m > -INFINITY) ? metal::precise::exp(m - global_max) : 0.0f;
+    const float normalizer = simd_sum(s * w);
+
+    float acc = 0.0f;
+    size_t p_idx = size_t(base) * QSA_HEAD_DIM + dim;
+    #pragma unroll(8)
+    for (uint p = 0u; p < QSA_SPARSE_2PASS_PARTS; ++p) {
+        const float wp = simd_broadcast(w, p);
+        if (wp > 0.0f) {
+            acc += partials[p_idx] * wp;
+        }
+        p_idx += QSA_HEAD_DIM;
+    }
+    out[q_base + dim] = (normalizer > 0.0f) ? (acc / normalizer) : 0.0f;
 }
 
 kernel void k_qsa_qmm(

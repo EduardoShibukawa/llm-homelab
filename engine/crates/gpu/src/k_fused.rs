@@ -73,6 +73,8 @@ pub struct FusionConfig {
     pub moe_shared: bool,
     /// Top head: lm_head q8 + argmax pass 1 (2 -> 1).
     pub lm_head_argmax: bool,
+    /// T-IDX indexer: split_qk + prepare + pool (3 -> 1) em M=1.
+    pub index_prep_pool: bool,
 }
 
 impl FusionConfig {
@@ -85,6 +87,7 @@ impl FusionConfig {
             moe_gate_up: true,
             moe_shared: true,
             lm_head_argmax: true,
+            index_prep_pool: true,
         }
     }
 
@@ -97,6 +100,7 @@ impl FusionConfig {
             moe_gate_up: false,
             moe_shared: false,
             lm_head_argmax: false,
+            index_prep_pool: false,
         }
     }
 
@@ -108,6 +112,7 @@ impl FusionConfig {
             || self.moe_gate_up
             || self.moe_shared
             || self.lm_head_argmax
+            || self.index_prep_pool
     }
 }
 

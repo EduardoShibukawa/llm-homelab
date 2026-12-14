@@ -129,15 +129,16 @@ fn sparse_indexer_plan_patches_positions_and_grid_shapes() -> Result<()> {
     assert_eq!(plan.pos_patches.len(), 7, "esperados 7 patches por camada QSA com indexer");
 
     // Verificar patching em pos0 = 0 (sem bloco completo), pos0 = 3 (fecha bloco 0),
-    // pos0 = 7 (fecha bloco 1) e pos0 = 8191 (fecha bloco 2047, 16 grupos de score).
+    // pos0 = 7 (fecha bloco 1) e pos0 = 8191 (fecha bloco 2047, 64 grupos de score de 32 blocos).
     for (pos0, exp_pool_n, exp_pool_off, exp_blocks, exp_score_groups) in [
         (0usize, 0u32, 0u32, 0u32, 1usize),
         (2, 0, 0, 0, 1),
         (3, 1, 0, 1, 1),
         (6, 0, 0, 1, 1),
         (7, 1, 1, 2, 1),
-        (515, 1, 128, 129, 2),
-        (8191, 1, 2047, 2048, 16),
+        (515, 1, 128, 129, 5),
+        (8191, 1, 2047, 2048, 64),
+        (32767, 1, 8191, 8192, 256),
     ] {
         plan.patch_position(pos0);
         for patch in &plan.pos_patches {
@@ -272,5 +273,40 @@ fn decode_plan_with_indexer_matches_legacy_serial() -> Result<()> {
     );
     assert_eq!(argmax(&fused_logits), argmax(&serial_logits));
 
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires aligned pack and Metal GPU; run under lockf --release --ignored"]
+fn profile_sparse_kernels_at_8k() -> Result<()> {
+    let dir = pack_dir();
+    ensure!(
+        dir.join("model.safetensors.index.json").exists(),
+        "pack ausente em {}",
+        dir.display()
+    );
+    unsafe {
+        std::env::set_var("LLMH_QSA_INDEXER", "1");
+    }
+    let mut engine = MetalEngine::open(&dir).context("open MetalEngine with indexer")?;
+
+    // Seed valid KV/indexer buffers with 16 tokens so all values are finite before profiling.
+    let seed: Vec<u32> = (0..16).map(|i| 100 + (i * 37) % 1000).collect();
+    let _ = engine.prefill(&seed)?;
+
+    for pos0 in [1023usize, 4095, 8191] {
+        let prof = engine.profile_decode_kernels(pos0)?;
+        let total_us: f64 = prof.iter().map(|(_, _, us)| *us).sum();
+        println!("\n=== Profile DecodePlan (LLMH_QSA_INDEXER=1) at pos0={pos0} (total={:.2} ms) ===", total_us / 1e3);
+        for (name, count, us) in prof.iter().take(20) {
+            println!("  {name:32} count={count:3}  total={us:9.1} us ({:5.1}%)  per_call={:7.1} us", 100.0 * us / total_us, us / (*count as f64));
+        }
+        // Print any indexer/sparse kernel not in top 20
+        for (name, count, us) in prof.iter().skip(20) {
+            if name.contains("index") || name.contains("sparse") {
+                println!("  {name:32} count={count:3}  total={us:9.1} us ({:5.1}%)  per_call={:7.1} us", 100.0 * us / total_us, us / (*count as f64));
+            }
+        }
+    }
     Ok(())
 }

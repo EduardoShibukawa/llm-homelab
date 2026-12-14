@@ -138,3 +138,71 @@ fn sparse_attention_matches_dense_on_a_short_context() -> Result<()> {
     assert!(l2 < 1e-2, "atenção esparsa divergiu da densa ({l2:.3e})");
     Ok(())
 }
+
+#[test]
+#[ignore = "avaliação de qualidade por top_k em 2048 tokens; rode com --release --ignored --nocapture"]
+fn evaluate_topk_quality_vs_dense_2k() -> Result<()> {
+    let dir = pack_dir();
+    ensure!(
+        dir.join("model.safetensors.index.json").exists(),
+        "pack ausente em {}",
+        dir.display()
+    );
+    const EVAL_TOKENS: usize = 2048;
+    let ctx = MetalContext::new()?;
+    let pack = GpuPack::open(&ctx, &dir)?;
+    let pipelines = pipeline_cache(&ctx)?;
+    let hidden = model::qsa::HIDDEN_SIZE;
+
+    // Gera 2048 passos na versão densa (referência exata).
+    let mut arena = Arena::new(&ctx.device);
+    let mut dense = BlkQsa::open(&ctx, &pack, LAYER, EVAL_TOKENS)?;
+    let ws = QsaWorkspace::new(&mut arena, 1)?;
+    let x_buf = arena.alloc_f32(hidden)?;
+    let out_buf = arena.alloc_f32(hidden)?;
+    let mut dense_last256 = Vec::new();
+    for step in 0..EVAL_TOKENS {
+        let values: Vec<f32> = (0..hidden)
+            .map(|i| (((i + step * 17) * 41 % 211) as f32 - 105.0) / 400.0)
+            .collect();
+        x_buf.clone().fill_f32(&values);
+        let mut rec = Recorder::new(&ctx, &pipelines);
+        rec.begin_step()?;
+        dense.forward_rows(&mut rec, &x_buf, &out_buf, &ws, 1, AttnMode::Fused)?;
+        rec.commit_and_wait()?;
+        if step >= EVAL_TOKENS - 256 {
+            dense_last256.extend_from_slice(out_buf.as_f32());
+        }
+    }
+
+    for top_k in [512usize, 384, 256, 128, 64] {
+        let mut s_arena = Arena::new(&ctx.device);
+        let mut sparse = BlkQsa::open(&ctx, &pack, LAYER, EVAL_TOKENS)?;
+        sparse.attach_indexer(&pack, &mut s_arena, EVAL_TOKENS, top_k)?;
+        let s_ws = QsaWorkspace::new(&mut s_arena, 1)?;
+        let sx = s_arena.alloc_f32(hidden)?;
+        let sout = s_arena.alloc_f32(hidden)?;
+        let mut sparse_last256 = Vec::new();
+        let mut gpu_us_last256 = 0.0f64;
+        for step in 0..EVAL_TOKENS {
+            let values: Vec<f32> = (0..hidden)
+                .map(|i| (((i + step * 17) * 41 % 211) as f32 - 105.0) / 400.0)
+                .collect();
+            sx.clone().fill_f32(&values);
+            let mut rec = Recorder::new(&ctx, &pipelines);
+            rec.begin_step()?;
+            sparse.forward_rows(&mut rec, &sx, &sout, &s_ws, 1, AttnMode::Fused)?;
+            rec.commit_and_wait()?;
+            if step >= EVAL_TOKENS - 256 {
+                sparse_last256.extend_from_slice(sout.as_f32());
+                gpu_us_last256 += rec.gpu_seconds().unwrap_or(0.0) * 1e6;
+            }
+        }
+        let l2 = rel_l2(&sparse_last256, &dense_last256);
+        println!(
+            "2048 tokens (últimos 256 passos) top_k={top_k:3}: rel_l2 vs densa = {l2:.3e}, camada QSA = {:.1} us/tok",
+            gpu_us_last256 / 256.0
+        );
+    }
+    Ok(())
+}
