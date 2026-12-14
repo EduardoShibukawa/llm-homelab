@@ -9,7 +9,7 @@ log(){ echo "$(date '+%m-%d %H:%M') $*" >> $ST; }
 halt(){ log "AUTOPILOT HALT $*"; exit 1; }
 gitc(){ (cd $ROOT && git add -A && git commit -q -m "$1
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" >/dev/null 2>&1; true); }
+Co-Authored-By: Freebuff <noreply@codebuff.com>" >/dev/null 2>&1; true); }
 passed(){ grep -qE "^[0-9-]+ [0-9:]+ $1 PASS$" $ST; }
 verdict(){ tail -3 $T/_judge_reports/$1.md 2>/dev/null | grep -q 'VERDICT: PASS'; }
 judge(){ local S=$1 n=$2
@@ -22,7 +22,7 @@ accept(){ local S=$1
     log "$S PASS"; gitc "$S PASS (autopilot; juiz de outra família; ratchet ok)"; return 0
   fi
   halt "$S: juiz PASS mas ratchet vermelho (ver _logs/ratchet.log)"; }
-K=nvidia/moonshotai/kimi-k3.1-pro
+K=opencode-go/deepseek-v4-pro
 log "AUTOPILOT start: $*"
 for ITEM in "$@"; do
   S=${ITEM%%:*}; MODE=${ITEM#*:}; [ "$MODE" = "$ITEM" ] && MODE=full
