@@ -294,10 +294,8 @@ impl MetalEngine {
             top_cand_idx: arena.alloc(fused_chunks, ElementType::U32)?,
         };
 
-        let plan: Option<DecodePlan> = if qsa_indexer_enabled() {
-            None
-        } else {
-            Some(build_decode_plan(
+        let plan = Some(
+            build_decode_plan(
                 &ctx,
                 &pipelines,
                 cpu_pack_ref,
@@ -324,8 +322,8 @@ impl MetalEngine {
                 FusionConfig::all_enabled(),
                 fusion_scratch,
             )
-            .context("build pre-resolved DecodePlan")?)
-        };
+            .context("build pre-resolved DecodePlan")?,
+        );
 
         Ok(Self {
             plan,
@@ -352,7 +350,7 @@ impl MetalEngine {
             top,
             top_outputs,
             argmax,
-            encode_mode: if qsa_indexer_enabled() { EncodeMode::LegacySerial } else { EncodeMode::PlanConcurrent },
+            encode_mode: EncodeMode::PlanConcurrent,
             vocab_size: text.vocab_size,
             history: Vec::new(),
             last_stats: RecorderStats::default(),
@@ -443,7 +441,9 @@ impl MetalEngine {
     /// Inherent prefill retaining logits for every position, used by E2E
     /// parity. The `LmEngine` trait intentionally returns only the last row.
     pub fn prefill_all(&mut self, ids: &[u32]) -> Result<Vec<f32>> {
-        self.prefill_impl(ids, true)
+        let logits = self.prefill_impl(ids, true)?;
+        self.sync_qsa_cache_lengths();
+        Ok(logits)
     }
 
     /// Prefill em lote na GPU (V12, marco V-M2.5).
@@ -1533,13 +1533,15 @@ impl MetalEngine {
         Some((conv, history))
     }
 
-    /// Synchronize `BlkQsa::cache.len()` with `self.history.len()` (used after
-    /// planned M=1 prefill/decode so state snapshots and verify/truncate agree).
+    /// Synchronize `BlkQsa::cache.len()` and its indexer cursor with
+    /// `self.history.len()` (used after planned M=1 prefill/decode so state
+    /// snapshots and verify/truncate agree).
     fn sync_qsa_cache_lengths(&mut self) {
         let len = self.history.len();
         for layer in &mut self.layers {
             if let Attention::Qsa(block) = &mut layer.attention {
                 let _ = block.cache_mut().set_len(len);
+                block.sync_indexer(len);
             }
         }
     }

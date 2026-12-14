@@ -53,6 +53,10 @@ fn sparse_attention_matches_dense_on_a_short_context() -> Result<()> {
     let pack = GpuPack::open(&ctx, &dir)?;
     let pipelines = pipeline_cache(&ctx)?;
     let mut arena = Arena::new(&ctx.device);
+    // Sentinela no offset 0 da arena: garante que nenhum `rebind` do indexer pisa no prefixo do pool.
+    let mut sentinel = arena.alloc_f32(256)?;
+    let sentinel_pattern: Vec<f32> = (0..256).map(|i| 13.5 + i as f32 * 0.25).collect();
+    sentinel.fill_f32(&sentinel_pattern);
 
     let mut dense = BlkQsa::open(&ctx, &pack, LAYER, CAP)?;
     let mut sparse = BlkQsa::open(&ctx, &pack, LAYER, CAP)?;
@@ -99,6 +103,36 @@ fn sparse_attention_matches_dense_on_a_short_context() -> Result<()> {
     assert_eq!(dense.cache().len(), TOKENS);
     assert_eq!(sparse.cache().len(), TOKENS);
     assert_eq!(indexer_tokens, TOKENS, "cursor do indexer fora de passo");
+    assert_eq!(
+        sentinel.as_f32(),
+        sentinel_pattern.as_slice(),
+        "indexer sobrescreveu o início da arena"
+    );
+
+    // Conferir o pooling incremental (RoPE absoluto por bloco) contra o oráculo CPU.
+    let idx_cache = sparse.indexer_cache().expect("cache do indexer");
+    let cfg = model::qsa_indexer::IndexerConfig::default();
+    let raw_keys = &idx_cache.raw().as_f32()[..TOKENS * cfg.head_dim];
+    let pooled_gpu = &idx_cache.pooled().as_f32()[..(TOKENS / cfg.compress_ratio) * cfg.head_dim];
+    let k_norm_name = format!(
+        "language_model.model.layers.{LAYER}.self_attn.indexer.k_layernorm.weight"
+    );
+    let k_norm_tensor = pack.tensor(&k_norm_name).expect("k_layernorm.weight");
+    let k_norm_cpu: Vec<f32> = k_norm_tensor
+        .as_bf16_u16()
+        .iter()
+        .map(|&bits| gpu::harness::bf16_to_f32(bits))
+        .collect();
+    let mut pooled_cpu = Vec::new();
+    let n_blocks = model::qsa_indexer::prepare_blocks(&cfg, raw_keys, &k_norm_cpu, &mut pooled_cpu)?;
+    assert_eq!(n_blocks, TOKENS / cfg.compress_ratio);
+    let pool_l2 = rel_l2(pooled_gpu, &pooled_cpu);
+    println!("pooling incremental ({n_blocks} blocos) GPU×CPU rel_l2={pool_l2:.3e}");
+    assert!(
+        pool_l2 < 1e-3,
+        "pooling incremental divergiu do oráculo CPU (rel_l2={pool_l2:.3e})"
+    );
+
     // A esparsa soma o escore em ordem diferente (simd_sum contra soma
     // sequencial), então a igualdade é até arredondamento, não bit a bit.
     assert!(l2 < 1e-2, "atenção esparsa divergiu da densa ({l2:.3e})");

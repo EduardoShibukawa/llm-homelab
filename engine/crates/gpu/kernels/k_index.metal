@@ -46,13 +46,15 @@ kernel void k_index_pool(
     constant uint&      rotary_dim  [[buffer(6)]],
     constant float&     rope_theta  [[buffer(7)]],
     constant float&     eps         [[buffer(8)]],
+    constant uint&      block_offset [[buffer(9)]],
     uint gid [[thread_position_in_grid]])
 {
     if (gid >= n_blocks) {
         return;
     }
-    device float* out = pooled + uint(gid) * head_dim;
-    const uint base = uint(gid) * ratio * head_dim;
+    const uint blk = block_offset + uint(gid);
+    device float* out = pooled + blk * head_dim;
+    const uint base = blk * ratio * head_dim;
 
     // 1. média sequencial sobre os `ratio` tokens do bloco.
     for (uint d = 0u; d < head_dim; ++d) {
@@ -76,7 +78,7 @@ kernel void k_index_pool(
     // 3. RoPE parcial: as primeiras `rotary_dim` dimensões giravam em pares
     //    (i, i + rotary_dim/2), com o ângulo da posição do início do bloco.
     const uint rot_half = rotary_dim / 2u;
-    const uint blk_start = uint(gid) * ratio;
+    const uint blk_start = blk * ratio;
     for (uint i = 0u; i < rot_half; ++i) {
         const float exponent = (2.0f * float(i)) / float(rotary_dim);
         const float angle = float(blk_start) * pow(rope_theta, -exponent);
@@ -110,6 +112,9 @@ kernel void k_index_score(
     constant uint&      pos_start [[buffer(8)]],
     uint gid [[thread_position_in_grid]])
 {
+    if (n_blocks == 0u || gid >= rows * n_blocks) {
+        return;
+    }
     const uint row = gid / n_blocks;
     const uint blk = gid % n_blocks;
     if (row >= rows) {
@@ -170,6 +175,15 @@ kernel void k_index_topk_parallel(
     constexpr uint MAX_TOP_K = 512u;
     constexpr uint SIMD_GROUPS = TOPK_THREADS / 32u;
     if (row >= rows || top_k == 0u || top_k > MAX_TOP_K) {
+        return;
+    }
+    if (n_blocks == 0u) {
+        device uint* out_ids = ids + row * top_k;
+        device uint* out_valid = valid + row * top_k;
+        for (uint slot = tid; slot < top_k; slot += TOPK_THREADS) {
+            out_ids[slot] = 0u;
+            out_valid[slot] = 0u;
+        }
         return;
     }
     threadgroup uint partials[SIMD_GROUPS];
@@ -360,6 +374,7 @@ kernel void k_index_split_qk(
     constant uint&      rows    [[buffer(3)]],
     constant uint&      n_heads [[buffer(4)]],
     constant uint&      head_dim [[buffer(5)]],
+    constant uint&      k_offset [[buffer(6)]],
     uint gid [[thread_position_in_grid]])
 {
     const uint q_width = n_heads * head_dim;
@@ -373,7 +388,7 @@ kernel void k_index_split_qk(
     if (col < q_width) {
         q[row * q_width + col] = value;
     } else {
-        k[row * head_dim + (col - q_width)] = value;
+        k[(k_offset + row) * head_dim + (col - q_width)] = value;
     }
 }
 

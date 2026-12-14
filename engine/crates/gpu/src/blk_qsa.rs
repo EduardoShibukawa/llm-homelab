@@ -177,6 +177,11 @@ impl BlkQsa {
         self.indexer.as_ref().map(|state| state.cache.tokens())
     }
 
+    /// Cache do indexer (inspeção de paridade em testes).
+    pub fn indexer_cache(&self) -> Option<&crate::k_index::IndexerCache> {
+        self.indexer.as_ref().map(|state| &state.cache)
+    }
+
     /// Alinha o cursor do indexer com o cache KV (`truncate`/`reset`).
     pub fn sync_indexer(&mut self, tokens: usize) {
         if let Some(state) = self.indexer.as_mut() {

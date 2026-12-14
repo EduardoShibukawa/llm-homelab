@@ -35,11 +35,27 @@ use crate::{
     verify,
 };
 
-/// Coordinates of one position-dependent `u32` parameter inside a scheduled plan.
+/// How a position-dependent dispatch is updated before replaying `pos0`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PosPatchKind {
+    /// Set `params[param_idx] = pos0 as u32`.
+    Pos0,
+    /// Set `params[param_idx] = (pos0 + 1) as u32` (`kv_len` in `k_attn_sparse`).
+    Pos0Plus1,
+    /// Update `k_index_pool` for M=1 at `pos0` (`n_blocks` = 0/1, `block_offset`).
+    IndexPool,
+    /// Update `k_index_score` for M=1 at `pos0` (`n_blocks`, `pos_start`, and grid width).
+    IndexScore,
+    /// Update `k_index_topk_parallel` for M=1 at `pos0` (`n_blocks`).
+    IndexTopk { ratio: usize },
+}
+
+/// Coordinates of one position-dependent dispatch inside a scheduled plan.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PosPatch {
     pub dispatch_idx: usize,
     pub param_idx: usize,
+    pub kind: PosPatchKind,
 }
 
 /// A pre-resolved dispatch list ready for `Recorder::replay_resolved`.
@@ -54,12 +70,45 @@ pub struct ScheduledPlan {
 }
 
 impl ScheduledPlan {
-    /// Patch every QSA position parameter (`kv_append` offset and `sdpa` `pos0`).
+    /// Patch every QSA/indexer position-dependent parameter and dynamic grid shape.
     #[inline]
     pub fn patch_position(&mut self, pos0: usize) {
         let pos = pos0 as u32;
+        let visible = pos0 + 1;
         for patch in &self.pos_patches {
-            self.dispatches[patch.dispatch_idx].params[patch.param_idx] = pos;
+            let dispatch = &mut self.dispatches[patch.dispatch_idx];
+            match patch.kind {
+                PosPatchKind::Pos0 => {
+                    dispatch.params[patch.param_idx] = pos;
+                }
+                PosPatchKind::Pos0Plus1 => {
+                    dispatch.params[patch.param_idx] = visible as u32;
+                }
+                PosPatchKind::IndexPool => {
+                    let ratio = dispatch.params[1] as usize;
+                    if visible.is_multiple_of(ratio) {
+                        dispatch.params[0] = 1;
+                        dispatch.params[6] = (pos0 / ratio) as u32;
+                    } else {
+                        dispatch.params[0] = 0;
+                        dispatch.params[6] = 0;
+                    }
+                }
+                PosPatchKind::IndexScore => {
+                    let ratio = dispatch.params[4] as usize;
+                    let n_blocks = visible / ratio;
+                    dispatch.params[3] = n_blocks as u32;
+                    dispatch.params[5] = pos;
+                    dispatch.shape = DispatchShape::linear(
+                        n_blocks.div_ceil(k_index::INDEX_THREADS).max(1),
+                        k_index::INDEX_THREADS,
+                    );
+                }
+                PosPatchKind::IndexTopk { ratio } => {
+                    let n_blocks = visible / ratio;
+                    dispatch.params[1] = n_blocks as u32;
+                }
+            }
         }
     }
 }
@@ -196,14 +245,28 @@ pub fn kernel_rw_mask(kernel_name: &str, num_buffers: usize, params: &[u32]) -> 
     Some(pair)
 }
 
-fn pos_param_index(kernel_name: &str) -> Option<usize> {
+fn pos_patch_spec(kernel_name: &str, index_ratio: usize) -> Option<(usize, PosPatchKind)> {
     match kernel_name {
-        k_attn::KERNEL_KV_APPEND => Some(1),
-        k_attn::KERNEL_SDPA_VECTOR | k_attn::KERNEL_SDPA_2PASS => Some(2),
-        k_index::KERNEL_PREPARE => Some(4),
-        k_index::KERNEL_SCORE => Some(5),
+        k_attn::KERNEL_KV_APPEND => Some((1, PosPatchKind::Pos0)),
+        k_attn::KERNEL_SDPA_VECTOR | k_attn::KERNEL_SDPA_2PASS => Some((2, PosPatchKind::Pos0)),
+        k_attn::KERNEL_ATTN_SPARSE => Some((2, PosPatchKind::Pos0Plus1)),
+        k_index::KERNEL_SPLIT_QK => Some((3, PosPatchKind::Pos0)),
+        k_index::KERNEL_PREPARE => Some((4, PosPatchKind::Pos0)),
+        k_index::KERNEL_POOL => Some((0, PosPatchKind::IndexPool)),
+        k_index::KERNEL_SCORE => Some((5, PosPatchKind::IndexScore)),
+        k_index::KERNEL_TOPK_PARALLEL => Some((1, PosPatchKind::IndexTopk { ratio: index_ratio })),
         _ => None,
     }
+}
+
+fn captured_index_ratio(captured: &[CapturedDispatch]) -> usize {
+    captured
+        .iter()
+        .find(|item| item.kernel_name == k_index::KERNEL_SCORE)
+        .and_then(|item| item.params.get(4).copied())
+        .map(|ratio| ratio as usize)
+        .filter(|&ratio| ratio > 0)
+        .unwrap_or_else(|| k_index::IndexDims::default().ratio)
 }
 
 /// Schedule captured dispatches into concurrent waves respecting every RAW,
@@ -307,6 +370,7 @@ pub fn schedule_concurrent(captured: Vec<CapturedDispatch>) -> ScheduledPlan {
         (waves[i], pipe, i)
     });
 
+    let index_ratio = captured_index_ratio(&captured);
     let mut slots: Vec<Option<CapturedDispatch>> = captured.into_iter().map(Some).collect();
     let mut dispatches = Vec::with_capacity(n);
     let mut kernel_names = Vec::with_capacity(n);
@@ -327,10 +391,11 @@ pub fn schedule_concurrent(captured: Vec<CapturedDispatch>) -> ScheduledPlan {
         let cap = slots[orig_idx]
             .take()
             .expect("each captured dispatch is placed exactly once");
-        if let Some(param_idx) = pos_param_index(&cap.kernel_name) {
+        if let Some((param_idx, kind)) = pos_patch_spec(&cap.kernel_name, index_ratio) {
             pos_patches.push(PosPatch {
                 dispatch_idx: out_idx,
                 param_idx,
+                kind,
             });
         }
         kernel_names.push(cap.kernel_name.clone());
@@ -351,6 +416,7 @@ pub fn schedule_concurrent(captured: Vec<CapturedDispatch>) -> ScheduledPlan {
 /// reordering, no concurrent barriers). Used for A/B diagnostics in `v11a_bench`.
 pub fn schedule_serial(captured: Vec<CapturedDispatch>) -> ScheduledPlan {
     let n = captured.len();
+    let index_ratio = captured_index_ratio(&captured);
     let mut dispatches = Vec::with_capacity(n);
     let mut kernel_names = Vec::with_capacity(n);
     let mut pos_patches = Vec::new();
@@ -359,10 +425,11 @@ pub fn schedule_serial(captured: Vec<CapturedDispatch>) -> ScheduledPlan {
         if kernel_rw_mask(&cap.kernel_name, cap.buffers.len(), &cap.params).is_none() {
             unknown_kernels += 1;
         }
-        if let Some(param_idx) = pos_param_index(&cap.kernel_name) {
+        if let Some((param_idx, kind)) = pos_patch_spec(&cap.kernel_name, index_ratio) {
             pos_patches.push(PosPatch {
                 dispatch_idx: idx,
                 param_idx,
+                kind,
             });
         }
         kernel_names.push(cap.kernel_name.clone());
@@ -999,15 +1066,20 @@ impl DecodePlan {
             plan_1pass_slot0.unknown_kernels,
             plan_2pass_slot0.unknown_kernels
         );
-        // Com o indexer ligado a contagem varia (KV_APPEND + prepare + score);
-        // basta que haja ao menos um patch por camada QSA.
+        // Denso: KV_APPEND + SDPA (2 por camada QSA).
+        // Indexer: KV_APPEND + split_qk + prepare + pool + score + topk_parallel + attn_sparse (7 por camada QSA).
+        let expected_patches = if two_pass_pairs.is_empty() && qsa_layer_count > 0 {
+            qsa_layer_count * 7
+        } else {
+            qsa_layer_count * 2
+        };
         ensure!(
-            plan_1pass_slot0.pos_patches.len() >= qsa_layer_count
-                && plan_2pass_slot0.pos_patches.len() >= qsa_layer_count,
-            "unexpected QSA position patch count: 1pass={} 2pass={} min={}",
+            plan_1pass_slot0.pos_patches.len() == expected_patches
+                && plan_2pass_slot0.pos_patches.len() == expected_patches,
+            "unexpected QSA position patch count: 1pass={} 2pass={} expected={}",
             plan_1pass_slot0.pos_patches.len(),
             plan_2pass_slot0.pos_patches.len(),
-            qsa_layer_count
+            expected_patches
         );
 
         let mut swaps: Vec<(&BufView, &BufView)> = Vec::with_capacity(2 + ple_slots.len());
@@ -1140,7 +1212,8 @@ impl DecodePlan {
 
     /// Replay the pre-resolved plan for `(pos0, slot)` into `rec`.
     pub fn encode_step(&mut self, rec: &mut Recorder<'_>, pos0: usize, slot: usize) -> Result<()> {
-        let two_pass = pos0 + 1 >= k_attn::SDPA_2PASS_MIN_KEYS;
+        let two_pass =
+            !self.two_pass_pairs.is_empty() && pos0 + 1 >= k_attn::SDPA_2PASS_MIN_KEYS;
         let plan = if self.use_concurrent {
             if two_pass {
                 &mut self.plan_2pass[slot]
@@ -1189,7 +1262,8 @@ impl DecodePlan {
         pipelines: &PipelineCache,
         pos0: usize,
     ) -> Result<Vec<(String, usize, f64)>> {
-        let two_pass = pos0 + 1 >= k_attn::SDPA_2PASS_MIN_KEYS;
+        let two_pass =
+            !self.two_pass_pairs.is_empty() && pos0 + 1 >= k_attn::SDPA_2PASS_MIN_KEYS;
         let plan = if two_pass {
             &mut self.plan_2pass_serial
         } else {
@@ -1355,7 +1429,14 @@ mod tests {
             k_attn::KERNEL_SDPA_VECTOR,
             k_attn::KERNEL_SDPA_2PASS,
             k_attn::KERNEL_SDPA_2PASS_COMBINE,
+            k_attn::KERNEL_ATTN_SPARSE,
             k_attn::KERNEL_OUTPUT_GATE,
+            k_index::KERNEL_POOL,
+            k_index::KERNEL_SCORE,
+            k_index::KERNEL_TOPK,
+            k_index::KERNEL_TOPK_PARALLEL,
+            k_index::KERNEL_SPLIT_QK,
+            k_index::KERNEL_PREPARE,
             k_gather::KERNEL_ROUTER_SOFTMAX,
             k_gather::KERNEL_ROUTER_TOPK,
             k_gather::KERNEL_ROUTER_NORM,

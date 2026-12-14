@@ -30,7 +30,7 @@ pub const KERNEL_PREPARE: &str = "k_index_prepare";
 pub const MAX_TOP_K: usize = 512;
 
 /// Threads por despacho dos kernels de pooling e pontuação.
-const INDEX_THREADS: usize = 128;
+pub const INDEX_THREADS: usize = 128;
 
 pub fn pool_key() -> PipelineKey {
     PipelineKey::new(KERNEL_POOL)
@@ -95,17 +95,41 @@ pub fn pool_blocks(
     n_blocks: usize,
 ) -> Result<()> {
     ensure!(n_blocks > 0, "k_index_pool: sem blocos");
+    pool_blocks_at(rec, dims, raw_keys, norm_weight, pooled, n_blocks, 0)
+}
+
+/// Pooling dos blocos `[block_offset .. block_offset + n_blocks)` usando os
+/// buffers completos do cache (offsets fixos) e RoPE absoluto por bloco.
+///
+/// Aceita `n_blocks == 0` (emite 1 threadgroup que retorna no-op), permitindo
+/// que o `DecodePlan` capture o dispatch uma única vez em `pos0 = 0`.
+pub fn pool_blocks_at(
+    rec: &mut Recorder<'_>,
+    dims: &IndexDims,
+    raw_keys: &BufView,
+    norm_weight: &BufView,
+    pooled: &BufView,
+    n_blocks: usize,
+    block_offset: usize,
+) -> Result<()> {
     ensure!(
         dims.head_dim > 0 && dims.ratio > 0 && dims.rotary_dim <= dims.head_dim,
         "k_index_pool: dimensões inválidas {dims:?}"
     );
+    let end_blocks = block_offset + n_blocks;
     ensure!(
-        pooled.elements() >= n_blocks * dims.head_dim,
+        raw_keys.elements() >= end_blocks * dims.ratio * dims.head_dim,
+        "k_index_pool: raw_keys com {} elementos, precisa de {}",
+        raw_keys.elements(),
+        end_blocks * dims.ratio * dims.head_dim
+    );
+    ensure!(
+        pooled.elements() >= end_blocks * dims.head_dim,
         "k_index_pool: pooled com {} elementos, precisa de {}",
         pooled.elements(),
-        n_blocks * dims.head_dim
+        end_blocks * dims.head_dim
     );
-    let groups = n_blocks.div_ceil(INDEX_THREADS);
+    let groups = n_blocks.div_ceil(INDEX_THREADS).max(1);
     rec.dispatch(
         &pool_key(),
         &[
@@ -120,6 +144,7 @@ pub fn pool_blocks(
             dims.rotary_dim as u32,
             dims.rope_theta.to_bits(),
             dims.rms_eps.to_bits(),
+            block_offset as u32,
         ],
         3,
         DispatchShape::linear(groups, INDEX_THREADS),
@@ -138,6 +163,20 @@ pub fn score_blocks(
     pos_start: usize,
 ) -> Result<()> {
     ensure!(rows > 0 && n_blocks > 0, "k_index_score: dimensões vazias");
+    score_blocks_allow_empty(rec, dims, q, pooled, scores, rows, n_blocks, pos_start)
+}
+
+fn score_blocks_allow_empty(
+    rec: &mut Recorder<'_>,
+    dims: &IndexDims,
+    q: &BufView,
+    pooled: &BufView,
+    scores: &BufView,
+    rows: usize,
+    n_blocks: usize,
+    pos_start: usize,
+) -> Result<()> {
+    ensure!(rows > 0, "k_index_score: sem linhas");
     ensure!(
         q.elements() >= rows * dims.n_heads * dims.head_dim,
         "k_index_score: q com {} elementos",
@@ -155,7 +194,7 @@ pub fn score_blocks(
         rows * n_blocks
     );
     let threads = rows * n_blocks;
-    let groups = threads.div_ceil(INDEX_THREADS);
+    let groups = threads.div_ceil(INDEX_THREADS).max(1);
     rec.dispatch(
         &score_key(),
         &[
@@ -264,6 +303,10 @@ impl IndexerCache {
         self.cap_tokens
     }
 
+    pub fn head_dim(&self) -> usize {
+        self.head_dim
+    }
+
     pub fn raw(&self) -> &BufView {
         &self.raw
     }
@@ -284,32 +327,22 @@ impl IndexerCache {
         self.blocks = self.tokens / self.ratio;
     }
 
-    /// Visão das próximas `rows` linhas de chaves cruas.
-    fn raw_tail(&self, rows: usize) -> Result<BufView> {
-        let start = self.tokens * self.head_dim;
+    /// Valida espaço para gravar `rows` novas chaves cruas.
+    fn ensure_space(&self, rows: usize) -> Result<()> {
         ensure!(
             self.tokens + rows <= self.cap_tokens,
             "IndexerCache: cache cheio ({} + {rows} > {})",
             self.tokens,
             self.cap_tokens
         );
-        let mut view = self.raw.clone();
-        view.rebind(start * 4, rows * self.head_dim, 4);
-        Ok(view)
+        Ok(())
     }
 
-    /// Visão dos blocos ainda não pooleados que as `rows` novas completam.
-    fn pool_range(&self, rows: usize) -> Option<(BufView, BufView, usize)> {
+    /// Intervalo `(block_offset, fresh)` de blocos completados por `rows` novas linhas.
+    fn pool_span(&self, rows: usize) -> (usize, usize) {
         let total = (self.tokens + rows) / self.ratio;
-        if total <= self.blocks {
-            return None;
-        }
-        let fresh = total - self.blocks;
-        let mut raw = self.raw.clone();
-        raw.rebind(self.blocks * self.ratio * self.head_dim * 4, fresh * self.ratio * self.head_dim, 4);
-        let mut pooled = self.pooled.clone();
-        pooled.rebind(self.blocks * self.head_dim * 4, fresh * self.head_dim, 4);
-        Some((raw, pooled, fresh))
+        let fresh = total.saturating_sub(self.blocks);
+        (self.blocks, fresh)
     }
 }
 
@@ -378,8 +411,12 @@ impl IndexerWorkspace {
 
 /// Um passo do indexer: projeta, prepara a consulta, pooleia e escolhe os blocos.
 ///
-/// Grava as listas em `ws.ids`/`ws.valid` (`[rows, top_k]`). `pos_start` é a
+/// Grava as listas em `ws.ids`/`ws.valid` (`[rows, ws.top_k]`). `pos_start` é a
 /// posição absoluta da primeira linha.
+///
+/// Em `rows == 1` todos os buffers usam seus offsets base fixos na arena (as
+/// posições entram como parâmetros escalares) e os 5 dispatches do indexer são
+/// sempre emitidos — permitindo captura e replay direto no `DecodePlan`.
 #[allow(clippy::too_many_arguments)]
 pub fn indexer_step(
     rec: &mut Recorder<'_>,
@@ -391,21 +428,29 @@ pub fn indexer_step(
     rows: usize,
 ) -> Result<()> {
     ensure!(rows > 0 && rows <= ws.capacity, "indexer_step: rows {rows} inválido");
+    cache.ensure_space(rows)?;
     let pos_start = cache.tokens;
     let q_width = dims.n_heads * dims.head_dim;
     let width = (dims.n_heads + 1) * dims.head_dim;
 
-    // 1. projeção do passo, escrevendo a chave crua direto no cache.
-    let mut qk = ws.qk.clone();
-    qk.rebind(0, rows * width, 4);
-    let mut q_raw = ws.q_raw.clone();
-    q_raw.rebind(0, rows * q_width, 4);
-    let k_dest = cache.raw_tail(rows)?;
-    project_qk(rec, weights, dims, x, &ws.partials, &qk, &q_raw, &k_dest, rows)?;
+    // 1. projeção do passo, escrevendo a chave crua direto em `cache.raw` na posição `pos_start`.
+    let qk = crate::k_attn::sub_f32(&ws.qk, rows * width)?;
+    let q_raw = crate::k_attn::sub_f32(&ws.q_raw, rows * q_width)?;
+    project_qk_at(
+        rec,
+        weights,
+        dims,
+        x,
+        &ws.partials,
+        &qk,
+        &q_raw,
+        &cache.raw,
+        rows,
+        pos_start,
+    )?;
 
     // 2. norma + RoPE da consulta na posição absoluta de cada linha.
-    let mut q_prepared = ws.q.clone();
-    q_prepared.rebind(0, rows * q_width, 4);
+    let q_prepared = crate::k_attn::sub_f32(&ws.q, rows * q_width)?;
     prepare_queries(
         rec,
         dims,
@@ -416,28 +461,29 @@ pub fn indexer_step(
         pos_start,
     )?;
 
-    // 3. pooling dos blocos que as linhas novas completaram.
-    if let Some((raw, pooled, fresh)) = cache.pool_range(rows) {
-        pool_blocks(
+    // 3. pooling dos blocos que as linhas novas completaram (RoPE absoluto por bloco).
+    let (block_offset, fresh) = cache.pool_span(rows);
+    if rows == 1 || fresh > 0 {
+        pool_blocks_at(
             rec,
             dims,
-            &raw,
+            &cache.raw,
             &BufView::from_tensor(&weights.k_norm),
-            &pooled,
+            &cache.pooled,
             fresh,
+            block_offset,
         )?;
     }
     cache.tokens += rows;
     cache.blocks = cache.tokens / dims.ratio;
-    if cache.blocks == 0 {
+    if rows > 1 && cache.blocks == 0 {
         // Sem bloco completo só a cauda é visível; a atenção ignora a lista.
         return Ok(());
     }
 
-    // 4. pontuação e top-k.
-    let mut scores = ws.scores.clone();
-    scores.rebind(0, rows * cache.blocks, 4);
-    score_blocks(
+    // 4. pontuação e top-k (sempre com stride `ws.top_k`, compatível com `sdpa_sparse`).
+    let scores = crate::k_attn::sub_f32(&ws.scores, (rows * cache.blocks).max(1))?;
+    score_blocks_allow_empty(
         rec,
         dims,
         &q_prepared,
@@ -447,8 +493,7 @@ pub fn indexer_step(
         cache.blocks,
         pos_start,
     )?;
-    let top_k = ws.top_k.min(cache.blocks);
-    topk_blocks_parallel(rec, &scores, &ws.ids, &ws.valid, rows, cache.blocks, top_k)
+    topk_blocks_parallel_allow_empty(rec, &scores, &ws.ids, &ws.valid, rows, cache.blocks, ws.top_k)
 }
 
 /// Pesos do indexer de uma camada QSA, lidos do pack sem cópia.
@@ -514,11 +559,28 @@ pub fn project_qk(
     k: &BufView,
     rows: usize,
 ) -> Result<()> {
+    project_qk_at(rec, weights, dims, x, partials, qk, q, k, rows, 0)
+}
+
+/// Como [`project_qk`], gravando as chaves cruas a partir da linha `k_offset` de `k`.
+#[allow(clippy::too_many_arguments)]
+pub fn project_qk_at(
+    rec: &mut Recorder<'_>,
+    weights: &IndexerWeights,
+    dims: &IndexDims,
+    x: &BufView,
+    partials: &BufView,
+    qk: &BufView,
+    q: &BufView,
+    k: &BufView,
+    rows: usize,
+    k_offset: usize,
+) -> Result<()> {
     // Mesmo despacho por número de linhas do resto do motor: `qmv` (M = 1),
     // `qmv_wide` até o limite do lote e `qmm`/split-k acima.
     let _ = partials;
     crate::blk_qsa::project(rec, &weights.proj, x, qk, rows)?;
-    split_qk(rec, dims, qk, q, k, rows)
+    split_qk_at(rec, dims, qk, q, k, rows, k_offset)
 }
 
 /// Separa a saída de `index_qk_proj` em consultas e chaves cruas.
@@ -533,6 +595,19 @@ pub fn split_qk(
     k: &BufView,
     rows: usize,
 ) -> Result<()> {
+    split_qk_at(rec, dims, qk, q, k, rows, 0)
+}
+
+/// Como [`split_qk`], gravando as chaves cruas a partir da linha `k_offset` de `k`.
+pub fn split_qk_at(
+    rec: &mut Recorder<'_>,
+    dims: &IndexDims,
+    qk: &BufView,
+    q: &BufView,
+    k: &BufView,
+    rows: usize,
+    k_offset: usize,
+) -> Result<()> {
     ensure!(rows > 0, "k_index_split_qk: sem linhas");
     let width = (dims.n_heads + 1) * dims.head_dim;
     ensure!(
@@ -543,7 +618,7 @@ pub fn split_qk(
     );
     ensure!(
         q.elements() >= rows * dims.n_heads * dims.head_dim
-            && k.elements() >= rows * dims.head_dim,
+            && k.elements() >= (k_offset + rows) * dims.head_dim,
         "k_index_split_qk: saída pequena"
     );
     let total = rows * width;
@@ -555,7 +630,12 @@ pub fn split_qk(
             (q.buffer(), q.offset()),
             (k.buffer(), k.offset()),
         ],
-        &[rows as u32, dims.n_heads as u32, dims.head_dim as u32],
+        &[
+            rows as u32,
+            dims.n_heads as u32,
+            dims.head_dim as u32,
+            k_offset as u32,
+        ],
         3,
         DispatchShape::linear(groups, INDEX_THREADS),
     )
@@ -625,12 +705,24 @@ pub fn topk_blocks_parallel(
     n_blocks: usize,
     top_k: usize,
 ) -> Result<()> {
+    ensure!(n_blocks > 0, "k_index_topk_parallel: sem blocos");
+    topk_blocks_parallel_allow_empty(rec, scores, ids, valid, rows, n_blocks, top_k)
+}
+
+fn topk_blocks_parallel_allow_empty(
+    rec: &mut Recorder<'_>,
+    scores: &BufView,
+    ids: &BufView,
+    valid: &BufView,
+    rows: usize,
+    n_blocks: usize,
+    top_k: usize,
+) -> Result<()> {
     ensure!(rows > 0, "k_index_topk_parallel: sem consultas");
     ensure!(
         top_k > 0 && top_k <= MAX_TOP_K,
         "k_index_topk_parallel: top_k {top_k} fora de [1, {MAX_TOP_K}]"
     );
-    ensure!(n_blocks > 0, "k_index_topk_parallel: sem blocos");
     ensure!(
         scores.elements() >= rows * n_blocks,
         "k_index_topk_parallel: scores com {} elementos",
