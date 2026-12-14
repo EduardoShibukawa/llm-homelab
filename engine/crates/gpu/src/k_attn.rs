@@ -54,6 +54,8 @@ pub const KERNEL_SDPA_VECTOR: &str = "k_sdpa_vector";
 pub const KERNEL_SDPA_2PASS: &str = "k_sdpa_vector_2pass_1";
 pub const KERNEL_SDPA_2PASS_COMBINE: &str = "k_sdpa_vector_2pass_2";
 pub const KERNEL_SDPA_UNFUSED: &str = "k_sdpa_unfused";
+/// Atenção esparsa: só os blocos escolhidos pelo indexer mais a cauda.
+pub const KERNEL_ATTN_SPARSE: &str = "k_attn_sparse";
 pub const KERNEL_OUTPUT_GATE: &str = "k_qsa_output_gate";
 /// Projeção quantizada em lote (`qmm_t`/`qmm_t_splitk` do MLX, M >= VL).
 pub const KERNEL_QSA_QMM: &str = "k_qsa_qmm";
@@ -80,7 +82,7 @@ pub const DEFAULT_KV_CAP: usize = model::kvcache::DEFAULT_MAX_CONTEXT;
 /// (`scaled_dot_product_attention.cpp:871-879`, dispositivo 's').
 pub const SDPA_2PASS_MIN_KEYS: usize = 1024;
 /// Teto do cache no kernel (`threadgroup float scores[QSA_MAX_KEYS]`).
-pub const MAX_KV_CAP: usize = 2048;
+pub const MAX_KV_CAP: usize = 8192;
 /// Blocos do `sdpa_vector_2pass` (E4 / V11b: 256 blocos intercalados).
 pub const SDPA_2PASS_BLOCKS: usize = 256;
 /// Threads por threadgroup do `k_sdpa_unfused` (1 simdgroup).
@@ -172,6 +174,100 @@ fn sdpa_combine_key() -> PipelineKey {
 
 fn sdpa_unfused_key() -> PipelineKey {
     PipelineKey::new(KERNEL_SDPA_UNFUSED)
+}
+
+fn attn_sparse_key() -> PipelineKey {
+    PipelineKey::new(KERNEL_ATTN_SPARSE)
+}
+
+/// Argumentos da atenção esparsa.
+pub struct SparseArgs<'a> {
+    pub q: &'a BufView,
+    pub keys: &'a GpuTensor,
+    pub values: &'a GpuTensor,
+    pub out: &'a BufView,
+    /// Ids dos blocos escolhidos, `[rows, top_k]` (crescentes, inválidos no fim).
+    pub block_ids: &'a BufView,
+    /// 1 para cada id válido, `[rows, top_k]`.
+    pub block_valid: &'a BufView,
+    pub heads: usize,
+    pub kv_heads: usize,
+    /// Total de tokens no cache (as linhas de query ficam no fim).
+    pub kv_len: usize,
+    pub rows: usize,
+    pub top_k: usize,
+    pub ratio: usize,
+}
+
+impl SparseArgs<'_> {
+    fn validate(&self) -> Result<()> {
+        let elements = self.rows * head_elements(self.heads)?;
+        ensure!(
+            self.q.elements() == elements && self.out.elements() == elements,
+            "k_attn_sparse: q/out com {}/{} elementos, esperado {elements}",
+            self.q.elements(),
+            self.out.elements()
+        );
+        ensure!(
+            self.keys.shape.len() == 3
+                && self.keys.shape[1] == self.kv_heads
+                && self.keys.shape[2] == QSA_HEAD_DIM,
+            "k_attn_sparse: keys {:?} não é [tokens, {} , {QSA_HEAD_DIM}]",
+            self.keys.shape,
+            self.kv_heads
+        );
+        ensure!(
+            self.values.shape == self.keys.shape,
+            "k_attn_sparse: values {:?} diferente de keys {:?}",
+            self.values.shape,
+            self.keys.shape
+        );
+        ensure!(
+            self.kv_len >= self.rows && self.kv_len <= self.keys.shape[0],
+            "k_attn_sparse: kv_len {} fora de [{}, {}]",
+            self.kv_len,
+            self.rows,
+            self.keys.shape[0]
+        );
+        let slots = self.rows * self.top_k;
+        ensure!(
+            self.block_ids.elements() >= slots && self.block_valid.elements() >= slots,
+            "k_attn_sparse: lista de blocos pequena"
+        );
+        ensure!(
+            self.top_k > 0 && self.ratio > 0,
+            "k_attn_sparse: top_k/ratio devem ser positivos"
+        );
+        Ok(())
+    }
+}
+
+/// Atenção esparsa: cada consulta lê só os blocos escolhidos pelo indexer mais
+/// a cauda incompleta.
+pub fn sdpa_sparse(rec: &mut Recorder<'_>, args: &SparseArgs<'_>) -> Result<()> {
+    args.validate()?;
+    rec.dispatch(
+        &attn_sparse_key(),
+        &[
+            (args.q.buffer(), args.q.offset()),
+            (args.keys.buffer(), args.keys.offset),
+            (args.values.buffer(), args.values.offset),
+            (args.out.buffer(), args.out.offset()),
+            (args.block_ids.buffer(), args.block_ids.offset()),
+            (args.block_valid.buffer(), args.block_valid.offset()),
+        ],
+        &[
+            args.heads as u32,
+            args.kv_heads as u32,
+            args.kv_len as u32,
+            args.rows as u32,
+            args.top_k as u32,
+            args.ratio as u32,
+            QSA_ATTENTION_SCALE.to_bits(),
+        ],
+        6,
+        DispatchShape::linear(args.rows * args.heads, SDPA_THREADS),
+    )
 }
 
 /// Scratch do `sdpa_vector_2pass` (por passo, dono de um `BufView` da arena).
@@ -925,6 +1021,7 @@ mod tests {
             KERNEL_SDPA_2PASS,
             KERNEL_SDPA_2PASS_COMBINE,
             KERNEL_SDPA_UNFUSED,
+            KERNEL_ATTN_SPARSE,
             KERNEL_OUTPUT_GATE,
             KERNEL_QSA_QMM,
         ] {
@@ -997,9 +1094,9 @@ mod tests {
     fn two_pass_threshold_matches_the_mlx_dispatch() {
         assert_eq!(SDPA_2PASS_MIN_KEYS, 1024);
         assert_eq!(DEFAULT_KV_CAP, 2048);
-        assert_eq!(MAX_KV_CAP, 2048);
+        assert_eq!(MAX_KV_CAP, 8192);
         assert_eq!(SDPA_2PASS_BLOCKS, 256);
-        // teto de tokens por bloco do 2-pass: 2048 / 256 = 8
-        assert_eq!(MAX_KV_CAP / SDPA_2PASS_BLOCKS, 8);
+        // teto de tokens por bloco do 2-pass: 8192 / 256 = 32 (o denso só usa até 2048)
+        assert_eq!(MAX_KV_CAP / SDPA_2PASS_BLOCKS, 32);
     }
 }

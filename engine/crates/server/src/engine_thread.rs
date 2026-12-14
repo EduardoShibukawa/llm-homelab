@@ -18,7 +18,7 @@ pub const SERVER_CONTEXT_LIMIT: usize = 2048;
 
 /// Teto do kernel de atenção hoje (o cache da QSA é alocado até este valor).
 /// A IDXb é quem levanta este teto; a IDXa só torna o cap configurável.
-pub const KERNEL_CONTEXT_LIMIT: usize = SERVER_CONTEXT_LIMIT;
+pub const KERNEL_CONTEXT_LIMIT: usize = gpu::metal_engine::LONG_CONTEXT;
 
 /// Cap de contexto do servidor (IDXa): configurável por ambiente.
 ///

@@ -158,3 +158,21 @@ Criar um inference engine próprio (Rust + Metal/MSL) para Apple Silicon (M3 Max
 - Usuário fala português; responder em português.
 - Não editar tasks/ nem run_one.py com a suíte rodando; não reiniciar MTPLX enquanto a suíte roda; sem push/deploy.
 - Item 17 só depois das correções V12-3/4/5 (pedem o que é gravado nas runs do piloto); item 24 só depois de V12-1/2 (testes do wrapper e mediana por tarefa).
+
+### T-IDX — estado em 14/12/2026 (IDXc)
+
+- `BlkQsa` ganhou `attach_indexer`/`indexer_enabled`; com o indexer ligado
+  (`LLMH_QSA_INDEXER=1`) a camada escolhe blocos por consulta e a atenção lê
+  só os escolhidos mais a cauda incompleta (`k_attn_sparse`).
+- Cache KV e do indexer sobem para 8192 tokens com o indexer ligado
+  (`LONG_CONTEXT`, `MAX_KV_CAP` 8192); sem ele o teto denso (2048) fica.
+- Prefill também usa a atenção esparsa quando o indexer está ligado.
+- `/health` reporta `context_limit=8192`, `kv_cap_requested`, `indexer=true`,
+  `indexer_block_topk=512`.
+- Medição real: prefill de 8K completa em ~408 s (caminho serial, sem plano
+  fundido). O plano pré-resolvido não é usado com o indexer ligado porque os
+  kernels esparsos não têm máscara de leitura/escrita nem fusão; o próximo
+  passo é adaptar `kernel_rw_mask`/fusão para `k_attn_sparse` e os kernels do
+  indexer, ou medir o ganho da fusão.
+- Teste `tests/idxb_sparse.rs`: atenção esparsa vs densa em 96 passos, rel_l2
+  3,6e-3. `cargo test --workspace` = 78 suítes ok; ratchet OK.

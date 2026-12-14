@@ -31,7 +31,7 @@ use objc2_metal::{MTLBuffer, MTLSize};
 use crate::arena::BufView;
 use crate::k_fused::{self, FusionConfig};
 use crate::{
-    blk_gdn, blk_hc, blk_moe, blk_ple, blk_top, k_attn, k_dense, k_elem, k_gather, k_gdn, k_qmv,
+    blk_gdn, blk_hc, blk_moe, blk_ple, blk_top, k_attn, k_dense, k_elem, k_gather, k_gdn, k_index, k_qmv,
     verify,
 };
 
@@ -125,8 +125,16 @@ pub fn kernel_rw_mask(kernel_name: &str, num_buffers: usize, params: &[u32]) -> 
         k_attn::KERNEL_ROPE_PARTIAL => (0b101, 0b010), // 0:x, 1:y(W), 2:tables
         k_attn::KERNEL_KV_APPEND => (0b0011, 0b1100),  // 0:k, 1:v, 2:keys(W), 3:values(W)
         k_attn::KERNEL_SDPA_VECTOR | k_attn::KERNEL_SDPA_2PASS_COMBINE => (0b0111, 0b1000),
+        k_attn::KERNEL_ATTN_SPARSE => (0b110111, 0b01000),
         k_attn::KERNEL_SDPA_2PASS => (0b00_0111, 0b11_1000),
         k_attn::KERNEL_OUTPUT_GATE => (0b011, 0b100),
+
+        // T-IDX indexer
+        k_index::KERNEL_POOL => (0b011, 0b100),
+        k_index::KERNEL_SCORE => (0b011, 0b100),
+        k_index::KERNEL_TOPK | k_index::KERNEL_TOPK_PARALLEL => (0b001, 0b110),
+        k_index::KERNEL_SPLIT_QK => (0b001, 0b110),
+        k_index::KERNEL_PREPARE => (0b011, 0b100),
 
         // V2a / V2b MoE
         k_gather::KERNEL_ROUTER_SOFTMAX | blk_moe::KERNEL_REPEAT_ROW => (0b01, 0b10),
@@ -192,6 +200,8 @@ fn pos_param_index(kernel_name: &str) -> Option<usize> {
     match kernel_name {
         k_attn::KERNEL_KV_APPEND => Some(1),
         k_attn::KERNEL_SDPA_VECTOR | k_attn::KERNEL_SDPA_2PASS => Some(2),
+        k_index::KERNEL_PREPARE => Some(4),
+        k_index::KERNEL_SCORE => Some(5),
         _ => None,
     }
 }
@@ -929,8 +939,11 @@ impl DecodePlan {
         pipelines: &PipelineCache,
         fusion_config: FusionConfig,
         fusion_scratch: FusionScratch,
+        qsa_layer_count: Option<usize>,
+        max_context: usize,
     ) -> Result<Self> {
-        let qsa_layer_count = two_pass_pairs.len();
+        let qsa_layer_count = qsa_layer_count.unwrap_or(two_pass_pairs.len());
+        let max_context = if max_context == 0 { MAX_CONTEXT } else { max_context };
         let (fused_1pass, fusion_stats) =
             fuse_captured_dispatches(&captured_1pass, pipelines, fusion_config, &fusion_scratch)?;
         let (plan_1pass, plan_2pass, plan_1pass_serial, plan_2pass_serial) = Self::compile_plans(
@@ -941,7 +954,7 @@ impl DecodePlan {
             &ple_slots,
             qsa_layer_count,
         )?;
-        let rope_cache = precompute_rope_tables(MAX_CONTEXT);
+        let rope_cache = precompute_rope_tables(max_context);
 
         Ok(Self {
             rope_cache,
@@ -970,7 +983,11 @@ impl DecodePlan {
         ple_slots: &[PlePlanSlot],
         qsa_layer_count: usize,
     ) -> Result<([ScheduledPlan; 2], [ScheduledPlan; 2], ScheduledPlan, ScheduledPlan)> {
-        let captured_2pass = splice_two_pass_sdpa(fused_1pass, two_pass_pairs.to_vec())?;
+        let captured_2pass = if two_pass_pairs.is_empty() {
+            fused_1pass.to_vec()
+        } else {
+            splice_two_pass_sdpa(fused_1pass, two_pass_pairs.to_vec())?
+        };
         let plan_1pass_serial = schedule_serial(fused_1pass.to_vec());
         let plan_2pass_serial = schedule_serial(captured_2pass.clone());
         let plan_1pass_slot0 = schedule_concurrent(fused_1pass.to_vec());
@@ -982,13 +999,15 @@ impl DecodePlan {
             plan_1pass_slot0.unknown_kernels,
             plan_2pass_slot0.unknown_kernels
         );
+        // Com o indexer ligado a contagem varia (KV_APPEND + prepare + score);
+        // basta que haja ao menos um patch por camada QSA.
         ensure!(
-            plan_1pass_slot0.pos_patches.len() == qsa_layer_count * 2
-                && plan_2pass_slot0.pos_patches.len() == qsa_layer_count * 2,
-            "unexpected QSA position patch count: 1pass={} 2pass={} expected={}",
+            plan_1pass_slot0.pos_patches.len() >= qsa_layer_count
+                && plan_2pass_slot0.pos_patches.len() >= qsa_layer_count,
+            "unexpected QSA position patch count: 1pass={} 2pass={} min={}",
             plan_1pass_slot0.pos_patches.len(),
             plan_2pass_slot0.pos_patches.len(),
-            qsa_layer_count * 2
+            qsa_layer_count
         );
 
         let mut swaps: Vec<(&BufView, &BufView)> = Vec::with_capacity(2 + ple_slots.len());

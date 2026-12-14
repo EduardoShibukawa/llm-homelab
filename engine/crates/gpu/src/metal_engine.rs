@@ -27,7 +27,7 @@ use model::config::{LayerType, ModelConfig};
 use model::decoder::DECODER_FLAT_HIDDEN;
 use model::engine_api::LmEngine;
 use model::gdn::GDN_HIDDEN;
-use model::model40::{EngineError, MAX_CONTEXT, NUM_LAYERS};
+use model::model40::{EngineError, NUM_LAYERS};
 use model::moe_block::MOE_GROUP_SIZE;
 use model::ple::PLE_EMBED_DIM;
 use objc2::rc::autoreleasepool;
@@ -70,6 +70,21 @@ pub struct PlanSummary {
     pub barriers_1pass: usize,
     pub dispatches_2pass: usize,
     pub qsa_layers: usize,
+}
+
+/// Cap denso (sem indexer): o teto do `threadgroup` dos kernels de atenção.
+pub const DENSE_CONTEXT: usize = 2048;
+/// Cap longo, disponível com o indexer QSA ligado.
+pub const LONG_CONTEXT: usize = 8192;
+
+/// O indexer QSA está ligado no processo (`LLMH_QSA_INDEXER=1`)?
+pub fn qsa_indexer_enabled() -> bool {
+    matches!(std::env::var("LLMH_QSA_INDEXER").as_deref(), Ok("1"))
+}
+
+/// Cap do cache KV: o denso para sem indexer, o longo com o indexer ligado.
+pub fn qsa_context_cap() -> usize {
+    if qsa_indexer_enabled() { LONG_CONTEXT } else { DENSE_CONTEXT }
 }
 
 /// Snapshot do estado híbrido usado pelo gate V12 (GDN e cache KV).
@@ -202,6 +217,7 @@ impl MetalEngine {
         let gdn_workspace = GdnWorkspace::new(&mut arena, 1)?;
         let qsa_workspace = QsaWorkspace::new(&mut arena, 1)?;
         let rope_slot1 = arena.alloc_f32(k_attn::QSA_ROTARY_DIM)?;
+        let qsa_cap = qsa_context_cap();
 
         let mut layers = Vec::with_capacity(NUM_LAYERS);
         for layer in 0..NUM_LAYERS {
@@ -221,10 +237,17 @@ impl MetalEngine {
                 },
                 LayerType::FullAttention => {
                     ensure!(!has_ple, "layer {layer} unexpectedly combines QSA and PLE");
-                    Attention::Qsa(
-                        BlkQsa::open(&ctx, &gpu_pack, layer, MAX_CONTEXT)
-                            .with_context(|| format!("open layer {layer} QSA"))?,
-                    )
+                    Attention::Qsa({
+                        let mut block = BlkQsa::open(&ctx, &gpu_pack, layer, qsa_cap)
+                            .with_context(|| format!("open layer {layer} QSA"))?;
+                        if qsa_indexer_enabled() {
+                            let top_k = model::qsa_indexer::IndexerConfig::default().block_topk();
+                            block
+                                .attach_indexer(&gpu_pack, &mut arena, qsa_cap, top_k)
+                                .with_context(|| format!("indexer da camada {layer}"))?;
+                        }
+                        block
+                    })
                 }
                 LayerType::Other(kind) => bail!("layer {layer} has unsupported type {kind}"),
             };
@@ -271,38 +294,41 @@ impl MetalEngine {
             top_cand_idx: arena.alloc(fused_chunks, ElementType::U32)?,
         };
 
-        // Build the pre-resolved DecodePlan once at load time (zero GPU work).
-        let plan = build_decode_plan(
-            &ctx,
-            &pipelines,
-            cpu_pack_ref,
-            &mut layers,
-            &mut arena,
-            &mut scratch_arena,
-            &token,
-            &token_slot1,
-            &embedded,
-            &hyper,
-            &block_out,
-            &hc_workspace,
-            &hc_outputs,
-            &gdn_workspace,
-            &qsa_workspace,
-            &rope_slot1,
-            &mut moe_workspace,
-            &embed_weight,
-            &embed_scales,
-            &embed_biases,
-            &top,
-            &top_outputs,
-            &argmax,
-            FusionConfig::all_enabled(),
-            fusion_scratch,
-        )
-        .context("build pre-resolved DecodePlan")?;
+        let plan: Option<DecodePlan> = if qsa_indexer_enabled() {
+            None
+        } else {
+            Some(build_decode_plan(
+                &ctx,
+                &pipelines,
+                cpu_pack_ref,
+                &mut layers,
+                &mut arena,
+                &mut scratch_arena,
+                &token,
+                &token_slot1,
+                &embedded,
+                &hyper,
+                &block_out,
+                &hc_workspace,
+                &hc_outputs,
+                &gdn_workspace,
+                &qsa_workspace,
+                &rope_slot1,
+                &mut moe_workspace,
+                &embed_weight,
+                &embed_scales,
+                &embed_biases,
+                &top,
+                &top_outputs,
+                &argmax,
+                FusionConfig::all_enabled(),
+                fusion_scratch,
+            )
+            .context("build pre-resolved DecodePlan")?)
+        };
 
         Ok(Self {
-            plan: Some(plan),
+            plan,
             layers,
             cpu_pack,
             gpu_pack,
@@ -326,7 +352,7 @@ impl MetalEngine {
             top,
             top_outputs,
             argmax,
-            encode_mode: EncodeMode::PlanConcurrent,
+            encode_mode: if qsa_indexer_enabled() { EncodeMode::LegacySerial } else { EncodeMode::PlanConcurrent },
             vocab_size: text.vocab_size,
             history: Vec::new(),
             last_stats: RecorderStats::default(),
@@ -342,7 +368,7 @@ impl MetalEngine {
     }
 
     pub fn max_context(&self) -> usize {
-        MAX_CONTEXT
+        qsa_context_cap()
     }
 
     pub fn history(&self) -> &[u32] {
@@ -832,17 +858,31 @@ impl MetalEngine {
                     )?;
                 }
                 Attention::Qsa(block) => {
-                    let weights = crate::prefill::QsaWeights::open(&self.gpu_pack, layer_index)?;
-                    crate::prefill::qsa_layer(
-                        &mut rec,
-                        &weights,
-                        block.cache_mut(),
-                        &mixed,
-                        &block_out,
-                        &workspace.qsa_workspace,
-                        &workspace.qmm_partials,
-                        rows,
-                    )?;
+                    if block.indexer_enabled() {
+                        // Indexer ligado: o bloco escolhe os blocos por consulta
+                        // e a atenção lê só eles (mais a cauda incompleta).
+                        block.forward_rows(
+                            &mut rec,
+                            &mixed,
+                            &block_out,
+                            &workspace.qsa_workspace,
+                            rows,
+                            crate::blk_qsa::AttnMode::Unfused,
+                        )?;
+                    } else {
+                        let weights =
+                            crate::prefill::QsaWeights::open(&self.gpu_pack, layer_index)?;
+                        crate::prefill::qsa_layer(
+                            &mut rec,
+                            &weights,
+                            block.cache_mut(),
+                            &mixed,
+                            &block_out,
+                            &workspace.qsa_workspace,
+                            &workspace.qmm_partials,
+                            rows,
+                        )?;
+                    }
                 }
             }
             layer.attn_hc.write(
@@ -1294,11 +1334,11 @@ impl MetalEngine {
         if base_pos == 0 {
             return Err(EngineError::DecodeWithoutPrefill.into());
         }
-        if base_pos + rows > MAX_CONTEXT {
+        if base_pos + rows > self.max_context() {
             return Err(EngineError::ContextOverflow {
                 operation: "verify",
                 new_len: base_pos + rows,
-                max_context: MAX_CONTEXT,
+                max_context: self.max_context(),
             }
             .into());
         }
@@ -1586,6 +1626,7 @@ fn build_decode_plan(
 
     let mut ple_slots = Vec::new();
     let mut two_pass_pairs = Vec::new();
+    let mut qsa_layer_count = 0usize;
     for (layer_idx, layer) in layers.iter_mut().enumerate() {
         if let Some(ple) = layer.ple.as_mut() {
             let ple_output = ple.forward(&mut cap, scratch_arena, hyper, &[0])?;
@@ -1606,15 +1647,18 @@ fn build_decode_plan(
                 block.decode(&mut cap, &hc_outputs.mixed, block_out, state, gdn_workspace)?;
             }
             Attention::Qsa(block) => {
+                qsa_layer_count += 1;
                 let keys = block.cache().keys().clone();
                 let values = block.cache().values().clone();
-                two_pass_pairs.push(DecodePlan::capture_qsa_two_pass(
-                    ctx,
-                    pipelines,
-                    qsa_workspace,
-                    &keys,
-                    &values,
-                )?);
+                if !qsa_indexer_enabled() {
+                    two_pass_pairs.push(DecodePlan::capture_qsa_two_pass(
+                        ctx,
+                        pipelines,
+                        qsa_workspace,
+                        &keys,
+                        &values,
+                    )?);
+                }
                 block.forward(&mut cap, &hc_outputs.mixed, block_out, qsa_workspace, 1)?;
             }
         }
@@ -1649,6 +1693,8 @@ fn build_decode_plan(
         pipelines,
         fusion_config,
         fusion_scratch,
+        Some(qsa_layer_count),
+        qsa_context_cap(),
     )
 }
 
@@ -1726,11 +1772,11 @@ fn validate_prefill_ids(ids: &[u32], vocab_size: usize) -> Result<()> {
     if ids.is_empty() {
         return Err(EngineError::EmptyPrefill.into());
     }
-    if ids.len() > MAX_CONTEXT {
+    if ids.len() > qsa_context_cap() {
         return Err(EngineError::ContextOverflow {
             operation: "prefill",
             new_len: ids.len(),
-            max_context: MAX_CONTEXT,
+            max_context: qsa_context_cap(),
         }
         .into());
     }
@@ -1752,11 +1798,11 @@ fn validate_decode_id(id: u32, history_len: usize, vocab_size: usize) -> Result<
     let new_len = history_len
         .checked_add(1)
         .context("context length overflow")?;
-    if new_len > MAX_CONTEXT {
+    if new_len > qsa_context_cap() {
         return Err(EngineError::ContextOverflow {
             operation: "decode",
             new_len,
-            max_context: MAX_CONTEXT,
+            max_context: qsa_context_cap(),
         }
         .into());
     }
@@ -1805,10 +1851,10 @@ mod tests {
     fn validation_rejects_bad_sequences_without_gpu() {
         assert!(validate_prefill_ids(&[], 16).is_err());
         assert!(validate_prefill_ids(&[16], 16).is_err());
-        assert!(validate_prefill_ids(&vec![0; MAX_CONTEXT + 1], 16).is_err());
+        assert!(validate_prefill_ids(&vec![0; LONG_CONTEXT + 1], 16).is_err());
         assert!(validate_decode_id(0, 0, 16).is_err());
         assert!(validate_decode_id(16, 1, 16).is_err());
-        assert!(validate_decode_id(0, MAX_CONTEXT, 16).is_err());
+        assert!(validate_decode_id(0, LONG_CONTEXT, 16).is_err());
         assert!(validate_decode_id(15, 1, 16).is_ok());
     }
 

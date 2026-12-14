@@ -67,6 +67,17 @@ pub struct BlkQsa {
     q_norm: crate::pack::GpuTensor,
     k_norm: crate::pack::GpuTensor,
     cache: KvCacheGpu,
+    /// Indexer anexado (trilha T-IDX). Sem ele a atenção é densa.
+    indexer: Option<IndexerState>,
+}
+
+/// Estado do indexer de uma camada: pesos, cache de chaves e scratch.
+#[derive(Debug, Clone)]
+struct IndexerState {
+    weights: crate::k_index::IndexerWeights,
+    cache: crate::k_index::IndexerCache,
+    workspace: crate::k_index::IndexerWorkspace,
+    dims: crate::k_index::IndexDims,
 }
 
 impl BlkQsa {
@@ -118,7 +129,59 @@ impl BlkQsa {
             q_norm,
             k_norm,
             cache,
+            indexer: None,
         })
+    }
+
+    /// Anexa o indexer QSA: cache de chaves cruas/blocos, scratch e pesos.
+    ///
+    /// Depois disso a camada seleciona blocos por consulta e a atenção lê só os
+    /// escolhidos mais a cauda incompleta. O cap do cache do indexer acompanha
+    /// o cap do cache KV.
+    pub fn attach_indexer(
+        &mut self,
+        pack: &GpuPack,
+        arena: &mut Arena,
+        cap_tokens: usize,
+        top_k: usize,
+    ) -> Result<()> {
+        ensure!(self.indexer.is_none(), "{}: indexer já anexado", self.prefix);
+        let dims = crate::k_index::IndexDims::default();
+        let weights = crate::k_index::IndexerWeights::open(pack, self.layer, GROUP_SIZE)
+            .with_context(|| format!("{}: indexer", self.prefix))?;
+        let cache = crate::k_index::IndexerCache::new(arena, cap_tokens, dims.ratio, dims.head_dim)
+            .with_context(|| format!("{}: cache do indexer", self.prefix))?;
+        let workspace = crate::k_index::IndexerWorkspace::new(
+            arena,
+            cap_tokens.min(1024).max(1),
+            cap_tokens.div_ceil(dims.ratio).max(1),
+            &dims,
+            top_k,
+        )
+        .with_context(|| format!("{}: scratch do indexer", self.prefix))?;
+        self.indexer = Some(IndexerState {
+            weights,
+            cache,
+            workspace,
+            dims,
+        });
+        Ok(())
+    }
+
+    pub fn indexer_enabled(&self) -> bool {
+        self.indexer.is_some()
+    }
+
+    /// Tokens já vistos pelo indexer (cursor do cache dele).
+    pub fn indexer_tokens(&self) -> Option<usize> {
+        self.indexer.as_ref().map(|state| state.cache.tokens())
+    }
+
+    /// Alinha o cursor do indexer com o cache KV (`truncate`/`reset`).
+    pub fn sync_indexer(&mut self, tokens: usize) {
+        if let Some(state) = self.indexer.as_mut() {
+            state.cache.truncate(tokens);
+        }
     }
 
     /// Abre a camada com o cap denso padrão do MVP (2.048).
@@ -146,12 +209,14 @@ impl BlkQsa {
 
     /// `truncate(len)` do cache (O(1)); usado pelo rollback da V14.
     pub fn truncate(&mut self, len: usize) -> Result<()> {
+        self.sync_indexer(len);
         self.cache.truncate(len)
     }
 
     /// Zera o cache da camada.
     pub fn reset(&mut self) {
         self.cache.clear();
+        self.sync_indexer(0);
     }
 
     /// Um passo do bloco: `x` `[rows, 2048]` → `out` `[rows, 2048]`.
@@ -263,6 +328,48 @@ impl BlkQsa {
         //    Arc) para desacoplar o empréstimo de `self` do dispatch.
         let keys = self.cache.keys().clone();
         let values = self.cache.values().clone();
+
+        // 5a. Com indexer anexado: escolhe os blocos e lê só eles.
+        if let Some(state) = self.indexer.as_mut() {
+            ensure!(
+                rows <= state.workspace.capacity(),
+                "{}: rows {rows} acima da capacidade do indexer ({})",
+                self.prefix,
+                state.workspace.capacity()
+            );
+            let mut cache = state.cache.clone();
+            crate::k_index::indexer_step(
+                rec,
+                &state.weights,
+                &state.dims,
+                &state.workspace,
+                &mut cache,
+                x,
+                rows,
+            )
+            .with_context(|| format!("{}: passo do indexer", self.prefix))?;
+            state.cache = cache;
+            let top_k = state.workspace.top_k();
+            let args = k_attn::SparseArgs {
+                q: &q_post,
+                keys: &keys,
+                values: &values,
+                out: &attended,
+                block_ids: state.workspace.ids(),
+                block_valid: state.workspace.valid(),
+                heads: QSA_HEADS,
+                kv_heads: QSA_KV_HEADS,
+                kv_len: self.cache.len(),
+                rows,
+                top_k,
+                ratio: state.dims.ratio,
+            };
+            k_attn::sdpa_sparse(rec, &args)?;
+            qsa_output_gate(rec, &attended, &gate, &attended)?;
+            project(rec, &self.o_proj, &attended, out, rows)?;
+            return Ok(());
+        }
+
         match mode {
             AttnMode::Fused => {
                 // sdpa_vector até 1024 tokens visíveis, 2-pass acima (o

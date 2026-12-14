@@ -905,6 +905,146 @@ inline float attn_splitk_reduce(thread const float* partials, uint split_k) {
 /// É a forma de referência (porta direta da ordem de soma, sem tiles), usada
 /// pelo prefill do bloco QSA (`rows >= VL`) enquanto o `qmm` tilado da V8b
 /// não existe; o decode (M = 1) continua no `qmv` da V1.
+/// Soma de `P·V` de um token, com as mesmas cargas do caminho denso.
+inline void attn_sparse_token_value(
+    device const uint32_t* vcache,
+    uint base,
+    float weight,
+    thread float accumulator[QSA_DIMS_PER_LANE]) {
+    float value[QSA_DIMS_PER_LANE];
+    attn_load8(vcache, base, value);
+    #pragma unroll
+    for (uint j = 0u; j < QSA_DIMS_PER_LANE; ++j) {
+        accumulator[j] += weight * value[j];
+    }
+}
+
+/// Atenção esparsa: cada consulta lê só os blocos escolhidos pelo indexer mais
+/// a cauda incompleta.
+///
+/// Um threadgroup (um simdgroup, 32 lanes) por `(linha, cabeça)`. Cada lane
+/// segura `QSA_DIMS_PER_LANE` dimensões; o escore de um token é o `simd_sum`
+/// das parciais. O softmax é online (máximo e normalizador correntes, saída
+/// rescalada quando o máximo sobe), então uma passagem só sobre os tokens
+/// visíveis resolve.
+///
+/// A ordem de leitura é a dos ids crescentes do bloco e, dentro do bloco, a
+/// dos tokens crescentes. Com todos os blocos escolhidos o resultado não é
+/// bit-idêntico ao caminho denso (o denso soma o escore em ordem 0..255 num
+/// thread só), mas é o mesmo valor até arredondamento.
+kernel void k_attn_sparse(
+    device const float* q [[buffer(0)]],
+    device const uint32_t* kcache [[buffer(1)]],
+    device const uint32_t* vcache [[buffer(2)]],
+    device float* out [[buffer(3)]],
+    device const uint* block_ids [[buffer(4)]],
+    device const uint* block_valid [[buffer(5)]],
+    constant uint& heads [[buffer(6)]],
+    constant uint& kv_heads [[buffer(7)]],
+    constant uint& kv_len [[buffer(8)]],
+    constant uint& q_len [[buffer(9)]],
+    constant uint& top_k [[buffer(10)]],
+    constant uint& ratio [[buffer(11)]],
+    constant float& scale [[buffer(12)]],
+    uint tgid [[threadgroup_position_in_grid]],
+    uint lane [[thread_index_in_simdgroup]])
+{
+    const uint row = tgid / heads;
+    const uint head = tgid - row * heads;
+    const uint kv_head = (head * kv_heads) / heads;
+    const uint dim0 = lane * QSA_DIMS_PER_LANE;
+    const uint q_base = tgid * QSA_HEAD_DIM;
+    const uint kv_offset = kv_head * QSA_HEAD_DIM;
+    const uint kv_stride = kv_heads * QSA_HEAD_DIM;
+
+    // Tokens visíveis da linha e a primeira posição da cauda incompleta.
+    const uint visible = kv_len - q_len + row + 1u;
+    const uint complete_blocks = visible / ratio;
+    const uint tail_start = complete_blocks * ratio;
+
+    float q_lane[QSA_DIMS_PER_LANE];
+    for (uint j = 0u; j < QSA_DIMS_PER_LANE; ++j) {
+        q_lane[j] = scale * q[q_base + dim0 + j];
+    }
+
+    float accumulator[QSA_DIMS_PER_LANE];
+    for (uint j = 0u; j < QSA_DIMS_PER_LANE; ++j) {
+        accumulator[j] = 0.0f;
+    }
+    float running_max = -INFINITY;
+    float running_sum = 0.0f;
+
+    const device uint* row_ids = block_ids + row * top_k;
+    const device uint* row_valid = block_valid + row * top_k;
+
+    // 1. Blocos escolhidos, em ordem crescente de id (a lista já vem ordenada).
+    for (uint slot = 0u; slot < top_k; ++slot) {
+        if (row_valid[slot] == 0u) {
+            continue;
+        }
+        const uint blk = row_ids[slot];
+        if (blk >= complete_blocks) {
+            continue;
+        }
+        const uint first = blk * ratio;
+        for (uint t = first; t < first + ratio; ++t) {
+            float key[QSA_DIMS_PER_LANE];
+            attn_load8(kcache, t * kv_stride + kv_offset + dim0, key);
+            float partial = 0.0f;
+            #pragma unroll
+            for (uint j = 0u; j < QSA_DIMS_PER_LANE; ++j) {
+                partial += q_lane[j] * key[j];
+            }
+            const float score = simd_sum(partial);
+            if (score > running_max) {
+                const float factor = exp(running_max - score);
+                running_sum *= factor;
+                for (uint j = 0u; j < QSA_DIMS_PER_LANE; ++j) {
+                    accumulator[j] *= factor;
+                }
+                running_max = score;
+                running_sum += 1.0f;
+                attn_sparse_token_value(vcache, t * kv_stride + kv_offset + dim0, 1.0f, accumulator);
+            } else {
+                const float weight = exp(score - running_max);
+                running_sum += weight;
+                attn_sparse_token_value(vcache, t * kv_stride + kv_offset + dim0, weight, accumulator);
+            }
+        }
+    }
+
+    // 2. Cauda incompleta: sempre visível (não entrou no pooling).
+    for (uint t = tail_start; t < visible; ++t) {
+        float key[QSA_DIMS_PER_LANE];
+        attn_load8(kcache, t * kv_stride + kv_offset + dim0, key);
+        float partial = 0.0f;
+        #pragma unroll
+        for (uint j = 0u; j < QSA_DIMS_PER_LANE; ++j) {
+            partial += q_lane[j] * key[j];
+        }
+        const float score = simd_sum(partial);
+        if (score > running_max) {
+            const float factor = exp(running_max - score);
+            running_sum *= factor;
+            for (uint j = 0u; j < QSA_DIMS_PER_LANE; ++j) {
+                accumulator[j] *= factor;
+            }
+            running_max = score;
+            running_sum += 1.0f;
+            attn_sparse_token_value(vcache, t * kv_stride + kv_offset + dim0, 1.0f, accumulator);
+        } else {
+            const float weight = exp(score - running_max);
+            running_sum += weight;
+            attn_sparse_token_value(vcache, t * kv_stride + kv_offset + dim0, weight, accumulator);
+        }
+    }
+
+    const float reciprocal = running_sum > 0.0f ? 1.0f / running_sum : 0.0f;
+    for (uint j = 0u; j < QSA_DIMS_PER_LANE; ++j) {
+        out[q_base + dim0 + j] = accumulator[j] * reciprocal;
+    }
+}
+
 kernel void k_qsa_qmm(
     device const float* x [[buffer(0)]],
     device const uint32_t* weight [[buffer(1)]],

@@ -12,6 +12,7 @@ use anyhow::{Context, Result, ensure};
 use backend::{DispatchShape, PipelineKey, Recorder};
 
 use crate::arena::BufView;
+use crate::arena::Arena;
 use crate::k_qmv::Qmat;
 use crate::pack::{GpuPack, GpuTensor};
 use loader::DType;
@@ -216,6 +217,240 @@ pub fn topk_blocks(
     )
 }
 
+/// Cache do indexer de uma camada: chaves cruas e blocos já pooleados.
+///
+/// `raw` guarda a projeção de chave sem norma e sem RoPE, um token por linha.
+/// `pooled` guarda um bloco por linha (`ratio` tokens cada), já com norma e
+/// RoPE. Os dois crescem por append; `tokens` e `blocks` são o cursor.
+#[derive(Debug, Clone)]
+pub struct IndexerCache {
+    raw: BufView,
+    pooled: BufView,
+    tokens: usize,
+    blocks: usize,
+    cap_tokens: usize,
+    ratio: usize,
+    head_dim: usize,
+}
+
+impl IndexerCache {
+    /// Aloca o cache para `cap_tokens` tokens.
+    pub fn new(arena: &mut Arena, cap_tokens: usize, ratio: usize, head_dim: usize) -> Result<Self> {
+        ensure!(
+            cap_tokens > 0 && ratio > 0 && head_dim > 0,
+            "IndexerCache: cap/ratio/head_dim devem ser positivos"
+        );
+        let blocks = cap_tokens.div_ceil(ratio);
+        Ok(Self {
+            raw: arena.alloc_f32(cap_tokens * head_dim)?,
+            pooled: arena.alloc_f32(blocks * head_dim)?,
+            tokens: 0,
+            blocks: 0,
+            cap_tokens,
+            ratio,
+            head_dim,
+        })
+    }
+
+    pub fn tokens(&self) -> usize {
+        self.tokens
+    }
+
+    pub fn blocks(&self) -> usize {
+        self.blocks
+    }
+
+    pub fn cap_tokens(&self) -> usize {
+        self.cap_tokens
+    }
+
+    pub fn raw(&self) -> &BufView {
+        &self.raw
+    }
+
+    pub fn pooled(&self) -> &BufView {
+        &self.pooled
+    }
+
+    /// Zera os cursores (o conteúdo fica para trás).
+    pub fn reset(&mut self) {
+        self.tokens = 0;
+        self.blocks = 0;
+    }
+
+    /// Volta o cursor para `tokens` chaves cruas (rollback do verify).
+    pub fn truncate(&mut self, tokens: usize) {
+        self.tokens = tokens.min(self.cap_tokens);
+        self.blocks = self.tokens / self.ratio;
+    }
+
+    /// Visão das próximas `rows` linhas de chaves cruas.
+    fn raw_tail(&self, rows: usize) -> Result<BufView> {
+        let start = self.tokens * self.head_dim;
+        ensure!(
+            self.tokens + rows <= self.cap_tokens,
+            "IndexerCache: cache cheio ({} + {rows} > {})",
+            self.tokens,
+            self.cap_tokens
+        );
+        let mut view = self.raw.clone();
+        view.rebind(start * 4, rows * self.head_dim, 4);
+        Ok(view)
+    }
+
+    /// Visão dos blocos ainda não pooleados que as `rows` novas completam.
+    fn pool_range(&self, rows: usize) -> Option<(BufView, BufView, usize)> {
+        let total = (self.tokens + rows) / self.ratio;
+        if total <= self.blocks {
+            return None;
+        }
+        let fresh = total - self.blocks;
+        let mut raw = self.raw.clone();
+        raw.rebind(self.blocks * self.ratio * self.head_dim * 4, fresh * self.ratio * self.head_dim, 4);
+        let mut pooled = self.pooled.clone();
+        pooled.rebind(self.blocks * self.head_dim * 4, fresh * self.head_dim, 4);
+        Some((raw, pooled, fresh))
+    }
+}
+
+/// Scratch do indexer para um passo (substituído a cada linha do código).
+#[derive(Debug, Clone)]
+pub struct IndexerWorkspace {
+    qk: BufView,
+    q_raw: BufView,
+    q: BufView,
+    scores: BufView,
+    ids: BufView,
+    valid: BufView,
+    partials: BufView,
+    capacity: usize,
+    top_k: usize,
+}
+
+impl IndexerWorkspace {
+    /// Aloca o scratch para `capacity` linhas e `top_k` blocos por consulta.
+    pub fn new(
+        arena: &mut Arena,
+        capacity: usize,
+        max_blocks: usize,
+        dims: &IndexDims,
+        top_k: usize,
+    ) -> Result<Self> {
+        ensure!(
+            capacity > 0 && top_k > 0 && top_k <= MAX_TOP_K,
+            "IndexerWorkspace: capacity/top_k inválidos ({capacity}, {top_k})"
+        );
+        let width = (dims.n_heads + 1) * dims.head_dim;
+        Ok(Self {
+            qk: arena.alloc_f32(capacity * width)?,
+            q_raw: arena.alloc_f32(capacity * dims.n_heads * dims.head_dim)?,
+            q: arena.alloc_f32(capacity * dims.n_heads * dims.head_dim)?,
+            scores: arena.alloc_f32(capacity * max_blocks.max(1))?,
+            ids: arena.alloc(capacity * top_k, crate::arena::ElementType::U32)?,
+            valid: arena.alloc(capacity * top_k, crate::arena::ElementType::U32)?,
+            partials: arena.alloc_f32(capacity * width * 2)?,
+            capacity,
+            top_k,
+        })
+    }
+
+    pub fn capacity(&self) -> usize {
+        self.capacity
+    }
+
+    pub fn top_k(&self) -> usize {
+        self.top_k
+    }
+
+    pub fn ids(&self) -> &BufView {
+        &self.ids
+    }
+
+    pub fn valid(&self) -> &BufView {
+        &self.valid
+    }
+
+    pub fn scores(&self, rows: usize) -> Result<BufView> {
+        ensure!(rows <= self.capacity, "IndexerWorkspace: rows {rows} acima de {}", self.capacity);
+        Ok(self.scores.clone())
+    }
+}
+
+/// Um passo do indexer: projeta, prepara a consulta, pooleia e escolhe os blocos.
+///
+/// Grava as listas em `ws.ids`/`ws.valid` (`[rows, top_k]`). `pos_start` é a
+/// posição absoluta da primeira linha.
+#[allow(clippy::too_many_arguments)]
+pub fn indexer_step(
+    rec: &mut Recorder<'_>,
+    weights: &IndexerWeights,
+    dims: &IndexDims,
+    ws: &IndexerWorkspace,
+    cache: &mut IndexerCache,
+    x: &BufView,
+    rows: usize,
+) -> Result<()> {
+    ensure!(rows > 0 && rows <= ws.capacity, "indexer_step: rows {rows} inválido");
+    let pos_start = cache.tokens;
+    let q_width = dims.n_heads * dims.head_dim;
+    let width = (dims.n_heads + 1) * dims.head_dim;
+
+    // 1. projeção do passo, escrevendo a chave crua direto no cache.
+    let mut qk = ws.qk.clone();
+    qk.rebind(0, rows * width, 4);
+    let mut q_raw = ws.q_raw.clone();
+    q_raw.rebind(0, rows * q_width, 4);
+    let k_dest = cache.raw_tail(rows)?;
+    project_qk(rec, weights, dims, x, &ws.partials, &qk, &q_raw, &k_dest, rows)?;
+
+    // 2. norma + RoPE da consulta na posição absoluta de cada linha.
+    let mut q_prepared = ws.q.clone();
+    q_prepared.rebind(0, rows * q_width, 4);
+    prepare_queries(
+        rec,
+        dims,
+        &q_raw,
+        &BufView::from_tensor(&weights.q_norm),
+        &q_prepared,
+        rows,
+        pos_start,
+    )?;
+
+    // 3. pooling dos blocos que as linhas novas completaram.
+    if let Some((raw, pooled, fresh)) = cache.pool_range(rows) {
+        pool_blocks(
+            rec,
+            dims,
+            &raw,
+            &BufView::from_tensor(&weights.k_norm),
+            &pooled,
+            fresh,
+        )?;
+    }
+    cache.tokens += rows;
+    cache.blocks = cache.tokens / dims.ratio;
+    if cache.blocks == 0 {
+        // Sem bloco completo só a cauda é visível; a atenção ignora a lista.
+        return Ok(());
+    }
+
+    // 4. pontuação e top-k.
+    let mut scores = ws.scores.clone();
+    scores.rebind(0, rows * cache.blocks, 4);
+    score_blocks(
+        rec,
+        dims,
+        &q_prepared,
+        &cache.pooled,
+        &scores,
+        rows,
+        cache.blocks,
+        pos_start,
+    )?;
+    let top_k = ws.top_k.min(cache.blocks);
+    topk_blocks_parallel(rec, &scores, &ws.ids, &ws.valid, rows, cache.blocks, top_k)
+}
+
 /// Pesos do indexer de uma camada QSA, lidos do pack sem cópia.
 ///
 /// `index_qk_proj` é quantizado (`weight`/`scales`/`biases`); as duas normas
@@ -279,7 +514,10 @@ pub fn project_qk(
     k: &BufView,
     rows: usize,
 ) -> Result<()> {
-    crate::prefill::qmm_project(rec, &weights.proj, x, partials, qk, rows)?;
+    // Mesmo despacho por número de linhas do resto do motor: `qmv` (M = 1),
+    // `qmv_wide` até o limite do lote e `qmm`/split-k acima.
+    let _ = partials;
+    crate::blk_qsa::project(rec, &weights.proj, x, qk, rows)?;
     split_qk(rec, dims, qk, q, k, rows)
 }
 
