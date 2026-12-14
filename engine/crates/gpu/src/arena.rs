@@ -224,10 +224,17 @@ impl Arena {
         {
             return Ok(());
         }
+        // Crescimento de 1,5×, não 2× (V18).  Com 2× o pool reservava o dobro
+        // do necessário: o workspace do prefill em 1024 linhas usa 297 MiB e
+        // reservava 960 MiB.  Pedido grande em relação ao próximo pool (os
+        // buffers de saída do prefill têm 33 MiB) recebe um pool do tamanho
+        // exato, em vez de arredondar para o próximo passo.
         let next_len = if self.pools.is_empty() {
             FIRST_POOL_BYTES
         } else {
-            (self.pools[self.pools.len() - 1].buffer.length() * 2).min(MAX_POOL_BYTES)
+            let last = self.pools[self.pools.len() - 1].buffer.length();
+            let grown = (last + last / 2).min(MAX_POOL_BYTES);
+            if aligned > grown / 2 { aligned } else { grown }
         };
         let wanted = aligned.max(next_len);
         let limit = self.device.maxBufferLength();

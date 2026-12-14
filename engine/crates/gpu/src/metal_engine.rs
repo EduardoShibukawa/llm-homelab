@@ -440,7 +440,7 @@ impl MetalEngine {
         let mut scratch_arena = Arena::new(&self.ctx.device);
         let mut workspace = crate::prefill::PrefillWorkspace::new(
             &mut arena,
-            crate::prefill::PREFILL_CHUNK,
+            crate::prefill::workspace_capacity(ids.len()),
         )?;
 
         let mut offset = 0usize;
@@ -531,7 +531,7 @@ impl MetalEngine {
         let mut scratch_arena = Arena::new(&self.ctx.device);
         let mut workspace = crate::prefill::PrefillWorkspace::new(
             &mut arena,
-            crate::prefill::PREFILL_CHUNK,
+            crate::prefill::workspace_capacity(ids.len()),
         )?;
         let mut hiddens = Vec::with_capacity(ids.len() * DECODER_FLAT_HIDDEN);
         let mut offset = 0usize;
@@ -621,7 +621,7 @@ impl MetalEngine {
         let mut scratch_arena = Arena::new(&self.ctx.device);
         let mut workspace = crate::prefill::PrefillWorkspace::new(
             &mut arena,
-            crate::prefill::PREFILL_CHUNK,
+            crate::prefill::workspace_capacity(rows),
         )?;
         let mut hyper = crate::prefill::slice_f32(
             &workspace.hyper,

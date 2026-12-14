@@ -273,6 +273,16 @@ pub struct PrefillWorkspace {
     pub qmm_partials: BufView,
 }
 
+/// Capacidade de arena para um prompt de `rows` tokens.
+///
+/// É o maior chunk que o laço de [`crate::prefill`] vai pedir: nunca acima de
+/// [`PREFILL_CHUNK`], nunca abaixo de [`MIN_BATCH_ROWS`] (o piso do contrato
+/// do workspace).  Antes alocávamos sempre `PREFILL_CHUNK`, então um prompt de
+/// 200 tokens pagava pelas 1024 linhas (V18).
+pub fn workspace_capacity(rows: usize) -> usize {
+    rows.min(PREFILL_CHUNK).max(MIN_BATCH_ROWS)
+}
+
 impl PrefillWorkspace {
     pub fn new(arena: &mut Arena, capacity: usize) -> Result<Self> {
         ensure!(capacity >= MIN_BATCH_ROWS, "prefill: capacity mínima {MIN_BATCH_ROWS}");
@@ -284,7 +294,8 @@ impl PrefillWorkspace {
             block_out: arena.alloc_f32(capacity * HIDDEN_SIZE)?,
             hc_workspace: HcWorkspace::new(arena, capacity, HIDDEN_SIZE, 4, 256)?,
             hc_outputs: HcOutputs::new(arena, capacity, HIDDEN_SIZE, 4)?,
-            qsa_workspace: QsaWorkspace::new(arena, capacity)?,
+            // `prefill_attention` descarta o scratch do 2-pass: não pague por ele.
+            qsa_workspace: QsaWorkspace::new_prefill(arena, capacity)?,
             gdn_workspace: GdnWorkspace::new(arena, capacity)?,
             moe_workspace: MoeWorkspace::new(arena, capacity)?,
             ple_workspace: PleWorkspace::new(arena)?,

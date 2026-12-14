@@ -398,6 +398,21 @@ pub struct QsaWorkspace {
 impl QsaWorkspace {
     /// Aloca o workspace para `capacity` linhas.
     pub fn new(arena: &mut Arena, capacity: usize) -> Result<Self> {
+        Self::alloc(arena, capacity, capacity)
+    }
+
+    /// Aloca o workspace do **prefill em lote** (V12/V17).
+    ///
+    /// `prefill_attention` não usa o scratch do `sdpa_vector_2pass`, então a
+    /// variante reserva uma linha só para ele.  Com `capacity = 1024` o
+    /// scratch cheio pediria ~2 GiB de endereço por um buffer que o prefill
+    /// nunca lê; a única razão de existir é manter a assinatura de
+    /// `prefill_attention`, usada também pelos testes.
+    pub fn new_prefill(arena: &mut Arena, capacity: usize) -> Result<Self> {
+        Self::alloc(arena, capacity, 1)
+    }
+
+    fn alloc(arena: &mut Arena, capacity: usize, scratch_rows: usize) -> Result<Self> {
         ensure!(capacity >= 1, "QsaWorkspace: capacity deve ser >= 1");
         let q_stream = QSA_HEADS * QSA_Q_STREAM;
         let q_width = QSA_HEADS * QSA_HEAD_DIM;
@@ -417,7 +432,7 @@ impl QsaWorkspace {
             rope_tables: arena.alloc_f32(
                 capacity * k_attn::QSA_ROTARY_DIM,
             )?,
-            two_pass: TwoPassScratch::new(arena, capacity, QSA_HEADS)?,
+            two_pass: TwoPassScratch::new(arena, scratch_rows.min(capacity), QSA_HEADS)?,
         })
     }
 

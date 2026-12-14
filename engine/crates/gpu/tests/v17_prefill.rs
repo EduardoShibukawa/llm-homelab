@@ -233,3 +233,40 @@ fn v17_profile_stages() -> Result<()> {
     );
     Ok(())
 }
+
+/// V18 — contabilidade de arena do workspace de prefill.
+///
+/// Não toca no pack: só aloca.  Serve para ver quanto o `PrefillWorkspace`
+/// pede em cada capacidade e quanto o scratch de 2-pass do QSA custava antes
+/// da variante `new_prefill`.
+#[test]
+#[ignore = "requires Metal GPU (does not need the pack)"]
+fn v18_workspace_bytes() -> Result<()> {
+    const MIB: f64 = 1048576.0;
+    let ctx = MetalContext::new()?;
+    for cap in [128usize, 256, 512, 1024] {
+        let mut arena = Arena::new(&ctx.device);
+        let ws = PrefillWorkspace::new(&mut arena, cap)?;
+        println!(
+            "WS   cap={cap:<5} high_water={:8.2} MiB reserved={:8.2} MiB qsa_capacity={}",
+            arena.high_water_bytes() as f64 / MIB,
+            arena.bytes_reserved() as f64 / MIB,
+            ws.qsa_workspace.capacity(),
+        );
+    }
+    let mut arena = Arena::new(&ctx.device);
+    let qsa_antigo = gpu::blk_qsa::QsaWorkspace::new(&mut arena, PREFILL_CHUNK)?;
+    println!(
+        "QSA full (2-pass cheio) cap={PREFILL_CHUNK}: high_water={:8.2} MiB",
+        arena.high_water_bytes() as f64 / MIB
+    );
+    drop(qsa_antigo);
+    let mut arena = Arena::new(&ctx.device);
+    let qsa_prefill = gpu::blk_qsa::QsaWorkspace::new_prefill(&mut arena, PREFILL_CHUNK)?;
+    println!(
+        "QSA new_prefill       cap={PREFILL_CHUNK}: high_water={:8.2} MiB",
+        arena.high_water_bytes() as f64 / MIB
+    );
+    drop(qsa_prefill);
+    Ok(())
+}
