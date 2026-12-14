@@ -277,3 +277,6 @@
 12-13 22:02 V15 worker (autopilot #2)
 12-13 22:26 V15 judge FAIL (MiniMax): FRSpec default != MTPLX canonical list; stochastic q from unwritten buffer. Autopilot + pi worker#2 stopped (edits tagged V15-pi2-partial); V15 back to Antigravity worker
 12-13 22:40 V15 remediation by Antigravity: canonical MTPLX FRSpec list, stochastic q fixed (bit-exact), 99.10 tok/s off; autopilot relaunched V15:judge V16a
+12-13 22:40 AUTOPILOT start: V15:judge V16a
+12-13 22:40 V15 judge (autopilot #1)
+12-13 22:49 V15 PASS

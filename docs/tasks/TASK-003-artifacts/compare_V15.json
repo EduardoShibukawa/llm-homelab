@@ -323,11 +323,11 @@
       "thinking_low_vs_mtplx_ratio": 0.9741613153800132
     },
     "e_decode_speed": {
-      "ar_off_tok_s": 66.87937002491152,
-      "decode_tok_s_off": 99.10129468293042,
+      "ar_off_tok_s": 66.43293202593753,
+      "decode_tok_s_off": 98.65598604069432,
       "limit_tok_s": 96.0,
       "pass": true,
-      "speedup_over_ar": 1.4817916892162222
+      "speedup_over_ar": 1.4850463923852688
     }
   },
   "on_ac_power": true,
