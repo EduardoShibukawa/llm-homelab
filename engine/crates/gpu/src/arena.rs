@@ -45,6 +45,21 @@ pub struct BufView {
 }
 
 impl BufView {
+    /// View sobre um tensor do pack (sem cópia), para os wrappers que recebem
+    /// `BufView`.
+    pub fn from_tensor(tensor: &crate::pack::GpuTensor) -> Self {
+        let pointer = tensor.buffer() as *const ProtocolObject<dyn MTLBuffer> as *mut _;
+        // O tensor mantém o buffer vivo; a view segura a própria referência.
+        let buffer = unsafe { Retained::retain(pointer) }.expect("buffer do tensor vivo");
+        Self {
+            buffer,
+            offset: tensor.offset,
+            len_bytes: tensor.byte_len(),
+            elements: tensor.elements(),
+            element_size: tensor.element_size(),
+        }
+    }
+
     pub fn buffer(&self) -> &ProtocolObject<dyn MTLBuffer> {
         &self.buffer
     }
@@ -132,6 +147,23 @@ impl BufView {
             self.elements
         );
         self.as_f32_mut().copy_from_slice(values);
+    }
+
+    /// Grava valores f32 numa view bf16, arredondando para o par mais próximo.
+    pub fn fill_bf16(&mut self, values: &[f32]) {
+        assert_eq!(
+            values.len(),
+            self.elements,
+            "fill length {} does not match {} elements",
+            values.len(),
+            self.elements
+        );
+        assert_eq!(self.element_size, 2, "fill_bf16 needs a bf16 view");
+        let data = self.contents() as *mut u16;
+        let out = unsafe { std::slice::from_raw_parts_mut(data.add(self.offset / 2), self.elements) };
+        for (slot, value) in out.iter_mut().zip(values) {
+            *slot = crate::harness::bf16_bits(*value);
+        }
     }
 }
 

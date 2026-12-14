@@ -126,6 +126,47 @@ fn partial_rope(row: &mut [f32], position: usize, inv_freq: &[f32]) {
     debug_assert!(row.len() >= rot);
 }
 
+/// Preparação das consultas do indexer: RMSNorm por cabeça e RoPE parcial na
+/// posição `pos_start + row`.
+///
+/// `raw` tem `rows * n_heads * head_dim` valores (a saída crua de
+/// `index_qk_proj`, já sem a parte de chave). `out` recebe o mesmo tamanho.
+pub fn prepare_queries(
+    cfg: &IndexerConfig,
+    raw: &[f32],
+    norm_weight: &[f32],
+    pos_start: usize,
+    rows: usize,
+    out: &mut Vec<f32>,
+) -> Result<()> {
+    cfg.validate()?;
+    ensure!(
+        norm_weight.len() == cfg.head_dim,
+        "indexer: q norm_weight com {} valores, esperado {}",
+        norm_weight.len(),
+        cfg.head_dim
+    );
+    ensure!(
+        raw.len() == rows * cfg.n_heads * cfg.head_dim,
+        "indexer: q cru com {} valores, esperado {}",
+        raw.len(),
+        rows * cfg.n_heads * cfg.head_dim
+    );
+    let inv_freq = cfg.inv_freq();
+    out.clear();
+    out.reserve(raw.len());
+    for row in 0..rows {
+        for head in 0..cfg.n_heads {
+            let base = (row * cfg.n_heads + head) * cfg.head_dim;
+            let mut values = raw[base..base + cfg.head_dim].to_vec();
+            rms_norm(&mut values, norm_weight, cfg.rms_eps);
+            partial_rope(&mut values, pos_start + row, &inv_freq);
+            out.extend_from_slice(&values);
+        }
+    }
+    Ok(())
+}
+
 /// Pooling de blocos completos: média de `compress_ratio` chaves, RMSNorm e
 /// RoPE na posição do início do bloco.
 ///

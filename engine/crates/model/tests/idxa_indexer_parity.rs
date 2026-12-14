@@ -12,7 +12,7 @@ use std::path::PathBuf;
 
 use anyhow::{Context, Result};
 use harness_io::npy::{read_npy_f32, read_npy_i64};
-use model::qsa_indexer::{IndexerConfig, prepare_blocks, select_blocks};
+use model::qsa_indexer::{IndexerConfig, prepare_blocks, prepare_queries, select_blocks};
 
 fn capture_root() -> Result<PathBuf> {
     if let Some(path) = std::env::var_os("LLMH_IDXA_CAPTURE") {
@@ -124,6 +124,36 @@ fn check_case(dir: &str) -> Result<()> {
         missing.is_empty() && extra.is_empty(),
         "{dir}: seleção diferente da referência; faltando {missing:?}, sobrando {extra:?}"
     );
+    Ok(())
+}
+
+/// Preparação das consultas: RMSNorm por cabeça e RoPE parcial na posição.
+fn check_query_preparation(dir: &str) -> Result<()> {
+    let root = capture_root()?.join(dir);
+    let cfg = IndexerConfig::default();
+    let (raw, _) = read_npy_f32(root.join("q_raw.npy"))?;
+    let (weight, _) = read_npy_f32(root.join("q_norm_weight.npy"))?;
+    let (want, _) = read_npy_f32(root.join("q_prepared.npy"))?;
+    // A captura usa uma consulta na última posição do prompt.
+    let (keys, keys_shape) = read_npy_f32(root.join("raw_keys.npy"))?;
+    let pos_start = keys_shape[0] - 1;
+    assert!(!keys.is_empty());
+    let mut got = Vec::new();
+    prepare_queries(&cfg, &raw, &weight, pos_start, 1, &mut got)?;
+    let l2 = rel_l2(&got, &want);
+    let worst = max_abs(&got, &want);
+    println!("{dir}: q preparada rel_l2={l2:.3e} max_abs={worst:.3e}");
+    assert!(
+        l2 < POOLING_FLOOR,
+        "{dir}: preparação da consulta divergiu (rel_l2 {l2:.3e}, max_abs {worst:.3e})"
+    );
+    Ok(())
+}
+
+#[test]
+fn query_preparation_matches_the_mlx_reference() -> Result<()> {
+    check_query_preparation("capture_idxa").context("caso acima do orçamento (513 blocos)")?;
+    check_query_preparation("capture_idxa_dense").context("caso denso (16 blocos)")?;
     Ok(())
 }
 

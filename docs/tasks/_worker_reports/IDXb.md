@@ -1,4 +1,4 @@
-# IDXb — indexer QSA na GPU (parte 1: pooling e seleção)
+# IDXb — indexer QSA na GPU (pooling, seleção, top-k paralelo e ligação no pack)
 
 Modelo worker: DeepSeek V4.1 Flash (Freebuff), na sessão do coordenador.
 
@@ -19,8 +19,9 @@ Modelo worker: DeepSeek V4.1 Flash (Freebuff), na sessão do coordenador.
 | denso | 16 | 16 | **0,0** | 2,961e-3 | **idêntica** (16) |
 
 - O resíduo de 5e-5 contra o oráculo vem de `pow`/`sin`/`cos` da GPU contra `powf`/`sin_cos` do Rust. O passo de bf16 é ~4e-3, então a folga é 80×. O caso de 16 blocos sai **bit-exato** contra o oráculo.
-- `cargo test --release -p gpu --test idxb_indexer`: 3 passed (paridade das capturas, compilação das pipelines e o teste de 16K com os dois caminhos do top-k).
-- `cargo test --workspace`: **76 suítes ok, 0 falhas**.
+- `cargo test --release -p gpu --test idxb_indexer`: 5 passed (paridade das capturas, compilação das pipelines, teste de 16K nos dois caminhos do top-k, preparação das consultas e separação q/k).
+- `cargo test --release -p gpu --test idxb_pack`: 1 passed (cadeia inteira com os pesos da camada 11).
+- `cargo test --workspace`: **77 suítes ok, 0 falhas**.
 - `ratchet.py check`: **RATCHET OK**.
 
 ## Top-k paralelo (segunda parte da fatia)
@@ -41,6 +42,30 @@ Medido em 16.384 blocos (o tamanho de 65K de contexto), `top_k = 512`, um thread
 
 O pooling e a pontuação já eram paralelos por bloco (um thread por bloco, até 16 mil threads), então ficaram como estavam: a ordem da soma é a do oráculo e a paridade continua exata.
 
+## Ligação no motor (preparação das consultas e pesos do pack)
+
+A consulta do indexer também precisa de RMSNorm por cabeça e RoPE parcial na posição. Isso só existia no `qwen4_exp.py`; agora existe em dois lugares, ambos provados contra a referência:
+
+- `model::qsa_indexer::prepare_queries` (oráculo CPU);
+- `k_index_prepare` (GPU, um thread por `(linha, cabeça)`).
+
+Para provar, `engine/scripts/capture_idxa_indexer.py` passou a salvar `q_raw` (saída crua da projeção), `q_norm_weight` e `q_prepared` (saída de `_prepare_queries_plain`). Paridade medida:
+
+| caminho | 513 blocos | 16 blocos |
+|---|---:|---:|
+| CPU × MLX | 7,2e-6 | 2,8e-7 |
+| GPU × MLX | 9,0e-6 | 3,4e-7 |
+| GPU × CPU | 5,3e-6 | 2,2e-7 |
+
+Pesos e cadeia no pack real (`tests/idxb_pack.rs`, camada 11, `index_qk_proj` q4/g64 + duas normas bf16): `IndexerWeights::open` lê sem cópia, `project_qk` faz a projeção em lote e o `k_index_split_qk` separa consultas e chaves. Com 64 tokens (16 blocos), contra o oráculo alimentado pela mesma projeção desquantizada na CPU:
+
+- projeção GPU×CPU **4,671e-3** (é o erro da quantização q4, não do kernel);
+- consulta preparada **3,481e-7**;
+- blocos pooled **0,0** (exato);
+- seleção: **0 de 64 linhas diferentes**.
+
+O peso da norma passou a viajar em bf16 até o kernel (`k_index_pool` e `k_index_prepare` leem `ushort`), porque é assim que ele está no pack. Converter para f32 na CPU antes custaria uma cópia por camada e não mudaria nada.
+
 ## O que NÃO foi feito (e o que isso custa)
 
 - **Não está ligado ao motor.** Os kernels têm teste, mas nada no decode ou no prefill os chama. O cap efetivo continua 2.048.
@@ -56,7 +81,6 @@ O pooling e a pontuação já eram paralelos por bloco (um thread por bloco, at�
 
 ## Próximo passo
 
-1. Versão paralela dos kernels (redução por simdgroup no pooling e na pontuação; top-k por partes), com a mesma paridade. Sem isso, ligar no motor deixa o decode lento.
-2. Ligar no `metal_engine`: alocar o cache por blocos (`cap / ratio`), chamar pool+score+topk por camada QSA e passar as listas para a atenção.
-3. Atenção esparsa consumindo `block_ids`/`block_valid`.
-4. Gate de 8K/32K contra o MTPLX.
+1. Ligar no `metal_engine`: alocar o cache de chaves cruas e de blocos (`cap / ratio`) por camada QSA, chamar `project_qk` + `k_index_prepare` + pool + score + topk no passo de decode e guardar a lista por consulta.
+2. Atenção esparsa consumindo `block_ids`/`block_valid` (e a cauda incompleta).
+3. Gate de 8K/32K contra o MTPLX.

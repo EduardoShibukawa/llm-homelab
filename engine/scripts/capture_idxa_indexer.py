@@ -116,6 +116,14 @@ def run_case(args: SimpleNamespace, tokens: int, out_dir: str) -> None:
     save(out_dir, "raw_keys", to_f32(keys).reshape(tokens, HEAD_DIM))
     save(out_dir, "norm_weight", to_f32(indexer.k_layernorm.weight).reshape(-1))
     save(out_dir, "q", to_f32(q).reshape(N_HEADS * HEAD_DIM))
+    # Consulta crua (saída de index_qk_proj) e o peso da norma, para provar a
+    # preparação (norma + RoPE) contra a referência.
+    q_raw = (mx.random.normal((1, 1, N_HEADS, HEAD_DIM)) * 0.1).astype(mx.bfloat16)
+    save(out_dir, "q_raw", to_f32(q_raw).reshape(N_HEADS * HEAD_DIM))
+    save(out_dir, "q_norm_weight", to_f32(indexer.q_layernorm.weight).reshape(-1))
+    prepared = indexer._prepare_queries_plain(q_raw, pos_start)
+    mx.eval(prepared)
+    save(out_dir, "q_prepared", to_f32(prepared).reshape(N_HEADS * HEAD_DIM))
     save(out_dir, "pooled", to_f32(pooled).reshape(nb_total, HEAD_DIM))
     save(out_dir, "selected_ids", np.array(selected, dtype=np.int64).reshape(-1))
 

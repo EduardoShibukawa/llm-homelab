@@ -13,10 +13,13 @@ use std::path::PathBuf;
 use anyhow::{Context, Result};
 use backend::{DispatchShape, MetalContext, PipelineKey, Recorder};
 use gpu::arena::Arena;
-use gpu::k_index::{IndexDims, pool_blocks, score_blocks, topk_blocks, topk_blocks_parallel};
+use gpu::k_index::{
+    IndexDims, pool_blocks, prepare_queries, score_blocks, split_qk, topk_blocks,
+    topk_blocks_parallel,
+};
 use gpu::metal_engine::pipeline_cache;
 use harness_io::npy::{read_npy_f32, read_npy_i64};
-use model::qsa_indexer::{IndexerConfig, prepare_blocks, select_blocks};
+use model::qsa_indexer::{IndexerConfig, prepare_blocks, prepare_queries as prepare_queries_cpu, select_blocks};
 
 fn capture_root() -> PathBuf {
     let mut path = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
@@ -61,7 +64,7 @@ fn check_case(dir: &str) -> Result<()> {
     let pipelines = pipeline_cache(&ctx)?;
     let mut arena = Arena::new(&ctx.device);
     let raw_buf = arena.alloc_f32(raw.len())?;
-    let weight_buf = arena.alloc_f32(weight.len())?;
+    let weight_buf = arena.alloc(weight.len(), gpu::arena::ElementType::BF16)?;
     let q_buf = arena.alloc_f32(q.len())?;
     let pooled_buf = arena.alloc_f32(n_blocks * dims.head_dim)?;
     let scores_buf = arena.alloc_f32(n_blocks)?;
@@ -73,7 +76,7 @@ fn check_case(dir: &str) -> Result<()> {
         let mut raw_view = raw_buf.clone();
         raw_view.fill_f32(&raw);
         let mut weight_view = weight_buf.clone();
-        weight_view.fill_f32(&weight);
+        weight_view.fill_bf16(&weight);
         let mut q_view = q_buf.clone();
         q_view.fill_f32(&q);
     }
@@ -253,6 +256,100 @@ fn topk_parallel_matches_serial_and_is_faster_at_16k() -> Result<()> {
         );
         assert_eq!(serial.len(), TOP_K);
         assert_eq!(parallel, serial, "top-k paralelo diferente do serial em 16K ({label})");
+    }
+    Ok(())
+}
+
+/// Preparação das consultas na GPU contra a captura do `qwen4_exp.py`.
+fn check_prepare(dir: &str) -> Result<()> {
+    let root = capture_root().join(dir);
+    let (raw, _) = read_npy_f32(root.join("q_raw.npy"))?;
+    let (weight, _) = read_npy_f32(root.join("q_norm_weight.npy"))?;
+    let (want, _) = read_npy_f32(root.join("q_prepared.npy"))?;
+    let (keys, keys_shape) = read_npy_f32(root.join("raw_keys.npy"))?;
+    let pos_start = keys_shape[0] - 1;
+    assert!(!keys.is_empty());
+
+    let cfg = IndexerConfig::default();
+    let dims = IndexDims::default();
+    let mut cpu = Vec::new();
+    prepare_queries_cpu(&cfg, &raw, &weight, pos_start, 1, &mut cpu)?;
+
+    let ctx = MetalContext::new()?;
+    let pipelines = pipeline_cache(&ctx)?;
+    let mut arena = Arena::new(&ctx.device);
+    let raw_buf = arena.alloc_f32(raw.len())?;
+    let weight_buf = arena.alloc(weight.len(), gpu::arena::ElementType::BF16)?;
+    let out_buf = arena.alloc_f32(raw.len())?;
+    {
+        let mut raw_view = raw_buf.clone();
+        raw_view.fill_f32(&raw);
+        let mut weight_view = weight_buf.clone();
+        weight_view.fill_bf16(&weight);
+    }
+    let mut rec = Recorder::new(&ctx, &pipelines);
+    rec.begin_step()?;
+    prepare_queries(&mut rec, &dims, &raw_buf, &weight_buf, &out_buf, 1, pos_start)?;
+    rec.commit_and_wait()?;
+    let got = out_buf.as_f32().to_vec();
+
+    let gpu_vs_cpu = rel_l2(&got, &cpu);
+    let gpu_vs_ref = rel_l2(&got, &want);
+    println!("{dir}: q preparada GPU×oráculo {gpu_vs_cpu:.3e}, GPU×MLX {gpu_vs_ref:.3e}");
+    assert!(
+        gpu_vs_cpu < 1e-5,
+        "{dir}: preparação GPU×oráculo divergiu ({gpu_vs_cpu:.3e})"
+    );
+    assert!(
+        gpu_vs_ref < 1e-2,
+        "{dir}: preparação GPU×MLX divergiu ({gpu_vs_ref:.3e})"
+    );
+    Ok(())
+}
+
+#[test]
+fn query_preparation_matches_the_capture() -> Result<()> {
+    check_prepare("capture_idxa").context("caso acima do orçamento (513 blocos)")?;
+    check_prepare("capture_idxa_dense").context("caso denso (16 blocos)")?;
+    Ok(())
+}
+
+/// Separação q/k: a saída de `index_qk_proj` vira consulta e chave crua.
+#[test]
+fn split_qk_keeps_the_columns_in_order() -> Result<()> {
+    let dims = IndexDims::default();
+    let rows = 3;
+    let width = (dims.n_heads + 1) * dims.head_dim;
+    let qk: Vec<f32> = (0..rows * width).map(|i| i as f32 * 0.5).collect();
+    let ctx = MetalContext::new()?;
+    let pipelines = pipeline_cache(&ctx)?;
+    let mut arena = Arena::new(&ctx.device);
+    let qk_buf = arena.alloc_f32(qk.len())?;
+    let q_buf = arena.alloc_f32(rows * dims.n_heads * dims.head_dim)?;
+    let k_buf = arena.alloc_f32(rows * dims.head_dim)?;
+    {
+        let mut view = qk_buf.clone();
+        view.fill_f32(&qk);
+    }
+    let mut rec = Recorder::new(&ctx, &pipelines);
+    rec.begin_step()?;
+    split_qk(&mut rec, &dims, &qk_buf, &q_buf, &k_buf, rows)?;
+    rec.commit_and_wait()?;
+
+    let q = q_buf.as_f32();
+    let k = k_buf.as_f32();
+    let q_width = dims.n_heads * dims.head_dim;
+    for row in 0..rows {
+        for col in 0..q_width {
+            assert_eq!(q[row * q_width + col], qk[row * width + col], "q {row}/{col}");
+        }
+        for col in 0..dims.head_dim {
+            assert_eq!(
+                k[row * dims.head_dim + col],
+                qk[row * width + q_width + col],
+                "k {row}/{col}"
+            );
+        }
     }
     Ok(())
 }

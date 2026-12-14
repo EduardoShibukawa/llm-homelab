@@ -26,6 +26,11 @@ inline float index_round_bf16(float value) {
     return as_type<float>(rounded);
 }
 
+/// bf16 (bits) para f32, como o `astype(float32)` da referência.
+inline float index_bf16(ushort bits) {
+    return as_type<float>(uint(bits) << 16);
+}
+
 /// Pooling de blocos completos: média em f32, arredonda para bf16, RMSNorm,
 /// RoPE parcial na posição do início do bloco, arredonda de novo.
 ///
@@ -33,7 +38,7 @@ inline float index_round_bf16(float value) {
 /// oráculo (`prepare_blocks`).
 kernel void k_index_pool(
     device const float* raw_keys    [[buffer(0)]],
-    device const float* norm_weight [[buffer(1)]],
+    device const ushort* norm_weight [[buffer(1)]],
     device float*       pooled      [[buffer(2)]],
     constant uint&      n_blocks    [[buffer(3)]],
     constant uint&      ratio       [[buffer(4)]],
@@ -65,7 +70,7 @@ kernel void k_index_pool(
     }
     const float scale = rsqrt(squares / float(head_dim) + eps);
     for (uint d = 0u; d < head_dim; ++d) {
-        out[d] = out[d] * scale * norm_weight[d];
+        out[d] = out[d] * scale * index_bf16(norm_weight[d]);
     }
 
     // 3. RoPE parcial: as primeiras `rotary_dim` dimensões giravam em pares
@@ -343,6 +348,85 @@ kernel void k_index_topk_parallel(
             out_ids[slot] = 0u;
             out_valid[slot] = 0u;
         }
+    }
+}
+
+/// Separa a saída de `index_qk_proj` (`[rows, (n_heads+1) * head_dim]`) em
+/// consultas (`[rows, n_heads * head_dim]`) e chaves cruas (`[rows, head_dim]`).
+kernel void k_index_split_qk(
+    device const float* qk      [[buffer(0)]],
+    device float*       q       [[buffer(1)]],
+    device float*       k       [[buffer(2)]],
+    constant uint&      rows    [[buffer(3)]],
+    constant uint&      n_heads [[buffer(4)]],
+    constant uint&      head_dim [[buffer(5)]],
+    uint gid [[thread_position_in_grid]])
+{
+    const uint q_width = n_heads * head_dim;
+    const uint width = q_width + head_dim;
+    const uint row = gid / width;
+    const uint col = gid % width;
+    if (row >= rows) {
+        return;
+    }
+    const float value = qk[row * width + col];
+    if (col < q_width) {
+        q[row * q_width + col] = value;
+    } else {
+        k[row * head_dim + (col - q_width)] = value;
+    }
+}
+
+/// Prepara as consultas do indexer: RMSNorm por cabeça e RoPE parcial na
+/// posição `pos_start + row`. Um thread por (linha, cabeça), na ordem do
+/// oráculo (`prepare_queries`).
+kernel void k_index_prepare(
+    device const float* raw         [[buffer(0)]],
+    device const ushort* norm_weight [[buffer(1)]],
+    device float*       out         [[buffer(2)]],
+    constant uint&      rows        [[buffer(3)]],
+    constant uint&      n_heads     [[buffer(4)]],
+    constant uint&      head_dim    [[buffer(5)]],
+    constant uint&      rotary_dim  [[buffer(6)]],
+    constant uint&      pos_start   [[buffer(7)]],
+    constant float&     rope_theta  [[buffer(8)]],
+    constant float&     eps         [[buffer(9)]],
+    uint gid [[thread_position_in_grid]])
+{
+    const uint total = rows * n_heads;
+    if (gid >= total) {
+        return;
+    }
+    const uint row = gid / n_heads;
+    const uint base = gid * head_dim;
+    device float* line = out + base;
+
+    for (uint d = 0u; d < head_dim; ++d) {
+        line[d] = raw[base + d];
+    }
+
+    // RMSNorm na cabeça inteira.
+    float squares = 0.0f;
+    for (uint d = 0u; d < head_dim; ++d) {
+        squares += line[d] * line[d];
+    }
+    const float scale = rsqrt(squares / float(head_dim) + eps);
+    for (uint d = 0u; d < head_dim; ++d) {
+        line[d] = line[d] * scale * index_bf16(norm_weight[d]);
+    }
+
+    // RoPE parcial na posição da consulta.
+    const uint rot_half = rotary_dim / 2u;
+    const uint query_pos = pos_start + row;
+    for (uint i = 0u; i < rot_half; ++i) {
+        const float exponent = (2.0f * float(i)) / float(rotary_dim);
+        const float angle = float(query_pos) * pow(rope_theta, -exponent);
+        const float s = sin(angle);
+        const float c = cos(angle);
+        const float x1 = line[i];
+        const float x2 = line[i + rot_half];
+        line[i] = x1 * c - x2 * s;
+        line[i + rot_half] = x1 * s + x2 * c;
     }
 }
 
