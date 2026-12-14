@@ -187,3 +187,12 @@ Criar um inference engine próprio (Rust + Metal/MSL) para Apple Silicon (M3 Max
 - Juiz: sempre família diferente do worker. Pool: MiniMax, Nemotron, DeepSeek. Se worker for DeepSeek, juiz usa MiniMax/Nemotron.
 - Orquestrador: Freebuff (esta sessão). Claude só valida no fim.
 - Runners: worker.sh (default DeepSeek), judge.sh (pool com DeepSeek), runoc.sh, autopilot.sh (default DeepSeek).
+
+### IDXe (14/12/2026) — PASS
+
+- Contexto longo: 8K → 32K (LONG_CONTEXT = MAX_KV_CAP = 32768).
+- phys_footprint_peak: 1887 MB (1,84 GiB), abaixo de 2,5 GiB.
+- Decode 32K: 58,2 tok/s (juiz), 42,97 tok/s (worker). Prefill 32K: 541 s.
+- 79 suites ok, ratchet OK, idxb_sparse 3,632e-3, idxc_plan bit-exato.
+- Juiz: nvidia/minimaxai/minimax-m3.1-flash, VERDICT PASS.
+- Commit: 3a73f78.
