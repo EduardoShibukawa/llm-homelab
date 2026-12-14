@@ -16,15 +16,27 @@ Modelo worker: DeepSeek V4.1 Flash (Freebuff), na sessão do coordenador, em vez
 - `cargo test --release -p model qsa_indexer`: **6 passed**. Inclui média + norma + RoPE conferidos à mão, RoPE que gira só as primeiras dimensões, desempate por índice, máscara de bloco futuro, bloco mais parecido escolhido primeiro e a regra denso == esparso (512 blocos).
 - `cargo test --release -p server --lib context_cap`: **4 passed** (padrão, recusa sem indexer, efetivo preso ao teto do kernel, valores inválidos).
 - `cargo test --release -p server --test api_mock`: **7 passed**, com o `/health` novo.
-- `cargo test --workspace`: **74 suítes ok, 0 falhas**.
+- `cargo test --release -p model --test idxa_indexer_parity`: **1 passed**, com as duas capturas MLX (tabela acima).
+- `cargo test --workspace`: **75 suítes ok, 0 falhas**.
 - `python3 docs/tasks/_runner/ratchet.py check`: **RATCHET OK**.
 - Servidor real, com o pack e `LLMH_BACKEND=metal`:
   - `LLMH_KV_CAP=8192` sem flag → `Error: LLMH_KV_CAP=8192 passa do teto atual de 2048 tokens e o indexer QSA está desligado. Ligue com LLMH_QSA_INDEXER=1 (trilha T-IDX) ou reduza o cap.` e o processo não sobe.
   - `LLMH_KV_CAP=8192 LLMH_QSA_INDEXER=1` → sobe com `aviso: LLMH_KV_CAP=8192 limitado a 2048 tokens (teto do kernel até a IDXb)`.
 
-## O que não foi verificado
+## Paridade contra a referência MLX (fechada)
 
-- **Paridade contra `qwen4_exp.py` em dump/npy:** não rodada. O gate da spec pede uma captura MLX com prompt de 8K, e os dumps em `~/.cache/llm-homelab/dumps/v2` só têm P1/P2/P3/MTP. Sem essa captura, o oráculo está provado contra cálculo à mão e contra a leitura do código de referência, não contra números do MLX. É o primeiro item a fechar antes da IDXb.
+`engine/scripts/capture_idxa_indexer.py` roda as **próprias funções** do `qwen4_exp.py` (`QSAIndexer._pool_keys_eager` e `_select_eager`, MLX 0.32.2, pesos determinísticos, caminho denso) e grava entradas e saídas em `.npy` em `docs/tasks/TASK-003-artifacts/capture_idxa{,_dense}/`. O teste `engine/crates/model/tests/idxa_indexer_parity.rs` compara o oráculo contra essas capturas.
+
+| caso | blocos | top_k | pooled rel_l2 | max_abs | seleção |
+|---|---:|---:|---:|---:|---|
+| acima do orçamento (2.052 tokens) | 513 | 512 | 3,008e-3 | 3,125e-2 | **idêntica** (512/512, nenhum faltando ou sobrando) |
+| denso (64 tokens) | 16 | 16 | 2,961e-3 | 1,562e-2 | **idêntica** (16/16) |
+
+O resíduo do pooling tem causa medida, não é erro de conta: o `nn.RMSNorm` do MLX calcula em bf16 quando a entrada é bf16. Rodei a norma da referência contra a mesma conta em f32 e a diferença entre as duas é **2,7e-3 (rel)** — o mesmo tamanho do resíduo do oráculo. O oráculo usa f32 de propósito: bit-exatidão com a referência obrigaria a copiar a perda de precisão dela. O piso do teste é 1e-2 (o mesmo do gate de camada contra o MLX) e a **lista de blocos**, que é o que o motor consome, é comparada exata — e bateu nas duas capturas, inclusive quando 513 blocos precisam caber em 512.
+
+O teste roda com o `cargo test --workspace` normal (as capturas estão no repositório).
+
+## O que não foi verificado
 - **Kernels de GPU** e **atenção esparsa:** não existem. O cap efetivo continua 2.048, então o servidor não aceita contexto longo novo.
 - **TTFT 8K/32K:** continua n/d.
 

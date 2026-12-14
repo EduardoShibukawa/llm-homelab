@@ -1,0 +1,14 @@
+{
+  "source": "qwen4_exp.py: QSAIndexer._pool_keys_eager + _select_eager (caminho denso)",
+  "mlx_version": "0.32.2",
+  "seed": 7,
+  "n_heads": 4,
+  "head_dim": 128,
+  "ratio": 4,
+  "budget": 2048,
+  "block_topk": 512,
+  "tokens": 2052,
+  "pos_start": 2051,
+  "blocks": 513,
+  "selected": 512
+}
