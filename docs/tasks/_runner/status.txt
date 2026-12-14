@@ -271,3 +271,6 @@
 12-13 19:14 V12 judge (autopilot #1)
 12-13 19:31 AUTOPILOT HALT V12: juiz PASS mas ratchet vermelho (ver _logs/ratchet.log)
 12-13 20:24 V12 PASS
+12-13 21:10 AUTOPILOT start: V15:judge V16a
+12-13 21:10 V15 judge (autopilot #1)
+12-13 22:02 V15 judge FAIL (autopilot #1)
