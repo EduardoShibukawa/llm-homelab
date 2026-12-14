@@ -1188,12 +1188,19 @@ fn resolve_frspec_ids(vocab: usize) -> Result<Option<Vec<u32>>> {
             bail!("{FRSPEC_N_ENV} must be valid UTF-8 (integer)")
         }
     };
+    let raw_vocab = std::env::var(FRSPEC_VOCAB_ENV).unwrap_or_default();
+    resolve_frspec_ids_from(vocab, raw_vocab.trim(), requested_n)
+}
+
+fn resolve_frspec_ids_from(
+    vocab: usize,
+    raw_vocab: &str,
+    requested_n: Option<usize>,
+) -> Result<Option<Vec<u32>>> {
     if requested_n == Some(0) {
         return Ok(None);
     }
 
-    let raw_vocab = std::env::var(FRSPEC_VOCAB_ENV).unwrap_or_default();
-    let raw_vocab = raw_vocab.trim();
     let ids = if raw_vocab.starts_with("builtin:") {
         ensure!(
             raw_vocab == FRSPEC_BUILTIN_VOCAB,
@@ -1535,7 +1542,8 @@ impl FastMtp {
         let hc_outputs = HcOutputs::new(&mut arena, 1, MTP_HIDDEN, MTP_STREAMS)?;
         let qsa_workspace = QsaWorkspace::new(&mut arena, 1)?;
         let mut moe_workspace = moe.workspace(&mut arena, TOP_K)?;
-        let logits = arena.alloc_f32(vocab)?;
+        let mut logits = arena.alloc_f32(vocab)?;
+        logits.as_f32_mut().fill(f32::NAN);
         let max_val = arena.alloc_f32(1)?;
         let argmax_scratch = ArgmaxScratch::new(&mut arena, 1, vocab)?;
 
@@ -1564,7 +1572,8 @@ impl FastMtp {
             let blocks = n.div_ceil(8);
             let cand_vals = arena.alloc_f32(blocks)?;
             let cand_ids = arena.alloc(blocks, ElementType::U32)?;
-            let row_logits = arena.alloc_f32(n)?;
+            let mut row_logits = arena.alloc_f32(n)?;
+            row_logits.as_f32_mut().fill(f32::NAN);
             Some(FrspecState {
                 ids,
                 id_rows,
@@ -2691,5 +2700,34 @@ mod tests {
         let out = policy.verify_draft(&mut logits, Some(1), 1, None).unwrap();
         assert!(!out.accepted);
         assert_eq!(out.token, 2);
+    }
+
+    #[test]
+    fn canonical_frspec_ids_and_resolution_contract() {
+        let canonical = canonical_frspec_ids().expect("decode canonical FRSpec list");
+        assert_eq!(canonical.len(), FRSPEC_DEFAULT_N);
+        assert!(canonical.windows(2).all(|w| w[0] < w[1]));
+        assert_eq!(canonical[0], 0);
+        assert_eq!(*canonical.last().unwrap(), 248_319);
+
+        // Default resolution returns the exact canonical list.
+        let default_ids = resolve_frspec_ids_from(248_320, "", None)
+            .unwrap()
+            .unwrap();
+        assert_eq!(default_ids, canonical);
+
+        // Explicit builtin selects the exact same list.
+        let explicit_ids = resolve_frspec_ids_from(248_320, FRSPEC_BUILTIN_VOCAB, Some(65_536))
+            .unwrap()
+            .unwrap();
+        assert_eq!(explicit_ids, canonical);
+
+        // LLMH_FRSPEC_N=0 disables pruning.
+        assert!(resolve_frspec_ids_from(248_320, "", Some(0)).unwrap().is_none());
+
+        // Unknown built-in or truncation of built-in fails closed.
+        assert!(resolve_frspec_ids_from(248_320, "builtin:unknown", None).is_err());
+        assert!(resolve_frspec_ids_from(248_320, "", Some(32_768)).is_err());
+        assert!(resolve_frspec_ids_from(248_320, FRSPEC_BUILTIN_VOCAB, Some(32_768)).is_err());
     }
 }

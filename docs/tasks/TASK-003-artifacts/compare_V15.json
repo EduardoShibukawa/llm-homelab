@@ -84,7 +84,8 @@
       ],
       "p_min": 0.01,
       "pack_real_stochastic": {
-        "acceptance_rate": 0.5,
+        "acceptance_rate_32tok": 0.4375,
+        "accepted_drafts_32tok": 14,
         "chi2": {
           "accept_rate": 0.5093,
           "chi2": 30.11657359436095,
@@ -95,7 +96,12 @@
           "pass": true,
           "samples": 10000
         },
-        "emitted_tokens": 2,
+        "draft_argmax": 4707,
+        "draft_logits_max_abs_vs_mtp_oracle": 0.0,
+        "draft_logits_spread": 31.6875,
+        "drafted_32tok": 32,
+        "emitted_tokens_step1": 2,
+        "oracle_pruned_argmax": 4707,
         "q_max_error_vs_cpu_shaped": 0.0
       },
       "pass": true,
@@ -317,11 +323,11 @@
       "thinking_low_vs_mtplx_ratio": 0.9741613153800132
     },
     "e_decode_speed": {
-      "ar_off_tok_s": 66.77546921960196,
-      "decode_tok_s_off": 98.83026878575645,
+      "ar_off_tok_s": 66.87937002491152,
+      "decode_tok_s_off": 99.10129468293042,
       "limit_tok_s": 96.0,
       "pass": true,
-      "speedup_over_ar": 1.4800385521925286
+      "speedup_over_ar": 1.4817916892162222
     }
   },
   "on_ac_power": true,

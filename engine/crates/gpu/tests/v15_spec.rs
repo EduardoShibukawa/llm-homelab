@@ -6,6 +6,7 @@ use std::time::Instant;
 
 use anyhow::{Context, Result, ensure};
 use gpu::metal_engine::MetalEngine;
+use gpu::mtp::MtpHead;
 use gpu::spec::{
     DEFAULT_MTP_DEPTH, MAX_MTP_DEPTH, MtpHistoryPolicy, SamplerTokenPolicy, SpecLmEngine,
     SpecMetalEngine, TokenPolicy, VerifyStepOutcome, canonical_frspec_ids, parse_mtp_depth,
@@ -1114,6 +1115,27 @@ fn v15_mtp_depth_env_validation() {
     assert!(parse_mtp_depth("invalid").is_err());
 }
 
+#[test]
+fn v15_canonical_frspec_matches_mtplx_list() -> Result<()> {
+    let builtin = canonical_frspec_ids()?;
+    assert_eq!(builtin.len(), 65_536);
+    assert!(builtin.windows(2).all(|w| w[0] < w[1]));
+    for path_str in [
+        "/tmp/mtplx-clean-v2/mtplx/data/qwen38_code_ranked_64k.npy",
+        "/Users/shibuka/Projetos/MTPLX/mtplx/data/qwen38_code_ranked_64k.npy",
+    ] {
+        let p = Path::new(path_str);
+        if p.exists() {
+            let external = read_u32_npy(p)?;
+            assert_eq!(
+                builtin, external,
+                "embedded canonical FRSpec list must exactly match {path_str}"
+            );
+        }
+    }
+    Ok(())
+}
+
 // ---------------------------------------------------------------------------
 // Full V15 real-pack GPU gate (run under lockf with --release --ignored)
 // ---------------------------------------------------------------------------
@@ -1391,9 +1413,13 @@ fn v15_spec_gate() -> Result<()> {
         }));
     }
 
-    // Criterion (b), delivered path: exercise the real Metal stochastic draft,
-    // capture the actual target row p and draft row q, then compare the
-    // probability-ratio+residual marginal against p by Monte Carlo sampling.
+    // Criterion (b), delivered path: exercise the real Metal stochastic draft
+    // with FRSpec enabled, cross-check ALL 248,320 draft logits against an
+    // independent full-vocab MtpHead oracle (fails immediately if draft_one_logits
+    // returns an unwritten/zero/stale buffer), run a 32-token stochastic rollout
+    // to verify real acceptance, and check chi-square over 10^4 samples on the
+    // real (p, q) pair.
+    let (_p3_prefill_l, p3_hiddens) = engine.trunk_mut().prefill_batched_with_hidden(&p3_ids)?;
     let stochastic_config = SamplerConfig {
         temperature: 4.0,
         top_p: 0.95,
@@ -1439,6 +1465,81 @@ fn v15_spec_gate() -> Result<()> {
         stochastic_verified_q == stochastic_q,
         "the sampler verified a different q than the draft head produced"
     );
+
+    // Cross-check stochastic_draft_logits against independent full-vocab MtpHead oracle.
+    let mut mtp_oracle = MtpHead::open(&pack)?;
+    let p3_hist_rows = p3_ids.len() - 1;
+    let decoder_flat = p3_hiddens.len() / p3_ids.len();
+    let _ = mtp_oracle.update_history(&p3_hiddens[..p3_hist_rows * decoder_flat], &p3_ids[1..])?;
+    let oracle_draft = mtp_oracle.draft(
+        &p3_hiddens[p3_hist_rows * decoder_flat..p3_ids.len() * decoder_flat],
+        stochastic_first,
+    )?;
+    drop(mtp_oracle);
+
+    let mut frspec_membership = vec![false; stochastic_draft_logits.len()];
+    for &id in &canonical_frspec_builtin {
+        frspec_membership[id as usize] = true;
+    }
+    let mut frspec_max_abs_vs_oracle = 0.0f32;
+    let mut frspec_min_logit = f32::INFINITY;
+    let mut frspec_max_logit = f32::NEG_INFINITY;
+    let mut oracle_pruned_best_id = 0u32;
+    let mut oracle_pruned_best_val = f32::NEG_INFINITY;
+    let mut pruned_non_sentinel = 0usize;
+    for (id, (&got, &expected)) in stochastic_draft_logits
+        .iter()
+        .zip(oracle_draft.logits.iter())
+        .enumerate()
+    {
+        if frspec_membership[id] {
+            ensure!(
+                got.is_finite(),
+                "non-finite FRSpec draft logit at id={id}: {got}"
+            );
+            let diff = (got - expected).abs();
+            if diff > frspec_max_abs_vs_oracle {
+                frspec_max_abs_vs_oracle = diff;
+            }
+            if got < frspec_min_logit {
+                frspec_min_logit = got;
+            }
+            if got > frspec_max_logit {
+                frspec_max_logit = got;
+            }
+            if expected > oracle_pruned_best_val {
+                oracle_pruned_best_val = expected;
+                oracle_pruned_best_id = id as u32;
+            }
+        } else {
+            if got != -1.0e30f32 {
+                pruned_non_sentinel += 1;
+            }
+            ensure!(
+                stochastic_q[id] == 0.0,
+                "stochastic draft q has non-zero mass outside canonical FRSpec support: {id}"
+            );
+        }
+    }
+    let frspec_draft_spread = frspec_max_logit - frspec_min_logit;
+    let stochastic_draft_argmax = argmax(&stochastic_draft_logits) as u32;
+    ensure!(
+        frspec_max_abs_vs_oracle <= 1e-5,
+        "FRSpec stochastic draft logits differ from full-vocab MtpHead oracle: max_abs={frspec_max_abs_vs_oracle:.3e}"
+    );
+    ensure!(
+        pruned_non_sentinel == 0,
+        "expected -1e30 sentinel on all pruned rows, found {pruned_non_sentinel} mismatches"
+    );
+    ensure!(
+        frspec_draft_spread > 5.0,
+        "FRSpec stochastic draft logits appear flat/unwritten: spread={frspec_draft_spread:.3}"
+    );
+    ensure!(
+        stochastic_draft_argmax == oracle_pruned_best_id,
+        "FRSpec stochastic draft argmax {stochastic_draft_argmax} != MtpHead oracle pruned argmax {oracle_pruned_best_id}"
+    );
+
     let prompt_usize: Vec<usize> = p3_ids.iter().map(|&token| token as usize).collect();
     let completion_usize = vec![stochastic_first as usize];
     let stochastic_p = shaped_distribution(
@@ -1470,16 +1571,47 @@ fn v15_spec_gate() -> Result<()> {
             > 1,
         "real stochastic draft q is degenerate"
     );
-    for (token, &probability) in stochastic_q.iter().enumerate() {
-        if probability > 0.0 {
-            ensure!(
-                canonical_frspec_builtin
-                    .binary_search(&(token as u32))
-                    .is_ok(),
-                "stochastic draft q has non-zero mass outside the canonical FRSpec support: {token}"
-            );
+
+    // Multi-step real stochastic rollout (32 tokens on P3) verifying real
+    // acceptance with FRSpec ON (would collapse near ~0 with an unwritten buffer).
+    let rollout_config = SamplerConfig {
+        temperature: 0.8,
+        top_p: 0.95,
+        top_k: 40,
+        min_p: 0.0,
+        presence_penalty: 0.0,
+        frequency_penalty: 0.0,
+        repetition_penalty: 1.0,
+        seed: Some(7),
+    };
+    let mut rollout_policy = SamplerTokenPolicy::new(rollout_config, &p3_ids, stops.clone())?;
+    let rollout_prefill = LmEngine::prefill(&mut engine, &p3_ids)?;
+    let mut rollout_tokens = vec![rollout_policy.sample_initial(&rollout_prefill)?];
+    let mut rollout_last = rollout_tokens[0];
+    while rollout_tokens.len() < 32 {
+        let rem = 32 - rollout_tokens.len();
+        rollout_policy.set_max_new_tokens(Some(rem));
+        let batch = engine.spec_step(rollout_last, &mut rollout_policy)?;
+        ensure!(!batch.is_empty(), "stochastic rollout returned empty batch");
+        for tok in batch {
+            rollout_tokens.push(tok);
+            rollout_last = tok;
+            if stops.contains(&tok) || rollout_tokens.len() >= 32 {
+                break;
+            }
+        }
+        if stops.contains(&rollout_last) {
+            break;
         }
     }
+    let pack_real_acceptance = engine.stats().acceptance_rate();
+    let pack_real_drafted = engine.stats().drafted;
+    let pack_real_accepted = engine.stats().accepted_drafts;
+    ensure!(
+        pack_real_drafted >= 16 && pack_real_acceptance >= 0.25,
+        "real stochastic 32-token rollout acceptance too low: {pack_real_acceptance:.4} ({pack_real_accepted}/{pack_real_drafted})"
+    );
+
     let pack_real_chi2 = run_chi2_case(
         "pack_real_stochastic",
         &stochastic_p,
@@ -1489,7 +1621,6 @@ fn v15_spec_gate() -> Result<()> {
     )?;
     chi2_cases.push(pack_real_chi2.clone());
     let crit_b_pass = chi2_cases.iter().all(|case| case.pass);
-    let pack_real_acceptance = engine.stats().acceptance_rate();
 
     drop(engine);
 
@@ -1699,8 +1830,14 @@ fn v15_spec_gate() -> Result<()> {
                     "exact_set_match": canonical_frspec_external == canonical_frspec_builtin,
                 },
                 "pack_real_stochastic": {
-                    "acceptance_rate": pack_real_acceptance,
-                    "emitted_tokens": stochastic_emitted.len(),
+                    "acceptance_rate_32tok": pack_real_acceptance,
+                    "accepted_drafts_32tok": pack_real_accepted,
+                    "drafted_32tok": pack_real_drafted,
+                    "emitted_tokens_step1": stochastic_emitted.len(),
+                    "draft_logits_max_abs_vs_mtp_oracle": frspec_max_abs_vs_oracle,
+                    "draft_logits_spread": frspec_draft_spread,
+                    "draft_argmax": stochastic_draft_argmax,
+                    "oracle_pruned_argmax": oracle_pruned_best_id,
                     "q_max_error_vs_cpu_shaped": stochastic_q_max_error,
                     "chi2": pack_real_chi2,
                 },
