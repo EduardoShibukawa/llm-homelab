@@ -1,0 +1,26 @@
+{
+  "metrics": [
+    {
+      "name": "V12.metal.prefill_tok_s_1k",
+      "file": "docs/tasks/TASK-003-artifacts/bench_V17.json",
+      "kind": "path",
+      "path": ["metrics", "V12.metal.prefill_tok_s_1k"],
+      "direction": "max",
+      "best": 861.9174623932448,
+      "kind_class": "perf",
+      "eps": 10.0,
+      "note": "V17 (chunk 512 -> 1024). Substitui o ponteiro de arquivo do best: 861,92 tok/s de 785,29."
+    },
+    {
+      "name": "V12.metal.ttft_1k_s",
+      "file": "docs/tasks/TASK-003-artifacts/bench_V17.json",
+      "kind": "path",
+      "path": ["metrics", "V12.metal.ttft_1k_s"],
+      "direction": "min",
+      "best": 1.188048792,
+      "kind_class": "perf",
+      "eps": 0.0148,
+      "note": "V17: 1,1880 s de 1,3040 s (-8,95%). eps = 1,25% do best (Emenda E8)."
+    }
+  ]
+}

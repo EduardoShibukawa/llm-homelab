@@ -1,0 +1,38 @@
+{
+  "test": "V17.bench_1k_single",
+  "protocol": {
+    "machine": "Apple M3 Max, 48 GB, GPU 40 cores, macOS 27",
+    "power": "AC",
+    "lock": "lockf -k /tmp/llmh-pack.lock",
+    "command": "cargo test --release -p gpu --test v12_prefill v12_bench_1k_single -- --ignored --exact --nocapture",
+    "tokens": 1024,
+    "runs": 3,
+    "note": "processo isolado por run; nenhum servidor de modelo ativo (MTPLX e Ollama parados); mediana de N=3"
+  },
+  "metrics": {
+    "V12.metal.prefill_tok_s_1k": 861.9174623932448,
+    "V12.metal.ttft_1k_s": 1.188048792
+  },
+  "ab": {
+    "chunk_512": {"ttft_1k_s": [1.30595275, 1.303457792, 1.304874541], "prefill_tok_s_1k": [784.1018750486953, 785.6027301266076, 784.7497731201424], "median_ttft_s": 1.304874541, "median_tok_s": 784.7497731201424},
+    "chunk_1024": {"ttft_1k_s": [1.188048792, 1.191427, 1.183144792], "prefill_tok_s_1k": [861.9174623932448, 859.473555660565, 865.4900118091379], "median_ttft_s": 1.188048792, "median_tok_s": 861.9174623932448},
+    "chunk_2048": {"ttft_1k_s": [1.222524208, 1.218833666, 1.211315416], "prefill_tok_s_1k": [837.6112254457704, 840.1474529010917, 845.3619812595533], "median_ttft_s": 1.218833666, "median_tok_s": 840.1474529010917},
+    "delta_1024_vs_512_pct": -8.95
+  },
+  "gpu_stage_profile_rows_1024": {
+    "source": "cargo test --release -p gpu --test v17_prefill -- --ignored --nocapture",
+    "hc_read_ms": 1.871,
+    "hc_write_ms": 0.139,
+    "ple_layer_ms": 8.296,
+    "gdn_layer_ms": 10.42,
+    "qsa_layer_ms": 9.027,
+    "moe_layer_ms": 11.77,
+    "estimated_total_gpu_ms": 1042.8
+  },
+  "parity": {
+    "test": "cargo test --release -p gpu --test v12_prefill -- --ignored --test-threads=1 --nocapture",
+    "result": "5 passed, 0 failed",
+    "layers_teacher_forced": "40/40 pass",
+    "note": "paridade remedida com PREFILL_CHUNK=1024"
+  }
+}

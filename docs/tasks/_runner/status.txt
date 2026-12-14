@@ -288,3 +288,4 @@
 12-14 owner: E5 APROVADA; E6 APROVADA; E8/E8.1 APROVADAS; E8 aplicada a metricas perf criadas depois (eps=0 -> 1,25%)
 12-14 V17 (prefill/TTFT) worker claude iniciado; IDXa (indexer QSA + cap) worker claude iniciado
 12-14 owner: E7/E7.1/E7.2/E7.3 APROVADAS; nenhuma emenda pendente
+12-14 V17: PREFILL_CHUNK 512 -> 1024; TTFT 1K 1,3049 -> 1,1880 s (-8,95%); v12_prefill 5/5, 40/40 camadas; ratchet OK

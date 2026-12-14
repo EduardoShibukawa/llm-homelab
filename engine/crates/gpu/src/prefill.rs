@@ -64,7 +64,12 @@ pub const KERNEL_ATTENTION: &str = "k_prefill_attention";
 pub const KERNEL_ATTENTION_GQA8: &str = "k_prefill_attention_gqa8";
 
 /// Chunk canônico do prefill batched.
-pub const PREFILL_CHUNK: usize = 512;
+///
+/// V17: era 512. Em 1K tokens, o chunk de 1024 mede 1,1880 s de TTFT contra
+/// 1,3049 s do 512 (9,0% melhor, mediana de N=3, AC, sob lockf); o de 2048 fica
+/// em 1,2188 s, então 1024 é o melhor ponto. A paridade (v12_prefill: 40/40
+/// camadas teacher-forced, P3 E1 e determinismo) foi remedida e passa com 1024.
+pub const PREFILL_CHUNK: usize = 1024;
 /// Número de experts do tronco.
 pub const NUM_EXPERTS: usize = model::moe_block::NUM_EXPERTS;
 /// Experts por token.
@@ -1709,7 +1714,9 @@ mod tests {
 
     #[test]
     fn constants_match_the_mlx_dispatch_contract() {
-        assert_eq!(PREFILL_CHUNK, 512);
+        // V17: 512 -> 1024. Só o tamanho do chunk muda; o contrato do dispatch
+        // (num_experts, top_k, min_batch_rows) continua o da V12.
+        assert_eq!(PREFILL_CHUNK, 1024);
         assert_eq!(NUM_EXPERTS, 256);
         assert_eq!(TOP_K, 8);
         assert_eq!(MIN_BATCH_ROWS, 128);

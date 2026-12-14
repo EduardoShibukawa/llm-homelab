@@ -424,7 +424,8 @@ impl MetalEngine {
     ///
     /// O caminho padrão de [`LmEngine::prefill`] continua sendo M=1 para não
     /// alterar a paridade bit-exata aprovada pela V9/V11a.  Este entry point
-    /// explícito usa `M=T` nos chunks de até 512 tokens: projeções `qmm`,
+    /// explícito usa `M=T` nos chunks de até `PREFILL_CHUNK` tokens (1024 na
+    /// V17; era 512): projeções `qmm`,
     /// MoE por `gather_qmm_rhs`, GDN com scan sequencial no mesmo dispatch e
     /// atenção não fundida.  Uma cauda menor que 128 linhas cai no decode M=1
     /// já validado.
@@ -751,6 +752,7 @@ impl MetalEngine {
         let hyper = crate::prefill::slice_f32(&workspace.hyper, 0, rows * DECODER_FLAT_HIDDEN)?;
         let block_out = crate::prefill::slice_f32(&workspace.block_out, 0, rows * GDN_HIDDEN)?;
 
+        let chunk_started = std::time::Instant::now();
         let mut rec = Recorder::new(&self.ctx, &self.pipelines);
         rec.begin_step()?;
         k_elem::embed_rows(
@@ -909,7 +911,17 @@ impl MetalEngine {
             &self.argmax,
             1,
         )?;
+        let trace = std::env::var("LLMH_V17_TRACE").is_ok();
+        let encode_s = chunk_started.elapsed().as_secs_f64();
         rec.commit_and_wait()?;
+        if trace {
+            eprintln!(
+                "V17 chunk rows={rows} encode={:.1}ms wall={:.1}ms gpu={:.1}ms",
+                encode_s * 1e3,
+                chunk_started.elapsed().as_secs_f64() * 1e3,
+                rec.gpu_seconds().unwrap_or(0.0) * 1e3
+            );
+        }
         self.last_stats = rec.stats();
         self.last_gpu_seconds = rec.gpu_seconds();
         self.last_host_prep_ns = 0;
