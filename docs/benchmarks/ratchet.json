@@ -1882,12 +1882,98 @@
       "scope": "machine",
       "by_machine": {
         "05f31e0b530b": {
-          "best": 98.65598604069432,
+          "best": 98.900973170175,
+          "history": [
+            {
+              "date": "2026-12-14T00:36",
+              "from": 98.65598604069432,
+              "to": 98.900973170175
+            }
+          ]
+        }
+      },
+      "kind_class": "perf",
+      "best_global_informational": 98.900973170175
+    },
+    {
+      "name": "V16a.decode_bench.off_tok_s",
+      "direction": "max",
+      "eps": 0.0,
+      "kind": "path",
+      "file": "docs/tasks/TASK-003-artifacts/bench_V16a.json",
+      "path": [
+        "metrics",
+        "V16a.decode_bench.off_tok_s"
+      ],
+      "scope": "machine",
+      "by_machine": {
+        "05f31e0b530b": {
+          "best": 98.97759263522526,
           "history": []
         }
       },
       "kind_class": "perf",
-      "best_global_informational": 98.65598604069432
+      "best_global_informational": 98.97759263522526
+    },
+    {
+      "name": "V16a.decode_bench.thinking_high_tok_s",
+      "direction": "max",
+      "eps": 0.0,
+      "kind": "path",
+      "file": "docs/tasks/TASK-003-artifacts/bench_V16a.json",
+      "path": [
+        "metrics",
+        "V16a.decode_bench.thinking_high_tok_s"
+      ],
+      "scope": "machine",
+      "by_machine": {
+        "05f31e0b530b": {
+          "best": 96.91710644385007,
+          "history": []
+        }
+      },
+      "kind_class": "perf",
+      "best_global_informational": 96.91710644385007
+    },
+    {
+      "name": "V16a.peak_phys_gb",
+      "direction": "min",
+      "eps": 0.0,
+      "kind": "path",
+      "file": "docs/tasks/TASK-003-artifacts/bench_V16a.json",
+      "path": [
+        "metrics",
+        "V16a.peak_phys_gb"
+      ],
+      "scope": "machine",
+      "by_machine": {
+        "05f31e0b530b": {
+          "best": 2.220703125,
+          "history": []
+        }
+      },
+      "kind_class": "correctness",
+      "best_global_informational": 2.220703125
+    },
+    {
+      "name": "V16a.startup_s",
+      "direction": "min",
+      "eps": 0.0,
+      "kind": "path",
+      "file": "docs/tasks/TASK-003-artifacts/bench_V16a.json",
+      "path": [
+        "metrics",
+        "V16a.startup_s"
+      ],
+      "scope": "machine",
+      "by_machine": {
+        "05f31e0b530b": {
+          "best": 0.824096833,
+          "history": []
+        }
+      },
+      "kind_class": "perf",
+      "best_global_informational": 0.824096833
     }
   ],
   "targets": {

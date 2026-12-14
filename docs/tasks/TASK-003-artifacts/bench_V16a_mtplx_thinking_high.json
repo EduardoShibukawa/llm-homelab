@@ -1,0 +1,2611 @@
+{
+  "created_at": "2026-12-14T02:51:12.288484+00:00",
+  "label": "v16a-mtplx-thinking-high",
+  "base_url": "http://127.0.0.1:8010/v1",
+  "model": "mtplx/mtplx-qwen4-35b-a3b-bare-speed",
+  "mode": "decode",
+  "variants": [
+    "thinking"
+  ],
+  "runs": 6,
+  "max_tokens": 256,
+  "effort": "high",
+  "health": {
+    "ok": true,
+    "model": "mtplx-qwen4-35b-a3b-bare-speed",
+    "model_path": "/Users/shibuka/.mtplx/models/Youssofal--Qwen4-35B-A3B-MTPLX-Bare-Speed",
+    "vision": {
+      "enabled": true,
+      "formats": [
+        "png",
+        "jpeg",
+        "webp"
+      ]
+    },
+    "generation_mode": "mtp",
+    "default_generation_mode": "mtp",
+    "runtime_mode": "turbo MTP",
+    "parent_runtime_released_for_aime": false,
+    "fan_mode": "default",
+    "fan_boost_active": false,
+    "smart_fan_active_count": 0,
+    "smart_fan_last_transition_at": null,
+    "smart_fan_last_error": null,
+    "smart_fan_target_verified": false,
+    "smart_fan_actual_ramp_verified": false,
+    "smart_fan_ramp_latency_s": null,
+    "smart_fan_actual_ramp_latency_s": null,
+    "startup": {
+      "launch_id": null,
+      "pid": 61026,
+      "app_parent_pid": null,
+      "started_at": 1797215510.12324,
+      "model_id": "mtplx-qwen4-35b-a3b-bare-speed",
+      "api_key_required": false,
+      "api_key_source": "disabled_by_no_auth_flag",
+      "paged_kv_quantization": "off",
+      "backend": {
+        "backend_id": "native_mtp",
+        "architecture_id": "native-contract-mtp",
+        "model_family": "native-mtp",
+        "display_name": "Native MTP",
+        "artifact_layout": "single_mlx_folder_native_mtp",
+        "runtime_capabilities": [
+          "target_logits",
+          "native_draft_head",
+          "exact_speculative_sampling",
+          "sessionbank_committed_mtp_history",
+          "native_adaptive_depth_policy",
+          "async_session_postcommit"
+        ],
+        "sampler_defaults": {
+          "temperature": 1.0,
+          "top_p": 0.95,
+          "top_k": 20
+        },
+        "reasoning_codec": {
+          "supported": true,
+          "parser": "qwen3",
+          "display_name": "Qwen think tags",
+          "modes": [
+            "auto",
+            "on",
+            "off"
+          ],
+          "default_mode": "auto",
+          "default": "auto",
+          "history_policy": "preserve_when_enabled",
+          "effort_levels": [
+            "xhigh",
+            "medium",
+            "low"
+          ],
+          "default_effort": "xhigh"
+        },
+        "draft_semantics": {
+          "supported": true,
+          "request_field": "depth",
+          "display_label": "Draft depth",
+          "default": 3,
+          "minimum": 1,
+          "maximum": 5,
+          "unit": "depth",
+          "value_labels": [
+            "D1",
+            "D2",
+            "D3",
+            "D4",
+            "D5"
+          ]
+        },
+        "uses_external_assistant": false,
+        "uses_draft_lm_head": true,
+        "hidden_variant": "post_norm",
+        "mtp_history_policy": "committed",
+        "target_distribution_modes": [
+          "backend_default"
+        ],
+        "default_target_distribution_mode": "backend_default",
+        "target_distribution_policy": {
+          "modes": [
+            "backend_default"
+          ],
+          "default_mode": "backend_default",
+          "default_window_size": null,
+          "exact": true,
+          "mode_metadata": [],
+          "status": "backend_default",
+          "telemetry_fields": [],
+          "notes": []
+        },
+        "tune_policy": {
+          "supported": true,
+          "supported_families": [
+            "qwen3_5",
+            "qwen3_6",
+            "qwen3_8",
+            "gemma4"
+          ],
+          "control_field": "depth",
+          "candidates": [
+            "AR",
+            "D1",
+            "D2",
+            "D3"
+          ],
+          "unsupported_reason": null
+        },
+        "kv_quant_policy": {
+          "supported": false,
+          "modes": [
+            "off"
+          ],
+          "restart_required": true,
+          "proof_level": "not_validated",
+          "disabled_reason": "KV quantization is not supported for this model."
+        },
+        "context_window_policy": {
+          "supported": true,
+          "minimum": 4096,
+          "maximum": 262144,
+          "default": 262144,
+          "step": 1024,
+          "source": "model_config",
+          "unit": "tokens"
+        },
+        "default_max_response_tokens": null,
+        "default_tool_prompt_mode": "hybrid",
+        "required_tool_prompt_mode": null,
+        "required_chat_template_profile": null,
+        "allows_chat_template_path": true,
+        "validation_status": "qa_verified",
+        "app_ui_policy": "descriptor_owned",
+        "status": "experimental_contract_gated",
+        "profile_policy": "profile-owned",
+        "notes": []
+      },
+      "model_controls": {
+        "schema_version": 1,
+        "model_ref": "/Users/shibuka/.mtplx/models/Youssofal--Qwen4-35B-A3B-MTPLX-Bare-Speed",
+        "model_family": "qwen4_exp",
+        "backend_id": "native_mtp",
+        "architecture_id": "native-contract-mtp",
+        "support_level": "experimental_contract_gated",
+        "display_name": "Native MTP",
+        "draft_control": {
+          "supported": true,
+          "request_field": "depth",
+          "display_label": "Draft depth",
+          "default": 3,
+          "minimum": 1,
+          "maximum": 5,
+          "unit": "depth",
+          "value_labels": [
+            "D1",
+            "D2",
+            "D3",
+            "D4",
+            "D5"
+          ]
+        },
+        "sampling": {
+          "temperature": 1.0,
+          "top_p": 0.95,
+          "top_k": 20,
+          "family_default_reason": "Native MTP sampler"
+        },
+        "reasoning": {
+          "supported": true,
+          "parser": "qwen3",
+          "display_name": "Qwen think tags",
+          "modes": [
+            "auto",
+            "on",
+            "off"
+          ],
+          "default_mode": "auto",
+          "default": "auto",
+          "history_policy": "preserve_when_enabled",
+          "effort_levels": [
+            "xhigh",
+            "medium",
+            "low"
+          ],
+          "default_effort": "xhigh"
+        },
+        "tune": {
+          "supported": true,
+          "supported_families": [
+            "qwen3_5",
+            "qwen3_6",
+            "qwen3_8",
+            "gemma4"
+          ],
+          "control_field": "depth",
+          "candidates": [
+            "AR",
+            "D1",
+            "D2",
+            "D3"
+          ],
+          "unsupported_reason": null
+        },
+        "kv_quant": {
+          "supported": false,
+          "modes": [
+            "off"
+          ],
+          "restart_required": true,
+          "proof_level": "not_validated",
+          "disabled_reason": "Flash-Next keeps KV on 12 of 48 layers (~24 KB/token), and its QSA attention has no validated quantized-cache lane yet."
+        },
+        "context_window": {
+          "supported": true,
+          "minimum": 4096,
+          "maximum": 1048576,
+          "default": 262144,
+          "step": 1024,
+          "source": "runtime",
+          "unit": "tokens"
+        }
+      },
+      "warmup": {
+        "enabled": true,
+        "ran": true,
+        "tokens": 16,
+        "elapsed_s": 1.3970757080242038,
+        "error": null,
+        "completion_tokens": 16,
+        "tok_s": 72.47514685450413,
+        "background": {
+          "mode": "background",
+          "state": "done",
+          "steps": [
+            {
+              "kind": "gqa_packed_pipelines",
+              "state": "ok",
+              "elapsed_s": 0.02,
+              "yields": 0
+            },
+            {
+              "kind": "ladder",
+              "context": 512,
+              "state": "ok",
+              "elapsed_s": 0.711,
+              "yields": 0,
+              "tok_s": 51.82
+            },
+            {
+              "kind": "ladder",
+              "context": 2560,
+              "state": "ok",
+              "elapsed_s": 2.747,
+              "yields": 0,
+              "tok_s": 100.08
+            }
+          ],
+          "started_at_s": 1797215517.1310022,
+          "finished_at_s": 1797216285.171885,
+          "elapsed_s": 768.041,
+          "resubmits": 0
+        },
+        "extended": {
+          "mode": "background",
+          "steps_planned": 3
+        }
+      },
+      "tool_prompt_mode": "hybrid",
+      "tool_contract_active": true,
+      "tool_contract_policy_version": "soft_schema_contract:native_xml:whole_file_reads:no_content_echo:edit_oldstring:post_tool_continue:agent_tail:dated:v13",
+      "chat_template_profile": "local_qwen36",
+      "chat_template_source": "tokenizer",
+      "chat_template_path": null,
+      "chat_template_hash": "fa5c7fb06ab489f8"
+    },
+    "thermal": {
+      "max_requested": false,
+      "max_verified": false,
+      "actual_ramp_verified": false,
+      "smart": {
+        "active": false,
+        "active_count": 0,
+        "active_requests": [],
+        "current_level": 0,
+        "current_target_rpm": null,
+        "profile_kind": "laptop",
+        "active_temp_c": null,
+        "commanded_max": false,
+        "target_verified": false,
+        "actual_ramp_verified": false,
+        "ramp_latency_s": null,
+        "actual_ramp_latency_s": null,
+        "ramp_attempts": 0,
+        "last_transition_at": null,
+        "last_error": null,
+        "last_result": null,
+        "restore_verified": true,
+        "restore_failures": 0,
+        "stale_leases_reconciled": 0,
+        "soak_release_temp_c": 75.0,
+        "soak_hold_cap_s": 180.0,
+        "soak_holding": false,
+        "soak_holds": 0,
+        "soak_last_temp_c": null,
+        "soak_last_sensor": null,
+        "soak_release_reason": null
+      },
+      "fan_summary": null,
+      "verified_at": null,
+      "verified": null
+    },
+    "thermal_pressure": {
+      "level": "nominal",
+      "available": true,
+      "sampled_age_s": 0.44017279194667935,
+      "interval_s": 2.0,
+      "read_errors": 0,
+      "last_error": null
+    },
+    "available_generation_modes": [
+      "mtp",
+      "ar"
+    ],
+    "load_mtp": true,
+    "mtp_enabled": true,
+    "depth": 2,
+    "profile": {
+      "name": "turbo",
+      "runtime_profile": "native_mtp_turbo",
+      "summary": "Sustained Mode plus verify-specialized quantized-matmul kernels (MTPLX_NAX_VERIFY) and the compiled verify step for 4-bit models (MTPLX_COMPILED_VERIFY, context-routed). Fastest decode profile.",
+      "env": {
+        "MTPLX_BATCH_TARGET_ARRAYS": "0",
+        "MTPLX_CLEAR_CACHE_EVERY": "auto",
+        "MTPLX_CLEAR_CACHE_EVERY_CONTEXT_THRESHOLD": "16384",
+        "MTPLX_CLEAR_CACHE_EVERY_LONG_CONTEXT": "1024",
+        "MTPLX_COMPILED_VERIFY": "1",
+        "MTPLX_COMPILED_VERIFY_MAX_CONTEXT": "32768",
+        "MTPLX_DEFER_VERIFY_HIDDEN_EVAL": "1",
+        "MTPLX_DROP_EVENTS": "1",
+        "MTPLX_DYNAMIC_PAGED_KV": "1",
+        "MTPLX_GQA_PACKED_SDPA": "1",
+        "MTPLX_GQA_PACKED_SDPA_THRESHOLD": "8192",
+        "MTPLX_LAZY_MTP_HISTORY_APPEND": "1",
+        "MTPLX_LAZY_TARGET_DISTRIBUTIONS": "1",
+        "MTPLX_LAZY_VERIFY_LOGITS": "1",
+        "MTPLX_LONG_CONTEXT_MTP_DEPTH": "3",
+        "MTPLX_LONG_CONTEXT_MTP_DEPTH_POLICY": "off",
+        "MTPLX_LONG_CONTEXT_MTP_DEPTH_THRESHOLD": "98304",
+        "MTPLX_MTP_HISTORY_LAST_WINDOW": "8192",
+        "MTPLX_MTP_HISTORY_LAST_WINDOW_THRESHOLD": "16384",
+        "MTPLX_MTP_HISTORY_POLICY": "committed",
+        "MTPLX_NAX_FLASH_ROUTE": "1",
+        "MTPLX_NAX_M4_IMPL": "vk_k",
+        "MTPLX_NAX_VERIFY": "1",
+        "MTPLX_PREFILL_CHUNK_CACHE_CLEANUP": "1",
+        "MTPLX_PREFILL_CHUNK_CACHE_CLEANUP_EVERY": "auto",
+        "MTPLX_PREFILL_CHUNK_SIZE": "auto",
+        "MTPLX_PREFILL_CHUNK_SIZE_DENSE": "2048",
+        "MTPLX_PREFILL_CHUNK_SIZE_REPAGE": "2048",
+        "MTPLX_PREFILL_EXTERNAL_EMIT_LOGITS": "0",
+        "MTPLX_PREFILL_OMLX_EXTERNAL": "1",
+        "MTPLX_SKIP_VERIFY_SNAPSHOT": "1",
+        "MTPLX_SUSTAINED_DENSE_DECODE_MAX_CONTEXT": "auto",
+        "MTPLX_SUSTAINED_PREFILL": "1",
+        "MTPLX_SUSTAINED_PREFILL_LAYOUT": "auto",
+        "MTPLX_TARGET_EMIT_FULL_PREFILL_LOGITS": "0",
+        "MTPLX_VERIFY_HIDDEN_MODE": "logits_first_committed_slice",
+        "MTPLX_VLLM_METAL_PAGED_ATTN": "1",
+        "MTPLX_VLLM_METAL_PAGED_ATTN_IMPL": "mlx_vector_paged",
+        "MTPLX_VLLM_METAL_PAGED_BLOCK_SIZE": "16",
+        "MTPLX_VLLM_METAL_PAGED_PARTITIONED_ATTN": "1",
+        "MTPLX_VLLM_METAL_PAGED_PARTITION_SIZE": "512",
+        "MTPLX_VLLM_METAL_PAGED_PARTITION_THRESHOLD": "2048",
+        "MTPLX_VLLM_METAL_PAGED_TURBOQUANT": "0",
+        "MTPLX_WARMUP_LADDER": "512,2560"
+      },
+      "sampler": {
+        "temperature": 1.0,
+        "top_p": 0.95,
+        "top_k": 20
+      },
+      "model_id": "mtplx-qwen4-35b-a3b-bare-speed",
+      "benchmark_ids": [],
+      "caveats": [
+        "Speculative-verify matmuls use the MTPLX verify_kernels family. 4-bit (vk_k): argmax- and sampler-distribution-validated, not bit-exact vs stock. 8-bit (vk q8): ULP-exact vs stock.",
+        "Prefill and non-speculative decode remain bit-identical to stock.",
+        "4-bit and 8-bit affine models; 6-bit models silently run the stock path.",
+        "Compiled verify engages on 4-bit and 8-bit affine trunks at contexts <= 32768 (parity2-validated on both; fence raised from 12288 in 2.7.0); other quantizations/contexts run the eager verify path unchanged.",
+        "Measured 2026-07-02/03 on M5 Max chat lane (app-launch flags, thinking on): 27B Optimized-Speed 44.7 -> 58-60 tok/s (vk_k within ~2% of the retired dflash-port kernel both directions); 27B Optimized-Quality 31-36 -> 43-44 tok/s (+22-40%, q8 verify 61-64 ms/call vs stock 81-93).",
+        "Runs on stock PyPI MLX; the MTPLX verify kernels are shipped in-package Metal kernels, not an MLX fork or patched qmm build."
+      ],
+      "draft_lm_head": {
+        "bits": 4,
+        "group_size": 64,
+        "mode": "affine"
+      },
+      "draft_sampler": null,
+      "qa_only": false,
+      "fan_control_allowed": false,
+      "clock_anchor_allowed": false,
+      "product_claim_eligible": false,
+      "profile_default_model_id": "Youssofal/Qwen3.8-27B-MTPLX-Optimized-Speed",
+      "profile_default_sampler": {
+        "temperature": 0.6,
+        "top_p": 0.95,
+        "top_k": 20
+      }
+    },
+    "adaptive": {
+      "policy": "none"
+    },
+    "proposal_cache": {
+      "online_correction_cache": false,
+      "online_correction_cache_min_depth": 1,
+      "online_correction_cache_key": "local_prefix",
+      "prompt_correction_cache": false,
+      "prompt_correction_cache_min_depth": 2
+    },
+    "online_hidden": {
+      "alpha": 0.0,
+      "decay": 0.8,
+      "warmup": 1,
+      "max_feed_depth": null,
+      "key": "global"
+    },
+    "verify_core": "linear-gdn-from-conv-tape",
+    "verify_strategy": "batched",
+    "reasoning": "auto",
+    "enable_thinking": true,
+    "preserve_thinking": "auto",
+    "preserve_thinking_effective": true,
+    "reasoning_history_mode": "preserve",
+    "strip_assistant_reasoning_history": false,
+    "context_window": 65536,
+    "execution_window": {
+      "tokens": 65536,
+      "basis": "configured_window",
+      "configured_tokens": 65536,
+      "machine_fit_tokens": 86016,
+      "allow_swap": true
+    },
+    "anthropic_tool_search": false,
+    "max_response_tokens": null,
+    "api_key_required": false,
+    "api_key_source": "disabled_by_no_auth_flag",
+    "paged_kv_quantization": "off",
+    "paged_kv_quantization_detail": {
+      "mode": "off"
+    },
+    "kernel_selfcheck": {
+      "ran": true,
+      "elapsed_ms": 32.60399994906038,
+      "dtype": "bfloat16",
+      "bits": 8,
+      "bonsai_ternary_qmv": "skipped",
+      "fused_add_rmsnorm": "skipped",
+      "fused_gdn_norm_gate": "skipped",
+      "gdn_postconv_headquarter": "skipped",
+      "gdn_postconv_inline_g": "skipped",
+      "gqa_packed_sdpa": "ok",
+      "lm_head_topk": "skipped",
+      "nax_flash_dsplit_sdpa": "skipped",
+      "nax_flash_sdpa": "skipped",
+      "nax_tile_sdpa": "skipped",
+      "prism_fused_rotation": "skipped",
+      "qmm_m16_nax": "skipped",
+      "qmm_m4": "skipped",
+      "qmm_m4_wide": "skipped",
+      "qmm_m6": "skipped",
+      "qmm_m6_wide": "skipped",
+      "qwen4_gdn_gated_norm": "ok",
+      "qwen4_gdn_prefill_prework": "ok",
+      "qwen4_hc_prefill_read": "ok",
+      "qwen4_moe_prefill_combine": "ok",
+      "qwen_combine_tail_m1_m2": "skipped",
+      "qwen_row_owned_router": "skipped"
+    },
+    "native_engine": {
+      "mode": "auto",
+      "replay": true,
+      "switches_set": {},
+      "sites": {},
+      "buffer_rule": {
+        "lifted_outside_prefill": false,
+        "reason": "not_asked",
+        "mlx_mb": null,
+        "ops": null,
+        "lifted_mb": null,
+        "lifted_now": false,
+        "switches": 0
+      },
+      "available": true,
+      "module_version": "0.6.4"
+    },
+    "memory_guard": {
+      "guard_degraded": false,
+      "degraded": [],
+      "errors": 0,
+      "last_error": null
+    },
+    "rate_limit_per_minute": 0,
+    "stream_interval": 1,
+    "warmup": {
+      "enabled": true,
+      "ran": true,
+      "tokens": 16,
+      "elapsed_s": 1.3970757080242038,
+      "error": null,
+      "completion_tokens": 16,
+      "tok_s": 72.47514685450413,
+      "background": {
+        "mode": "background",
+        "state": "done",
+        "steps": [
+          {
+            "kind": "gqa_packed_pipelines",
+            "state": "ok",
+            "elapsed_s": 0.02,
+            "yields": 0
+          },
+          {
+            "kind": "ladder",
+            "context": 512,
+            "state": "ok",
+            "elapsed_s": 0.711,
+            "yields": 0,
+            "tok_s": 51.82
+          },
+          {
+            "kind": "ladder",
+            "context": 2560,
+            "state": "ok",
+            "elapsed_s": 2.747,
+            "yields": 0,
+            "tok_s": 100.08
+          }
+        ],
+        "started_at_s": 1797215517.1310022,
+        "finished_at_s": 1797216285.171885,
+        "elapsed_s": 768.041,
+        "resubmits": 0
+      },
+      "extended": {
+        "mode": "background",
+        "steps_planned": 3
+      }
+    },
+    "foreground_active": 0,
+    "dashboard_active_requests": 0,
+    "active_requests": 0,
+    "scheduler": {
+      "config": {
+        "mode": "serial",
+        "preset": "latency",
+        "max_active_requests": 1,
+        "decode_batch_max": 1,
+        "batch_wait_ms": 0.0,
+        "prefill_chunk_tokens": 2048,
+        "experimental_mtp_cohorts": false
+      },
+      "mode": "serial",
+      "preset": "latency",
+      "scheduler_policy": "solo_mtp_oracle",
+      "active_lane": "solo_mtp",
+      "active_requests": 0,
+      "mtp_available": true,
+      "mtp_disabled_reason": null,
+      "mtp_batch_numerics": null,
+      "mtp_batch_route_id": null,
+      "mtp_batch_config_fingerprint": null,
+      "mtp_batch_construction_receipt": {},
+      "mtp_batch_installed_widths": [],
+      "mtp_batch_width_routes": {},
+      "path": "path_a",
+      "ar_batch_unavailable_reason": null,
+      "path_a": {
+        "solo_mtp_protected": true,
+        "concurrent_strategy": "cooperative_ar_batch",
+        "batched_mtp_required_for_v1": false
+      },
+      "path_b": {
+        "experimental_mtp_cohorts": false,
+        "default_enabled": false
+      },
+      "telemetry": {
+        "owner_idle": {
+          "turns": 3,
+          "errors": 0,
+          "grace_s": 3.0,
+          "last": {
+            "elapsed_s": 0.000174,
+            "error": null,
+            "result": {
+              "cleared": true,
+              "reason": "owner_idle",
+              "elapsed_s": 0.00013,
+              "pool_bytes": 16384
+            }
+          }
+        },
+        "idle_keepalive": {
+          "armed": true,
+          "attentive": true,
+          "interval_s": 1.0,
+          "attentive_s": 600.0,
+          "attentive_remaining_s": 119.83626112504862,
+          "beats": 469,
+          "errors": 0,
+          "last_error": null,
+          "last_beat_age_s": 1.0005515409866348,
+          "last_beat_duration_s": 0.0011842090170830488,
+          "warm": true
+        },
+        "foreground_pending": 0,
+        "idle_pending": 0,
+        "persistence_pending": 0,
+        "persistence_coalesced": 84,
+        "persistence_cancelled": 35,
+        "persistence_pending_bytes": 0,
+        "persistence_max_pending_bytes": 1610612736,
+        "persistence_budget_dropped": 0,
+        "persistence_pump_budget": 1,
+        "persistence_pumped": 0,
+        "active_kind": null,
+        "active_sequence": null,
+        "active_batch_key": null,
+        "active_run_s": null,
+        "active_queue_wait_s": null,
+        "started": 126,
+        "completed": 126,
+        "cancelled_before_start": 0,
+        "request_cancelled": 0,
+        "completed_by_kind": {
+          "foreground": 102,
+          "idle_postcommit": 11,
+          "idle_persistence": 13
+        },
+        "started_by_batch_key": {
+          "startup.load": 1,
+          "startup.draft_head": 1,
+          "startup.draft_head_identity": 1,
+          "startup.chat_template_profile": 1,
+          "startup.template_hash": 1,
+          "startup.warmup": 1,
+          "warmup.background": 11,
+          "chat.stream": 48,
+          "postcommit.stream.final": 48,
+          "ssd.cold_enqueue": 13
+        },
+        "batch_histogram": {
+          "1": 102
+        },
+        "queue_wait_s": {
+          "count": 126,
+          "latest": 0.31001925002783537,
+          "min": 8.00006091594696e-06,
+          "max": 670.6068281669868,
+          "mean": 43.42325078303711,
+          "p50": 3.1375500839203596e-05,
+          "p95": 384.97353368793847
+        },
+        "run_duration_s": {
+          "count": 126,
+          "latest": 2.74716487491969,
+          "min": 1.3582990504801273e-05,
+          "max": 60.62485716701485,
+          "mean": 5.475210378987766,
+          "p50": 0.006854145496618003,
+          "p95": 36.23060790603631
+        },
+        "cancellation_latency_s": {
+          "count": 0,
+          "latest": null,
+          "min": null,
+          "max": null,
+          "mean": null,
+          "p50": null,
+          "p95": null
+        },
+        "owner_thread_id": 6142128128,
+        "shutdown": false
+      },
+      "ar_batch": {
+        "pending": 0,
+        "active": 0,
+        "pump_scheduled": false,
+        "last_batch_size": 0,
+        "last_error": null
+      },
+      "mtp_batch": {},
+      "hyper": {}
+    },
+    "ttft_spans": {
+      "count": 48,
+      "ttft_p50_s": 3.68593,
+      "ttft_p90_s": 45.863243,
+      "spans": {
+        "http_parse_s": {
+          "p50": 0.000224,
+          "p90": 0.000406
+        },
+        "policy_s": {
+          "p50": 0.003947,
+          "p90": 0.015566
+        },
+        "encode_s": {
+          "p50": 0.004455,
+          "p90": 0.030004
+        },
+        "session_resolve_s": {
+          "p50": 0.000599,
+          "p90": 0.003672
+        },
+        "postcommit_sweep_s": {
+          "p50": 0.000101,
+          "p90": 0.000128
+        },
+        "postcommit_wait_s": {
+          "p50": 2e-06,
+          "p90": 2e-06
+        },
+        "canonicalize_s": {
+          "p50": 3.4e-05,
+          "p90": 6.1e-05
+        },
+        "prologue_s": {
+          "p50": 0.000217,
+          "p90": 0.000244
+        },
+        "dispatch_s": {
+          "p50": 0.000705,
+          "p90": 0.002067
+        },
+        "scheduler_queue_s": {
+          "p50": 0.000187,
+          "p90": 0.000236
+        },
+        "lock_wait_s": {
+          "p50": 2.4e-05,
+          "p90": 2.6e-05
+        },
+        "admission_s": {
+          "p50": 0.000369,
+          "p90": 0.02494
+        },
+        "engine_first_token_s": {
+          "p50": 3.674983,
+          "p90": 45.804288
+        },
+        "first_delta_sent_s": {
+          "p50": 0.001324,
+          "p90": 0.006068
+        }
+      },
+      "retried_requests": 0,
+      "discarded_attempt_wall_s": 0.0
+    },
+    "session_bank": {
+      "max_entries": 24,
+      "max_bytes": 12888104973,
+      "effective_max_bytes": 8712059044,
+      "dynamic_ceiling_bytes": 8712059044,
+      "dynamic_ceiling_errors": 0,
+      "protect_newest_extending": true,
+      "protected_rejections": 0,
+      "shed_gdn_boundaries_to_fit": true,
+      "checkpoint_budget_bytes": null,
+      "boundary_shed_puts": 0,
+      "boundary_shed_records": 0,
+      "per_session_max_bytes": 6444052486,
+      "idle_ttl_s": 3600.0,
+      "entries": 3,
+      "total_nbytes": 4319115696,
+      "held_nbytes": 4319115696,
+      "hits": 0,
+      "cumulative_hits": 0,
+      "ram_hits": 0,
+      "ssd_hits": 0,
+      "lease_handoffs": 42,
+      "lease_entries": 3,
+      "lease_nbytes": 4319115696,
+      "last_miss_reason": "prefix_divergence_at_token",
+      "last_ram_miss_reason": "below_block_min_match:512",
+      "last_oversized_skip": null,
+      "last_restore_source": null,
+      "last_ssd_restore_s": 0.0,
+      "last_prefix_diagnostic": {
+        "prompt_len": 32279,
+        "session_id": "anon-6750e4f4039ab58d",
+        "stored_prefix_len": 32280,
+        "common_prefix_tokens": 19,
+        "nearest_boundary_tokens": 0,
+        "near_prefix_gap": 32261,
+        "token_hash": "406113d09096c8b098b887c7102ef5ef30b41ba4115dbbfc5e0192f1d746f977",
+        "ram_miss_reason": "below_block_min_match:512",
+        "miss_reason": "prefix_divergence_at_token"
+      },
+      "active_pin_ttl_s": 600.0,
+      "active_sessions": [
+        "anon-48ccc5ddb77aff9c",
+        "anon-6750e4f4039ab58d",
+        "anon-b605895d187b10ed"
+      ],
+      "recent_evictions": [
+        {
+          "reason": "prefill_admission_idle_release",
+          "session_id": "anon-2d87d6f299daad31",
+          "prefix_len": 8107,
+          "token_hash": "e0ac346abf732f946083708ce76a36826bc8f0bea12d430d739102d14a7be54f",
+          "nbytes": 0,
+          "held_nbytes": 600850528,
+          "live_ref_only": true,
+          "last_access_s": 1797215844.675509,
+          "persistence_cancelled": 0,
+          "session_active": true
+        },
+        {
+          "reason": "prefill_admission_idle_release",
+          "session_id": "anon-b6ec502680a32147",
+          "prefix_len": 8107,
+          "token_hash": "8d7aecb5c34d7cfd65ed2d162115351e39b6d38853c46968d7cbf92e79660f89",
+          "nbytes": 0,
+          "held_nbytes": 600850528,
+          "live_ref_only": true,
+          "last_access_s": 1797215853.4337149,
+          "persistence_cancelled": 0,
+          "session_active": true
+        },
+        {
+          "reason": "prefill_admission_chain",
+          "session_id": "anon-9e1267291d313976",
+          "prefix_len": 8107,
+          "token_hash": "6e18186b8aaff54670a6595e86d9668dbab4e440c3314e0ab39de57731825b77",
+          "nbytes": 0,
+          "held_nbytes": 600850528,
+          "live_ref_only": true,
+          "last_access_s": 1797215862.593732,
+          "persistence_cancelled": 1,
+          "session_active": true
+        },
+        {
+          "reason": "prefill_admission_chain",
+          "session_id": "anon-f72a3edf8005fca0",
+          "prefix_len": 8107,
+          "token_hash": "cdde41bf640f1d0fc0fb1e5e4ae7a16322417f8f82f56285e1df34fb91ab4ce8",
+          "nbytes": 0,
+          "held_nbytes": 600850528,
+          "live_ref_only": true,
+          "last_access_s": 1797215871.977503,
+          "persistence_cancelled": 1,
+          "session_active": true
+        },
+        {
+          "reason": "prefill_admission_chain",
+          "session_id": "anon-56271c77ce5771ff",
+          "prefix_len": 8107,
+          "token_hash": "bc8429fddd6d89dbdae9c60bcfcd10f5aa3abeb0f8a86ccd67720f8247f636bd",
+          "nbytes": 0,
+          "held_nbytes": 600850528,
+          "live_ref_only": true,
+          "last_access_s": 1797215881.576514,
+          "persistence_cancelled": 1,
+          "session_active": true
+        },
+        {
+          "reason": "memory_pressure_critical",
+          "session_id": "anon-b1cc8c37ad6a1e59",
+          "prefix_len": 32280,
+          "token_hash": "a2e69db2b1ca9e0ce8c6540ec5bd3df45fc9caec13e7edd9e526d471b2fecdd9",
+          "nbytes": 0,
+          "held_nbytes": 1439705232,
+          "live_ref_only": true,
+          "last_access_s": 1797215935.832869,
+          "persistence_cancelled": 1,
+          "session_active": true
+        },
+        {
+          "reason": "memory_pressure_critical",
+          "session_id": "anon-fb596890d61ccf93",
+          "prefix_len": 32280,
+          "token_hash": "cb13e03d673e6829e4add22fc8634009aaa176bcb728870b1e40eda63e94db74",
+          "nbytes": 0,
+          "held_nbytes": 1439705232,
+          "live_ref_only": true,
+          "last_access_s": 1797215996.5265899,
+          "persistence_cancelled": 1,
+          "session_active": true
+        },
+        {
+          "reason": "memory_pressure_critical",
+          "session_id": "anon-946f12e9ff05c6ad",
+          "prefix_len": 32280,
+          "token_hash": "57c433d584dec0b25e70214e42e1cfd2cf419266f8b989cf1e8607e7c0549387",
+          "nbytes": 0,
+          "held_nbytes": 1439705232,
+          "live_ref_only": true,
+          "last_access_s": 1797216050.509075,
+          "persistence_cancelled": 1,
+          "session_active": true
+        }
+      ],
+      "cold_tier": {
+        "format_version": 3,
+        "mode": "on",
+        "dir": "/Users/shibuka/.mtplx/session-bank",
+        "max_bytes": 17179869184,
+        "min_prefix_tokens": 512,
+        "block_size": 256,
+        "writes_enqueued": 0,
+        "writes_completed": 3,
+        "write_failures": 0,
+        "write_only_skips": 0,
+        "skipped_too_short": 0,
+        "skipped_queue_full": 0,
+        "skipped_size_cap": 0,
+        "skipped_no_disk_room": 0,
+        "skipped_serialize_error": 0,
+        "deduped_blob_hits": 0,
+        "entries_evicted": 0,
+        "restore_hits": 0,
+        "restore_misses": 132,
+        "restore_failures": 0,
+        "corrupt_entries": 0,
+        "orphan_cleanup_runs": 0,
+        "orphan_cleanup_files_deleted": 0,
+        "orphan_cleanup_dirs_deleted": 0,
+        "orphan_cleanup_disk_bytes_deleted": 0,
+        "orphan_cleanup_last_s": 0.0,
+        "last_write_s": 1797216201.523459,
+        "last_write_skip": null,
+        "settle_deferred": 0,
+        "last_restore_s": null,
+        "last_miss_reason": "ssd_prefix_miss",
+        "last_archive_path": null,
+        "encode_yields_foreground": 0,
+        "encode_units": 36936,
+        "encode_slow_units": 0,
+        "encode_longest_unit_s": 0.0014,
+        "encode_longest_unit": "block:1536B",
+        "writer_foreground_pauses": 0,
+        "writer_foreground_pause_s": 0.0,
+        "writer_pause_expired_busy": 0,
+        "incremental_encode": false,
+        "incremental_encodes": 0,
+        "incremental_reused_blobs": 0,
+        "incremental_reused_bytes": 0,
+        "incremental_missing_blobs": 0,
+        "low_disk_writes_disabled": false,
+        "effective_max_bytes": 17179869184,
+        "spill_writes_completed": 3,
+        "enabled": true,
+        "restorable": true,
+        "writer_queue_depth": 0,
+        "writer_backlog_bytes": 0,
+        "writer_backlog_budget_bytes": 4294967296,
+        "written_bytes_last_hour": 4264209552,
+        "write_budget_per_hour_bytes": 137438953472,
+        "manifest_path": "/Users/shibuka/.mtplx/session-bank/manifest.sqlite",
+        "entries": 3,
+        "logical_bytes": 4266900912,
+        "bytes": 4264209552,
+        "physical_bytes": 4264209552,
+        "live_physical_bytes": 4264209552,
+        "deduped_bytes": 2691360,
+        "dedupe_ratio": 0.0006307528708789477,
+        "sessions": 3,
+        "entries_without_session": 0,
+        "oldest_created_at_s": 1797216192.3872561,
+        "newest_created_at_s": 1797216198.458665,
+        "never_restored_entries": 3,
+        "managed_file_bytes": 24576,
+        "managed_disk_bytes": 24576,
+        "database_file_bytes": 24576,
+        "database_disk_bytes": 24576,
+        "managed_file_count": 1,
+        "managed_dir_count": 2,
+        "manifest_entries_at_scan": 0,
+        "orphan_file_bytes": 0,
+        "orphan_disk_bytes": 0,
+        "orphan_file_count": 0,
+        "disk_usage_scan_s": 0.004125415929593146,
+        "disk_usage_last_scan_s": 1797215517.989842,
+        "disk_usage_scan_pending": true,
+        "disk_usage_stale": true,
+        "manifest_physical_bytes_at_scan": 0,
+        "disk_usage_generation": 0,
+        "untracked_file_bytes": 0,
+        "untracked_disk_bytes": 0,
+        "orphan_cleanup_running": false,
+        "disk_state": "ok",
+        "low_disk": false,
+        "disk_message": null,
+        "disk_free_bytes": 425433530368,
+        "disk_floor_bytes": 10737418240,
+        "disk_room_bytes": 414696112128,
+        "largest_session_bytes": 1422300304,
+        "reserved_write_bytes": 0
+      },
+      "prefixes": [
+        {
+          "session_id": "anon-6750e4f4039ab58d",
+          "prefix_len": 32280,
+          "token_hash": "406113d09096c8b098b887c7102ef5ef30b41ba4115dbbfc5e0192f1d746f977",
+          "model_path": "/Users/shibuka/.mtplx/models/Youssofal--Qwen4-35B-A3B-MTPLX-Bare-Speed",
+          "mtp_enabled": true,
+          "hidden_variant": "post_norm",
+          "template_hash": "fa5c7fb06ab489f8",
+          "mtp_history_policy": "committed",
+          "draft_head_identity": "e37e5d58ff4f9a36",
+          "policy_fingerprint": "template=fa5c7fb06ab489f8;thinking=1;reasoning_history=preserve_echo;openai_bridge=omlx_style:preserve_history:parse_at_completion:tool_digest:v4;tool_prompt_mode=hybrid;tool_contract=none;no_tools_contract=0;simple_chat_contract=0;opencode_prompt_contract=none;generation_mode=mtp;depth=2;hidden_variant=post_norm;mtp_history_policy=committed;draft_head=e37e5d58ff4f9a36;adaptive={\"policy\":\"none\"};proposal_cache={\"online_correction_cache\":false,\"online_correction_cache_key\":\"local_prefix\",\"online_correction_cache_min_depth\":1,\"prompt_correction_cache\":false,\"prompt_correction_cache_min_depth\":2};online_hidden={\"alpha\":0.0,\"decay\":0.8,\"key\":\"global\",\"max_feed_depth\":null,\"warmup\":1};vision_attention=mrope_qsa_v1:1;qsa_pooled_index=v2",
+          "hits": 0,
+          "cumulative_hits": 0,
+          "nbytes": 1439705232,
+          "snapshot_nbytes": 0,
+          "held_nbytes": 1439705232,
+          "created_at_s": 1797216099.857499,
+          "last_access_s": 1797216099.8574998,
+          "has_live_ref": true,
+          "has_mtp_history_live_ref": true,
+          "live_ref_only": true,
+          "snapshot_epoch": 32280,
+          "mtp_snapshot_epoch": 32280,
+          "lazy_kv": false,
+          "has_recurrent": true,
+          "gdn_boundaries": [
+            2048,
+            8192,
+            16384,
+            24576,
+            28672,
+            30720,
+            32278,
+            32279
+          ]
+        },
+        {
+          "session_id": "anon-b605895d187b10ed",
+          "prefix_len": 32280,
+          "token_hash": "8c0d48a207db7ceec3ac445f0d8c524c1d3c64191464b05e5e8972e67e4ce45c",
+          "model_path": "/Users/shibuka/.mtplx/models/Youssofal--Qwen4-35B-A3B-MTPLX-Bare-Speed",
+          "mtp_enabled": true,
+          "hidden_variant": "post_norm",
+          "template_hash": "fa5c7fb06ab489f8",
+          "mtp_history_policy": "committed",
+          "draft_head_identity": "e37e5d58ff4f9a36",
+          "policy_fingerprint": "template=fa5c7fb06ab489f8;thinking=1;reasoning_history=preserve_echo;openai_bridge=omlx_style:preserve_history:parse_at_completion:tool_digest:v4;tool_prompt_mode=hybrid;tool_contract=none;no_tools_contract=0;simple_chat_contract=0;opencode_prompt_contract=none;generation_mode=mtp;depth=2;hidden_variant=post_norm;mtp_history_policy=committed;draft_head=e37e5d58ff4f9a36;adaptive={\"policy\":\"none\"};proposal_cache={\"online_correction_cache\":false,\"online_correction_cache_key\":\"local_prefix\",\"online_correction_cache_min_depth\":1,\"prompt_correction_cache\":false,\"prompt_correction_cache_min_depth\":2};online_hidden={\"alpha\":0.0,\"decay\":0.8,\"key\":\"global\",\"max_feed_depth\":null,\"warmup\":1};vision_attention=mrope_qsa_v1:1;qsa_pooled_index=v2",
+          "hits": 0,
+          "cumulative_hits": 0,
+          "nbytes": 1439705232,
+          "snapshot_nbytes": 0,
+          "held_nbytes": 1439705232,
+          "created_at_s": 1797216146.51775,
+          "last_access_s": 1797216146.51775,
+          "has_live_ref": true,
+          "has_mtp_history_live_ref": true,
+          "live_ref_only": true,
+          "snapshot_epoch": 32280,
+          "mtp_snapshot_epoch": 32280,
+          "lazy_kv": false,
+          "has_recurrent": true,
+          "gdn_boundaries": [
+            2048,
+            8192,
+            16384,
+            24576,
+            28672,
+            30720,
+            32278,
+            32279
+          ]
+        },
+        {
+          "session_id": "anon-48ccc5ddb77aff9c",
+          "prefix_len": 32280,
+          "token_hash": "7f3b4fb87fa6ca97aac5789ab6576957b5e322832889ffdd7c731af5b2d3ec7c",
+          "model_path": "/Users/shibuka/.mtplx/models/Youssofal--Qwen4-35B-A3B-MTPLX-Bare-Speed",
+          "mtp_enabled": true,
+          "hidden_variant": "post_norm",
+          "template_hash": "fa5c7fb06ab489f8",
+          "mtp_history_policy": "committed",
+          "draft_head_identity": "e37e5d58ff4f9a36",
+          "policy_fingerprint": "template=fa5c7fb06ab489f8;thinking=1;reasoning_history=preserve_echo;openai_bridge=omlx_style:preserve_history:parse_at_completion:tool_digest:v4;tool_prompt_mode=hybrid;tool_contract=none;no_tools_contract=0;simple_chat_contract=0;opencode_prompt_contract=none;generation_mode=mtp;depth=2;hidden_variant=post_norm;mtp_history_policy=committed;draft_head=e37e5d58ff4f9a36;adaptive={\"policy\":\"none\"};proposal_cache={\"online_correction_cache\":false,\"online_correction_cache_key\":\"local_prefix\",\"online_correction_cache_min_depth\":1,\"prompt_correction_cache\":false,\"prompt_correction_cache_min_depth\":2};online_hidden={\"alpha\":0.0,\"decay\":0.8,\"key\":\"global\",\"max_feed_depth\":null,\"warmup\":1};vision_attention=mrope_qsa_v1:1;qsa_pooled_index=v2",
+          "hits": 0,
+          "cumulative_hits": 0,
+          "nbytes": 1439705232,
+          "snapshot_nbytes": 0,
+          "held_nbytes": 1439705232,
+          "created_at_s": 1797216192.112931,
+          "last_access_s": 1797216192.112931,
+          "has_live_ref": true,
+          "has_mtp_history_live_ref": true,
+          "live_ref_only": true,
+          "snapshot_epoch": 32280,
+          "mtp_snapshot_epoch": 32280,
+          "lazy_kv": false,
+          "has_recurrent": true,
+          "gdn_boundaries": [
+            2048,
+            8192,
+            16384,
+            24576,
+            28672,
+            30720,
+            32278,
+            32279
+          ]
+        }
+      ],
+      "eviction_log": [
+        {
+          "reason": "prefill_admission_idle_release",
+          "session_id": "anon-666088a50b9ac635",
+          "prefix_len": 1281,
+          "token_hash": "551ded3e47ed9408be9733fa54d3f41b14b1e5f7922674ecd69996ae10b19507",
+          "nbytes": 0,
+          "held_nbytes": 227850288,
+          "live_ref_only": true,
+          "last_access_s": 1797215821.261055,
+          "persistence_cancelled": 0,
+          "session_active": true
+        },
+        {
+          "reason": "prefill_admission_idle_release",
+          "session_id": "anon-efa363a1c3f37319",
+          "prefix_len": 1053,
+          "token_hash": "641f55191ba7b2bfc4eaaecb1de1fd56788f608b75e93aabc578f457f64d6d7b",
+          "nbytes": 0,
+          "held_nbytes": 223095344,
+          "live_ref_only": true,
+          "last_access_s": 1797215822.403601,
+          "persistence_cancelled": 0,
+          "session_active": true
+        },
+        {
+          "reason": "prefill_admission_idle_release",
+          "session_id": "anon-d9016aec27369bd7",
+          "prefix_len": 1053,
+          "token_hash": "90201f0915322087589c9e2bd2605bf26414e3d924f0da50aed035e5acca1a19",
+          "nbytes": 0,
+          "held_nbytes": 223095344,
+          "live_ref_only": true,
+          "last_access_s": 1797215823.5110111,
+          "persistence_cancelled": 0,
+          "session_active": true
+        },
+        {
+          "reason": "prefill_admission_idle_release",
+          "session_id": "anon-da213e38920534d1",
+          "prefix_len": 1053,
+          "token_hash": "6d529309ca753acff5284be90587ec22bd619c0107992e869a3aed012bfa37f9",
+          "nbytes": 0,
+          "held_nbytes": 223095344,
+          "live_ref_only": true,
+          "last_access_s": 1797215824.5868301,
+          "persistence_cancelled": 0,
+          "session_active": true
+        },
+        {
+          "reason": "prefill_admission_idle_release",
+          "session_id": "anon-36a2901e2ab8f65b",
+          "prefix_len": 1053,
+          "token_hash": "ce2ea4414fd4a1c03563760f690fc1ff1423a24d55e154b9a3248ca5d4a51dd8",
+          "nbytes": 0,
+          "held_nbytes": 223095344,
+          "live_ref_only": true,
+          "last_access_s": 1797215825.721654,
+          "persistence_cancelled": 0,
+          "session_active": true
+        },
+        {
+          "reason": "prefill_admission_idle_release",
+          "session_id": "anon-5966aed992db1bac",
+          "prefix_len": 1053,
+          "token_hash": "cd788cbae637e861e940cbb8f4cbba315a46a1bedd518ae7c889aa6fae039168",
+          "nbytes": 0,
+          "held_nbytes": 223095344,
+          "live_ref_only": true,
+          "last_access_s": 1797215826.827135,
+          "persistence_cancelled": 0,
+          "session_active": true
+        },
+        {
+          "reason": "prefill_admission_idle_release",
+          "session_id": "anon-0b1aa93b5479aefa",
+          "prefix_len": 1053,
+          "token_hash": "90eb9adfafbe94c94fdad15ad7e540f1358afb1da2f38ef4b631c9e75e1c3bcc",
+          "nbytes": 0,
+          "held_nbytes": 223095344,
+          "live_ref_only": true,
+          "last_access_s": 1797215827.927615,
+          "persistence_cancelled": 0,
+          "session_active": true
+        },
+        {
+          "reason": "prefill_admission_idle_release",
+          "session_id": "anon-30fbd693fc208488",
+          "prefix_len": 8107,
+          "token_hash": "826c58b5acd21e2d6bde0807b0e3ed12c7f6124c8ca214414b72d052b1216932",
+          "nbytes": 0,
+          "held_nbytes": 600850528,
+          "live_ref_only": true,
+          "last_access_s": 1797215836.152023,
+          "persistence_cancelled": 0,
+          "session_active": true
+        },
+        {
+          "reason": "prefill_admission_idle_release",
+          "session_id": "anon-2d87d6f299daad31",
+          "prefix_len": 8107,
+          "token_hash": "e0ac346abf732f946083708ce76a36826bc8f0bea12d430d739102d14a7be54f",
+          "nbytes": 0,
+          "held_nbytes": 600850528,
+          "live_ref_only": true,
+          "last_access_s": 1797215844.675509,
+          "persistence_cancelled": 0,
+          "session_active": true
+        },
+        {
+          "reason": "prefill_admission_idle_release",
+          "session_id": "anon-b6ec502680a32147",
+          "prefix_len": 8107,
+          "token_hash": "8d7aecb5c34d7cfd65ed2d162115351e39b6d38853c46968d7cbf92e79660f89",
+          "nbytes": 0,
+          "held_nbytes": 600850528,
+          "live_ref_only": true,
+          "last_access_s": 1797215853.4337149,
+          "persistence_cancelled": 0,
+          "session_active": true
+        },
+        {
+          "reason": "prefill_admission_chain",
+          "session_id": "anon-9e1267291d313976",
+          "prefix_len": 8107,
+          "token_hash": "6e18186b8aaff54670a6595e86d9668dbab4e440c3314e0ab39de57731825b77",
+          "nbytes": 0,
+          "held_nbytes": 600850528,
+          "live_ref_only": true,
+          "last_access_s": 1797215862.593732,
+          "persistence_cancelled": 1,
+          "session_active": true
+        },
+        {
+          "reason": "prefill_admission_chain",
+          "session_id": "anon-f72a3edf8005fca0",
+          "prefix_len": 8107,
+          "token_hash": "cdde41bf640f1d0fc0fb1e5e4ae7a16322417f8f82f56285e1df34fb91ab4ce8",
+          "nbytes": 0,
+          "held_nbytes": 600850528,
+          "live_ref_only": true,
+          "last_access_s": 1797215871.977503,
+          "persistence_cancelled": 1,
+          "session_active": true
+        },
+        {
+          "reason": "prefill_admission_chain",
+          "session_id": "anon-56271c77ce5771ff",
+          "prefix_len": 8107,
+          "token_hash": "bc8429fddd6d89dbdae9c60bcfcd10f5aa3abeb0f8a86ccd67720f8247f636bd",
+          "nbytes": 0,
+          "held_nbytes": 600850528,
+          "live_ref_only": true,
+          "last_access_s": 1797215881.576514,
+          "persistence_cancelled": 1,
+          "session_active": true
+        },
+        {
+          "reason": "memory_pressure_critical",
+          "session_id": "anon-b1cc8c37ad6a1e59",
+          "prefix_len": 32280,
+          "token_hash": "a2e69db2b1ca9e0ce8c6540ec5bd3df45fc9caec13e7edd9e526d471b2fecdd9",
+          "nbytes": 0,
+          "held_nbytes": 1439705232,
+          "live_ref_only": true,
+          "last_access_s": 1797215935.832869,
+          "persistence_cancelled": 1,
+          "session_active": true
+        },
+        {
+          "reason": "memory_pressure_critical",
+          "session_id": "anon-fb596890d61ccf93",
+          "prefix_len": 32280,
+          "token_hash": "cb13e03d673e6829e4add22fc8634009aaa176bcb728870b1e40eda63e94db74",
+          "nbytes": 0,
+          "held_nbytes": 1439705232,
+          "live_ref_only": true,
+          "last_access_s": 1797215996.5265899,
+          "persistence_cancelled": 1,
+          "session_active": true
+        },
+        {
+          "reason": "memory_pressure_critical",
+          "session_id": "anon-946f12e9ff05c6ad",
+          "prefix_len": 32280,
+          "token_hash": "57c433d584dec0b25e70214e42e1cfd2cf419266f8b989cf1e8607e7c0549387",
+          "nbytes": 0,
+          "held_nbytes": 1439705232,
+          "live_ref_only": true,
+          "last_access_s": 1797216050.509075,
+          "persistence_cancelled": 1,
+          "session_active": true
+        }
+      ]
+    },
+    "ssd_session_cache": {
+      "format_version": 3,
+      "mode": "on",
+      "dir": "/Users/shibuka/.mtplx/session-bank",
+      "max_bytes": 17179869184,
+      "min_prefix_tokens": 512,
+      "block_size": 256,
+      "writes_enqueued": 0,
+      "writes_completed": 3,
+      "write_failures": 0,
+      "write_only_skips": 0,
+      "skipped_too_short": 0,
+      "skipped_queue_full": 0,
+      "skipped_size_cap": 0,
+      "skipped_no_disk_room": 0,
+      "skipped_serialize_error": 0,
+      "deduped_blob_hits": 0,
+      "entries_evicted": 0,
+      "restore_hits": 0,
+      "restore_misses": 132,
+      "restore_failures": 0,
+      "corrupt_entries": 0,
+      "orphan_cleanup_runs": 0,
+      "orphan_cleanup_files_deleted": 0,
+      "orphan_cleanup_dirs_deleted": 0,
+      "orphan_cleanup_disk_bytes_deleted": 0,
+      "orphan_cleanup_last_s": 0.0,
+      "last_write_s": 1797216201.523459,
+      "last_write_skip": null,
+      "settle_deferred": 0,
+      "last_restore_s": null,
+      "last_miss_reason": "ssd_prefix_miss",
+      "last_archive_path": null,
+      "encode_yields_foreground": 0,
+      "encode_units": 36936,
+      "encode_slow_units": 0,
+      "encode_longest_unit_s": 0.0014,
+      "encode_longest_unit": "block:1536B",
+      "writer_foreground_pauses": 0,
+      "writer_foreground_pause_s": 0.0,
+      "writer_pause_expired_busy": 0,
+      "incremental_encode": false,
+      "incremental_encodes": 0,
+      "incremental_reused_blobs": 0,
+      "incremental_reused_bytes": 0,
+      "incremental_missing_blobs": 0,
+      "low_disk_writes_disabled": false,
+      "effective_max_bytes": 17179869184,
+      "spill_writes_completed": 3,
+      "enabled": true,
+      "restorable": true,
+      "writer_queue_depth": 0,
+      "writer_backlog_bytes": 0,
+      "writer_backlog_budget_bytes": 4294967296,
+      "written_bytes_last_hour": 4264209552,
+      "write_budget_per_hour_bytes": 137438953472,
+      "manifest_path": "/Users/shibuka/.mtplx/session-bank/manifest.sqlite",
+      "entries": 3,
+      "logical_bytes": 4266900912,
+      "bytes": 4264209552,
+      "physical_bytes": 4264209552,
+      "live_physical_bytes": 4264209552,
+      "deduped_bytes": 2691360,
+      "dedupe_ratio": 0.0006307528708789477,
+      "sessions": 3,
+      "entries_without_session": 0,
+      "oldest_created_at_s": 1797216192.3872561,
+      "newest_created_at_s": 1797216198.458665,
+      "never_restored_entries": 3,
+      "managed_file_bytes": 24576,
+      "managed_disk_bytes": 24576,
+      "database_file_bytes": 24576,
+      "database_disk_bytes": 24576,
+      "managed_file_count": 1,
+      "managed_dir_count": 2,
+      "manifest_entries_at_scan": 0,
+      "orphan_file_bytes": 0,
+      "orphan_disk_bytes": 0,
+      "orphan_file_count": 0,
+      "disk_usage_scan_s": 0.004125415929593146,
+      "disk_usage_last_scan_s": 1797215517.989842,
+      "disk_usage_scan_pending": true,
+      "disk_usage_stale": true,
+      "manifest_physical_bytes_at_scan": 0,
+      "disk_usage_generation": 0,
+      "untracked_file_bytes": 0,
+      "untracked_disk_bytes": 0,
+      "orphan_cleanup_running": false,
+      "disk_state": "ok",
+      "low_disk": false,
+      "disk_message": null,
+      "disk_free_bytes": 425433530368,
+      "disk_floor_bytes": 10737418240,
+      "disk_room_bytes": 414696112128,
+      "largest_session_bytes": 1422300304,
+      "reserved_write_bytes": 0
+    },
+    "last_request_started_at": 1797216282.424853,
+    "requests_completed": 48,
+    "requests_cancelled": 0,
+    "last_request_at": 1797216192.105819,
+    "idle_seconds": 480.17447686195374,
+    "gpu_keepalive": {
+      "enabled": true,
+      "interval_s": 1.0,
+      "attentive_s": 600.0,
+      "wired_limit_bytes": 30923764531,
+      "armed": true,
+      "attentive": true,
+      "attentive_remaining_s": 119.83505049999803,
+      "beats": 469,
+      "errors": 0,
+      "last_error": null,
+      "last_beat_age_s": 1.0017621660372242,
+      "last_beat_duration_s": 0.0011842090170830488,
+      "warm": true
+    },
+    "reasoning_parser": "qwen3",
+    "load_time_s": 4.93893929105252,
+    "draft_lm_head": {
+      "original": {
+        "bits": 8,
+        "group_size": 64,
+        "mode": "affine",
+        "weight_shape": [
+          248320,
+          512
+        ],
+        "scales_shape": [
+          248320,
+          32
+        ]
+      },
+      "draft_only": {
+        "bits": 4,
+        "group_size": 64,
+        "mode": "affine",
+        "weight_shape": [
+          248320,
+          256
+        ],
+        "scales_shape": [
+          248320,
+          32
+        ]
+      },
+      "elapsed_s": 0.1380525000859052,
+      "frspec": {
+        "installed": true,
+        "n": 65536,
+        "vocab_rows": 248320,
+        "bits": 8,
+        "group_size": 64,
+        "mode": "affine",
+        "bytes_ratio": 0.2639,
+        "source": "native_mtp_head",
+        "output_mode": "full",
+        "legacy_swap": false,
+        "elapsed_s": 0.027
+      }
+    },
+    "draft_sampler": null,
+    "draft_head_identity": "e37e5d58ff4f9a36",
+    "draft_head_norm_repairs": [],
+    "tokenizer_template_hash": "fa5c7fb06ab489f8",
+    "fast_path_env": {
+      "MTPLX_LAZY_VERIFY_LOGITS": {
+        "expected": "1",
+        "observed": "1",
+        "ok": true
+      },
+      "MTPLX_BATCH_TARGET_ARRAYS": {
+        "expected": "1",
+        "observed": "1",
+        "ok": true,
+        "source": "runtime_override",
+        "profile_expected": "0"
+      },
+      "MTPLX_LAZY_TARGET_DISTRIBUTIONS": {
+        "expected": "0",
+        "observed": "0",
+        "ok": true,
+        "source": "runtime_override",
+        "profile_expected": "1"
+      },
+      "MTPLX_LAZY_MTP_HISTORY_APPEND": {
+        "expected": "1",
+        "observed": "1",
+        "ok": true
+      },
+      "MTPLX_DROP_EVENTS": {
+        "expected": "1",
+        "observed": "1",
+        "ok": true
+      },
+      "MTPLX_SKIP_VERIFY_SNAPSHOT": {
+        "expected": "0",
+        "observed": "0",
+        "ok": true,
+        "source": "runtime_override",
+        "profile_expected": "1"
+      }
+    },
+    "qwen4_install_reports": {
+      "m4_stage3": {
+        "installed": true,
+        "geometry": "qwen4_moe",
+        "layers": 40,
+        "rows": [
+          3,
+          4
+        ],
+        "max_abs_diff": 0.00390625,
+        "boundary": "paired_routed_glu_reduce_shared_add_mlp_residual",
+        "reference_boundary": "retained_routed_down_then_stock_residual",
+        "routed": "stock_q4/g64",
+        "shared": "stock_q8/g64",
+        "routed_down_reduce": true,
+        "routed_down_residual_tail": true,
+        "paired_routed_glu": true,
+        "paired_routed_glu_layers": 40,
+        "route_kernel": {
+          "installed": true,
+          "layers": 40,
+          "vec_lanes": 4,
+          "dispatches_per_layer": 2
+        },
+        "exact_layers": 40,
+        "combined_residual_tail_layers": 40
+      },
+      "verify_glue": {
+        "armed": true,
+        "items": {
+          "qsa_rope": {
+            "contract_checks": 24,
+            "probe_runs": 4,
+            "probe_failures": 0,
+            "qk_calls": 4,
+            "k_only_calls": 0,
+            "installed": true,
+            "disabled_reason": null,
+            "probe": {
+              "layers": 10,
+              "rows": [
+                3,
+                4
+              ]
+            }
+          },
+          "qsa_rope_idx": {
+            "contract_checks": 20,
+            "probe_runs": 40,
+            "probe_failures": 0,
+            "prep_calls": 0,
+            "installed": true,
+            "disabled_reason": null,
+            "probe": {
+              "layers": 10
+            }
+          }
+        },
+        "qsa_layers": 10,
+        "rows": [
+          3,
+          4
+        ]
+      },
+      "ngram_prewarm": {
+        "path": "/Users/shibuka/.mtplx/models/Youssofal--Qwen4-35B-A3B-MTPLX-Bare-Speed/ngram-table.safetensors",
+        "bytes": 0,
+        "file_bytes": 12800287096,
+        "complete": false,
+        "seconds": 0.0,
+        "chunk_bytes": null,
+        "gib_per_s": null,
+        "skipped_reason": "no_headroom",
+        "mode": "auto",
+        "table_bytes": 12800287096,
+        "free_bytes": 14364622848,
+        "reserved_bytes": 16109330445,
+        "margin_bytes": 6442450944,
+        "requested_bytes": null,
+        "headroom_bytes": -8187158541,
+        "budget_bytes": 0,
+        "source": "env",
+        "free_source": "vm_stat(free+inactive+purgeable)",
+        "reserved_source": "engine_growth(budget=36GiB,weights=20GiB)",
+        "order": "none",
+        "warmed_bytes": 0,
+        "runs": 0,
+        "enabled": false
+      },
+      "verify_sdpa_head_chunk": {
+        "engaged": true,
+        "q_len": 5,
+        "heads_per_chunk": 6,
+        "chunks": 4,
+        "n_kv_heads": 2
+      }
+    },
+    "profile_env": {
+      "MTPLX_BATCH_TARGET_ARRAYS": {
+        "expected": "1",
+        "observed": "1",
+        "override_allowed": true,
+        "overridden": false,
+        "ok": true
+      },
+      "MTPLX_CLEAR_CACHE_EVERY": {
+        "expected": "1024",
+        "observed": "1024",
+        "override_allowed": true,
+        "overridden": false,
+        "ok": true
+      },
+      "MTPLX_CLEAR_CACHE_EVERY_CONTEXT_THRESHOLD": {
+        "expected": "16384",
+        "observed": "16384",
+        "override_allowed": true,
+        "overridden": false,
+        "ok": true
+      },
+      "MTPLX_CLEAR_CACHE_EVERY_LONG_CONTEXT": {
+        "expected": "1024",
+        "observed": "1024",
+        "override_allowed": true,
+        "overridden": false,
+        "ok": true
+      },
+      "MTPLX_COMPILED_VERIFY": {
+        "expected": "1",
+        "observed": "1",
+        "override_allowed": true,
+        "overridden": false,
+        "ok": true
+      },
+      "MTPLX_COMPILED_VERIFY_MAX_CONTEXT": {
+        "expected": "32768",
+        "observed": "32768",
+        "override_allowed": true,
+        "overridden": false,
+        "ok": true
+      },
+      "MTPLX_DEFER_VERIFY_HIDDEN_EVAL": {
+        "expected": "1",
+        "observed": "1",
+        "override_allowed": false,
+        "overridden": false,
+        "ok": true
+      },
+      "MTPLX_DROP_EVENTS": {
+        "expected": "1",
+        "observed": "1",
+        "override_allowed": true,
+        "overridden": false,
+        "ok": true
+      },
+      "MTPLX_DYNAMIC_PAGED_KV": {
+        "expected": "1",
+        "observed": "1",
+        "override_allowed": false,
+        "overridden": false,
+        "ok": true
+      },
+      "MTPLX_GQA_PACKED_SDPA": {
+        "expected": "1",
+        "observed": "1",
+        "override_allowed": true,
+        "overridden": false,
+        "ok": true
+      },
+      "MTPLX_GQA_PACKED_SDPA_THRESHOLD": {
+        "expected": "8192",
+        "observed": "8192",
+        "override_allowed": true,
+        "overridden": false,
+        "ok": true
+      },
+      "MTPLX_LAZY_MTP_HISTORY_APPEND": {
+        "expected": "1",
+        "observed": "1",
+        "override_allowed": false,
+        "overridden": false,
+        "ok": true
+      },
+      "MTPLX_LAZY_TARGET_DISTRIBUTIONS": {
+        "expected": "0",
+        "observed": "0",
+        "override_allowed": true,
+        "overridden": false,
+        "ok": true
+      },
+      "MTPLX_LAZY_VERIFY_LOGITS": {
+        "expected": "1",
+        "observed": "1",
+        "override_allowed": false,
+        "overridden": false,
+        "ok": true
+      },
+      "MTPLX_LONG_CONTEXT_MTP_DEPTH": {
+        "expected": "3",
+        "observed": "3",
+        "override_allowed": true,
+        "overridden": false,
+        "ok": true
+      },
+      "MTPLX_LONG_CONTEXT_MTP_DEPTH_POLICY": {
+        "expected": "off",
+        "observed": "off",
+        "override_allowed": true,
+        "overridden": false,
+        "ok": true
+      },
+      "MTPLX_LONG_CONTEXT_MTP_DEPTH_THRESHOLD": {
+        "expected": "98304",
+        "observed": "98304",
+        "override_allowed": true,
+        "overridden": false,
+        "ok": true
+      },
+      "MTPLX_MTP_HISTORY_LAST_WINDOW": {
+        "expected": "8192",
+        "observed": "8192",
+        "override_allowed": true,
+        "overridden": false,
+        "ok": true
+      },
+      "MTPLX_MTP_HISTORY_LAST_WINDOW_THRESHOLD": {
+        "expected": "16384",
+        "observed": "16384",
+        "override_allowed": true,
+        "overridden": false,
+        "ok": true
+      },
+      "MTPLX_MTP_HISTORY_POLICY": {
+        "expected": "committed",
+        "observed": "committed",
+        "override_allowed": true,
+        "overridden": false,
+        "ok": true
+      },
+      "MTPLX_NAX_FLASH_ROUTE": {
+        "expected": "1",
+        "observed": "1",
+        "override_allowed": true,
+        "overridden": false,
+        "ok": true
+      },
+      "MTPLX_NAX_M4_IMPL": {
+        "expected": "vk_k",
+        "observed": "vk_k",
+        "override_allowed": false,
+        "overridden": false,
+        "ok": true
+      },
+      "MTPLX_NAX_VERIFY": {
+        "expected": "0",
+        "observed": "0",
+        "override_allowed": false,
+        "overridden": false,
+        "ok": true
+      },
+      "MTPLX_PREFILL_CHUNK_CACHE_CLEANUP": {
+        "expected": "1",
+        "observed": "1",
+        "override_allowed": false,
+        "overridden": false,
+        "ok": true
+      },
+      "MTPLX_PREFILL_CHUNK_CACHE_CLEANUP_EVERY": {
+        "expected": "auto",
+        "observed": "auto",
+        "override_allowed": false,
+        "overridden": false,
+        "ok": true
+      },
+      "MTPLX_PREFILL_CHUNK_SIZE": {
+        "expected": "auto",
+        "observed": "auto",
+        "override_allowed": true,
+        "overridden": false,
+        "ok": true
+      },
+      "MTPLX_PREFILL_CHUNK_SIZE_DENSE": {
+        "expected": "2048",
+        "observed": "2048",
+        "override_allowed": true,
+        "overridden": false,
+        "ok": true
+      },
+      "MTPLX_PREFILL_CHUNK_SIZE_REPAGE": {
+        "expected": "2048",
+        "observed": "2048",
+        "override_allowed": true,
+        "overridden": false,
+        "ok": true
+      },
+      "MTPLX_PREFILL_EXTERNAL_EMIT_LOGITS": {
+        "expected": "0",
+        "observed": "0",
+        "override_allowed": false,
+        "overridden": false,
+        "ok": true
+      },
+      "MTPLX_PREFILL_OMLX_EXTERNAL": {
+        "expected": "1",
+        "observed": "1",
+        "override_allowed": false,
+        "overridden": false,
+        "ok": true
+      },
+      "MTPLX_SKIP_VERIFY_SNAPSHOT": {
+        "expected": "0",
+        "observed": "0",
+        "override_allowed": true,
+        "overridden": false,
+        "ok": true
+      },
+      "MTPLX_SUSTAINED_DENSE_DECODE_MAX_CONTEXT": {
+        "expected": "auto",
+        "observed": "auto",
+        "override_allowed": true,
+        "overridden": false,
+        "ok": true
+      },
+      "MTPLX_SUSTAINED_PREFILL": {
+        "expected": "1",
+        "observed": "1",
+        "override_allowed": false,
+        "overridden": false,
+        "ok": true
+      },
+      "MTPLX_SUSTAINED_PREFILL_LAYOUT": {
+        "expected": "auto",
+        "observed": "auto",
+        "override_allowed": true,
+        "overridden": false,
+        "ok": true
+      },
+      "MTPLX_TARGET_EMIT_FULL_PREFILL_LOGITS": {
+        "expected": "0",
+        "observed": "0",
+        "override_allowed": false,
+        "overridden": false,
+        "ok": true
+      },
+      "MTPLX_VERIFY_HIDDEN_MODE": {
+        "expected": "logits_first_committed_slice",
+        "observed": "logits_first_committed_slice",
+        "override_allowed": false,
+        "overridden": false,
+        "ok": true
+      },
+      "MTPLX_VLLM_METAL_PAGED_ATTN": {
+        "expected": "1",
+        "observed": "1",
+        "override_allowed": false,
+        "overridden": false,
+        "ok": true
+      },
+      "MTPLX_VLLM_METAL_PAGED_ATTN_IMPL": {
+        "expected": "mlx_vector_paged",
+        "observed": "mlx_vector_paged",
+        "override_allowed": false,
+        "overridden": false,
+        "ok": true
+      },
+      "MTPLX_VLLM_METAL_PAGED_BLOCK_SIZE": {
+        "expected": "16",
+        "observed": "16",
+        "override_allowed": false,
+        "overridden": false,
+        "ok": true
+      },
+      "MTPLX_VLLM_METAL_PAGED_PARTITIONED_ATTN": {
+        "expected": "1",
+        "observed": "1",
+        "override_allowed": false,
+        "overridden": false,
+        "ok": true
+      },
+      "MTPLX_VLLM_METAL_PAGED_PARTITION_SIZE": {
+        "expected": "512",
+        "observed": "512",
+        "override_allowed": false,
+        "overridden": false,
+        "ok": true
+      },
+      "MTPLX_VLLM_METAL_PAGED_PARTITION_THRESHOLD": {
+        "expected": "2048",
+        "observed": "2048",
+        "override_allowed": false,
+        "overridden": false,
+        "ok": true
+      },
+      "MTPLX_VLLM_METAL_PAGED_TURBOQUANT": {
+        "expected": "0",
+        "observed": "0",
+        "override_allowed": true,
+        "overridden": false,
+        "ok": true
+      },
+      "MTPLX_WARMUP_LADDER": {
+        "expected": "512,2560",
+        "observed": "512,2560",
+        "override_allowed": true,
+        "overridden": false,
+        "ok": true
+      },
+      "MTPLX_FAMILY_CAPTURE_COMMIT": {
+        "expected": "1",
+        "observed": "1",
+        "override_allowed": true,
+        "overridden": false,
+        "ok": true
+      },
+      "MTPLX_FUSED_HC_V3": {
+        "expected": "1",
+        "observed": "1",
+        "override_allowed": false,
+        "overridden": false,
+        "ok": true
+      },
+      "MTPLX_FUSED_GDN_INPROJ": {
+        "expected": "1",
+        "observed": "1",
+        "override_allowed": false,
+        "overridden": false,
+        "ok": true
+      },
+      "MTPLX_FUSED_GATE_UP": {
+        "expected": "1",
+        "observed": "1",
+        "override_allowed": false,
+        "overridden": false,
+        "ok": true
+      },
+      "MTPLX_FUSED_GDN_CONVNORM": {
+        "expected": "1",
+        "observed": "1",
+        "override_allowed": false,
+        "overridden": false,
+        "ok": true
+      },
+      "MTPLX_FUSED_GDN_STEP": {
+        "expected": "1",
+        "observed": "1",
+        "override_allowed": false,
+        "overridden": false,
+        "ok": true
+      },
+      "MTPLX_FUSED_CONVNORM_VERIFY": {
+        "expected": "1",
+        "observed": "1",
+        "override_allowed": false,
+        "overridden": false,
+        "ok": true
+      },
+      "MTPLX_QSA_GATHER": {
+        "expected": "1",
+        "observed": "1",
+        "override_allowed": false,
+        "overridden": false,
+        "ok": true
+      },
+      "MTPLX_COMPILED_GDN": {
+        "expected": "1",
+        "observed": "1",
+        "override_allowed": false,
+        "overridden": false,
+        "ok": true
+      },
+      "MTPLX_QWEN4EXP_COMPILE": {
+        "expected": "1",
+        "observed": "1",
+        "override_allowed": false,
+        "overridden": false,
+        "ok": true
+      },
+      "MTPLX_QWEN4_BATCHED_TARGET_DISTRIBUTIONS": {
+        "expected": "1",
+        "observed": "1",
+        "override_allowed": false,
+        "overridden": false,
+        "ok": true
+      },
+      "MTPLX_QWEN4_COMPILED_MTP_PREPARE": {
+        "expected": "1",
+        "observed": "1",
+        "override_allowed": false,
+        "overridden": false,
+        "ok": true
+      },
+      "MTPLX_QWEN4_RELAXED_DRAFT_TIES": {
+        "expected": "1",
+        "observed": "1",
+        "override_allowed": false,
+        "overridden": false,
+        "ok": true
+      },
+      "MTPLX_QWEN4_OPDIET": {
+        "expected": "1",
+        "observed": "1",
+        "override_allowed": false,
+        "overridden": false,
+        "ok": true
+      },
+      "MTPLX_QWEN4_PLE_PREFILL_LOOKAHEAD": {
+        "expected": "1",
+        "observed": "1",
+        "override_allowed": false,
+        "overridden": false,
+        "ok": true
+      },
+      "MTPLX_SESSION_BANK_SHED_BOUNDARIES": {
+        "expected": "1",
+        "observed": "1",
+        "override_allowed": false,
+        "overridden": false,
+        "ok": true
+      },
+      "MTPLX_SESSION_BANK_PROTECTED_TERMINAL": {
+        "expected": "1",
+        "observed": "1",
+        "override_allowed": false,
+        "overridden": false,
+        "ok": true
+      },
+      "MTPLX_QWEN4_FIXED_M4_VERIFY": {
+        "expected": "1",
+        "observed": "1",
+        "override_allowed": false,
+        "overridden": false,
+        "ok": true
+      },
+      "MTPLX_QWEN4_M4_STAGE3": {
+        "expected": "1",
+        "observed": "1",
+        "override_allowed": false,
+        "overridden": false,
+        "ok": true
+      },
+      "MTPLX_NGRAM_PREWARM": {
+        "expected": "auto",
+        "observed": "auto",
+        "override_allowed": false,
+        "overridden": false,
+        "ok": true
+      },
+      "MTPLX_QWEN4_M4_ROUTED_DOWN_REDUCE": {
+        "expected": "1",
+        "observed": "1",
+        "override_allowed": false,
+        "overridden": false,
+        "ok": true
+      },
+      "MTPLX_QWEN4_M4_ROUTED_DOWN_RESIDUAL_TAIL": {
+        "expected": "1",
+        "observed": "1",
+        "override_allowed": false,
+        "overridden": false,
+        "ok": true
+      },
+      "MTPLX_QWEN4_M4_ROUTED_GLU": {
+        "expected": "1",
+        "observed": "1",
+        "override_allowed": false,
+        "overridden": false,
+        "ok": true
+      },
+      "MTPLX_QWEN4_ROUTE_KERNEL": {
+        "expected": "1",
+        "observed": "1",
+        "override_allowed": false,
+        "overridden": false,
+        "ok": true
+      },
+      "MTPLX_QWEN4_VERIFY_GLUE": {
+        "expected": "1",
+        "observed": "1",
+        "override_allowed": false,
+        "overridden": false,
+        "ok": true
+      },
+      "MTPLX_QWEN4_VERIFY_GLUE_ITEMS": {
+        "expected": "qsa_rope,qsa_rope_idx",
+        "observed": "qsa_rope,qsa_rope_idx",
+        "override_allowed": false,
+        "overridden": false,
+        "ok": true
+      },
+      "MTPLX_QSA_M4_FUSED_KV_GATHER": {
+        "expected": "1",
+        "observed": "1",
+        "override_allowed": false,
+        "overridden": false,
+        "ok": true
+      },
+      "MTPLX_QSA_GATHER_MAX_ROWS": {
+        "expected": "32",
+        "observed": "32",
+        "override_allowed": false,
+        "overridden": false,
+        "ok": true
+      },
+      "MTPLX_FRSPEC_DRAFT": {
+        "expected": "1",
+        "observed": "1",
+        "override_allowed": false,
+        "overridden": false,
+        "ok": true
+      },
+      "MTPLX_FRSPEC_VOCAB": {
+        "expected": "builtin:qwen38-code-64k",
+        "observed": "builtin:qwen38-code-64k",
+        "override_allowed": false,
+        "overridden": false,
+        "ok": true
+      },
+      "MTPLX_QWEN4_DRAFT_K20_PRESCATTER": {
+        "expected": "1",
+        "observed": "1",
+        "override_allowed": false,
+        "overridden": false,
+        "ok": true
+      },
+      "MTPLX_QWEN4_SAMPLED_DRAFT_CHAIN": {
+        "expected": "1",
+        "observed": "1",
+        "override_allowed": false,
+        "overridden": false,
+        "ok": true
+      }
+    },
+    "diagnostic_env_ablation": false,
+    "mtp_history_materialize_every": null,
+    "clear_cache_every": "1024",
+    "trunk_cache_materialize_every": null,
+    "state_rebase_every": null,
+    "state_root_eval": null,
+    "state_root_eval_include_mtp": null,
+    "state_root_eval_include_live": null,
+    "target_layer_eval_every": null,
+    "target_layer_eval_schedule": null,
+    "target_layer_eval_context_threshold": null,
+    "target_layer_eval_max_q": null,
+    "defer_verify_hidden_eval": "1",
+    "late_depth_switch_after_tokens": null,
+    "late_depth_before": null,
+    "late_depth_after": null,
+    "long_context_mtp_depth_policy": "off",
+    "long_context_mtp_depth_threshold": "98304",
+    "long_context_mtp_depth": "3",
+    "opencode_short_context_depth_policy": {
+      "active": false,
+      "reason": "disabled_depth_preservation",
+      "default_depth": 2
+    },
+    "opencode_short_context_depth2_tokens": null,
+    "mtp_position_mode": null,
+    "mtp_position_cap": null,
+    "mtp_position_period": null,
+    "mtp_position_base": null,
+    "split_verify_eval": null,
+    "split_full_attn": null,
+    "split_full_attn_chunk_size": null,
+    "split_full_attn_threshold": null,
+    "sdpa_2pass": null,
+    "sdpa_2pass_threshold": null,
+    "sdpa_2pass_max_q": null,
+    "blockwise_attn": null,
+    "blockwise_attn_threshold": null,
+    "dirty_detach_components": null,
+    "dirty_detach_mode": null,
+    "dirty_detach_gdn_every": null,
+    "dirty_detach_conv_every": null,
+    "dirty_detach_attn_every": null,
+    "capture_commit_detach_components": null,
+    "capture_commit_detach_mode": null,
+    "capture_commit_detach_gdn_every": null,
+    "capture_commit_detach_conv_every": null,
+    "owned_recurrent_state": null,
+    "owned_recurrent_state_mode": null,
+    "owned_attn_kv": null,
+    "owned_attn_kv_mode": null,
+    "owned_attn_kv_step": null,
+    "owned_attn_kv_block_size": null,
+    "vllm_metal_paged_attn": "1",
+    "vllm_metal_paged_block_size": "16",
+    "vllm_metal_paged_num_blocks": null,
+    "vllm_metal_paged_sliding_window": null,
+    "vllm_metal_paged_partitioned_attn": "1",
+    "vllm_metal_paged_partition_threshold": "2048",
+    "vllm_metal_paged_partition_size": "512",
+    "vllm_metal_paged_mtp_attn": null,
+    "vllm_metal_paged_mtp_block_size": null,
+    "vllm_metal_paged_mtp_num_blocks": null,
+    "vllm_metal_paged_turboquant": "0",
+    "vllm_metal_paged_turboquant_k_quant": null,
+    "vllm_metal_paged_turboquant_v_quant": null,
+    "vllm_metal_paged_kv_quant": "off",
+    "native_mlp_rowwise": null,
+    "native_mlp_min_m": null,
+    "native_mlp_max_m": null,
+    "native_mlp_context_threshold": null,
+    "mlp_call_variant": null,
+    "mlp_variant_stats": {
+      "enabled": false,
+      "variant": "stock",
+      "variant_calls": 0,
+      "native_calls": 0,
+      "fallback_calls": 0,
+      "min_m": 2,
+      "max_m": 6,
+      "context_threshold": 0,
+      "current_context_tokens": 255
+    },
+    "native_gdn_tail": null,
+    "native_gdn_tail_simdgroups": null,
+    "live_output_detach": null,
+    "live_output_detach_mode": null,
+    "aime_process_isolation": null,
+    "degradation": {
+      "compiled_verify": {
+        "mode": "on",
+        "permanent_eager": false,
+        "reason": "unknown",
+        "flip_count": 0,
+        "transient_exception_count": 0
+      },
+      "profile_env_overridden": [
+        "MTPLX_BATCH_TARGET_ARRAYS",
+        "MTPLX_CLEAR_CACHE_EVERY",
+        "MTPLX_LAZY_TARGET_DISTRIBUTIONS",
+        "MTPLX_NAX_VERIFY",
+        "MTPLX_SKIP_VERIFY_SNAPSHOT"
+      ],
+      "nax": {
+        "env_enabled": false,
+        "available": false,
+        "counters": {},
+        "bail_counters": {
+          "gqa_packed_bail_counts": {},
+          "gqa_packed_route_bail_counts": {},
+          "nax_flash_bail_counts": {},
+          "nax_flash_dsplit_bail_counts": {},
+          "nax_tile_bail_counts": {}
+        },
+        "flash_dispatch_counters": {
+          "nax_flash_dispatch_counts": {},
+          "nax_flash_dsplit_dispatch_counts": {}
+        },
+        "gqa_packed_engaged_counters": {}
+      },
+      "demotions": {
+        "total": 53,
+        "counts": {
+          "qsa_prefill_lane_off": 0,
+          "qsa_prefill_dense_mask": 0,
+          "qsa_prefill_direct_retired": 0,
+          "qwen4_wide_prefill_chunk_refused": 0,
+          "fixed_m4_lane_skipped": 0,
+          "fixed_m4_uncompiled_round": 8,
+          "fixed_m4_dispatch_retired": 0,
+          "copy_round_eager": 3,
+          "fixed_m4_copy_windows_retired": 0,
+          "compiled_verify_growth_demotion": 0,
+          "compiled_verify_context_fence": 0,
+          "compiled_verify_other_fallback": 0,
+          "tensor_unit_route_bail": 0,
+          "inforward_boundary_capture_missed": 42,
+          "gdn_blocked_prefill_not_engaged": 0,
+          "vision_request_eager_verify": 0,
+          "vision_request_eager_draft": 0,
+          "vision_mrope_sequential_fallback": 0,
+          "vision_draft_head_sequential_positions": 0,
+          "vision_mrope_tensor_offset_call": 0
+        },
+        "reasons": {
+          "fixed_m4_uncompiled_round": "verify width other than 4 has no compiled route: an adaptive stop, the last round before max_tokens, or a draft depth of 4 or 5",
+          "copy_round_eager": "copy-block rounds on the batched lane run the eager forward unless MTPLX_FIXED_M4_COPY_WINDOWS=1 compiles them (full-length blocks on a bucketed rows-gather fixed-M4 bank; the request log's compiled_verify.fixed_m4_copy_windows says why a round ran eager)",
+          "inforward_boundary_capture_missed": "the model returned no complete capture for a requested row"
+        },
+        "meanings": {
+          "fixed_m4_uncompiled_round": "A Flash-Next verify round ran eager because its width has no compiled route (only verify width 4, draft depth 3, is compiled).",
+          "copy_round_eager": "A copy-block round ran on the eager forward (the Flash-Next batched lane compiles copy blocks only with MTPLX_FIXED_M4_COPY_WINDOWS=1, and then only full-length blocks on a bucketed rows-gather bank).",
+          "inforward_boundary_capture_missed": "A prefill forward was asked to record a restore boundary inside it and did not bank one, so a later turn of that session restores from an earlier boundary and re-prefills more."
+        }
+      }
+    },
+    "metal_memory_caps": {
+      "applied": true,
+      "total_ram_bytes": 51539607552,
+      "total_ram_source": "sysctl_hw_memsize",
+      "minimum_resident_bytes": 24692858867,
+      "memory_limit_api": "mx.set_memory_limit",
+      "memory_limit_bytes": 38654705664,
+      "memory_limit_source": "default",
+      "wired_limit_api": "mx.set_wired_limit",
+      "wired_limit_bytes": 30923764531
+    },
+    "memory_plan": {
+      "available": true,
+      "unavailable_reason": null,
+      "total_ram_bytes": 51539607552,
+      "memory_budget_bytes": null,
+      "usable_bytes": 38654705664,
+      "model_weights_bytes": 22545375219,
+      "ngram_table_streamed_bytes": 12800287096,
+      "kv_bytes_per_token": 20480,
+      "kv_quantization": "off",
+      "kv_bytes_per_token_effective": 20480,
+      "aux_bytes_per_token": 6976,
+      "fixed_cache_bytes": 0,
+      "prefill_transient_bytes_per_token": 104448,
+      "mtp_history_bytes_per_token": 0,
+      "model_fits": true,
+      "context_window_fit": 86016,
+      "context_window_resolved": 65536,
+      "context_machine_bound": true,
+      "context_overcommitted": false,
+      "kv_reserve_tokens": 65536,
+      "kv_reserve_bytes": 1799356416,
+      "bank_idle_max_bytes": 12888104973,
+      "bank_steady_bytes": 11088748557,
+      "runtime_transients_bytes": 3221225472,
+      "bank_floor_bytes": 1073741824,
+      "tight_machine": false,
+      "headroom_bytes": 0,
+      "notes": [
+        "context window 65536 is machine-bound (model supports 1048576); larger windows would swap on 48 GiB"
+      ]
+    },
+    "mlx_cache_limit": {
+      "requested": null,
+      "configured": true,
+      "source": "ram_tier_default",
+      "limit_bytes": 4294967296,
+      "previous_limit_bytes": 48962627174
+    },
+    "mlx_runtime": {
+      "ok": true,
+      "path": "/opt/homebrew/var/mtplx/venv-2.13.3/lib/python3.13/site-packages/mlx/core.cpython-313-darwin.so",
+      "version": "0.32.2",
+      "stock_pypi_layout": true
+    },
+    "ngram_prewarm": {
+      "enabled": false,
+      "mode": "auto",
+      "order": "none",
+      "table_bytes": 12800287096,
+      "budget_bytes": 0,
+      "warmed_bytes": 0,
+      "seconds": 0.0,
+      "gib_per_s": null,
+      "free_bytes": 14364622848,
+      "reserved_bytes": 16109330445,
+      "margin_bytes": 6442450944,
+      "source": "env",
+      "skipped_reason": "no_headroom"
+    },
+    "chip": "Apple M3 Max",
+    "machine_model": "Mac15,8",
+    "unified_memory_bytes": 51539607552
+  },
+  "results": [
+    {
+      "variant": "thinking",
+      "results": [
+        {
+          "label": "decode_1k",
+          "prompt": "bench/decode_bench/prompts/decode_1k.txt",
+          "prompt_sha256": "7b0b48b7af58b44259c1b56fbe8e6ba4ee2fe358becf56492e40e00ae8b123f9",
+          "prompt_chars": 5421,
+          "prefill_nonce": false,
+          "max_tokens": 256,
+          "runs": [
+            {
+              "ttft_s": 0.8854987910017371,
+              "decode_s": 3.252721625030972,
+              "elapsed_s": 4.170944790937938,
+              "completion_tokens": 256,
+              "prompt_tokens": 1025,
+              "completion_tokens_details": {
+                "reasoning_tokens": 256
+              },
+              "decode_tps": 78.39588793509863,
+              "total_tps": 61.37698119529226,
+              "finish_reason": "length",
+              "error": null,
+              "peak_phys_mb_run": null,
+              "peak_phys_gb_run": null,
+              "swap_start_mb": 1159.81,
+              "swap_end_mb": 1159.81,
+              "swap_delta_mb": 0.0,
+              "run": 0,
+              "discarded": true
+            },
+            {
+              "ttft_s": 0.0378368750680238,
+              "decode_s": 3.0160198329249397,
+              "elapsed_s": 3.0852936670416966,
+              "completion_tokens": 256,
+              "prompt_tokens": 1025,
+              "completion_tokens_details": {
+                "reasoning_tokens": 256
+              },
+              "decode_tps": 84.54851563515771,
+              "total_tps": 82.97427331948698,
+              "finish_reason": "length",
+              "error": null,
+              "peak_phys_mb_run": null,
+              "peak_phys_gb_run": null,
+              "swap_start_mb": 1159.81,
+              "swap_end_mb": 1159.81,
+              "swap_delta_mb": 0.0,
+              "run": 1,
+              "discarded": false
+            },
+            {
+              "ttft_s": 0.8183463339228183,
+              "decode_s": 3.019991541048512,
+              "elapsed_s": 3.8713713749311864,
+              "completion_tokens": 256,
+              "prompt_tokens": 1025,
+              "completion_tokens_details": {
+                "reasoning_tokens": 256
+              },
+              "decode_tps": 84.43732259974028,
+              "total_tps": 66.12643820680995,
+              "finish_reason": "length",
+              "error": null,
+              "peak_phys_mb_run": null,
+              "peak_phys_gb_run": null,
+              "swap_start_mb": 1159.81,
+              "swap_end_mb": 1159.81,
+              "swap_delta_mb": 0.0,
+              "run": 2,
+              "discarded": false
+            },
+            {
+              "ttft_s": 0.03504591702949256,
+              "decode_s": 3.02250266703777,
+              "elapsed_s": 3.088549542007968,
+              "completion_tokens": 256,
+              "prompt_tokens": 1025,
+              "completion_tokens_details": {
+                "reasoning_tokens": 256
+              },
+              "decode_tps": 84.36717121242938,
+              "total_tps": 82.88680382752285,
+              "finish_reason": "length",
+              "error": null,
+              "peak_phys_mb_run": null,
+              "peak_phys_gb_run": null,
+              "swap_start_mb": 1159.81,
+              "swap_end_mb": 1159.81,
+              "swap_delta_mb": 0.0,
+              "run": 3,
+              "discarded": false
+            },
+            {
+              "ttft_s": 0.8132263330044225,
+              "decode_s": 3.0301937089534476,
+              "elapsed_s": 3.878039416973479,
+              "completion_tokens": 256,
+              "prompt_tokens": 1025,
+              "completion_tokens_details": {
+                "reasoning_tokens": 256
+              },
+              "decode_tps": 84.15303590874082,
+              "total_tps": 66.01273800352162,
+              "finish_reason": "length",
+              "error": null,
+              "peak_phys_mb_run": null,
+              "peak_phys_gb_run": null,
+              "swap_start_mb": 1159.81,
+              "swap_end_mb": 1159.81,
+              "swap_delta_mb": 0.0,
+              "run": 4,
+              "discarded": false
+            },
+            {
+              "ttft_s": 0.03421133302617818,
+              "decode_s": 3.031746457912959,
+              "elapsed_s": 3.0962325000436977,
+              "completion_tokens": 256,
+              "prompt_tokens": 1025,
+              "completion_tokens_details": {
+                "reasoning_tokens": 256
+              },
+              "decode_tps": 84.10993582080108,
+              "total_tps": 82.68112940368239,
+              "finish_reason": "length",
+              "error": null,
+              "peak_phys_mb_run": null,
+              "peak_phys_gb_run": null,
+              "swap_start_mb": 1159.81,
+              "swap_end_mb": 1159.81,
+              "swap_delta_mb": 0.0,
+              "run": 5,
+              "discarded": false
+            }
+          ],
+          "summary": {
+            "runs": 5,
+            "ok": 5,
+            "errors": 0,
+            "ttft_s": {
+              "median": 0.0378368750680238,
+              "mean": 0.34773335841018704,
+              "min": 0.03421133302617818,
+              "max": 0.8183463339228183
+            },
+            "decode_tps": {
+              "median": 84.36717121242938,
+              "mean": 84.32319623537386,
+              "min": 84.10993582080108,
+              "max": 84.54851563515771
+            },
+            "decode_s": {
+              "median": 3.02250266703777,
+              "mean": 3.024090841575526,
+              "min": 3.0160198329249397,
+              "max": 3.031746457912959
+            },
+            "elapsed_s": {
+              "median": 3.0962325000436977,
+              "mean": 3.4038973001996053,
+              "min": 3.0852936670416966,
+              "max": 3.878039416973479
+            },
+            "completion_tokens": {
+              "median": 256,
+              "mean": 256.0,
+              "min": 256,
+              "max": 256
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "memory": {
+    "server_pid": 61026,
+    "peak_phys_gb": 35.0,
+    "swap_start_mb": 1159.81,
+    "swap_end_mb": 1159.81,
+    "swap_delta_mb": 0.0,
+    "swap_delta_zero": true,
+    "peak_phys_mb": 35840.0,
+    "peak_phys_source": "/usr/bin/footprint phys_footprint_peak; libproc.ru_maxrss fallback",
+    "peak_rss_mb_libproc": 1227.55082321167
+  },
+  "v16a_protocol": {
+    "machine_cold": true,
+    "pre_arm_cooldown_s": 480,
+    "service_mode": "direct_exact_plist_arguments",
+    "launchctl_bootstrap_deviation": "Pi sandbox rejected launchctl bootstrap with rc=5; exact frozen ProgramArguments/environment were launched directly",
+    "session_bank_reset": true,
+    "session_bank_backup": "/Users/shibuka/.mtplx/session-bank.v16a-backup-20261214T023148Z",
+    "session_bank_entries_at_start": 0,
+    "plist_sha256": "4cb1ee078ce7747493cdf5f87139b4175e649e4bb05450345864b7344fcea945",
+    "mtplx_commit": "3e6782b28173969eeedf4de7210e49edbb83d4b5",
+    "mtplx_diff_sha256": "10b93191fbede1e5903106035e10f775c15314bcec2387f4022616eb6602c763",
+    "venv_freeze_sha256": "bdf481cbf805b492c158491331d7089ad31932bd6bb5123367d54aa9d50c03d7",
+    "on_ac": true,
+    "thermal_pressure": {
+      "level": "nominal",
+      "available": true,
+      "sampled_age_s": 1.0221277499804273,
+      "interval_s": 2.0,
+      "read_errors": 0,
+      "last_error": null
+    },
+    "startup_s": 9.188503959,
+    "model_load_time_s": 4.93893929105252
+  }
+}

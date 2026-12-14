@@ -1,0 +1,61 @@
+{
+  "metrics": [
+    {
+      "name": "V16a.decode_bench.off_tok_s",
+      "direction": "max",
+      "best": 98.97759263522526,
+      "eps": 0.0,
+      "kind": "path",
+      "file": "docs/tasks/TASK-003-artifacts/bench_V16a.json",
+      "path": [
+        "metrics",
+        "V16a.decode_bench.off_tok_s"
+      ]
+    },
+    {
+      "name": "V16a.decode_bench.thinking_high_tok_s",
+      "direction": "max",
+      "best": 96.91710644385007,
+      "eps": 0.0,
+      "kind": "path",
+      "file": "docs/tasks/TASK-003-artifacts/bench_V16a.json",
+      "path": [
+        "metrics",
+        "V16a.decode_bench.thinking_high_tok_s"
+      ]
+    },
+    {
+      "name": "V16a.peak_phys_gb",
+      "direction": "min",
+      "best": 2.220703125,
+      "eps": 0.0,
+      "kind": "path",
+      "file": "docs/tasks/TASK-003-artifacts/bench_V16a.json",
+      "path": [
+        "metrics",
+        "V16a.peak_phys_gb"
+      ]
+    },
+    {
+      "name": "V16a.startup_s",
+      "direction": "min",
+      "best": 0.824096833,
+      "eps": 0.0,
+      "kind": "path",
+      "file": "docs/tasks/TASK-003-artifacts/bench_V16a.json",
+      "path": [
+        "metrics",
+        "V16a.startup_s"
+      ]
+    }
+  ],
+  "informational": {
+    "V16a.mtplx_off_tok_s": 100.39473995067499,
+    "V16a.mtplx_thinking_high_tok_s": 84.36717121242938,
+    "V16a.off_ratio_vs_mtplx": 0.9858842473605093,
+    "V16a.thinking_high_ratio_vs_mtplx": 1.148753775325962,
+    "V16a.mtplx_peak_phys_gb": 35.0,
+    "V16a.engine_ttft_1k_s": 1.7672206669813022,
+    "V16a.mtplx_ttft_1k_s": 0.8627916660625488
+  }
+}

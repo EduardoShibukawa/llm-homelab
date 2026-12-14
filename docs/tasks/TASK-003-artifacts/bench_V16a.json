@@ -1,0 +1,183 @@
+{
+  "test": "V16a.gate_v1",
+  "kind": "official_gate",
+  "pass": true,
+  "protocol": {
+    "date_utc": "2026-12-14",
+    "machine": "Apple M3 Max 48GB, GPU 40 cores, macOS 27",
+    "power": "AC",
+    "thermal_pressure": "nominal",
+    "lock": "/tmp/llmh-pack.lock",
+    "order": [
+      "mtplx",
+      "engine"
+    ],
+    "one_arm_at_a_time": true,
+    "pre_arm_cooldown_s": 480,
+    "pre_high_effort_cooldown_s": 480,
+    "decode_bench": {
+      "mode": "all",
+      "variant": "both",
+      "runs": 6,
+      "max_tokens": 256,
+      "effort_low": "low",
+      "extra_high": {
+        "mode": "decode",
+        "variant": "thinking",
+        "runs": 6,
+        "effort": "high"
+      }
+    },
+    "mtplx": {
+      "plist_sha256": "4cb1ee078ce7747493cdf5f87139b4175e649e4bb05450345864b7344fcea945",
+      "mtplx_commit": "3e6782b28173969eeedf4de7210e49edbb83d4b5",
+      "mtplx_diff_sha256": "10b93191fbede1e5903106035e10f775c15314bcec2387f4022616eb6602c763",
+      "venv_freeze_sha256": "bdf481cbf805b492c158491331d7089ad31932bd6bb5123367d54aa9d50c03d7",
+      "session_bank_entries_at_start": 0,
+      "service_mode": "direct_exact_plist_arguments",
+      "launchctl_deviation": "Pi sandbox rejected launchctl bootstrap with rc=5; exact frozen ProgramArguments/environment were launched directly",
+      "discarded_attempt": {
+        "reason": "first cold attempt increased swap by 564.75 MB; ASR-001 requires a repeated valid run",
+        "swap_delta_mb": 564.75,
+        "accepted": false
+      }
+    },
+    "engine": {
+      "backend": "metal",
+      "mtp_depth": 2,
+      "pack": "$HOME/.cache/llm-homelab/pack-aligned",
+      "context_limit": 2048,
+      "long_context": "n/d — cap 2048 (T-IDX not ready)"
+    }
+  },
+  "metrics": {
+    "V16a.decode_bench.off_tok_s": 98.97759263522526,
+    "V16a.decode_bench.thinking_high_tok_s": 96.91710644385007,
+    "V16a.peak_phys_gb": 2.220703125,
+    "V16a.startup_s": 0.824096833
+  },
+  "criteria": {
+    "off_noninferiority": {
+      "ratio_limit": 0.95,
+      "mtplx_measured_tok_s": 100.39473995067499,
+      "engine_measured_tok_s": 98.97759263522526,
+      "engine_over_mtplx": 0.9858842473605093,
+      "relative_threshold_tok_s": 95.37500295314123,
+      "absolute_floor_if_mtplx_repeats_101_1_tok_s": 96.0,
+      "pass": true
+    },
+    "thinking_high_noninferiority": {
+      "ratio_limit": 0.95,
+      "mtplx_measured_tok_s": 84.36717121242938,
+      "engine_measured_tok_s": 96.91710644385007,
+      "engine_over_mtplx": 1.148753775325962,
+      "relative_threshold_tok_s": 80.14881265180792,
+      "absolute_floor_tok_s": 80.7,
+      "pass": true
+    },
+    "swap_zero": {
+      "mtplx_all_mb": 0.0,
+      "mtplx_high_mb": 0.0,
+      "engine_all_mb": 0.0,
+      "engine_high_mb": 0.0,
+      "pass": true
+    },
+    "correctness_same_commit": {
+      "commit": "3d5d9f610b08f3000b50194cd43ae0fd03352e73",
+      "v9_e2e_gate": true,
+      "v15_spec_gate": true,
+      "pass": true
+    }
+  },
+  "arms": {
+    "mtplx": {
+      "off_tok_s": 100.39473995067499,
+      "thinking_low_tok_s": 80.470928498239,
+      "thinking_high_tok_s": 84.36717121242938,
+      "ttft_1k_off_s": 0.8627916660625488,
+      "ttft_8k_off_s": 6.98486166598741,
+      "ttft_32k_off_s": 36.11626083299052,
+      "peak_phys_gb": 35.0,
+      "startup_s": 9.188503959,
+      "swap_delta_mb": 0.0,
+      "artifact": "docs/tasks/TASK-003-artifacts/bench_V16a_mtplx.json",
+      "high_artifact": "docs/tasks/TASK-003-artifacts/bench_V16a_mtplx_thinking_high.json"
+    },
+    "engine": {
+      "off_tok_s": 98.97759263522526,
+      "thinking_low_tok_s": 97.38397522758869,
+      "thinking_high_tok_s": 96.91710644385007,
+      "ttft_1k_off_s": 1.7672206669813022,
+      "ttft_8k_off_s": "n/d — cap 2048",
+      "ttft_32k_off_s": "n/d — cap 2048",
+      "peak_phys_gb": 2.220703125,
+      "startup_s": 0.824096833,
+      "swap_delta_mb": 0.0,
+      "artifact": "docs/tasks/TASK-003-artifacts/bench_V16a_engine.json",
+      "high_artifact": "docs/tasks/TASK-003-artifacts/bench_V16a_engine_thinking_high.json"
+    }
+  },
+  "correctness": {
+    "v9_e2e": {
+      "gate": "lockf -k /tmp/llmh-pack.lock cargo test --release -p gpu --test v9_e2e -- --ignored --nocapture",
+      "pass": true,
+      "elapsed_s": 21.68,
+      "p1": {
+        "kl": 0.0,
+        "top1": 11,
+        "pass": true
+      },
+      "p2": {
+        "worst_cpu_m1_prefill_rel_l2": 0.001080933,
+        "pass": true
+      },
+      "p3": {
+        "eligible_kl": 0.1484887,
+        "top1": 0.90604,
+        "eligible": 149,
+        "pass": true
+      },
+      "greedy": {
+        "matched_prefix": 25,
+        "tokens": 32,
+        "e1b_pass": true
+      },
+      "deterministic": true
+    },
+    "v15_spec": {
+      "gate": "lockf -k /tmp/llmh-pack.lock cargo test --release -p gpu --test v15_spec v15_spec_gate -- --ignored --nocapture",
+      "pass": true,
+      "elapsed_s": 228.63,
+      "greedy_parity_e1b": {
+        "p3": true,
+        "decode_1k": true
+      },
+      "deterministic": true,
+      "sampling_chi2": true,
+      "thinking_budget": true,
+      "acceptance": {
+        "off_ours": 0.6748,
+        "off_mtplx": 0.7008,
+        "off_ratio": 0.963,
+        "thinking_low_ours": 0.5977,
+        "thinking_low_mtplx": 0.6135,
+        "thinking_low_ratio": 0.974,
+        "pass": true
+      },
+      "decode_tok_s_off": 99.44099487151324,
+      "tokens_per_step_off": 2.2333333333333334
+    }
+  },
+  "informational": {
+    "thinking_low_engine_over_mtplx": 1.2101758615811151,
+    "peak_phys_gb_engine_below_mtplx": 32.779296875,
+    "ttft_1k_ratio_engine_over_mtplx": 2.0482588514632063,
+    "memory_comparability": "informative only: no-copy mapped pages and CPU n-gram sidecar make footprint attribution non-equivalent (plan R4)"
+  },
+  "ratchet_check": {
+    "command": "python3 docs/tasks/_runner/ratchet.py check",
+    "exit_code": 0,
+    "status": "RATCHET OK",
+    "note": "V12.batch_vs_decode_state_over_mlx_floor is informational (1.51914 vs best 1.1996) and did not block the ratchet; no V16a regression."
+  }
+}

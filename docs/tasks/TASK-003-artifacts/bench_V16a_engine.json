@@ -1,0 +1,1025 @@
+{
+  "created_at": "2026-12-14T03:01:05.802614+00:00",
+  "label": "v16a-engine",
+  "base_url": "http://127.0.0.1:8000/v1",
+  "model": "qwen4-mtplx",
+  "mode": "all",
+  "variants": [
+    "off",
+    "thinking"
+  ],
+  "runs": 6,
+  "max_tokens": 256,
+  "effort": "low",
+  "health": {
+    "ok": true,
+    "model": "qwen4-mtplx"
+  },
+  "results": [
+    {
+      "variant": "off",
+      "results": [
+        {
+          "label": "decode_1k",
+          "prompt": "bench/decode_bench/prompts/decode_1k.txt",
+          "prompt_sha256": "7b0b48b7af58b44259c1b56fbe8e6ba4ee2fe358becf56492e40e00ae8b123f9",
+          "prompt_chars": 5421,
+          "prefill_nonce": false,
+          "max_tokens": 256,
+          "runs": [
+            {
+              "ttft_s": 8.816272082971409,
+              "decode_s": 3.4510123330401257,
+              "elapsed_s": 12.267320374958217,
+              "completion_tokens": 202,
+              "prompt_tokens": 1026,
+              "completion_tokens_details": {
+                "reasoning_tokens": 0
+              },
+              "decode_tps": 58.243779100879536,
+              "total_tps": 16.46651378016921,
+              "finish_reason": "stop",
+              "error": null,
+              "peak_phys_mb_run": null,
+              "peak_phys_gb_run": null,
+              "swap_start_mb": 1151.81,
+              "swap_end_mb": 1151.81,
+              "swap_delta_mb": 0.0,
+              "run": 0,
+              "discarded": true
+            },
+            {
+              "ttft_s": 1.7078906249953434,
+              "decode_s": 2.030446666991338,
+              "elapsed_s": 3.7383799580857158,
+              "completion_tokens": 202,
+              "prompt_tokens": 1026,
+              "completion_tokens_details": {
+                "reasoning_tokens": 0
+              },
+              "decode_tps": 98.99299659903723,
+              "total_tps": 54.03410093805356,
+              "finish_reason": "stop",
+              "error": null,
+              "peak_phys_mb_run": null,
+              "peak_phys_gb_run": null,
+              "swap_start_mb": 1151.81,
+              "swap_end_mb": 1151.81,
+              "swap_delta_mb": 0.0,
+              "run": 1,
+              "discarded": false
+            },
+            {
+              "ttft_s": 1.7216819579480216,
+              "decode_s": 2.036918167024851,
+              "elapsed_s": 3.7586372499354184,
+              "completion_tokens": 202,
+              "prompt_tokens": 1026,
+              "completion_tokens_details": {
+                "reasoning_tokens": 0
+              },
+              "decode_tps": 98.67848559354901,
+              "total_tps": 53.74288247781049,
+              "finish_reason": "stop",
+              "error": null,
+              "peak_phys_mb_run": null,
+              "peak_phys_gb_run": null,
+              "swap_start_mb": 1151.81,
+              "swap_end_mb": 1151.81,
+              "swap_delta_mb": 0.0,
+              "run": 2,
+              "discarded": false
+            },
+            {
+              "ttft_s": 1.7224269170546904,
+              "decode_s": 2.026836207951419,
+              "elapsed_s": 3.7493011669721454,
+              "completion_tokens": 202,
+              "prompt_tokens": 1026,
+              "completion_tokens_details": {
+                "reasoning_tokens": 0
+              },
+              "decode_tps": 99.16933554446237,
+              "total_tps": 53.876706885921045,
+              "finish_reason": "stop",
+              "error": null,
+              "peak_phys_mb_run": null,
+              "peak_phys_gb_run": null,
+              "swap_start_mb": 1151.81,
+              "swap_end_mb": 1151.81,
+              "swap_delta_mb": 0.0,
+              "run": 3,
+              "discarded": false
+            },
+            {
+              "ttft_s": 1.7214187500067055,
+              "decode_s": 2.040009916992858,
+              "elapsed_s": 3.761464791954495,
+              "completion_tokens": 202,
+              "prompt_tokens": 1026,
+              "completion_tokens_details": {
+                "reasoning_tokens": 0
+              },
+              "decode_tps": 98.52893278886138,
+              "total_tps": 53.7024832538812,
+              "finish_reason": "stop",
+              "error": null,
+              "peak_phys_mb_run": null,
+              "peak_phys_gb_run": null,
+              "swap_start_mb": 1151.81,
+              "swap_end_mb": 1151.81,
+              "swap_delta_mb": 0.0,
+              "run": 4,
+              "discarded": false
+            },
+            {
+              "ttft_s": 1.7198391249403358,
+              "decode_s": 2.0307626670692116,
+              "elapsed_s": 3.7506387919420376,
+              "completion_tokens": 202,
+              "prompt_tokens": 1026,
+              "completion_tokens_details": {
+                "reasoning_tokens": 0
+              },
+              "decode_tps": 98.97759263522526,
+              "total_tps": 53.857492338100286,
+              "finish_reason": "stop",
+              "error": null,
+              "peak_phys_mb_run": null,
+              "peak_phys_gb_run": null,
+              "swap_start_mb": 1151.81,
+              "swap_end_mb": 1151.81,
+              "swap_delta_mb": 0.0,
+              "run": 5,
+              "discarded": false
+            }
+          ],
+          "summary": {
+            "runs": 5,
+            "ok": 5,
+            "errors": 0,
+            "ttft_s": {
+              "median": 1.7214187500067055,
+              "mean": 1.7186514749890194,
+              "min": 1.7078906249953434,
+              "max": 1.7224269170546904
+            },
+            "decode_tps": {
+              "median": 98.97759263522526,
+              "mean": 98.86946863222705,
+              "min": 98.52893278886138,
+              "max": 99.16933554446237
+            },
+            "decode_s": {
+              "median": 2.0307626670692116,
+              "mean": 2.0329947252059357,
+              "min": 2.026836207951419,
+              "max": 2.040009916992858
+            },
+            "elapsed_s": {
+              "median": 3.7506387919420376,
+              "mean": 3.7516843917779625,
+              "min": 3.7383799580857158,
+              "max": 3.761464791954495
+            },
+            "completion_tokens": {
+              "median": 202,
+              "mean": 202.0,
+              "min": 202,
+              "max": 202
+            }
+          }
+        },
+        {
+          "label": "prefill_1k",
+          "prompt": "bench/decode_bench/prompts/decode_1k.txt",
+          "prompt_sha256": "7b0b48b7af58b44259c1b56fbe8e6ba4ee2fe358becf56492e40e00ae8b123f9",
+          "prompt_chars": 5421,
+          "prefill_nonce": true,
+          "max_tokens": 1,
+          "runs": [
+            {
+              "ttft_s": 1.7959581670584157,
+              "decode_s": 0.0,
+              "elapsed_s": 1.7959932920057327,
+              "completion_tokens": 1,
+              "prompt_tokens": 1053,
+              "completion_tokens_details": {
+                "reasoning_tokens": 0
+              },
+              "decode_tps": null,
+              "total_tps": 0.5567949526599947,
+              "finish_reason": "length",
+              "error": null,
+              "peak_phys_mb_run": null,
+              "peak_phys_gb_run": null,
+              "swap_start_mb": 1151.81,
+              "swap_end_mb": 1151.81,
+              "swap_delta_mb": 0.0,
+              "run": 0,
+              "discarded": true
+            },
+            {
+              "ttft_s": 1.765328084002249,
+              "decode_s": 0.0,
+              "elapsed_s": 1.7653760419925675,
+              "completion_tokens": 1,
+              "prompt_tokens": 1053,
+              "completion_tokens_details": {
+                "reasoning_tokens": 0
+              },
+              "decode_tps": null,
+              "total_tps": 0.5664515526512454,
+              "finish_reason": "length",
+              "error": null,
+              "peak_phys_mb_run": null,
+              "peak_phys_gb_run": null,
+              "swap_start_mb": 1151.81,
+              "swap_end_mb": 1151.81,
+              "swap_delta_mb": 0.0,
+              "run": 1,
+              "discarded": false
+            },
+            {
+              "ttft_s": 1.784373249975033,
+              "decode_s": 0.0,
+              "elapsed_s": 1.7844173329649493,
+              "completion_tokens": 1,
+              "prompt_tokens": 1053,
+              "completion_tokens_details": {
+                "reasoning_tokens": 0
+              },
+              "decode_tps": null,
+              "total_tps": 0.5604070199981871,
+              "finish_reason": "length",
+              "error": null,
+              "peak_phys_mb_run": null,
+              "peak_phys_gb_run": null,
+              "swap_start_mb": 1151.81,
+              "swap_end_mb": 1151.81,
+              "swap_delta_mb": 0.0,
+              "run": 2,
+              "discarded": false
+            },
+            {
+              "ttft_s": 1.7792252500075847,
+              "decode_s": 0.0,
+              "elapsed_s": 1.7792665000306442,
+              "completion_tokens": 1,
+              "prompt_tokens": 1053,
+              "completion_tokens_details": {
+                "reasoning_tokens": 0
+              },
+              "decode_tps": null,
+              "total_tps": 0.5620293530973449,
+              "finish_reason": "length",
+              "error": null,
+              "peak_phys_mb_run": null,
+              "peak_phys_gb_run": null,
+              "swap_start_mb": 1151.81,
+              "swap_end_mb": 1151.81,
+              "swap_delta_mb": 0.0,
+              "run": 3,
+              "discarded": false
+            },
+            {
+              "ttft_s": 1.7672206669813022,
+              "decode_s": 0.0,
+              "elapsed_s": 1.7672582919476554,
+              "completion_tokens": 1,
+              "prompt_tokens": 1053,
+              "completion_tokens_details": {
+                "reasoning_tokens": 0
+              },
+              "decode_tps": null,
+              "total_tps": 0.5658482433249317,
+              "finish_reason": "length",
+              "error": null,
+              "peak_phys_mb_run": null,
+              "peak_phys_gb_run": null,
+              "swap_start_mb": 1151.81,
+              "swap_end_mb": 1151.81,
+              "swap_delta_mb": 0.0,
+              "run": 4,
+              "discarded": false
+            },
+            {
+              "ttft_s": 1.765940000070259,
+              "decode_s": 0.0,
+              "elapsed_s": 1.7659796250518411,
+              "completion_tokens": 1,
+              "prompt_tokens": 1053,
+              "completion_tokens_details": {
+                "reasoning_tokens": 0
+              },
+              "decode_tps": null,
+              "total_tps": 0.5662579487408551,
+              "finish_reason": "length",
+              "error": null,
+              "peak_phys_mb_run": null,
+              "peak_phys_gb_run": null,
+              "swap_start_mb": 1151.81,
+              "swap_end_mb": 1151.81,
+              "swap_delta_mb": 0.0,
+              "run": 5,
+              "discarded": false
+            }
+          ],
+          "summary": {
+            "runs": 5,
+            "ok": 5,
+            "errors": 0,
+            "ttft_s": {
+              "median": 1.7672206669813022,
+              "mean": 1.7724174502072856,
+              "min": 1.765328084002249,
+              "max": 1.784373249975033
+            },
+            "decode_s": {
+              "median": 0.0,
+              "mean": 0.0,
+              "min": 0.0,
+              "max": 0.0
+            },
+            "elapsed_s": {
+              "median": 1.7672582919476554,
+              "mean": 1.7724595583975316,
+              "min": 1.7653760419925675,
+              "max": 1.7844173329649493
+            },
+            "completion_tokens": {
+              "median": 1,
+              "mean": 1.0,
+              "min": 1,
+              "max": 1
+            }
+          }
+        },
+        {
+          "label": "prefill_8k",
+          "prompt": "bench/decode_bench/prompts/prefill_8k.txt",
+          "prompt_sha256": "99b33287408544f4c9f2343ea6bb4dc22f5fab1b793b48b791baae8c708a5b85",
+          "prompt_chars": 43411,
+          "prefill_nonce": true,
+          "max_tokens": 1,
+          "runs": [
+            {
+              "error": "HTTPError: HTTP Error 400: Bad Request",
+              "peak_phys_mb_run": null,
+              "peak_phys_gb_run": null,
+              "swap_start_mb": 1151.81,
+              "swap_end_mb": 1151.81,
+              "swap_delta_mb": 0.0,
+              "run": 0,
+              "discarded": true
+            },
+            {
+              "error": "HTTPError: HTTP Error 400: Bad Request",
+              "peak_phys_mb_run": null,
+              "peak_phys_gb_run": null,
+              "swap_start_mb": 1151.81,
+              "swap_end_mb": 1151.81,
+              "swap_delta_mb": 0.0,
+              "run": 1,
+              "discarded": false
+            },
+            {
+              "error": "HTTPError: HTTP Error 400: Bad Request",
+              "peak_phys_mb_run": null,
+              "peak_phys_gb_run": null,
+              "swap_start_mb": 1151.81,
+              "swap_end_mb": 1151.81,
+              "swap_delta_mb": 0.0,
+              "run": 2,
+              "discarded": false
+            },
+            {
+              "error": "HTTPError: HTTP Error 400: Bad Request",
+              "peak_phys_mb_run": null,
+              "peak_phys_gb_run": null,
+              "swap_start_mb": 1151.81,
+              "swap_end_mb": 1151.81,
+              "swap_delta_mb": 0.0,
+              "run": 3,
+              "discarded": false
+            },
+            {
+              "error": "HTTPError: HTTP Error 400: Bad Request",
+              "peak_phys_mb_run": null,
+              "peak_phys_gb_run": null,
+              "swap_start_mb": 1151.81,
+              "swap_end_mb": 1151.81,
+              "swap_delta_mb": 0.0,
+              "run": 4,
+              "discarded": false
+            },
+            {
+              "error": "HTTPError: HTTP Error 400: Bad Request",
+              "peak_phys_mb_run": null,
+              "peak_phys_gb_run": null,
+              "swap_start_mb": 1151.81,
+              "swap_end_mb": 1151.81,
+              "swap_delta_mb": 0.0,
+              "run": 5,
+              "discarded": false
+            }
+          ],
+          "summary": {
+            "runs": 5,
+            "ok": 0,
+            "errors": 5
+          }
+        },
+        {
+          "label": "prefill_32k",
+          "prompt": "bench/decode_bench/prompts/prefill_32k.txt",
+          "prompt_sha256": "c4e828e8f103489ff7c495a78092e1f2d02410176c7bd7599ce5e985475dc8fe",
+          "prompt_chars": 173668,
+          "prefill_nonce": true,
+          "max_tokens": 1,
+          "runs": [
+            {
+              "error": "HTTPError: HTTP Error 400: Bad Request",
+              "peak_phys_mb_run": null,
+              "peak_phys_gb_run": null,
+              "swap_start_mb": 1151.81,
+              "swap_end_mb": 1151.81,
+              "swap_delta_mb": 0.0,
+              "run": 0,
+              "discarded": true
+            },
+            {
+              "error": "HTTPError: HTTP Error 400: Bad Request",
+              "peak_phys_mb_run": null,
+              "peak_phys_gb_run": null,
+              "swap_start_mb": 1151.81,
+              "swap_end_mb": 1151.81,
+              "swap_delta_mb": 0.0,
+              "run": 1,
+              "discarded": false
+            },
+            {
+              "error": "HTTPError: HTTP Error 400: Bad Request",
+              "peak_phys_mb_run": null,
+              "peak_phys_gb_run": null,
+              "swap_start_mb": 1151.81,
+              "swap_end_mb": 1151.81,
+              "swap_delta_mb": 0.0,
+              "run": 2,
+              "discarded": false
+            },
+            {
+              "error": "HTTPError: HTTP Error 400: Bad Request",
+              "peak_phys_mb_run": null,
+              "peak_phys_gb_run": null,
+              "swap_start_mb": 1151.81,
+              "swap_end_mb": 1151.81,
+              "swap_delta_mb": 0.0,
+              "run": 3,
+              "discarded": false
+            },
+            {
+              "error": "HTTPError: HTTP Error 400: Bad Request",
+              "peak_phys_mb_run": null,
+              "peak_phys_gb_run": null,
+              "swap_start_mb": 1151.81,
+              "swap_end_mb": 1151.81,
+              "swap_delta_mb": 0.0,
+              "run": 4,
+              "discarded": false
+            },
+            {
+              "error": "HTTPError: HTTP Error 400: Bad Request",
+              "peak_phys_mb_run": null,
+              "peak_phys_gb_run": null,
+              "swap_start_mb": 1151.81,
+              "swap_end_mb": 1151.81,
+              "swap_delta_mb": 0.0,
+              "run": 5,
+              "discarded": false
+            }
+          ],
+          "summary": {
+            "runs": 5,
+            "ok": 0,
+            "errors": 5
+          }
+        }
+      ]
+    },
+    {
+      "variant": "thinking",
+      "results": [
+        {
+          "label": "decode_1k",
+          "prompt": "bench/decode_bench/prompts/decode_1k.txt",
+          "prompt_sha256": "7b0b48b7af58b44259c1b56fbe8e6ba4ee2fe358becf56492e40e00ae8b123f9",
+          "prompt_chars": 5421,
+          "prefill_nonce": false,
+          "max_tokens": 256,
+          "runs": [
+            {
+              "ttft_s": 1.7243185000261292,
+              "decode_s": 4.0572089169872925,
+              "elapsed_s": 5.781563042080961,
+              "completion_tokens": 256,
+              "prompt_tokens": 1025,
+              "completion_tokens_details": {
+                "reasoning_tokens": 61
+              },
+              "decode_tps": 62.85108931224374,
+              "total_tps": 44.27868348692394,
+              "finish_reason": "length",
+              "error": null,
+              "peak_phys_mb_run": null,
+              "peak_phys_gb_run": null,
+              "swap_start_mb": 1151.81,
+              "swap_end_mb": 1151.81,
+              "swap_delta_mb": 0.0,
+              "run": 0,
+              "discarded": true
+            },
+            {
+              "ttft_s": 1.717356292065233,
+              "decode_s": 2.612680499907583,
+              "elapsed_s": 4.330075750011019,
+              "completion_tokens": 256,
+              "prompt_tokens": 1025,
+              "completion_tokens_details": {
+                "reasoning_tokens": 61
+              },
+              "decode_tps": 97.60091217009504,
+              "total_tps": 59.1213675648396,
+              "finish_reason": "length",
+              "error": null,
+              "peak_phys_mb_run": null,
+              "peak_phys_gb_run": null,
+              "swap_start_mb": 1151.81,
+              "swap_end_mb": 1151.81,
+              "swap_delta_mb": 0.0,
+              "run": 1,
+              "discarded": false
+            },
+            {
+              "ttft_s": 1.722000209032558,
+              "decode_s": 2.6183636659989133,
+              "elapsed_s": 4.340400292072445,
+              "completion_tokens": 256,
+              "prompt_tokens": 1025,
+              "completion_tokens_details": {
+                "reasoning_tokens": 61
+              },
+              "decode_tps": 97.3890691011849,
+              "total_tps": 58.98073513347905,
+              "finish_reason": "length",
+              "error": null,
+              "peak_phys_mb_run": null,
+              "peak_phys_gb_run": null,
+              "swap_start_mb": 1151.81,
+              "swap_end_mb": 1151.81,
+              "swap_delta_mb": 0.0,
+              "run": 2,
+              "discarded": false
+            },
+            {
+              "ttft_s": 1.7244369590189308,
+              "decode_s": 2.6185006250161678,
+              "elapsed_s": 4.342975000035949,
+              "completion_tokens": 256,
+              "prompt_tokens": 1025,
+              "completion_tokens_details": {
+                "reasoning_tokens": 61
+              },
+              "decode_tps": 97.38397522758869,
+              "total_tps": 58.94576874098537,
+              "finish_reason": "length",
+              "error": null,
+              "peak_phys_mb_run": null,
+              "peak_phys_gb_run": null,
+              "swap_start_mb": 1151.81,
+              "swap_end_mb": 1151.81,
+              "swap_delta_mb": 0.0,
+              "run": 3,
+              "discarded": false
+            },
+            {
+              "ttft_s": 1.7256927919806913,
+              "decode_s": 2.6190195420058444,
+              "elapsed_s": 4.344746208982542,
+              "completion_tokens": 256,
+              "prompt_tokens": 1025,
+              "completion_tokens_details": {
+                "reasoning_tokens": 61
+              },
+              "decode_tps": 97.36468014465505,
+              "total_tps": 58.921738505860944,
+              "finish_reason": "length",
+              "error": null,
+              "peak_phys_mb_run": null,
+              "peak_phys_gb_run": null,
+              "swap_start_mb": 1151.81,
+              "swap_end_mb": 1151.81,
+              "swap_delta_mb": 0.0,
+              "run": 4,
+              "discarded": false
+            },
+            {
+              "ttft_s": 1.7170110830338672,
+              "decode_s": 2.6219083330361173,
+              "elapsed_s": 4.338956290972419,
+              "completion_tokens": 256,
+              "prompt_tokens": 1025,
+              "completion_tokens_details": {
+                "reasoning_tokens": 61
+              },
+              "decode_tps": 97.25740476392441,
+              "total_tps": 59.00036387382619,
+              "finish_reason": "length",
+              "error": null,
+              "peak_phys_mb_run": null,
+              "peak_phys_gb_run": null,
+              "swap_start_mb": 1151.81,
+              "swap_end_mb": 1151.81,
+              "swap_delta_mb": 0.0,
+              "run": 5,
+              "discarded": false
+            }
+          ],
+          "summary": {
+            "runs": 5,
+            "ok": 5,
+            "errors": 0,
+            "ttft_s": {
+              "median": 1.722000209032558,
+              "mean": 1.721299467026256,
+              "min": 1.7170110830338672,
+              "max": 1.7256927919806913
+            },
+            "decode_tps": {
+              "median": 97.38397522758869,
+              "mean": 97.39920828148962,
+              "min": 97.25740476392441,
+              "max": 97.60091217009504
+            },
+            "decode_s": {
+              "median": 2.6185006250161678,
+              "mean": 2.618094533192925,
+              "min": 2.612680499907583,
+              "max": 2.6219083330361173
+            },
+            "elapsed_s": {
+              "median": 4.340400292072445,
+              "mean": 4.339430708414875,
+              "min": 4.330075750011019,
+              "max": 4.344746208982542
+            },
+            "completion_tokens": {
+              "median": 256,
+              "mean": 256.0,
+              "min": 256,
+              "max": 256
+            }
+          }
+        },
+        {
+          "label": "prefill_1k",
+          "prompt": "bench/decode_bench/prompts/decode_1k.txt",
+          "prompt_sha256": "7b0b48b7af58b44259c1b56fbe8e6ba4ee2fe358becf56492e40e00ae8b123f9",
+          "prompt_chars": 5421,
+          "prefill_nonce": true,
+          "max_tokens": 1,
+          "runs": [
+            {
+              "ttft_s": 1.7823401669738814,
+              "decode_s": 0.0,
+              "elapsed_s": 1.782385875005275,
+              "completion_tokens": 1,
+              "prompt_tokens": 1052,
+              "completion_tokens_details": {
+                "reasoning_tokens": 1
+              },
+              "decode_tps": null,
+              "total_tps": 0.5610457387612772,
+              "finish_reason": "length",
+              "error": null,
+              "peak_phys_mb_run": null,
+              "peak_phys_gb_run": null,
+              "swap_start_mb": 1151.81,
+              "swap_end_mb": 1151.81,
+              "swap_delta_mb": 0.0,
+              "run": 0,
+              "discarded": true
+            },
+            {
+              "ttft_s": 1.777501416974701,
+              "decode_s": 0.0,
+              "elapsed_s": 1.7775505420286208,
+              "completion_tokens": 1,
+              "prompt_tokens": 1052,
+              "completion_tokens_details": {
+                "reasoning_tokens": 1
+              },
+              "decode_tps": null,
+              "total_tps": 0.5625719080025454,
+              "finish_reason": "length",
+              "error": null,
+              "peak_phys_mb_run": null,
+              "peak_phys_gb_run": null,
+              "swap_start_mb": 1151.81,
+              "swap_end_mb": 1151.81,
+              "swap_delta_mb": 0.0,
+              "run": 1,
+              "discarded": false
+            },
+            {
+              "ttft_s": 1.769883209024556,
+              "decode_s": 0.0,
+              "elapsed_s": 1.7699272090103477,
+              "completion_tokens": 1,
+              "prompt_tokens": 1052,
+              "completion_tokens_details": {
+                "reasoning_tokens": 1
+              },
+              "decode_tps": null,
+              "total_tps": 0.5649949867481547,
+              "finish_reason": "length",
+              "error": null,
+              "peak_phys_mb_run": null,
+              "peak_phys_gb_run": null,
+              "swap_start_mb": 1151.81,
+              "swap_end_mb": 1151.81,
+              "swap_delta_mb": 0.0,
+              "run": 2,
+              "discarded": false
+            },
+            {
+              "ttft_s": 1.7728361670160666,
+              "decode_s": 0.0,
+              "elapsed_s": 1.7728743340121582,
+              "completion_tokens": 1,
+              "prompt_tokens": 1052,
+              "completion_tokens_details": {
+                "reasoning_tokens": 1
+              },
+              "decode_tps": null,
+              "total_tps": 0.5640557713624964,
+              "finish_reason": "length",
+              "error": null,
+              "peak_phys_mb_run": null,
+              "peak_phys_gb_run": null,
+              "swap_start_mb": 1151.81,
+              "swap_end_mb": 1151.81,
+              "swap_delta_mb": 0.0,
+              "run": 3,
+              "discarded": false
+            },
+            {
+              "ttft_s": 1.7672852500109002,
+              "decode_s": 0.0,
+              "elapsed_s": 1.7673366669332609,
+              "completion_tokens": 1,
+              "prompt_tokens": 1052,
+              "completion_tokens_details": {
+                "reasoning_tokens": 1
+              },
+              "decode_tps": null,
+              "total_tps": 0.565823150003011,
+              "finish_reason": "length",
+              "error": null,
+              "peak_phys_mb_run": null,
+              "peak_phys_gb_run": null,
+              "swap_start_mb": 1151.81,
+              "swap_end_mb": 1151.81,
+              "swap_delta_mb": 0.0,
+              "run": 4,
+              "discarded": false
+            },
+            {
+              "ttft_s": 1.7576894590165466,
+              "decode_s": 0.0,
+              "elapsed_s": 1.7577320840209723,
+              "completion_tokens": 1,
+              "prompt_tokens": 1052,
+              "completion_tokens_details": {
+                "reasoning_tokens": 1
+              },
+              "decode_tps": null,
+              "total_tps": 0.5689149154701716,
+              "finish_reason": "length",
+              "error": null,
+              "peak_phys_mb_run": null,
+              "peak_phys_gb_run": null,
+              "swap_start_mb": 1151.81,
+              "swap_end_mb": 1151.81,
+              "swap_delta_mb": 0.0,
+              "run": 5,
+              "discarded": false
+            }
+          ],
+          "summary": {
+            "runs": 5,
+            "ok": 5,
+            "errors": 0,
+            "ttft_s": {
+              "median": 1.769883209024556,
+              "mean": 1.7690391004085542,
+              "min": 1.7576894590165466,
+              "max": 1.777501416974701
+            },
+            "decode_s": {
+              "median": 0.0,
+              "mean": 0.0,
+              "min": 0.0,
+              "max": 0.0
+            },
+            "elapsed_s": {
+              "median": 1.7699272090103477,
+              "mean": 1.769084167201072,
+              "min": 1.7577320840209723,
+              "max": 1.7775505420286208
+            },
+            "completion_tokens": {
+              "median": 1,
+              "mean": 1.0,
+              "min": 1,
+              "max": 1
+            }
+          }
+        },
+        {
+          "label": "prefill_8k",
+          "prompt": "bench/decode_bench/prompts/prefill_8k.txt",
+          "prompt_sha256": "99b33287408544f4c9f2343ea6bb4dc22f5fab1b793b48b791baae8c708a5b85",
+          "prompt_chars": 43411,
+          "prefill_nonce": true,
+          "max_tokens": 1,
+          "runs": [
+            {
+              "error": "HTTPError: HTTP Error 400: Bad Request",
+              "peak_phys_mb_run": null,
+              "peak_phys_gb_run": null,
+              "swap_start_mb": 1151.81,
+              "swap_end_mb": 1151.81,
+              "swap_delta_mb": 0.0,
+              "run": 0,
+              "discarded": true
+            },
+            {
+              "error": "HTTPError: HTTP Error 400: Bad Request",
+              "peak_phys_mb_run": null,
+              "peak_phys_gb_run": null,
+              "swap_start_mb": 1151.81,
+              "swap_end_mb": 1151.81,
+              "swap_delta_mb": 0.0,
+              "run": 1,
+              "discarded": false
+            },
+            {
+              "error": "HTTPError: HTTP Error 400: Bad Request",
+              "peak_phys_mb_run": null,
+              "peak_phys_gb_run": null,
+              "swap_start_mb": 1151.81,
+              "swap_end_mb": 1151.81,
+              "swap_delta_mb": 0.0,
+              "run": 2,
+              "discarded": false
+            },
+            {
+              "error": "HTTPError: HTTP Error 400: Bad Request",
+              "peak_phys_mb_run": null,
+              "peak_phys_gb_run": null,
+              "swap_start_mb": 1151.81,
+              "swap_end_mb": 1151.81,
+              "swap_delta_mb": 0.0,
+              "run": 3,
+              "discarded": false
+            },
+            {
+              "error": "HTTPError: HTTP Error 400: Bad Request",
+              "peak_phys_mb_run": null,
+              "peak_phys_gb_run": null,
+              "swap_start_mb": 1151.81,
+              "swap_end_mb": 1151.81,
+              "swap_delta_mb": 0.0,
+              "run": 4,
+              "discarded": false
+            },
+            {
+              "error": "HTTPError: HTTP Error 400: Bad Request",
+              "peak_phys_mb_run": null,
+              "peak_phys_gb_run": null,
+              "swap_start_mb": 1151.81,
+              "swap_end_mb": 1151.81,
+              "swap_delta_mb": 0.0,
+              "run": 5,
+              "discarded": false
+            }
+          ],
+          "summary": {
+            "runs": 5,
+            "ok": 0,
+            "errors": 5
+          }
+        },
+        {
+          "label": "prefill_32k",
+          "prompt": "bench/decode_bench/prompts/prefill_32k.txt",
+          "prompt_sha256": "c4e828e8f103489ff7c495a78092e1f2d02410176c7bd7599ce5e985475dc8fe",
+          "prompt_chars": 173668,
+          "prefill_nonce": true,
+          "max_tokens": 1,
+          "runs": [
+            {
+              "error": "HTTPError: HTTP Error 400: Bad Request",
+              "peak_phys_mb_run": null,
+              "peak_phys_gb_run": null,
+              "swap_start_mb": 1151.81,
+              "swap_end_mb": 1151.81,
+              "swap_delta_mb": 0.0,
+              "run": 0,
+              "discarded": true
+            },
+            {
+              "error": "HTTPError: HTTP Error 400: Bad Request",
+              "peak_phys_mb_run": null,
+              "peak_phys_gb_run": null,
+              "swap_start_mb": 1151.81,
+              "swap_end_mb": 1151.81,
+              "swap_delta_mb": 0.0,
+              "run": 1,
+              "discarded": false
+            },
+            {
+              "error": "HTTPError: HTTP Error 400: Bad Request",
+              "peak_phys_mb_run": null,
+              "peak_phys_gb_run": null,
+              "swap_start_mb": 1151.81,
+              "swap_end_mb": 1151.81,
+              "swap_delta_mb": 0.0,
+              "run": 2,
+              "discarded": false
+            },
+            {
+              "error": "HTTPError: HTTP Error 400: Bad Request",
+              "peak_phys_mb_run": null,
+              "peak_phys_gb_run": null,
+              "swap_start_mb": 1151.81,
+              "swap_end_mb": 1151.81,
+              "swap_delta_mb": 0.0,
+              "run": 3,
+              "discarded": false
+            },
+            {
+              "error": "HTTPError: HTTP Error 400: Bad Request",
+              "peak_phys_mb_run": null,
+              "peak_phys_gb_run": null,
+              "swap_start_mb": 1151.81,
+              "swap_end_mb": 1151.81,
+              "swap_delta_mb": 0.0,
+              "run": 4,
+              "discarded": false
+            },
+            {
+              "error": "HTTPError: HTTP Error 400: Bad Request",
+              "peak_phys_mb_run": null,
+              "peak_phys_gb_run": null,
+              "swap_start_mb": 1151.81,
+              "swap_end_mb": 1151.81,
+              "swap_delta_mb": 0.0,
+              "run": 5,
+              "discarded": false
+            }
+          ],
+          "summary": {
+            "runs": 5,
+            "ok": 0,
+            "errors": 5
+          }
+        }
+      ]
+    }
+  ],
+  "memory": {
+    "server_pid": 67210,
+    "peak_phys_gb": 2.220703125,
+    "swap_start_mb": 1151.81,
+    "swap_end_mb": 1151.81,
+    "swap_delta_mb": 0.0,
+    "swap_delta_zero": true,
+    "peak_phys_source": "/usr/bin/footprint phys_footprint_peak",
+    "server_pid_source": "V16a direct launch wrapper (server /health does not expose pid)"
+  },
+  "v16a_protocol": {
+    "machine_cold": true,
+    "pre_arm_cooldown_s": 480,
+    "service_mode": "direct_release_binary",
+    "backend": "metal",
+    "mtp_depth": 2,
+    "pack": "/Users/shibuka/.cache/llm-homelab/pack-aligned",
+    "context_limit": 2048,
+    "on_ac": true,
+    "startup_s": 0.824096833,
+    "banner_startup_s": 0.162,
+    "long_context_ttft": "n/d — cap 2048 (T-IDX not ready)"
+  }
+}
