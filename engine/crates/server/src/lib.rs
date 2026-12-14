@@ -146,12 +146,29 @@ impl ChatCodec for Qwen4ChatEncoder {
 pub struct HealthResponse {
     pub ok: bool,
     pub model: String,
+    /// Teto efetivo de prompt + geração aceito agora.
+    pub context_limit: usize,
+    /// O que foi pedido em `LLMH_KV_CAP` (pode ser maior que o efetivo).
+    pub kv_cap_requested: usize,
+    /// Indexer QSA ligado (`LLMH_QSA_INDEXER=1`).
+    pub indexer: bool,
+    /// Blocos que a seleção pode escolher por consulta (`budget / ratio`).
+    pub indexer_block_topk: Option<usize>,
 }
 
 async fn health(State(state): State<AppState>) -> Json<HealthResponse> {
+    let cap = state.engine.context_cap();
     Json(HealthResponse {
         ok: true,
         model: state.model,
+        context_limit: state.engine.context_limit(),
+        kv_cap_requested: cap.requested,
+        indexer: cap.indexer,
+        indexer_block_topk: if cap.indexer {
+            Some(model::qsa_indexer::IndexerConfig::default().block_topk())
+        } else {
+            None
+        },
     })
 }
 

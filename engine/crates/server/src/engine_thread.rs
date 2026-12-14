@@ -16,6 +16,81 @@ use crate::detok::IncrementalDetok;
 
 pub const SERVER_CONTEXT_LIMIT: usize = 2048;
 
+/// Teto do kernel de atenção hoje (o cache da QSA é alocado até este valor).
+/// A IDXb é quem levanta este teto; a IDXa só torna o cap configurável.
+pub const KERNEL_CONTEXT_LIMIT: usize = SERVER_CONTEXT_LIMIT;
+
+/// Cap de contexto do servidor (IDXa): configurável por ambiente.
+///
+/// `LLMH_KV_CAP` pede o teto desejado. Um teto acima de [`SERVER_CONTEXT_LIMIT`]
+/// só é aceito com o indexer ligado (`LLMH_QSA_INDEXER=1`); sem ele o processo
+/// recusa no arranque com erro claro, em vez de aceitar o pedido e falhar
+/// depois dentro do kernel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ContextCap {
+    pub requested: usize,
+    pub indexer: bool,
+}
+
+impl Default for ContextCap {
+    fn default() -> Self {
+        Self {
+            requested: SERVER_CONTEXT_LIMIT,
+            indexer: false,
+        }
+    }
+}
+
+impl ContextCap {
+    /// Lê `LLMH_KV_CAP` e `LLMH_QSA_INDEXER` do ambiente.
+    pub fn from_env() -> Result<Self, String> {
+        let cap = std::env::var("LLMH_KV_CAP").ok();
+        let indexer = std::env::var("LLMH_QSA_INDEXER").ok();
+        Self::parse(cap.as_deref(), indexer.as_deref())
+    }
+
+    /// Validação pura, sem ambiente (usada pelos testes).
+    pub fn parse(cap: Option<&str>, indexer: Option<&str>) -> Result<Self, String> {
+        let requested = match cap {
+            None | Some("") => SERVER_CONTEXT_LIMIT,
+            Some(raw) => {
+                let value: usize = raw
+                    .trim()
+                    .parse()
+                    .map_err(|_| format!("LLMH_KV_CAP inválido: {raw:?} não é um número"))?;
+                if value == 0 {
+                    return Err("LLMH_KV_CAP=0 não faz sentido: use pelo menos 1".to_string());
+                }
+                value
+            }
+        };
+        let indexer = match indexer {
+            None | Some("") | Some("0") => false,
+            Some("1") => true,
+            Some(other) => {
+                return Err(format!(
+                    "LLMH_QSA_INDEXER inválido: {other:?} (use 1 para ligar)"
+                ));
+            }
+        };
+        if requested > SERVER_CONTEXT_LIMIT && !indexer {
+            return Err(format!(
+                "LLMH_KV_CAP={requested} passa do teto atual de {SERVER_CONTEXT_LIMIT} tokens e o indexer QSA está desligado. Ligue com LLMH_QSA_INDEXER=1 (trilha T-IDX) ou reduza o cap."
+            ));
+        }
+        Ok(Self { requested, indexer })
+    }
+
+    /// Teto efetivo: o pedido, o que o motor suporta e o teto do kernel.
+    ///
+    /// Com o indexer ligado o pedido pode ir além do kernel, mas o efetivo
+    /// continua preso a [`KERNEL_CONTEXT_LIMIT`] até a IDXb levantar o teto.
+    /// `/health` mostra os dois valores para a diferença ficar visível.
+    pub fn effective_limit(&self, engine_max: usize) -> usize {
+        engine_max.min(self.requested).min(KERNEL_CONTEXT_LIMIT)
+    }
+}
+
 type SpecBoxSlot = Arc<Mutex<Option<Box<dyn SpecLmEngine>>>>;
 
 fn spec_registry() -> &'static Mutex<HashMap<usize, SpecBoxSlot>> {
@@ -205,6 +280,7 @@ pub struct EngineHandle {
     sender: mpsc::SyncSender<EngineJob>,
     busy: Arc<AtomicBool>,
     context_limit: usize,
+    context_cap: ContextCap,
 }
 
 impl EngineHandle {
@@ -224,7 +300,15 @@ impl EngineHandle {
     }
 
     fn start_slot(mut engine: EngineSlot) -> std::io::Result<Self> {
-        let context_limit = engine.max_context().min(SERVER_CONTEXT_LIMIT);
+        let context_cap = ContextCap::from_env()
+            .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidInput, error))?;
+        let context_limit = context_cap.effective_limit(engine.max_context());
+        if context_cap.requested > context_limit {
+            eprintln!(
+                "aviso: LLMH_KV_CAP={} limitado a {context_limit} tokens (teto do kernel até a IDXb)",
+                context_cap.requested
+            );
+        }
         // A channel slot prevents an unbounded queue. The atomic permit is the
         // actual admission control, including while the worker owns a request.
         let (sender, receiver) = mpsc::sync_channel::<EngineJob>(1);
@@ -240,11 +324,16 @@ impl EngineHandle {
             sender,
             busy,
             context_limit,
+            context_cap,
         })
     }
 
     pub fn context_limit(&self) -> usize {
         self.context_limit
+    }
+
+    pub fn context_cap(&self) -> ContextCap {
+        self.context_cap
     }
 
     pub fn try_generate(
@@ -432,4 +521,47 @@ fn generate_spec(
         .blocking_send(EngineEvent::Finished(output))
         .map_err(|_| anyhow!("stream receiver disconnected"))?;
     Ok(())
+}
+
+#[cfg(test)]
+mod context_cap_tests {
+    use super::{ContextCap, KERNEL_CONTEXT_LIMIT, SERVER_CONTEXT_LIMIT};
+
+    #[test]
+    fn default_is_the_kernel_limit_without_indexer() {
+        let cap = ContextCap::parse(None, None).expect("padrão");
+        assert_eq!(cap.requested, SERVER_CONTEXT_LIMIT);
+        assert!(!cap.indexer);
+        assert_eq!(cap.effective_limit(65_536), SERVER_CONTEXT_LIMIT);
+    }
+
+    #[test]
+    fn a_larger_cap_requires_the_indexer() {
+        let error = ContextCap::parse(Some("8192"), None).expect_err("sem indexer deve recusar");
+        assert!(
+            error.contains("LLMH_QSA_INDEXER=1"),
+            "mensagem precisa dizer o que ligar: {error}"
+        );
+        let error = ContextCap::parse(Some("8192"), Some("0")).expect_err("desligado recusa");
+        assert!(error.contains("LLMH_QSA_INDEXER=1"), "mensagem clara: {error}");
+    }
+
+    #[test]
+    fn a_larger_cap_is_held_at_the_kernel_limit_until_idxb() {
+        let cap = ContextCap::parse(Some("8192"), Some("1")).expect("indexer ligado");
+        assert_eq!(cap.requested, 8192);
+        assert!(cap.indexer);
+        // O kernel ainda só aloca até 2048: o efetivo não passa daí.
+        assert_eq!(cap.effective_limit(65_536), KERNEL_CONTEXT_LIMIT);
+        assert_eq!(ContextCap::parse(Some("1024"), Some("1")).unwrap().effective_limit(65_536), 1024);
+        // O motor também limita: o menor vence.
+        assert_eq!(ContextCap::parse(Some("1024"), None).unwrap().effective_limit(512), 512);
+    }
+
+    #[test]
+    fn invalid_values_are_refused() {
+        assert!(ContextCap::parse(Some("abc"), None).is_err());
+        assert!(ContextCap::parse(Some("0"), None).is_err());
+        assert!(ContextCap::parse(None, Some("sim")).is_err());
+    }
 }

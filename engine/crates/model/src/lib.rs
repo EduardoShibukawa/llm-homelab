@@ -21,6 +21,7 @@ pub mod ple;
 pub mod precision;
 pub mod qlinear;
 pub mod qsa;
+pub mod qsa_indexer;
 pub mod real_forward;
 pub mod rope;
 pub mod sampler;
