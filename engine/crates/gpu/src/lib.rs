@@ -57,6 +57,7 @@ pub mod k_dense;
 pub mod k_elem;
 pub mod k_fused;
 pub mod k_gather;
+pub mod k_index;
 pub mod k_gdn;
 pub mod k_qmm;
 pub mod k_qmv;

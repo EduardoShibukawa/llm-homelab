@@ -1775,6 +1775,7 @@ pub fn kernel_source() -> String {
         crate::k_gdn::KERNEL_SOURCE,
         crate::blk_gdn::REC_KERNEL_SOURCE,
         crate::k_attn::KERNEL_SOURCE,
+        crate::k_index::KERNEL_SOURCE,
         crate::k_qmv_wide::KERNEL_SOURCE,
         crate::blk_ple::KERNEL_SOURCE,
         crate::blk_top::KERNEL_SOURCE,
@@ -1824,6 +1825,9 @@ mod tests {
             crate::blk_moe::KERNEL_COMBINE,
             crate::blk_top::KERNEL_ARGMAX_REDUCE,
             crate::k_qmv::KERNEL_FAST_Q8,
+            crate::k_index::KERNEL_POOL,
+            crate::k_index::KERNEL_SCORE,
+            crate::k_index::KERNEL_TOPK,
         ] {
             assert_eq!(
                 source.matches(&format!("kernel void {name}(")).count(),
