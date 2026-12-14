@@ -10,7 +10,7 @@
 - **Emendas revisadas pelo owner (2026-12-14):** E5, E6 e E8/E8.1 **aprovadas**; a regra da E8 foi aplicada às seis métricas perf criadas depois (eps de 1,25% do best). Ver `docs/tasks/_runner/DECISIONS.md`.
 - **V17 fechada (juiz PASS):** chunk do prefill 512 → 1024. TTFT 1K **1,1880 s** (juiz: 1,1967 s) contra meta de 1,25 s; prefill **861,9 tok/s** de 785,3. Servidor MTP depth 2: TTFT 1,614 s, decode 100,54 tok/s, `Δswap = 0`. `ratchet.json` promovido (eps = 1,25%).
 - **V18 fechada (memória):** `QsaWorkspace::new_prefill` (o scratch de 2-pass do prefill caiu de 2048 para 64 MiB), capacidade `min(rows, chunk)` e pool da arena em 1,5×. Pico de `phys_footprint` do servidor no mesmo pedido: **2637 → 2313 MB** (−324 MB). Gate `v12_prefill` 5/5, workspace 74 suítes ok, 1K mediana **1,1807 s**. Ver `docs/tasks/_worker_reports/V18.md`.
-- **V16a re-rodada:** decode `off` **99,99 tok/s** (V16a 98,98), `thinking high` 95,75, TTFT 1K 1,737 s. `peak_phys_gb` **2,282** contra 2,2207 do best = +2,8% (workspace do chunk 1024 usa 700 MiB); precisa de decisão do owner ou de cortar o MoE.
+- **V16a re-rodada:** decode `off` **99,99 tok/s** (V16a 98,98), `thinking high` 95,75, TTFT 1K 1,737 s. `peak_phys_gb` **2,282** aceito pelo owner como novo best (troca: −8,9% de TTFT, +1% de decode off, +2,8% de pico; workspace do chunk 1024 usa 700 MiB). Ver `DECISIONS.md` e `bench_V18_mem.json`.
 - **Lacunas que ficam:** o aliasing foi medido e rejeitado (números idênticos, pico 42 MB pior); chunk 2048 não rende; sobrepor CPU/GPU tem teto medido de 3% (36 ms); cap de 2.048 tokens e TTFT 8K/32K/65K n/d → trilha **T-IDX** (IDXa indexer QSA + cap configurável).
 - **Caminho rápido:** `cargo test --workspace` no `engine/` e `python3 docs/tasks/_runner/ratchet.py check`.
 

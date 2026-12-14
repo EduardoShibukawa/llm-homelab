@@ -1,0 +1,27 @@
+{
+  "slice": "V18",
+  "date": "2026-12-14",
+  "machine": "05f31e0b530b",
+  "note": "Braço V16a re-rodado com o código da V18, mesmo protocolo do gate. O owner aceitou o novo best de memória: o chunk de 1024 tokens troca 2,8% de pico por 8,9% de TTFT.",
+  "protocol": {
+    "server": "engine/target/release/serve",
+    "env": "LLMH_BACKEND=metal LLMH_MTP_DEPTH=2",
+    "bench": "python3 bench/decode_bench.py --base-url http://127.0.0.1:8000/v1 --mode all --variant both --runs 6",
+    "memory": "/usr/bin/footprint -p <pid> ao final da rodada (phys_footprint_peak)",
+    "mtplx": "parado durante a rodada",
+    "artifact": "docs/tasks/TASK-003-artifacts/bench_V18_v16a_check.json"
+  },
+  "metrics": {
+    "V16a.peak_phys_gb": 2.2822265625,
+    "V16a.decode_bench.off_tok_s": 99.99,
+    "V16a.decode_bench.thinking_high_tok_s": 95.75,
+    "V16a.ttft_1k_off_s": 1.737,
+    "V16a.ttft_1k_thinking_s": 1.713
+  },
+  "comparison": {
+    "V16a.peak_phys_gb": 2.220703125,
+    "delta_gb": 0.0615234375,
+    "delta_pct": 2.77,
+    "cause": "PrefillWorkspace em 1024 linhas usa 700,59 MiB contra ~350 em 512; não é folga de pool (três políticas testadas ficaram piores)."
+  }
+}

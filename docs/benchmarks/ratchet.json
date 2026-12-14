@@ -1959,7 +1959,7 @@
       "direction": "min",
       "eps": 0.0,
       "kind": "path",
-      "file": "docs/tasks/TASK-003-artifacts/bench_V16a.json",
+      "file": "docs/tasks/TASK-003-artifacts/bench_V18_mem.json",
       "path": [
         "metrics",
         "V16a.peak_phys_gb"
@@ -1967,12 +1967,20 @@
       "scope": "machine",
       "by_machine": {
         "05f31e0b530b": {
-          "best": 2.220703125,
-          "history": []
+          "best": 2.2822265625,
+          "history": [
+            {
+              "date": "2026-12-14T16:10",
+              "from": 2.220703125,
+              "to": 2.2822265625,
+              "rebase": "V18: owner aceitou o pico do chunk 1024 (troca de 2,8% de memória por 8,9% de TTFT). Não é desperdício de pool: o workspace usa 700,59 MiB em vez de ~350."
+            }
+          ]
         }
       },
       "kind_class": "correctness",
-      "best_global_informational": 2.220703125
+      "best_global_informational": 2.2822265625,
+      "eps_note": "Owner (2026-12-14): pico aceito como novo best. eps 0 mantido; queda continua sendo melhoria, aumento volta a ser regressão."
     },
     {
       "name": "V16a.startup_s",
