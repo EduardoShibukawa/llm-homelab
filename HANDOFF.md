@@ -169,10 +169,13 @@ Criar um inference engine próprio (Rust + Metal/MSL) para Apple Silicon (M3 Max
 - Prefill também usa a atenção esparsa quando o indexer está ligado.
 - `/health` reporta `context_limit=8192`, `kv_cap_requested`, `indexer=true`,
   `indexer_block_topk=512`.
-- Medição real: prefill de 8K completa em ~408 s (caminho serial, sem plano
-  fundido). O plano pré-resolvido não é usado com o indexer ligado porque os
-  kernels esparsos não têm máscara de leitura/escrita nem fusão; o próximo
-  passo é adaptar `kernel_rw_mask`/fusão para `k_attn_sparse` e os kernels do
-  indexer, ou medir o ganho da fusão.
-- Teste `tests/idxb_sparse.rs`: atenção esparsa vs densa em 96 passos, rel_l2
-  3,6e-3. `cargo test --workspace` = 78 suítes ok; ratchet OK.
+- Juiz IDXc: VERDICT FAIL (3 bugs criticos: BufView::rebind offset absoluto
+  corrompia Arena; RoPE=0 no pooling incremental; stride mismatch em
+  block_ids/valid). Corrigidos em IDXc-fix (commit cc825e6).
+- Plano fundido reativado com indexer ligado (PlanConcurrent): 2112->956
+  dispatches, 0 unknown_kernels, 70 pos_patches exatos, bit-exato vs
+  LegacySerial (rel_l2=0 em 40 tokens).
+- Medição real: prefill 8K caiu de ~408 s para 302,9 s (-25,8%); 1K 21,8 s
+  (vs 28,4 s). Texto coerente, sem NaN.
+- Testes: `idxb_sparse.rs` rel_l2 3,633e-3; `idxc_plan.rs` (novo) valida
+  plano fundido vs serial. `cargo test --workspace` = 79 suites ok; ratchet OK.
