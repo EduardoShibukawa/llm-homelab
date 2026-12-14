@@ -248,11 +248,26 @@ fn v18_workspace_bytes() -> Result<()> {
         let mut arena = Arena::new(&ctx.device);
         let ws = PrefillWorkspace::new(&mut arena, cap)?;
         println!(
-            "WS   cap={cap:<5} high_water={:8.2} MiB reserved={:8.2} MiB qsa_capacity={}",
-            arena.high_water_bytes() as f64 / MIB,
+            "WS   cap={cap:<5} usado={:8.2} MiB reservado={:8.2} MiB pools={} qsa_capacity={}",
+            arena.bytes_used() as f64 / MIB,
             arena.bytes_reserved() as f64 / MIB,
+            arena.pool_count(),
             ws.qsa_workspace.capacity(),
         );
+    }
+    // Detalhe por subsistema em cap = 1024.
+    const CAP: usize = PREFILL_CHUNK;
+    let mut a = Arena::new(&ctx.device);
+    let _ = PrefillWorkspace::new(&mut a, CAP)?;
+    println!("TOTAL cap={CAP}: usado={:.2} MiB", a.bytes_used() as f64 / MIB);
+    for label in ["hc", "hc_out", "qsa"] {
+        let mut ar = Arena::new(&ctx.device);
+        match label {
+            "hc" => drop(gpu::blk_hc::HcWorkspace::new(&mut ar, CAP, HIDDEN, 4, 256)?),
+            "hc_out" => drop(HcOutputs::new(&mut ar, CAP, HIDDEN, 4)?),
+            _ => drop(gpu::blk_qsa::QsaWorkspace::new_prefill(&mut ar, CAP)?),
+        }
+        println!("  {label:<7} usado={:8.2} MiB", ar.bytes_used() as f64 / MIB);
     }
     let mut arena = Arena::new(&ctx.device);
     let qsa_antigo = gpu::blk_qsa::QsaWorkspace::new(&mut arena, PREFILL_CHUNK)?;
