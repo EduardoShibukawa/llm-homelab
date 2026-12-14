@@ -1,5 +1,5 @@
 {
-  "description": "Ratchet de m\u00e9tricas do engine Rust Qwen4 (Emenda E1/E2). 'best' \u00e9 o limite atual: nunca piorar, sempre melhorar. Ponto de partida = piso do MLX (P3) e resultados aprovados por juiz. Atualizar s\u00f3 com `ratchet.py update` ap\u00f3s gate+juiz verdes. TODAS as m\u00e9tricas bloqueiam s\u00f3 contra o best DA M\u00c1QUINA (by_machine[id]); best_global_informational (melhor entre m\u00e1quinas) nunca bloqueia (E2.2). kind_class: perf|correctness. Bests de desempenho s\u00f3 sobem medidos na tomada (AC).",
+  "description": "Ratchet de métricas do engine Rust Qwen4 (Emenda E1/E2). 'best' é o limite atual: nunca piorar, sempre melhorar. Ponto de partida = piso do MLX (P3) e resultados aprovados por juiz. Atualizar só com `ratchet.py update` após gate+juiz verdes. TODAS as métricas bloqueiam só contra o best DA MÁQUINA (by_machine[id]); best_global_informational (melhor entre máquinas) nunca bloqueia (E2.2). kind_class: perf|correctness. Bests de desempenho só sobem medidos na tomada (AC).",
   "metrics": [
     {
       "name": "S5a.P3.mean_kl_eligible_vs_mlx",
@@ -20,7 +20,7 @@
           "history": [
             {
               "date": "2026-12-11T19:45",
-              "rebase": "Emenda E1.2: base mudou de todas as posi\u00e7\u00f5es (0.172821) para posi\u00e7\u00f5es eleg\u00edveis; mesmo forward, sem piora",
+              "rebase": "Emenda E1.2: base mudou de todas as posições (0.172821) para posições elegíveis; mesmo forward, sem piora",
               "from": 0.172821,
               "to": 0.1777126187962956
             }
@@ -186,7 +186,7 @@
       },
       "kind_class": "perf",
       "best_global_informational": 0.6224932773125001,
-      "eps_note": "Emenda E8 (12-13): 1,25% deriva de m\u00e1quina (A/B c\u00f3digo id\u00eantico)"
+      "eps_note": "Emenda E8 (12-13): 1,25% deriva de máquina (A/B código idêntico)"
     },
     {
       "name": "S6d.api.greedy_matched_tokens",
@@ -233,7 +233,7 @@
       },
       "kind_class": "perf",
       "best_global_informational": 0.049435416,
-      "eps_note": "Emenda E8 (12-13): 1,25% deriva de m\u00e1quina (A/B c\u00f3digo id\u00eantico)"
+      "eps_note": "Emenda E8 (12-13): 1,25% deriva de máquina (A/B código idêntico)"
     },
     {
       "name": "S7b.api.get_weather_smoke",
@@ -276,7 +276,7 @@
       },
       "kind_class": "perf",
       "best_global_informational": 1.57816579993937,
-      "eps_note": "Emenda E8 (12-13): 1,25% deriva de m\u00e1quina (A/B c\u00f3digo id\u00eantico)"
+      "eps_note": "Emenda E8 (12-13): 1,25% deriva de máquina (A/B código idêntico)"
     },
     {
       "name": "S8.Bf16Emu.prefill_tok_s_P3",
@@ -299,7 +299,7 @@
       },
       "kind_class": "perf",
       "best_global_informational": 4.08034742017042,
-      "eps_note": "Emenda E8 (12-13): 1,25% deriva de m\u00e1quina (A/B c\u00f3digo id\u00eantico)"
+      "eps_note": "Emenda E8 (12-13): 1,25% deriva de máquina (A/B código idêntico)"
     },
     {
       "name": "S8.Bf16Emu.startup_s",
@@ -322,7 +322,7 @@
       },
       "kind_class": "perf",
       "best_global_informational": 0.006048833,
-      "eps_note": "Emenda E8 (12-13): 1,25% deriva de m\u00e1quina (A/B c\u00f3digo id\u00eantico)"
+      "eps_note": "Emenda E8 (12-13): 1,25% deriva de máquina (A/B código idêntico)"
     },
     {
       "name": "S8.Bf16Emu.peak_rss_gb",
@@ -345,7 +345,7 @@
       },
       "kind_class": "perf",
       "best_global_informational": 13.724368896,
-      "eps_note": "Emenda E8 (12-13): 1,25% deriva de m\u00e1quina (A/B c\u00f3digo id\u00eantico)"
+      "eps_note": "Emenda E8 (12-13): 1,25% deriva de máquina (A/B código idêntico)"
     },
     {
       "name": "S8.F32.decode_tok_s",
@@ -368,7 +368,7 @@
       },
       "kind_class": "perf",
       "best_global_informational": 2.0559770842418414,
-      "eps_note": "Emenda E8 (12-13): 1,25% deriva de m\u00e1quina (A/B c\u00f3digo id\u00eantico)"
+      "eps_note": "Emenda E8 (12-13): 1,25% deriva de máquina (A/B código idêntico)"
     },
     {
       "name": "S8.F32.prefill_tok_s_P3",
@@ -391,7 +391,7 @@
       },
       "kind_class": "perf",
       "best_global_informational": 2.2766196308690674,
-      "eps_note": "Emenda E8 (12-13): 1,25% deriva de m\u00e1quina (A/B c\u00f3digo id\u00eantico)"
+      "eps_note": "Emenda E8 (12-13): 1,25% deriva de máquina (A/B código idêntico)"
     },
     {
       "name": "S8.F32.startup_s",
@@ -414,7 +414,7 @@
       },
       "kind_class": "perf",
       "best_global_informational": 0.0066165,
-      "eps_note": "Emenda E8 (12-13): 1,25% deriva de m\u00e1quina (A/B c\u00f3digo id\u00eantico)"
+      "eps_note": "Emenda E8 (12-13): 1,25% deriva de máquina (A/B código idêntico)"
     },
     {
       "name": "S8.F32.peak_rss_gb",
@@ -437,7 +437,7 @@
       },
       "kind_class": "perf",
       "best_global_informational": 13.812498432,
-      "eps_note": "Emenda E8 (12-13): 1,25% deriva de m\u00e1quina (A/B c\u00f3digo id\u00eantico)"
+      "eps_note": "Emenda E8 (12-13): 1,25% deriva de máquina (A/B código idêntico)"
     },
     {
       "name": "S1.max_rel_l2",
@@ -709,7 +709,7 @@
       },
       "kind_class": "perf",
       "best_global_informational": 0.206993,
-      "eps_note": "Emenda E8 (12-13): 1,25% deriva de m\u00e1quina (A/B c\u00f3digo id\u00eantico)"
+      "eps_note": "Emenda E8 (12-13): 1,25% deriva de máquina (A/B código idêntico)"
     },
     {
       "name": "V0.gemv_spike_real_gbps",
@@ -730,7 +730,7 @@
       },
       "kind_class": "perf",
       "best_global_informational": 341.75944596136884,
-      "eps_note": "Emenda E8 (12-13): 1,25% deriva de m\u00e1quina (A/B c\u00f3digo id\u00eantico)"
+      "eps_note": "Emenda E8 (12-13): 1,25% deriva de máquina (A/B código idêntico)"
     },
     {
       "name": "V0.nocopy_rss_delta_bytes",
@@ -751,7 +751,7 @@
       },
       "kind_class": "perf",
       "best_global_informational": 32768.0,
-      "eps_note": "Emenda E8 (12-13): 1,25% deriva de m\u00e1quina (A/B c\u00f3digo id\u00eantico)"
+      "eps_note": "Emenda E8 (12-13): 1,25% deriva de máquina (A/B código idêntico)"
     },
     {
       "name": "V13a.mtp.draft1_top1_vs_mtplx",
@@ -763,7 +763,7 @@
       ],
       "direction": "max",
       "eps": 1e-06,
-      "note": "Concord\u00e2ncia de top-1 dos logits de draft depth 1 (teacher-forced, P3, 156 posi\u00e7\u00f5es) contra a captura MTPLX eager, nas 139 posi\u00e7\u00f5es eleg\u00edveis (margem >= 2 ULP bf16). Piso da fatia: 0.97.",
+      "note": "Concordância de top-1 dos logits de draft depth 1 (teacher-forced, P3, 156 posições) contra a captura MTPLX eager, nas 139 posições elegíveis (margem >= 2 ULP bf16). Piso da fatia: 0.97.",
       "scope": "machine",
       "by_machine": {
         "05f31e0b530b": {
@@ -784,7 +784,7 @@
       ],
       "direction": "min",
       "eps": 1e-06,
-      "note": "KL m\u00e9dio (refer\u00eancia -> candidato) dos logits de draft depth 1 teacher-forced contra a captura MTPLX eager. Limite da fatia: 1e-2.",
+      "note": "KL médio (referência -> candidato) dos logits de draft depth 1 teacher-forced contra a captura MTPLX eager. Limite da fatia: 1e-2.",
       "scope": "machine",
       "by_machine": {
         "05f31e0b530b": {
@@ -814,7 +814,7 @@
       },
       "kind_class": "perf",
       "best_global_informational": 13.101190450556931,
-      "eps_note": "Emenda E8 (12-13): 1,25% deriva de m\u00e1quina (A/B c\u00f3digo id\u00eantico)"
+      "eps_note": "Emenda E8 (12-13): 1,25% deriva de máquina (A/B código idêntico)"
     },
     {
       "name": "V4a.dense_gemv_8192x256_gbps",
@@ -835,7 +835,7 @@
       },
       "kind_class": "perf",
       "best_global_informational": 320.22494565153477,
-      "eps_note": "Emenda E8 (12-13): 1,25% deriva de m\u00e1quina (A/B c\u00f3digo id\u00eantico)"
+      "eps_note": "Emenda E8 (12-13): 1,25% deriva de máquina (A/B código idêntico)"
     },
     {
       "name": "V4a.dense_parity_worst_mismatch_frac",
@@ -876,14 +876,14 @@
               "date": "2026-12-13T12:00",
               "from": 400.6289818142455,
               "to": 397.9214908999424,
-              "note": "Emenda E6: custo medido da corre\u00e7\u00e3o de FMA/WAR (V14); rebase"
+              "note": "Emenda E6: custo medido da correção de FMA/WAR (V14); rebase"
             }
           ]
         }
       },
       "kind_class": "perf",
       "best_global_informational": 397.9214908999424,
-      "eps_note": "Emenda E8 (12-13): 1,25% deriva de m\u00e1quina (A/B c\u00f3digo id\u00eantico)"
+      "eps_note": "Emenda E8 (12-13): 1,25% deriva de máquina (A/B código idêntico)"
     },
     {
       "name": "V1.qmv_q4_8192x2048_gbps",
@@ -910,7 +910,7 @@
       },
       "kind_class": "perf",
       "best_global_informational": 279.4407483995391,
-      "eps_note": "Emenda E8 (12-13): 1,25% deriva de m\u00e1quina (A/B c\u00f3digo id\u00eantico)"
+      "eps_note": "Emenda E8 (12-13): 1,25% deriva de máquina (A/B código idêntico)"
     },
     {
       "direction": "max",
@@ -931,7 +931,7 @@
       },
       "kind_class": "perf",
       "best_global_informational": 253.56593558231015,
-      "eps_note": "Emenda E8 (12-13): 1,25% deriva de m\u00e1quina (A/B c\u00f3digo id\u00eantico)"
+      "eps_note": "Emenda E8 (12-13): 1,25% deriva de máquina (A/B código idêntico)"
     },
     {
       "name": "V8a.qmv_wide_m3_gbps",
@@ -958,7 +958,7 @@
       },
       "kind_class": "perf",
       "best_global_informational": 204.98824088079377,
-      "eps_note": "Emenda E8 (12-13): 1,25% deriva de m\u00e1quina (A/B c\u00f3digo id\u00eantico)"
+      "eps_note": "Emenda E8 (12-13): 1,25% deriva de máquina (A/B código idêntico)"
     },
     {
       "name": "V8a.qmv_wide_m3_q4_gbps",
@@ -985,7 +985,7 @@
       },
       "kind_class": "perf",
       "best_global_informational": 204.98824088079377,
-      "eps_note": "Emenda E8 (12-13): 1,25% deriva de m\u00e1quina (A/B c\u00f3digo id\u00eantico)"
+      "eps_note": "Emenda E8 (12-13): 1,25% deriva de máquina (A/B código idêntico)"
     },
     {
       "name": "V8a.qmv_wide_lm_head_m3_gbps",
@@ -1006,7 +1006,7 @@
       },
       "kind_class": "perf",
       "best_global_informational": 384.6569555807994,
-      "eps_note": "Emenda E8 (12-13): 1,25% deriva de m\u00e1quina (A/B c\u00f3digo id\u00eantico)"
+      "eps_note": "Emenda E8 (12-13): 1,25% deriva de máquina (A/B código idêntico)"
     },
     {
       "direction": "min",
@@ -1038,7 +1038,7 @@
       },
       "kind_class": "perf",
       "best_global_informational": 131.31246669217944,
-      "eps_note": "Emenda E8 (12-13): 1,25% deriva de m\u00e1quina (A/B c\u00f3digo id\u00eantico)"
+      "eps_note": "Emenda E8 (12-13): 1,25% deriva de máquina (A/B código idêntico)"
     },
     {
       "direction": "min",
@@ -1111,7 +1111,7 @@
       },
       "kind_class": "perf",
       "best_global_informational": 139.24995437264442,
-      "eps_note": "Emenda E8 (12-13): 1,25% deriva de m\u00e1quina (A/B c\u00f3digo id\u00eantico)"
+      "eps_note": "Emenda E8 (12-13): 1,25% deriva de máquina (A/B código idêntico)"
     },
     {
       "direction": "min",
@@ -1152,7 +1152,7 @@
       },
       "kind_class": "perf",
       "best_global_informational": 534.708,
-      "eps_note": "Emenda E8 (12-13): 1,25% deriva de m\u00e1quina (A/B c\u00f3digo id\u00eantico)"
+      "eps_note": "Emenda E8 (12-13): 1,25% deriva de máquina (A/B código idêntico)"
     },
     {
       "name": "V4b.top_head_us",
@@ -1173,7 +1173,7 @@
       },
       "kind_class": "perf",
       "best_global_informational": 1429.2499981820583,
-      "eps_note": "Emenda E8 (12-13): 1,25% deriva de m\u00e1quina (A/B c\u00f3digo id\u00eantico)"
+      "eps_note": "Emenda E8 (12-13): 1,25% deriva de máquina (A/B código idêntico)"
     },
     {
       "name": "V4b.top.rel_l2_vs_cpu",
@@ -1225,7 +1225,7 @@
       ],
       "direction": "min",
       "eps": 0.0,
-      "note": "informativo: GPU \u00d7 dumps MLX (global_prefill_logits)",
+      "note": "informativo: GPU × dumps MLX (global_prefill_logits)",
       "scope": "machine",
       "by_machine": {
         "05f31e0b530b": {
@@ -1275,7 +1275,7 @@
       },
       "kind_class": "perf",
       "best_global_informational": 348.4375192783773,
-      "eps_note": "Emenda E8 (12-13): 1,25% deriva de m\u00e1quina (A/B c\u00f3digo id\u00eantico)"
+      "eps_note": "Emenda E8 (12-13): 1,25% deriva de máquina (A/B código idêntico)"
     },
     {
       "name": "V5b.gdn.state_rel_l2_156",
@@ -1316,14 +1316,14 @@
               "date": "2026-12-13T07:10",
               "from": 51.0481912145854,
               "to": 65.71789306331867,
-              "note": "decode com fus\u00f5es (V11b); m\u00e9trica passa a ler bench_V11b.json"
+              "note": "decode com fusões (V11b); métrica passa a ler bench_V11b.json"
             }
           ]
         }
       },
       "kind_class": "perf",
       "best_global_informational": 65.71789306331867,
-      "eps_note": "Emenda E8 (12-13): 1,25% deriva de m\u00e1quina (A/B c\u00f3digo id\u00eantico)"
+      "eps_note": "Emenda E8 (12-13): 1,25% deriva de máquina (A/B código idêntico)"
     },
     {
       "direction": "min",
@@ -1424,7 +1424,7 @@
       },
       "kind_class": "perf",
       "best_global_informational": 0.264978432,
-      "eps_note": "Emenda E8 (12-13): 1,25% deriva de m\u00e1quina (A/B c\u00f3digo id\u00eantico)"
+      "eps_note": "Emenda E8 (12-13): 1,25% deriva de máquina (A/B código idêntico)"
     },
     {
       "direction": "min",
@@ -1445,7 +1445,7 @@
       },
       "kind_class": "perf",
       "best_global_informational": 0.051409542,
-      "eps_note": "Emenda E8 (12-13): 1,25% deriva de m\u00e1quina (A/B c\u00f3digo id\u00eantico)"
+      "eps_note": "Emenda E8 (12-13): 1,25% deriva de máquina (A/B código idêntico)"
     },
     {
       "direction": "max",
@@ -1471,7 +1471,7 @@
       },
       "kind_class": "perf",
       "best_global_informational": 49.201717007916066,
-      "eps_note": "Emenda E8 (12-13): 1,25% deriva de m\u00e1quina (A/B c\u00f3digo id\u00eantico)"
+      "eps_note": "Emenda E8 (12-13): 1,25% deriva de máquina (A/B código idêntico)"
     },
     {
       "direction": "max",
@@ -1497,7 +1497,7 @@
       },
       "kind_class": "perf",
       "best_global_informational": 49.22472703432331,
-      "eps_note": "Emenda E8 (12-13): 1,25% deriva de m\u00e1quina (A/B c\u00f3digo id\u00eantico)"
+      "eps_note": "Emenda E8 (12-13): 1,25% deriva de máquina (A/B código idêntico)"
     },
     {
       "direction": "min",
@@ -1523,7 +1523,7 @@
       },
       "kind_class": "perf",
       "best_global_informational": 21.764932666905224,
-      "eps_note": "Emenda E8 (12-13): 1,25% deriva de m\u00e1quina (A/B c\u00f3digo id\u00eantico)"
+      "eps_note": "Emenda E8 (12-13): 1,25% deriva de máquina (A/B código idêntico)"
     },
     {
       "direction": "min",
@@ -1544,7 +1544,7 @@
       },
       "kind_class": "perf",
       "best_global_informational": 1.0612890993514377,
-      "eps_note": "Emenda E8 (12-13): 1,25% deriva de m\u00e1quina (A/B c\u00f3digo id\u00eantico)"
+      "eps_note": "Emenda E8 (12-13): 1,25% deriva de máquina (A/B código idêntico)"
     },
     {
       "name": "V8b.qmm_1024_tflops",
@@ -1585,7 +1585,7 @@
       },
       "kind_class": "perf",
       "best_global_informational": 201.7539317043883,
-      "eps_note": "Emenda E8 (12-13): 1,25% deriva de m\u00e1quina (A/B c\u00f3digo id\u00eantico)"
+      "eps_note": "Emenda E8 (12-13): 1,25% deriva de máquina (A/B código idêntico)"
     },
     {
       "direction": "max",
@@ -1606,7 +1606,7 @@
               "date": "2026-12-13T12:00",
               "from": 0.978366893562998,
               "to": 0.976718741444806,
-              "note": "Emenda E6: custo medido da corre\u00e7\u00e3o de FMA/WAR (V14); rebase"
+              "note": "Emenda E6: custo medido da correção de FMA/WAR (V14); rebase"
             },
             {
               "date": "2026-12-13T18:48",
@@ -1618,7 +1618,7 @@
       },
       "kind_class": "perf",
       "best_global_informational": 0.9790536907044576,
-      "eps_note": "Emenda E8 (12-13): 1,25% deriva de m\u00e1quina (A/B c\u00f3digo id\u00eantico)"
+      "eps_note": "Emenda E8 (12-13): 1,25% deriva de máquina (A/B código idêntico)"
     },
     {
       "direction": "min",
@@ -1639,7 +1639,7 @@
       },
       "kind_class": "perf",
       "best_global_informational": 2.235208,
-      "eps_note": "Emenda E8.1: 2,5% (A/B c\u00f3digo id\u00eantico, deriva 1,82%)"
+      "eps_note": "Emenda E8.1: 2,5% (A/B código idêntico, deriva 1,82%)"
     },
     {
       "direction": "min",
@@ -1741,8 +1741,8 @@
     },
     {
       "direction": "max",
-      "eps": 9.816170474255,
-      "file": "docs/tasks/TASK-003-artifacts/bench_V12.json",
+      "eps": 10.773968279916,
+      "file": "docs/tasks/TASK-003-artifacts/bench_V17.json",
       "kind": "path",
       "name": "V12.metal.prefill_tok_s_1k",
       "path": [
@@ -1752,18 +1752,25 @@
       "scope": "machine",
       "by_machine": {
         "05f31e0b530b": {
-          "best": 785.2936379403712,
-          "history": []
+          "best": 861.9174623932448,
+          "history": [
+            {
+              "date": "2026-12-14T12:30",
+              "from": 785.2936379403712,
+              "to": 861.9174623932448,
+              "rebase": "V17: PREFILL_CHUNK 512 -> 1024. Juiz Antigravity: VERDICT PASS (mediana independente 1,1967 s / 855,67 tok/s)."
+            }
+          ]
         }
       },
       "kind_class": "perf",
-      "best_global_informational": 785.2936379403712,
-      "eps_note": "Emenda E8 (aprovada pelo owner 2026-12-14): eps = 1,25% do best para m\u00e9tricas perf criadas ap\u00f3s a emenda"
+      "best_global_informational": 861.9174623932448,
+      "eps_note": "Emenda E8 (aprovada pelo owner 2026-12-14): eps = 1,25% do best para métricas perf criadas após a emenda"
     },
     {
       "direction": "min",
-      "eps": 0.016299635425,
-      "file": "docs/tasks/TASK-003-artifacts/bench_V12.json",
+      "eps": 0.0148506099,
+      "file": "docs/tasks/TASK-003-artifacts/bench_V17.json",
       "kind": "path",
       "name": "V12.metal.ttft_1k_s",
       "path": [
@@ -1773,13 +1780,20 @@
       "scope": "machine",
       "by_machine": {
         "05f31e0b530b": {
-          "best": 1.303970834,
-          "history": []
+          "best": 1.188048792,
+          "history": [
+            {
+              "date": "2026-12-14T12:30",
+              "from": 1.303970834,
+              "to": 1.188048792,
+              "rebase": "V17: PREFILL_CHUNK 512 -> 1024. Juiz Antigravity: VERDICT PASS (mediana independente 1,1967 s / 855,67 tok/s)."
+            }
+          ]
         }
       },
       "kind_class": "perf",
-      "best_global_informational": 1.303970834,
-      "eps_note": "Emenda E8 (aprovada pelo owner 2026-12-14): eps = 1,25% do best para m\u00e9tricas perf criadas ap\u00f3s a emenda"
+      "best_global_informational": 1.188048792,
+      "eps_note": "Emenda E8 (aprovada pelo owner 2026-12-14): eps = 1,25% do best para métricas perf criadas após a emenda"
     },
     {
       "direction": "min",
@@ -1792,7 +1806,7 @@
         "batch_vs_decode_logits_over_mlx_floor"
       ],
       "informational": true,
-      "informational_note": "Emenda E7: m\u00e9trica ca\u00f3tica (empates MoE BF16), n\u00e3o bloqueia",
+      "informational_note": "Emenda E7: métrica caótica (empates MoE BF16), não bloqueia",
       "scope": "machine",
       "by_machine": {
         "05f31e0b530b": {
@@ -1820,7 +1834,7 @@
         "batch_vs_decode_state_over_mlx_floor"
       ],
       "informational": true,
-      "informational_note": "Emenda E7: m\u00e9trica ca\u00f3tica (empates MoE BF16), n\u00e3o bloqueia",
+      "informational_note": "Emenda E7: métrica caótica (empates MoE BF16), não bloqueia",
       "scope": "machine",
       "by_machine": {
         "05f31e0b530b": {
@@ -1896,7 +1910,7 @@
       },
       "kind_class": "perf",
       "best_global_informational": 98.900973170175,
-      "eps_note": "Emenda E8 (aprovada pelo owner 2026-12-14): eps = 1,25% do best para m\u00e9tricas perf criadas ap\u00f3s a emenda"
+      "eps_note": "Emenda E8 (aprovada pelo owner 2026-12-14): eps = 1,25% do best para métricas perf criadas após a emenda"
     },
     {
       "name": "V16a.decode_bench.off_tok_s",
@@ -1917,7 +1931,7 @@
       },
       "kind_class": "perf",
       "best_global_informational": 98.97759263522526,
-      "eps_note": "Emenda E8 (aprovada pelo owner 2026-12-14): eps = 1,25% do best para m\u00e9tricas perf criadas ap\u00f3s a emenda"
+      "eps_note": "Emenda E8 (aprovada pelo owner 2026-12-14): eps = 1,25% do best para métricas perf criadas após a emenda"
     },
     {
       "name": "V16a.decode_bench.thinking_high_tok_s",
@@ -1938,7 +1952,7 @@
       },
       "kind_class": "perf",
       "best_global_informational": 96.91710644385007,
-      "eps_note": "Emenda E8 (aprovada pelo owner 2026-12-14): eps = 1,25% do best para m\u00e9tricas perf criadas ap\u00f3s a emenda"
+      "eps_note": "Emenda E8 (aprovada pelo owner 2026-12-14): eps = 1,25% do best para métricas perf criadas após a emenda"
     },
     {
       "name": "V16a.peak_phys_gb",
@@ -1979,11 +1993,11 @@
       },
       "kind_class": "perf",
       "best_global_informational": 0.824096833,
-      "eps_note": "Emenda E8 (aprovada pelo owner 2026-12-14): eps = 1,25% do best para m\u00e9tricas perf criadas ap\u00f3s a emenda"
+      "eps_note": "Emenda E8 (aprovada pelo owner 2026-12-14): eps = 1,25% do best para métricas perf criadas após a emenda"
     }
   ],
   "targets": {
-    "description": "Meta final (V1, gate oficial): tok_s_engine >= 0.95 x MTPLX no mesmo decode_bench (docs/benchmarks/2026-12-10-decode-referencia.md). N\u00e3o \u00e9 gate do MVP-\u03b1 (CPU); vira gate na rota GPU (Fase 4) + MTP (Fase 5). As m\u00e9tricas S8.* do ratchet medem o progresso rumo a estes alvos. N\u00fameros do MTPLX medidos na m\u00e1quina 05f31e0b530b (M3 Max 48GB, GPU 40 cores, macOS 27, AC). Em outra m\u00e1quina, re-medir o MTPLX (decode_bench frio) antes de comparar.",
+    "description": "Meta final (V1, gate oficial): tok_s_engine >= 0.95 x MTPLX no mesmo decode_bench (docs/benchmarks/2026-12-10-decode-referencia.md). Não é gate do MVP-α (CPU); vira gate na rota GPU (Fase 4) + MTP (Fase 5). As métricas S8.* do ratchet medem o progresso rumo a estes alvos. Números do MTPLX medidos na máquina 05f31e0b530b (M3 Max 48GB, GPU 40 cores, macOS 27, AC). Em outra máquina, re-medir o MTPLX (decode_bench frio) antes de comparar.",
     "mtplx_reference": {
       "decode_off_tok_s": 101.1,
       "decode_thinking_low_tok_s": 88.9,

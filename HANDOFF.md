@@ -8,7 +8,8 @@
 
 - **Resultado:** decode `off` **98,98 tok/s** (0,986× MTPLX, piso 95,375) e thinking `high` **96,92 tok/s** (1,149× MTPLX, piso 80,149). `Δswap = 0 MB`; E2E rígido e paridade MTP × AR repetidos no mesmo commit. Gate completo em `docs/benchmarks/2026-12-xx-gate-v1.md`; tag `v1` em `e919e59`.
 - **Emendas revisadas pelo owner (2026-12-14):** E5, E6 e E8/E8.1 **aprovadas**; a regra da E8 foi aplicada às seis métricas perf criadas depois (eps de 1,25% do best). Ver `docs/tasks/_runner/DECISIONS.md`.
-- **Lacunas que ficam:** TTFT 1K = 1,77 s contra 0,86 s do MTPLX (prefill ≈ 785 tok/s) → fatia **V17**; cap de 2.048 tokens e TTFT 8K/32K/65K n/d → trilha **T-IDX** (IDXa indexer QSA + cap configurável).
+- **V17 fechada (juiz PASS):** chunk do prefill 512 → 1024. TTFT 1K **1,1880 s** (juiz: 1,1967 s) contra meta de 1,25 s; prefill **861,9 tok/s** de 785,3. Servidor MTP depth 2: TTFT 1,614 s, decode 100,54 tok/s, `Δswap = 0`. `ratchet.json` promovido (eps = 1,25%).
+- **Lacunas que ficam:** `peak_phys_gb` do servidor subiu **2,221 → 2,572 GiB** (+360 MiB) — compactar o `PrefillWorkspace` antes de re-rodar a V16a; chunk 2048 não rende; sobrepor CPU/GPU tem teto medido de 3% (36 ms); cap de 2.048 tokens e TTFT 8K/32K/65K n/d → trilha **T-IDX** (IDXa indexer QSA + cap configurável).
 - **Caminho rápido:** `cargo test --workspace` no `engine/` e `python3 docs/tasks/_runner/ratchet.py check`.
 
 ## Objetivo do projeto

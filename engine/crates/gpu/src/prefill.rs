@@ -5,7 +5,7 @@
 //! fatias irmãs (`qmm`/V8b, `qkv`/V2a, HC/V4b, PLE/V6 e QSA/V7) e acrescenta
 //! apenas a composição de largura T e a ordenação GPU dos pares do MoE.
 //!
-//! O chunk padrão tem 512 tokens.  Um chunk precisa de pelo menos 128 linhas:
+//! O chunk padrão tem 1024 tokens (V17; era 512).  Um chunk precisa de pelo menos 128 linhas:
 //! é o limiar do despachante `gather_qmm_rhs` (`R / E >= 4`, com `R=T*8` e
 //! `E=256`).  O fallback para tokens isolados é o decode M=1 já validado.
 
