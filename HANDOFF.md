@@ -2,7 +2,14 @@
 
 **Data:** 2026-12-10
 **Projeto:** llm-homelab (`/Users/shibuka/Projetos/llm-homelab`)
-**Status:** v12 APROVADA; Fase −1 **DECISÃO DE LINGUAGEM FECHADA; ROTA MLX-C COMO HIPÓTESE PADRÃO** (2026-12-10), TASK-000 itens 15–16, 21–25 concluídos (1–14, 17–20 pendentes); Fase 0 bloqueada até execução dos itens pendentes da TASK-000 E validação da rota mlx-c no início da Fase 0.
+**Status:** **V1-decode CONCLUÍDA em 2026-12-14** (gate V16a PASS; tag `v1`), ver seção "V1" abaixo; Fase −1 **DECISÃO DE LINGUAGEM FECHADA; ROTA MLX-C COMO HIPÓTESE PADRÃO** (2026-12-10), TASK-000 itens 15–16, 21–25 concluídos (1–14, 17–20 pendentes); Fase 0 bloqueada até execução dos itens pendentes da TASK-000 E validação da rota mlx-c no início da Fase 0.
+
+## V1 (2026-12-14) — decode Metal+MTP contra MTPLX, gate V16a PASS
+
+- **Resultado:** decode `off` **98,98 tok/s** (0,986× MTPLX, piso 95,375) e thinking `high` **96,92 tok/s** (1,149× MTPLX, piso 80,149). `Δswap = 0 MB`; E2E rígido e paridade MTP × AR repetidos no mesmo commit. Gate completo em `docs/benchmarks/2026-12-xx-gate-v1.md`; tag `v1` em `e919e59`.
+- **Emendas revisadas pelo owner (2026-12-14):** E5, E6 e E8/E8.1 **aprovadas**; a regra da E8 foi aplicada às seis métricas perf criadas depois (eps de 1,25% do best). Ver `docs/tasks/_runner/DECISIONS.md`.
+- **Lacunas que ficam:** TTFT 1K = 1,77 s contra 0,86 s do MTPLX (prefill ≈ 785 tok/s) → fatia **V17**; cap de 2.048 tokens e TTFT 8K/32K/65K n/d → trilha **T-IDX** (IDXa indexer QSA + cap configurável).
+- **Caminho rápido:** `cargo test --workspace` no `engine/` e `python3 docs/tasks/_runner/ratchet.py check`.
 
 ## Objetivo do projeto
 Criar um inference engine próprio (Rust + Metal/MSL) para Apple Silicon (M3 Max), otimizado para Qwen4-35B-A3B, com tok/s ≥ 130 (stretch), thinking on/off, sampling controls nativos, tool-calling, API OpenAI-compatible, documentação completa e harness de verificação.
