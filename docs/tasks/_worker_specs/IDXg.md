@@ -11,7 +11,10 @@ Leia primeiro `docs/tasks/_worker_specs/TIDX-COMMON.md`.
 - O pack já traz `mtp.layers.0.self_attn.indexer.*`. O verify do modelo principal com rows=r>1 precisa da atenção esparsa do indexer (sparse 2-pass rows=3 medido em ~55 µs a 8192 blocos).
 - Exatidão da saída é garantida pelo verify; o desenho da atenção da cabeça MTP afeta só a taxa de aceite. Escolha o desenho (indexer na cabeça MTP como na referência, ou outro) pelo que você medir — documente taxa de aceite e tok/s de cada alternativa testada.
 - Arquivos prováveis: `engine/crates/gpu/src/spec.rs`, `blk_qsa.rs`, `k_index.rs`, `k_attn.rs`, `metal_engine.rs`, `plan.rs`. Referência MTPLX read-only em `/tmp/mtplx-clean-v2`.
-- Uma fatia paralela (IDXh) mexe em fusões de `plan.rs`/`k_fused.rs`; evite refatorar essas partes sem necessidade para reduzir conflito de merge.
+
+## Posse de arquivos
+Seus: `spec.rs`, `blk_qsa.rs`, `k_index.rs`, `k_attn.rs`, `metal_engine.rs`, `kernels/k_index.metal`, `kernels/` de atenção, testes novos `engine/crates/gpu/tests/idxg_*.rs`, `engine/crates/server/**`.
+Da IDXh (não edite sem `ask`): `plan.rs`, `k_fused.rs`, kernels de fusão. Se precisar de um gancho em `plan.rs`, peça por `ask` descrevendo a mudança mínima.
 
 ## Gate próprio (além do comum)
 - Teste novo (ignored, release, lockf) que roda prompt de ≥ 8K tokens com MTP depth 2 e confere saída greedy idêntica à de depth 0 (≥ 64 tokens), e reporta taxa de aceite.

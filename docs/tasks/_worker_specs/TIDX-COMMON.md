@@ -12,7 +12,7 @@ Responda/documente em português; código e comentários técnicos em inglês s�
 dispatches/token < 500 · decode 1K ≥ 100 tok/s · decode 8K ≥ 95 tok/s · MTP ativo em 8K/32K · ratchet sem regressão nova.
 
 ## Regras
-1. Trabalhe só no seu worktree. **Não faça commit, reset, rebase, stash, clean**; o coordenador integra. Nunca `cargo clean`. Sem push/deploy.
+1. **Workspace compartilhado**: outras fatias editam o MESMO diretório ao mesmo tempo. Edite só os arquivos da sua fatia (lista "Posse de arquivos" na spec). Precisa mudar arquivo de outra fatia? Use `ask` antes. Se o build quebrar por arquivo alheio em edição, espere 2–3 min e tente de novo (até 5×); não conserte arquivo alheio. Use edições pontuais (nunca reescreva um arquivo inteiro). **Não faça commit, reset, checkout, rebase, stash, clean**; o coordenador integra. Nunca `cargo clean`. Sem push/deploy. Logs/JSONs temporários: use `/tmp/<fatia>-*`.
 2. **GPU/pack**: todo comando que toca GPU ou o pack é prefixado com `lockf -k /tmp/llmh-pack.lock`, testes Rust com `--release`, prefill serial `--test-threads=1`, máquina em AC (`pmset -g batt` mostra "AC Power"), nenhum outro processo de GPU seu rodando. Outros workers compartilham a GPU pelo mesmo lock: segure o lock só pelo tempo do comando.
 3. Pack: `LLMH_PACK=$HOME/.cache/llm-homelab/pack-aligned`.
 4. **Medição de decode** (protocolo único, juízes usam o mesmo): servidor release
