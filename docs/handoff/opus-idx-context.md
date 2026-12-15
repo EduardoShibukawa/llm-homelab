@@ -90,4 +90,4 @@ Estruturação do que já existe, sem mudar algoritmo nem número: **ADR 006** (
 - S5: A/B do perfil de release.
 - S6: separar crates (opcional).
 
-Cada passo é uma fatia mecânica em janela exclusiva, com hash de identidade igual e A/B de servidor dentro do ruído. Referências: `docs/reference/rust-perf-conventions.md`, `docs/reference/architecture-vertical-slices.md`.
+Backlog priorizado com specs (fatias ARQ0a…ARQ8, prioridade = (Valor+Urgência)/Esforço): `docs/tasks/TASK-004-estruturacao.md`. Cada passo é uma fatia mecânica em janela exclusiva, com hash de identidade igual e A/B de servidor dentro do ruído. Referências: `docs/reference/rust-perf-conventions.md`, `docs/reference/architecture-vertical-slices.md`.

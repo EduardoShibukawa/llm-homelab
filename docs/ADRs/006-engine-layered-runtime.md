@@ -92,6 +92,8 @@ Não usar padrão por ornamento: trait só para programação genérica ou front
 
 ## Plano de execução (próximos passos, após a T-IDX)
 
+Backlog priorizado, specs e ordem: `docs/tasks/TASK-004-estruturacao.md` (fatias ARQ0a…ARQ8). Correspondência: S1→ARQ1, S2→ARQ2, S3→ARQ3, S4→ARQ4, S5→ARQ5, S6→ARQ8; a higiene (toolchain, guardas de bench, justfile, config única, tracing, proptest) entra como ARQ0a–d, ARQ6 e ARQ7.
+
 Cada passo é uma fatia mecânica, numa janela sem outras fatias abertas, com dois gates:
 - **saída**: `cargo test --workspace`, gates de pack e hash de `idxj_verify_identity` iguais;
 - **velocidade**: A/B alternado de servidor 1K/8K dentro do ruído.
