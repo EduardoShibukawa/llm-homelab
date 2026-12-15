@@ -306,3 +306,7 @@
 12-15 14:10 T-IDX: juiz DeepSeek sem crédito OpenCode Go (parcial em _judge_reports/IDXij.md: gates verdes, servidor 1K 99,3 / 8K 90,5 / 32K 97,1); etapa final (A/B v14 d, ratchet, veredito) com MiniMax, log /tmp/judgeIJ3.log
 2026-12-15 15:00 IDXij PASS
 12-15 15:00 T-IDX: juiz IDXij VERDICT PASS (DeepSeek gates/revisão/servidor + MiniMax A/B v14 d: novo 1,27–1,33 PASS, base 1,31–1,48; ratchet sem regressão nova atribuível); IDXk despachada
+12-15 16:43 T-IDX: IDXk bloqueada — máquina na bateria desde 15:56 (56%); medições de tempo suspensas até voltar AC
+12-15 16:48 T-IDX: AC restaurado 16:48; IDXk liberada para medir a partir de 16:53
+12-15 19:22 T-ARQ: TASK-004 criada (88cb74d); ARQ1 (ARCHITECTURE.md, só doc) despachada para MiniMax (pi), revisão do coordenador
+2026-12-15 19:53 ARQ1 PASS
