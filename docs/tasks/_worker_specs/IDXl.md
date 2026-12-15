@@ -44,3 +44,6 @@ Outra fatia (ARQ1b, só documentação) pode estar escrevendo em `docs/reference
 - Doc em `docs/benchmarks/2026-12-1x-idxl-gpu-variance.md`.
 - Se precisar de `sudo` (powermetrics) ou de mudar configuração do sistema, peça ao coordenador via `ask`. Não mude configuração do sistema sozinho.
 - `worker_done` com resumo de 5–10 linhas.
+
+## Autorização do owner (2026-12-15)
+O owner autorizou `sudo` **somente para `powermetrics`** (amostragem de frequência/potência da GPU, térmica, CPU), por exemplo `sudo -n powermetrics --samplers gpu_power,thermal,cpu_power -i 200 -o /tmp/idxl/pm-<rodada>.txt`. Se `sudo -n` pedir senha, use `ask` ao coordenador. Qualquer outro uso de sudo ou mudança de configuração do sistema continua exigindo `ask`.
