@@ -354,6 +354,160 @@ pub fn sdpa_sparse_2pass(
     )
 }
 
+/// Atenção esparsa 1-pass otimizada (zero barreiras, busca binária de `n_valid`, 8x menos `exp`).
+pub fn sdpa_sparse_gqa(rec: &mut Recorder<'_>, args: &SparseArgs<'_>) -> Result<()> {
+    args.validate()?;
+    rec.dispatch(
+        &PipelineKey::new(crate::k_index::KERNEL_ATTN_SPARSE_GQA),
+        &[
+            (args.q.buffer(), args.q.offset()),
+            (args.keys.buffer(), args.keys.offset),
+            (args.values.buffer(), args.values.offset),
+            (args.out.buffer(), args.out.offset()),
+            (args.block_ids.buffer(), args.block_ids.offset()),
+            (args.block_valid.buffer(), args.block_valid.offset()),
+        ],
+        &[
+            args.heads as u32,
+            args.kv_heads as u32,
+            args.kv_len as u32,
+            args.rows as u32,
+            args.top_k as u32,
+            args.ratio as u32,
+            QSA_ATTENTION_SCALE.to_bits(),
+        ],
+        6,
+        DispatchShape::linear(args.rows * args.heads, SDPA_THREADS),
+    )
+}
+
+/// Atenção esparsa 2-pass otimizada (chunks contíguos + tiles de 8 tokens + metade das barreiras).
+pub fn sdpa_sparse_2pass_opt(
+    rec: &mut Recorder<'_>,
+    args: &SparseArgs<'_>,
+    scratch: &TwoPassScratch,
+) -> Result<()> {
+    args.validate()?;
+    ensure!(
+        args.rows <= scratch.capacity_rows,
+        "sdpa_sparse_2pass_opt: rows {} acima da capacidade {} do scratch",
+        args.rows,
+        scratch.capacity_rows
+    );
+    ensure!(
+        scratch.heads == args.heads,
+        "sdpa_sparse_2pass_opt: scratch para {} cabeças, passo tem {}",
+        scratch.heads,
+        args.heads
+    );
+    ensure!(
+        args.heads.is_multiple_of(args.kv_heads),
+        "sdpa_sparse_2pass_opt: heads {} não é múltiplo de kv_heads {}",
+        args.heads,
+        args.kv_heads
+    );
+    let gqa = args.heads / args.kv_heads;
+    ensure!(
+        (1..=8).contains(&gqa),
+        "sdpa_sparse_2pass_opt: GQA factor {gqa} fora do limite 1..=8"
+    );
+    rec.dispatch(
+        &PipelineKey::new(crate::k_index::KERNEL_ATTN_SPARSE_2PASS_1_OPT),
+        &[
+            (args.q.buffer(), args.q.offset()),
+            (args.keys.buffer(), args.keys.offset),
+            (args.values.buffer(), args.values.offset),
+            (scratch.partials.buffer(), scratch.partials.offset()),
+            (scratch.sums.buffer(), scratch.sums.offset()),
+            (scratch.maxs.buffer(), scratch.maxs.offset()),
+            (args.block_ids.buffer(), args.block_ids.offset()),
+            (args.block_valid.buffer(), args.block_valid.offset()),
+        ],
+        &[
+            args.heads as u32,
+            args.kv_heads as u32,
+            args.kv_len as u32,
+            args.rows as u32,
+            args.top_k as u32,
+            args.ratio as u32,
+            QSA_ATTENTION_SCALE.to_bits(),
+        ],
+        8,
+        DispatchShape::linear(args.rows * args.kv_heads * SPARSE_2PASS_PARTS, gqa * 32),
+    )?;
+    rec.dispatch(
+        &attn_sparse_2pass_2_key(),
+        &[
+            (scratch.partials.buffer(), scratch.partials.offset()),
+            (scratch.sums.buffer(), scratch.sums.offset()),
+            (scratch.maxs.buffer(), scratch.maxs.offset()),
+            (args.out.buffer(), args.out.offset()),
+        ],
+        &[args.heads as u32, args.rows as u32],
+        4,
+        DispatchShape::linear(args.rows * args.heads * 4, SDPA_THREADS * 2),
+    )
+}
+
+/// Atenção esparsa 2-pass otimizada fundida com `k_qsa_output_gate` no passo 2.
+pub fn sdpa_sparse_2pass_gated(
+    rec: &mut Recorder<'_>,
+    args: &SparseArgs<'_>,
+    scratch: &TwoPassScratch,
+    gate: &BufView,
+) -> Result<()> {
+    args.validate()?;
+    ensure!(
+        gate.elements() == args.out.elements(),
+        "sdpa_sparse_2pass_gated: gate {} != out {}",
+        gate.elements(),
+        args.out.elements()
+    );
+    ensure!(
+        args.rows <= scratch.capacity_rows && scratch.heads == args.heads,
+        "sdpa_sparse_2pass_gated: scratch incompatível"
+    );
+    let gqa = args.heads / args.kv_heads;
+    ensure!((1..=8).contains(&gqa), "sdpa_sparse_2pass_gated: GQA {gqa} inválido");
+    rec.dispatch(
+        &PipelineKey::new(crate::k_index::KERNEL_ATTN_SPARSE_2PASS_1_OPT),
+        &[
+            (args.q.buffer(), args.q.offset()),
+            (args.keys.buffer(), args.keys.offset),
+            (args.values.buffer(), args.values.offset),
+            (scratch.partials.buffer(), scratch.partials.offset()),
+            (scratch.sums.buffer(), scratch.sums.offset()),
+            (scratch.maxs.buffer(), scratch.maxs.offset()),
+            (args.block_ids.buffer(), args.block_ids.offset()),
+            (args.block_valid.buffer(), args.block_valid.offset()),
+        ],
+        &[
+            args.heads as u32,
+            args.kv_heads as u32,
+            args.kv_len as u32,
+            args.rows as u32,
+            args.top_k as u32,
+            args.ratio as u32,
+            QSA_ATTENTION_SCALE.to_bits(),
+        ],
+        8,
+        DispatchShape::linear(args.rows * args.kv_heads * SPARSE_2PASS_PARTS, gqa * 32),
+    )?;
+    rec.dispatch(
+        &PipelineKey::new(crate::k_index::KERNEL_ATTN_SPARSE_2PASS_2_GATE),
+        &[
+            (scratch.partials.buffer(), scratch.partials.offset()),
+            (scratch.sums.buffer(), scratch.sums.offset()),
+            (scratch.maxs.buffer(), scratch.maxs.offset()),
+            (gate.buffer(), gate.offset()),
+            (args.out.buffer(), args.out.offset()),
+        ],
+        &[args.heads as u32, args.rows as u32],
+        5,
+        DispatchShape::linear(args.rows * args.heads * 4, SDPA_THREADS * 2),
+    )
+}
+
 /// Scratch do `sdpa_vector_2pass` (por passo, dono de um `BufView` da arena).
 ///
 /// A referência do MLX grava as parciais por bloco num buffer do dtype da

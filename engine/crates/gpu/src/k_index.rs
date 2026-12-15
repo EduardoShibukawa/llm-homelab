@@ -20,12 +20,18 @@ use loader::DType;
 pub const KERNEL_SOURCE: &str = include_str!("../kernels/k_index.metal");
 
 pub const KERNEL_POOL: &str = "k_index_pool";
+pub const KERNEL_POOL_BF16: &str = "k_index_pool_bf16";
 pub const KERNEL_SCORE: &str = "k_index_score";
+pub const KERNEL_SCORE_BF16: &str = "k_index_score_bf16";
 pub const KERNEL_TOPK: &str = "k_index_topk";
 pub const KERNEL_TOPK_PARALLEL: &str = "k_index_topk_parallel";
 pub const KERNEL_SPLIT_QK: &str = "k_index_split_qk";
 pub const KERNEL_PREPARE: &str = "k_index_prepare";
 pub const KERNEL_PREP_POOL: &str = "k_index_prep_pool";
+pub const KERNEL_PREP_POOL_MULTI: &str = "k_index_prep_pool_multi";
+pub const KERNEL_ATTN_SPARSE_GQA: &str = "k_attn_sparse_gqa";
+pub const KERNEL_ATTN_SPARSE_2PASS_1_OPT: &str = "k_attn_sparse_2pass_1_opt";
+pub const KERNEL_ATTN_SPARSE_2PASS_2_GATE: &str = "k_attn_sparse_2pass_2_gate";
 
 /// Teto do top-k do kernel (tamanho do array em memória de threadgroup).
 pub const MAX_TOP_K: usize = 512;
@@ -34,6 +40,10 @@ pub const MAX_TOP_K: usize = 512;
 pub const INDEX_THREADS: usize = 128;
 /// Blocos pontuados por threadgroup em `k_index_score` (4 SGs × 8 blocos).
 pub const INDEX_SCORE_BLOCKS_PER_TG: usize = 32;
+/// Blocos pontuados por threadgroup em `k_index_score_bf16` (8 SGs × 8 blocos).
+pub const INDEX_SCORE_BF16_BLOCKS_PER_TG: usize = 64;
+/// Threads por threadgroup em `k_index_score_bf16` (8 SGs × 32 lanes).
+pub const INDEX_SCORE_BF16_THREADS: usize = 256;
 /// Threads por bloco/cabeça em `k_index_pool`, `k_index_prepare` e `k_index_prep_pool`.
 pub const INDEX_SIMD_THREADS: usize = 32;
 
@@ -156,6 +166,149 @@ pub fn pool_blocks_at(
     )
 }
 
+pub fn pool_bf16_key() -> PipelineKey {
+    PipelineKey::new(KERNEL_POOL_BF16)
+}
+
+pub fn score_bf16_key() -> PipelineKey {
+    PipelineKey::new(KERNEL_SCORE_BF16)
+}
+
+pub fn prep_pool_multi_key() -> PipelineKey {
+    PipelineKey::new(KERNEL_PREP_POOL_MULTI)
+}
+
+/// Pooling com escrita simultânea em `pooled` (f32) e `pooled_bf16` (ushort).
+#[allow(clippy::too_many_arguments)]
+pub fn pool_blocks_bf16_at(
+    rec: &mut Recorder<'_>,
+    dims: &IndexDims,
+    raw_keys: &BufView,
+    norm_weight: &BufView,
+    pooled: &BufView,
+    pooled_bf16: &BufView,
+    n_blocks: usize,
+    block_offset: usize,
+) -> Result<()> {
+    if dims.head_dim != 128 || dims.rotary_dim != 64 {
+        return pool_blocks_at(rec, dims, raw_keys, norm_weight, pooled, n_blocks, block_offset);
+    }
+    let end_blocks = block_offset + n_blocks;
+    ensure!(
+        raw_keys.elements() >= end_blocks * dims.ratio * dims.head_dim
+            && pooled.elements() >= end_blocks * dims.head_dim
+            && pooled_bf16.elements() >= end_blocks * dims.head_dim,
+        "k_index_pool_bf16: buffers pequenos para {end_blocks} blocos"
+    );
+    let groups = n_blocks.max(1);
+    rec.dispatch(
+        &pool_bf16_key(),
+        &[
+            (raw_keys.buffer(), raw_keys.offset()),
+            (norm_weight.buffer(), norm_weight.offset()),
+            (pooled.buffer(), pooled.offset()),
+            (pooled_bf16.buffer(), pooled_bf16.offset()),
+        ],
+        &[
+            n_blocks as u32,
+            dims.ratio as u32,
+            dims.head_dim as u32,
+            dims.rotary_dim as u32,
+            dims.rope_theta.to_bits(),
+            dims.rms_eps.to_bits(),
+            block_offset as u32,
+        ],
+        4,
+        DispatchShape::linear(groups, INDEX_SIMD_THREADS),
+    )
+}
+
+/// Pontuação otimizada lendo `pooled_bf16` (2x menos banda, 1 única passagem para `rows = 1..4`).
+#[allow(clippy::too_many_arguments)]
+pub fn score_blocks_bf16(
+    rec: &mut Recorder<'_>,
+    dims: &IndexDims,
+    q: &BufView,
+    pooled_bf16: &BufView,
+    scores: &BufView,
+    rows: usize,
+    n_blocks: usize,
+    pos_start: usize,
+) -> Result<()> {
+    ensure!(rows > 0 && rows <= 4, "k_index_score_bf16: rows {rows} fora de 1..=4");
+    ensure!(
+        dims.head_dim == 128 && dims.n_heads == 4,
+        "k_index_score_bf16 requer head_dim=128, n_heads=4"
+    );
+    ensure!(
+        q.elements() >= rows * dims.n_heads * dims.head_dim
+            && pooled_bf16.elements() >= n_blocks * dims.head_dim
+            && scores.elements() >= rows * n_blocks,
+        "k_index_score_bf16: buffers pequenos"
+    );
+    let groups = n_blocks.div_ceil(INDEX_SCORE_BF16_BLOCKS_PER_TG).max(1);
+    rec.dispatch(
+        &score_bf16_key(),
+        &[
+            (q.buffer(), q.offset()),
+            (pooled_bf16.buffer(), pooled_bf16.offset()),
+            (scores.buffer(), scores.offset()),
+        ],
+        &[
+            rows as u32,
+            dims.n_heads as u32,
+            dims.head_dim as u32,
+            n_blocks as u32,
+            dims.ratio as u32,
+            pos_start as u32,
+        ],
+        3,
+        DispatchShape::linear(groups, INDEX_SCORE_BF16_THREADS),
+    )
+}
+
+/// Fusão multi-row (`rows = 1..4`) de `split_qk + prepare + pool` gravando
+/// `pooled` (f32) e `pooled_bf16` (ushort).
+#[allow(clippy::too_many_arguments)]
+pub fn prep_pool_multi(
+    rec: &mut Recorder<'_>,
+    dims: &IndexDims,
+    qk: &BufView,
+    q_norm: &BufView,
+    k_norm: &BufView,
+    q_out: &BufView,
+    cache: &IndexerCache,
+    pos0: usize,
+    rows: usize,
+) -> Result<()> {
+    ensure!(rows > 0 && rows <= 4, "k_index_prep_pool_multi: rows {rows} fora de 1..=4");
+    let groups = rows * dims.n_heads + 1;
+    rec.dispatch(
+        &prep_pool_multi_key(),
+        &[
+            (qk.buffer(), qk.offset()),
+            (q_norm.buffer(), q_norm.offset()),
+            (k_norm.buffer(), k_norm.offset()),
+            (q_out.buffer(), q_out.offset()),
+            (cache.raw.buffer(), cache.raw.offset()),
+            (cache.pooled.buffer(), cache.pooled.offset()),
+            (cache.pooled_bf16.buffer(), cache.pooled_bf16.offset()),
+        ],
+        &[
+            pos0 as u32,
+            rows as u32,
+            dims.n_heads as u32,
+            dims.head_dim as u32,
+            dims.rotary_dim as u32,
+            dims.ratio as u32,
+            dims.rope_theta.to_bits(),
+            dims.rms_eps.to_bits(),
+        ],
+        7,
+        DispatchShape::linear(groups, INDEX_SIMD_THREADS),
+    )
+}
+
 /// Pontuação de cada bloco para cada consulta: `scores` é `rows * n_blocks` f32.
 pub fn score_blocks(
     rec: &mut Recorder<'_>,
@@ -270,6 +423,7 @@ pub fn topk_blocks(
 pub struct IndexerCache {
     raw: BufView,
     pooled: BufView,
+    pooled_bf16: BufView,
     tokens: usize,
     blocks: usize,
     cap_tokens: usize,
@@ -288,6 +442,7 @@ impl IndexerCache {
         Ok(Self {
             raw: arena.alloc_f32(cap_tokens * head_dim)?,
             pooled: arena.alloc_f32(blocks * head_dim)?,
+            pooled_bf16: arena.alloc_bf16(blocks * head_dim)?,
             tokens: 0,
             blocks: 0,
             cap_tokens,
@@ -318,6 +473,10 @@ impl IndexerCache {
 
     pub fn pooled(&self) -> &BufView {
         &self.pooled
+    }
+
+    pub fn pooled_bf16(&self) -> &BufView {
+        &self.pooled_bf16
     }
 
     /// Zera os cursores (o conteúdo fica para trás).
@@ -469,12 +628,13 @@ pub fn indexer_step(
     // 3. pooling dos blocos que as linhas novas completaram (RoPE absoluto por bloco).
     let (block_offset, fresh) = cache.pool_span(rows);
     if rows == 1 || fresh > 0 {
-        pool_blocks_at(
+        pool_blocks_bf16_at(
             rec,
             dims,
             &cache.raw,
             &BufView::from_tensor(&weights.k_norm),
             &cache.pooled,
+            &cache.pooled_bf16,
             fresh,
             block_offset,
         )?;
@@ -488,16 +648,29 @@ pub fn indexer_step(
 
     // 4. pontuação e top-k (sempre com stride `ws.top_k`, compatível com `sdpa_sparse`).
     let scores = crate::k_attn::sub_f32(&ws.scores, (rows * cache.blocks).max(1))?;
-    score_blocks_allow_empty(
-        rec,
-        dims,
-        &q_prepared,
-        &cache.pooled,
-        &scores,
-        rows,
-        cache.blocks,
-        pos_start,
-    )?;
+    if rows <= 4 && dims.head_dim == 128 && dims.n_heads == 4 {
+        score_blocks_bf16(
+            rec,
+            dims,
+            &q_prepared,
+            &cache.pooled_bf16,
+            &scores,
+            rows,
+            cache.blocks,
+            pos_start,
+        )?;
+    } else {
+        score_blocks_allow_empty(
+            rec,
+            dims,
+            &q_prepared,
+            &cache.pooled,
+            &scores,
+            rows,
+            cache.blocks,
+            pos_start,
+        )?;
+    }
     topk_blocks_parallel_allow_empty(rec, &scores, &ws.ids, &ws.valid, rows, cache.blocks, ws.top_k)
 }
 
@@ -516,13 +689,19 @@ impl IndexerWeights {
     /// Abre `layers.{layer}.self_attn.indexer` do pack.
     pub fn open(pack: &GpuPack, layer: usize, group_size: usize) -> Result<Self> {
         let base = format!("language_model.model.layers.{layer}.self_attn.indexer");
+        Self::open_with_prefix(pack, &base, group_size)
+            .with_context(|| format!("indexer da camada {layer}"))
+    }
+
+    /// Abre `{base}` (`index_qk_proj`, `q_layernorm.weight`, `k_layernorm.weight`) do pack.
+    pub fn open_with_prefix(pack: &GpuPack, base: &str, group_size: usize) -> Result<Self> {
         let proj = Qmat::open(pack, &format!("{base}.index_qk_proj"), group_size)
-            .with_context(|| format!("indexer da camada {layer}: projeção"))?;
+            .with_context(|| format!("indexer {base}: projeção"))?;
         let dims = IndexDims::default();
         let width = (dims.n_heads + 1) * dims.head_dim;
         ensure!(
             proj.out == width,
-            "indexer da camada {layer}: index_qk_proj com {} saídas, esperado {width}",
+            "indexer {base}: index_qk_proj com {} saídas, esperado {width}",
             proj.out
         );
         let norm = |suffix: &str| -> Result<GpuTensor> {
@@ -752,6 +931,7 @@ fn topk_blocks_parallel_allow_empty(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use objc2_metal::MTLBuffer;
 
     #[test]
     fn dims_match_the_pack_config() {
@@ -781,5 +961,245 @@ mod tests {
                 "kernel {name} ausente no fonte"
             );
         }
+    }
+
+    #[test]
+    fn bench_indexer_and_sparse_at_8192_blocks() -> Result<()> {
+        let ctx = match backend::MetalContext::new() {
+            Ok(c) => c,
+            Err(_) => return Ok(()),
+        };
+        let pipelines = crate::metal_engine::pipeline_cache(&ctx)?;
+        let mut arena = Arena::new(&ctx.device);
+        let dims = IndexDims::default();
+        const N_BLOCKS: usize = 8192;
+        const KV_LEN: usize = N_BLOCKS * 4;
+        const TOP_K: usize = 512;
+        const MAX_ROWS: usize = 3;
+
+        let mut q = arena.alloc_f32(MAX_ROWS * dims.n_heads * dims.head_dim)?;
+        let mut pooled = arena.alloc_f32(N_BLOCKS * dims.head_dim)?;
+        let mut pooled_bf16 = arena.alloc_bf16(N_BLOCKS * dims.head_dim)?;
+        let scores = arena.alloc_f32(MAX_ROWS * N_BLOCKS)?;
+        let scores_bf16 = arena.alloc_f32(MAX_ROWS * N_BLOCKS)?;
+        let ids = arena.alloc(MAX_ROWS * TOP_K, crate::arena::ElementType::U32)?;
+        let valid = arena.alloc(MAX_ROWS * TOP_K, crate::arena::ElementType::U32)?;
+
+        let q_data: Vec<f32> = (0..q.elements())
+            .map(|i| (((i * 37) % 199) as f32 - 99.0) * 0.01)
+            .collect();
+        q.fill_f32(&q_data);
+        let p_data: Vec<f32> = (0..pooled.elements())
+            .map(|i| {
+                let v = (((i * 29) % 211) as f32 - 105.0) * 0.01;
+                model::precision::round_bf16(v)
+            })
+            .collect();
+        pooled.fill_f32(&p_data);
+        pooled_bf16.fill_bf16(&p_data);
+
+        let mut kv = crate::k_attn::KvCacheGpu::new(
+            &ctx,
+            crate::k_attn::QSA_KV_HEADS,
+            crate::k_attn::QSA_HEAD_DIM,
+            KV_LEN,
+        )?;
+        // Popula KV cache com valores BF16 finitos realistas para validar paridade do softmax.
+        {
+            let k_slice = kv.keys().as_bf16_u16();
+            let total = k_slice.len();
+            let k_ptr = kv.keys().buffer().contents().as_ptr() as *mut u16;
+            let v_ptr = kv.values().buffer().contents().as_ptr() as *mut u16;
+            for i in 0..total {
+                let kf = (((i * 13) % 127) as f32 - 63.0) * 0.02;
+                let vf = (((i * 17) % 131) as f32 - 65.0) * 0.02;
+                unsafe {
+                    *k_ptr.add(i) = (model::precision::round_bf16(kf).to_bits() >> 16) as u16;
+                    *v_ptr.add(i) = (model::precision::round_bf16(vf).to_bits() >> 16) as u16;
+                }
+            }
+        }
+        kv.set_len(KV_LEN)?;
+
+        let mut q_attn = arena.alloc_f32(MAX_ROWS * crate::k_attn::QSA_HEADS * crate::k_attn::QSA_HEAD_DIM)?;
+        let q_attn_data: Vec<f32> = (0..q_attn.elements())
+            .map(|i| (((i * 19) % 173) as f32 - 86.0) * 0.02)
+            .collect();
+        q_attn.fill_f32(&q_attn_data);
+        let out_ref = arena.alloc_f32(MAX_ROWS * crate::k_attn::QSA_HEADS * crate::k_attn::QSA_HEAD_DIM)?;
+        let out_gqa = arena.alloc_f32(MAX_ROWS * crate::k_attn::QSA_HEADS * crate::k_attn::QSA_HEAD_DIM)?;
+        let out_2p = arena.alloc_f32(MAX_ROWS * crate::k_attn::QSA_HEADS * crate::k_attn::QSA_HEAD_DIM)?;
+        let out_2p_opt = arena.alloc_f32(MAX_ROWS * crate::k_attn::QSA_HEADS * crate::k_attn::QSA_HEAD_DIM)?;
+        let two_pass = crate::k_attn::TwoPassScratch::new(&mut arena, MAX_ROWS, crate::k_attn::QSA_HEADS)?;
+
+        fn median_us(
+            ctx: &backend::MetalContext,
+            pipelines: &backend::PipelineCache,
+            reps: usize,
+            mut f: impl FnMut(&mut Recorder<'_>) -> Result<()>,
+        ) -> Result<f64> {
+            let mut rec = Recorder::new(ctx, pipelines);
+            for _ in 0..2 {
+                rec.begin_step()?;
+                for _ in 0..reps {
+                    f(&mut rec)?;
+                }
+                rec.commit_and_wait()?;
+            }
+            let mut samples = [0.0f64; 5];
+            for s in &mut samples {
+                rec.begin_step()?;
+                for _ in 0..reps {
+                    f(&mut rec)?;
+                }
+                rec.commit_and_wait()?;
+                *s = rec.gpu_seconds().unwrap_or(0.0) * 1e6 / (reps as f64);
+            }
+            samples.sort_by(f64::total_cmp);
+            Ok(samples[2])
+        }
+
+        fn rel_l2(a: &[f32], b: &[f32]) -> f64 {
+            let mut num = 0.0f64;
+            let mut den = 0.0f64;
+            for (&x, &y) in a.iter().zip(b.iter()) {
+                let d = (x - y) as f64;
+                num += d * d;
+                den += (y as f64) * (y as f64);
+            }
+            (num / den.max(1e-30)).sqrt()
+        }
+
+        // Aquecimento do clock da GPU antes de medir rows=1 e rows=3.
+        {
+            let q1 = crate::k_attn::sub_f32(&q, dims.n_heads * dims.head_dim)?;
+            let s1 = crate::k_attn::sub_f32(&scores, N_BLOCKS)?;
+            let _ = median_us(&ctx, &pipelines, 20, |rec| {
+                score_blocks(rec, &dims, &q1, &pooled, &s1, 1, N_BLOCKS, KV_LEN - 1)
+            })?;
+        }
+
+        const REPS: usize = 10;
+        for rows in [1usize, 3] {
+            let q_r = crate::k_attn::sub_f32(&q, rows * dims.n_heads * dims.head_dim)?;
+            let scores_r = crate::k_attn::sub_f32(&scores, rows * N_BLOCKS)?;
+            let scores_bf16_r = crate::k_attn::sub_f32(&scores_bf16, rows * N_BLOCKS)?;
+            let pos_start = KV_LEN - rows;
+
+            let score_f32_us = median_us(&ctx, &pipelines, REPS, |rec| {
+                score_blocks(rec, &dims, &q_r, &pooled, &scores_r, rows, N_BLOCKS, pos_start)
+            })?;
+            let score_bf16_us = median_us(&ctx, &pipelines, REPS, |rec| {
+                score_blocks_bf16(rec, &dims, &q_r, &pooled_bf16, &scores_bf16_r, rows, N_BLOCKS, pos_start)
+            })?;
+            // Paridade bit-exata entre `k_index_score` (f32) e `k_index_score_bf16`.
+            let s_f32 = &scores_r.as_f32()[..rows * N_BLOCKS];
+            let s_bf16 = &scores_bf16_r.as_f32()[..rows * N_BLOCKS];
+            let bit_diffs = s_f32
+                .iter()
+                .zip(s_bf16.iter())
+                .filter(|(a, b)| a.to_bits() != b.to_bits())
+                .count();
+            assert_eq!(bit_diffs, 0, "k_index_score_bf16 divergiu de k_index_score (rows={rows})");
+
+            let topk_us = median_us(&ctx, &pipelines, REPS, |rec| {
+                topk_blocks_parallel(rec, &scores_bf16_r, &ids, &valid, rows, N_BLOCKS, TOP_K)
+            })?;
+
+            let q_a = crate::k_attn::sub_f32(&q_attn, rows * crate::k_attn::QSA_HEADS * crate::k_attn::QSA_HEAD_DIM)?;
+            let o_ref = crate::k_attn::sub_f32(&out_ref, rows * crate::k_attn::QSA_HEADS * crate::k_attn::QSA_HEAD_DIM)?;
+            let o_gqa = crate::k_attn::sub_f32(&out_gqa, rows * crate::k_attn::QSA_HEADS * crate::k_attn::QSA_HEAD_DIM)?;
+            let o_2p = crate::k_attn::sub_f32(&out_2p, rows * crate::k_attn::QSA_HEADS * crate::k_attn::QSA_HEAD_DIM)?;
+            let o_2p_opt = crate::k_attn::sub_f32(&out_2p_opt, rows * crate::k_attn::QSA_HEADS * crate::k_attn::QSA_HEAD_DIM)?;
+            let keys = kv.keys().clone();
+            let values = kv.values().clone();
+            let args_ref = crate::k_attn::SparseArgs {
+                q: &q_a, keys: &keys, values: &values, out: &o_ref,
+                block_ids: &ids, block_valid: &valid,
+                heads: crate::k_attn::QSA_HEADS, kv_heads: crate::k_attn::QSA_KV_HEADS,
+                kv_len: KV_LEN, rows, top_k: TOP_K, ratio: dims.ratio,
+            };
+            let args_gqa = crate::k_attn::SparseArgs { out: &o_gqa, ..args_ref };
+            let args_2p = crate::k_attn::SparseArgs { out: &o_2p, ..args_ref };
+            let args_2p_opt = crate::k_attn::SparseArgs { out: &o_2p_opt, ..args_ref };
+
+            let sparse1_us = median_us(&ctx, &pipelines, 3, |rec| crate::k_attn::sdpa_sparse(rec, &args_ref))?;
+            let sparse_gqa_us = median_us(&ctx, &pipelines, 3, |rec| crate::k_attn::sdpa_sparse_gqa(rec, &args_gqa))?;
+            let sparse2_us = median_us(&ctx, &pipelines, REPS, |rec| {
+                crate::k_attn::sdpa_sparse_2pass(rec, &args_2p, &two_pass)
+            })?;
+            let sparse2_opt_us = median_us(&ctx, &pipelines, REPS, |rec| {
+                crate::k_attn::sdpa_sparse_2pass_opt(rec, &args_2p_opt, &two_pass)
+            })?;
+
+            let n_out = rows * crate::k_attn::QSA_HEADS * crate::k_attn::QSA_HEAD_DIM;
+            let l2_gqa = rel_l2(&o_gqa.as_f32()[..n_out], &o_ref.as_f32()[..n_out]);
+            let l2_2p = rel_l2(&o_2p_opt.as_f32()[..n_out], &o_2p.as_f32()[..n_out]);
+            let l2_2p_vs_1p = rel_l2(&o_2p_opt.as_f32()[..n_out], &o_ref.as_f32()[..n_out]);
+            println!(
+                "8192 blocks (rows={rows}, avg/10): score_f32={score_f32_us:.1} us  score_bf16={score_bf16_us:.1} us ({:.2}x, bit_diffs=0)  topk={topk_us:.1} us  sparse1={sparse1_us:.1} us  sparse_gqa={sparse_gqa_us:.1} us (l2={l2_gqa:.2e})  sparse2p={sparse2_us:.1} us  sparse2p_opt={sparse2_opt_us:.1} us ({:.2}x, l2={l2_2p:.2e}, vs1p={l2_2p_vs_1p:.2e})",
+                score_f32_us / score_bf16_us,
+                sparse2_us / sparse2_opt_us,
+            );
+            assert!(l2_gqa < 1e-5, "k_attn_sparse_gqa divergiu ({l2_gqa:.3e})");
+            assert!(l2_2p < 1e-5, "k_attn_sparse_2pass_opt divergiu ({l2_2p:.3e})");
+            assert!(l2_2p_vs_1p < 1e-5, "k_attn_sparse_2pass_opt vs 1p divergiu ({l2_2p_vs_1p:.3e})");
+            assert!(
+                score_bf16_us <= score_f32_us * 1.05,
+                "regressão de custo: score_bf16 ({score_bf16_us:.1} us) > score_f32 ({score_f32_us:.1} us)"
+            );
+            assert!(
+                sparse2_opt_us < sparse1_us * 0.25,
+                "regressão de custo: sparse2p_opt ({sparse2_opt_us:.1} us) não atingiu >=4x sobre sparse1 ({sparse1_us:.1} us)"
+            );
+        }
+
+        // Prefill regime (rows=64): 128 TGs GQA-8 vs 1024 TGs 1-SG sem reuso de KV.
+        {
+            const P_ROWS: usize = 64;
+            let mut q_p = arena.alloc_f32(P_ROWS * crate::k_attn::QSA_HEADS * crate::k_attn::QSA_HEAD_DIM)?;
+            let q_p_data: Vec<f32> = (0..q_p.elements())
+                .map(|i| (((i * 23) % 157) as f32 - 78.0) * 0.02)
+                .collect();
+            q_p.fill_f32(&q_p_data);
+            let mut ids_p = arena.alloc(P_ROWS * TOP_K, crate::arena::ElementType::U32)?;
+            let mut valid_p = arena.alloc(P_ROWS * TOP_K, crate::arena::ElementType::U32)?;
+            {
+                let id_b = ids_p.as_bytes_mut();
+                let va_b = valid_p.as_bytes_mut();
+                for r in 0..P_ROWS {
+                    for s in 0..TOP_K {
+                        let idx = r * TOP_K + s;
+                        let blk = ((s * 15 + r) % (N_BLOCKS - 16)) as u32;
+                        id_b[idx * 4..(idx + 1) * 4].copy_from_slice(&blk.to_le_bytes());
+                        va_b[idx * 4..(idx + 1) * 4].copy_from_slice(&1u32.to_le_bytes());
+                    }
+                }
+            }
+            let out_p1 = arena.alloc_f32(P_ROWS * crate::k_attn::QSA_HEADS * crate::k_attn::QSA_HEAD_DIM)?;
+            let out_pg = arena.alloc_f32(P_ROWS * crate::k_attn::QSA_HEADS * crate::k_attn::QSA_HEAD_DIM)?;
+            let keys = kv.keys().clone();
+            let values = kv.values().clone();
+            let args_p1 = crate::k_attn::SparseArgs {
+                q: &q_p, keys: &keys, values: &values, out: &out_p1,
+                block_ids: &ids_p, block_valid: &valid_p,
+                heads: crate::k_attn::QSA_HEADS, kv_heads: crate::k_attn::QSA_KV_HEADS,
+                kv_len: KV_LEN, rows: P_ROWS, top_k: TOP_K, ratio: dims.ratio,
+            };
+            let args_pg = crate::k_attn::SparseArgs { out: &out_pg, ..args_p1 };
+            let p1_us = median_us(&ctx, &pipelines, 2, |rec| crate::k_attn::sdpa_sparse(rec, &args_p1))?;
+            let pg_us = median_us(&ctx, &pipelines, 2, |rec| crate::k_attn::sdpa_sparse_gqa(rec, &args_pg))?;
+            let l2_p = rel_l2(out_pg.as_f32(), out_p1.as_f32());
+            println!(
+                "8192 blocks (prefill rows={P_ROWS}): k_attn_sparse={p1_us:.1} us  k_attn_sparse_gqa={pg_us:.1} us ({:.2}x, l2={l2_p:.2e})",
+                p1_us / pg_us
+            );
+            assert!(l2_p < 1e-5, "prefill k_attn_sparse_gqa divergiu ({l2_p:.3e})");
+            assert!(
+                pg_us < p1_us,
+                "regressão de custo prefill: sparse_gqa ({pg_us:.1} us) >= sparse ({p1_us:.1} us)"
+            );
+        }
+        Ok(())
     }
 }

@@ -88,3 +88,63 @@ O indexer (score + topk + prep_pool + attn_sparse) é ~5–6% do tempo em 8K. Em
 32K o `k_index_score` escala ×4 (256 TG) e o `k_index_topk_parallel` ×4 antes do
 `REG_CAP`; o custo incremental do indexer em 32K é o que derruba o decode de
 ~51 (8K) para ~41 (32K) tok/s no caminho AR.
+
+## Rodada de correção — Antigravity (Orca)
+
+### Fusões e paridade
+
+As fusões profundas IDXf chegaram a **486 dispatches/token**, mas `idxc_plan`
+reprovou com `rel_l2=6.081e-2` (teto `<2e-2`), apesar do top1 coincidir. Ao
+manter a cauda `moe_down_combine_hc` nos kernels originais, o erro caiu a
+`2.065e-2`, ainda fora do gate. A configuração de produção desativa
+`idxf_deep`; o plano validado tem **946 dispatches/token**, unfused bit-exato
+(`bit_diffs=0`) e fused `rel_l2=2.865e-7`, top1 `220` igual ao serial. Logo,
+486 não é resultado aceitável; o piso atual com paridade provada é 946.
+
+### Custo em 8.192 blocos
+
+Teste `bench_indexer_and_sparse_at_8192_blocks`, Metal/release/AC, três
+execuções externas; cada número abaixo é a mediana interna de 10 repetições:
+
+| Caso | Baseline | Variante otimizada | Paridade / custo |
+|---|---:|---:|---|
+| Score rows=1 | f32 28,6 µs | BF16 29,7 µs | bit-exato; custo equivalente |
+| Score rows=3 | f32 22,1 µs | BF16 20,9 µs | bit-exato; 1,06× |
+| Sparse decode rows=1 | 1-pass 326,6 µs | 2-pass opt 31,6 µs | rel_l2 `1.21e-6`; 10,3× |
+| Sparse decode rows=3 | 1-pass 348,0 µs | 2-pass opt 54,7 µs | rel_l2 `1.11e-6`; 6,4× |
+| Sparse prefill rows=64 | 1-pass 1.034,3 µs | GQA 887,9 µs | rel_l2 `4.92e-7`; 1,16× |
+
+GQA decode não acelerou: rows=1/3 mediram 366,5/408,0 µs contra 326,6/348,0
+µs de 1-pass. A regressão de custo exige score BF16 `<=105%` do f32 e sparse
+2-pass otimizado `<25%` do 1-pass; ambos passaram nas duas larguras.
+
+### Decode real — N=3
+
+AC, servidor Metal release, indexer ligado, KV cap 32.768, depth 2, SSE,
+temperature 0, thinking off, 64 tokens gerados, um descarte e três medidas.
+8K/32K usaram nonce curto por request para evitar cache de prefixo.
+
+| Contexto | Prompt tokens | TTFT das 3 medidas (s) | Decode das 3 medidas (tok/s) | Medianas TTFT / tok/s | MTP |
+|---|---:|---|---|---:|---|
+| 1K | 1.026 | 7,738 / 7,740 / 7,763 | 95,936 / 96,274 / 95,455 | 7,740 / 95,936 | ativa |
+| 8K | 8.107 | 67,462 / 63,626 / 74,644 | 47,523 / 43,847 / 59,172 | 67,462 / 47,523 | fallback AR |
+| 32K | 32.280 | 303,696 / 309,564 / 311,871 | 49,940 / 47,632 / 50,521 | 309,564 / 49,940 | fallback AR |
+
+Todas as amostras concluíram 64 tokens com `finish_reason=length` e
+`error=null`. O decode ficou abaixo de 100 tok/s em 1K e 8K. MTP continua
+desligada em contexto longo: não houve portação para indexer/verify. JSONs
+brutos temporários: `/tmp/idxf-correction-runs.json` (1K) e
+`/tmp/idxf-decode-long.json` (8K/32K). Não medi uma referência externa
+MLX/MTPLX; estes valores documentam o fallback AR do engine, não um piso
+externo.
+
+### Gates
+
+- `idxb_sparse`: PASS, rel_l2 `3.633e-3` (teto `<=3.633e-3`), pooling `3.987e-6`.
+- `idxc_plan`: PASS com 946 dispatches e as métricas de paridade acima.
+- V9 E2E: PASS, N=3, decode mediano 66,721 tok/s, prefill 67,121 tok/s,
+  896 dispatches.
+- `cargo test --release --workspace`: PASS, 79 suites, 280 passed, 0 failed,
+  68 ignored.
+- `ratchet.py check`: **FAIL** em `V9.metal.peak_rss_gb` e
+  `V9.metal.startup_s`; `ratchet.json` não foi editado.

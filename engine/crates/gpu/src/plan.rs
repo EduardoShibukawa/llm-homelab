@@ -40,13 +40,13 @@ use crate::{
 pub enum PosPatchKind {
     /// Set `params[param_idx] = pos0 as u32`.
     Pos0,
-    /// Set `params[param_idx] = (pos0 + 1) as u32` (`kv_len` in `k_attn_sparse`).
+    /// Set `params[param_idx] = (pos0 + rows) as u32` (`kv_len` in sparse attention; `rows=1` -> `pos0+1`).
     Pos0Plus1,
     /// Update `k_index_pool` for M=1 at `pos0` (`n_blocks` = 0/1, `block_offset`).
     IndexPool,
-    /// Update `k_index_score` for M=1 at `pos0` (`n_blocks`, `pos_start`, and grid width).
+    /// Update `k_index_score` / `k_index_score_bf16` at `pos0` (`n_blocks`, `pos_start`, and grid width).
     IndexScore,
-    /// Update `k_index_topk_parallel` for M=1 at `pos0` (`n_blocks`).
+    /// Update `k_index_topk_parallel` at `pos0` (`n_blocks`).
     IndexTopk { ratio: usize },
 }
 
@@ -82,7 +82,8 @@ impl ScheduledPlan {
                     dispatch.params[patch.param_idx] = pos;
                 }
                 PosPatchKind::Pos0Plus1 => {
-                    dispatch.params[patch.param_idx] = visible as u32;
+                    let rows = dispatch.params.get(3).copied().unwrap_or(1).max(1) as usize;
+                    dispatch.params[patch.param_idx] = (pos0 + rows) as u32;
                 }
                 PosPatchKind::IndexPool => {
                     let ratio = dispatch.params[1] as usize;
@@ -96,16 +97,30 @@ impl ScheduledPlan {
                 }
                 PosPatchKind::IndexScore => {
                     let ratio = dispatch.params[4] as usize;
-                    let n_blocks = visible / ratio;
-                    dispatch.params[3] = n_blocks as u32;
-                    dispatch.params[5] = pos;
-                    dispatch.shape = DispatchShape::linear(
-                        n_blocks.div_ceil(k_index::INDEX_SCORE_BLOCKS_PER_TG).max(1),
-                        k_index::INDEX_THREADS,
-                    );
+                    if self.kernel_names[patch.dispatch_idx] == k_index::KERNEL_SCORE_BF16 {
+                        let rows = dispatch.params[0].max(1) as usize;
+                        let n_blocks = (pos0 + rows) / ratio;
+                        dispatch.params[3] = n_blocks as u32;
+                        dispatch.params[5] = pos;
+                        dispatch.shape = DispatchShape::linear(
+                            n_blocks
+                                .div_ceil(k_index::INDEX_SCORE_BF16_BLOCKS_PER_TG)
+                                .max(1),
+                            k_index::INDEX_SCORE_BF16_THREADS,
+                        );
+                    } else {
+                        let n_blocks = visible / ratio;
+                        dispatch.params[3] = n_blocks as u32;
+                        dispatch.params[5] = pos;
+                        dispatch.shape = DispatchShape::linear(
+                            n_blocks.div_ceil(k_index::INDEX_SCORE_BLOCKS_PER_TG).max(1),
+                            k_index::INDEX_THREADS,
+                        );
+                    }
                 }
                 PosPatchKind::IndexTopk { ratio } => {
-                    let n_blocks = visible / ratio;
+                    let rows = dispatch.params[0].max(1) as usize;
+                    let n_blocks = (pos0 + rows) / ratio;
                     dispatch.params[1] = n_blocks as u32;
                 }
             }
@@ -119,7 +134,7 @@ impl ScheduledPlan {
 /// name from its owning module. Unknown kernels return `None` and fall back to
 /// conservative all-read / all-write serialization (zero hazard risk).
 pub fn kernel_rw_mask(kernel_name: &str, num_buffers: usize, params: &[u32]) -> Option<(u32, u32)> {
-    debug_assert!(num_buffers <= 16);
+    debug_assert!(num_buffers <= 31);
     let pair = match kernel_name {
         // V3 elementwise, norms and embed
         k_elem::KERNEL_EMBED_ROWS => (0b0_1111, 0b1_0000),
@@ -176,18 +191,23 @@ pub fn kernel_rw_mask(kernel_name: &str, num_buffers: usize, params: &[u32]) -> 
         k_attn::KERNEL_SDPA_VECTOR
         | k_attn::KERNEL_SDPA_2PASS_COMBINE
         | k_attn::KERNEL_ATTN_SPARSE_2PASS_2 => (0b0111, 0b1000),
-        k_attn::KERNEL_ATTN_SPARSE => (0b110111, 0b01000),
-        k_attn::KERNEL_ATTN_SPARSE_2PASS_1 => (0b1100_0111, 0b0011_1000),
+        k_attn::KERNEL_ATTN_SPARSE | k_index::KERNEL_ATTN_SPARSE_GQA => (0b110111, 0b01000),
+        k_attn::KERNEL_ATTN_SPARSE_2PASS_1 | k_index::KERNEL_ATTN_SPARSE_2PASS_1_OPT => {
+            (0b1100_0111, 0b0011_1000)
+        }
+        k_index::KERNEL_ATTN_SPARSE_2PASS_2_GATE => (0b01111, 0b10000),
         k_attn::KERNEL_SDPA_2PASS => (0b00_0111, 0b11_1000),
         k_attn::KERNEL_OUTPUT_GATE => (0b011, 0b100),
 
         // T-IDX indexer
         k_index::KERNEL_POOL => (0b011, 0b100),
-        k_index::KERNEL_SCORE => (0b011, 0b100),
+        k_index::KERNEL_POOL_BF16 => (0b0011, 0b1100),
+        k_index::KERNEL_SCORE | k_index::KERNEL_SCORE_BF16 => (0b011, 0b100),
         k_index::KERNEL_TOPK | k_index::KERNEL_TOPK_PARALLEL => (0b001, 0b110),
         k_index::KERNEL_SPLIT_QK => (0b001, 0b110),
         k_index::KERNEL_PREPARE => (0b011, 0b100),
         k_index::KERNEL_PREP_POOL => (0b01_0111, 0b11_1000),
+        k_index::KERNEL_PREP_POOL_MULTI => (0b001_0111, 0b111_1000),
 
         // V2a / V2b MoE
         k_gather::KERNEL_ROUTER_SOFTMAX | blk_moe::KERNEL_REPEAT_ROW => (0b01, 0b10),
@@ -207,13 +227,24 @@ pub fn kernel_rw_mask(kernel_name: &str, num_buffers: usize, params: &[u32]) -> 
         k_fused::KERNEL_GDN_PRE => (0b0000_0111_1111, 0b1111_1000_0100), // 2:conv_state RW, 7..11:out
         k_fused::KERNEL_GDN_NORM_GATE => (0b0111, 0b1000),
         k_fused::KERNEL_GDN_OUT => (0b011_1111, 0b100_0000),
-        k_fused::KERNEL_HC_READ_DOWN => (0b000_1111, 0b111_0000),
-        k_fused::KERNEL_HC_READ_UP => (0b01_1111, 0b10_0000),
+        k_fused::KERNEL_HC_READ_DOWN | k_fused::KERNEL_HC_READ_DOWN_OPT => {
+            (0b000_1111, 0b111_0000)
+        }
+        k_fused::KERNEL_HC_READ_UP | k_fused::KERNEL_HC_READ_UP_OPT => (0b01_1111, 0b10_0000),
         k_fused::KERNEL_ROUTER_SELECT => (0b0_0001, 0b1_1110),
         k_fused::KERNEL_MOE_GATE_UP_SWIGLU => (0b0_1111_1111, 0b1_0000_0000),
         k_fused::KERNEL_SHARED_GATE_UP_SWIGLU => (0b0011_1111_1111, 0b1100_0000_0000),
         k_fused::KERNEL_LM_HEAD_ARGMAX | k_fused::KERNEL_LM_HEAD_TOPK => (0b000_1111, 0b111_0000),
         k_fused::KERNEL_TOPK_REDUCE => (0b0011, 0b1100),
+
+        // IDXf deep fused kernels (<500 dispatches/token)
+        k_fused::KERNEL_QMV_QUAD_Q4 | k_fused::KERNEL_QMV_QUAD_Q8 => (0x0_EEEF, 0x1_1110),
+        k_fused::KERNEL_QSA_PREP_ALL => (0x0_41FF, 0x1_FE00),
+        k_fused::KERNEL_GDN_REC_NORM_GATE => (0x0FF, 0x180),
+        k_fused::KERNEL_QMV_Q8_HC_WRITE => (0x3F, 0x20),
+        k_fused::KERNEL_MOE_ROUTER_SHARED => (0x1FFF, 0xE000),
+        k_fused::KERNEL_MOE_SELECT_GATE_UP => (0x0FF, 0x700),
+        k_fused::KERNEL_MOE_DOWN_COMBINE_HC => (0x1FFF, 0x1000),
 
         // V14 speculative verify kernels
         verify::KERNEL_QMV_WIDE_Q4_M2
@@ -253,14 +284,17 @@ fn pos_patch_spec(kernel_name: &str, index_ratio: usize) -> Option<(usize, PosPa
     match kernel_name {
         k_attn::KERNEL_KV_APPEND => Some((1, PosPatchKind::Pos0)),
         k_attn::KERNEL_SDPA_VECTOR | k_attn::KERNEL_SDPA_2PASS => Some((2, PosPatchKind::Pos0)),
-        k_attn::KERNEL_ATTN_SPARSE | k_attn::KERNEL_ATTN_SPARSE_2PASS_1 => {
-            Some((2, PosPatchKind::Pos0Plus1))
-        }
+        k_attn::KERNEL_ATTN_SPARSE
+        | k_attn::KERNEL_ATTN_SPARSE_2PASS_1
+        | k_index::KERNEL_ATTN_SPARSE_GQA
+        | k_index::KERNEL_ATTN_SPARSE_2PASS_1_OPT => Some((2, PosPatchKind::Pos0Plus1)),
         k_index::KERNEL_SPLIT_QK => Some((3, PosPatchKind::Pos0)),
         k_index::KERNEL_PREPARE => Some((4, PosPatchKind::Pos0)),
-        k_index::KERNEL_PREP_POOL => Some((0, PosPatchKind::Pos0)),
-        k_index::KERNEL_POOL => Some((0, PosPatchKind::IndexPool)),
-        k_index::KERNEL_SCORE => Some((5, PosPatchKind::IndexScore)),
+        k_index::KERNEL_PREP_POOL
+        | k_index::KERNEL_PREP_POOL_MULTI
+        | k_fused::KERNEL_QSA_PREP_ALL => Some((0, PosPatchKind::Pos0)),
+        k_index::KERNEL_POOL | k_index::KERNEL_POOL_BF16 => Some((0, PosPatchKind::IndexPool)),
+        k_index::KERNEL_SCORE | k_index::KERNEL_SCORE_BF16 => Some((5, PosPatchKind::IndexScore)),
         k_index::KERNEL_TOPK_PARALLEL => Some((1, PosPatchKind::IndexTopk { ratio: index_ratio })),
         _ => None,
     }
@@ -269,7 +303,10 @@ fn pos_patch_spec(kernel_name: &str, index_ratio: usize) -> Option<(usize, PosPa
 fn captured_index_ratio(captured: &[CapturedDispatch]) -> usize {
     captured
         .iter()
-        .find(|item| item.kernel_name == k_index::KERNEL_SCORE)
+        .find(|item| {
+            item.kernel_name == k_index::KERNEL_SCORE
+                || item.kernel_name == k_index::KERNEL_SCORE_BF16
+        })
         .and_then(|item| item.params.get(4).copied())
         .map(|ratio| ratio as usize)
         .filter(|&ratio| ratio > 0)
@@ -608,6 +645,13 @@ pub struct FusionStats {
     pub moe_shared: usize,
     pub lm_head_argmax: usize,
     pub index_prep_pool: usize,
+    pub qmv_quad_q4: usize,
+    pub qmv_quad_q8: usize,
+    pub qsa_prep_all: usize,
+    pub attn_sparse_2pass_gate: usize,
+    pub gdn_rec_norm_gate: usize,
+    pub qmv_q8_hc_write: usize,
+    pub moe_deep: usize,
     pub dispatches_before: usize,
     pub dispatches_after: usize,
 }
@@ -691,9 +735,23 @@ pub fn fuse_captured_dispatches(
             let total_rows = if has_inject { 260usize } else { 256usize };
             let rms_buf = view_binding(&scratch.hc_rms);
 
+            let (down_kernel, down_groups, up_kernel) = if config.idxf_deep {
+                (
+                    k_fused::KERNEL_HC_READ_DOWN_OPT,
+                    total_rows.div_ceil(2),
+                    k_fused::KERNEL_HC_READ_UP_OPT,
+                )
+            } else {
+                (
+                    k_fused::KERNEL_HC_READ_DOWN,
+                    total_rows.div_ceil(4),
+                    k_fused::KERNEL_HC_READ_UP,
+                )
+            };
+
             out.push(CapturedDispatch {
-                kernel_name: k_fused::KERNEL_HC_READ_DOWN.to_string(),
-                pipeline: pipelines.get(&PipelineKey::new(k_fused::KERNEL_HC_READ_DOWN))?.state,
+                kernel_name: down_kernel.to_string(),
+                pipeline: pipelines.get(&PipelineKey::new(down_kernel))?.state,
                 buffers: vec![
                     hyper.clone(),
                     norm_w.clone(),
@@ -705,11 +763,11 @@ pub fn fuse_captured_dispatches(
                 ],
                 params: vec![eps_bits, u32::from(has_inject)],
                 first_param_index: 7,
-                shape: DispatchShape::linear(total_rows.div_ceil(4), 256),
+                shape: DispatchShape::linear(down_groups, 256),
             });
             out.push(CapturedDispatch {
-                kernel_name: k_fused::KERNEL_HC_READ_UP.to_string(),
-                pipeline: pipelines.get(&PipelineKey::new(k_fused::KERNEL_HC_READ_UP))?.state,
+                kernel_name: up_kernel.to_string(),
+                pipeline: pipelines.get(&PipelineKey::new(up_kernel))?.state,
                 buffers: vec![mix, up_w, hyper, norm_w, rms_buf, mixed_out],
                 params: Vec::new(),
                 first_param_index: 6,
@@ -717,6 +775,237 @@ pub fn fuse_captured_dispatches(
             });
             stats.hc_read += 1;
             i += if has_inject { 9 } else { 7 };
+            continue;
+        }
+
+        // 1b. IDXf GDN quad input Q4 QMV: in_proj_{qkv,z,b,a} sharing `x` (4 -> 1).
+        if config.idxf_deep
+            && i + 4 <= len
+            && captured[i].kernel_name == k_qmv::KERNEL_FAST_Q4
+            && captured[i + 1].kernel_name == k_qmv::KERNEL_FAST_Q4
+            && captured[i + 2].kernel_name == k_qmv::KERNEL_FAST_Q4
+            && captured[i + 3].kernel_name == k_qmv::KERNEL_FAST_Q4
+            && buf_eq(&captured[i + 1].buffers[0], &captured[i].buffers[0])
+            && buf_eq(&captured[i + 2].buffers[0], &captured[i].buffers[0])
+            && buf_eq(&captured[i + 3].buffers[0], &captured[i].buffers[0])
+            && captured[i].params.len() >= 3
+            && captured[i + 1].params.get(0) == captured[i].params.get(0)
+            && captured[i + 2].params.get(0) == captured[i].params.get(0)
+            && captured[i + 3].params.get(0) == captured[i].params.get(0)
+            && captured[i + 1].params.get(2) == captured[i].params.get(2)
+            && captured[i + 2].params.get(2) == captured[i].params.get(2)
+            && captured[i + 3].params.get(2) == captured[i].params.get(2)
+            && captured[i].params[1] % 8 == 0
+            && captured[i + 1].params[1] % 8 == 0
+            && captured[i + 2].params[1] % 8 == 0
+            && captured[i + 3].params[1] % 8 == 0
+        {
+            let in_size = captured[i].params[0];
+            let n0 = captured[i].params[1];
+            let n1 = captured[i + 1].params[1];
+            let n2 = captured[i + 2].params[1];
+            let n3 = captured[i + 3].params[1];
+            let gs = captured[i].params[2];
+            let total_rows = (n0 + n1 + n2 + n3) as usize;
+            out.push(CapturedDispatch {
+                kernel_name: k_fused::KERNEL_QMV_QUAD_Q4.to_string(),
+                pipeline: pipelines.get(&PipelineKey::new(k_fused::KERNEL_QMV_QUAD_Q4))?.state,
+                buffers: vec![
+                    captured[i].buffers[0].clone(),
+                    captured[i].buffers[1].clone(),
+                    captured[i].buffers[2].clone(),
+                    captured[i].buffers[3].clone(),
+                    captured[i].buffers[4].clone(),
+                    captured[i + 1].buffers[1].clone(),
+                    captured[i + 1].buffers[2].clone(),
+                    captured[i + 1].buffers[3].clone(),
+                    captured[i + 1].buffers[4].clone(),
+                    captured[i + 2].buffers[1].clone(),
+                    captured[i + 2].buffers[2].clone(),
+                    captured[i + 2].buffers[3].clone(),
+                    captured[i + 2].buffers[4].clone(),
+                    captured[i + 3].buffers[1].clone(),
+                    captured[i + 3].buffers[2].clone(),
+                    captured[i + 3].buffers[3].clone(),
+                    captured[i + 3].buffers[4].clone(),
+                ],
+                params: vec![in_size, n0, n1, n2, n3, gs],
+                first_param_index: 17,
+                shape: DispatchShape {
+                    threadgroups: MTLSize {
+                        width: 1,
+                        height: total_rows.div_ceil(8),
+                        depth: 1,
+                    },
+                    threads_per_threadgroup: MTLSize {
+                        width: 32,
+                        height: 2,
+                        depth: 1,
+                    },
+                },
+            });
+            stats.qmv_quad_q4 += 1;
+            i += 4;
+            continue;
+        }
+
+        // 1c. IDXf QSA input + prep-all + indexer prep/pool (13 -> 2):
+        //     [q, k, v](0..3) + split_q_gate(3) + q_norm(4) + rope_q(5) + k_norm(6) + rope_k(7)
+        //     + kv_append(8) + index_qk(9) + idx_split(10) + idx_prep(11) + idx_pool_bf16(12).
+        if config.idxf_deep
+            && i + 13 <= len
+            && captured[i].kernel_name == k_qmv::KERNEL_FAST_Q8
+            && captured[i + 1].kernel_name == k_qmv::KERNEL_FAST_Q8
+            && captured[i + 2].kernel_name == k_qmv::KERNEL_FAST_Q8
+            && buf_eq(&captured[i + 1].buffers[0], &captured[i].buffers[0])
+            && buf_eq(&captured[i + 2].buffers[0], &captured[i].buffers[0])
+            && captured[i + 3].kernel_name == k_attn::KERNEL_SPLIT_Q_GATE
+            && buf_eq(&captured[i + 3].buffers[0], &captured[i].buffers[4])
+            && captured[i + 4].kernel_name == k_elem::KERNEL_RMS_NORM_ROW
+            && captured[i + 4].params.first() == Some(&256)
+            && buf_eq(&captured[i + 4].buffers[0], &captured[i + 3].buffers[1])
+            && captured[i + 5].kernel_name == k_attn::KERNEL_ROPE_PARTIAL
+            && buf_eq(&captured[i + 5].buffers[0], &captured[i + 4].buffers[2])
+            && captured[i + 6].kernel_name == k_elem::KERNEL_RMS_NORM_ROW
+            && captured[i + 6].params.first() == Some(&256)
+            && buf_eq(&captured[i + 6].buffers[0], &captured[i + 1].buffers[4])
+            && captured[i + 7].kernel_name == k_attn::KERNEL_ROPE_PARTIAL
+            && buf_eq(&captured[i + 7].buffers[0], &captured[i + 6].buffers[2])
+            && captured[i + 8].kernel_name == k_attn::KERNEL_KV_APPEND
+            && buf_eq(&captured[i + 8].buffers[0], &captured[i + 7].buffers[1])
+            && buf_eq(&captured[i + 8].buffers[1], &captured[i + 2].buffers[4])
+            && captured[i + 9].kernel_name == k_qmv::KERNEL_FAST_Q8
+            && buf_eq(&captured[i + 9].buffers[0], &captured[i].buffers[0])
+            && captured[i + 10].kernel_name == k_index::KERNEL_SPLIT_QK
+            && captured[i + 10].params.first() == Some(&1)
+            && buf_eq(&captured[i + 10].buffers[0], &captured[i + 9].buffers[4])
+            && captured[i + 11].kernel_name == k_index::KERNEL_PREPARE
+            && buf_eq(&captured[i + 11].buffers[0], &captured[i + 10].buffers[1])
+            && captured[i + 11].params.get(2) == Some(&128)
+            && captured[i + 11].params.get(3) == Some(&64)
+            && captured[i + 12].kernel_name == k_index::KERNEL_POOL_BF16
+            && buf_eq(&captured[i + 12].buffers[0], &captured[i + 10].buffers[2])
+            && captured[i + 12].params.get(2) == Some(&128)
+            && captured[i + 12].params.get(3) == Some(&64)
+            && captured[i].params.len() >= 3
+            && captured[i + 1].params.get(0) == captured[i].params.get(0)
+            && captured[i + 2].params.get(0) == captured[i].params.get(0)
+            && captured[i + 9].params.get(0) == captured[i].params.get(0)
+            && captured[i + 1].params.get(2) == captured[i].params.get(2)
+            && captured[i + 2].params.get(2) == captured[i].params.get(2)
+            && captured[i + 9].params.get(2) == captured[i].params.get(2)
+            && captured[i].params[1] == 8192
+            && captured[i + 1].params[1] == 512
+            && captured[i + 2].params[1] == 512
+            && captured[i + 9].params[1] % 8 == 0
+        {
+            let in_size = captured[i].params[0];
+            let n0 = captured[i].params[1];
+            let n1 = captured[i + 1].params[1];
+            let n2 = captured[i + 2].params[1];
+            let n3 = captured[i + 9].params[1];
+            let gs = captured[i].params[2];
+            let total_rows = (n0 + n1 + n2 + n3) as usize;
+            out.push(CapturedDispatch {
+                kernel_name: k_fused::KERNEL_QMV_QUAD_Q8.to_string(),
+                pipeline: pipelines.get(&PipelineKey::new(k_fused::KERNEL_QMV_QUAD_Q8))?.state,
+                buffers: vec![
+                    captured[i].buffers[0].clone(),
+                    captured[i].buffers[1].clone(),
+                    captured[i].buffers[2].clone(),
+                    captured[i].buffers[3].clone(),
+                    captured[i].buffers[4].clone(),
+                    captured[i + 1].buffers[1].clone(),
+                    captured[i + 1].buffers[2].clone(),
+                    captured[i + 1].buffers[3].clone(),
+                    captured[i + 1].buffers[4].clone(),
+                    captured[i + 2].buffers[1].clone(),
+                    captured[i + 2].buffers[2].clone(),
+                    captured[i + 2].buffers[3].clone(),
+                    captured[i + 2].buffers[4].clone(),
+                    captured[i + 9].buffers[1].clone(),
+                    captured[i + 9].buffers[2].clone(),
+                    captured[i + 9].buffers[3].clone(),
+                    captured[i + 9].buffers[4].clone(),
+                ],
+                params: vec![in_size, n0, n1, n2, n3, gs],
+                first_param_index: 17,
+                shape: DispatchShape {
+                    threadgroups: MTLSize {
+                        width: 1,
+                        height: total_rows.div_ceil(8),
+                        depth: 1,
+                    },
+                    threads_per_threadgroup: MTLSize {
+                        width: 32,
+                        height: 2,
+                        depth: 1,
+                    },
+                },
+            });
+            let idx_n_heads = captured[i + 10].params[1];
+            let idx_ratio = captured[i + 12].params[1];
+            let idx_rope_theta = captured[i + 11].params[5];
+            let idx_eps = captured[i + 11].params[6];
+            let qsa_eps = captured[i + 4].params[3];
+            out.push(CapturedDispatch {
+                kernel_name: k_fused::KERNEL_QSA_PREP_ALL.to_string(),
+                pipeline: pipelines.get(&PipelineKey::new(k_fused::KERNEL_QSA_PREP_ALL))?.state,
+                buffers: vec![
+                    captured[i].buffers[4].clone(),      // q_proj
+                    captured[i + 1].buffers[4].clone(),  // k_raw
+                    captured[i + 2].buffers[4].clone(),  // v_in
+                    captured[i + 5].buffers[2].clone(),  // rope_tables
+                    captured[i + 4].buffers[1].clone(),  // q_norm_w
+                    captured[i + 6].buffers[1].clone(),  // k_norm_w
+                    captured[i + 9].buffers[4].clone(),  // idx_qk
+                    captured[i + 11].buffers[1].clone(), // idx_q_norm_w
+                    captured[i + 12].buffers[1].clone(), // idx_k_norm_w
+                    captured[i + 5].buffers[1].clone(),  // q_post
+                    captured[i + 3].buffers[2].clone(),  // gate_out
+                    captured[i + 8].buffers[2].clone(),  // kcache
+                    captured[i + 8].buffers[3].clone(),  // vcache
+                    captured[i + 11].buffers[2].clone(), // idx_q_out
+                    captured[i + 10].buffers[2].clone(), // idx_raw_keys (RW)
+                    captured[i + 12].buffers[2].clone(), // idx_pooled
+                    captured[i + 12].buffers[3].clone(), // idx_pooled_bf16
+                ],
+                params: vec![0, qsa_eps, idx_n_heads, idx_ratio, idx_rope_theta, idx_eps],
+                first_param_index: 17,
+                shape: DispatchShape::linear(18 + idx_n_heads as usize + 1, 64),
+            });
+            stats.qmv_quad_q8 += 1;
+            stats.qsa_prep_all += 1;
+            i += 13;
+            continue;
+        }
+
+        // 1d. IDXf QSA sparse 2-pass combine + output gate (2 -> 1).
+        if config.idxf_deep
+            && i + 2 <= len
+            && captured[i].kernel_name == k_attn::KERNEL_ATTN_SPARSE_2PASS_2
+            && captured[i + 1].kernel_name == k_attn::KERNEL_OUTPUT_GATE
+            && buf_eq(&captured[i + 1].buffers[0], &captured[i].buffers[3])
+            && buf_eq(&captured[i + 1].buffers[2], &captured[i].buffers[3])
+        {
+            out.push(CapturedDispatch {
+                kernel_name: k_index::KERNEL_ATTN_SPARSE_2PASS_2_GATE.to_string(),
+                pipeline: pipelines
+                    .get(&PipelineKey::new(k_index::KERNEL_ATTN_SPARSE_2PASS_2_GATE))?
+                    .state,
+                buffers: vec![
+                    captured[i].buffers[0].clone(),     // partials
+                    captured[i].buffers[1].clone(),     // sums
+                    captured[i].buffers[2].clone(),     // maxs
+                    captured[i + 1].buffers[1].clone(), // gate
+                    captured[i].buffers[3].clone(),     // out
+                ],
+                params: captured[i].params.clone(),
+                first_param_index: 5,
+                shape: captured[i].shape,
+            });
+            stats.attn_sparse_2pass_gate += 1;
+            i += 2;
             continue;
         }
 
@@ -759,6 +1048,44 @@ pub fn fuse_captured_dispatches(
             continue;
         }
 
+        // 3a. IDXf GDN recurrence + per-head RMSNorm + sigmoid gate (M=1, 3 -> 1).
+        if config.idxf_deep
+            && i + 3 <= len
+            && captured[i].kernel_name == blk_gdn::KERNEL_RECURRENCE
+            && captured[i].params.first() == Some(&1)
+            && captured[i].params.get(2) == Some(&0)
+            && captured[i + 1].kernel_name == k_elem::KERNEL_RMS_NORM_ROW
+            && captured[i + 1].params.first() == Some(&128)
+            && captured[i + 1].params.get(4) == Some(&1)
+            && buf_eq(&captured[i + 1].buffers[0], &captured[i].buffers[6])
+            && captured[i + 2].kernel_name == blk_gdn::KERNEL_SIGMOID_GATE
+            && buf_eq(&captured[i + 2].buffers[0], &captured[i + 1].buffers[2])
+        {
+            let eps_bits = captured[i + 1].params[3];
+            out.push(CapturedDispatch {
+                kernel_name: k_fused::KERNEL_GDN_REC_NORM_GATE.to_string(),
+                pipeline: pipelines.get(&PipelineKey::new(k_fused::KERNEL_GDN_REC_NORM_GATE))?.state,
+                buffers: vec![
+                    captured[i].buffers[0].clone(),     // q
+                    captured[i].buffers[1].clone(),     // k
+                    captured[i].buffers[2].clone(),     // v
+                    captured[i].buffers[3].clone(),     // g
+                    captured[i].buffers[4].clone(),     // beta
+                    captured[i + 2].buffers[1].clone(), // z
+                    captured[i + 1].buffers[1].clone(), // norm_w
+                    captured[i].buffers[5].clone(),     // state (RW)
+                    captured[i + 2].buffers[2].clone(), // gated_out
+                ],
+                params: vec![eps_bits],
+                first_param_index: 9,
+                shape: DispatchShape::linear(32, 256),
+            });
+            stats.gdn_rec_norm_gate += 1;
+            stats.gdn_out += 1;
+            i += 3;
+            continue;
+        }
+
         // 3. GDN gated norm: per-head RMSNorm + f32 sigmoid gate (2 -> 1), keeping
         //    8.6 MB `out_proj` at full 256-TG `qmv_fast_q8` bandwidth (profile-guided:
         //    fusing `out_proj` itself regressed +0.635 ms/tok due to 64x norm recompute).
@@ -786,6 +1113,216 @@ pub fn fuse_captured_dispatches(
             });
             stats.gdn_out += 1;
             i += 2;
+            continue;
+        }
+
+        // 3b. IDXf Q8 out_proj / o_proj + attn_hc.write (2 -> 1).
+        if config.idxf_deep
+            && i + 2 <= len
+            && captured[i].kernel_name == k_qmv::KERNEL_FAST_Q8
+            && captured[i + 1].kernel_name == blk_hc::KERNEL_WRITE
+            && buf_eq(&captured[i + 1].buffers[1], &captured[i].buffers[4])
+            && buf_eq(&captured[i + 1].buffers[0], &captured[i + 1].buffers[3])
+            && captured[i].params.len() >= 3
+            && captured[i + 1].params.len() >= 4
+            && captured[i + 1].params[0] == captured[i + 1].params[1]
+            && captured[i + 1].params[2] == captured[i].params[1]
+            && captured[i + 1].params[3] == 4
+            && captured[i].params[0] % 256 == 0
+            && captured[i].params[1] % 8 == 0
+        {
+            let in_size = captured[i].params[0];
+            let out_size = captured[i].params[1];
+            let gs = captured[i].params[2];
+            out.push(CapturedDispatch {
+                kernel_name: k_fused::KERNEL_QMV_Q8_HC_WRITE.to_string(),
+                pipeline: pipelines.get(&PipelineKey::new(k_fused::KERNEL_QMV_Q8_HC_WRITE))?.state,
+                buffers: vec![
+                    captured[i].buffers[0].clone(),     // x
+                    captured[i].buffers[1].clone(),     // w
+                    captured[i].buffers[2].clone(),     // scales
+                    captured[i].buffers[3].clone(),     // biases
+                    captured[i + 1].buffers[2].clone(), // inject
+                    captured[i + 1].buffers[0].clone(), // hyper (RW)
+                ],
+                params: vec![in_size, out_size, gs],
+                first_param_index: 6,
+                shape: DispatchShape {
+                    threadgroups: MTLSize {
+                        width: 1,
+                        height: (out_size as usize).div_ceil(8),
+                        depth: 1,
+                    },
+                    threads_per_threadgroup: MTLSize {
+                        width: 32,
+                        height: 2,
+                        depth: 1,
+                    },
+                },
+            });
+            stats.qmv_q8_hc_write += 1;
+            i += 2;
+            continue;
+        }
+
+        // 4a. IDXf full MoE block + mlp_hc.write (19 -> 3):
+        //     router(0) + softmax(1) + topk(2) + norm(3) + repeat(4) + gate(5) + up(6)
+        //     + silu(7) + mul(8) + down(9) + sh_gate(10) + sh_up(11) + silu(12) + mul(13)
+        //     + sh_down(14) + sh_sw(15) + sig(16) + combine(17) + hc_write(18).
+        if config.idxf_deep
+            && i + 19 <= len
+            && captured[i].kernel_name == k_qmv::KERNEL_FAST_Q8
+            && captured[i + 1].kernel_name == k_gather::KERNEL_ROUTER_SOFTMAX
+            && buf_eq(&captured[i + 1].buffers[0], &captured[i].buffers[4])
+            && captured[i + 2].kernel_name == k_gather::KERNEL_ROUTER_TOPK
+            && buf_eq(&captured[i + 2].buffers[0], &captured[i + 1].buffers[1])
+            && captured[i + 2].params.first() == Some(&256)
+            && captured[i + 2].params.get(1) == Some(&8)
+            && captured[i + 3].kernel_name == k_gather::KERNEL_ROUTER_NORM
+            && buf_eq(&captured[i + 3].buffers[0], &captured[i + 1].buffers[1])
+            && captured[i + 4].kernel_name == blk_moe::KERNEL_REPEAT_ROW
+            && buf_eq(&captured[i + 4].buffers[0], &captured[i].buffers[0])
+            && captured[i + 5].kernel_name == k_gather::KERNEL_GATHER_FAST_Q4
+            && buf_eq(&captured[i + 5].buffers[0], &captured[i + 4].buffers[1])
+            && captured[i + 6].kernel_name == k_gather::KERNEL_GATHER_FAST_Q4
+            && buf_eq(&captured[i + 6].buffers[0], &captured[i + 4].buffers[1])
+            && buf_eq(&captured[i + 6].buffers[4], &captured[i + 5].buffers[4])
+            && captured[i + 7].kernel_name == k_elem::KERNEL_SILU_COMPILED
+            && buf_eq(&captured[i + 7].buffers[0], &captured[i + 5].buffers[5])
+            && captured[i + 8].kernel_name == k_elem::KERNEL_MUL_RP
+            && buf_eq(&captured[i + 8].buffers[0], &captured[i + 7].buffers[1])
+            && buf_eq(&captured[i + 8].buffers[1], &captured[i + 6].buffers[5])
+            && captured[i + 9].kernel_name == k_gather::KERNEL_GATHER_FAST_Q4
+            && buf_eq(&captured[i + 9].buffers[0], &captured[i + 8].buffers[2])
+            && captured[i + 10].kernel_name == k_qmv::KERNEL_FAST_Q8
+            && buf_eq(&captured[i + 10].buffers[0], &captured[i].buffers[0])
+            && captured[i + 11].kernel_name == k_qmv::KERNEL_FAST_Q8
+            && buf_eq(&captured[i + 11].buffers[0], &captured[i].buffers[0])
+            && captured[i + 12].kernel_name == k_elem::KERNEL_SILU_COMPILED
+            && buf_eq(&captured[i + 12].buffers[0], &captured[i + 10].buffers[4])
+            && captured[i + 13].kernel_name == k_elem::KERNEL_MUL_RP
+            && buf_eq(&captured[i + 13].buffers[0], &captured[i + 12].buffers[1])
+            && buf_eq(&captured[i + 13].buffers[1], &captured[i + 11].buffers[4])
+            && captured[i + 14].kernel_name == k_qmv::KERNEL_FAST_Q8
+            && buf_eq(&captured[i + 14].buffers[0], &captured[i + 13].buffers[2])
+            && captured[i + 15].kernel_name == k_qmv::KERNEL_SLOW_Q8
+            && buf_eq(&captured[i + 15].buffers[0], &captured[i].buffers[0])
+            && captured[i + 16].kernel_name == k_elem::KERNEL_SIGMOID_BF16
+            && buf_eq(&captured[i + 16].buffers[0], &captured[i + 15].buffers[4])
+            && captured[i + 17].kernel_name == blk_moe::KERNEL_COMBINE
+            && buf_eq(&captured[i + 17].buffers[0], &captured[i + 9].buffers[5])
+            && buf_eq(&captured[i + 17].buffers[2], &captured[i + 14].buffers[4])
+            && captured[i + 18].kernel_name == blk_hc::KERNEL_WRITE
+            && buf_eq(&captured[i + 18].buffers[1], &captured[i + 17].buffers[4])
+            && buf_eq(&captured[i + 18].buffers[0], &captured[i + 18].buffers[3])
+            && captured[i + 18].params.len() >= 4
+            && captured[i + 18].params[0] == captured[i + 18].params[1]
+            && captured[i + 18].params[3] == 4
+            && captured[i].params.get(2) == captured[i + 10].params.get(2)
+            && captured[i + 10].params.get(2) == captured[i + 11].params.get(2)
+            && captured[i + 10].params.get(2) == captured[i + 15].params.get(2)
+            && captured[i + 10].params[1] % 8 == 0
+            && captured[i].params[1] % 8 == 0
+            && captured[i + 14].params[1] % 8 == 0
+        {
+            let hidden = captured[i].params[0];
+            let router_out = captured[i].params[1];
+            let dense_gs = captured[i].params[2];
+            let inter_size = captured[i + 10].params[1];
+            let exp_gs = captured[i + 5].params[2];
+            let experts = captured[i + 2].params[0];
+            let top_k = captured[i + 2].params[1];
+
+            // 1. Router q8 + shared gate/up SwiGLU + shared switch sigmoid.
+            out.push(CapturedDispatch {
+                kernel_name: k_fused::KERNEL_MOE_ROUTER_SHARED.to_string(),
+                pipeline: pipelines
+                    .get(&PipelineKey::new(k_fused::KERNEL_MOE_ROUTER_SHARED))?
+                    .state,
+                buffers: vec![
+                    captured[i].buffers[0].clone(),      // x
+                    captured[i + 10].buffers[1].clone(), // gate_w
+                    captured[i + 10].buffers[2].clone(), // gate_s
+                    captured[i + 10].buffers[3].clone(), // gate_b
+                    captured[i + 11].buffers[1].clone(), // up_w
+                    captured[i + 11].buffers[2].clone(), // up_s
+                    captured[i + 11].buffers[3].clone(), // up_b
+                    captured[i + 15].buffers[1].clone(), // sw_w
+                    captured[i + 15].buffers[2].clone(), // sw_s
+                    captured[i + 15].buffers[3].clone(), // sw_b
+                    captured[i].buffers[1].clone(),      // rt_w
+                    captured[i].buffers[2].clone(),      // rt_s
+                    captured[i].buffers[3].clone(),      // rt_b
+                    captured[i + 13].buffers[2].clone(), // shared_hidden
+                    captured[i + 16].buffers[1].clone(), // gain_out
+                    captured[i].buffers[4].clone(),      // rt_logits
+                ],
+                params: vec![hidden, inter_size, router_out, dense_gs],
+                first_param_index: 16,
+                shape: DispatchShape {
+                    threadgroups: MTLSize {
+                        width: 1,
+                        height: (inter_size as usize).div_ceil(8)
+                            + 1
+                            + (router_out as usize).div_ceil(8),
+                        depth: 1,
+                    },
+                    threads_per_threadgroup: MTLSize {
+                        width: 64,
+                        height: 1,
+                        depth: 1,
+                    },
+                },
+            });
+
+            // 2. Router select + routed experts gate/up SwiGLU.
+            out.push(CapturedDispatch {
+                kernel_name: k_fused::KERNEL_MOE_SELECT_GATE_UP.to_string(),
+                pipeline: pipelines
+                    .get(&PipelineKey::new(k_fused::KERNEL_MOE_SELECT_GATE_UP))?
+                    .state,
+                buffers: vec![
+                    captured[i].buffers[0].clone(),
+                    captured[i].buffers[4].clone(),
+                    captured[i + 5].buffers[1].clone(),
+                    captured[i + 5].buffers[2].clone(),
+                    captured[i + 5].buffers[3].clone(),
+                    captured[i + 6].buffers[1].clone(),
+                    captured[i + 6].buffers[2].clone(),
+                    captured[i + 6].buffers[3].clone(),
+                    captured[i + 2].buffers[2].clone(),
+                    captured[i + 3].buffers[3].clone(),
+                    captured[i + 8].buffers[2].clone(),
+                ],
+                params: vec![hidden, inter_size, exp_gs, experts, top_k],
+                first_param_index: 11,
+                shape: DispatchShape {
+                    threadgroups: MTLSize {
+                        width: 1,
+                        height: (inter_size as usize).div_ceil(4),
+                        depth: top_k as usize,
+                    },
+                    threads_per_threadgroup: MTLSize {
+                        width: 64,
+                        height: 1,
+                        depth: 1,
+                    },
+                },
+            });
+
+            // Keep the down/combine/HC tail in its original kernels. The deep
+            // fused implementation changes accumulation enough to exceed the
+            // IDXc 2e-2 parity budget over a decode sequence.
+            out.push(captured[i + 9].clone());
+            out.push(captured[i + 14].clone());
+            out.push(captured[i + 17].clone());
+            out.push(captured[i + 18].clone());
+
+            stats.moe_deep += 1;
+            stats.moe_router += 1;
+            stats.moe_gate_up += 1;
+            stats.moe_shared += 1;
+            i += 19;
             continue;
         }
 
@@ -985,7 +1522,8 @@ pub fn fuse_captured_dispatches(
             && buf_eq(&captured[i + 1].buffers[0], &captured[i].buffers[1])
             && captured[i + 1].params.get(2) == Some(&128)
             && captured[i + 1].params.get(3) == Some(&64)
-            && captured[i + 2].kernel_name == k_index::KERNEL_POOL
+            && (captured[i + 2].kernel_name == k_index::KERNEL_POOL
+                || captured[i + 2].kernel_name == k_index::KERNEL_POOL_BF16)
             && buf_eq(&captured[i + 2].buffers[0], &captured[i].buffers[2])
             && captured[i + 2].params.get(2) == Some(&128)
             && captured[i + 2].params.get(3) == Some(&64)
@@ -996,24 +1534,48 @@ pub fn fuse_captured_dispatches(
             let ratio = captured[i + 2].params[1];
             let rope_theta = captured[i + 1].params[5];
             let eps = captured[i + 1].params[6];
-            out.push(CapturedDispatch {
-                kernel_name: k_index::KERNEL_PREP_POOL.to_string(),
-                pipeline: pipelines.get(&PipelineKey::new(k_index::KERNEL_PREP_POOL))?.state,
-                buffers: vec![
-                    captured[i].buffers[0].clone(),     // qk
-                    captured[i + 1].buffers[1].clone(), // q_norm_w
-                    captured[i + 2].buffers[1].clone(), // k_norm_w
-                    captured[i + 1].buffers[2].clone(), // q_out
-                    captured[i].buffers[2].clone(),     // raw_keys (RW)
-                    captured[i + 2].buffers[2].clone(), // pooled
-                ],
-                params: vec![0, n_heads, head_dim, rotary_dim, ratio, rope_theta, eps],
-                first_param_index: 6,
-                shape: DispatchShape::linear(
-                    n_heads as usize + 1,
-                    k_index::INDEX_SIMD_THREADS,
-                ),
-            });
+            if captured[i + 2].kernel_name == k_index::KERNEL_POOL_BF16 {
+                out.push(CapturedDispatch {
+                    kernel_name: k_index::KERNEL_PREP_POOL_MULTI.to_string(),
+                    pipeline: pipelines
+                        .get(&PipelineKey::new(k_index::KERNEL_PREP_POOL_MULTI))?
+                        .state,
+                    buffers: vec![
+                        captured[i].buffers[0].clone(),     // qk
+                        captured[i + 1].buffers[1].clone(), // q_norm_w
+                        captured[i + 2].buffers[1].clone(), // k_norm_w
+                        captured[i + 1].buffers[2].clone(), // q_out
+                        captured[i].buffers[2].clone(),     // raw_keys (RW)
+                        captured[i + 2].buffers[2].clone(), // pooled
+                        captured[i + 2].buffers[3].clone(), // pooled_bf16
+                    ],
+                    params: vec![0, 1, n_heads, head_dim, rotary_dim, ratio, rope_theta, eps],
+                    first_param_index: 7,
+                    shape: DispatchShape::linear(
+                        n_heads as usize + 1,
+                        k_index::INDEX_SIMD_THREADS,
+                    ),
+                });
+            } else {
+                out.push(CapturedDispatch {
+                    kernel_name: k_index::KERNEL_PREP_POOL.to_string(),
+                    pipeline: pipelines.get(&PipelineKey::new(k_index::KERNEL_PREP_POOL))?.state,
+                    buffers: vec![
+                        captured[i].buffers[0].clone(),     // qk
+                        captured[i + 1].buffers[1].clone(), // q_norm_w
+                        captured[i + 2].buffers[1].clone(), // k_norm_w
+                        captured[i + 1].buffers[2].clone(), // q_out
+                        captured[i].buffers[2].clone(),     // raw_keys (RW)
+                        captured[i + 2].buffers[2].clone(), // pooled
+                    ],
+                    params: vec![0, n_heads, head_dim, rotary_dim, ratio, rope_theta, eps],
+                    first_param_index: 6,
+                    shape: DispatchShape::linear(
+                        n_heads as usize + 1,
+                        k_index::INDEX_SIMD_THREADS,
+                    ),
+                });
+            }
             stats.index_prep_pool += 1;
             i += 3;
             continue;
@@ -1072,6 +1634,7 @@ impl DecodePlan {
             &ple_slots,
             qsa_layer_count,
             fusion_stats.index_prep_pool,
+            fusion_stats.qsa_prep_all,
         )?;
         let rope_cache = precompute_rope_tables(max_context);
 
@@ -1102,6 +1665,7 @@ impl DecodePlan {
         ple_slots: &[PlePlanSlot],
         qsa_layer_count: usize,
         fused_index_prep_pool: usize,
+        fused_qsa_prep_all: usize,
     ) -> Result<([ScheduledPlan; 2], [ScheduledPlan; 2], ScheduledPlan, ScheduledPlan)> {
         let captured_2pass = if two_pass_pairs.is_empty() {
             fused_1pass.to_vec()
@@ -1121,9 +1685,9 @@ impl DecodePlan {
         );
         // Denso: KV_APPEND + SDPA (2 por camada QSA).
         // Indexer: KV_APPEND + split_qk + prepare + pool + score + topk_parallel + attn_sparse (7 por camada QSA,
-        // reduzido em 2 por camada quando `index_prep_pool` funde split_qk + prepare + pool).
+        // reduzido em 2 por `index_prep_pool` ou em 3 por `qsa_prep_all`).
         let expected_patches = if two_pass_pairs.is_empty() && qsa_layer_count > 0 {
-            qsa_layer_count * 7 - fused_index_prep_pool * 2
+            qsa_layer_count * 7 - fused_index_prep_pool * 2 - fused_qsa_prep_all * 3
         } else {
             qsa_layer_count * 2
         };
@@ -1174,6 +1738,7 @@ impl DecodePlan {
             &self.ple_slots,
             self.qsa_layer_count,
             fusion_stats.index_prep_pool,
+            fusion_stats.qsa_prep_all,
         )?;
         self.fusion_config = config;
         self.fusion_stats = fusion_stats;
@@ -1514,6 +2079,22 @@ mod tests {
             k_fused::KERNEL_LM_HEAD_ARGMAX,
             k_fused::KERNEL_LM_HEAD_TOPK,
             k_fused::KERNEL_TOPK_REDUCE,
+            k_fused::KERNEL_HC_READ_DOWN_OPT,
+            k_fused::KERNEL_HC_READ_UP_OPT,
+            k_fused::KERNEL_QMV_QUAD_Q4,
+            k_fused::KERNEL_QMV_QUAD_Q8,
+            k_fused::KERNEL_QSA_PREP_ALL,
+            k_fused::KERNEL_GDN_REC_NORM_GATE,
+            k_fused::KERNEL_QMV_Q8_HC_WRITE,
+            k_fused::KERNEL_MOE_ROUTER_SHARED,
+            k_fused::KERNEL_MOE_SELECT_GATE_UP,
+            k_fused::KERNEL_MOE_DOWN_COMBINE_HC,
+            k_index::KERNEL_POOL_BF16,
+            k_index::KERNEL_SCORE_BF16,
+            k_index::KERNEL_PREP_POOL_MULTI,
+            k_index::KERNEL_ATTN_SPARSE_GQA,
+            k_index::KERNEL_ATTN_SPARSE_2PASS_1_OPT,
+            k_index::KERNEL_ATTN_SPARSE_2PASS_2_GATE,
         ] {
             assert!(
                 kernel_rw_mask(name, 8, &[0, 0, 0]).is_some(),

@@ -370,9 +370,9 @@ impl BlkQsa {
                 ratio: state.dims.ratio,
             };
             if rows == 1 {
-                k_attn::sdpa_sparse_2pass(rec, &args, &ws.two_pass)?;
+                k_attn::sdpa_sparse_2pass_opt(rec, &args, &ws.two_pass)?;
             } else {
-                k_attn::sdpa_sparse(rec, &args)?;
+                k_attn::sdpa_sparse_gqa(rec, &args)?;
             }
             qsa_output_gate(rec, &attended, &gate, &attended)?;
             project(rec, &self.o_proj, &attended, out, rows)?;

@@ -1,0 +1,30 @@
+# Preâmbulo comum — fatias T-IDX pós-IDXf (IDXg, IDXh, IDXi)
+
+Responda/documente em português; código e comentários técnicos em inglês são ok.
+
+## Contexto obrigatório (leia antes de codar)
+- `docs/handoff/opus-idx-context.md` — estado, achados e restrições da trilha.
+- `docs/tasks/_worker_reports/IDXf.md`, `docs/tasks/_worker_reports/IDXf-ratchet.md`, `docs/tasks/_judge_reports/IDXf.md`.
+- `docs/benchmarks/2026-12-14-idxf-mtp-indexer-perf.md` (protocolo, perfis de kernel, números).
+- `docs/specs/SPEC-003-context-long-and-perf.md`.
+
+## Métricas-alvo da trilha (você é dono só das que a sua fatia lista)
+dispatches/token < 500 · decode 1K ≥ 100 tok/s · decode 8K ≥ 95 tok/s · MTP ativo em 8K/32K · ratchet sem regressão nova.
+
+## Regras
+1. Trabalhe só no seu worktree. **Não faça commit, reset, rebase, stash, clean**; o coordenador integra. Nunca `cargo clean`. Sem push/deploy.
+2. **GPU/pack**: todo comando que toca GPU ou o pack é prefixado com `lockf -k /tmp/llmh-pack.lock`, testes Rust com `--release`, prefill serial `--test-threads=1`, máquina em AC (`pmset -g batt` mostra "AC Power"), nenhum outro processo de GPU seu rodando. Outros workers compartilham a GPU pelo mesmo lock: segure o lock só pelo tempo do comando.
+3. Pack: `LLMH_PACK=$HOME/.cache/llm-homelab/pack-aligned`.
+4. **Medição de decode** (protocolo único, juízes usam o mesmo): servidor release
+   `lockf -k /tmp/llmh-pack.lock env LLMH_BACKEND=metal LLMH_QSA_INDEXER=1 LLMH_KV_CAP=32768 LLMH_PACK=$HOME/.cache/llm-homelab/pack-aligned LLMH_BIND=127.0.0.1:<porta> ./engine/target/release/serve`
+   e cliente `python3 bench/decode_bench/run_decode.py --port <porta> --ctx 1k 8k 32k --runs 3 --warmup 1 --out <json>`. Reporte mediana N=3 e os 3 valores. Use uma porta própria (IDXg 8111, IDXh 8112, IDXi 8113). Mate o servidor ao terminar.
+5. **Paridade nunca é negociável**: não relaxe limiares, não altere testes para passar, não use `#[ignore]` para esconder falha. Gates existentes que continuam obrigatórios:
+   - `cd engine && cargo test --workspace` → 0 falhas.
+   - `lockf -k /tmp/llmh-pack.lock cargo test --release -p gpu --test idxb_sparse -- --nocapture` → rel_l2 ≤ 3,633e-3.
+   - `lockf -k /tmp/llmh-pack.lock cargo test --release -p gpu --test idxc_plan -- --ignored --nocapture --test-threads=1` → unfused bit-exato, fused rel_l2 < 2e-2.
+   - `lockf -k /tmp/llmh-pack.lock cargo test --release -p gpu --test v9_e2e -- --ignored --nocapture --test-threads=1` → PASS.
+   - Especulação: saída greedy com MTP deve ser **idêntica token-a-token** à saída AR (depth 0) para o mesmo prompt (o verify garante exatidão; prove).
+6. **Ratchet**: `python3 docs/tasks/_runner/ratchet.py check`. `V9.metal.peak_rss_gb` e `V9.metal.startup_s` já reprovam no checkpoint (pré-existente, A/B em IDXf-ratchet.md; aguarda decisão do owner). Para essas duas: não piore em relação ao checkpoint (RSS ≤ 0,284 GB; startup mediana N=3 ≤ 0,081 s). Qualquer OUTRA REGRESSION = gate falho. **Não edite `docs/benchmarks/ratchet.json`.** Métricas novas vão em `docs/tasks/TASK-003-artifacts/ratchet_pending/<FATIA>.json`.
+7. Ruído: antes de concluir que algo ficou mais lento/rápido por < 3%, faça A/B alternado (modelo: `docs/tasks/_runner/ab_identical_code.sh`).
+8. Se travar numa decisão que é do owner (mudar limiar, escopo, trade-off de qualidade), use `ask` do Orca e documente; não decida sozinho.
+9. Entrega: relatório em `docs/tasks/_worker_reports/<FATIA>.md` com: arquivos alterados, comandos rodados com trechos de saída, números medidos (tabela antes/depois), desvios e o que falta. Atualize/crie um doc em `docs/benchmarks/` se mediu decode. Depois chame `worker_done` com um resumo de 5–10 linhas.

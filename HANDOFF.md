@@ -196,3 +196,15 @@ Criar um inference engine próprio (Rust + Metal/MSL) para Apple Silicon (M3 Max
 - 79 suites ok, ratchet OK, idxb_sparse 3,632e-3, idxc_plan bit-exato.
 - Juiz: nvidia/minimaxai/minimax-m3.1-flash, VERDICT PASS.
 - Commit: 3a73f78.
+
+### IDXf (14/12/2026) — FAIL (juiz)
+
+- Rodada de correção (worker Codex, Orca) concluída e documentada em `docs/tasks/_worker_reports/IDXf.md` ("Rodada de correção").
+- Dispatches: 946 (meta <500). Tentativas de fusão profunda (486) quebram paridade (rel_l2 6,081e-2). Piso validado = 946.
+- Decode: 1K 95,94 tok/s (meta 100), 8K 47,52 tok/s (meta 95/100), 32K 49,94 tok/s. MTP ativo só em 1K; fallback AR em 8K/32K.
+- k_index otimizado: score BF16 bit-exato, sparse 2-pass rel_l2 ~1,2e-6, topk REG_CAP 8→32 (8192 blocos). GQA sem ganho em decode.
+- Gates: idxb_sparse PASS (3,633e-3), idxc_plan PASS (946, bit-exato), cargo test --workspace PASS (79 suítes), V9 E2E PASS (66,72 tok/s).
+- Ratchet FAIL: V9.metal.peak_rss_gb (0,282 vs 0,265 GB) e V9.metal.startup_s (0,058 vs 0,051 s). ratchet.json não alterado.
+- Juiz: nvidia/minimaxai/minimax-m3.1-flash, VERDICT: FAIL (`docs/tasks/_judge_reports/IDXf.md`).
+- Trabalho não commitado: 6 arquivos de código + benchmark + relatório. Escalação em `docs/tasks/_runner/DECISIONS.md` (opções: aceitar piso, dividir em fatias menores, ou reverter).
+- Checkpoint antes da rodada: dd5c278 (tag pre-IDXf-ag).

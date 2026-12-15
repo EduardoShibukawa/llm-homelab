@@ -111,3 +111,72 @@ Todas as respostas sem NaN, `error=null`, `finish_reason=length` e texto coerent
 - A tag `pre-IDXf` aponta para `4718106` (commit anterior ao spec IDXf), mas
   não é uma tag git real listada (`git tag`); é um ref/branch. Usei `git diff
   pre-IDXf` para conferir que meu diff é só os 2 arquivos de código + o benchmark.
+
+## Rodada de correção
+
+Modelo worker: Antigravity (Orca)
+
+### Alterações e diagnóstico
+
+- Mantive as otimizações do indexer presentes: score BF16/multi-row,
+  pooling/prep multi-row, top-k em registradores para 8.192 blocos, atenção
+  GQA e atenção esparsa em 2-pass. O teste de 8.192 blocos já contém
+  regressões de custo e paridade para score BF16 e variantes esparsas.
+- As fusões IDXf profundas reduziram o plano a 486 dispatches, mas falharam
+  paridade (`rel_l2=6.081e-2`, limite `<2e-2`). Mantendo a cauda
+  `moe_down_combine_hc` nos kernels originais, o erro caiu a `2.065e-2`, ainda
+  fora do gate. Não encontrei configuração profunda validada abaixo de 500;
+  `FusionConfig::all_enabled()` deixa `idxf_deep=false` para preservar o plano
+  correto. Piso atualmente validado: 946 dispatches.
+- O cache MTP continua denso e limitado; `effective_depth` retorna 0 quando
+  o histórico alcança esse limite. 8K/32K seguem em fallback AR; indexer MTP e
+  verify esparso não foram implementados.
+
+### Medições do indexer em 8.192 blocos
+
+AC, Metal, release, três execuções externas; cada amostra usa a mediana
+interna de 10 repetições. Score compara `k_index_score` f32 e BF16 (paridade
+bit-exata); atenção compara 1-pass com GQA/2-pass otimizado.
+
+| Caso | Mediana baseline | Mediana otimizada | Paridade |
+|---|---:|---:|---|
+| Score, rows=1 | f32 28,6 µs | BF16 29,7 µs | 0 bit diffs |
+| Score, rows=3 | f32 22,1 µs | BF16 20,9 µs | 0 bit diffs |
+| Sparse, rows=1 | 1-pass 326,6 µs | 2-pass opt 31,6 µs | rel_l2 `1.21e-6` |
+| Sparse, rows=3 | 1-pass 348,0 µs | 2-pass opt 54,7 µs | rel_l2 `1.11e-6` |
+| Sparse prefill, rows=64 | 1-pass 1.034,3 µs | GQA 887,9 µs | rel_l2 `4.92e-7` |
+
+GQA no decode não acelerou: rows=1/3 foram 366,5/408,0 µs contra
+326,6/348,0 µs. A atenção 2-pass otimizada ficou abaixo de 25% do baseline
+1-pass nas duas larguras e passou a regressão de custo.
+
+### Decode medido
+
+AC, servidor Metal release, indexer ligado, `LLMH_KV_CAP=32768`, depth 2,
+cliente SSE, temperature 0, thinking off, 64 tokens, 1 descarte + 3 medidas.
+As séries brutas estão no benchmark IDXf.
+
+| Contexto | Prompt tokens | TTFT mediano | Decode mediano | Estado MTP |
+|---|---:|---:|---:|---|
+| 1K | 1.026 | 7,740 s | 95,94 tok/s | depth 2 ativo |
+| 8K | 8.107 | 67,462 s | 47,52 tok/s | fallback AR |
+| 32K | 32.280 | 309,564 s | 49,94 tok/s | fallback AR |
+
+Metas de 100 tok/s em 1K/8K e MTP ativa em 8K/32K não foram atingidas.
+Não carreguei MLX/MTPLX: a árvore da referência é protegida/read-only e o
+worker não deve iniciar `local.mtplx.qwen4`; as medições AR acima são o piso
+observado do engine no mesmo protocolo longo, mas não estabelecem um piso
+externo MLX/MTPLX.
+
+### Gates desta rodada
+
+| Gate | Estado e saída |
+|---|---|
+| `idxb_sparse` | PASS — rel_l2 `3.633e-3` no teto `<=3.633e-3`; pooling `3.987e-6`. |
+| `idxc_plan` | PASS — 946 dispatches; unfused bit-exato (`bit_diffs=0`); fused rel_l2 `2.865e-7`, top1 `220` igual ao serial. |
+| V9 E2E | PASS — N=3, decode mediano `66.721 tok/s`, prefill `67.121 tok/s`, 896 dispatches, AC. O teste escreveu artefatos V9 em `docs/tasks/TASK-003-artifacts/`. |
+| `cargo test --release --workspace` | PASS — 79 suites; 280 passed, 0 failed, 68 ignored; exit 0. |
+| `ratchet.py check` | FAIL — `V9.metal.peak_rss_gb` e `V9.metal.startup_s` regrediram; em duas séries N=3, RSS mediano `0.282 GB`, startup `0.058 s`. `ratchet.json` não foi alterado. |
+
+Os gates de dispatch `<500`, MTP longa, decode `>=100 tok/s` em 1K/8K e
+ratchet final permanecem reprovados. Não relaxei limiares.

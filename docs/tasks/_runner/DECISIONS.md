@@ -12,3 +12,30 @@ A V17 trocou o chunk do prefill de 512 para 1024 e o `peak_phys_gb` do servidor 
 - Emendas E5 (eps de ruído no lm_head V8a), E6 (rebase lm_head q8 / razão E3 após correção de FMA/WAR), E7/E7.1/E7.2 (V12: batch × decode informativo pelo piso do MLX; paridade por camada com roteamento teacher-forced; critério × MLX ancorado no oráculo).
 
 **Decisão do owner (2026-12-14):** E5 APROVADA (eps 4,0 GB/s no `V8a.qmv_wide_lm_head_m3_gbps`, best 384,657 mantido). E8/E8.1 APROVADAS (perf eps 1,25%; `V13b.mtp_draft_ms` 2,5%; bests mantidos). E8 aplicada também às métricas perf criadas depois, que estavam com eps=0: V12.metal.prefill_tok_s_1k, V12.metal.ttft_1k_s, V15.spec.decode_tok_s_off, V16a.decode_bench.off_tok_s, V16a.decode_bench.thinking_high_tok_s, V16a.startup_s. E6 APROVADA (bests rebaixados mantidos: `V1.qmv_q8_lm_head_gbps` 397,92; `V11b.e3.qmv_wide_q4_m3_over_m1` 0,9767; correção de FMA/WAR mantida). E7, E7.1, E7.2 e E7.3 APROVADAS pelo owner em 2026-12-14: métricas `V12.batch_vs_decode_*_over_mlx_floor` ficam informativas (não bloqueiam); a paridade do prefill em lote continua provada por teacher-forced nas 40 camadas (× CPU ≤ 2e-3; × MLX ≤ 1e-2 ou a regra da E7.2 nas camadas sem `topk_idx` do MLX) e pelo P3 E1 em lote; prefill 1K ≥ 600 tok/s mantido. Nenhuma pendência de emenda em aberto.
+
+## 2026-12-14 IDXf — juiz FAIL na rodada de correção (Codex)
+
+Evidência: `docs/tasks/_judge_reports/IDXf.md` (VERDICT: FAIL). Worker: Codex (Orca, dispatch ctx_e7515f608eab). Juiz: MiniMax (manual).
+
+Bloqueios de performance não atingidos:
+- dispatches/token = 946 (meta <500). Tentativas de fusão profunda (486) quebram paridade (rel_l2 6,081e-2 > 2e-2); piso validado = 946.
+- decode 1K = 95,94 tok/s (meta 100). decode 8K = 47,52 tok/s (meta 95/100).
+- MTP desligado em 8K/32K (fallback AR). Cache denso da cabeça MTP limitado a 2048; portar indexer para MTP/verify não feito.
+- ratchet FAIL: V9.metal.peak_rss_gb (0,282 vs 0,265 GB) e V9.metal.startup_s (0,058 vs 0,051 s).
+
+Gates que passam: idxb_sparse (3,633e-3), idxc_plan (946, bit-exato), cargo test --workspace (79 suítes), V9 E2E (66,72 tok/s). Otimizações k_index (score BF16, sparse 2-pass, topk REG_CAP 8→32) mantêm paridade.
+
+Opções:
+1. Aceitar o piso documentado (946 dispatches, 95,94 tok/s em 1K, MTP só em 1K) e fechar IDXf como "floor measured", avançando para próxima fatia.
+2. Dividir IDXf em fatias menores: (a) fusão MoE/HC com paridade, (b) portar indexer para cabeça MTP + verify esparso, (c) otimizar RSS/startup.
+3. Reverter as mudanças da rodada de correção (git checkout dos 6 arquivos) e voltar ao checkpoint dd5c278, mantendo apenas as otimizações k_index.
+
+O que ficou parado: trabalho de performance não commitado (6 arquivos modificados + benchmark + relatório). Ratchet não atualizado. Aguarda decisão do owner.
+
+## 2026-12-15 T-IDX — re-baseline de V9.metal.peak_rss_gb / V9.metal.startup_s (supervisora Opus)
+
+Evidência: `docs/tasks/_worker_reports/IDXf-ratchet.md`. A/B: dd5c278 (antes da IDXf) já reprova (RSS 0,280 GB, startup 0,067 s); a IDXf soma ~1–2 MB. Causa: o best (0,265 GB / 0,0514 s) foi medido em ea78da7, antes do DecodePlan da V11a/V11b (2052→896 dispatches, decode 51→65,7 tok/s). O `bench_V9.json` não era regenerado desde então, por isso o check ficou "OK" por engano. O startup é muito ruidoso (0,049–0,081 s na mesma tomada) contra eps de 0,00064 s.
+
+Opções: (1) re-baseline para os valores medidos no checkpoint, como no precedente V18 (recomendado); (2) fatia de memória/startup sobre o DecodePlan (ganho esperado pequeno, risco de paridade); (3) reverter a V11b (não recomendado).
+
+Enquanto isso: as fatias IDXg/IDXh/IDXi são gateadas por "sem regressão nova" nessas duas métricas (RSS ≤ 0,284 GB, startup mediana ≤ 0,081 s); todas as outras seguem bloqueando normalmente. `ratchet.json` não foi alterado.
