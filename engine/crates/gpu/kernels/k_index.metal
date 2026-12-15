@@ -275,7 +275,11 @@ kernel void k_index_topk_parallel(
 {
     constexpr uint MAX_TOP_K = 512u;
     constexpr uint SIMD_GROUPS = TOPK_THREADS / 32u;
-    constexpr uint REG_CAP = 8u;
+    // T-IDX (IDXf): cobre 8192 blocos (32K de contexto, chunk = 8192/256 = 32)
+    // no caminho em registradores. Antes (8) o top-k em 32K caía no caminho que
+    // relê `scores` da memória global a cada passada do radix select (6 leituras).
+    // O resultado é idêntico bit a bit; só evita o re-read.
+    constexpr uint REG_CAP = 32u;
 
     if (row >= rows || top_k == 0u || top_k > MAX_TOP_K) {
         return;

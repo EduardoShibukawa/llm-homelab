@@ -2347,6 +2347,12 @@ impl SpecMetalEngine {
         if self.depth == 0 {
             return 0;
         }
+        // T-IDX (IDXf): acima do teto da cabeça MTP o tronco (com indexer) usa
+        // atenção esparsa e a cabeça densa não consegue segurar o prefixo;
+        // especular aí divergiria do greedy esparso. Desliga e cai no AR.
+        if self.trunk.history().len() >= self.mtp.cache_cap() {
+            return 0;
+        }
         let mut k = self.depth.min(MAX_MTP_DEPTH);
         if let Some(max_new) = policy.max_new_tokens() {
             if max_new <= 1 {
@@ -2401,7 +2407,14 @@ impl LmEngine for SpecMetalEngine {
         self.pending_mtp_hiddens.clear();
         self.pending_mtp_tokens.clear();
         self.stats = SpecStats::default();
-        if self.history_policy == MtpHistoryPolicy::Committed && self.depth > 0 && ids.len() > 1 {
+        // T-IDX (IDXf): o cache KV da cabeça MTP é denso e cabem só
+        // `cache_cap()` tokens. Se o prefixo não couber, não semeia a cabeça
+        // (o `effective_depth` desliga a especulação e o decode esparso segue).
+        if self.history_policy == MtpHistoryPolicy::Committed
+            && self.depth > 0
+            && ids.len() > 1
+            && ids.len() - 1 <= self.mtp.cache_cap()
+        {
             let (logits, hiddens) = if self.use_batched_prefill {
                 self.trunk.prefill_batched_with_hidden(ids)?
             } else {
@@ -2438,6 +2451,7 @@ impl LmEngine for SpecMetalEngine {
         let prev_hidden = if self.history_policy != MtpHistoryPolicy::Cycle
             && self.depth > 0
             && self.last_trunk_hidden.len() == DECODER_FLAT_HIDDEN
+            && self.trunk.history().len() < self.mtp.cache_cap()
             && self.mtp.cache_len() < self.mtp.cache_cap()
         {
             Some(self.last_trunk_hidden.clone())
