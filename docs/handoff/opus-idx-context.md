@@ -79,3 +79,15 @@ Você tem liberdade para criar specs, tasks, fatias menores, e despachar workers
 Quando uma task for muito complexa, use subagents (Orca workers) para paralelizar ou isolar. Se fizer sentido usar Opus 5.5 para resolver uma parte difícil, despache um worker com agente Claude e modelo Opus.
 
 Comece por onde achar mais impacto. Sugestão do worker anterior: re-baseline (opção 1) se trade-off aceito, senão fatia dedicada de otimização (opção 2). Mas você decide.
+
+## Próximos passos depois da T-IDX (aprovados pelo owner em 2026-12-15)
+
+Estruturação do que já existe, sem mudar algoritmo nem número: **ADR 006** (`docs/ADRs/006-engine-layered-runtime.md`, status proposto).
+- S1: `engine/ARCHITECTURE.md` (codemap + invariantes) e `//!` por módulo.
+- S2: dividir `verify.rs` e `spec.rs` em módulos.
+- S3: cortar os ciclos `k_*` → runtime/blocos e runtime ↔ estratégias.
+- S4: `[workspace.lints]`, `SAFETY:`, `unwrap` → `expect`, enums no lugar de `bool` públicos.
+- S5: A/B do perfil de release.
+- S6: separar crates (opcional).
+
+Cada passo é uma fatia mecânica em janela exclusiva, com hash de identidade igual e A/B de servidor dentro do ruído. Referências: `docs/reference/rust-perf-conventions.md`, `docs/reference/architecture-vertical-slices.md`.

@@ -10,7 +10,7 @@ Modelo juiz: DeepSeek V4 Pro (gates, revisão, servidor) + MiniMax-M3.1-Flash (A
 - **IDXj**: `git diff judge-IDXi (a840583) → judge-IDXij (641e117) -- engine`.
 - Base do A/B: `a840583` (tag `judge-IDXi`), árvore `/tmp/tidx-judge-i`, build `/tmp/tidx-judge-i-target`.
 - Árvore juzada: `/tmp/tidx-judge-ij` (tag `judge-IDXij`), build `/tmp/tidx-judge-ij-target`.
-- O DeepSeek V4 Pro executou e reportou os gates, a revisão de código e o servidor. O juiz final não repetiu esses gates, mas conferiu de forma independente amostras do código e dos logs,-repeatiu o `v14_verify` (d) em A/B alternado e reexecutou o ratchet.
+- O DeepSeek V4 Pro executou e reportou os gates, a revisão de código e o servidor. O juiz final não repetiu esses gates, mas conferiu de forma independente amostras do código e dos logs, repetiu o `v14_verify` (d) em A/B alternado e reexecutou o ratchet.
 - Nenhum código, limiar ou artefato de benchmark foi implementado ou alterado pelo juiz final.
 
 ## Critérios por fatia
@@ -42,7 +42,7 @@ Segundo o relatório parcial do DeepSeek V4 Pro, preservado em `IDXij.md.deepsee
 - `idxc_plan`: 946 dispatches; unfused `rel_l2=0`, `bit_diffs=0`; fused `rel_l2=2.865e-7` e mesmo top-1.
 - `v9_e2e`: PASS em 21,5 s; `v11b_fused`: paridade e bit-identidade; `v13b_mtp`: logits bit-exatos; `v15_spec`: critérios (a)–(e) verdes; `idxg_long_mtp`: E1(b) verde em 8K.
 - Revisão IDXi: o prefetch `madvise(MADV_WILLNEED)` é advisory; o greedy rápido do sampler preserva a aritmética e os erros do caminho de referência; o encode do verify sobreposto ao draft escreve os inputs antes do commit e não introduz corrida; os contadores de perfil são atômicos e não alteram o motor.
-- Revisão IDXj: `ROWS_PER_SG` altera apenas o mapeamento de linhas para simdgroups; a dedup paralela do router preserva ordem, contagens e pares; o skip one-shot do checkpoint do slot 0 só ocorre quando o passo will commit ≥ 1 linha e `commit(0)` é recusado; o `DepthController` escolhe apenas a profundidade; `v15_spec.rs` não alterou limiares.
+- Revisão IDXj: `ROWS_PER_SG` altera apenas o mapeamento de linhas para simdgroups; a dedup paralela do router preserva ordem, contagens e pares; o skip one-shot do checkpoint do slot 0 só ocorre quando o passo vai fazer commit de ≥ 1 linha e `commit(0)` é recusado; o `DepthController` escolhe apenas a profundidade; `v15_spec.rs` não alterou limiares.
 
 ### Amostragem independente pelo juiz final
 
@@ -86,7 +86,7 @@ Para o base, o mesmo comando foi executado em `/tmp/tidx-judge-i/engine`, com `C
 | novo | **15,113 ms** | **19,271 ms** | **1,2775** | 0,0632 |
 | base | **15,155 ms** | **19,885 ms** | **1,3136** | 0,1734 |
 
-A diferença absoluta entre as medianas de razão é 0,0361, **menor que a dispersão interna de ambos os binários**; moreover, o sinal é favorável ao novo (1,2775 contra 1,3136). As três invocações do novo passaram (d). Logo, **não há regressão de tempo atribuível à IDXj**. O `base1` foi uma amostra ruidosa: a razão 1,4834 diminuiu para 1,3100 e 1,3136 nos dois processos base seguintes, enquanto o novo permaneceu em 1,2775/1,2659.
+A diferença absoluta entre as medianas de razão é 0,0361, **menor que a dispersão interna de ambos os binários**; além disso, o sinal é favorável ao novo (1,2775 contra 1,3136). As três invocações do novo passaram (d). Logo, **não há regressão de tempo atribuível à IDXj**. O `base1` foi uma amostra ruidosa: a razão 1,4834 diminuiu para 1,3100 e 1,3136 nos dois processos base seguintes, enquanto o novo permaneceu em 1,2775/1,2659.
 
 ## Ratchet
 
@@ -150,6 +150,6 @@ Nenhum problema encontrado caracterizou trapaça, limiar relaxado, paridade cont
 
 ## Conclusão
 
-Os gates obrigatórios estão verdes; a identidade bit a bit base × novo foi reproduzida; E1(b) está verde; o A/B final do `v14_verify` (d) mostra três processos novos verdes, mediana 1,2775 e nenhuma regressão contra o base; e o ratchet não contém regressão de tempo nova atribuível. As metas de tok/s ficaram abaixo do alvo e o SIGKILL em 32K permanece como problema pré-existente a investigar, mas ambos não invalidate a correção da fatia.
+Os gates obrigatórios estão verdes; a identidade bit a bit base × novo foi reproduzida; E1(b) está verde; o A/B final do `v14_verify` (d) mostra três execuções novas verdes, mediana 1,2775 e nenhuma regressão contra o base; e o ratchet não contém regressão de tempo nova atribuível. As metas de tok/s ficaram abaixo do alvo e o SIGKILL em 32K permanece como problema pré-existente a investigar, mas ambos não invalidate a correção da fatia.
 
 VERDICT: PASS
