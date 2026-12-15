@@ -1,0 +1,14 @@
+{
+  "slice": "IDXk",
+  "base": "641e117 (judge-IDXij)",
+  "date": "2026-12-15",
+  "notes": "servidor porta 8115, mediana N=3 da melhor rodada do novo (k1_new_a/b); commit = mediana dos logs spec: do servidor por rodada (pior rodada); non_gpu = idxk_spec_identity::spec_step_decomposition (run n1)",
+  "metrics": {
+    "IDXk.server_commit_ms_per_step_1k": 0.024,
+    "IDXk.server_commit_ms_per_step_8k": 0.026,
+    "IDXk.inproc_non_gpu_ms_per_step_nonce1k": 0.75,
+    "IDXk.server_1k_adaptive_tok_s": 89.92,
+    "IDXk.server_8k_adaptive_tok_s": 91.35,
+    "IDXk.server_32k_adaptive_tok_s": 89.58
+  }
+}

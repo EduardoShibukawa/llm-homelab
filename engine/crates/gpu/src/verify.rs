@@ -3503,7 +3503,8 @@ impl VerifyState {
         n_accept: usize,
         gdn_states: &[&GdnStateGpu],
         mut ple_conv_state: Option<&mut BufView>,
-    ) -> Result<f64> {
+        defer: bool,
+    ) -> Result<Option<backend::recorder::InFlightCommandBuffer>> {
         ensure!(
             n_accept < self.last_rows,
             "restore_gdn_and_ple called with n_accept={n_accept} >= rows={}",
@@ -3524,7 +3525,7 @@ impl VerifyState {
         let total4 = GDN_CHECKPOINT_LEN / 4;
         let shape = DispatchShape::linear(total4.div_ceil(256), 256);
 
-        autoreleasepool(|_| -> Result<()> {
+        let in_flight = autoreleasepool(|_| -> Result<Option<backend::recorder::InFlightCommandBuffer>> {
             let mut rec = Recorder::new_concurrent(ctx, &self.pipelines);
             rec.set_unretained_references(true);
             rec.begin_step()?;
@@ -3541,8 +3542,13 @@ impl VerifyState {
                     shape,
                 )?;
             }
+            // IDXk: `defer` leaves the buffer in flight; the single queue orders
+            // it before the next trunk command buffer (caller settles host reads).
+            if defer {
+                return Ok(Some(rec.commit_in_flight()?));
+            }
             rec.commit_and_wait()?;
-            Ok(())
+            Ok(None)
         })?;
 
         if let (Some(dst), Some(ckpt)) = (ple_conv_state.as_deref_mut(), self.ple_conv_ckpt.as_ref())
@@ -3554,7 +3560,7 @@ impl VerifyState {
 
         let elapsed_ms = started.elapsed().as_secs_f64() * 1e3;
         self.last_rollback_ms = Some(elapsed_ms);
-        Ok(elapsed_ms)
+        Ok(in_flight)
     }
 
     pub fn last_rollback_ms(&self) -> Option<f64> {

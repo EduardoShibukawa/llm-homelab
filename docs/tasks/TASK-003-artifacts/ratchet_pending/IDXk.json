@@ -1,0 +1,80 @@
+{
+  "metrics": [
+    {
+      "name": "IDXk.server_commit_ms_per_step_1k",
+      "file": "docs/tasks/TASK-003-artifacts/bench_IDXk.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "IDXk.server_commit_ms_per_step_1k"
+      ],
+      "direction": "min",
+      "best": 0.024,
+      "eps": 0.05
+    },
+    {
+      "name": "IDXk.server_commit_ms_per_step_8k",
+      "file": "docs/tasks/TASK-003-artifacts/bench_IDXk.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "IDXk.server_commit_ms_per_step_8k"
+      ],
+      "direction": "min",
+      "best": 0.026,
+      "eps": 0.05
+    },
+    {
+      "name": "IDXk.inproc_non_gpu_ms_per_step_nonce1k",
+      "file": "docs/tasks/TASK-003-artifacts/bench_IDXk.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "IDXk.inproc_non_gpu_ms_per_step_nonce1k"
+      ],
+      "direction": "min",
+      "best": 0.75,
+      "eps": 0.3,
+      "informational": true
+    },
+    {
+      "name": "IDXk.server_1k_adaptive_tok_s",
+      "file": "docs/tasks/TASK-003-artifacts/bench_IDXk.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "IDXk.server_1k_adaptive_tok_s"
+      ],
+      "direction": "max",
+      "best": 89.92,
+      "eps": 10.0,
+      "informational": true
+    },
+    {
+      "name": "IDXk.server_8k_adaptive_tok_s",
+      "file": "docs/tasks/TASK-003-artifacts/bench_IDXk.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "IDXk.server_8k_adaptive_tok_s"
+      ],
+      "direction": "max",
+      "best": 91.35,
+      "eps": 10.0,
+      "informational": true
+    },
+    {
+      "name": "IDXk.server_32k_adaptive_tok_s",
+      "file": "docs/tasks/TASK-003-artifacts/bench_IDXk.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "IDXk.server_32k_adaptive_tok_s"
+      ],
+      "direction": "max",
+      "best": 89.58,
+      "eps": 10.0,
+      "informational": true
+    }
+  ]
+}

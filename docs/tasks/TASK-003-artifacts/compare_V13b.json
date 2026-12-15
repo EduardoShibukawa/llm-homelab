@@ -4,7 +4,7 @@
     "pass": true
   },
   "dispatch": "native M=1 for every draft",
-  "elapsed_parity_seconds": 18.270041291,
+  "elapsed_parity_seconds": 16.697299167,
   "failures": [],
   "mtp_layer": {
     "limit": 0.002,

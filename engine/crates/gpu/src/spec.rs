@@ -2990,7 +2990,7 @@ impl SpecLmEngine for SpecMetalEngine {
             self.stats.rollbacks += 1;
         }
         let commit_started = Instant::now();
-        self.trunk.commit(n_commit)?;
+        self.trunk.commit_deferred(n_commit)?;
         let mtp_keep_len = match self.history_policy {
             MtpHistoryPolicy::Cycle => 0,
             MtpHistoryPolicy::Committed | MtpHistoryPolicy::DecodeOnly => cycle_mtp_offset + 1,

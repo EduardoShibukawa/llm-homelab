@@ -263,6 +263,10 @@ pub struct MetalEngine {
     verify_state: Option<Box<crate::verify::VerifyState>>,
     /// IDXj: the next verify may skip the GDN slot-0 checkpoint (one-shot).
     verify_skip_slot0_once: bool,
+    /// IDXk: GDN rollback command buffer committed by `commit_deferred` and
+    /// not yet waited on. Every entry point that touches trunk state settles
+    /// it first (GPU work is ordered on the single queue; host reads are not).
+    pending_restore: std::sync::Mutex<Option<InFlightCommandBuffer>>,
     pending_verify: Option<crate::verify::PendingVerify>,
 }
 
@@ -443,6 +447,7 @@ impl MetalEngine {
             last_host_prep_ns: 0,
             verify_state: None,
             verify_skip_slot0_once: false,
+            pending_restore: std::sync::Mutex::new(None),
             pending_verify: None,
         })
     }
@@ -505,12 +510,14 @@ impl MetalEngine {
 
     /// Profile every kernel in the decode plan at `pos0` using GPU timestamps.
     pub fn profile_decode_kernels(&mut self, pos0: usize) -> Result<Vec<(String, usize, f64)>> {
+        self.settle_restore()?;
         let plan = self.plan.as_mut().context("decode plan missing")?;
         plan.profile_by_kernel(&self.ctx, &self.pipelines, pos0)
     }
 
     /// IDXj diagnostic: critical-path ablation of the decode plan at `pos0`.
     pub fn ablation_decode(&mut self, pos0: usize, reps: usize) -> Result<(f64, Vec<(String, usize, f64)>)> {
+        self.settle_restore()?;
         let plan = self.plan.as_mut().context("decode plan missing")?;
         plan.ablation_profile_at(&self.ctx, &self.pipelines, pos0, reps)
     }
@@ -522,6 +529,7 @@ impl MetalEngine {
         pos0: usize,
         reps: usize,
     ) -> Result<(f64, Vec<(String, usize, f64)>)> {
+        self.settle_restore()?;
         self.prepare_verify()?;
         let state = self.verify_state.as_mut().context("verify state unavailable")?;
         state.ablation_profile(&self.ctx, rows, pos0, reps)
@@ -741,6 +749,7 @@ impl MetalEngine {
 
     /// Snapshot somente-leitura do estado GDN/KV para o gate V12.
     pub fn v12_state_snapshot(&self) -> Vec<V12StateSnapshot> {
+        self.settle_restore().expect("pending GDN rollback failed");
         let mut snapshots = Vec::new();
         for (layer, item) in self.layers.iter().enumerate() {
             match &item.attention {
@@ -772,6 +781,7 @@ impl MetalEngine {
         input: &[f32],
         ids: &[u32],
     ) -> Result<Vec<f32>> {
+        self.settle_restore()?;
         let rows = ids.len();
         ensure!(
             rows >= crate::prefill::MIN_BATCH_ROWS
@@ -903,6 +913,7 @@ impl MetalEngine {
         workspace: &mut crate::prefill::PrefillWorkspace,
         scratch_arena: &mut Arena,
     ) -> Result<Vec<f32>> {
+        self.settle_restore()?;
         let rows = ids.len();
         ensure!(
             rows >= crate::prefill::MIN_BATCH_ROWS && rows <= workspace.capacity,
@@ -1150,6 +1161,7 @@ impl MetalEngine {
         input: &[f32],
         ids: &[u32],
     ) -> Result<Vec<f32>> {
+        self.settle_restore()?;
         ensure!(
             layer_index < self.layers.len(),
             "layer index {layer_index} is out of range"
@@ -1194,6 +1206,7 @@ impl MetalEngine {
     }
 
     fn prefill_impl(&mut self, ids: &[u32], all_logits: bool) -> Result<Vec<f32>> {
+        self.settle_restore()?;
         validate_prefill_ids(ids, self.vocab_size)?;
         self.reset();
         if !all_logits && ids.len() > 1 && self.encode_mode == EncodeMode::PlanConcurrent {
@@ -1221,6 +1234,7 @@ impl MetalEngine {
     /// token `n + 1` into the opposite buffer slot, eliminating the host-encode
     /// bubble between consecutive tokens.
     fn prefill_double_buffered(&mut self, ids: &[u32]) -> Result<Vec<f32>> {
+        self.settle_restore()?;
         let mut in_flight: [Option<(InFlightCommandBuffer, RecorderStats, u128)>; 2] = [None, None];
         let mut last_slot = 0usize;
 
@@ -1270,6 +1284,7 @@ impl MetalEngine {
     }
 
     fn forward_token(&mut self, id: u32) -> Result<Vec<f32>> {
+        self.settle_restore()?;
         debug_assert!((id as usize) < self.vocab_size);
         ensure!(
             self.pending_verify.is_none(),
@@ -1378,6 +1393,7 @@ impl MetalEngine {
     /// Clear sequence state while retaining all weights, allocations, and the
     /// pre-resolved decode plan.
     pub fn reset(&mut self) {
+        let _ = self.settle_restore();
         self.history.clear();
         self.pending_verify = None;
         for layer in &mut self.layers {
@@ -1430,6 +1446,19 @@ impl MetalEngine {
         self.verify_skip_slot0_once = !keep;
     }
 
+    /// IDXk: wait for a rollback committed by `commit_deferred`, if any.
+    pub fn settle_restore(&self) -> Result<()> {
+        let pending = self
+            .pending_restore
+            .lock()
+            .map_err(|_| anyhow::anyhow!("pending_restore mutex poisoned"))?
+            .take();
+        if let Some(buffer) = pending {
+            buffer.wait()?;
+        }
+        Ok(())
+    }
+
     /// IDXj (A/B diagnostics): swap the compiled verify state with `other`
     /// (`None` forces a rebuild on the next verify, re-reading env switches).
     /// Only valid between `commit` and the next `verify`.
@@ -1437,6 +1466,7 @@ impl MetalEngine {
         &mut self,
         other: Option<Box<crate::verify::VerifyState>>,
     ) -> Result<Option<Box<crate::verify::VerifyState>>> {
+        self.settle_restore()?;
         ensure!(self.pending_verify.is_none(), "swap_verify_state with a pending verify");
         Ok(std::mem::replace(&mut self.verify_state, other))
     }
@@ -1454,6 +1484,7 @@ impl MetalEngine {
         rows: usize,
         pos0: usize,
     ) -> Result<Vec<(String, usize, f64)>> {
+        self.settle_restore()?;
         self.prepare_verify()?;
         let state = self
             .verify_state
@@ -1538,6 +1569,7 @@ impl MetalEngine {
         copy_logits: bool,
         tokens_fn: &mut dyn FnMut() -> Result<Vec<u32>>,
     ) -> Result<crate::verify::VerifyResult> {
+        self.settle_restore()?;
         ensure!(
             self.pending_verify.is_none(),
             "verify called while a previous verify window is still uncommitted; call commit() first"
@@ -1646,6 +1678,23 @@ impl MetalEngine {
     /// window, rolling back GDN checkpoints, QSA KV caches, and PLE state for
     /// all rejected suffix tokens.
     pub fn commit(&mut self, n_accept: usize) -> Result<()> {
+        self.commit_impl(n_accept, false)
+    }
+
+    /// IDXk: like [`Self::commit`], but a GDN rollback is committed to the
+    /// GPU queue without waiting. The next trunk command buffer runs after it
+    /// on the same queue; host-side state reads settle it first. Results are
+    /// identical to `commit`. `LLMH_IDXK_SYNC_ROLLBACK=1` restores the wait.
+    pub fn commit_deferred(&mut self, n_accept: usize) -> Result<()> {
+        static SYNC: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        let sync = *SYNC.get_or_init(|| {
+            matches!(std::env::var("LLMH_IDXK_SYNC_ROLLBACK").as_deref(), Ok("1"))
+        });
+        self.commit_impl(n_accept, !sync)
+    }
+
+    fn commit_impl(&mut self, n_accept: usize, defer: bool) -> Result<()> {
+        self.settle_restore()?;
         let pending = self
             .pending_verify
             .take()
@@ -1681,7 +1730,14 @@ impl MetalEngine {
                     gdn_states.push(state);
                 }
             }
-            verify_state.restore_gdn_and_ple(&self.ctx, n_accept, &gdn_states, ple_conv)?;
+            let in_flight =
+                verify_state.restore_gdn_and_ple(&self.ctx, n_accept, &gdn_states, ple_conv, defer)?;
+            if let Some(buffer) = in_flight {
+                *self
+                    .pending_restore
+                    .lock()
+                    .map_err(|_| anyhow::anyhow!("pending_restore mutex poisoned"))? = Some(buffer);
+            }
         }
 
         // 3. Restore PLE n-gram history on both `PleBlock` and `DecodePlan`.
@@ -1795,6 +1851,7 @@ impl LmEngine for MetalEngine {
 
 impl Drop for MetalEngine {
     fn drop(&mut self) {
+        let _ = self.settle_restore();
         // End every `'static` PLE borrow before `cpu_pack` can release its map.
         self.verify_state = None;
         self.plan = None;
