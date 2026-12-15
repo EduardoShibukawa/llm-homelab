@@ -298,3 +298,6 @@
 12-15 05:22 T-IDX: codex sem quota (reset 01-14); IDXi fase 2 reenviada a claude/opus (ctx_62d45e8e16e7)
 12-15 06:35 T-IDX: MTPLX pid 18021 (porta 8010) encerrado com autorização do owner
 12-15 06:49 T-IDX: LaunchAgent local.mtplx.qwen4 (KeepAlive) descarregado via launchctl bootout para medição quieta; restaurar com launchctl bootstrap gui/501 ~/Library/LaunchAgents/local.mtplx.qwen4.plist
+12-15 07:42 T-IDX: juiz IDXg PASS (DeepSeek); juiz IDXh FAIL (736 reprova v11b_fused P3, ganho não reproduzido) -> produção revertida a V11b 946 pela coordenação; IDXi fase 2: 1K 84,0 / 8K 79,0 / 32K 74,3 (depth 2, máquina quieta); checkpoint a840583; juiz IDXi (MiniMax) e worker IDXj (opus) iniciados
+12-15 08:58 T-IDX: /tmp/mtplx-clean-v2 restaurado (git archive 3e6782b2); bench/ é gitignored -> symlink em /tmp/tidx-judge-i/bench
+12-15 09:42 T-IDX: juiz IDXi (MiniMax) estourou 2h sem veredito; janela quieta dada à IDXj; juiz único IDXi+IDXj depois

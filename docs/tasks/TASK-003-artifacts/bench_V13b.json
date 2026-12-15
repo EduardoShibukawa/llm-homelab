@@ -1,10 +1,10 @@
 {
   "kind": "performance_benchmark",
   "metrics": {
-    "V13b.b_eff_reference_gbps": 156.71794702877716,
-    "V13b.mtp_draft_budget_ms": 4.256151875101791,
-    "V13b.mtp_draft_gpu_ms": 1.9297291291877627,
-    "V13b.mtp_draft_ms": 2.259354
+    "V13b.b_eff_reference_gbps": 212.66566566600375,
+    "V13b.mtp_draft_budget_ms": 3.215374223941367,
+    "V13b.mtp_draft_gpu_ms": 1.9465208388282915,
+    "V13b.mtp_draft_ms": 2.2852914999999996
   },
   "parity_pass": true,
   "pass": true,
@@ -22,49 +22,49 @@
     {
       "cache_len": 65,
       "dispatches_last_draft": 65,
-      "draft_ms_max": 3.755958,
-      "draft_ms_median": 2.259354,
-      "draft_ms_min": 2.104042,
+      "draft_ms_max": 2.4832500000000004,
+      "draft_ms_median": 2.2020205,
+      "draft_ms_min": 2.062,
       "drafts": 64,
-      "gpu_ms_median": 1.925479096826166,
+      "gpu_ms_median": 1.9057083336520009,
       "on_ac_power": true,
       "one_command_buffer_per_draft": true,
       "repetition": 0,
-      "warmup_ms": 81.839375
+      "warmup_ms": 118.822125
     },
     {
       "cache_len": 65,
       "dispatches_last_draft": 65,
-      "draft_ms_max": 2.436625,
-      "draft_ms_median": 2.2856665,
-      "draft_ms_min": 2.144583,
+      "draft_ms_max": 4.08525,
+      "draft_ms_median": 2.2939585,
+      "draft_ms_min": 2.140834,
       "drafts": 64,
-      "gpu_ms_median": 1.9322083098813891,
+      "gpu_ms_median": 1.9479374968796035,
       "on_ac_power": true,
       "one_command_buffer_per_draft": true,
       "repetition": 1,
-      "warmup_ms": 82.052041
+      "warmup_ms": 122.865
     },
     {
       "cache_len": 65,
       "dispatches_last_draft": 65,
-      "draft_ms_max": 4.3570839999999995,
-      "draft_ms_median": 2.2544585,
-      "draft_ms_min": 2.0917079999999997,
+      "draft_ms_max": 3.739083,
+      "draft_ms_median": 2.2852914999999996,
+      "draft_ms_min": 2.1802089999999996,
       "drafts": 64,
-      "gpu_ms_median": 1.9297291291877627,
+      "gpu_ms_median": 1.9465208388282915,
       "on_ac_power": true,
       "one_command_buffer_per_draft": true,
       "repetition": 2,
-      "warmup_ms": 82.246583
+      "warmup_ms": 116.743708
     }
   ],
   "test": "v13b_mtp_bench",
   "thresholds": {
     "b_eff_source": "3.07 GB/token × V9.metal.decode_tok_s",
-    "draft_ms_max": 4.256151875101791,
+    "draft_ms_max": 3.215374223941367,
     "draft_weight_gb": 0.62,
     "fixed_overhead_ms": 0.3,
-    "v9_decode_tok_s": 51.0481912145854
+    "v9_decode_tok_s": 69.27220380000122
   }
 }

@@ -1,0 +1,130 @@
+{
+  "metrics": [
+    {
+      "name": "IDXj.v15_adaptive_tokens_per_step_off",
+      "file": "docs/tasks/TASK-003-artifacts/bench_IDXj.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "IDXj.v15_adaptive_tokens_per_step_off"
+      ],
+      "direction": "max",
+      "best": 1.932,
+      "eps": 0.05
+    },
+    {
+      "name": "IDXj.v15_adaptive_tokens_per_step_thinking_low",
+      "file": "docs/tasks/TASK-003-artifacts/bench_IDXj.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "IDXj.v15_adaptive_tokens_per_step_thinking_low"
+      ],
+      "direction": "max",
+      "best": 1.848,
+      "eps": 0.05
+    },
+    {
+      "name": "IDXj.v15_adaptive_decode_tok_s_off",
+      "file": "docs/tasks/TASK-003-artifacts/bench_IDXj.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "IDXj.v15_adaptive_decode_tok_s_off"
+      ],
+      "direction": "max",
+      "best": 97.41,
+      "eps": 3.0
+    },
+    {
+      "name": "IDXj.v15_adaptive_decode_tok_s_thinking_low",
+      "file": "docs/tasks/TASK-003-artifacts/bench_IDXj.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "IDXj.v15_adaptive_decode_tok_s_thinking_low"
+      ],
+      "direction": "max",
+      "best": 96.75,
+      "eps": 3.0
+    },
+    {
+      "name": "IDXj.server_1k_adaptive_tok_s",
+      "file": "docs/tasks/TASK-003-artifacts/bench_IDXj.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "IDXj.server_1k_adaptive_tok_s"
+      ],
+      "direction": "max",
+      "best": 95.56,
+      "eps": 8.0,
+      "informational": true
+    },
+    {
+      "name": "IDXj.server_8k_adaptive_tok_s",
+      "file": "docs/tasks/TASK-003-artifacts/bench_IDXj.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "IDXj.server_8k_adaptive_tok_s"
+      ],
+      "direction": "max",
+      "best": 91.88,
+      "eps": 8.0,
+      "informational": true
+    },
+    {
+      "name": "IDXj.server_32k_adaptive_tok_s",
+      "file": "docs/tasks/TASK-003-artifacts/bench_IDXj.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "IDXj.server_32k_adaptive_tok_s"
+      ],
+      "direction": "max",
+      "best": 88.53,
+      "eps": 8.0,
+      "informational": true
+    },
+    {
+      "name": "IDXj.server_1k_fixed_k2_tok_s",
+      "file": "docs/tasks/TASK-003-artifacts/bench_IDXj.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "IDXj.server_1k_fixed_k2_tok_s"
+      ],
+      "direction": "max",
+      "best": 84.28,
+      "eps": 8.0,
+      "informational": true
+    },
+    {
+      "name": "IDXj.server_8k_fixed_k2_tok_s",
+      "file": "docs/tasks/TASK-003-artifacts/bench_IDXj.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "IDXj.server_8k_fixed_k2_tok_s"
+      ],
+      "direction": "max",
+      "best": 86.66,
+      "eps": 8.0,
+      "informational": true
+    },
+    {
+      "name": "IDXj.verify_router_select_us_per_verify",
+      "file": "docs/tasks/TASK-003-artifacts/bench_IDXj.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "IDXj.verify_router_select_us_per_verify"
+      ],
+      "direction": "min",
+      "best": 580.7,
+      "eps": 150.0,
+      "informational": true
+    }
+  ]
+}

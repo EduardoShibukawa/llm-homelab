@@ -65,6 +65,24 @@ pub const KERNEL_QMV_WIDE_Q4_M4: &str = "k_verify_qmv_wide_q4_m4";
 pub const KERNEL_QMV_WIDE_Q8_M2: &str = "k_verify_qmv_wide_q8_m2";
 pub const KERNEL_QMV_WIDE_Q8_M3: &str = "k_verify_qmv_wide_q8_m3";
 pub const KERNEL_QMV_WIDE_Q8_M4: &str = "k_verify_qmv_wide_q8_m4";
+pub const KERNEL_QMV_WIDE_Q4_M2_R8: &str = "k_verify_qmv_wide_q4_m2_r8";
+pub const KERNEL_QMV_WIDE_Q4_M3_R8: &str = "k_verify_qmv_wide_q4_m3_r8";
+pub const KERNEL_QMV_WIDE_Q4_M4_R8: &str = "k_verify_qmv_wide_q4_m4_r8";
+pub const KERNEL_QMV_WIDE_Q8_M2_R8: &str = "k_verify_qmv_wide_q8_m2_r8";
+pub const KERNEL_QMV_WIDE_Q8_M3_R8: &str = "k_verify_qmv_wide_q8_m3_r8";
+pub const KERNEL_QMV_WIDE_Q8_M4_R8: &str = "k_verify_qmv_wide_q8_m4_r8";
+pub const KERNEL_QMV_WIDE_Q4_M2_R2: &str = "k_verify_qmv_wide_q4_m2_r2";
+pub const KERNEL_QMV_WIDE_Q4_M3_R2: &str = "k_verify_qmv_wide_q4_m3_r2";
+pub const KERNEL_QMV_WIDE_Q4_M4_R2: &str = "k_verify_qmv_wide_q4_m4_r2";
+pub const KERNEL_QMV_WIDE_Q8_M2_R2: &str = "k_verify_qmv_wide_q8_m2_r2";
+pub const KERNEL_QMV_WIDE_Q8_M3_R2: &str = "k_verify_qmv_wide_q8_m3_r2";
+pub const KERNEL_QMV_WIDE_Q8_M4_R2: &str = "k_verify_qmv_wide_q8_m4_r2";
+pub const KERNEL_QMV_WIDE_Q4_M2_R1: &str = "k_verify_qmv_wide_q4_m2_r1";
+pub const KERNEL_QMV_WIDE_Q4_M3_R1: &str = "k_verify_qmv_wide_q4_m3_r1";
+pub const KERNEL_QMV_WIDE_Q4_M4_R1: &str = "k_verify_qmv_wide_q4_m4_r1";
+pub const KERNEL_QMV_WIDE_Q8_M2_R1: &str = "k_verify_qmv_wide_q8_m2_r1";
+pub const KERNEL_QMV_WIDE_Q8_M3_R1: &str = "k_verify_qmv_wide_q8_m3_r1";
+pub const KERNEL_QMV_WIDE_Q8_M4_R1: &str = "k_verify_qmv_wide_q8_m4_r1";
 pub const KERNEL_DENSE_GEMV_BN1_M2: &str = "k_verify_dense_gemv_bn1_m2";
 pub const KERNEL_DENSE_GEMV_BN1_M3: &str = "k_verify_dense_gemv_bn1_m3";
 pub const KERNEL_DENSE_GEMV_BN1_M4: &str = "k_verify_dense_gemv_bn1_m4";
@@ -130,7 +148,7 @@ inline float v14_qmv_bf16_at(device const uint32_t* packed, size_t index) {
                               : as_type<float>(word << 16u);
 }
 
-template <uint VECS>
+template <uint VECS, uint ROWS_PER_SG>
 METAL_FUNC void v14_qmv_wide_q4_impl(
     device const float*    x,
     device const uint32_t* w,
@@ -146,8 +164,9 @@ METAL_FUNC void v14_qmv_wide_q4_impl(
     constexpr uint VPT = 16;
     constexpr uint BLOCK = VPT * V14_QMV_SIMD;     // 512
     constexpr uint BLOCK_WORDS = BLOCK / 8u;       // 64
-    constexpr uint ROWS_PER_SG = 4;
-    constexpr uint ROWS_PER_TG = 2u * ROWS_PER_SG; // 8
+    // IDXj: ROWS_PER_SG in {1, 2, 4, 8} only changes which output rows a
+    // simdgroup owns; each row's reduction order is unchanged (bit-exact).
+    constexpr uint ROWS_PER_TG = 2u * ROWS_PER_SG;
 
     const uint out_row = tid.y * ROWS_PER_TG + sg * ROWS_PER_SG;
     if (out_row >= out_vec_size) return;
@@ -245,7 +264,7 @@ METAL_FUNC void v14_qmv_wide_q4_impl(
     }
 }
 
-template <uint VECS>
+template <uint VECS, uint ROWS_PER_SG>
 METAL_FUNC void v14_qmv_wide_q8_impl(
     device const float*    x,
     device const uint32_t* w,
@@ -261,8 +280,9 @@ METAL_FUNC void v14_qmv_wide_q8_impl(
     constexpr uint VPT = 8;
     constexpr uint BLOCK = VPT * V14_QMV_SIMD;     // 256
     constexpr uint BLOCK_WORDS = BLOCK / 4u;       // 64
-    constexpr uint ROWS_PER_SG = 4;
-    constexpr uint ROWS_PER_TG = 2u * ROWS_PER_SG; // 8
+    // IDXj: ROWS_PER_SG in {1, 2, 4, 8} only changes which output rows a
+    // simdgroup owns; each row's reduction order is unchanged (bit-exact).
+    constexpr uint ROWS_PER_TG = 2u * ROWS_PER_SG;
 
     const uint out_row = tid.y * ROWS_PER_TG + sg * ROWS_PER_SG;
     if (out_row >= out_vec_size) return;
@@ -347,8 +367,8 @@ METAL_FUNC void v14_qmv_wide_q8_impl(
     }
 }
 
-#define V14_QMV_KERNELS(M) \
-kernel void k_verify_qmv_wide_q4_m##M( \
+#define V14_QMV_KERNEL_RPS(M, RPS, SUFFIX) \
+kernel void k_verify_qmv_wide_q4_m##M##SUFFIX( \
     device const float* x [[buffer(0)]], \
     device const uint32_t* w [[buffer(1)]], \
     device const uint32_t* scales [[buffer(2)]], \
@@ -360,9 +380,9 @@ kernel void k_verify_qmv_wide_q4_m##M( \
     uint3 tid [[threadgroup_position_in_grid]], \
     uint sg [[simdgroup_index_in_threadgroup]], \
     uint sl [[thread_index_in_simdgroup]]) { \
-    v14_qmv_wide_q4_impl<M>(x, w, scales, biases, y, in_vec_size, out_vec_size, group_size, tid, sg, sl); \
+    v14_qmv_wide_q4_impl<M, RPS>(x, w, scales, biases, y, in_vec_size, out_vec_size, group_size, tid, sg, sl); \
 } \
-kernel void k_verify_qmv_wide_q8_m##M( \
+kernel void k_verify_qmv_wide_q8_m##M##SUFFIX( \
     device const float* x [[buffer(0)]], \
     device const uint32_t* w [[buffer(1)]], \
     device const uint32_t* scales [[buffer(2)]], \
@@ -374,13 +394,20 @@ kernel void k_verify_qmv_wide_q8_m##M( \
     uint3 tid [[threadgroup_position_in_grid]], \
     uint sg [[simdgroup_index_in_threadgroup]], \
     uint sl [[thread_index_in_simdgroup]]) { \
-    v14_qmv_wide_q8_impl<M>(x, w, scales, biases, y, in_vec_size, out_vec_size, group_size, tid, sg, sl); \
+    v14_qmv_wide_q8_impl<M, RPS>(x, w, scales, biases, y, in_vec_size, out_vec_size, group_size, tid, sg, sl); \
 }
+
+#define V14_QMV_KERNELS(M) \
+V14_QMV_KERNEL_RPS(M, 8, _r8) \
+V14_QMV_KERNEL_RPS(M, 4, ) \
+V14_QMV_KERNEL_RPS(M, 2, _r2) \
+V14_QMV_KERNEL_RPS(M, 1, _r1)
 
 V14_QMV_KERNELS(2)
 V14_QMV_KERNELS(3)
 V14_QMV_KERNELS(4)
 #undef V14_QMV_KERNELS
+#undef V14_QMV_KERNEL_RPS
 "#;
 
 pub const KERNEL_SOURCE: &str = r#"
@@ -1030,6 +1057,7 @@ kernel void k_verify_gdn_recurrence_ckpt(
     device float*       ckpt        [[buffer(7)]],
     constant uint32_t&  rows        [[buffer(8)]],
     constant uint32_t&  ckpt_stride [[buffer(9)]],
+    constant uint32_t&  keep_slot0  [[buffer(10)]],
     uint tgid [[threadgroup_position_in_grid]],
     uint lane [[thread_index_in_simdgroup]]) {
     const uint head = tgid / V14_GDN_HEAD_DIM;
@@ -1044,8 +1072,12 @@ kernel void k_verify_gdn_recurrence_ckpt(
     device float4* ckpt4 = reinterpret_cast<device float4*>(ckpt);
 
     float4 sv = state4[state_vec];
-    // Slot 0 = pre-verify recurrent state (for commit(0)).
-    ckpt4[ckpt_conv4 + state_vec] = sv;
+    // Slot 0 = pre-verify recurrent state (for commit(0)). IDXj: the
+    // speculative loop always commits >= 1 row, so it skips this 2 MiB/layer
+    // write (`keep_slot0 == 0`); commit(0) is then refused on the host.
+    if (keep_slot0 != 0u) {
+        ckpt4[ckpt_conv4 + state_vec] = sv;
+    }
 
     for (uint row = 0u; row < rows; ++row) {
         const uint qk_base = row * V14_GDN_KEY_DIM + qk_head * V14_GDN_HEAD_DIM + start;
@@ -1217,7 +1249,6 @@ kernel void k_verify_router_select(
     threadgroup float tg_probs[4][256];
     threadgroup uint  tg_idx_asc[32];
     threadgroup uint  tg_uniq_e[32];
-    threadgroup uint  tg_uniq_cnt[32];
 
     const uint row = sg >> 1u;
     const uint local_sg = sg & 1u;
@@ -1308,32 +1339,48 @@ kernel void k_verify_router_select(
     }
 
     threadgroup_barrier(mem_flags::mem_threadgroup);
-    if (sg == 0u && sl == 0u) {
-        const uint pairs = rows * top_k;
-        uint num_unique = 0u;
-        for (uint pair = 0u; pair < pairs; ++pair) {
-            const uint ex = tg_idx_asc[pair];
-            const uint r = pair / top_k;
-            uint found = 32u;
-            for (uint u = 0u; u < num_unique; ++u) {
-                if (tg_uniq_e[u] == ex) {
-                    found = u;
-                    break;
-                }
+    // IDXj: parallel unique-expert dedup (one thread per (row, k) pair).
+    // Produces exactly the table of the former single-thread scan: unique
+    // experts in first-occurrence pair order, and per unique expert its
+    // (row, pair) entries in pair order.
+    const uint pairs = rows * top_k;
+    const uint t_flat = sg * V14_SIMD + sl;
+    uint my_first = 0u;
+    uint my_slot = 0u;
+    uint my_ex = 0u;
+    if (t_flat < pairs) {
+        my_ex = tg_idx_asc[t_flat];
+        my_first = t_flat;
+        for (uint p = 0u; p < t_flat; ++p) {
+            if (tg_idx_asc[p] == my_ex) {
+                if (my_first == t_flat) my_first = p;
+                ++my_slot;
             }
-            if (found == 32u) {
-                found = num_unique++;
-                tg_uniq_e[found] = ex;
-                tg_uniq_cnt[found] = 0u;
-                uniq_table[1u + found] = ex;
-            }
-            const uint slot = tg_uniq_cnt[found]++;
-            uniq_table[65u + found * 4u + slot] = r;
-            uniq_table[193u + found * 4u + slot] = pair;
         }
-        uniq_table[0] = num_unique;
-        for (uint u = 0u; u < num_unique; ++u) {
-            uniq_table[33u + u] = tg_uniq_cnt[u];
+        tg_uniq_e[t_flat] = my_first;
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    if (t_flat < pairs) {
+        uint uid = 0u;
+        for (uint q = 0u; q < my_first; ++q) {
+            uid += (tg_uniq_e[q] == q) ? 1u : 0u;
+        }
+        if (my_first == t_flat) {
+            uint count = 0u;
+            for (uint q = t_flat; q < pairs; ++q) {
+                count += (tg_uniq_e[q] == t_flat) ? 1u : 0u;
+            }
+            uniq_table[1u + uid] = my_ex;
+            uniq_table[33u + uid] = count;
+        }
+        uniq_table[65u + uid * 4u + my_slot] = t_flat / top_k;
+        uniq_table[193u + uid * 4u + my_slot] = t_flat;
+        if (t_flat == 0u) {
+            uint num_unique = 0u;
+            for (uint q = 0u; q < pairs; ++q) {
+                num_unique += (tg_uniq_e[q] == q) ? 1u : 0u;
+            }
+            uniq_table[0] = num_unique;
         }
     }
 }
@@ -2057,15 +2104,63 @@ pub fn unique_experts_per_layer(experts_by_layer: &[Vec<u32>]) -> Vec<usize> {
 
 // --------------------------------------------------------- dispatch wrappers
 
-fn qmv_wide_kernel(bits: u8, rows: usize) -> Result<&'static str> {
-    match (bits, rows) {
-        (4, 2) => Ok(KERNEL_QMV_WIDE_Q4_M2),
-        (4, 3) => Ok(KERNEL_QMV_WIDE_Q4_M3),
-        (4, 4) => Ok(KERNEL_QMV_WIDE_Q4_M4),
-        (8, 2) => Ok(KERNEL_QMV_WIDE_Q8_M2),
-        (8, 3) => Ok(KERNEL_QMV_WIDE_Q8_M3),
-        (8, 4) => Ok(KERNEL_QMV_WIDE_Q8_M4),
-        _ => anyhow::bail!("verify qmv_wide unsupported bits={bits} rows={rows}"),
+fn qmv_wide_kernel(bits: u8, rows: usize, rows_per_sg: usize) -> Result<&'static str> {
+    Ok(match (bits, rows, rows_per_sg) {
+        (4, 2, 4) => KERNEL_QMV_WIDE_Q4_M2,
+        (4, 3, 4) => KERNEL_QMV_WIDE_Q4_M3,
+        (4, 4, 4) => KERNEL_QMV_WIDE_Q4_M4,
+        (8, 2, 4) => KERNEL_QMV_WIDE_Q8_M2,
+        (8, 3, 4) => KERNEL_QMV_WIDE_Q8_M3,
+        (8, 4, 4) => KERNEL_QMV_WIDE_Q8_M4,
+        (4, 2, 8) => KERNEL_QMV_WIDE_Q4_M2_R8,
+        (4, 3, 8) => KERNEL_QMV_WIDE_Q4_M3_R8,
+        (4, 4, 8) => KERNEL_QMV_WIDE_Q4_M4_R8,
+        (8, 2, 8) => KERNEL_QMV_WIDE_Q8_M2_R8,
+        (8, 3, 8) => KERNEL_QMV_WIDE_Q8_M3_R8,
+        (8, 4, 8) => KERNEL_QMV_WIDE_Q8_M4_R8,
+        (4, 2, 2) => KERNEL_QMV_WIDE_Q4_M2_R2,
+        (4, 3, 2) => KERNEL_QMV_WIDE_Q4_M3_R2,
+        (4, 4, 2) => KERNEL_QMV_WIDE_Q4_M4_R2,
+        (8, 2, 2) => KERNEL_QMV_WIDE_Q8_M2_R2,
+        (8, 3, 2) => KERNEL_QMV_WIDE_Q8_M3_R2,
+        (8, 4, 2) => KERNEL_QMV_WIDE_Q8_M4_R2,
+        (4, 2, 1) => KERNEL_QMV_WIDE_Q4_M2_R1,
+        (4, 3, 1) => KERNEL_QMV_WIDE_Q4_M3_R1,
+        (4, 4, 1) => KERNEL_QMV_WIDE_Q4_M4_R1,
+        (8, 2, 1) => KERNEL_QMV_WIDE_Q8_M2_R1,
+        (8, 3, 1) => KERNEL_QMV_WIDE_Q8_M3_R1,
+        (8, 4, 1) => KERNEL_QMV_WIDE_Q8_M4_R1,
+        _ => anyhow::bail!(
+            "verify qmv_wide unsupported bits={bits} rows={rows} rows_per_sg={rows_per_sg}"
+        ),
+    })
+}
+
+/// IDXj: output rows per simdgroup for a wide QMV of `out` rows.
+///
+/// The M=4 layout leaves small/medium projections latency-bound (few
+/// simdgroups, each looping over all of K for 4 rows x `rows` vectors). Fewer
+/// rows per simdgroup only spreads output rows over more simdgroups; every
+/// row keeps the exact same per-lane accumulation and `simd_sum`.
+/// `LLMH_VERIFY_QMV_RPS={1,2,4}` forces one layout (A/B).
+fn qmv_wide_rows_per_sg(bits: u8, input: usize, out: usize) -> usize {
+    match std::env::var("LLMH_VERIFY_QMV_RPS").as_deref() {
+        Ok("1") => return 1,
+        Ok("2") => return 2,
+        Ok("4") => return 4,
+        Ok("8") => return 8,
+        Ok("q4_8") if bits == 4 && out > 1024 => return 8,
+        _ => {}
+    }
+    // Measured per shape (IDXj, r = 3, isolated replay): small outputs are
+    // latency-bound and want 1 row/simdgroup; 4-bit rows are ALU-heavy (x
+    // preparation is repeated per simdgroup), so large 4-bit outputs keep 4.
+    match bits {
+        4 if out > 1024 => 4,
+        4 => 1,
+        _ if out <= 1024 => 1,
+        _ if input >= 4096 && out <= 4096 => 2,
+        _ => 4,
     }
 }
 
@@ -2077,8 +2172,9 @@ fn dispatch_qmv_wide(
     rows: usize,
 ) -> Result<()> {
     ensure!(mat.is_fast(), "verify qmv_wide requires fast matrix {}", mat.weight.name);
-    let kernel = qmv_wide_kernel(mat.bits, rows)?;
-    let rows_per_tg = 8usize;
+    let rows_per_sg = qmv_wide_rows_per_sg(mat.bits, mat.input, mat.out);
+    let kernel = qmv_wide_kernel(mat.bits, rows, rows_per_sg)?;
+    let rows_per_tg = 2 * rows_per_sg;
     rec.dispatch(
         &PipelineKey::new(kernel),
         &[
@@ -2367,6 +2463,8 @@ pub struct VerifyState {
     vocab_size: usize,
     last_rows: usize,
     last_rollback_ms: Option<f64>,
+    /// IDXj: whether the latest verify wrote GDN recurrent checkpoint slot 0.
+    last_keep_slot0: bool,
 }
 
 /// IDXg (diagnóstico A/B): `LLMH_VERIFY_DENSE=1` força o verify denso antigo
@@ -2777,7 +2875,7 @@ impl VerifyState {
                                 (gdn_y_v.buffer(), gdn_y_v.offset()),
                                 (ckpt_buf.buffer(), ckpt_buf.offset()),
                             ],
-                            &[rows as u32, GDN_CHECKPOINT_LEN as u32],
+                            &[rows as u32, GDN_CHECKPOINT_LEN as u32, 1],
                             8,
                             DispatchShape::linear(GDN_VALUE_HEADS * GDN_HEAD_DIM, 32),
                         )?;
@@ -3205,6 +3303,7 @@ impl VerifyState {
             vocab_size,
             last_rows: 0,
             last_rollback_ms: None,
+            last_keep_slot0: true,
         })
     }
 
@@ -3264,6 +3363,23 @@ impl VerifyState {
         copy_logits: bool,
         inputs: &mut dyn FnMut() -> Result<(Vec<u32>, Option<Vec<f32>>)>,
     ) -> Result<(VerifyResult, Vec<u32>)> {
+        self.execute_encode_first_opts(ctx, rows, pos0, rope_cache, copy_logits, true, inputs)
+    }
+
+    /// [`Self::execute_encode_first`] with IDXj `keep_slot0`: `false` skips
+    /// the GDN recurrent checkpoint of slot 0 (pre-verify state), valid when
+    /// the caller will commit at least one row. Every other byte is the same.
+    #[allow(clippy::too_many_arguments)]
+    pub fn execute_encode_first_opts(
+        &mut self,
+        ctx: &MetalContext,
+        rows: usize,
+        pos0: usize,
+        rope_cache: &[[f32; QSA_ROTARY_DIM]],
+        copy_logits: bool,
+        keep_slot0: bool,
+        inputs: &mut dyn FnMut() -> Result<(Vec<u32>, Option<Vec<f32>>)>,
+    ) -> Result<(VerifyResult, Vec<u32>)> {
         ensure!(
             (MIN_VERIFY_ROWS..=MAX_VERIFY_ROWS).contains(&rows),
             "verify requires r in {MIN_VERIFY_ROWS}..={MAX_VERIFY_ROWS}, got {rows}"
@@ -3282,6 +3398,13 @@ impl VerifyState {
             &mut self.plans_1pass[plan_idx]
         };
         plan.patch_position(pos0);
+        let keep = u32::from(keep_slot0);
+        for (idx, name) in plan.kernel_names.iter().enumerate() {
+            if name == KERNEL_GDN_RECURRENCE_CKPT {
+                plan.dispatches[idx].params[2] = keep;
+            }
+        }
+        self.last_keep_slot0 = keep_slot0;
         let plan = &*plan;
         let tokens_buf = &mut self.tokens;
         let rope_buf = &mut self.rope_tables;
@@ -3387,6 +3510,10 @@ impl VerifyState {
             self.last_rows
         );
         ensure!(
+            n_accept > 0 || self.last_keep_slot0,
+            "restore to slot 0 after a verify that skipped the slot-0 checkpoint"
+        );
+        ensure!(
             gdn_states.len() == self.gdn_ckpts.len(),
             "GDN layer count mismatch: {} vs {}",
             gdn_states.len(),
@@ -3450,6 +3577,26 @@ impl VerifyState {
         Ok(out)
     }
 
+    /// IDXj diagnostic: critical-path ablation profile of the verify plan.
+    pub fn ablation_profile(
+        &mut self,
+        ctx: &MetalContext,
+        rows: usize,
+        pos0: usize,
+        reps: usize,
+    ) -> Result<(f64, Vec<(String, usize, f64)>)> {
+        ensure!((MIN_VERIFY_ROWS..=MAX_VERIFY_ROWS).contains(&rows), "bad rows {rows}");
+        let plan_idx = rows - MIN_VERIFY_ROWS;
+        let two_pass = pos0 + rows >= k_attn::SDPA_2PASS_MIN_KEYS;
+        let plan = if two_pass {
+            &mut self.plans_2pass[plan_idx]
+        } else {
+            &mut self.plans_1pass[plan_idx]
+        };
+        plan.patch_position(pos0);
+        plan::ablation_profile(ctx, &self.pipelines, plan, reps)
+    }
+
     /// Profile every kernel in the verify plan for `rows` at `pos0` using GPU timestamps.
     /// Returns `(kernel_name, dispatch_count, total_gpu_us)` sorted descending.
     pub fn profile_kernels(
@@ -3474,7 +3621,13 @@ impl VerifyState {
         let mut grouped: std::collections::HashMap<String, Vec<usize>> =
             std::collections::HashMap::new();
         for (idx, name) in plan.kernel_names.iter().enumerate() {
-            grouped.entry(name.clone()).or_default().push(idx);
+            // IDXj: `LLMH_PROFILE_BY_SHAPE=1` splits each kernel by its params.
+            let key = if plan::profile_by_shape() {
+                format!("{name}{:?}", plan.dispatches[idx].params)
+            } else {
+                name.clone()
+            };
+            grouped.entry(key).or_default().push(idx);
         }
 
         let mut results = Vec::with_capacity(grouped.len());

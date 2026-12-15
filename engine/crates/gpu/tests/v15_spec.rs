@@ -1023,6 +1023,10 @@ struct ChildBenchResult {
     spec_thinking_low_d2: SpecRunSummary,
     spec_thinking_high_d2: SpecRunSummary,
     depth_sweep: Vec<SpecRunSummary>,
+    /// IDXj: k = 2 fixed (`set_adaptive_depth(false)`); the draft-quality
+    /// metrics `tokens_per_step_*` come from these runs.
+    spec_off_d2_fixed: SpecRunSummary,
+    spec_thinking_low_d2_fixed: SpecRunSummary,
 }
 
 fn run_bench_child(proc_idx: usize) -> Result<ChildBenchResult> {
@@ -1047,30 +1051,41 @@ fn run_bench_child(proc_idx: usize) -> Result<ChildBenchResult> {
     let ar_trace = run_ar_greedy(engine.trunk_mut(), &off_ids, GREEDY_TOKENS, &stops, true)?;
     let ar_off_tok_s = ar_trace.tokens.len().saturating_sub(1) as f64 / ar_trace.decode_s;
 
-    // Depth sweep: depth 1, 2, 3 on decode_1k off (256 tokens).
+    // Depth sweep: depth 1, 2, 3 on decode_1k off (256 tokens), fixed k
+    // (IDXj: adaptive depth off so each entry measures exactly that depth).
+    engine.set_adaptive_depth(false);
     let mut depth_sweep = Vec::new();
-    let mut spec_off_d2: Option<SpecRunSummary> = None;
+    let mut spec_off_d2_fixed: Option<SpecRunSummary> = None;
     for depth in 1..=MAX_MTP_DEPTH {
         engine.set_depth(depth)?;
         let summary = run_spec_greedy(&mut engine, &off_ids, GREEDY_TOKENS, &stops)?;
         if depth == DEFAULT_MTP_DEPTH {
-            spec_off_d2 = Some(summary.clone());
+            spec_off_d2_fixed = Some(summary.clone());
         }
         depth_sweep.push(summary);
     }
-
-    // Thinking (low and high) at depth 2 on decode_1k (256 tokens).
     engine.set_depth(DEFAULT_MTP_DEPTH)?;
+    let spec_thinking_low_d2_fixed =
+        run_spec_greedy(&mut engine, &thk_low_ids, GREEDY_TOKENS, &stops)?;
+
+    // Production config (IDXj: adaptive depth on, max depth 2): tok/s metrics.
+    engine.set_adaptive_depth(true);
+    engine.set_depth(DEFAULT_MTP_DEPTH)?;
+    // Warm the depth controller so its warm-up probes do not dominate.
+    let _ = run_spec_greedy(&mut engine, &off_ids, 64, &stops)?;
+    let spec_off_d2 = run_spec_greedy(&mut engine, &off_ids, GREEDY_TOKENS, &stops)?;
     let spec_thinking_low_d2 = run_spec_greedy(&mut engine, &thk_low_ids, GREEDY_TOKENS, &stops)?;
     let spec_thinking_high_d2 = run_spec_greedy(&mut engine, &thk_high_ids, GREEDY_TOKENS, &stops)?;
 
     Ok(ChildBenchResult {
         process_idx: proc_idx,
         ar_off_tok_s,
-        spec_off_d2: spec_off_d2.context("missing depth 2 summary")?,
+        spec_off_d2,
         spec_thinking_low_d2,
         spec_thinking_high_d2,
         depth_sweep,
+        spec_off_d2_fixed: spec_off_d2_fixed.context("missing depth 2 summary")?,
+        spec_thinking_low_d2_fixed,
     })
 }
 
@@ -1237,7 +1252,23 @@ fn v15_spec_gate() -> Result<()> {
         &d1k_ar,
         &d1k_parity_spec.tokens,
     );
-    let crit_a_pass = p3_parity.pass && d1k_parity.pass && p3_deterministic;
+    // IDXj: (a) above runs the production config (adaptive depth on). The
+    // draft-quality criterion (d) below compares against MTPLX at depth 2, so
+    // it runs with k = 2 fixed; P3 is re-run fixed and must also pass E1(b).
+    println!(
+        "[IDXj config] crit (a): adaptive depth {} (max {DEFAULT_MTP_DEPTH}); crit (d): k={DEFAULT_MTP_DEPTH} fixed",
+        if engine.adaptive_depth() { "ON" } else { "OFF" }
+    );
+    engine.set_adaptive_depth(false);
+    let p3_spec_fixed = run_spec_greedy(&mut engine, &p3_ids, GREEDY_TOKENS, &parity_stops)?;
+    let p3_parity_fixed =
+        evaluate_e1b_parity("P3_256_fixed_k", p3_ids.len(), &p3_ar, &p3_spec_fixed.tokens);
+    println!(
+        "[IDXj] P3 fixed k=2 parity pass={} (adaptive pass={})",
+        p3_parity_fixed.pass, p3_parity.pass
+    );
+    let crit_a_pass =
+        p3_parity.pass && d1k_parity.pass && p3_deterministic && p3_parity_fixed.pass;
 
     // Keep the production stop behavior for the acceptance comparison.
     let d1k_spec = run_spec_greedy(&mut engine, &off_ids, GREEDY_TOKENS, &stops)?;
@@ -1256,7 +1287,7 @@ fn v15_spec_gate() -> Result<()> {
 
     let our_prompts_off = [
         ("decode_1k", &d1k_spec),
-        ("P3", &p3_spec_1),
+        ("P3", &p3_spec_fixed),
         ("t1_pager", &t1_off_spec),
         ("t2_slugify", &t2_off_spec),
         ("t3_dates", &t3_off_spec),
@@ -1675,6 +1706,14 @@ fn v15_spec_gate() -> Result<()> {
             res.spec_thinking_low_d2.drafted,
             res.spec_thinking_low_d2.tokens_per_step,
         );
+        println!(
+            "child {idx} [IDXj config] tok/s metrics: adaptive depth ON (max {DEFAULT_MTP_DEPTH}) | tokens_per_step metrics: k={DEFAULT_MTP_DEPTH} FIXED (adaptive OFF): off tok/step={:.3} acc={:.4} tok/s={:.2} | thk_low tok/step={:.3} | adaptive ON off tok/step={:.3}",
+            res.spec_off_d2_fixed.tokens_per_step,
+            res.spec_off_d2_fixed.acceptance_rate,
+            res.spec_off_d2_fixed.decode_tok_s,
+            res.spec_thinking_low_d2_fixed.tokens_per_step,
+            res.spec_off_d2.tokens_per_step,
+        );
         children.push(res);
     }
 
@@ -1700,13 +1739,13 @@ fn v15_spec_gate() -> Result<()> {
     let tokens_per_step_off = median(
         &children
             .iter()
-            .map(|c| c.spec_off_d2.tokens_per_step)
+            .map(|c| c.spec_off_d2_fixed.tokens_per_step)
             .collect::<Vec<_>>(),
     );
     let tokens_per_step_thinking = median(
         &children
             .iter()
-            .map(|c| c.spec_thinking_low_d2.tokens_per_step)
+            .map(|c| c.spec_thinking_low_d2_fixed.tokens_per_step)
             .collect::<Vec<_>>(),
     );
     let acceptance_off = median(

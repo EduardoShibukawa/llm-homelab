@@ -351,6 +351,113 @@ fn overlap_enabled() -> bool {
     *FLAG.get_or_init(|| !matches!(std::env::var("LLMH_SPEC_OVERLAP").as_deref(), Ok("0")))
 }
 
+/// IDXj: adaptive draft depth (`LLMH_MTP_ADAPTIVE=0` disables; default on).
+fn adaptive_depth_enabled() -> bool {
+    static FLAG: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *FLAG.get_or_init(|| !matches!(std::env::var("LLMH_MTP_ADAPTIVE").as_deref(), Ok("0")))
+}
+
+/// IDXj: picks the draft depth `k <= depth` that maximizes expected emitted
+/// tokens per second of step time.
+///
+/// Each extra verify row costs ~2.6 ms of GPU at r = 3 (IDXj profile), so a
+/// deeper draft only pays when its conditional acceptance is high. The
+/// controller keeps an EMA of the acceptance at each draft depth (given the
+/// previous drafts were accepted) and of the wall time of a step at each `k`,
+/// and re-probes the maximum depth periodically so deeper acceptance stays
+/// observed. Only the speed changes: greedy verification makes every emitted
+/// token the target's argmax regardless of `k`.
+#[derive(Debug, Clone)]
+pub struct DepthController {
+    /// EMA of P(draft i accepted | drafts < i accepted).
+    accept: [f64; MAX_MTP_DEPTH],
+    accept_obs: [usize; MAX_MTP_DEPTH],
+    /// EMA of step wall seconds for `k = index` (index 0 unused).
+    cost: [f64; MAX_MTP_DEPTH + 1],
+    cost_obs: [usize; MAX_MTP_DEPTH + 1],
+    steps_since_probe: usize,
+}
+
+impl Default for DepthController {
+    fn default() -> Self {
+        Self {
+            accept: [0.6; MAX_MTP_DEPTH],
+            accept_obs: [0; MAX_MTP_DEPTH],
+            cost: [0.0; MAX_MTP_DEPTH + 1],
+            cost_obs: [0; MAX_MTP_DEPTH + 1],
+            steps_since_probe: 0,
+        }
+    }
+}
+
+impl DepthController {
+    const ACCEPT_ALPHA: f64 = 0.15;
+    const COST_ALPHA: f64 = 0.2;
+    /// Steps between forced probes of the maximum depth.
+    const PROBE_EVERY: usize = 12;
+    /// Observations of a depth before its estimate is trusted.
+    const WARMUP: usize = 3;
+
+    fn expected_tokens(&self, k: usize) -> f64 {
+        let mut total = 1.0;
+        let mut chain = 1.0;
+        for i in 0..k {
+            chain *= self.accept[i];
+            total += chain;
+        }
+        total
+    }
+
+    /// Choose `k` in `1..=max_k`.
+    pub fn choose(&mut self, max_k: usize) -> usize {
+        if max_k <= 1 {
+            return max_k;
+        }
+        // Warm-up: measure every depth's cost and acceptance first.
+        for k in (1..=max_k).rev() {
+            if self.cost_obs[k] < Self::WARMUP || self.accept_obs[k - 1] < Self::WARMUP {
+                return k;
+            }
+        }
+        if self.steps_since_probe >= Self::PROBE_EVERY {
+            self.steps_since_probe = 0;
+            return max_k;
+        }
+        let mut best = max_k;
+        let mut best_rate = f64::MIN;
+        for k in 1..=max_k {
+            let rate = self.expected_tokens(k) / self.cost[k];
+            if rate > best_rate {
+                best_rate = rate;
+                best = k;
+            }
+        }
+        best
+    }
+
+    /// Record one speculative step with `k` drafts, `accepted` leading drafts
+    /// accepted, and `elapsed_s` wall time.
+    /// `judged` is how many drafts were compared against the target (a stop
+    /// token or budget cut after an accepted draft leaves the rest unjudged).
+    pub fn observe(&mut self, k: usize, accepted: usize, judged: usize, elapsed_s: f64) {
+        if k == 0 || k > MAX_MTP_DEPTH {
+            return;
+        }
+        for i in 0..k.min(judged) {
+            let hit = if i < accepted { 1.0 } else { 0.0 };
+            self.accept[i] += Self::ACCEPT_ALPHA * (hit - self.accept[i]);
+            self.accept_obs[i] += 1;
+        }
+        if self.cost_obs[k] == 0 {
+            self.cost[k] = elapsed_s;
+        } else {
+            self.cost[k] += Self::COST_ALPHA * (elapsed_s - self.cost[k]);
+        }
+        self.cost_obs[k] += 1;
+        self.steps_since_probe += 1;
+    }
+}
+
 /// IDXi: an MTP history+draft command buffer committed but not yet waited.
 struct InFlightDraft {
     buffer: InFlightCommandBuffer,
@@ -2364,6 +2471,9 @@ pub struct SpecMetalEngine {
     pending_mtp_hiddens: Vec<f32>,
     pending_mtp_tokens: Vec<u32>,
     stats: SpecStats,
+    depth_ctl: DepthController,
+    /// IDXj: adaptive depth on/off (initialized from `LLMH_MTP_ADAPTIVE`).
+    adaptive_depth: bool,
 }
 
 // All Metal resources are owned exclusively and require `&mut self`.
@@ -2397,7 +2507,22 @@ impl SpecMetalEngine {
             pending_mtp_hiddens: Vec::new(),
             pending_mtp_tokens: Vec::new(),
             stats: SpecStats::default(),
+            depth_ctl: DepthController::default(),
+            adaptive_depth: adaptive_depth_enabled(),
         })
+    }
+
+    /// IDXj: enable/disable the adaptive draft depth (default from
+    /// `LLMH_MTP_ADAPTIVE`, on). Disabled, every step drafts `depth` tokens.
+    pub fn set_adaptive_depth(&mut self, enabled: bool) {
+        if enabled != self.adaptive_depth {
+            self.depth_ctl = DepthController::default();
+        }
+        self.adaptive_depth = enabled;
+    }
+
+    pub fn adaptive_depth(&self) -> bool {
+        self.adaptive_depth
     }
 
     pub fn frspec_vocab_size(&self) -> usize {
@@ -2423,6 +2548,9 @@ impl SpecMetalEngine {
         );
         if depth > 0 {
             self.trunk.prepare_verify()?;
+        }
+        if depth != self.depth {
+            self.depth_ctl = DepthController::default();
         }
         self.depth = depth;
         Ok(())
@@ -2646,9 +2774,15 @@ impl SpecLmEngine for SpecMetalEngine {
             self.last_trunk_hidden.len() == DECODER_FLAT_HIDDEN,
             "spec_step requires a prior prefill"
         );
-        let k = self.effective_depth(policy);
+        let mut k = self.effective_depth(policy);
         if k == 0 {
             return self.fallback_ar_step(last, policy);
+        }
+        // IDXj: adaptive depth only when the step is not truncated by the
+        // request budget (the controller's cost/acceptance model is per `k`).
+        let adaptive = self.adaptive_depth && k == self.depth.min(MAX_MTP_DEPTH);
+        if adaptive {
+            k = self.depth_ctl.choose(k);
         }
 
         let step_started = Instant::now();
@@ -2690,6 +2824,8 @@ impl SpecLmEngine for SpecMetalEngine {
             self.pending_mtp_hiddens.clear();
             self.pending_mtp_tokens.clear();
             self.trunk.prefetch_ple(&[last]);
+            // IDXj: `last` (row 0) is always committed, so slot 0 is never restored.
+            self.trunk.skip_slot0_checkpoint_once();
             let mtp = &mut self.mtp;
             let mut in_flight = Some(in_flight);
             let mut drafted = None;
@@ -2782,6 +2918,7 @@ impl SpecLmEngine for SpecMetalEngine {
             let mut verify_tokens = Vec::with_capacity(k + 1);
             verify_tokens.push(last);
             verify_tokens.extend_from_slice(&draft_tokens);
+            self.trunk.skip_slot0_checkpoint_once();
             let vr = if need_logits {
                 self.trunk.verify_tokens(&verify_tokens)?
             } else {
@@ -2800,6 +2937,8 @@ impl SpecLmEngine for SpecMetalEngine {
         let mut emitted = Vec::with_capacity(k + 1);
         let mut stopped_or_rejected = false;
         let mut empty_logits: [f32; 0] = [];
+        let mut n_acc = 0usize;
+        let mut n_judged = 0usize;
         for i in 0..k {
             let row_logits = if vr.logits.is_empty() {
                 &mut empty_logits[..]
@@ -2814,7 +2953,9 @@ impl SpecLmEngine for SpecMetalEngine {
                 draft_probs[i].as_deref(),
             )?;
             emitted.push(outcome.token);
+            n_judged += 1;
             if outcome.accepted {
+                n_acc += 1;
                 self.stats.accepted_drafts += 1;
                 self.stats.accepted_by_depth[i] += 1;
                 if policy.is_stop_token(outcome.token)
@@ -2879,9 +3020,15 @@ impl SpecLmEngine for SpecMetalEngine {
             self.stats.mtp_update_history_s += hist_started.elapsed().as_secs_f64();
         }
 
+        let step_s = step_started.elapsed().as_secs_f64();
+        if adaptive {
+            // A stop token / budget cut is not a rejection: only drafts that
+            // were compared count.
+            self.depth_ctl.observe(k, n_acc, n_judged, step_s);
+        }
         self.stats.steps += 1;
         self.stats.emitted_tokens += emitted.len();
-        self.stats.total_step_s += step_started.elapsed().as_secs_f64();
+        self.stats.total_step_s += step_s;
         Ok(emitted)
     }
 }
@@ -2889,6 +3036,33 @@ impl SpecLmEngine for SpecMetalEngine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn depth_controller_prefers_shallow_when_deep_drafts_fail() {
+        let mut ctl = DepthController::default();
+        // Warm-up probes the maximum depth.
+        assert_eq!(ctl.choose(2), 2);
+        for _ in 0..40 {
+            let k = ctl.choose(2);
+            // Depth 1 accepted 70%, depth 2 (given 1) 30%; k=2 costs 22 ms, k=1 18 ms.
+            match k {
+                2 => ctl.observe(2, 1, 2, 0.022),
+                _ => ctl.observe(1, 1, 1, 0.018),
+            }
+            ctl.accept = [0.7, 0.3, ctl.accept[2]];
+        }
+        // 1.7 / 18 > 1.91 / 22: depth 1 wins except on probes.
+        let picks: Vec<usize> = (0..11).map(|_| ctl.choose(2)).collect();
+        assert!(picks.iter().filter(|&&k| k == 1).count() >= 10, "{picks:?}");
+
+        let mut ctl = DepthController::default();
+        for _ in 0..40 {
+            let k = ctl.choose(2);
+            ctl.observe(k, k, k, if k == 2 { 0.022 } else { 0.018 });
+        }
+        // Everything accepted: 3 / 22 > 2 / 18.
+        assert_eq!(ctl.choose(2), 2);
+    }
 
     #[test]
     fn parse_mtp_depth_respects_default_and_max() {

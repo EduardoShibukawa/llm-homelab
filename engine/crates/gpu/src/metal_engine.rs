@@ -261,6 +261,8 @@ pub struct MetalEngine {
 
     // V14 speculative verification state (lazily initialized on first `verify`).
     verify_state: Option<Box<crate::verify::VerifyState>>,
+    /// IDXj: the next verify may skip the GDN slot-0 checkpoint (one-shot).
+    verify_skip_slot0_once: bool,
     pending_verify: Option<crate::verify::PendingVerify>,
 }
 
@@ -440,6 +442,7 @@ impl MetalEngine {
             last_gpu_seconds: None,
             last_host_prep_ns: 0,
             verify_state: None,
+            verify_skip_slot0_once: false,
             pending_verify: None,
         })
     }
@@ -504,6 +507,24 @@ impl MetalEngine {
     pub fn profile_decode_kernels(&mut self, pos0: usize) -> Result<Vec<(String, usize, f64)>> {
         let plan = self.plan.as_mut().context("decode plan missing")?;
         plan.profile_by_kernel(&self.ctx, &self.pipelines, pos0)
+    }
+
+    /// IDXj diagnostic: critical-path ablation of the decode plan at `pos0`.
+    pub fn ablation_decode(&mut self, pos0: usize, reps: usize) -> Result<(f64, Vec<(String, usize, f64)>)> {
+        let plan = self.plan.as_mut().context("decode plan missing")?;
+        plan.ablation_profile_at(&self.ctx, &self.pipelines, pos0, reps)
+    }
+
+    /// IDXj diagnostic: critical-path ablation of the width-`rows` verify plan.
+    pub fn ablation_verify(
+        &mut self,
+        rows: usize,
+        pos0: usize,
+        reps: usize,
+    ) -> Result<(f64, Vec<(String, usize, f64)>)> {
+        self.prepare_verify()?;
+        let state = self.verify_state.as_mut().context("verify state unavailable")?;
+        state.ablation_profile(&self.ctx, rows, pos0, reps)
     }
 
     /// Host/GPU accounting for the latest token (one command buffer).
@@ -1399,6 +1420,27 @@ impl MetalEngine {
         Ok(())
     }
 
+    /// IDXj: promise that the next `verify*` will be committed with
+    /// `n_accept >= 1`, so it may skip the 2 MiB/layer GDN checkpoint of the
+    /// pre-verify state. `commit(0)` after such a verify is an error. Applies
+    /// to the next verify only. `LLMH_VERIFY_SLOT0=1` keeps the checkpoint.
+    pub fn skip_slot0_checkpoint_once(&mut self) {
+        static KEEP: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        let keep = *KEEP.get_or_init(|| matches!(std::env::var("LLMH_VERIFY_SLOT0").as_deref(), Ok("1")));
+        self.verify_skip_slot0_once = !keep;
+    }
+
+    /// IDXj (A/B diagnostics): swap the compiled verify state with `other`
+    /// (`None` forces a rebuild on the next verify, re-reading env switches).
+    /// Only valid between `commit` and the next `verify`.
+    pub fn swap_verify_state(
+        &mut self,
+        other: Option<Box<crate::verify::VerifyState>>,
+    ) -> Result<Option<Box<crate::verify::VerifyState>>> {
+        ensure!(self.pending_verify.is_none(), "swap_verify_state with a pending verify");
+        Ok(std::mem::replace(&mut self.verify_state, other))
+    }
+
     /// Plan summary `(dispatches_1pass, waves_1pass, barriers_1pass)` for verify width `r`.
     pub fn verify_plan_stats(&self, rows: usize) -> Option<(usize, usize, usize)> {
         self.verify_state
@@ -1555,12 +1597,14 @@ impl MetalEngine {
             host_prof::add_since(host_prof::VF_PLE_GATHER, gather_started);
             Ok((tokens, values))
         };
-        let (result, tokens) = verify_state.execute_encode_first(
+        let keep_slot0 = !std::mem::take(&mut self.verify_skip_slot0_once);
+        let (result, tokens) = verify_state.execute_encode_first_opts(
             &self.ctx,
             rows,
             base_pos,
             rope_cache,
             copy_logits,
+            keep_slot0,
             &mut inputs,
         )?;
         let ple_histories = crate::verify::ple_prefix_histories(initial_ple_history, &tokens);

@@ -1,0 +1,25 @@
+{
+  "fatia": "IDXj",
+  "measured_at": "2026-12-15T09:43/11:47-03:00 (janela quieta, AC)",
+  "base_commit": "a840583",
+  "metrics": {
+    "IDXj.v15_adaptive_tokens_per_step_off": 1.932,
+    "IDXj.v15_adaptive_tokens_per_step_thinking_low": 1.848,
+    "IDXj.v15_adaptive_decode_tok_s_off": 97.41,
+    "IDXj.v15_adaptive_decode_tok_s_thinking_low": 96.75,
+    "IDXj.server_1k_adaptive_tok_s": 95.56,
+    "IDXj.server_8k_adaptive_tok_s": 91.88,
+    "IDXj.server_32k_adaptive_tok_s": 88.53,
+    "IDXj.server_1k_fixed_k2_tok_s": 84.28,
+    "IDXj.server_8k_fixed_k2_tok_s": 86.66,
+    "IDXj.server_1k_adaptive_ms_per_token": 10.52,
+    "IDXj.server_8k_adaptive_ms_per_token": 10.47,
+    "IDXj.verify3_isolated_kernel_sum_us": 19467.5,
+    "IDXj.verify_router_select_us_per_verify": 580.7
+  },
+  "notes": {
+    "v15_adaptive": "mediana dos 3 filhos do v15_spec (11:00, janela quieta); tok/step e tok/s com LLMH_MTP_ADAPTIVE ligado (produção)",
+    "server": "porta 8114, protocolo comum, depth 2, N=3 por contexto, mediana do cliente; 1K/8K = rodada b (a rodada a do adaptativo em 1K teve verify GPU 24-26 ms em todos os runs e está documentada no relatório); ms_per_token = ms/step do log do servidor / tokens/step",
+    "kernel_sum": "soma dos kernels do verify r=3 em replay isolado (antes: 21303.2 us)"
+  }
+}
