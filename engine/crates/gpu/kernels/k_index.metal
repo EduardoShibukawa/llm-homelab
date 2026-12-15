@@ -1147,13 +1147,17 @@ kernel void k_index_score_bf16(
     }
     const uint blk_base = tgid * INDEX_SCORE_BF16_BLOCKS_PER_TG;
     const uint sg_blk0 = blk_base + sgid * 8u;
-    if (sg_blk0 >= n_blocks) {
-        return;
-    }
+    // IDXg: no caminho multi-linha TODOS os simdgroups precisam carregar
+    // `q_sh` e chegar à barreira; o early-return antes dela deixava parte de
+    // `q_sh` (linha 1 com rows = 3) sem carregar no último threadgroup.
+    const bool sg_active = sg_blk0 < n_blocks;
     const float inv_sqrt_d = rsqrt(128.0f);
     device const ushort4* pooled4 = reinterpret_cast<device const ushort4*>(pooled_bf16);
 
     if (rows == 1u) {
+        if (!sg_active) {
+            return;
+        }
         device const float4* q4 = reinterpret_cast<device const float4*>(q);
         const float4 q0 = q4[0u * 32u + lane];
         const float4 q1 = q4[1u * 32u + lane];
@@ -1233,6 +1237,9 @@ kernel void k_index_score_bf16(
         q_sh[r][h][l] = q_all4[idx];
     }
     threadgroup_barrier(mem_flags::mem_threadgroup);
+    if (!sg_active) {
+        return;
+    }
 
     const uint min_visible = (pos_start + 1u) / ratio;
     const uint full_end = min(n_blocks, min_visible);

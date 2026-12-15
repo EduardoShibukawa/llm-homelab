@@ -88,9 +88,14 @@ pub struct FusionConfig {
     pub lm_head_argmax: bool,
     /// T-IDX indexer: split_qk + prepare + pool (3 -> 1) em M=1.
     pub index_prep_pool: bool,
-    /// IDXf deep fusions (<500 dispatches/token): quad QMV, QSA prep-all,
-    /// attn2+gate, GDN rec+norm_gate, out_proj+hc_write, MoE 19->3, opt HC.
-    pub idxf_deep: bool,
+    /// Experimental IDXf deep fusions, independently toggleable for parity diagnosis.
+    pub idxf_hc_read_opt: bool,
+    pub idxf_qmv_quad_q4: bool,
+    pub idxf_qsa_prep_all: bool,
+    pub idxf_attn_sparse_gate: bool,
+    pub idxf_gdn_rec_norm_gate: bool,
+    pub idxf_qmv_q8_hc_write: bool,
+    pub idxf_moe_deep: bool,
 }
 
 impl FusionConfig {
@@ -105,7 +110,34 @@ impl FusionConfig {
             moe_shared: true,
             lm_head_argmax: true,
             index_prep_pool: true,
-            idxf_deep: false,
+            idxf_hc_read_opt: true,
+            idxf_qmv_quad_q4: true,
+            idxf_qsa_prep_all: false,
+            idxf_attn_sparse_gate: true,
+            idxf_gdn_rec_norm_gate: true,
+            idxf_qmv_q8_hc_write: false,
+            idxf_moe_deep: true,
+        }
+    }
+
+    /// Stable V11b production fusion set, before the measured IDXh candidate.
+    pub const fn validated_v11b() -> Self {
+        Self {
+            gdn_pre: true,
+            gdn_out: true,
+            hc_read: true,
+            moe_router: true,
+            moe_gate_up: true,
+            moe_shared: true,
+            lm_head_argmax: true,
+            index_prep_pool: true,
+            idxf_hc_read_opt: false,
+            idxf_qmv_quad_q4: false,
+            idxf_qsa_prep_all: false,
+            idxf_attn_sparse_gate: false,
+            idxf_gdn_rec_norm_gate: false,
+            idxf_qmv_q8_hc_write: false,
+            idxf_moe_deep: false,
         }
     }
 
@@ -119,7 +151,13 @@ impl FusionConfig {
             moe_shared: false,
             lm_head_argmax: false,
             index_prep_pool: false,
-            idxf_deep: false,
+            idxf_hc_read_opt: false,
+            idxf_qmv_quad_q4: false,
+            idxf_qsa_prep_all: false,
+            idxf_attn_sparse_gate: false,
+            idxf_gdn_rec_norm_gate: false,
+            idxf_qmv_q8_hc_write: false,
+            idxf_moe_deep: false,
         }
     }
 
@@ -132,7 +170,13 @@ impl FusionConfig {
             || self.moe_shared
             || self.lm_head_argmax
             || self.index_prep_pool
-            || self.idxf_deep
+            || self.idxf_hc_read_opt
+            || self.idxf_qmv_quad_q4
+            || self.idxf_qsa_prep_all
+            || self.idxf_attn_sparse_gate
+            || self.idxf_gdn_rec_norm_gate
+            || self.idxf_qmv_q8_hc_write
+            || self.idxf_moe_deep
     }
 }
 
@@ -1595,9 +1639,11 @@ kernel void k_fused_qmv_q8_hc_write(
     device const uint32_t* biases     [[buffer(3)]],
     device const float*    inject     [[buffer(4)]],
     device float*          hyper      [[buffer(5)]],
-    constant uint32_t&     in_size    [[buffer(6)]],
-    constant uint32_t&     out_size   [[buffer(7)]],
-    constant uint32_t&     group_size [[buffer(8)]],
+    device float*          block_out  [[buffer(6)]],
+    constant uint32_t&     in_size    [[buffer(7)]],
+    constant uint32_t&     out_size   [[buffer(8)]],
+    constant uint32_t&     group_size [[buffer(9)]],
+    constant uint32_t&     trace_output [[buffer(10)]],
     uint3 tid [[threadgroup_position_in_grid]],
     uint sg [[simdgroup_index_in_threadgroup]],
     uint sl [[thread_index_in_simdgroup]]) {
@@ -1655,6 +1701,7 @@ kernel void k_fused_qmv_q8_hc_write(
         if (sl == 0u) {
             const uint col = out_row + row;
             const float val = fqmv_round_bf16(total);
+            if (trace_output != 0u) block_out[col] = val;
             hyper[0u * out_size + col] = fqmv_round_bf16(hyper[0u * out_size + col] + fqmv_round_bf16(inj0 * val));
             hyper[1u * out_size + col] = fqmv_round_bf16(hyper[1u * out_size + col] + fqmv_round_bf16(inj1 * val));
             hyper[2u * out_size + col] = fqmv_round_bf16(hyper[2u * out_size + col] + fqmv_round_bf16(inj2 * val));

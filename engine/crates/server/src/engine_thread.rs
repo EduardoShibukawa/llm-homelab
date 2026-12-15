@@ -18,6 +18,25 @@ pub const SERVER_CONTEXT_LIMIT: usize = 2048;
 
 /// Teto do kernel de atenção hoje (o cache da QSA é alocado até este valor).
 /// A IDXb é quem levanta este teto; a IDXa só torna o cap configurável.
+/// IDXg: a thread do motor faz trabalho de host no caminho crítico de cada
+/// passo (verify/commit/PLE). Sem QoS explícita o macOS pode escaloná-la nos
+/// E-cores; medido: ~12 ms de host por verify no servidor contra ~1,5 ms no
+/// teste in-process. Pede `QOS_CLASS_USER_INTERACTIVE` (best-effort).
+fn raise_engine_thread_qos() {
+    #[cfg(target_os = "macos")]
+    {
+        unsafe extern "C" {
+            fn pthread_set_qos_class_self_np(qos_class: u32, relative_priority: i32) -> i32;
+        }
+        const QOS_CLASS_USER_INTERACTIVE: u32 = 0x21;
+        // SAFETY: syscall sem ponteiros, só afeta a thread atual.
+        let rc = unsafe { pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0) };
+        if rc != 0 {
+            eprintln!("aviso: pthread_set_qos_class_self_np falhou ({rc})");
+        }
+    }
+}
+
 pub const KERNEL_CONTEXT_LIMIT: usize = gpu::metal_engine::LONG_CONTEXT;
 
 /// Cap de contexto do servidor (IDXa): configurável por ambiente.
@@ -316,6 +335,7 @@ impl EngineHandle {
         thread::Builder::new()
             .name("qwen4-engine".to_string())
             .spawn(move || {
+                raise_engine_thread_qos();
                 while let Ok(job) = receiver.recv() {
                     run_job(&mut engine, job);
                 }

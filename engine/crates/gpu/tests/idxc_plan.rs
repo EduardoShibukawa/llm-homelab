@@ -39,6 +39,33 @@ fn rel_l2(got: &[f32], want: &[f32]) -> f64 {
     (num / den.max(1e-30)).sqrt()
 }
 
+fn median(mut values: Vec<f64>) -> f64 {
+    values.sort_by(f64::total_cmp);
+    values[values.len() / 2]
+}
+
+fn replay_decode_timing(
+    engine: &mut MetalEngine,
+    config: FusionConfig,
+    prompt: &[u32],
+    decode_ids: &[u32],
+) -> Result<(f64, f64)> {
+    engine.set_fusion_config(config)?;
+    engine.set_encode_mode(EncodeMode::PlanConcurrent);
+    let _ = engine.prefill(prompt)?;
+    let start = std::time::Instant::now();
+    let mut gpu_seconds = 0.0;
+    for &id in decode_ids {
+        let _ = engine.decode(id)?;
+        gpu_seconds += engine
+            .last_gpu_seconds()
+            .context("decode timing missing GPU duration")?;
+    }
+    let wall_seconds = start.elapsed().as_secs_f64();
+    let tokens = decode_ids.len() as f64;
+    Ok((wall_seconds * 1e6 / tokens, gpu_seconds * 1e6 / tokens))
+}
+
 #[test]
 fn sparse_indexer_plan_patches_positions_and_grid_shapes() -> Result<()> {
     let ctx = match MetalContext::new() {
@@ -188,6 +215,8 @@ fn decode_plan_with_indexer_matches_legacy_serial() -> Result<()> {
     let summary = engine
         .plan_summary()
         .context("DecodePlan deve estar ativo com indexer ligado")?;
+    let production_config = FusionConfig::all_enabled();
+    assert_eq!(engine.fusion_config(), Some(production_config));
     let fstats = engine
         .fusion_stats()
         .cloned()
@@ -201,6 +230,7 @@ fn decode_plan_with_indexer_matches_legacy_serial() -> Result<()> {
         fstats
     );
     assert_eq!(summary.qsa_layers, 10);
+    assert_eq!(summary.dispatches_1pass, 736, "produção deve usar a configuração IDXh validada");
     assert!(fstats.hc_read > 0 && fstats.gdn_pre > 0 && fstats.moe_router > 0);
 
     // 32 tokens de prefill (8 blocos completos) + 8 passos de decode (total 40 tokens, 10 blocos).
@@ -209,9 +239,17 @@ fn decode_plan_with_indexer_matches_legacy_serial() -> Result<()> {
 
     // 1. Referência: LegacySerial
     engine.set_encode_mode(EncodeMode::LegacySerial);
-    let mut serial_logits = engine.prefill(&prompt)?;
+    let serial_prefill_all = engine.prefill_all(&prompt)?;
+    let vocab = serial_prefill_all.len() / prompt.len();
+    let serial_prefill_logits: Vec<Vec<f32>> = serial_prefill_all
+        .chunks_exact(vocab)
+        .map(|row| row.to_vec())
+        .collect();
+    let mut serial_logits = serial_prefill_logits.last().context("serial prefill empty")?.clone();
+    let mut serial_decode_logits = Vec::with_capacity(decode_ids.len());
     for &id in &decode_ids {
         serial_logits = engine.decode(id)?;
+        serial_decode_logits.push(serial_logits.clone());
     }
     assert!(
         serial_logits.iter().all(|v| v.is_finite()),
@@ -272,6 +310,169 @@ fn decode_plan_with_indexer_matches_legacy_serial() -> Result<()> {
         "PlanConcurrent fundido divergiu do LegacySerial (rel_l2={fused_l2:.3e})"
     );
     assert_eq!(argmax(&fused_logits), argmax(&serial_logits));
+
+    // Diagnostic only: ablate each experimental deep fusion against the same
+    // serial reference while keeping the validated V11b fusions enabled.
+    let variants = [
+        ("hc_read_opt", FusionConfig { idxf_hc_read_opt: true, ..FusionConfig::validated_v11b() }),
+        ("qmv_quad_q4", FusionConfig { idxf_qmv_quad_q4: true, ..FusionConfig::validated_v11b() }),
+        ("qsa_prep_all", FusionConfig { idxf_qsa_prep_all: true, ..FusionConfig::validated_v11b() }),
+        ("attn_sparse_gate", FusionConfig { idxf_attn_sparse_gate: true, ..FusionConfig::validated_v11b() }),
+        ("gdn_rec_norm_gate", FusionConfig { idxf_gdn_rec_norm_gate: true, ..FusionConfig::validated_v11b() }),
+        ("qmv_q8_hc_write", FusionConfig { idxf_qmv_q8_hc_write: true, ..FusionConfig::validated_v11b() }),
+        ("moe_deep", FusionConfig { idxf_moe_deep: true, ..FusionConfig::validated_v11b() }),
+    ];
+    for (name, config) in variants {
+        engine.set_fusion_config(config)?;
+        engine.set_encode_mode(EncodeMode::PlanConcurrent);
+        let mut logits = engine.prefill(&prompt)?;
+        for &id in &decode_ids {
+            logits = engine.decode(id)?;
+        }
+        let l2 = rel_l2(&logits, &serial_logits);
+        let dispatches = engine
+            .plan_summary()
+            .context("deep diagnostic plan summary missing")?
+            .dispatches_1pass;
+        println!("IDXh ablation {name}: dispatches_1pass={dispatches} rel_l2={l2:.3e}");
+    }
+    let qsa_deep = FusionConfig {
+        idxf_qsa_prep_all: true,
+        ..FusionConfig::validated_v11b()
+    };
+    engine.set_fusion_config(qsa_deep)?;
+    engine.set_encode_mode(EncodeMode::PlanSerial);
+    let qsa_prefill_all = engine.prefill_all(&prompt)?;
+    let qsa_prefill_logits: Vec<Vec<f32>> = qsa_prefill_all
+        .chunks_exact(vocab)
+        .map(|row| row.to_vec())
+        .collect();
+    for (step, (got, want)) in qsa_prefill_logits.iter().zip(&serial_prefill_logits).enumerate() {
+        println!("IDXh QSA PlanSerial prefill_step={step} rel_l2={:.3e}", rel_l2(got, want));
+    }
+    let mut qsa_serial_logits = qsa_prefill_logits.last().context("QSA prefill empty")?.clone();
+    for (step, &id) in decode_ids.iter().enumerate() {
+        qsa_serial_logits = engine.decode(id)?;
+        println!(
+            "IDXh QSA PlanSerial decode_step={step} pos0={} rel_l2={:.3e}",
+            32 + step,
+            rel_l2(&qsa_serial_logits, &serial_decode_logits[step])
+        );
+    }
+    println!(
+        "IDXh QSA PlanSerial vs LegacySerial: rel_l2={:.3e}",
+        rel_l2(&qsa_serial_logits, &serial_logits)
+    );
+    engine.set_encode_mode(EncodeMode::PlanConcurrent);
+    let qmv_hc_deep = FusionConfig {
+        idxf_qmv_q8_hc_write: true,
+        ..FusionConfig::validated_v11b()
+    };
+    engine.set_fusion_config(qmv_hc_deep)?;
+    engine.set_encode_mode(EncodeMode::PlanSerial);
+    let qmv_hc_prefill_all = engine.prefill_all(&prompt)?;
+    let qmv_hc_prefill_logits: Vec<Vec<f32>> = qmv_hc_prefill_all
+        .chunks_exact(vocab)
+        .map(|row| row.to_vec())
+        .collect();
+    for (step, (got, want)) in qmv_hc_prefill_logits.iter().zip(&serial_prefill_logits).enumerate() {
+        println!("IDXh QMV+HC PlanSerial prefill_step={step} rel_l2={:.3e}", rel_l2(got, want));
+    }
+    let mut qmv_hc_serial_logits = qmv_hc_prefill_logits.last().context("QMV+HC prefill empty")?.clone();
+    for (step, &id) in decode_ids.iter().enumerate() {
+        qmv_hc_serial_logits = engine.decode(id)?;
+        println!(
+            "IDXh QMV+HC PlanSerial decode_step={step} pos0={} rel_l2={:.3e}",
+            32 + step,
+            rel_l2(&qmv_hc_serial_logits, &serial_decode_logits[step])
+        );
+    }
+    println!(
+        "IDXh QMV+HC PlanSerial vs LegacySerial: rel_l2={:.3e}",
+        rel_l2(&qmv_hc_serial_logits, &serial_logits)
+    );
+    engine.set_encode_mode(EncodeMode::PlanConcurrent);
+    let deep_all = FusionConfig {
+        idxf_hc_read_opt: true,
+        idxf_qmv_quad_q4: true,
+        idxf_qsa_prep_all: true,
+        idxf_attn_sparse_gate: true,
+        idxf_gdn_rec_norm_gate: true,
+        idxf_qmv_q8_hc_write: true,
+        idxf_moe_deep: true,
+        ..FusionConfig::validated_v11b()
+    };
+    engine.set_fusion_config(deep_all)?;
+    engine.set_encode_mode(EncodeMode::PlanConcurrent);
+    let mut deep_logits = engine.prefill(&prompt)?;
+    for &id in &decode_ids {
+        deep_logits = engine.decode(id)?;
+    }
+    let deep_l2 = rel_l2(&deep_logits, &serial_logits);
+    let deep_dispatches = engine
+        .plan_summary()
+        .context("combined deep plan summary missing")?
+        .dispatches_1pass;
+    println!("IDXh deep combined: dispatches_1pass={deep_dispatches} rel_l2={deep_l2:.3e}");
+    let deep_without_suspect = FusionConfig {
+        idxf_hc_read_opt: true,
+        idxf_qmv_quad_q4: true,
+        idxf_attn_sparse_gate: true,
+        idxf_gdn_rec_norm_gate: true,
+        idxf_moe_deep: true,
+        ..FusionConfig::validated_v11b()
+    };
+    engine.set_fusion_config(deep_without_suspect)?;
+    engine.set_encode_mode(EncodeMode::PlanConcurrent);
+    let mut candidate_logits = engine.prefill(&prompt)?;
+    for &id in &decode_ids {
+        candidate_logits = engine.decode(id)?;
+    }
+    let candidate_l2 = rel_l2(&candidate_logits, &serial_logits);
+    let candidate_dispatches = engine
+        .plan_summary()
+        .context("candidate plan summary missing")?
+        .dispatches_1pass;
+    println!(
+        "IDXh candidate (excluding QSA prep-all and Q8+HC write): dispatches_1pass={candidate_dispatches} rel_l2={candidate_l2:.3e}"
+    );
+
+    // Alternating in-process replay: prefill is outside the timer; each trial
+    // times 64 decode calls and sums their command-buffer GPU durations.
+    let timing_ids: Vec<u32> = (0..64).map(|i| 700 + (i * 31) % 4096).collect();
+    let baseline_config = FusionConfig::validated_v11b();
+    let _ = replay_decode_timing(&mut engine, baseline_config, &prompt, &timing_ids)?;
+    let _ = replay_decode_timing(&mut engine, production_config, &prompt, &timing_ids)?;
+    let mut baseline_wall = Vec::with_capacity(5);
+    let mut baseline_gpu = Vec::with_capacity(5);
+    let mut candidate_wall = Vec::with_capacity(5);
+    let mut candidate_gpu = Vec::with_capacity(5);
+    for sample in 0..5 {
+        let (wall_us, gpu_us) =
+            replay_decode_timing(&mut engine, baseline_config, &prompt, &timing_ids)?;
+        baseline_wall.push(wall_us);
+        baseline_gpu.push(gpu_us);
+        let (wall_us, gpu_us) =
+            replay_decode_timing(&mut engine, production_config, &prompt, &timing_ids)?;
+        candidate_wall.push(wall_us);
+        candidate_gpu.push(gpu_us);
+        println!(
+            "IDXh A/B sample {sample}: baseline-946 wall={wall_us_base:.1} us/token gpu={gpu_us_base:.1}; candidate wall={wall_us:.1} gpu={gpu_us:.1}",
+            wall_us_base = baseline_wall[sample],
+            gpu_us_base = baseline_gpu[sample],
+        );
+    }
+    println!(
+        "IDXh A/B medians N=5: baseline-946 wall={:.1} us/token gpu={:.1}; candidate-736 wall={:.1} gpu={:.1}",
+        median(baseline_wall),
+        median(baseline_gpu),
+        median(candidate_wall),
+        median(candidate_gpu),
+    );
+    engine.set_fusion_config(production_config)?;
+    let production_summary = engine.plan_summary().context("production summary missing")?;
+    assert_eq!(production_summary.dispatches_1pass, summary.dispatches_1pass);
+    assert_eq!(engine.fusion_config(), Some(production_config));
 
     Ok(())
 }

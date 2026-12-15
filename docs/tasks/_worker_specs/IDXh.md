@@ -13,7 +13,7 @@ Leia primeiro `docs/tasks/_worker_specs/TIDX-COMMON.md`.
 
 ## Posse de arquivos
 Seus: `plan.rs`, `k_fused.rs`, kernels de fusão em `engine/crates/gpu/kernels/` (exceto `k_index.metal`), `tests/idxc_plan.rs` (só instrumentação/relatório, sem relaxar limiar), testes novos `tests/idxh_*.rs`.
-Da IDXg (não edite sem `ask`): `spec.rs`, `blk_qsa.rs`, `k_index.rs`, `k_attn.rs`, `metal_engine.rs`, `k_index.metal`, `engine/crates/server/**`.
+Da IDXg (não edite sem `ask`): `spec.rs`, `mtp.rs`, `verify.rs`, `blk_qsa.rs`, `k_index.rs`, `k_attn.rs`, `metal_engine.rs`, `k_index.metal`, `engine/crates/server/**`.
 - Se ao fim o piso com paridade for > 500, entregue o menor número com paridade provada e a análise do que bloqueia (com rel_l2 por fusão) — não relaxe o 2e-2.
 
 ## Gate próprio (além do comum)

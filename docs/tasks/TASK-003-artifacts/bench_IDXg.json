@@ -1,0 +1,18 @@
+{
+  "fatia": "IDXg",
+  "date": "2026-12-15",
+  "protocol": "cargo test --release -p gpu --test idxg_long_mtp long_context (in-process, greedy, 128 tokens, LLMH_QSA_INDEXER=1); server: bench/decode_bench/run_decode.py N=3",
+  "metrics": {
+    "IDXg.spec_8k_accept_rate": 0.77,
+    "IDXg.spec_8k_inprocess_decode_tok_s": 101.42,
+    "IDXg.ar_8k_inprocess_decode_tok_s": 66.57,
+    "IDXg.spec_32k_accept_rate": 0.7115,
+    "IDXg.spec_32k_inprocess_decode_tok_s": 90.04,
+    "IDXg.spec_1k_inprocess_decode_tok_s": 102.98,
+    "IDXg.server_8k_decode_tok_s_median": 55.70,
+    "IDXg.server_32k_decode_tok_s_median": 58.56,
+    "IDXg.server_1k_decode_tok_s_median": 69.17,
+    "IDXg.server_32k_phys_footprint_gb_end": 2.711,
+    "IDXg.server_32k_phys_footprint_peak_gb": 18.0
+  }
+}

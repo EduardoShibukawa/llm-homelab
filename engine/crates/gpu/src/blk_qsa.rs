@@ -80,6 +80,15 @@ struct IndexerState {
     dims: crate::k_index::IndexDims,
 }
 
+/// Visão emprestada do indexer de uma camada (ver [`BlkQsa::indexer_refs`]).
+#[derive(Debug, Clone, Copy)]
+pub struct IndexerRefs<'a> {
+    pub weights: &'a crate::k_index::IndexerWeights,
+    pub cache: &'a crate::k_index::IndexerCache,
+    pub dims: crate::k_index::IndexDims,
+    pub top_k: usize,
+}
+
 impl BlkQsa {
     /// Abre a camada `layer` (0-based, `layer_types = full_attention`) com um
     /// cache de `kv_cap` tokens.
@@ -180,6 +189,18 @@ impl BlkQsa {
     /// Cache do indexer (inspeção de paridade em testes).
     pub fn indexer_cache(&self) -> Option<&crate::k_index::IndexerCache> {
         self.indexer.as_ref().map(|state| &state.cache)
+    }
+
+    /// Referências somente-leitura ao indexer anexado (pesos, cache, dims,
+    /// `top_k`), para que o verify (V14) capture o caminho esparso
+    /// multi-linha sobre o mesmo cache que o decode usa (IDXg).
+    pub fn indexer_refs(&self) -> Option<IndexerRefs<'_>> {
+        self.indexer.as_ref().map(|state| IndexerRefs {
+            weights: &state.weights,
+            cache: &state.cache,
+            dims: state.dims,
+            top_k: state.workspace.top_k(),
+        })
     }
 
     /// Alinha o cursor do indexer com o cache KV (`truncate`/`reset`).

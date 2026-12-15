@@ -527,13 +527,26 @@ impl MetalEngine {
     /// M=1 prefill returning `(last_logits, all_pre_mixer_hiddens)` so V15 can
     /// seed the persistent MTP KV cache with `(h[0..P-1], ids[1..P])`.
     pub fn prefill_with_hidden(&mut self, ids: &[u32]) -> Result<(Vec<f32>, Vec<f32>)> {
+        self.prefill_with_hidden_from(ids, 0)
+    }
+
+    /// Como [`Self::prefill_with_hidden`], retendo só os hiddens das posições
+    /// `hidden_from..P` (IDXg: semeadura da janela da cabeça MTP).
+    pub fn prefill_with_hidden_from(
+        &mut self,
+        ids: &[u32],
+        hidden_from: usize,
+    ) -> Result<(Vec<f32>, Vec<f32>)> {
         validate_prefill_ids(ids, self.vocab_size)?;
         self.reset();
-        let mut hiddens = Vec::with_capacity(ids.len() * DECODER_FLAT_HIDDEN);
+        let kept = ids.len().saturating_sub(hidden_from);
+        let mut hiddens = Vec::with_capacity(kept * DECODER_FLAT_HIDDEN);
         let mut last_logits = Vec::new();
-        for &id in ids {
+        for (pos, &id) in ids.iter().enumerate() {
             last_logits = self.forward_token(id)?;
-            hiddens.extend_from_slice(self.hyper.as_f32());
+            if pos >= hidden_from {
+                hiddens.extend_from_slice(self.hyper.as_f32());
+            }
             self.history.push(id);
         }
         self.sync_qsa_cache_lengths();
@@ -544,13 +557,24 @@ impl MetalEngine {
     /// and syncing PLE/QSA state so decode/verify/MTP can immediately follow
     /// (V15 minimal wiring per Emenda E9).
     pub fn prefill_batched_with_hidden(&mut self, ids: &[u32]) -> Result<(Vec<f32>, Vec<f32>)> {
+        self.prefill_batched_with_hidden_from(ids, 0)
+    }
+
+    /// Como [`Self::prefill_batched_with_hidden`], retendo só os hiddens das
+    /// posições `hidden_from..P` (IDXg: semeadura da janela da cabeça MTP em
+    /// contexto longo sem alocar `P * 32 KiB` no host).
+    pub fn prefill_batched_with_hidden_from(
+        &mut self,
+        ids: &[u32],
+        hidden_from: usize,
+    ) -> Result<(Vec<f32>, Vec<f32>)> {
         validate_prefill_ids(ids, self.vocab_size)?;
         self.reset();
         if ids.is_empty() {
             return Err(EngineError::EmptyPrefill.into());
         }
         if ids.len() < crate::prefill::MIN_BATCH_ROWS {
-            return self.prefill_with_hidden(ids);
+            return self.prefill_with_hidden_from(ids, hidden_from);
         }
 
         let mut arena = Arena::new(&self.ctx.device);
@@ -559,7 +583,8 @@ impl MetalEngine {
             &mut arena,
             crate::prefill::workspace_capacity(ids.len()),
         )?;
-        let mut hiddens = Vec::with_capacity(ids.len() * DECODER_FLAT_HIDDEN);
+        let mut hiddens =
+            Vec::with_capacity(ids.len().saturating_sub(hidden_from) * DECODER_FLAT_HIDDEN);
         let mut offset = 0usize;
         let mut logits = Vec::new();
         while ids.len() - offset >= crate::prefill::MIN_BATCH_ROWS {
@@ -570,7 +595,13 @@ impl MetalEngine {
             }
             let chunk = &ids[offset..offset + rows];
             logits = self.prefill_batched_chunk(chunk, &mut workspace, &mut scratch_arena)?;
-            hiddens.extend_from_slice(&workspace.hyper.as_f32()[..rows * DECODER_FLAT_HIDDEN]);
+            if offset + rows > hidden_from {
+                let skip = hidden_from.saturating_sub(offset);
+                hiddens.extend_from_slice(
+                    &workspace.hyper.as_f32()
+                        [skip * DECODER_FLAT_HIDDEN..rows * DECODER_FLAT_HIDDEN],
+                );
+            }
             self.history.extend_from_slice(chunk);
             offset += rows;
         }
@@ -592,9 +623,11 @@ impl MetalEngine {
             self.sync_qsa_cache_lengths();
         }
 
-        for &id in &ids[offset..] {
+        for (i, &id) in ids[offset..].iter().enumerate() {
             logits = self.forward_token(id)?;
-            hiddens.extend_from_slice(self.hyper.as_f32());
+            if offset + i >= hidden_from {
+                hiddens.extend_from_slice(self.hyper.as_f32());
+            }
             self.history.push(id);
         }
         self.sync_qsa_cache_lengths();
@@ -1401,6 +1434,9 @@ impl MetalEngine {
         for layer in &mut self.layers {
             if let Attention::Qsa(block) = &mut layer.attention {
                 block.cache_mut().set_len(base_pos + rows)?;
+                // IDXg: o verify esparso gravou as chaves cruas do indexer
+                // nas linhas `base_pos..base_pos+rows`; o `commit` recua.
+                block.sync_indexer(base_pos + rows);
             }
         }
         // Advance host PLE history to post-row `r-1` (rolled back by `commit`).

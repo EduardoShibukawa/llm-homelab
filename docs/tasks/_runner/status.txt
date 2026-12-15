@@ -289,3 +289,8 @@
 12-14 V17 (prefill/TTFT) worker claude iniciado; IDXa (indexer QSA + cap) worker claude iniciado
 12-14 owner: E7/E7.1/E7.2/E7.3 APROVADAS; nenhuma emenda pendente
 12-14 V17: PREFILL_CHUNK 512 -> 1024; TTFT 1K 1,3049 -> 1,1880 s (-8,95%); v12_prefill 5/5, 40/40 camadas; ratchet OK
+12-15 02:04 T-IDX: checkpoint IDXf commitado; IDXg/IDXh/IDXi despachadas (Opus coordena)
+12-15 02:05 T-IDX: IDXg (antigravity, ctx_600490c5a571) e IDXh (codex, ctx_a31a5749de3b) iniciadas em paralelo, run_8aaef2270ebf; IDXi aguarda
+12-15 02:07 T-IDX: IDXg antigravity sem quota (reset 12-19); reenviada a claude/opus (ctx_608f407337b7)
+12-15 02:53 T-IDX: IDXh rodada 1 = 736 dispatches com paridade (produção 946), <500 não; rodada 2 enviada (causa raiz + A/B)
+12-15 04:51 T-IDX: IDXh rodada 2 = produção 736 dispatches (rel_l2 2,865e-7, -1,84% wall); <500 bloqueado por caos de 1 ULP bf16 (não bug). IDXi fase 1 (investigação) enviada ao codex

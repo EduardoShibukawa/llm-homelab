@@ -63,6 +63,34 @@ pub const DEFAULT_MTP_DEPTH: usize = 2;
 pub const MAX_MTP_DEPTH: usize = 3;
 
 const EMBED_BASE: &str = "language_model.model.embed_tokens";
+
+/// IDXg: folga da janela deslizante da cabeça MTP. Quando o cache KV da
+/// cabeça não tem espaço para as próximas linhas, os tokens mais antigos são
+/// descartados até sobrar `cap - MTP_WINDOW_SLACK`; a atenção da cabeça vê
+/// então entre `cap - slack` e `cap` tokens recentes (com RoPE absoluto).
+pub const MTP_WINDOW_SLACK: usize = 512;
+
+/// Cap do cache KV da cabeça MTP (`LLMH_MTP_KV_CAP`, padrão
+/// [`MAX_CONTEXT`] = 2.048). Valores maiores trocam memória/tempo de semeadura
+/// por janela de atenção maior (até 32.768).
+pub fn mtp_kv_cap_from_env() -> Result<usize> {
+    match std::env::var("LLMH_MTP_KV_CAP") {
+        Ok(raw) if !raw.trim().is_empty() => {
+            let cap: usize = raw
+                .trim()
+                .parse()
+                .with_context(|| format!("LLMH_MTP_KV_CAP inválido: {raw:?}"))?;
+            ensure!(
+                cap > MTP_WINDOW_SLACK + MAX_MTP_DEPTH * 2 && cap <= crate::k_attn::MAX_KV_CAP,
+                "LLMH_MTP_KV_CAP {cap} fora de ({}, {}]",
+                MTP_WINDOW_SLACK + MAX_MTP_DEPTH * 2,
+                crate::k_attn::MAX_KV_CAP
+            );
+            Ok(cap)
+        }
+        _ => Ok(MAX_CONTEXT),
+    }
+}
 const PREPARE_THREADS_MAX: usize = 1024;
 
 /// Parse an explicit `LLMH_MTP_DEPTH` string.
@@ -1448,6 +1476,8 @@ struct FastMtp {
     arena: Arena,
     cache: KvCacheGpu,
     rope_cache: Vec<[f32; QSA_ROTARY_DIM]>,
+    /// IDXg: posição absoluta do índice 0 do cache (janela deslizante).
+    pos_offset: usize,
 
     // Staging inputs: up to MAX_MTP_DEPTH pending history rows + draft0 + k drafts.
     hist_widened: Vec<BufView>,
@@ -1509,8 +1539,12 @@ impl FastMtp {
         let lm_head = Qmat::open(pack, LM_HEAD_BASE, LM_HEAD_GROUP_SIZE)?;
         let vocab = lm_head.out;
 
-        let mut cache = KvCacheGpu::new(ctx, NUM_KV_HEADS, HEAD_DIM, MAX_CONTEXT)?;
-        let rope_cache = precompute_rope_tables(MAX_CONTEXT);
+        let mtp_cap = mtp_kv_cap_from_env()?;
+        let mut cache = KvCacheGpu::new(ctx, NUM_KV_HEADS, HEAD_DIM, mtp_cap)?;
+        // RoPE absoluto: a janela deslizante pode estar em qualquer posição do
+        // contexto do tronco, então a tabela cobre o cap do tronco.
+        let rope_cache =
+            precompute_rope_tables(crate::metal_engine::qsa_context_cap().max(MAX_CONTEXT));
 
         // Allocate staging & working buffers.
         let mut hist_widened = Vec::with_capacity(MAX_MTP_DEPTH);
@@ -1890,6 +1924,7 @@ impl FastMtp {
             arena,
             cache,
             rope_cache,
+            pos_offset: 0,
             hist_widened,
             hist_token,
             draft0_widened,
@@ -1913,12 +1948,51 @@ impl FastMtp {
         self.cache.len()
     }
 
+    #[allow(dead_code)]
     fn cache_cap(&self) -> usize {
         self.cache.cap()
     }
 
     fn reset(&mut self) {
         self.cache.clear();
+        self.pos_offset = 0;
+    }
+
+    /// Fixa a posição absoluta do índice 0 com o cache vazio (semeadura de
+    /// uma janela que não começa no token 0).
+    fn set_pos_offset(&mut self, offset: usize) -> Result<()> {
+        ensure!(self.cache.is_empty(), "FastMtp: pos_offset com cache não vazio");
+        self.pos_offset = offset;
+        Ok(())
+    }
+
+    /// Maior janela que a semeadura do prefill mantém.
+    fn window_rows(&self) -> usize {
+        self.cache.cap() - MTP_WINDOW_SLACK
+    }
+
+    /// Garante espaço para `needed` linhas novas descartando os tokens mais
+    /// antigos (janela deslizante). Retorna quantos tokens foram descartados.
+    fn make_room(&mut self, needed: usize) -> Result<usize> {
+        ensure!(
+            needed <= MTP_WINDOW_SLACK,
+            "FastMtp: {needed} linhas excedem a folga da janela"
+        );
+        let len = self.cache.len();
+        if len + needed <= self.cache.cap() {
+            return Ok(0);
+        }
+        let drop = len - len.min(self.window_rows());
+        self.cache.shift_front(drop)?;
+        self.pos_offset += drop;
+        Ok(drop)
+    }
+
+    fn rope_row(&self, cache_idx: usize) -> Result<&[f32; QSA_ROTARY_DIM]> {
+        let abs = self.pos_offset + cache_idx;
+        self.rope_cache
+            .get(abs)
+            .with_context(|| format!("FastMtp: posição {abs} além da tabela RoPE"))
     }
 
     fn truncate_history(&mut self, len: usize) -> Result<()> {
@@ -1942,22 +2016,20 @@ impl FastMtp {
             tokens.len() * MTP_WIDENED,
             widened_rows.len()
         );
-        ensure!(
-            self.cache.len() + tokens.len() <= self.cache.cap(),
-            "FastMtp history update exceeds KV cache capacity"
-        );
         let mut total_gpu_s = 0.0f64;
         let mut have_gpu = false;
         let mut offset = 0usize;
         while offset < tokens.len() {
             let chunk = (tokens.len() - offset).min(MAX_MTP_DEPTH);
+            self.make_room(chunk)?;
             let base_pos = self.cache.len();
             for i in 0..chunk {
                 let row = offset + i;
                 self.hist_widened[i]
                     .fill_f32(&widened_rows[row * MTP_WIDENED..(row + 1) * MTP_WIDENED]);
                 self.hist_token[i].as_bytes_mut()[..4].copy_from_slice(&tokens[row].to_le_bytes());
-                self.rope_slots[i].fill_f32(&self.rope_cache[base_pos + i]);
+                let rope = *self.rope_row(base_pos + i)?;
+                self.rope_slots[i].fill_f32(&rope);
             }
             let gpu_s = autoreleasepool(|_| -> Result<Option<f64>> {
                 let mut rec = Recorder::new_concurrent(ctx, &self.pipelines);
@@ -2002,6 +2074,7 @@ impl FastMtp {
             "pending history hidden length mismatch"
         );
         ensure!((1..=MAX_MTP_DEPTH).contains(&k), "invalid draft depth {k}");
+        self.make_room(h + k)?;
         let base_pos = self.cache.len();
         ensure!(
             base_pos + h + k <= self.cache.cap(),
@@ -2014,12 +2087,14 @@ impl FastMtp {
             self.hist_widened[i].fill_f32(&pending_hiddens[i * MTP_WIDENED..(i + 1) * MTP_WIDENED]);
             self.hist_token[i].as_bytes_mut()[..4]
                 .copy_from_slice(&pending_tokens[i].to_le_bytes());
-            self.rope_slots[i].fill_f32(&self.rope_cache[base_pos + i]);
+            let rope = *self.rope_row(base_pos + i)?;
+            self.rope_slots[i].fill_f32(&rope);
         }
         self.draft0_widened.fill_f32(draft0_hidden);
         self.draft_tokens[0].as_bytes_mut()[..4].copy_from_slice(&last_token.to_le_bytes());
         for d in 0..k {
-            self.rope_slots[MAX_MTP_DEPTH + d].fill_f32(&self.rope_cache[base_pos + h + d]);
+            let rope = *self.rope_row(base_pos + h + d)?;
+            self.rope_slots[MAX_MTP_DEPTH + d].fill_f32(&rope);
         }
 
         let gpu_s = autoreleasepool(|_| -> Result<Option<f64>> {
@@ -2064,11 +2139,13 @@ impl FastMtp {
         widened: &[f32],
         token: u32,
     ) -> Result<(Vec<f32>, Vec<f32>, Option<f64>)> {
+        self.make_room(1)?;
         let pos = self.cache.len();
         ensure!(pos < self.cache.cap(), "FastMtp KV cache is full");
         self.draft0_widened.fill_f32(widened);
         self.draft_tokens[0].as_bytes_mut()[..4].copy_from_slice(&token.to_le_bytes());
-        self.rope_slots[MAX_MTP_DEPTH].fill_f32(&self.rope_cache[pos]);
+        let rope = *self.rope_row(pos)?;
+        self.rope_slots[MAX_MTP_DEPTH].fill_f32(&rope);
 
         let gpu_s = autoreleasepool(|_| -> Result<Option<f64>> {
             let mut rec = Recorder::new_concurrent(ctx, &self.pipelines);
@@ -2186,6 +2263,8 @@ pub struct SpecStats {
     pub drafted_by_depth: [usize; MAX_MTP_DEPTH],
     pub accepted_by_depth: [usize; MAX_MTP_DEPTH],
     pub rollbacks: usize,
+    /// IDXg: quantas vezes a janela deslizante da cabeça MTP descartou tokens.
+    pub mtp_window_shifts: usize,
     pub draft_s: f64,
     pub draft_gpu_s: f64,
     pub verify_s: f64,
@@ -2347,12 +2426,9 @@ impl SpecMetalEngine {
         if self.depth == 0 {
             return 0;
         }
-        // T-IDX (IDXf): acima do teto da cabeça MTP o tronco (com indexer) usa
-        // atenção esparsa e a cabeça densa não consegue segurar o prefixo;
-        // especular aí divergiria do greedy esparso. Desliga e cai no AR.
-        if self.trunk.history().len() >= self.mtp.cache_cap() {
-            return 0;
-        }
+        // IDXg: a cabeça MTP usa janela deslizante (`FastMtp::make_room`), então
+        // a especulação segue ativa acima do cap da cabeça; o verify (esparso
+        // com o indexer) garante a exatidão da saída.
         let mut k = self.depth.min(MAX_MTP_DEPTH);
         if let Some(max_new) = policy.max_new_tokens() {
             if max_new <= 1 {
@@ -2368,14 +2444,6 @@ impl SpecMetalEngine {
             return 0;
         }
         k = k.min(trunk_rem - 1);
-        if self.history_policy != MtpHistoryPolicy::Cycle {
-            let used = self.mtp.cache_len() + self.pending_mtp_tokens.len();
-            let mtp_rem = self.mtp.cache_cap().saturating_sub(used);
-            if mtp_rem == 0 {
-                return 0;
-            }
-            k = k.min(mtp_rem);
-        }
         k
     }
 
@@ -2392,8 +2460,46 @@ impl SpecMetalEngine {
     }
 }
 
+impl SpecMetalEngine {
+    /// IDXg: com `LLMH_SPEC_LOG=1`, imprime no stderr os contadores da
+    /// geração que está terminando (o servidor chama `reset` a cada request),
+    /// para confirmar a especulação ativa em contexto longo.
+    fn log_stats_if_enabled(&self) {
+        if self.stats.steps == 0
+            || !matches!(std::env::var("LLMH_SPEC_LOG").as_deref(), Ok("1"))
+        {
+            return;
+        }
+        let s = &self.stats;
+        eprintln!(
+            "spec: ctx={} depth={} steps={} fallback_ar={} drafted={} accepted={} accept_rate={:.4} \
+             tokens/step={:.3} window_shifts={} mtp_cache={} engine_tok_s={:.2} \
+             ms/step: total={:.2} draft={:.2} verify={:.2} verify_gpu={:.2} accept={:.3} commit={:.3} hist={:.3}",
+            self.trunk.history().len(),
+            self.depth,
+            s.steps,
+            s.fallback_ar_steps,
+            s.drafted,
+            s.accepted_drafts,
+            s.acceptance_rate(),
+            s.tokens_per_step(),
+            s.mtp_window_shifts,
+            self.mtp.cache_len(),
+            s.decode_tok_s(),
+            1e3 * s.total_step_s / s.steps as f64,
+            1e3 * s.draft_s / s.steps as f64,
+            1e3 * s.verify_s / s.steps as f64,
+            1e3 * s.verify_gpu_s / s.steps as f64,
+            1e3 * s.accept_host_s / s.steps as f64,
+            1e3 * s.commit_rollback_s / s.steps as f64,
+            1e3 * s.mtp_update_history_s / s.steps as f64,
+        );
+    }
+}
+
 impl LmEngine for SpecMetalEngine {
     fn reset(&mut self) {
+        self.log_stats_if_enabled();
         self.trunk.reset();
         self.mtp.reset();
         self.last_trunk_hidden.clear();
@@ -2403,33 +2509,40 @@ impl LmEngine for SpecMetalEngine {
     }
 
     fn prefill(&mut self, ids: &[u32]) -> Result<Vec<f32>> {
+        self.log_stats_if_enabled();
         self.mtp.reset();
         self.pending_mtp_hiddens.clear();
         self.pending_mtp_tokens.clear();
         self.stats = SpecStats::default();
-        // T-IDX (IDXf): o cache KV da cabeça MTP é denso e cabem só
-        // `cache_cap()` tokens. Se o prefixo não couber, não semeia a cabeça
-        // (o `effective_depth` desliga a especulação e o decode esparso segue).
-        if self.history_policy == MtpHistoryPolicy::Committed
-            && self.depth > 0
-            && ids.len() > 1
-            && ids.len() - 1 <= self.mtp.cache_cap()
-        {
+        // IDXg: o cache KV da cabeça MTP é uma janela deslizante de até
+        // `window_rows()` tokens. Prompts maiores semeiam só a cauda (linhas
+        // `hidden_from..P-1`) com RoPE absoluto; o tronco retém só os
+        // hiddens dessa cauda (sem `P * 32 KiB` no host).
+        if self.history_policy == MtpHistoryPolicy::Committed && self.depth > 0 && ids.len() > 1 {
+            let prompt_hist_rows = ids.len() - 1;
+            let hidden_from = prompt_hist_rows.saturating_sub(self.mtp.window_rows());
             let (logits, hiddens) = if self.use_batched_prefill {
-                self.trunk.prefill_batched_with_hidden(ids)?
+                self.trunk.prefill_batched_with_hidden_from(ids, hidden_from)?
             } else {
-                self.trunk.prefill_with_hidden(ids)?
+                self.trunk.prefill_with_hidden_from(ids, hidden_from)?
             };
-            let last_start = (ids.len() - 1) * DECODER_FLAT_HIDDEN;
+            let seeded = prompt_hist_rows - hidden_from;
+            let last_start = seeded * DECODER_FLAT_HIDDEN;
+            ensure!(
+                hiddens.len() == (seeded + 1) * DECODER_FLAT_HIDDEN,
+                "prefill retornou {} floats de hidden, esperado {}",
+                hiddens.len(),
+                (seeded + 1) * DECODER_FLAT_HIDDEN
+            );
             self.last_trunk_hidden.clear();
             self.last_trunk_hidden
                 .extend_from_slice(&hiddens[last_start..last_start + DECODER_FLAT_HIDDEN]);
-            let prompt_hist_rows = ids.len() - 1;
+            self.mtp.set_pos_offset(hidden_from)?;
             let ctx = self.trunk.metal_context();
             self.mtp.update_history_batch(
                 ctx,
-                &hiddens[..prompt_hist_rows * DECODER_FLAT_HIDDEN],
-                &ids[1..],
+                &hiddens[..seeded * DECODER_FLAT_HIDDEN],
+                &ids[1 + hidden_from..],
             )?;
             Ok(logits)
         } else {
@@ -2451,8 +2564,6 @@ impl LmEngine for SpecMetalEngine {
         let prev_hidden = if self.history_policy != MtpHistoryPolicy::Cycle
             && self.depth > 0
             && self.last_trunk_hidden.len() == DECODER_FLAT_HIDDEN
-            && self.trunk.history().len() < self.mtp.cache_cap()
-            && self.mtp.cache_len() < self.mtp.cache_cap()
         {
             Some(self.last_trunk_hidden.clone())
         } else {
@@ -2498,6 +2609,12 @@ impl SpecLmEngine for SpecMetalEngine {
             self.mtp.reset();
             self.pending_mtp_hiddens.clear();
             self.pending_mtp_tokens.clear();
+        }
+        // IDXg: abre espaço na janela ANTES de fixar o offset do ciclo, para
+        // que nenhum descarte aconteça entre o draft e o `truncate_history`.
+        let dropped = self.mtp.make_room(self.pending_mtp_tokens.len() + k)?;
+        if dropped > 0 {
+            self.stats.mtp_window_shifts += 1;
         }
         let cycle_mtp_offset = self.mtp.cache_len() + self.pending_mtp_tokens.len();
 

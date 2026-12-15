@@ -790,6 +790,35 @@ impl KvCacheGpu {
         Ok(())
     }
 
+    /// Descarta os `drop` tokens mais antigos movendo os `len - drop` restantes
+    /// para o início (memmove no host; buffers `StorageModeShared`). Só pode
+    /// ser chamado sem trabalho de GPU em voo sobre o cache. Usado pela janela
+    /// deslizante da cabeça MTP (IDXg): as chaves já carregam o RoPE absoluto,
+    /// então as distâncias relativas consulta/chave se preservam.
+    pub fn shift_front(&mut self, drop: usize) -> Result<()> {
+        ensure!(
+            drop <= self.len,
+            "KvCacheGpu::shift_front: {drop} > {} tokens válidos",
+            self.len
+        );
+        if drop == 0 {
+            return Ok(());
+        }
+        let per_token = self.kv_heads() * self.head_dim();
+        let keep = self.len - drop;
+        for tensor in [&self.keys, &self.values] {
+            let base = tensor.buffer.contents().as_ptr() as *mut u16;
+            // SAFETY: shared-storage buffer of `cap * per_token` u16 words;
+            // `drop + keep <= len <= cap`; ranges may overlap (ptr::copy).
+            unsafe {
+                let base = base.add(tensor.offset / 2);
+                std::ptr::copy(base.add(drop * per_token), base, keep * per_token);
+            }
+        }
+        self.len = keep;
+        Ok(())
+    }
+
     /// `KvCache::truncate`: O(1) no host — só muda o comprimento lógico. Os
     /// dispatches seguintes reescrevem as posições; a atenção nunca lê além de
     /// `len` (é isso que torna o rollback da V14 bit a bit reproduzível).

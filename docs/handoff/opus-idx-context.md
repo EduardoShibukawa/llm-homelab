@@ -76,4 +76,6 @@ Juiz deve ser de família diferente do worker.
 
 Você tem liberdade para criar specs, tasks, fatias menores, e despachar workers via Orca conforme achar necessário. Foco nas métricas-alvo. Não prescreva o "como" — descubra. Reporte evidências (comandos rodados, números medidos).
 
+Quando uma task for muito complexa, use subagents (Orca workers) para paralelizar ou isolar. Se fizer sentido usar Opus 5.5 para resolver uma parte difícil, despache um worker com agente Claude e modelo Opus.
+
 Comece por onde achar mais impacto. Sugestão do worker anterior: re-baseline (opção 1) se trade-off aceito, senão fatia dedicada de otimização (opção 2). Mas você decide.

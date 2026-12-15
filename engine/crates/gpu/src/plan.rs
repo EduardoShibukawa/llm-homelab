@@ -241,7 +241,7 @@ pub fn kernel_rw_mask(kernel_name: &str, num_buffers: usize, params: &[u32]) -> 
         k_fused::KERNEL_QMV_QUAD_Q4 | k_fused::KERNEL_QMV_QUAD_Q8 => (0x0_EEEF, 0x1_1110),
         k_fused::KERNEL_QSA_PREP_ALL => (0x0_41FF, 0x1_FE00),
         k_fused::KERNEL_GDN_REC_NORM_GATE => (0x0FF, 0x180),
-        k_fused::KERNEL_QMV_Q8_HC_WRITE => (0x3F, 0x20),
+        k_fused::KERNEL_QMV_Q8_HC_WRITE => (0x3F, 0x60),
         k_fused::KERNEL_MOE_ROUTER_SHARED => (0x1FFF, 0xE000),
         k_fused::KERNEL_MOE_SELECT_GATE_UP => (0x0FF, 0x700),
         k_fused::KERNEL_MOE_DOWN_COMBINE_HC => (0x1FFF, 0x1000),
@@ -735,7 +735,7 @@ pub fn fuse_captured_dispatches(
             let total_rows = if has_inject { 260usize } else { 256usize };
             let rms_buf = view_binding(&scratch.hc_rms);
 
-            let (down_kernel, down_groups, up_kernel) = if config.idxf_deep {
+            let (down_kernel, down_groups, up_kernel) = if config.idxf_hc_read_opt {
                 (
                     k_fused::KERNEL_HC_READ_DOWN_OPT,
                     total_rows.div_ceil(2),
@@ -779,7 +779,7 @@ pub fn fuse_captured_dispatches(
         }
 
         // 1b. IDXf GDN quad input Q4 QMV: in_proj_{qkv,z,b,a} sharing `x` (4 -> 1).
-        if config.idxf_deep
+        if config.idxf_qmv_quad_q4
             && i + 4 <= len
             && captured[i].kernel_name == k_qmv::KERNEL_FAST_Q4
             && captured[i + 1].kernel_name == k_qmv::KERNEL_FAST_Q4
@@ -852,7 +852,7 @@ pub fn fuse_captured_dispatches(
         // 1c. IDXf QSA input + prep-all + indexer prep/pool (13 -> 2):
         //     [q, k, v](0..3) + split_q_gate(3) + q_norm(4) + rope_q(5) + k_norm(6) + rope_k(7)
         //     + kv_append(8) + index_qk(9) + idx_split(10) + idx_prep(11) + idx_pool_bf16(12).
-        if config.idxf_deep
+        if config.idxf_qsa_prep_all
             && i + 13 <= len
             && captured[i].kernel_name == k_qmv::KERNEL_FAST_Q8
             && captured[i + 1].kernel_name == k_qmv::KERNEL_FAST_Q8
@@ -981,7 +981,7 @@ pub fn fuse_captured_dispatches(
         }
 
         // 1d. IDXf QSA sparse 2-pass combine + output gate (2 -> 1).
-        if config.idxf_deep
+        if config.idxf_attn_sparse_gate
             && i + 2 <= len
             && captured[i].kernel_name == k_attn::KERNEL_ATTN_SPARSE_2PASS_2
             && captured[i + 1].kernel_name == k_attn::KERNEL_OUTPUT_GATE
@@ -1049,7 +1049,7 @@ pub fn fuse_captured_dispatches(
         }
 
         // 3a. IDXf GDN recurrence + per-head RMSNorm + sigmoid gate (M=1, 3 -> 1).
-        if config.idxf_deep
+        if config.idxf_gdn_rec_norm_gate
             && i + 3 <= len
             && captured[i].kernel_name == blk_gdn::KERNEL_RECURRENCE
             && captured[i].params.first() == Some(&1)
@@ -1117,7 +1117,7 @@ pub fn fuse_captured_dispatches(
         }
 
         // 3b. IDXf Q8 out_proj / o_proj + attn_hc.write (2 -> 1).
-        if config.idxf_deep
+        if config.idxf_qmv_q8_hc_write
             && i + 2 <= len
             && captured[i].kernel_name == k_qmv::KERNEL_FAST_Q8
             && captured[i + 1].kernel_name == blk_hc::KERNEL_WRITE
@@ -1144,9 +1144,10 @@ pub fn fuse_captured_dispatches(
                     captured[i].buffers[3].clone(),     // biases
                     captured[i + 1].buffers[2].clone(), // inject
                     captured[i + 1].buffers[0].clone(), // hyper (RW)
+                    captured[i].buffers[4].clone(),     // optional QMV trace output
                 ],
-                params: vec![in_size, out_size, gs],
-                first_param_index: 6,
+                params: vec![in_size, out_size, gs, 0],
+                first_param_index: 7,
                 shape: DispatchShape {
                     threadgroups: MTLSize {
                         width: 1,
@@ -1169,7 +1170,7 @@ pub fn fuse_captured_dispatches(
         //     router(0) + softmax(1) + topk(2) + norm(3) + repeat(4) + gate(5) + up(6)
         //     + silu(7) + mul(8) + down(9) + sh_gate(10) + sh_up(11) + silu(12) + mul(13)
         //     + sh_down(14) + sh_sw(15) + sig(16) + combine(17) + hc_write(18).
-        if config.idxf_deep
+        if config.idxf_moe_deep
             && i + 19 <= len
             && captured[i].kernel_name == k_qmv::KERNEL_FAST_Q8
             && captured[i + 1].kernel_name == k_gather::KERNEL_ROUTER_SOFTMAX
@@ -1927,6 +1928,402 @@ impl DecodePlan {
 mod tests {
     use super::*;
     use backend::{DispatchShape, PipelineKey};
+    use crate::metal_engine::LONG_CONTEXT;
+    use model::engine_api::LmEngine;
+
+    fn read_binding_f32(
+        binding: &(Retained<ProtocolObject<dyn MTLBuffer>>, usize),
+        element_offset: usize,
+        elements: usize,
+    ) -> Vec<f32> {
+        let base = binding.0.contents().as_ptr().cast::<f32>();
+        unsafe { std::slice::from_raw_parts(base.add(binding.1 / 4 + element_offset), elements) }
+            .to_vec()
+    }
+
+    fn read_binding_bf16_u32(
+        binding: &(Retained<ProtocolObject<dyn MTLBuffer>>, usize),
+        word_offset: usize,
+        words: usize,
+    ) -> Vec<f32> {
+        let base = binding.0.contents().as_ptr().cast::<u32>();
+        let packed = unsafe {
+            std::slice::from_raw_parts(base.add(binding.1 / 4 + word_offset), words)
+        };
+        packed
+            .iter()
+            .flat_map(|word| {
+                [
+                    f32::from_bits((word & 0xFFFF) << 16),
+                    f32::from_bits(word & 0xFFFF_0000),
+                ]
+            })
+            .collect()
+    }
+
+    fn read_binding_u32(
+        binding: &(Retained<ProtocolObject<dyn MTLBuffer>>, usize),
+        words: usize,
+    ) -> Vec<u32> {
+        let base = binding.0.contents().as_ptr().cast::<u32>();
+        unsafe { std::slice::from_raw_parts(base.add(binding.1 / 4), words) }.to_vec()
+    }
+
+    fn round_f64_to_bf16(value: f64) -> f32 {
+        let f = value as f32;
+        let bits = f.to_bits();
+        let lsb = (bits >> 16) & 1;
+        f32::from_bits((bits + 0x7fff + lsb) & 0xffff_0000)
+    }
+
+    fn replay_captured(
+        ctx: &MetalContext,
+        pipelines: &PipelineCache,
+        captures: &[CapturedDispatch],
+        pos0: usize,
+    ) -> Result<()> {
+        let mut plan = schedule_serial(captures.to_vec());
+        plan.patch_position(pos0);
+        let mut rec = Recorder::new(ctx, pipelines);
+        rec.begin_step()?;
+        rec.replay_resolved(&plan.dispatches)?;
+        rec.commit_and_wait()?;
+        Ok(())
+    }
+
+    fn rel_l2_trace(got: &[f32], want: &[f32]) -> f64 {
+        let (num, den) = got.iter().zip(want).fold((0.0f64, 0.0f64), |(n, d), (a, b)| {
+            let delta = (*a as f64) - (*b as f64);
+            (n + delta * delta, d + (*b as f64) * (*b as f64))
+        });
+        (num / den.max(1e-30)).sqrt()
+    }
+
+    fn qsa_trace_outputs(
+        raw: &[CapturedDispatch],
+        start: usize,
+        _pos0: usize,
+    ) -> Vec<(&'static str, Vec<f32>)> {
+        let c = &raw[start..start + 13];
+        vec![
+            ("q_proj", read_binding_f32(&c[0].buffers[4], 0, 8192)),
+            ("k_raw", read_binding_f32(&c[1].buffers[4], 0, 512)),
+            ("v_proj", read_binding_f32(&c[2].buffers[4], 0, 512)),
+            ("q_split", read_binding_f32(&c[3].buffers[1], 0, 4096)),
+            ("gate", read_binding_f32(&c[3].buffers[2], 0, 4096)),
+            ("q_norm", read_binding_f32(&c[4].buffers[2], 0, 4096)),
+            ("q_post", read_binding_f32(&c[5].buffers[1], 0, 4096)),
+            ("k_norm", read_binding_f32(&c[6].buffers[2], 0, 512)),
+            ("k_post", read_binding_f32(&c[7].buffers[1], 0, 512)),
+            // Include the whole cache: an incorrect stride may corrupt any
+            // token while leaving the just-written row apparently correct.
+            ("kcache_all", read_binding_bf16_u32(&c[8].buffers[2], 0, LONG_CONTEXT * 256)),
+            ("vcache_all", read_binding_bf16_u32(&c[8].buffers[3], 0, LONG_CONTEXT * 256)),
+            ("index_qk", read_binding_f32(&c[9].buffers[4], 0, 640)),
+            ("index_raw_keys_all", read_binding_f32(&c[10].buffers[2], 0, LONG_CONTEXT * 128)),
+            ("index_q", read_binding_f32(&c[11].buffers[2], 0, 512)),
+            ("index_pooled_all", read_binding_f32(&c[12].buffers[2], 0, (LONG_CONTEXT / 4) * 128)),
+            ("index_pooled_bf16_all", read_binding_bf16_u32(&c[12].buffers[3], 0, (LONG_CONTEXT / 4) * 64)),
+        ]
+    }
+
+    #[test]
+    #[ignore = "requires aligned pack and Metal GPU; run under lockf --release --ignored --test-threads=1"]
+    fn idxh_qsa_prep_all_tensor_trace() -> Result<()> {
+        let pack = std::env::var_os("LLMH_PACK")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| {
+                std::path::PathBuf::from(std::env::var_os("HOME").expect("HOME"))
+                    .join(".cache/llm-homelab/pack-aligned")
+            });
+        unsafe { std::env::set_var("LLMH_QSA_INDEXER", "1") };
+        let mut engine = crate::metal_engine::MetalEngine::open(&pack)?;
+        let qsa_config = FusionConfig {
+            idxf_qsa_prep_all: true,
+            ..FusionConfig::validated_v11b()
+        };
+        engine.set_fusion_config(qsa_config)?;
+        engine.set_encode_mode(crate::metal_engine::EncodeMode::PlanSerial);
+        let prompt: Vec<u32> = (0..32).map(|i| 100 + (i * 37) % 1000).collect();
+        let _ = engine.prefill(&prompt)?;
+
+        let plan = engine.plan.as_mut().context("decode plan missing")?;
+        // Trace the first pooling boundary: the full PlanSerial run first
+        // departs from LegacySerial at prompt token 5, after the block closes at pos0=3.
+        let pos0 = 3usize;
+        let raw = plan.raw_captured_1pass.clone();
+        let scratch = plan.fusion_scratch.clone();
+        let (fused, _) = fuse_captured_dispatches(
+            &raw,
+            &engine.pipelines,
+            qsa_config,
+            &scratch,
+        )?;
+
+        let mut starts = Vec::new();
+        for i in 0..raw.len().saturating_sub(12) {
+            if raw[i].kernel_name == k_qmv::KERNEL_FAST_Q8
+                && raw[i + 1].kernel_name == k_qmv::KERNEL_FAST_Q8
+                && raw[i + 2].kernel_name == k_qmv::KERNEL_FAST_Q8
+                && raw[i + 3].kernel_name == k_attn::KERNEL_SPLIT_Q_GATE
+                && raw[i + 4].kernel_name == k_elem::KERNEL_RMS_NORM_ROW
+                && raw[i + 5].kernel_name == k_attn::KERNEL_ROPE_PARTIAL
+                && raw[i + 6].kernel_name == k_elem::KERNEL_RMS_NORM_ROW
+                && raw[i + 7].kernel_name == k_attn::KERNEL_ROPE_PARTIAL
+                && raw[i + 8].kernel_name == k_attn::KERNEL_KV_APPEND
+                && raw[i + 9].kernel_name == k_qmv::KERNEL_FAST_Q8
+                && raw[i + 10].kernel_name == k_index::KERNEL_SPLIT_QK
+                && raw[i + 11].kernel_name == k_index::KERNEL_PREPARE
+                && raw[i + 12].kernel_name == k_index::KERNEL_POOL_BF16
+            {
+                starts.push(i);
+            }
+        }
+        assert_eq!(starts.len(), 10, "expected one QSA input segment per layer");
+        let fused_starts: Vec<usize> = fused
+            .iter()
+            .enumerate()
+            .filter_map(|(i, d)| {
+                (d.kernel_name == k_fused::KERNEL_QMV_QUAD_Q8).then_some(i)
+            })
+            .collect();
+        assert_eq!(fused_starts.len(), 10, "expected one fused QMV segment per layer");
+
+        for (layer, (start, qmv_fused)) in starts.into_iter().zip(fused_starts).enumerate() {
+            let _ = engine.prefill(&prompt[..pos0])?;
+            engine
+                .plan
+                .as_mut()
+                .context("decode plan missing")?
+                .prepare_inputs(prompt[pos0], pos0, 0)?;
+            assert_eq!(fused[qmv_fused + 1].kernel_name, k_fused::KERNEL_QSA_PREP_ALL);
+            // Recreate the exact candidate prefix through the dispatch before
+            // this QSA layer so raw and fused sequences see identical inputs.
+            let raw_segment = &raw[start..start + 13];
+            let mut raw_prefix = fused[..qmv_fused].to_vec();
+            raw_prefix.extend_from_slice(raw_segment);
+            replay_captured(&engine.ctx, &engine.pipelines, &raw_prefix, pos0)?;
+            let serial = qsa_trace_outputs(&raw, start, pos0);
+            let _ = engine.prefill(&prompt[..pos0])?;
+            engine
+                .plan
+                .as_mut()
+                .context("decode plan missing")?
+                .prepare_inputs(prompt[pos0], pos0, 0)?;
+            replay_captured(
+                &engine.ctx,
+                &engine.pipelines,
+                &fused[..qmv_fused + 2],
+                pos0,
+            )?;
+            let fused_outputs = qsa_trace_outputs(&raw, start, pos0);
+            let mut first_bad = None;
+            for ((name, expected), (_, got)) in serial.iter().zip(&fused_outputs) {
+                let l2 = rel_l2_trace(got, expected);
+                let diffs = got.iter().zip(expected).filter(|(a, b)| a.to_bits() != b.to_bits()).count();
+                println!("IDXh QSA trace layer={layer} tensor={name} rel_l2={l2:.3e} bit_diffs={diffs}");
+                if diffs > 0 && first_bad.is_none() {
+                    let index = got.iter().zip(expected).position(|(a, b)| a.to_bits() != b.to_bits());
+                    first_bad = index.map(|index| (*name, index, expected[index], got[index], l2));
+                }
+            }
+            println!("IDXh QSA first divergence layer={layer}: {first_bad:?}");
+            if layer == 8 {
+                if let Some(("q_proj", row, serial_value, fused_value, _)) = first_bad {
+                    let qmv = &raw_segment[0];
+                    let in_size = qmv.params[0] as usize;
+                    let out_size = qmv.params[1] as usize;
+                    let group_size = qmv.params[2] as usize;
+                    let groups = in_size / group_size;
+                    let words_per_row = in_size / 4;
+                    let weights = read_binding_u32(&qmv.buffers[1], out_size * words_per_row);
+                    let scales = read_binding_bf16_u32(&qmv.buffers[2], 0, out_size * groups / 2);
+                    let biases = read_binding_bf16_u32(&qmv.buffers[3], 0, out_size * groups / 2);
+                    let input = read_binding_f32(&qmv.buffers[0], 0, in_size);
+                    let mut accum = vec![0.0f64; groups];
+                    let mut sums = vec![0.0f64; groups];
+                    for k in 0..in_size {
+                        let bits = input[k].to_bits();
+                        let x = f32::from_bits((bits + 0x7fff + ((bits >> 16) & 1)) & 0xffff_0000);
+                        let word = weights[row * words_per_row + (k >> 2)];
+                        let q = ((word >> (8 * (k & 3))) & 0xff) as f64;
+                        let group = k / group_size;
+                        accum[group] += (x as f64) * q;
+                        sums[group] += x as f64;
+                    }
+                    let mut oracle = 0.0f64;
+                    for group in 0..groups {
+                        let idx = row * groups + group;
+                        oracle += (scales[idx] as f64) * accum[group]
+                            + sums[group] * (biases[idx] as f64);
+                    }
+                    println!(
+                        "IDXh QSA QMV f64 layer={layer} row={row} serial={serial_value} fused={fused_value} oracle_f64={oracle:.12e} oracle_bf16={} serial_abs_err={:.12e} fused_abs_err={:.12e}",
+                        round_f64_to_bf16(oracle),
+                        (serial_value as f64 - oracle).abs(),
+                        (fused_value as f64 - oracle).abs(),
+                    );
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requires aligned pack and Metal GPU; run under lockf --release --ignored --test-threads=1"]
+    fn idxh_qmv_q8_hc_write_tensor_trace() -> Result<()> {
+        let pack = std::env::var_os("LLMH_PACK")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| {
+                std::path::PathBuf::from(std::env::var_os("HOME").expect("HOME"))
+                    .join(".cache/llm-homelab/pack-aligned")
+            });
+        unsafe { std::env::set_var("LLMH_QSA_INDEXER", "1") };
+        let mut engine = crate::metal_engine::MetalEngine::open(&pack)?;
+        let qmv_hc_config = FusionConfig {
+            idxf_qmv_q8_hc_write: true,
+            ..FusionConfig::validated_v11b()
+        };
+        engine.set_fusion_config(qmv_hc_config)?;
+        engine.set_encode_mode(crate::metal_engine::EncodeMode::PlanSerial);
+        let prompt: Vec<u32> = (0..32).map(|i| 100 + (i * 37) % 1000).collect();
+        let _ = engine.prefill(&prompt)?;
+
+        let plan = engine.plan.as_mut().context("decode plan missing")?;
+        let pos0 = 32usize;
+        let raw = plan.raw_captured_1pass.clone();
+        let scratch = plan.fusion_scratch.clone();
+        let (mut fused, _) = fuse_captured_dispatches(
+            &raw,
+            &engine.pipelines,
+            qmv_hc_config,
+            &scratch,
+        )?;
+        let raw_starts: Vec<usize> = (0..raw.len().saturating_sub(1))
+            .filter(|&i| {
+                raw[i].kernel_name == k_qmv::KERNEL_FAST_Q8
+                    && raw[i + 1].kernel_name == blk_hc::KERNEL_WRITE
+                    && buf_eq(&raw[i + 1].buffers[1], &raw[i].buffers[4])
+            })
+            .collect();
+        let fused_starts: Vec<usize> = fused
+            .iter()
+            .enumerate()
+            .filter_map(|(i, d)| {
+                (d.kernel_name == k_fused::KERNEL_QMV_Q8_HC_WRITE).then_some(i)
+            })
+            .collect();
+        assert_eq!(raw_starts.len(), 40);
+        assert_eq!(fused_starts.len(), raw_starts.len());
+
+        for (layer, (start, fused_idx)) in raw_starts.into_iter().zip(fused_starts).enumerate() {
+            let _ = engine.prefill(&prompt)?;
+            engine
+                .plan
+                .as_mut()
+                .context("decode plan missing")?
+                .prepare_inputs(500, pos0, 0)?;
+            let qmv = &raw[start];
+            let hc = &raw[start + 1];
+            let hyper_binding = &hc.buffers[0];
+            let mut raw_prefix = fused[..fused_idx].to_vec();
+            raw_prefix.extend_from_slice(&raw[start..start + 2]);
+            replay_captured(&engine.ctx, &engine.pipelines, &raw_prefix, pos0)?;
+            let serial_qmv = read_binding_f32(&qmv.buffers[4], 0, 2048);
+            let serial_hyper = read_binding_f32(hyper_binding, 0, 8192);
+
+            let _ = engine.prefill(&prompt)?;
+            engine
+                .plan
+                .as_mut()
+                .context("decode plan missing")?
+                .prepare_inputs(500, pos0, 0)?;
+            fused[fused_idx].params[3] = 1;
+            replay_captured(
+                &engine.ctx,
+                &engine.pipelines,
+                &fused[..fused_idx + 1],
+                pos0,
+            )?;
+            let fused_qmv = read_binding_f32(&fused[fused_idx].buffers[6], 0, 2048);
+            let fused_hyper = read_binding_f32(hyper_binding, 0, 8192);
+            fused[fused_idx].params[3] = 0;
+            let qmv_l2 = rel_l2_trace(&fused_qmv, &serial_qmv);
+            let hyper_l2 = rel_l2_trace(&fused_hyper, &serial_hyper);
+            let qmv_diffs = fused_qmv
+                .iter()
+                .zip(&serial_qmv)
+                .filter(|(a, b)| a.to_bits() != b.to_bits())
+                .count();
+            let qmv_first_diff = fused_qmv
+                .iter()
+                .zip(&serial_qmv)
+                .position(|(a, b)| a.to_bits() != b.to_bits());
+            let hyper_diffs = fused_hyper
+                .iter()
+                .zip(&serial_hyper)
+                .filter(|(a, b)| a.to_bits() != b.to_bits())
+                .count();
+            let hc_first_diff = fused_hyper
+                .iter()
+                .zip(&serial_hyper)
+                .position(|(a, b)| a.to_bits() != b.to_bits());
+            let hc_stream_l2: Vec<f64> = (0..4)
+                .map(|stream| {
+                    let start = stream * 2048;
+                    rel_l2_trace(
+                        &fused_hyper[start..start + 2048],
+                        &serial_hyper[start..start + 2048],
+                    )
+                })
+                .collect();
+            println!(
+                "IDXh QMV+HC trace layer={layer} in_size={} out_size={} gs={} qmv_rel_l2={qmv_l2:.3e} qmv_bit_diffs={qmv_diffs} qmv_first_diff={qmv_first_diff:?} hc_rel_l2={hyper_l2:.3e} hc_bit_diffs={hyper_diffs} hc_first_diff={hc_first_diff:?} hc_stream_rel_l2={hc_stream_l2:?}",
+                qmv.params[0],
+                qmv.params[1],
+                qmv.params[2],
+            );
+            if let Some(row) = qmv_first_diff {
+                let in_size = qmv.params[0] as usize;
+                let out_size = qmv.params[1] as usize;
+                let group_size = qmv.params[2] as usize;
+                let groups = in_size / group_size;
+                let weights = read_binding_u32(&qmv.buffers[1], out_size * (in_size / 4));
+                let scales = read_binding_bf16_u32(&qmv.buffers[2], 0, out_size * groups / 2);
+                let biases = read_binding_bf16_u32(&qmv.buffers[3], 0, out_size * groups / 2);
+                let input = read_binding_f32(&qmv.buffers[0], 0, in_size);
+                let mut accum = vec![0.0f64; groups];
+                let mut sums = vec![0.0f64; groups];
+                let words_per_row = in_size / 4;
+                for k in 0..in_size {
+                    let xf = input[k];
+                    let xbits = xf.to_bits();
+                    let lsb = (xbits >> 16) & 1;
+                    let x = f32::from_bits((xbits + 0x7fff + lsb) & 0xffff_0000);
+                    let word = weights[row * words_per_row + (k >> 2)];
+                    let q = ((word >> (8 * (k & 3))) & 0xff) as f64;
+                    let group = k / group_size;
+                    accum[group] += (x as f64) * q;
+                    sums[group] += x as f64;
+                }
+                let mut oracle = 0.0f64;
+                for group in 0..groups {
+                    let idx = row * groups + group;
+                    oracle += (scales[idx] as f64) * accum[group]
+                        + sums[group] * (biases[idx] as f64);
+                }
+                println!(
+                    "IDXh QMV f64 row={row} serial={} fused={} oracle_f64={oracle:.12e} oracle_bf16={} serial_abs_err={:.12e} fused_abs_err={:.12e}",
+                    serial_qmv[row],
+                    fused_qmv[row],
+                    round_f64_to_bf16(oracle),
+                    (serial_qmv[row] as f64 - oracle).abs(),
+                    (fused_qmv[row] as f64 - oracle).abs(),
+                );
+            }
+        }
+        Ok(())
+    }
 
     #[test]
     fn rope_precompute_matches_k_attn_bit_for_bit() {

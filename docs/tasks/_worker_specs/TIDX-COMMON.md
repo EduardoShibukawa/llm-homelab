@@ -23,7 +23,7 @@ dispatches/token < 500 · decode 1K ≥ 100 tok/s · decode 8K ≥ 95 tok/s · M
    - `lockf -k /tmp/llmh-pack.lock cargo test --release -p gpu --test idxb_sparse -- --nocapture` → rel_l2 ≤ 3,633e-3.
    - `lockf -k /tmp/llmh-pack.lock cargo test --release -p gpu --test idxc_plan -- --ignored --nocapture --test-threads=1` → unfused bit-exato, fused rel_l2 < 2e-2.
    - `lockf -k /tmp/llmh-pack.lock cargo test --release -p gpu --test v9_e2e -- --ignored --nocapture --test-threads=1` → PASS.
-   - Especulação: saída greedy com MTP deve ser **idêntica token-a-token** à saída AR (depth 0) para o mesmo prompt (o verify garante exatidão; prove).
+   - Especulação: saída greedy com MTP contra AR (depth 0), mesmo prompt — regra E1(b) da Emenda E9 (`docs/reviews/2026-12-13-emenda-e9-v15-spec.md`): exata, ou primeira divergência com margem AR ≤ 2 ULP bf16 (inclusive), determinística. Divergência > 2 ULP que já existe no checkpoint com a mesma config é documentada e escalada (não reprova a fatia); divergência nova reprova.
 6. **Ratchet**: `python3 docs/tasks/_runner/ratchet.py check`. `V9.metal.peak_rss_gb` e `V9.metal.startup_s` já reprovam no checkpoint (pré-existente, A/B em IDXf-ratchet.md; aguarda decisão do owner). Para essas duas: não piore em relação ao checkpoint (RSS ≤ 0,284 GB; startup mediana N=3 ≤ 0,081 s). Qualquer OUTRA REGRESSION = gate falho. **Não edite `docs/benchmarks/ratchet.json`.** Métricas novas vão em `docs/tasks/TASK-003-artifacts/ratchet_pending/<FATIA>.json`.
 7. Ruído: antes de concluir que algo ficou mais lento/rápido por < 3%, faça A/B alternado (modelo: `docs/tasks/_runner/ab_identical_code.sh`).
 8. Se travar numa decisão que é do owner (mudar limiar, escopo, trade-off de qualidade), use `ask` do Orca e documente; não decida sozinho.

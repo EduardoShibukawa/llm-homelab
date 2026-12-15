@@ -1987,6 +1987,7 @@ pub fn combined_kernel_source() -> String {
         WIDE_QMV_KERNEL_SOURCE.len()
             + k_elem::KERNEL_SOURCE.len()
             + k_attn::KERNEL_SOURCE.len()
+            + crate::k_index::KERNEL_SOURCE.len()
             + crate::blk_hc::KERNEL_SOURCE.len()
             + blk_ple::KERNEL_SOURCE.len()
             + crate::blk_top::KERNEL_SOURCE.len()
@@ -1997,6 +1998,7 @@ pub fn combined_kernel_source() -> String {
         WIDE_QMV_KERNEL_SOURCE,
         k_elem::KERNEL_SOURCE,
         k_attn::KERNEL_SOURCE,
+        crate::k_index::KERNEL_SOURCE,
         crate::blk_hc::KERNEL_SOURCE,
         blk_ple::KERNEL_SOURCE,
         crate::blk_top::KERNEL_SOURCE,
@@ -2366,6 +2368,21 @@ pub struct VerifyState {
     last_rollback_ms: Option<f64>,
 }
 
+/// IDXg (diagnóstico A/B): `LLMH_VERIFY_DENSE=1` força o verify denso antigo
+/// mesmo com o indexer ligado.
+fn verify_dense_forced() -> bool {
+    matches!(std::env::var("LLMH_VERIFY_DENSE").as_deref(), Ok("1"))
+}
+
+/// IDXg: scratch do indexer no verify esparso (`[MAX_VERIFY_ROWS, ...]`).
+struct VerifyIndexScratch {
+    qk: BufView,
+    q: BufView,
+    scores: BufView,
+    ids: BufView,
+    valid: BufView,
+}
+
 // SAFETY: Metal objects are only accessed behind `&mut self` on `MetalEngine`.
 unsafe impl Send for VerifyState {}
 
@@ -2452,6 +2469,37 @@ impl VerifyState {
         let qsa_v = arena.alloc_f32(cap * QSA_KV_HEADS * QSA_HEAD_DIM)?;
         let qsa_att = arena.alloc_f32(cap * QSA_HEADS * QSA_HEAD_DIM)?;
         let qsa_two_pass = TwoPassScratch::new(&mut arena, cap, QSA_HEADS)?;
+
+        // IDXg: scratch do indexer para o verify esparso (compartilhado entre
+        // as camadas QSA; o escalonador honra os hazards WAR/RAW). Só existe
+        // quando alguma camada tem o indexer anexado.
+        let idx_scratch = {
+            let mut found: Option<(crate::k_index::IndexDims, usize, usize)> = None;
+            for layer in layers {
+                if let LayerStateRef::Qsa { block } = layer {
+                    if let Some(ix) = block.indexer_refs() {
+                        let max_blocks = ix.cache.cap_tokens().div_ceil(ix.dims.ratio).max(1);
+                        found = Some(match found {
+                            Some((d, mb, tk)) => (d, mb.max(max_blocks), tk.max(ix.top_k)),
+                            None => (ix.dims, max_blocks, ix.top_k),
+                        });
+                    }
+                }
+            }
+            match found {
+                Some((dims, max_blocks, top_k)) => {
+                    let width = (dims.n_heads + 1) * dims.head_dim;
+                    Some(VerifyIndexScratch {
+                        qk: arena.alloc_f32(cap * width)?,
+                        q: arena.alloc_f32(cap * dims.n_heads * dims.head_dim)?,
+                        scores: arena.alloc_f32(cap * max_blocks)?,
+                        ids: arena.alloc(cap * top_k, ElementType::U32)?,
+                        valid: arena.alloc(cap * top_k, ElementType::U32)?,
+                    })
+                }
+                None => None,
+            }
+        };
 
         // MoE scratch (per-layer `idx_asc` for zero-overhead U(r) inspection)
         let moe_router_logits = arena.alloc_f32(cap * NUM_EXPERTS)?;
@@ -2792,6 +2840,69 @@ impl VerifyState {
                             DispatchShape::linear(kv_pairs.div_ceil(256), 256),
                         )?;
 
+                        let sparse_ix = if verify_dense_forced() { None } else { block.indexer_refs() };
+                        if let Some(ix) = sparse_ix {
+                            // IDXg: atenção esparsa multi-linha com o indexer
+                            // da camada, gravando chaves cruas/blocos no MESMO
+                            // cache do decode. Posições via `patch_position`:
+                            // prep_pool_multi (Pos0), score_bf16 (IndexScore),
+                            // topk (IndexTopk) e sparse 2-pass (Pos0Plus1).
+                            let idx = idx_scratch
+                                .as_ref()
+                                .context("verify: scratch do indexer ausente")?;
+                            let dims = ix.dims;
+                            let width = (dims.n_heads + 1) * dims.head_dim;
+                            let qk_v = sub_f32(&idx.qk, rows * width)?;
+                            let q_v = sub_f32(&idx.q, rows * dims.n_heads * dims.head_dim)?;
+                            dispatch_qmv_wide(&mut cap_rec, &ix.weights.proj, &hc_mixed_v, &qk_v, rows)?;
+                            crate::k_index::prep_pool_multi(
+                                &mut cap_rec,
+                                &dims,
+                                &qk_v,
+                                &BufView::from_tensor(&ix.weights.q_norm),
+                                &BufView::from_tensor(&ix.weights.k_norm),
+                                &q_v,
+                                ix.cache,
+                                0,
+                                rows,
+                            )?;
+                            crate::k_index::score_blocks_bf16(
+                                &mut cap_rec,
+                                &dims,
+                                &q_v,
+                                ix.cache.pooled_bf16(),
+                                &idx.scores,
+                                rows,
+                                0,
+                                0,
+                            )?;
+                            crate::k_index::topk_blocks_parallel(
+                                &mut cap_rec,
+                                &idx.scores,
+                                &idx.ids,
+                                &idx.valid,
+                                rows,
+                                1,
+                                ix.top_k,
+                            )?;
+                            let sparse_args = k_attn::SparseArgs {
+                                q: &qsa_qpost_v,
+                                keys: &keys,
+                                values: &values,
+                                out: &qsa_att_v,
+                                block_ids: &idx.ids,
+                                block_valid: &idx.valid,
+                                heads: QSA_HEADS,
+                                kv_heads: QSA_KV_HEADS,
+                                kv_len: rows,
+                                rows,
+                                top_k: ix.top_k,
+                                ratio: dims.ratio,
+                            };
+                            k_attn::sdpa_sparse_2pass_opt(&mut cap_rec, &sparse_args, &qsa_two_pass)?;
+                            k_attn::qsa_output_gate(&mut cap_rec, &qsa_att_v, &qsa_gate_v, &qsa_att_v)?;
+                            dispatch_qmv_wide(&mut cap_rec, &qw.o_proj, &qsa_att_v, &block_out_view, rows)?;
+                        } else {
                         // 1-pass SDPA (pos0 patched at runtime)
                         let sdpa_1pass_args = k_attn::SdpaArgs {
                             q: &qsa_qpost_v,
@@ -2830,6 +2941,7 @@ impl VerifyState {
 
                         k_attn::qsa_output_gate(&mut cap_rec, &qsa_att_v, &qsa_gate_v, &qsa_att_v)?;
                         dispatch_qmv_wide(&mut cap_rec, &qw.o_proj, &qsa_att_v, &block_out_view, rows)?;
+                        }
                     }
                 }
 

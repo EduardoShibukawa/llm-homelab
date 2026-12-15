@@ -39,3 +39,9 @@ Evidência: `docs/tasks/_worker_reports/IDXf-ratchet.md`. A/B: dd5c278 (antes da
 Opções: (1) re-baseline para os valores medidos no checkpoint, como no precedente V18 (recomendado); (2) fatia de memória/startup sobre o DecodePlan (ganho esperado pequeno, risco de paridade); (3) reverter a V11b (não recomendado).
 
 Enquanto isso: as fatias IDXg/IDXh/IDXi são gateadas por "sem regressão nova" nessas duas métricas (RSS ≤ 0,284 GB, startup mediana ≤ 0,081 s); todas as outras seguem bloqueando normalmente. `ratchet.json` não foi alterado.
+
+## 2026-12-15 IDXh — meta "dispatches/token < 500" (supervisora Opus)
+
+Evidência: `docs/tasks/_worker_reports/IDXh.md` (Rodada 2). Produção passou de 946 para 736 dispatches, com rel_l2 2,865e-7 e −1,84% de tempo de parede no A/B alternado N=5 in-process (15.038 → 14.761 µs/token). As duas fusões restantes (QSA prep-all; QMV Q8+HC write) divergem do serial por 1 arredondamento f32→bf16 num único elemento (camadas 8 e 15). Contra o oráculo f64 o erro absoluto é praticamente igual (num caso o fundido fica até mais perto). A recorrência caótica amplifica esse 1 ULP para rel_l2 ~3e-2 no fim do replay (mesmo fenômeno da E1). Mesmo com as duas, o plano fica em 606; < 500 exige fusões novas. Ganho medido ≈ 1,3 µs por dispatch removido, então chegar a < 500 renderia ~2% de decode.
+
+Opções: (1) rebaixar "< 500" a informativo e medir a trilha por tok/s (recomendado); (2) emenda trocando o gate rel_l2 fim-a-fim do idxc_plan por um gate teacher-forced por camada contra f64 (fundido não mais longe do oráculo que o serial), liberando 606 e fusões futuras; (3) manter < 500 como bloqueante (exige novas fusões, ganho ~2%).

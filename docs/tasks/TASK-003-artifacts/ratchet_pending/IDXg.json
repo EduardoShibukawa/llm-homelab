@@ -1,0 +1,41 @@
+{
+  "metrics": [
+    {
+      "name": "IDXg.spec_8k_accept_rate",
+      "file": "docs/tasks/TASK-003-artifacts/bench_IDXg.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "IDXg.spec_8k_accept_rate"
+      ],
+      "direction": "max",
+      "best": 0.77,
+      "eps": 0.0
+    },
+    {
+      "name": "IDXg.spec_8k_inprocess_decode_tok_s",
+      "file": "docs/tasks/TASK-003-artifacts/bench_IDXg.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "IDXg.spec_8k_inprocess_decode_tok_s"
+      ],
+      "direction": "max",
+      "best": 101.42,
+      "eps": 10.0,
+      "informational": true
+    },
+    {
+      "name": "IDXg.spec_32k_accept_rate",
+      "file": "docs/tasks/TASK-003-artifacts/bench_IDXg.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "IDXg.spec_32k_accept_rate"
+      ],
+      "direction": "max",
+      "best": 0.7115,
+      "eps": 0.0
+    }
+  ]
+}
