@@ -21,6 +21,7 @@ use std::path::Path;
 use std::time::Instant;
 
 use anyhow::{Context as _, Result, bail, ensure};
+use backend::recorder::InFlightCommandBuffer;
 use backend::{DispatchShape, MetalContext, PipelineCache, PipelineKey, Recorder};
 use loader::DType;
 use model::decoder::DECODER_FLAT_HIDDEN;
@@ -342,6 +343,19 @@ pub trait TokenPolicy {
     /// fallback single AR step), applying logit processors and penalties over
     /// accepted history and recording the sampled token.
     fn sample_bonus(&mut self, target_logits: &mut [f32], gpu_argmax: Option<u32>) -> Result<u32>;
+}
+
+/// `LLMH_SPEC_OVERLAP=0` disables the draft/verify-encode overlap (A/B kill switch).
+fn overlap_enabled() -> bool {
+    static FLAG: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *FLAG.get_or_init(|| !matches!(std::env::var("LLMH_SPEC_OVERLAP").as_deref(), Ok("0")))
+}
+
+/// IDXi: an MTP history+draft command buffer committed but not yet waited.
+struct InFlightDraft {
+    buffer: InFlightCommandBuffer,
+    new_len: usize,
+    k: usize,
 }
 
 /// Speculative extension of [`LmEngine`] consumed by `server::engine_thread`.
@@ -2067,6 +2081,30 @@ impl FastMtp {
         last_token: u32,
         k: usize,
     ) -> Result<(Vec<u32>, Option<f64>)> {
+        let in_flight = self.history_and_draft_greedy_commit(
+            ctx,
+            pending_hiddens,
+            pending_tokens,
+            draft0_hidden,
+            last_token,
+            k,
+        )?;
+        self.finish_draft_greedy(in_flight)
+    }
+
+    /// IDXi: the first half of [`Self::history_and_draft_greedy_chained`]:
+    /// stage, encode and commit the single history+draft command buffer
+    /// without waiting, so the caller can encode the verify meanwhile.
+    /// [`Self::finish_draft_greedy`] must follow.
+    fn history_and_draft_greedy_commit(
+        &mut self,
+        ctx: &MetalContext,
+        pending_hiddens: &[f32],
+        pending_tokens: &[u32],
+        draft0_hidden: &[f32],
+        last_token: u32,
+        k: usize,
+    ) -> Result<InFlightDraft> {
         let h = pending_tokens.len();
         ensure!(h <= MAX_MTP_DEPTH, "too many pending MTP history rows: {h}");
         ensure!(
@@ -2097,7 +2135,7 @@ impl FastMtp {
             self.rope_slots[MAX_MTP_DEPTH + d].fill_f32(&rope);
         }
 
-        let gpu_s = autoreleasepool(|_| -> Result<Option<f64>> {
+        let buffer = autoreleasepool(|_| -> Result<InFlightCommandBuffer> {
             let mut rec = Recorder::new_concurrent(ctx, &self.pipelines);
             rec.set_unretained_references(true);
             rec.begin_step()?;
@@ -2118,13 +2156,23 @@ impl FastMtp {
                 rec.replay_resolved(&plan.dispatches)?;
                 need_barrier = true;
             }
-            rec.commit_and_wait()?;
-            Ok(rec.gpu_seconds())
+            rec.commit_in_flight()
         })?;
 
-        self.cache.set_len(base_pos + h + k)?;
-        let mut out = Vec::with_capacity(k);
-        for d in 0..k {
+        Ok(InFlightDraft {
+            buffer,
+            new_len: base_pos + h + k,
+            k,
+        })
+    }
+
+    /// Wait for the draft committed by [`Self::history_and_draft_greedy_commit`]
+    /// and read its `k` GPU-argmax tokens.
+    fn finish_draft_greedy(&mut self, in_flight: InFlightDraft) -> Result<(Vec<u32>, Option<f64>)> {
+        let (gpu_s, _wait_ns) = in_flight.buffer.wait()?;
+        self.cache.set_len(in_flight.new_len)?;
+        let mut out = Vec::with_capacity(in_flight.k);
+        for d in 0..in_flight.k {
             let b = self.draft_tokens[d + 1].as_bytes();
             out.push(u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
         }
@@ -2622,7 +2670,60 @@ impl SpecLmEngine for SpecMetalEngine {
         //    In greedy mode, pending MTP history rows (0..k) and all k drafts
         //    execute in ONE single concurrent command buffer with GPU argmax.
         let draft_started = Instant::now();
-        let (draft_tokens, draft_probs) = if policy.is_greedy() {
+        // IDXi: greedy without host logits overlaps the verify encode (and the
+        // PLE page prefetch for `last`) with the draft running on the GPU. The
+        // greedy draft never touches the policy, so asking before it is exact.
+        let overlapped = overlap_enabled()
+            && policy.is_greedy()
+            && !policy.needs_target_logits(k + 1);
+        let mut overlapped_vr = None;
+        let (draft_tokens, draft_probs) = if overlapped {
+            let ctx = self.trunk.metal_context();
+            let in_flight = self.mtp.history_and_draft_greedy_commit(
+                ctx,
+                &self.pending_mtp_hiddens,
+                &self.pending_mtp_tokens,
+                &self.last_trunk_hidden,
+                last,
+                k,
+            )?;
+            self.pending_mtp_hiddens.clear();
+            self.pending_mtp_tokens.clear();
+            self.trunk.prefetch_ple(&[last]);
+            let mtp = &mut self.mtp;
+            let mut in_flight = Some(in_flight);
+            let mut drafted = None;
+            let mut draft_gpu_s = None;
+            let mut draft_wall_s = 0.0;
+            let vr = self.trunk.verify_tokens_greedy_with(k + 1, &mut || {
+                let in_flight = in_flight.take().context("draft already consumed")?;
+                let (toks, gpu_s) = mtp.finish_draft_greedy(in_flight)?;
+                draft_wall_s = draft_started.elapsed().as_secs_f64();
+                draft_gpu_s = gpu_s;
+                drafted = Some(toks.clone());
+                let mut verify_tokens = Vec::with_capacity(k + 1);
+                verify_tokens.push(last);
+                verify_tokens.extend_from_slice(&toks);
+                Ok(verify_tokens)
+            })?;
+            let toks = drafted.context("verify did not request the draft tokens")?;
+            if let Some(s) = draft_gpu_s {
+                self.stats.draft_gpu_s += s;
+            }
+            for depth_idx in 0..k {
+                self.stats.drafted += 1;
+                self.stats.drafted_by_depth[depth_idx] += 1;
+            }
+            // Wall split: draft = until its tokens are read (includes the
+            // overlapped verify encode); verify = the remainder.
+            self.stats.draft_s += draft_wall_s;
+            self.stats.verify_s += draft_started.elapsed().as_secs_f64() - draft_wall_s;
+            if let Some(gpu_s) = vr.gpu_seconds {
+                self.stats.verify_gpu_s += gpu_s;
+            }
+            overlapped_vr = Some(vr);
+            (toks, vec![None; k])
+        } else if policy.is_greedy() {
             let ctx = self.trunk.metal_context();
             let (toks, gpu_s) = self.mtp.history_and_draft_greedy_chained(
                 ctx,
@@ -2665,26 +2766,33 @@ impl SpecLmEngine for SpecMetalEngine {
             }
             (toks, probs)
         };
-        self.stats.draft_s += draft_started.elapsed().as_secs_f64();
+        if !overlapped {
+            self.stats.draft_s += draft_started.elapsed().as_secs_f64();
+        }
 
         // 2. Verify r = k + 1 tokens [last, d_0, ..., d_{k-1}] on the trunk.
         //    Skip copying [r * vocab] logits to host when raw GPU argmax is
         //    guaranteed sufficient across all r positions (greedy, no penalties,
         //    no thinking budget triggering in this window).
-        let verify_started = Instant::now();
-        let mut verify_tokens = Vec::with_capacity(k + 1);
-        verify_tokens.push(last);
-        verify_tokens.extend_from_slice(&draft_tokens);
-        let need_logits = policy.needs_target_logits(k + 1);
-        let mut vr = if need_logits {
-            self.trunk.verify_tokens(&verify_tokens)?
+        let mut vr = if let Some(vr) = overlapped_vr {
+            vr
         } else {
-            self.trunk.verify_tokens_greedy(&verify_tokens)?
+            let need_logits = policy.needs_target_logits(k + 1);
+            let verify_started = Instant::now();
+            let mut verify_tokens = Vec::with_capacity(k + 1);
+            verify_tokens.push(last);
+            verify_tokens.extend_from_slice(&draft_tokens);
+            let vr = if need_logits {
+                self.trunk.verify_tokens(&verify_tokens)?
+            } else {
+                self.trunk.verify_tokens_greedy(&verify_tokens)?
+            };
+            self.stats.verify_s += verify_started.elapsed().as_secs_f64();
+            if let Some(gpu_s) = vr.gpu_seconds {
+                self.stats.verify_gpu_s += gpu_s;
+            }
+            vr
         };
-        self.stats.verify_s += verify_started.elapsed().as_secs_f64();
-        if let Some(gpu_s) = vr.gpu_seconds {
-            self.stats.verify_gpu_s += gpu_s;
-        }
 
         // 3. Position-by-position accept/reject (with thinking processor + penalties).
         let accept_started = Instant::now();

@@ -51,6 +51,7 @@ use crate::k_elem::{self, RMS_NORM_EPS};
 use crate::k_gather::GatherMat;
 use crate::k_gdn;
 use crate::k_qmv::Qmat;
+use crate::metal_engine::host_prof;
 use crate::metal_engine::plan::{self, ScheduledPlan};
 use crate::pack::{GpuPack, GpuTensor};
 
@@ -3240,7 +3241,29 @@ impl VerifyState {
         ple_embedding_values: Option<&[f32]>,
         copy_logits: bool,
     ) -> Result<VerifyResult> {
-        let rows = tokens.len();
+        let mut provide = || Ok((tokens.to_vec(), ple_embedding_values.map(<[f32]>::to_vec)));
+        Ok(self
+            .execute_encode_first(ctx, tokens.len(), pos0, rope_cache, copy_logits, &mut provide)?
+            .0)
+    }
+
+    /// IDXi: encode the width-`rows` verify plan first, then ask `inputs` for
+    /// the tokens and PLE rows, write them, and commit.
+    ///
+    /// Encoding never reads buffer contents, so the speculative loop uses this
+    /// to encode verify while the MTP draft command buffer is still running
+    /// (`inputs` waits for the draft). The executed command buffer and every
+    /// input byte are the same as with [`Self::execute_with_logits_copy`].
+    /// Returns the result and the tokens `inputs` produced.
+    pub fn execute_encode_first(
+        &mut self,
+        ctx: &MetalContext,
+        rows: usize,
+        pos0: usize,
+        rope_cache: &[[f32; QSA_ROTARY_DIM]],
+        copy_logits: bool,
+        inputs: &mut dyn FnMut() -> Result<(Vec<u32>, Option<Vec<f32>>)>,
+    ) -> Result<(VerifyResult, Vec<u32>)> {
         ensure!(
             (MIN_VERIFY_ROWS..=MAX_VERIFY_ROWS).contains(&rows),
             "verify requires r in {MIN_VERIFY_ROWS}..={MAX_VERIFY_ROWS}, got {rows}"
@@ -3251,30 +3274,6 @@ impl VerifyState {
             rope_cache.len()
         );
 
-        // Write host inputs (tokens, RoPE tables, PLE gathered rows).
-        {
-            let dst = self.tokens.as_bytes_mut();
-            for (i, &tok) in tokens.iter().enumerate() {
-                dst[i * 4..(i + 1) * 4].copy_from_slice(&tok.to_le_bytes());
-            }
-        }
-        {
-            let dst = self.rope_tables.as_f32_mut();
-            for r in 0..rows {
-                dst[r * QSA_ROTARY_DIM..(r + 1) * QSA_ROTARY_DIM]
-                    .copy_from_slice(&rope_cache[pos0 + r]);
-            }
-        }
-        if let Some(emb) = ple_embedding_values {
-            ensure!(
-                emb.len() == rows * PLE_EMBED_DIM,
-                "verify PLE embedding has {} values, expected {}",
-                emb.len(),
-                rows * PLE_EMBED_DIM
-            );
-            self.ple_embedding.as_f32_mut()[..emb.len()].copy_from_slice(emb);
-        }
-
         let plan_idx = rows - MIN_VERIFY_ROWS;
         let two_pass = pos0 + rows >= k_attn::SDPA_2PASS_MIN_KEYS;
         let plan = if two_pass {
@@ -3283,23 +3282,69 @@ impl VerifyState {
             &mut self.plans_1pass[plan_idx]
         };
         plan.patch_position(pos0);
+        let plan = &*plan;
+        let tokens_buf = &mut self.tokens;
+        let rope_buf = &mut self.rope_tables;
+        let ple_buf = &mut self.ple_embedding;
+        let pipelines = &self.pipelines;
 
-        let (stats, gpu_seconds) = autoreleasepool(|_| -> Result<_> {
-            let mut rec = Recorder::new_concurrent(ctx, &self.pipelines);
+        let (stats, gpu_seconds, tokens) = autoreleasepool(|_| -> Result<_> {
+            let encode_started = Instant::now();
+            let mut rec = Recorder::new_concurrent(ctx, pipelines);
             rec.set_unretained_references(true);
             rec.begin_step()?;
             rec.replay_resolved(&plan.dispatches)?;
+            host_prof::add_since(host_prof::VF_ENCODE, encode_started);
+
+            let (tokens, ple_embedding_values) = inputs()?;
+            let inputs_started = Instant::now();
+            ensure!(
+                tokens.len() == rows,
+                "verify inputs produced {} tokens, expected {rows}",
+                tokens.len()
+            );
+            // Write host inputs (tokens, RoPE tables, PLE gathered rows).
+            {
+                let dst = tokens_buf.as_bytes_mut();
+                for (i, &tok) in tokens.iter().enumerate() {
+                    dst[i * 4..(i + 1) * 4].copy_from_slice(&tok.to_le_bytes());
+                }
+            }
+            {
+                let dst = rope_buf.as_f32_mut();
+                for r in 0..rows {
+                    dst[r * QSA_ROTARY_DIM..(r + 1) * QSA_ROTARY_DIM]
+                        .copy_from_slice(&rope_cache[pos0 + r]);
+                }
+            }
+            if let Some(emb) = ple_embedding_values.as_deref() {
+                ensure!(
+                    emb.len() == rows * PLE_EMBED_DIM,
+                    "verify PLE embedding has {} values, expected {}",
+                    emb.len(),
+                    rows * PLE_EMBED_DIM
+                );
+                ple_buf.as_f32_mut()[..emb.len()].copy_from_slice(emb);
+            }
+            host_prof::add_since(host_prof::VF_INPUTS, inputs_started);
+
+            let wait_started = Instant::now();
             rec.commit_and_wait()?;
+            host_prof::add_since(host_prof::VF_COMMIT_WAIT, wait_started);
+            if let Some(gpu) = rec.gpu_seconds() {
+                host_prof::add_ns(host_prof::VF_GPU, (gpu * 1e9) as u64);
+            }
             let stats = rec.stats();
             ensure!(
                 stats.command_buffers == 1,
                 "verify used {} command buffers instead of one",
                 stats.command_buffers
             );
-            Ok((stats, rec.gpu_seconds()))
+            Ok((stats, rec.gpu_seconds(), tokens))
         })?;
 
         self.last_rows = rows;
+        let readback_started = Instant::now();
         let logits = if copy_logits {
             self.top_logits.as_f32()[..rows * self.vocab_size].to_vec()
         } else {
@@ -3311,16 +3356,20 @@ impl VerifyState {
             .collect();
         let argmax_vals = self.top_max_vals.as_f32()[..rows].to_vec();
         let pre_mixer_hidden = self.hyper.as_f32()[..rows * PLE_FLAT].to_vec();
+        host_prof::add_since(host_prof::VF_READBACK, readback_started);
 
-        Ok(VerifyResult {
-            logits,
-            argmax_tokens,
-            argmax_vals,
-            pre_mixer_hidden,
-            rows,
-            gpu_seconds,
-            stats,
-        })
+        Ok((
+            VerifyResult {
+                logits,
+                argmax_tokens,
+                argmax_vals,
+                pre_mixer_hidden,
+                rows,
+                gpu_seconds,
+                stats,
+            },
+            tokens,
+        ))
     }
 
     /// Restore all 30 GDN layers' `(conv, rec)` states from checkpoint slot `n_accept`

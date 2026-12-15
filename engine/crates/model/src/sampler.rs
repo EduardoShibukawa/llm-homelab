@@ -255,10 +255,11 @@ pub fn try_sample_with_history(
     completion_tokens: &[usize],
     rng: &mut SplitMix64,
 ) -> Result<usize, SamplerError> {
-    let probs = shaped_distribution(logits, config, prompt_tokens, completion_tokens)?;
     if config.temperature <= 0.0 {
-        return Ok(argmax_f64(&probs));
+        validate_config(config)?;
+        return greedy_token(logits, config, prompt_tokens, completion_tokens);
     }
+    let probs = shaped_distribution(logits, config, prompt_tokens, completion_tokens)?;
 
     let draw = rng.next_f64();
     let mut cumulative = 0.0;
@@ -307,6 +308,89 @@ pub fn argmax(logits: &[f32]) -> usize {
         }
     }
     best
+}
+
+/// Greedy (`temperature <= 0`) token without materializing the vocab-sized
+/// f64 rows of [`shaped_distribution`] (IDXi: ~1 ms/token on a 248K vocab).
+///
+/// Same result and same errors as `argmax_f64(&shaped_distribution(..))`:
+/// the one-hot row's argmax is the first maximum of the adjusted logits, and
+/// penalties only move the (few) tokens present in the history, which are
+/// applied here sparsely with the exact arithmetic of [`adjust_logits`].
+fn greedy_token(
+    logits: &[f32],
+    config: &SamplerConfig,
+    prompt_tokens: &[usize],
+    completion_tokens: &[usize],
+) -> Result<usize, SamplerError> {
+    if logits.is_empty() {
+        return Err(SamplerError::EmptyLogits);
+    }
+    if let Some(index) = logits.iter().position(|value| !value.is_finite()) {
+        return Err(SamplerError::NonFiniteLogit {
+            index,
+            value: logits[index],
+        });
+    }
+
+    // (index, seen-in-history, completion count) for every in-vocab history token.
+    let mut touched: Vec<(usize, bool, u64)> = Vec::new();
+    {
+        let mut marks: std::collections::BTreeMap<usize, (bool, u64)> =
+            std::collections::BTreeMap::new();
+        for &token in prompt_tokens.iter().chain(completion_tokens) {
+            if token < logits.len() {
+                marks.entry(token).or_insert((false, 0)).0 = true;
+            }
+        }
+        for &token in completion_tokens {
+            if token < logits.len() {
+                let entry = marks.entry(token).or_insert((false, 0));
+                entry.1 = entry.1.saturating_add(1);
+            }
+        }
+        touched.extend(marks.into_iter().map(|(index, (seen, count))| (index, seen, count)));
+    }
+
+    let repetition = f64::from(config.repetition_penalty);
+    let presence = f64::from(config.presence_penalty);
+    let frequency = f64::from(config.frequency_penalty);
+    let mut overrides: Vec<(usize, f64)> = Vec::with_capacity(touched.len());
+    for (index, seen, count) in touched {
+        let mut value = f64::from(logits[index]);
+        if seen && repetition != 1.0 {
+            if value > 0.0 {
+                value /= repetition;
+            } else if value < 0.0 {
+                value *= repetition;
+            }
+        }
+        if count > 0 {
+            value -= presence + frequency * count as f64;
+        }
+        if !value.is_finite() {
+            return Err(SamplerError::NumericalFailure { index });
+        }
+        overrides.push((index, value));
+    }
+
+    let mut next_override = overrides.iter().peekable();
+    let mut best = 0;
+    let mut best_value = f64::NEG_INFINITY;
+    for (index, &raw) in logits.iter().enumerate() {
+        let value = match next_override.peek() {
+            Some(&&(o_index, o_value)) if o_index == index => {
+                next_override.next();
+                o_value
+            }
+            _ => f64::from(raw),
+        };
+        if index == 0 || value > best_value {
+            best = index;
+            best_value = value;
+        }
+    }
+    Ok(best)
 }
 
 fn adjust_logits(
@@ -438,4 +522,71 @@ fn random_seed() -> u64 {
     };
     let pid = u64::from(std::process::id());
     SplitMix64::new(nanos ^ pid.rotate_left(21) ^ counter.rotate_left(42)).next_u64()
+}
+
+#[cfg(test)]
+mod idxi_greedy_tests {
+    use super::*;
+
+    fn reference(
+        logits: &[f32],
+        config: &SamplerConfig,
+        prompt: &[usize],
+        completion: &[usize],
+    ) -> Result<usize, SamplerError> {
+        let probs = shaped_distribution(logits, config, prompt, completion)?;
+        Ok(argmax_f64(&probs))
+    }
+
+    #[test]
+    fn greedy_fast_path_matches_shaped_distribution() {
+        let mut rng = SplitMix64::new(7);
+        for case in 0..400 {
+            let vocab = 1 + (rng.next_u64() % 300) as usize;
+            let mut logits: Vec<f32> = (0..vocab)
+                .map(|_| ((rng.next_f64() - 0.5) * 20.0) as f32)
+                .collect();
+            // Force exact ties and sign edge cases.
+            if vocab > 4 {
+                logits[vocab / 2] = logits[1];
+                logits[2] = 0.0;
+            }
+            let history = |rng: &mut SplitMix64, n: usize| -> Vec<usize> {
+                (0..n).map(|_| (rng.next_u64() % (vocab as u64 + 3)) as usize).collect()
+            };
+            let prompt = history(&mut rng, (case % 7) * 3);
+            let completion = history(&mut rng, case % 11);
+            let config = SamplerConfig {
+                temperature: 0.0,
+                repetition_penalty: [1.0, 1.1, 0.8][case % 3],
+                presence_penalty: [0.0, 0.5, 1.5][(case / 3) % 3],
+                frequency_penalty: [0.0, 0.25][(case / 9) % 2],
+                seed: Some(1),
+                ..SamplerConfig::default()
+            };
+            let mut sampler_rng = SplitMix64::new(1);
+            let fast =
+                try_sample_with_history(&logits, &config, &prompt, &completion, &mut sampler_rng);
+            assert_eq!(fast, reference(&logits, &config, &prompt, &completion), "case {case}");
+        }
+    }
+
+    #[test]
+    fn greedy_fast_path_keeps_errors() {
+        let config = SamplerConfig {
+            temperature: 0.0,
+            ..SamplerConfig::default()
+        };
+        let mut rng = SplitMix64::new(1);
+        let bad = [0.0, f32::NAN, f32::INFINITY];
+        // NaN != NaN, so compare the rendered errors.
+        assert_eq!(
+            format!("{:?}", try_sample_with_history(&bad, &config, &[], &[], &mut rng)),
+            format!("{:?}", reference(&bad, &config, &[], &[]))
+        );
+        assert_eq!(
+            try_sample_with_history(&[], &config, &[], &[], &mut rng),
+            Err(SamplerError::EmptyLogits)
+        );
+    }
 }

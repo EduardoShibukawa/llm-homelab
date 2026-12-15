@@ -294,3 +294,7 @@
 12-15 02:07 T-IDX: IDXg antigravity sem quota (reset 12-19); reenviada a claude/opus (ctx_608f407337b7)
 12-15 02:53 T-IDX: IDXh rodada 1 = 736 dispatches com paridade (produção 946), <500 não; rodada 2 enviada (causa raiz + A/B)
 12-15 04:51 T-IDX: IDXh rodada 2 = produção 736 dispatches (rel_l2 2,865e-7, -1,84% wall); <500 bloqueado por caos de 1 ULP bf16 (não bug). IDXi fase 1 (investigação) enviada ao codex
+12-15 05:09 T-IDX: IDXg concluída (MTP 8K/32K in-process 101/90 tok/s; servidor 56-59, gargalo host); checkpoint 2b96962; juízes IDXh(MiniMax) e IDXg(DeepSeek) em /tmp/tidx-judge; IDXi fase 2 liberada
+12-15 05:22 T-IDX: codex sem quota (reset 01-14); IDXi fase 2 reenviada a claude/opus (ctx_62d45e8e16e7)
+12-15 06:35 T-IDX: MTPLX pid 18021 (porta 8010) encerrado com autorização do owner
+12-15 06:49 T-IDX: LaunchAgent local.mtplx.qwen4 (KeepAlive) descarregado via launchctl bootout para medição quieta; restaurar com launchctl bootstrap gui/501 ~/Library/LaunchAgents/local.mtplx.qwen4.plist

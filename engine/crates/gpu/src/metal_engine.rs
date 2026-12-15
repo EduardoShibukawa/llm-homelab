@@ -87,6 +87,89 @@ pub fn qsa_context_cap() -> usize {
     if qsa_indexer_enabled() { LONG_CONTEXT } else { DENSE_CONTEXT }
 }
 
+/// IDXi: host-side stage timers for the server decode path.
+///
+/// Enabled with `LLMH_HOST_PROF=1`; otherwise every call is a relaxed load of
+/// a cached flag. Counters accumulate nanoseconds per stage and are printed
+/// (and cleared) by [`host_prof::report`], called by the server per request.
+pub mod host_prof {
+    use std::sync::OnceLock;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::time::Instant;
+
+    pub const STAGES: [&str; 14] = [
+        "ar_ple_prep",
+        "ar_encode",
+        "ar_commit_wait",
+        "ar_gpu",
+        "ar_logits_copy",
+        "vf_ple_gather",
+        "vf_inputs",
+        "vf_encode",
+        "vf_commit_wait",
+        "vf_gpu",
+        "vf_readback",
+        "vf_post",
+        "srv_sample",
+        "srv_emit",
+    ];
+    static NS: [AtomicU64; 14] = [const { AtomicU64::new(0) }; 14];
+    static COUNT: [AtomicU64; 14] = [const { AtomicU64::new(0) }; 14];
+
+    pub fn enabled() -> bool {
+        static FLAG: OnceLock<bool> = OnceLock::new();
+        *FLAG.get_or_init(|| matches!(std::env::var("LLMH_HOST_PROF").as_deref(), Ok("1")))
+    }
+
+    pub fn add_ns(stage: usize, ns: u64) {
+        if enabled() {
+            NS[stage].fetch_add(ns, Ordering::Relaxed);
+            COUNT[stage].fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    pub fn add_since(stage: usize, started: Instant) {
+        if enabled() {
+            add_ns(stage, started.elapsed().as_nanos() as u64);
+        }
+    }
+
+    /// Print `stage=total_ms/count(avg_us)` for every non-empty stage and clear.
+    pub fn report(label: &str, tokens: usize) {
+        if !enabled() {
+            return;
+        }
+        let mut line = format!("host_prof: {label} tokens={tokens}");
+        for (i, name) in STAGES.iter().enumerate() {
+            let ns = NS[i].swap(0, Ordering::Relaxed);
+            let n = COUNT[i].swap(0, Ordering::Relaxed);
+            if n > 0 {
+                line.push_str(&format!(
+                    " {name}={:.2}ms/{n}({:.0}us)",
+                    ns as f64 / 1e6,
+                    ns as f64 / 1e3 / n as f64
+                ));
+            }
+        }
+        eprintln!("{line}");
+    }
+
+    pub const AR_PLE_PREP: usize = 0;
+    pub const AR_ENCODE: usize = 1;
+    pub const AR_COMMIT_WAIT: usize = 2;
+    pub const AR_GPU: usize = 3;
+    pub const AR_LOGITS_COPY: usize = 4;
+    pub const VF_PLE_GATHER: usize = 5;
+    pub const VF_INPUTS: usize = 6;
+    pub const VF_ENCODE: usize = 7;
+    pub const VF_COMMIT_WAIT: usize = 8;
+    pub const VF_GPU: usize = 9;
+    pub const VF_READBACK: usize = 10;
+    pub const VF_POST: usize = 11;
+    pub const SRV_SAMPLE: usize = 12;
+    pub const SRV_EMIT: usize = 13;
+}
+
 /// Snapshot do estado híbrido usado pelo gate V12 (GDN e cache KV).
 #[derive(Debug, Clone)]
 pub struct V12StateSnapshot {
@@ -1185,7 +1268,9 @@ impl MetalEngine {
             let plan = self.plan.as_mut().context("decode plan missing")?;
             plan.prepare_inputs(id, pos0, 0)?;
             let prep_ns = prep_started.elapsed().as_nanos();
+            host_prof::add_ns(host_prof::AR_PLE_PREP, prep_ns as u64);
 
+            let encode_started = Instant::now();
             let mut rec = if concurrent {
                 Recorder::new_concurrent(&self.ctx, &self.pipelines)
             } else {
@@ -1194,16 +1279,25 @@ impl MetalEngine {
             rec.set_unretained_references(true);
             rec.begin_step()?;
             plan.encode_step(&mut rec, pos0, 0)?;
+            host_prof::add_since(host_prof::AR_ENCODE, encode_started);
+            let wait_started = Instant::now();
             rec.commit_and_wait()?;
+            host_prof::add_since(host_prof::AR_COMMIT_WAIT, wait_started);
             self.last_stats = rec.stats();
             self.last_gpu_seconds = rec.gpu_seconds();
+            if let Some(gpu) = self.last_gpu_seconds {
+                host_prof::add_ns(host_prof::AR_GPU, (gpu * 1e9) as u64);
+            }
             self.last_host_prep_ns = prep_ns;
             ensure!(
                 self.last_stats.command_buffers == 1,
                 "token used {} command buffers instead of one",
                 self.last_stats.command_buffers
             );
-            Ok(self.top_outputs.logits.as_f32().to_vec())
+            let copy_started = Instant::now();
+            let logits = self.top_outputs.logits.as_f32().to_vec();
+            host_prof::add_since(host_prof::AR_LOGITS_COPY, copy_started);
+            Ok(logits)
         })
     }
 
@@ -1352,11 +1446,60 @@ impl MetalEngine {
         tokens: &[u32],
         copy_logits: bool,
     ) -> Result<crate::verify::VerifyResult> {
+        self.verify_rows_impl(tokens.len(), copy_logits, &mut || Ok(tokens.to_vec()))
+    }
+
+    /// IDXi: greedy verify of width `rows` whose tokens come from `tokens`,
+    /// called only after the verify command buffer has been encoded.
+    ///
+    /// The speculative loop passes a closure that waits for the in-flight MTP
+    /// draft, so encoding the verify overlaps the draft on the GPU. Same GPU
+    /// work, inputs and state transitions as [`Self::verify_tokens_greedy`].
+    pub fn verify_tokens_greedy_with(
+        &mut self,
+        rows: usize,
+        tokens: &mut dyn FnMut() -> Result<Vec<u32>>,
+    ) -> Result<crate::verify::VerifyResult> {
+        self.verify_rows_impl(rows, false, tokens)
+    }
+
+    /// Start reading the PLE sidecar pages for `ids` (continuing the current
+    /// n-gram history) so a later gather does not fault on cold pages.
+    /// Advisory only (IDXi); no state changes.
+    pub fn prefetch_ple(&self, ids: &[u32]) {
+        let history = self.current_ple_history();
+        if let Some(ple) = self.layers.iter().find_map(|l| l.ple.as_ref()) {
+            ple.prefetch_with_history(ids, history);
+        }
+    }
+
+    /// Authoritative PLE n-gram history (kept in DecodePlan when planned, or
+    /// in MetalLayer::ple when LegacySerial).
+    fn current_ple_history(&self) -> [i64; model::ple::PLE_CONTEXT_LEN] {
+        match self.encode_mode {
+            EncodeMode::PlanConcurrent | EncodeMode::PlanSerial => self
+                .plan
+                .as_ref()
+                .and_then(DecodePlan::ple_history)
+                .unwrap_or([model::ple::PLE_EOS_ID; model::ple::PLE_CONTEXT_LEN]),
+            EncodeMode::LegacySerial => self
+                .layers
+                .iter()
+                .find_map(|l| l.ple.as_ref().map(PleBlock::history))
+                .unwrap_or([model::ple::PLE_EOS_ID; model::ple::PLE_CONTEXT_LEN]),
+        }
+    }
+
+    fn verify_rows_impl(
+        &mut self,
+        rows: usize,
+        copy_logits: bool,
+        tokens_fn: &mut dyn FnMut() -> Result<Vec<u32>>,
+    ) -> Result<crate::verify::VerifyResult> {
         ensure!(
             self.pending_verify.is_none(),
             "verify called while a previous verify window is still uncommitted; call commit() first"
         );
-        let rows = tokens.len();
         ensure!(
             (crate::verify::MIN_VERIFY_ROWS..=crate::verify::MAX_VERIFY_ROWS).contains(&rows),
             "verify requires r in {}..={}, got {rows}",
@@ -1375,60 +1518,54 @@ impl MetalEngine {
             }
             .into());
         }
-        for &id in tokens {
-            if id as usize >= self.vocab_size {
-                return Err(EngineError::TokenOutOfVocabulary {
-                    id,
-                    vocab_size: self.vocab_size,
-                }
-                .into());
-            }
-        }
 
         self.prepare_verify()?;
 
-        // Read authoritative PLE n-gram history (kept in DecodePlan when planned,
-        // or in MetalLayer::ple when LegacySerial).
-        let initial_ple_history = match self.encode_mode {
-            EncodeMode::PlanConcurrent | EncodeMode::PlanSerial => self
-                .plan
-                .as_ref()
-                .and_then(DecodePlan::ple_history)
-                .unwrap_or([model::ple::PLE_EOS_ID; model::ple::PLE_CONTEXT_LEN]),
-            EncodeMode::LegacySerial => self
-                .layers
-                .iter()
-                .find_map(|l| l.ple.as_ref().map(PleBlock::history))
-                .unwrap_or([model::ple::PLE_EOS_ID; model::ple::PLE_CONTEXT_LEN]),
-        };
-        let ple_histories = crate::verify::ple_prefix_histories(initial_ple_history, tokens);
-
-        let ple_emb_values = if let Some(ple) = self.layers.iter().find_map(|l| l.ple.as_ref()) {
-            let emb = ple.embedding_with_history(tokens, initial_ple_history)?;
-            Some(emb.values)
-        } else {
-            None
-        };
-
+        let initial_ple_history = self.current_ple_history();
+        let vocab_size = self.vocab_size;
+        let ple = self.layers.iter().find_map(|l| l.ple.as_ref());
         let rope_cache = self
             .plan
             .as_ref()
             .context("decode plan missing for RoPE table")?
             .rope_cache();
-
         let verify_state = self
             .verify_state
             .as_mut()
             .context("verify state unavailable")?;
-        let result = verify_state.execute_with_logits_copy(
+
+        // Runs after the verify command buffer is encoded, before commit.
+        let mut inputs = || -> Result<(Vec<u32>, Option<Vec<f32>>)> {
+            let tokens = tokens_fn()?;
+            ensure!(
+                tokens.len() == rows,
+                "verify token source produced {} tokens, expected {rows}",
+                tokens.len()
+            );
+            for &id in &tokens {
+                if id as usize >= vocab_size {
+                    return Err(EngineError::TokenOutOfVocabulary { id, vocab_size }.into());
+                }
+            }
+            let gather_started = Instant::now();
+            let values = match ple {
+                Some(ple) => Some(ple.embedding_with_history(&tokens, initial_ple_history)?.values),
+                None => None,
+            };
+            host_prof::add_since(host_prof::VF_PLE_GATHER, gather_started);
+            Ok((tokens, values))
+        };
+        let (result, tokens) = verify_state.execute_encode_first(
             &self.ctx,
-            tokens,
+            rows,
             base_pos,
             rope_cache,
-            ple_emb_values.as_deref(),
             copy_logits,
+            &mut inputs,
         )?;
+        let ple_histories = crate::verify::ple_prefix_histories(initial_ple_history, &tokens);
 
+        let post_started = Instant::now();
         // Advance logical QSA cache lengths to `base_pos + rows` so `commit()`
         // performs an exact O(1) `truncate(base_pos + n_accept)`.
         for layer in &mut self.layers {
@@ -1457,6 +1594,7 @@ impl MetalEngine {
             tokens: tokens.to_vec(),
             ple_histories,
         });
+        host_prof::add_since(host_prof::VF_POST, post_started);
         Ok(result)
     }
 

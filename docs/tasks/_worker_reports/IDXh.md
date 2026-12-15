@@ -117,3 +117,7 @@ os dois itens V9 já conhecidos (RSS 0.282329 GB e startup 0.080721 s) e também
 V12 pertence à IDXg e essa medição foi lida durante a edição concorrente, não
 atribuo a regressão à IDXh nem alterei artefatos de ratchet; o check precisa ser
 repetido quando a IDXg estabilizar o estado compartilhado.
+
+## Nota da coordenação (Opus, 2026-12-15) — após juiz FAIL
+
+O juiz (MiniMax, `docs/tasks/_judge_reports/IDXh.md`) mostrou que a candidata de 736 reprova o gate P3 de `v11b_fused` (rel_l2 6,199e-2, limite 5e-3), que não estava entre os gates rodados, e não reproduziu o ganho de A/B (−0,20% wall, dentro do ruído). A coordenação voltou a produção (`FusionConfig::all_enabled`) ao conjunto V11b validado: **946 dispatches/token com indexer, 896 no V9 denso**. Reverificado: `v11b_fused --ignored` exit 0 (all_fused rel_l2 0); `idxc_plan --ignored` exit 0 (946, unfused bit_diffs=0, fused 2,865e-7). Os números de 736 e "produção 736" acima valem só como histórico da rodada 2. As flags de ablação e os diagnósticos continuam no código. A meta < 500 vai para decisão do owner (DECISIONS.md, entrada IDXh).

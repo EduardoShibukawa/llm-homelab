@@ -302,6 +302,11 @@ impl<'a> PleBlock<'a> {
         self.cpu_weights.embedding(ids, history)
     }
 
+    /// Advisory sidecar page prefetch for `ids` after `history` (IDXi).
+    pub fn prefetch_with_history(&self, ids: &[u32], history: [i64; PLE_CONTEXT_LEN]) {
+        self.cpu_weights.prefetch(ids, history);
+    }
+
     /// Compute exact rows and gather the sidecar without changing block state.
     pub fn embedding(&self, ids: &[u32]) -> Result<PleEmbedding> {
         self.cpu_weights.embedding(ids, self.history)

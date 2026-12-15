@@ -1206,7 +1206,7 @@
       "tier": "cross_state_diagnostic"
     }
   ],
-  "elapsed_seconds": 22.647050333,
+  "elapsed_seconds": 21.492601625,
   "failures": [],
   "greedy": {
     "candidate_tokens": [

@@ -230,7 +230,7 @@ fn decode_plan_with_indexer_matches_legacy_serial() -> Result<()> {
         fstats
     );
     assert_eq!(summary.qsa_layers, 10);
-    assert_eq!(summary.dispatches_1pass, 736, "produção deve usar a configuração IDXh validada");
+    assert_eq!(summary.dispatches_1pass, 946, "produção = conjunto V11b validado (candidata IDXh 736 reprova v11b_fused P3)");
     assert!(fstats.hc_read > 0 && fstats.gdn_pre > 0 && fstats.moe_router > 0);
 
     // 32 tokens de prefill (8 blocos completos) + 8 passos de decode (total 40 tokens, 10 blocos).

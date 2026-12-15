@@ -160,11 +160,14 @@ impl<'a> NGramSidecar<'a> {
     /// Gather and dequantize q4/g32 rows. MLX returns BF16 here, so each
     /// dequantized value is rounded to BF16 to reproduce the dump exactly.
     pub fn gather(&self, rows: &[i64]) -> Result<Vec<f32>> {
-        let mut output = vec![0.0f32; rows.len() * PLE_HEAD_DIM];
-        for (gather_index, &row) in rows.iter().enumerate() {
+        for &row in rows {
             if row < 0 || row as usize >= self.rows {
                 bail!("PLE sidecar row {row} is outside 0..{}", self.rows);
             }
+        }
+        self.prefetch(rows);
+        let mut output = vec![0.0f32; rows.len() * PLE_HEAD_DIM];
+        for (gather_index, &row) in rows.iter().enumerate() {
             let row = row as usize;
             let weight_start = row * 16 * 4;
             let scale_start = row * 4 * 2;
@@ -189,7 +192,61 @@ impl<'a> NGramSidecar<'a> {
         }
         Ok(output)
     }
+
+    /// Ask the kernel to start reading every page these rows touch before the
+    /// gather faults on them one by one (IDXi).
+    ///
+    /// The 12.8 GB sidecar rarely fits the page cache next to the model, so a
+    /// decode token's 16 rows (×3 tensors) are mostly cold pages. Touching them
+    /// serially costs one SSD read each (~0.2 ms × 48 measured); issuing
+    /// `MADV_WILLNEED` for all of them first lets the reads overlap. Purely
+    /// advisory: values read afterwards are the same bytes. Out-of-range rows
+    /// are skipped (the caller validates them).
+    pub fn prefetch(&self, rows: &[i64]) {
+        if !prefetch_enabled() {
+            return;
+        }
+        for &row in rows {
+            if row < 0 || row as usize >= self.rows {
+                continue;
+            }
+            let row = row as usize;
+            willneed(&self.weight[row * 64..row * 64 + 64]);
+            willneed(&self.scales[row * 8..row * 8 + 8]);
+            willneed(&self.biases[row * 8..row * 8 + 8]);
+        }
+    }
 }
+
+/// `LLMH_PLE_PREFETCH=0` disables the sidecar prefetch (A/B kill switch).
+fn prefetch_enabled() -> bool {
+    static FLAG: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *FLAG.get_or_init(|| !matches!(std::env::var("LLMH_PLE_PREFETCH").as_deref(), Ok("0")))
+}
+
+#[cfg(unix)]
+fn willneed(bytes: &[u8]) {
+    const MADV_WILLNEED: i32 = 3;
+    unsafe extern "C" {
+        fn madvise(addr: *mut std::ffi::c_void, len: usize, advice: i32) -> i32;
+        fn getpagesize() -> i32;
+    }
+    static PAGE: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    // SAFETY: getpagesize has no preconditions.
+    let page = *PAGE.get_or_init(|| unsafe { getpagesize() }.max(4096) as usize);
+    let start = bytes.as_ptr() as usize;
+    let aligned = start & !(page - 1);
+    let len = start + bytes.len() - aligned;
+    // SAFETY: the range covers pages of a live read-only mapping (or heap
+    // memory in tests); MADV_WILLNEED is advisory and never changes contents.
+    // Failures are ignored on purpose: the gather simply faults as before.
+    unsafe {
+        madvise(aligned as *mut std::ffi::c_void, len, MADV_WILLNEED);
+    }
+}
+
+#[cfg(not(unix))]
+fn willneed(_bytes: &[u8]) {}
 
 pub struct PleWeights<'a> {
     key_proj: DenseBf16<'a>,
@@ -271,6 +328,14 @@ impl<'a> PleWeights<'a> {
             next_history: ngram.next_history,
             values,
         })
+    }
+
+    /// Start reading the sidecar pages `embedding(ids, previous)` will touch.
+    /// Advisory only (IDXi): no output, no state.
+    pub fn prefetch(&self, ids: &[u32], previous: [i64; PLE_CONTEXT_LEN]) {
+        if let Ok(ngram) = self.constants.rows(ids, previous) {
+            self.sidecar.prefetch(&ngram.rows);
+        }
     }
 
     fn forward_embedding(

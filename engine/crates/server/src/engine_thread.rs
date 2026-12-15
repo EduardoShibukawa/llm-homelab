@@ -4,6 +4,7 @@ use std::sync::{Arc, Mutex, OnceLock, mpsc};
 use std::thread;
 
 use anyhow::{Result, anyhow, ensure};
+use gpu::metal_engine::host_prof;
 use gpu::spec::{SamplerTokenPolicy, SpecLmEngine};
 use model::engine_api::LmEngine;
 use model::sampler::{Sampler, SamplerConfig};
@@ -419,17 +420,28 @@ fn run_job(engine: &mut EngineSlot, job: EngineJob) {
     }
 }
 
+/// IDXi: with `LLMH_HOST_PROF=1`, print the host stage timers of this request.
+fn report_host_prof(label: &str, tokens: usize, decode_started: std::time::Instant) {
+    if host_prof::enabled() {
+        let wall = decode_started.elapsed().as_secs_f64() * 1e3;
+        host_prof::report(&format!("{label} decode_wall={wall:.2}ms"), tokens);
+    }
+}
+
 fn emit_token(
     token: u32,
     request: &GenerationRequest,
     detok: &mut IncrementalDetok,
     events: &tokio_mpsc::Sender<EngineEvent>,
 ) -> Result<()> {
+    let started = std::time::Instant::now();
     let bytes = request.codec.decode_token(token)?;
     let text = detok.push(&bytes)?.unwrap_or_default();
-    events
+    let sent = events
         .blocking_send(EngineEvent::Token(GeneratedToken { id: token, text }))
-        .map_err(|_| anyhow!("stream receiver disconnected"))
+        .map_err(|_| anyhow!("stream receiver disconnected"));
+    host_prof::add_since(host_prof::SRV_EMIT, started);
+    sent
 }
 
 fn generate(
@@ -449,8 +461,11 @@ fn generate(
     let mut generated_ids = Vec::with_capacity(request.max_tokens);
     let mut finish_reason = FinishReason::Length;
 
+    let decode_started = std::time::Instant::now();
     for _ in 0..request.max_tokens {
+        let sample_started = std::time::Instant::now();
         let token = sampler.sample(&logits)? as u32;
+        host_prof::add_since(host_prof::SRV_SAMPLE, sample_started);
         generated_ids.push(token);
 
         if request.stop_token_ids.contains(&token) {
@@ -468,6 +483,7 @@ fn generate(
     }
 
     detok.finish()?;
+    report_host_prof("ar", generated_ids.len(), decode_started);
     let output = GenerationOutput {
         prompt_tokens: request.prompt_ids.len(),
         completion_tokens: generated_ids.len(),
@@ -496,6 +512,7 @@ fn generate_spec(
     let mut generated_ids = Vec::with_capacity(request.max_tokens);
     let mut finish_reason = FinishReason::Length;
 
+    let decode_started = std::time::Instant::now();
     if request.max_tokens > 0 {
         let first_token = policy.sample_initial(&logits)?;
         generated_ids.push(first_token);
@@ -531,6 +548,7 @@ fn generate_spec(
     }
 
     detok.finish()?;
+    report_host_prof("spec", generated_ids.len(), decode_started);
     let output = GenerationOutput {
         prompt_tokens: request.prompt_ids.len(),
         completion_tokens: generated_ids.len(),

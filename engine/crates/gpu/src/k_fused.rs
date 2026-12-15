@@ -68,7 +68,8 @@ pub const fn lm_head_fused_chunks(vocab: usize) -> usize {
 }
 
 /// Independent feature flags for validated V11b fusions and experimental IDXf
-/// deep fusions. Deep fusions remain off in `all_enabled` until their complete
+/// deep fusions. Deep fusions stay off in `all_enabled` (IDXh judge: the 736 candidate
+/// fails v11b_fused P3) until their complete
 /// decode sequence passes the IDXc parity gate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FusionConfig {
@@ -99,7 +100,9 @@ pub struct FusionConfig {
 }
 
 impl FusionConfig {
-    /// Enables every fusion currently validated by the IDXc decode parity gate.
+    /// Production fusion set = V11b validated set. The IDXh 736-dispatch candidate
+    /// (five deep IDXf fusions) fails the v11b_fused P3 gate (rel_l2 6.2e-2 > 5e-3)
+    /// and its speedup was not reproduced by the judge, so it stays off.
     pub const fn all_enabled() -> Self {
         Self {
             gdn_pre: true,
@@ -110,13 +113,13 @@ impl FusionConfig {
             moe_shared: true,
             lm_head_argmax: true,
             index_prep_pool: true,
-            idxf_hc_read_opt: true,
-            idxf_qmv_quad_q4: true,
+            idxf_hc_read_opt: false,
+            idxf_qmv_quad_q4: false,
             idxf_qsa_prep_all: false,
-            idxf_attn_sparse_gate: true,
-            idxf_gdn_rec_norm_gate: true,
+            idxf_attn_sparse_gate: false,
+            idxf_gdn_rec_norm_gate: false,
             idxf_qmv_q8_hc_write: false,
-            idxf_moe_deep: true,
+            idxf_moe_deep: false,
         }
     }
 
