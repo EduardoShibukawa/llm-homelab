@@ -1,9 +1,9 @@
 # Worker IDXm — prefill em lote em produção, inclusive com o indexer (TTFT ~10× menor)
 
-Leia primeiro `docs/tasks/_worker_specs/TIDX-COMMON.md`, `engine/ARCHITECTURE.md` e o estudo prévio `docs/tasks/_worker_reports/IDXm-design.md` (se existir). Base: o checkpoint vigente quando a fatia abrir.
+Leia primeiro `docs/tasks/_worker_specs/TIDX-COMMON.md`, `engine/ARCHITECTURE.md` e o estudo prévio `docs/tasks/_worker_reports/IDXm-design.md` (se existir). Base: tag `pre-IDXm` (commit 254a562, inclui IDXl).
 
 ## Situação
-O servidor faz prefill **token a token** e fica em ~95–100 tok/s de prefill, a mesma velocidade do decode:
+O prefill do servidor fica em ~95–100 tok/s, a mesma velocidade do decode, embora já use o caminho em lote (ver causas abaixo):
 
 | TTFT | MTPLX (referência) | Nosso hoje |
 |---|---|---|
@@ -66,3 +66,9 @@ Não toque em `docs/reference/` nem nos `AGENTS.md` (fatias ARQ).
 - Paridade: gates V12/V17 verdes, testes novos com o indexer e E1(b) pós-prefill nos prompts acima.
 - Pico de memória do servidor em 32K antes e depois, e nenhum SIGKILL em 3 servidores × 4 requests de 32K.
 - Relatório `docs/tasks/_worker_reports/IDXm.md`, doc `docs/benchmarks/2026-12-1x-idxm-batched-prefill.md` e métricas novas (TTFT) em `ratchet_pending/IDXm.json`.
+
+## Notas do coordenador (2026-12-16)
+- A IDXl mudou o probe do `DepthController` (`LLMH_MTP_PROBE_OTHER`); no A/B de decode, registre `drafted/steps` por request (protocolo da IDXl, `docs/benchmarks/2026-12-16-idxl-gpu-variance.md`) e compare dentro da mesma profundidade efetiva.
+- `sudo`/powermetrics não funciona no ambiente do agente; para P-state/potência use `/tmp/idxl/gpufreq.py <csv> 250` (IOReport, sem root).
+- `cargo test --workspace` sempre sob `lockf` (o micro-bench `k_index` falha fora do lock).
+- Maior alavanca esperada: mire o MTPLX (~1.000+ tok/s de prefill), não só o alvo mínimo.
