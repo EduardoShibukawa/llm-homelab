@@ -1,0 +1,69 @@
+{
+  "metrics": [
+    {
+      "name": "IDXl.server_1k_adaptive_tok_s_median6",
+      "file": "docs/tasks/TASK-003-artifacts/bench_IDXl.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "IDXl.server_1k_adaptive_tok_s_median6"
+      ],
+      "direction": "max",
+      "best": 99.3,
+      "eps": 10.0,
+      "informational": true
+    },
+    {
+      "name": "IDXl.server_8k_adaptive_tok_s_median6",
+      "file": "docs/tasks/TASK-003-artifacts/bench_IDXl.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "IDXl.server_8k_adaptive_tok_s_median6"
+      ],
+      "direction": "max",
+      "best": 94.67,
+      "eps": 10.0,
+      "informational": true
+    },
+    {
+      "name": "IDXl.server_32k_adaptive_tok_s_median6",
+      "file": "docs/tasks/TASK-003-artifacts/bench_IDXl.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "IDXl.server_32k_adaptive_tok_s_median6"
+      ],
+      "direction": "max",
+      "best": 94.69,
+      "eps": 10.0,
+      "informational": true
+    },
+    {
+      "name": "IDXl.server_verify_gpu_round_spread_pct_8k",
+      "file": "docs/tasks/TASK-003-artifacts/bench_IDXl.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "IDXl.server_verify_gpu_round_spread_pct_8k"
+      ],
+      "direction": "min",
+      "best": 0.3,
+      "eps": 5.0,
+      "informational": true
+    },
+    {
+      "name": "IDXl.server_lockin_requests_k2",
+      "file": "docs/tasks/TASK-003-artifacts/bench_IDXl.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "IDXl.server_lockin_requests_k2"
+      ],
+      "direction": "min",
+      "best": 3,
+      "eps": 4,
+      "informational": true
+    }
+  ]
+}

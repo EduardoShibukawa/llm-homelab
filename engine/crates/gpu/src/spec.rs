@@ -357,6 +357,13 @@ fn adaptive_depth_enabled() -> bool {
     *FLAG.get_or_init(|| !matches!(std::env::var("LLMH_MTP_ADAPTIVE").as_deref(), Ok("0")))
 }
 
+/// IDXl: the periodic probe refreshes the stalest non-chosen depth
+/// (`LLMH_MTP_PROBE_OTHER=0` restores the IDXj probe of the maximum depth).
+fn probe_other_enabled() -> bool {
+    static FLAG: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *FLAG.get_or_init(|| !matches!(std::env::var("LLMH_MTP_PROBE_OTHER").as_deref(), Ok("0")))
+}
+
 /// IDXj: picks the draft depth `k <= depth` that maximizes expected emitted
 /// tokens per second of step time.
 ///
@@ -376,6 +383,10 @@ pub struct DepthController {
     cost: [f64; MAX_MTP_DEPTH + 1],
     cost_obs: [usize; MAX_MTP_DEPTH + 1],
     steps_since_probe: usize,
+    /// IDXl: step counter and the step at which each `k` was last run, so the
+    /// periodic probe can refresh the stalest non-chosen depth.
+    step: usize,
+    last_run: [usize; MAX_MTP_DEPTH + 1],
 }
 
 impl Default for DepthController {
@@ -386,6 +397,8 @@ impl Default for DepthController {
             cost: [0.0; MAX_MTP_DEPTH + 1],
             cost_obs: [0; MAX_MTP_DEPTH + 1],
             steps_since_probe: 0,
+            step: 0,
+            last_run: [0; MAX_MTP_DEPTH + 1],
         }
     }
 }
@@ -419,10 +432,26 @@ impl DepthController {
                 return k;
             }
         }
+        let best = self.best(max_k);
         if self.steps_since_probe >= Self::PROBE_EVERY {
             self.steps_since_probe = 0;
-            return max_k;
+            if !probe_other_enabled() {
+                return max_k;
+            }
+            // IDXl: probe the depth that has not run for the longest time
+            // (never the current choice). Probing only `max_k` left `cost[1]`
+            // frozen once the controller settled on `max_k`, so one noisy cost
+            // sample (GPU DVFS moves a step by 10–20 %) locked the choice for
+            // the whole server process.
+            return (1..=max_k)
+                .filter(|&k| k != best)
+                .min_by_key(|&k| self.last_run[k])
+                .unwrap_or(max_k);
         }
+        best
+    }
+
+    fn best(&self, max_k: usize) -> usize {
         let mut best = max_k;
         let mut best_rate = f64::MIN;
         for k in 1..=max_k {
@@ -455,6 +484,8 @@ impl DepthController {
         }
         self.cost_obs[k] += 1;
         self.steps_since_probe += 1;
+        self.step += 1;
+        self.last_run[k] = self.step;
     }
 }
 
@@ -3062,6 +3093,31 @@ mod tests {
         }
         // Everything accepted: 3 / 22 > 2 / 18.
         assert_eq!(ctl.choose(2), 2);
+    }
+
+    #[test]
+    fn depth_controller_reprobes_shallow_depth_after_settling_deep() {
+        // IDXl: one inflated k=1 cost sample must not lock k=2 forever.
+        let mut ctl = DepthController::default();
+        for _ in 0..12 {
+            let k = ctl.choose(2);
+            let cost = if k == 1 { 0.030 } else { 0.022 }; // noisy k=1 warm-up
+            ctl.observe(k, k, k, cost);
+        }
+        let mut picked_one = 0;
+        for _ in 0..200 {
+            let k = ctl.choose(2);
+            // Real costs: k=1 18 ms, k=2 23 ms; the first draft is accepted,
+            // the second rejected.
+            ctl.observe(k, 1, k, if k == 2 { 0.023 } else { 0.018 });
+            if k == 1 {
+                picked_one += 1;
+            }
+        }
+        // Both depths emit 2 tokens/step, so k=1 (18 ms) must win once its
+        // stale 30 ms warm-up cost is re-measured. The IDXj probe (always
+        // `max_k`) never re-runs k=1 here and stays on k=2.
+        assert!(picked_one > 150, "k=1 picked {picked_one}/200");
     }
 
     #[test]

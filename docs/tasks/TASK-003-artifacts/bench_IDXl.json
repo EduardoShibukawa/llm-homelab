@@ -1,0 +1,13 @@
+{
+  "slice": "IDXl",
+  "base": "5140c27 (judge-IDXk)",
+  "date": "2026-12-16",
+  "notes": "servidor porta 8115, mediana das 6 medi\u00e7\u00f5es (2 rodadas x N=3) do controlador novo; lock-in = requests com drafted/step > 1,5 em 22",
+  "metrics": {
+    "IDXl.server_1k_adaptive_tok_s_median6": 99.3,
+    "IDXl.server_8k_adaptive_tok_s_median6": 94.67,
+    "IDXl.server_32k_adaptive_tok_s_median6": 94.69,
+    "IDXl.server_verify_gpu_round_spread_pct_8k": 0.3,
+    "IDXl.server_lockin_requests_k2": 3
+  }
+}

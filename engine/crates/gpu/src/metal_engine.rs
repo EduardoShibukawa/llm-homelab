@@ -1393,7 +1393,9 @@ impl MetalEngine {
     /// Clear sequence state while retaining all weights, allocations, and the
     /// pre-resolved decode plan.
     pub fn reset(&mut self) {
-        let _ = self.settle_restore();
+        if let Err(error) = self.settle_restore() {
+            eprintln!("MetalEngine::reset: pending GDN rollback failed: {error:#}");
+        }
         self.history.clear();
         self.pending_verify = None;
         for layer in &mut self.layers {
@@ -1851,7 +1853,9 @@ impl LmEngine for MetalEngine {
 
 impl Drop for MetalEngine {
     fn drop(&mut self) {
-        let _ = self.settle_restore();
+        if let Err(error) = self.settle_restore() {
+            eprintln!("MetalEngine::drop: pending GDN rollback failed: {error:#}");
+        }
         // End every `'static` PLE borrow before `cpu_pack` can release its map.
         self.verify_state = None;
         self.plan = None;

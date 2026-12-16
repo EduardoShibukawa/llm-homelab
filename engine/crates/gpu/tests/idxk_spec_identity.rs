@@ -375,8 +375,31 @@ fn spec_greedy_identity() -> Result<()> {
         }
     }
     println!("IDXk ident total={total:016x}");
+    // The expected hash only covers the default configuration (prompts, depths
+    // and token count). Any LLMH_IDXK_* override skips the comparison.
+    //
+    // To update it: only after a change that is *meant* to alter greedy
+    // output or trunk state (new pack, kernel math, sampling). Run this test on
+    // the base commit and on the new tree with the defaults, check that the
+    // base still prints the old constant, then copy the new tree's
+    // `IDXk ident total=` value here and record both in the slice report.
+    let overridden = ["LLMH_IDXK_PROMPTS", "LLMH_IDXK_DEPTHS", "LLMH_IDXK_TOKENS"]
+        .iter()
+        .any(|k| std::env::var_os(k).is_some());
+    if overridden {
+        println!("IDXk ident: LLMH_IDXK_* override set, expected-hash check skipped");
+    } else {
+        anyhow::ensure!(
+            total == EXPECTED_IDENTITY_TOTAL,
+            "greedy identity hash changed: got {total:016x}, expected {EXPECTED_IDENTITY_TOTAL:016x}"
+        );
+    }
     Ok(())
 }
+
+/// `spec_greedy_identity` total for the default configuration, measured on
+/// `judge-IDXij` (641e117) and IDXk (deferred rollback, both modes).
+const EXPECTED_IDENTITY_TOTAL: u64 = 0x56e7_1f8c_2d52_a7a1;
 
 #[test]
 #[ignore = "GPU + pack; IDXk step decomposition (lockf, release, --test-threads=1)"]

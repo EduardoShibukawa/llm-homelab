@@ -166,13 +166,13 @@
       "frspec_vocab": 65536,
       "informative_absolute": {
         "decode_1k_off_accepted_drafts": 117,
-        "decode_1k_off_drafted": 158,
-        "decode_1k_off_measured": 0.740506329113924,
+        "decode_1k_off_drafted": 162,
+        "decode_1k_off_measured": 0.7712418300653595,
         "decode_1k_off_plan_ref": 0.63,
-        "decode_1k_thinking_high_measured": 0.7486910994764397,
-        "decode_1k_thinking_low_accepted_drafts": 116,
-        "decode_1k_thinking_low_drafted": 154,
-        "decode_1k_thinking_low_measured": 0.7305389221556886,
+        "decode_1k_thinking_high_measured": 0.810126582278481,
+        "decode_1k_thinking_low_accepted_drafts": 117,
+        "decode_1k_thinking_low_drafted": 163,
+        "decode_1k_thinking_low_measured": 0.7450980392156863,
         "decode_1k_thinking_plan_ref": 0.51
       },
       "mtplx_mean_off": 0.7007633816581622,
@@ -323,11 +323,11 @@
       "thinking_low_vs_mtplx_ratio": 0.9683961691704479
     },
     "e_decode_speed": {
-      "ar_off_tok_s": 64.79153609107708,
-      "decode_tok_s_off": 99.1719803895288,
+      "ar_off_tok_s": 66.12448550832735,
+      "decode_tok_s_off": 103.25931270220012,
       "limit_tok_s": 96.0,
       "pass": true,
-      "speedup_over_ar": 1.5306317209415028
+      "speedup_over_ar": 1.5615896578763733
     }
   },
   "on_ac_power": true,
