@@ -310,3 +310,8 @@
 12-15 16:48 T-IDX: AC restaurado 16:48; IDXk liberada para medir a partir de 16:53
 12-15 19:22 T-ARQ: TASK-004 criada (88cb74d); ARQ1 (ARCHITECTURE.md, só doc) despachada para MiniMax (pi), revisão do coordenador
 2026-12-15 19:53 ARQ1 PASS
+12-15 20:00 T-IDX: IDXk worker_done (rollback GDN diferido bit-idêntico, ~0,2 ms/passo fora da GPU; metas não atingidas, A/B dominado pela variância do verify GPU 15,5–21 ms); checkpoint 8da728b tag judge-IDXk; juiz MiniMax em /tmp/tidx-judge-k
+12-15 20:06 T-IDX: owner escolheu investigar a variância da GPU; spec IDXl pronta, despacho após o juiz IDXk liberar a GPU
+12-15 20:27 T-ARQ: ARQ1b (só doc) despachada para MiniMax (pi)
+12-15 20:53 T-IDX: spec IDXm (prefill em lote, TTFT ~10x) na fila após IDXl; estudo prévio IDXm-design (só leitura) despachado para MiniMax
+2026-12-15 21:53 IDXk PASS
