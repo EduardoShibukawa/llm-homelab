@@ -74,8 +74,10 @@ inline float prefill_xor_butterfly(float value) {
 
 /// Ordena os pares (token, expert) por expert, sem atomics e sem readback.
 ///
-/// Estagia `indices` em `uint8_t` na threadgroup memory (até 4096 pares = 4 KB),
-/// faz prefix sum em threadgroup e espalha em ordem estável.
+/// Estagia `indices` em `uint8_t` na threadgroup memory (até 16384 pares = 16 KB,
+/// isto é, chunks de até 2048 linhas; IDXm: era 4096 pares = 512 linhas, e o
+/// chunk de 1024 caía no caminho lento abaixo), faz prefix sum em threadgroup
+/// e espalha em ordem estável. Os dois caminhos produzem a mesma ordem.
 kernel void k_prefill_moe_sort(
     device const uint32_t* indices [[buffer(0)]],
     device uint32_t* token_indices [[buffer(1)]],
@@ -88,10 +90,10 @@ kernel void k_prefill_moe_sort(
     uint expert [[thread_position_in_threadgroup]]) {
     if (expert >= PREFILL_MOE_EXPERTS) return;
     const uint pairs = rows * top_k;
-    threadgroup uint8_t tg_idx[4096];
+    threadgroup uint8_t tg_idx[16384];
     threadgroup uint tg_scan[PREFILL_MOE_EXPERTS];
 
-    if (pairs <= 4096u) {
+    if (pairs <= 16384u) {
         for (uint p = expert; p < pairs; p += PREFILL_MOE_EXPERTS) {
             tg_idx[p] = uint8_t(indices[p]);
         }
@@ -158,6 +160,98 @@ kernel void k_prefill_moe_sort(
             sorted_pos[token * top_k + slot] = destination;
             ++destination;
         }
+    }
+}
+
+/// IDXm — ordenação dos pares (token, expert) em três dispatches paralelos,
+/// com a mesma saída de `k_prefill_moe_sort` (ordem estável por índice de
+/// par), sem atomics. `k_prefill_moe_sort` roda num único threadgroup (um
+/// núcleo); estes usam um threadgroup por expert.
+///
+/// 1. `k_prefill_moe_count`: `counts[e]` = pares com expert `e`.
+kernel void k_prefill_moe_count(
+    device const uint32_t* indices [[buffer(0)]],
+    device uint32_t* counts [[buffer(1)]],
+    constant uint& rows [[buffer(2)]],
+    constant uint& top_k [[buffer(3)]],
+    uint expert [[threadgroup_position_in_grid]],
+    uint tid [[thread_position_in_threadgroup]],
+    uint sg [[simdgroup_index_in_threadgroup]],
+    uint lane [[thread_index_in_simdgroup]]) {
+    threadgroup uint partial[PREFILL_MOE_EXPERTS / PREFILL_SIMD];
+    const uint pairs = rows * top_k;
+    uint count = 0u;
+    for (uint p = tid; p < pairs; p += PREFILL_MOE_EXPERTS) {
+        count += (indices[p] == expert) ? 1u : 0u;
+    }
+    count = simd_sum(count);
+    if (lane == 0u) partial[sg] = count;
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    if (tid == 0u) {
+        uint total = 0u;
+        for (uint i = 0u; i < PREFILL_MOE_EXPERTS / PREFILL_SIMD; ++i) total += partial[i];
+        counts[expert] = total;
+    }
+}
+
+/// 2. `k_prefill_moe_offsets`: soma exclusiva de `counts` (um threadgroup).
+kernel void k_prefill_moe_offsets(
+    device const uint32_t* counts [[buffer(0)]],
+    device uint32_t* offsets [[buffer(1)]],
+    uint expert [[thread_position_in_threadgroup]]) {
+    threadgroup uint tg_scan[PREFILL_MOE_EXPERTS];
+    const uint count = counts[expert];
+    tg_scan[expert] = count;
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    for (uint stride = 1u; stride < PREFILL_MOE_EXPERTS; stride <<= 1u) {
+        const uint val = (expert >= stride) ? tg_scan[expert - stride] : 0u;
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+        tg_scan[expert] += val;
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+    }
+    offsets[expert] = tg_scan[expert] - count;
+}
+
+/// 3. `k_prefill_moe_scatter`: cada threadgroup espalha os pares do seu
+/// expert em ordem crescente de par (rank estável por soma de prefixo).
+kernel void k_prefill_moe_scatter(
+    device const uint32_t* indices [[buffer(0)]],
+    device uint32_t* token_indices [[buffer(1)]],
+    device uint32_t* expert_indices [[buffer(2)]],
+    device uint32_t* sorted_pos [[buffer(3)]],
+    device const uint32_t* offsets [[buffer(4)]],
+    constant uint& rows [[buffer(5)]],
+    constant uint& top_k [[buffer(6)]],
+    uint expert [[threadgroup_position_in_grid]],
+    uint tid [[thread_position_in_threadgroup]],
+    uint sg [[simdgroup_index_in_threadgroup]],
+    uint lane [[thread_index_in_simdgroup]]) {
+    constexpr uint SGS = PREFILL_MOE_EXPERTS / PREFILL_SIMD;
+    threadgroup uint sg_totals[SGS];
+    const uint pairs = rows * top_k;
+    uint running = offsets[expert];
+    for (uint base = 0u; base < pairs; base += PREFILL_MOE_EXPERTS) {
+        const uint pair = base + tid;
+        const uint flag = (pair < pairs && indices[pair] == expert) ? 1u : 0u;
+        const uint before = simd_prefix_exclusive_sum(flag);
+        const uint total = simd_sum(flag);
+        if (lane == 0u) sg_totals[sg] = total;
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+        uint sg_before = 0u;
+        uint block_total = 0u;
+        for (uint i = 0u; i < SGS; ++i) {
+            const uint t = sg_totals[i];
+            sg_before += (i < sg) ? t : 0u;
+            block_total += t;
+        }
+        if (flag != 0u) {
+            const uint destination = running + sg_before + before;
+            token_indices[destination] = pair / top_k;
+            expert_indices[destination] = expert;
+            sorted_pos[pair] = destination;
+        }
+        running += block_total;
+        threadgroup_barrier(mem_flags::mem_threadgroup);
     }
 }
 

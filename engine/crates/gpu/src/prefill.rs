@@ -45,6 +45,10 @@ use crate::pack::{GpuPack, GpuTensor};
 pub const KERNEL_SOURCE: &str = include_str!("../kernels/k_prefill_attn.metal");
 
 pub const KERNEL_MOE_SORT: &str = "k_prefill_moe_sort";
+/// IDXm: ordenação paralela dos pares MoE (contagem, offsets, espalhamento).
+pub const KERNEL_MOE_COUNT: &str = "k_prefill_moe_count";
+pub const KERNEL_MOE_OFFSETS: &str = "k_prefill_moe_offsets";
+pub const KERNEL_MOE_SCATTER: &str = "k_prefill_moe_scatter";
 pub const KERNEL_MOE_COMBINE: &str = "k_prefill_moe_combine";
 pub const KERNEL_GATHER_ROWS: &str = "k_prefill_gather_rows";
 pub const KERNEL_QMV_BATCH_Q4: &str = "k_prefill_qmv_batch_q4";
@@ -70,6 +74,25 @@ pub const KERNEL_ATTENTION_GQA8: &str = "k_prefill_attention_gqa8";
 /// em 1,2188 s, então 1024 é o melhor ponto. A paridade (v12_prefill: 40/40
 /// camadas teacher-forced, P3 E1 e determinismo) foi remedida e passa com 1024.
 pub const PREFILL_CHUNK: usize = 1024;
+
+/// IDXm: maior `kv_len` em que o prefill com indexer usa a atenção densa da
+/// V12 (`k_prefill_attention` guarda os scores em `PREFILL_MAX_KEYS = 2048`
+/// floats de threadgroup). Com até 2.048 tokens visíveis a seleção de 512
+/// blocos de 4 cobre todos os blocos completos: esparso == denso.
+pub const PREFILL_DENSE_MAX_KEYS: usize = 2048;
+
+/// IDXm: chunk efetivo do prefill (`LLMH_PREFILL_CHUNK`, padrão
+/// [`PREFILL_CHUNK`]; aceito em `MIN_BATCH_ROWS..=4096`).
+pub fn prefill_chunk() -> usize {
+    static CHUNK: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *CHUNK.get_or_init(|| {
+        std::env::var("LLMH_PREFILL_CHUNK")
+            .ok()
+            .and_then(|raw| raw.trim().parse::<usize>().ok())
+            .filter(|&rows| (MIN_BATCH_ROWS..=4096).contains(&rows))
+            .unwrap_or(PREFILL_CHUNK)
+    })
+}
 /// Número de experts do tronco.
 pub const NUM_EXPERTS: usize = model::moe_block::NUM_EXPERTS;
 /// Experts por token.
@@ -271,6 +294,10 @@ pub struct PrefillWorkspace {
     pub ple_workspace: PleWorkspace,
     /// Scratch do split-k do `qmm` (f32).
     pub qmm_partials: BufView,
+    /// IDXm: scratch do indexer QSA do chunk (compartilhado pelas camadas
+    /// QSA, que rodam em sequência no mesmo command buffer). `None` sem o
+    /// indexer.
+    pub indexer: Option<crate::k_index::IndexerWorkspace>,
 }
 
 /// Capacidade de arena para um prompt de `rows` tokens.
@@ -280,7 +307,7 @@ pub struct PrefillWorkspace {
 /// do workspace).  Antes alocávamos sempre `PREFILL_CHUNK`, então um prompt de
 /// 200 tokens pagava pelas 1024 linhas (V18).
 pub fn workspace_capacity(rows: usize) -> usize {
-    rows.min(PREFILL_CHUNK).max(MIN_BATCH_ROWS)
+    rows.min(prefill_chunk()).max(MIN_BATCH_ROWS)
 }
 
 impl PrefillWorkspace {
@@ -303,7 +330,27 @@ impl PrefillWorkspace {
             // matrizes estreitas podem pedir até 32 partições, mas possuem
             // bem menos de 8192 colunas.
             qmm_partials: arena.alloc_f32(capacity * 8192)?,
+            indexer: None,
         })
+    }
+
+    /// IDXm: como [`Self::new`], com o scratch do indexer para `capacity`
+    /// linhas, até `max_blocks` blocos no histórico e `top_k` blocos por linha.
+    pub fn with_indexer(
+        arena: &mut Arena,
+        capacity: usize,
+        max_blocks: usize,
+        top_k: usize,
+    ) -> Result<Self> {
+        let mut workspace = Self::new(arena, capacity)?;
+        workspace.indexer = Some(crate::k_index::IndexerWorkspace::new(
+            arena,
+            capacity,
+            max_blocks,
+            &crate::k_index::IndexDims::default(),
+            top_k,
+        )?);
+        Ok(workspace)
     }
 }
 
@@ -577,9 +624,12 @@ pub fn hc_read(
     let mixed = slice_f32(&out.mixed, 0, rows * HIDDEN)?;
 
     k_elem::grouped_rms_norm(rec, hyper, &weights.norm, &normed, HIDDEN, EPS)?;
+    crate::blk_qsa::idxm_stage(rec, 0, rows, "  hc.norm")?;
     dense_matmul_rows(rec, &normed, &weights.down, &mut mix, rows, LOWRANK, flat)?;
+    crate::blk_qsa::idxm_stage(rec, 0, rows, "  hc.down")?;
     down_silu(rec, &mut mix, STREAMS)?;
     dense_matmul_rows(rec, &mix, &weights.up, &gates, rows, flat, LOWRANK)?;
+    crate::blk_qsa::idxm_stage(rec, 0, rows, "  hc.up")?;
     let n_out = rows * HIDDEN;
     rec.dispatch(
         &PipelineKey::new(KERNEL_HC_GATE_MEAN),
@@ -593,8 +643,10 @@ pub fn hc_read(
         DispatchShape::linear(n_out.div_ceil(PREFILL_COMBINE_THREADS), PREFILL_COMBINE_THREADS),
     )?;
     let mut inject = slice_f32(&out.inject, 0, rows * STREAMS)?;
+    crate::blk_qsa::idxm_stage(rec, 0, rows, "  hc.gate_mean")?;
     dense_matmul_rows(rec, &normed, &weights.inject, &mut inject, rows, STREAMS, flat)?;
     inject_gate(rec, &mut inject, STREAMS)?;
+    crate::blk_qsa::idxm_stage(rec, 0, rows, "  hc.inject")?;
     Ok(())
 }
 
@@ -854,6 +906,7 @@ pub fn gdn_layer(
     qmm_project(rec, &weights.in_proj_z, x, partials, &z, rows)?;
     qmm_project(rec, &weights.in_proj_b, x, partials, &b, rows)?;
     qmm_project(rec, &weights.in_proj_a, x, partials, &a, rows)?;
+    crate::blk_qsa::idxm_stage(rec, 0, rows, "gdn.in_proj")?;
 
     // Conv causal sobre T linhas.  Um thread mantém o estado do canal e
     // percorre as linhas em ordem; o estado final fica pronto para o chunk
@@ -933,6 +986,7 @@ pub fn gdn_layer(
         ),
     )?;
 
+    crate::blk_qsa::idxm_stage(rec, 0, rows, "gdn.conv_l2_gates")?;
     // Delta-rule scan: um dispatch, sem barreira global, sequencial em T.
     let y = slice_f32(&ws.y, 0, rows * GDN_VALUE_DIM)?;
     rec.dispatch(
@@ -956,6 +1010,7 @@ pub fn gdn_layer(
         DispatchShape::linear(GDN_VALUE_HEADS * GDN_HEAD_DIM, GDN_REC_THREADS),
     )?;
 
+    crate::blk_qsa::idxm_stage(rec, 0, rows, "gdn.scan")?;
     let normed = slice_f32(&ws.normed, 0, rows * GDN_VALUE_DIM)?;
     k_elem::rms_norm_row(
         rec,
@@ -977,14 +1032,65 @@ pub fn gdn_layer(
         3,
         DispatchShape::linear(gated.elements().div_ceil(GDN_ELEM_THREADS), GDN_ELEM_THREADS),
     )?;
+    crate::blk_qsa::idxm_stage(rec, 0, rows, "gdn.norm_gate")?;
     qmm_project(rec, &weights.out_proj, &gated, partials, out, rows)?;
+    crate::blk_qsa::idxm_stage(rec, 0, rows, "gdn.out_proj")?;
     Ok(())
 }
 
 // ------------------------------------------------------------------ MoE
 
 /// Ordena os pares do router por expert, sem readback.
+///
+/// IDXm: três dispatches com um threadgroup por expert (o `k_prefill_moe_sort`
+/// original roda num threadgroup só, ~1 ms por camada em 1024 linhas). Mesma
+/// saída, bit a bit; `LLMH_IDXM_SERIAL_MOE_SORT=1` volta ao kernel serial.
 fn sort_moe_pairs(rec: &mut Recorder<'_>, ws: &MoeWorkspace, rows: usize) -> Result<()> {
+    static SERIAL: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if *SERIAL.get_or_init(|| std::env::var_os("LLMH_IDXM_SERIAL_MOE_SORT").is_some()) {
+        return sort_moe_pairs_serial(rec, ws, rows);
+    }
+    rec.dispatch(
+        &PipelineKey::new(KERNEL_MOE_COUNT),
+        &[
+            (ws.idx_asc.buffer(), ws.idx_asc.offset()),
+            (ws.counts.buffer(), ws.counts.offset()),
+        ],
+        &[rows as u32, TOP_K as u32],
+        2,
+        DispatchShape::linear(NUM_EXPERTS, NUM_EXPERTS),
+    )?;
+    rec.dispatch(
+        &PipelineKey::new(KERNEL_MOE_OFFSETS),
+        &[
+            (ws.counts.buffer(), ws.counts.offset()),
+            (ws.offsets.buffer(), ws.offsets.offset()),
+        ],
+        &[],
+        2,
+        DispatchShape::linear(1, NUM_EXPERTS),
+    )?;
+    rec.dispatch(
+        &PipelineKey::new(KERNEL_MOE_SCATTER),
+        &[
+            (ws.idx_asc.buffer(), ws.idx_asc.offset()),
+            (ws.token_indices.buffer(), ws.token_indices.offset()),
+            (ws.expert_indices.buffer(), ws.expert_indices.offset()),
+            (ws.sorted_pos.buffer(), ws.sorted_pos.offset()),
+            (ws.offsets.buffer(), ws.offsets.offset()),
+        ],
+        &[rows as u32, TOP_K as u32],
+        5,
+        DispatchShape::linear(NUM_EXPERTS, NUM_EXPERTS),
+    )
+}
+
+/// Ordenação serial original (um threadgroup), mantida para A/B e testes.
+pub(crate) fn sort_moe_pairs_serial(
+    rec: &mut Recorder<'_>,
+    ws: &MoeWorkspace,
+    rows: usize,
+) -> Result<()> {
     rec.dispatch(
         &moe_sort_key(),
         &[
@@ -1166,9 +1272,11 @@ pub fn moe_layer_with_forced_indices(
         NUM_EXPERTS,
         TOP_K,
     )?;
+    crate::blk_qsa::idxm_stage(rec, 0, rows, "moe.router")?;
     // O despacho MLX para T >= 128 é gather_qmm_rhs: ordena por expert e
     // reutiliza cada tile de peso por até 16 pares, sem readback no host.
     sort_moe_pairs(rec, ws, rows)?;
+    crate::blk_qsa::idxm_stage(rec, 0, rows, "moe.sort")?;
     let token_indices = slice_f32(&ws.token_indices, 0, pairs)?;
     let pair_indices = slice_f32(&ws.pair_indices, 0, pairs)?;
     let offsets = slice_f32(&ws.offsets, 0, NUM_EXPERTS)?;
@@ -1184,6 +1292,7 @@ pub fn moe_layer_with_forced_indices(
         &counts,
         &hidden,
     )?;
+    crate::blk_qsa::idxm_stage(rec, 0, rows, "moe.gate_up")?;
     // O down projeta as ativações ordenadas; os índices de token continuam
     // sendo os mesmos pares e só endereçam a saída, nunca a entrada.
     let expert_out = slice_f32(&ws.expert_out, 0, pairs * MOE_HIDDEN)?;
@@ -1197,6 +1306,7 @@ pub fn moe_layer_with_forced_indices(
         &expert_out,
     )?;
 
+    crate::blk_qsa::idxm_stage(rec, 0, rows, "moe.down")?;
     // Shared expert: q8, largura T.
     let shared_gate = slice_f32(&ws.shared_gate, 0, rows * MOE_INTERMEDIATE)?;
     let shared_up = slice_f32(&ws.shared_up, 0, rows * MOE_INTERMEDIATE)?;
@@ -1212,6 +1322,7 @@ pub fn moe_layer_with_forced_indices(
     let gain = slice_f32(&ws.gain, 0, rows)?;
     k_elem::sigmoid(rec, &switch, &gain)?;
 
+    crate::blk_qsa::idxm_stage(rec, 0, rows, "moe.shared")?;
     rec.dispatch(
         &moe_combine_key(),
         &[
@@ -1229,6 +1340,7 @@ pub fn moe_layer_with_forced_indices(
             PREFILL_COMBINE_THREADS,
         ),
     )?;
+    crate::blk_qsa::idxm_stage(rec, 0, rows, "moe.combine")?;
     Ok(())
 }
 
@@ -1382,6 +1494,114 @@ pub fn qsa_layer(
     Ok(())
 }
 
+/// IDXm: interruptores de experimento (`(mlx_proj, sparse_always)`), lidos
+/// uma vez por processo. Não são caminhos de produção.
+fn idxm_experiment_flags() -> (bool, bool) {
+    static FLAGS: std::sync::OnceLock<(bool, bool)> = std::sync::OnceLock::new();
+    *FLAGS.get_or_init(|| {
+        let on = |key: &str| matches!(std::env::var(key).as_deref(), Ok("1"));
+        (on("LLMH_IDXM_EXP_MLX_PROJ"), on("LLMH_IDXM_EXP_SPARSE_ALWAYS"))
+    })
+}
+
+/// IDXm — camada QSA em largura `rows` com o indexer ligado.
+///
+/// Igual a [`qsa_layer`] (projeções `qmm` da V12, normas, RoPE e append do
+/// chunk), trocando só a atenção: o indexer do bloco pooleia os blocos que o
+/// chunk completou, pontua e escolhe o top-k por linha, e a atenção esparsa
+/// lê os blocos escolhidos mais a cauda causal. A projeção `index_qk_proj`
+/// também usa o `qmm` tilado. Antes da IDXm o motor desviava para
+/// `BlkQsa::forward_rows`, cujas projeções caem no `qmm_t` de referência da
+/// V7 (~90 % do tempo do chunk).
+pub fn qsa_layer_sparse(
+    rec: &mut Recorder<'_>,
+    weights: &QsaWeights,
+    block: &mut crate::blk_qsa::BlkQsa,
+    x: &BufView,
+    out: &BufView,
+    ws: &QsaWorkspace,
+    indexer_ws: &crate::k_index::IndexerWorkspace,
+    partials: &BufView,
+    rows: usize,
+) -> Result<()> {
+    ensure!(rows >= MIN_BATCH_ROWS, "prefill QSA esparso: rows {rows} < {MIN_BATCH_ROWS}");
+    let layer = block.layer();
+    let q_projected = slice_f32(&ws.q_projected, 0, rows * NUM_HEADS * 2 * HEAD_DIM)?;
+    let q_raw = slice_f32(&ws.q_raw, 0, rows * NUM_HEADS * HEAD_DIM)?;
+    let gate = slice_f32(&ws.gate, 0, rows * NUM_HEADS * HEAD_DIM)?;
+    let q_normed = slice_f32(&ws.q_normed, 0, rows * NUM_HEADS * HEAD_DIM)?;
+    let q_post = slice_f32(&ws.q_post, 0, rows * NUM_HEADS * HEAD_DIM)?;
+    let k_raw = slice_f32(&ws.k_raw, 0, rows * NUM_KV_HEADS * HEAD_DIM)?;
+    let k_normed = slice_f32(&ws.k_normed, 0, rows * NUM_KV_HEADS * HEAD_DIM)?;
+    let k_post = slice_f32(&ws.k_post, 0, rows * NUM_KV_HEADS * HEAD_DIM)?;
+    let v = slice_f32(&ws.v, 0, rows * NUM_KV_HEADS * HEAD_DIM)?;
+    let attended = slice_f32(&ws.attended, 0, rows * NUM_HEADS * HEAD_DIM)?;
+
+    // IDXm, só para isolar a causa do E1(b) em 32K (desligados por padrão):
+    // `LLMH_IDXM_EXP_MLX_PROJ=1` usa o despacho de projeção do MLX
+    // (`blk_qsa::project`, o do caminho pré-IDXm) e
+    // `LLMH_IDXM_EXP_SPARSE_ALWAYS=1` usa a atenção esparsa também até 2.048 chaves.
+    let (mlx_proj, sparse_always) = idxm_experiment_flags();
+    let proj = |rec: &mut Recorder<'_>, mat: &Qmat, x: &BufView, y: &BufView, rows: usize| {
+        if mlx_proj {
+            crate::blk_qsa::project(rec, mat, x, y, rows)
+        } else {
+            qmm_project(rec, mat, x, partials, y, rows)
+        }
+    };
+    proj(rec, &weights.q_proj, x, &q_projected, rows)?;
+    proj(rec, &weights.k_proj, x, &k_raw, rows)?;
+    proj(rec, &weights.v_proj, x, &v, rows)?;
+    crate::blk_qsa::idxm_stage(rec, layer, rows, "qkv_proj")?;
+    k_attn::split_q_gate(rec, &q_projected, &q_raw, &gate, NUM_HEADS)?;
+    k_elem::rms_norm_row(
+        rec,
+        &q_raw,
+        Some(&weights.q_norm),
+        &q_normed,
+        HEAD_DIM,
+        k_elem::RMS_NORM_EPS,
+    )?;
+    k_elem::rms_norm_row(
+        rec,
+        &k_raw,
+        Some(&weights.k_norm),
+        &k_normed,
+        HEAD_DIM,
+        k_elem::RMS_NORM_EPS,
+    )?;
+
+    let cache = block.cache_mut();
+    let pos0 = cache.len();
+    let tables = k_attn::rope_tables_rows(&(pos0..pos0 + rows).collect::<Vec<_>>());
+    let mut rope = slice_f32(&ws.rope_tables, 0, rows * k_attn::QSA_ROTARY_DIM)?;
+    rope.fill_f32(&tables);
+    k_attn::rope_partial(rec, &q_normed, &q_post, &rope, NUM_HEADS)?;
+    k_attn::rope_partial(rec, &k_normed, &k_post, &rope, NUM_KV_HEADS)?;
+    cache.append(rec, &k_post, &v, rows)?;
+    crate::blk_qsa::idxm_stage(rec, layer, rows, "norm_rope_append")?;
+
+    let project = proj;
+    let kv_len = block.cache().len();
+    if kv_len <= PREFILL_DENSE_MAX_KEYS && !sparse_always {
+        // Até 2.048 tokens visíveis cada linha tem no máximo 512 blocos
+        // completos, todos dentro do top-512: a seleção não muda nada e a
+        // atenção esparsa é a densa. Usa a atenção densa da V12 (a mesma
+        // aritmética do MLX, validada contra o oráculo CPU) e só alimenta o
+        // cache do indexer (pooling dos blocos completados).
+        block.prefill_indexer_pool_only(rec, x, indexer_ws, rows, project)?;
+        let keys = block.cache().keys().clone();
+        let values = block.cache().values().clone();
+        prefill_attention(rec, &q_post, &keys, &values, &attended, pos0, kv_len, rows, &ws.two_pass)?;
+        crate::blk_qsa::idxm_stage(rec, layer, rows, "dense_attn")?;
+    } else {
+        block.prefill_sparse_attention(rec, x, &q_post, &attended, indexer_ws, rows, project)?;
+    }
+    k_attn::qsa_output_gate(rec, &attended, &gate, &attended)?;
+    proj(rec, &weights.o_proj, &attended, out, rows)?;
+    crate::blk_qsa::idxm_stage(rec, layer, rows, "gate_o_proj")
+}
+
 /// Saída da execução teacher-forced de uma camada em lote (Emenda E7.1).
 pub struct TeacherForcedLayerResult {
     /// Saída da camada com roteamento MoE próprio da GPU.
@@ -1408,6 +1628,58 @@ pub fn teacher_forced_layer_e7(
     ids: &[u32],
     forced_idx_asc: Option<&[u32]>,
 ) -> Result<TeacherForcedLayerResult> {
+    teacher_forced_layer_e7_impl(
+        ctx,
+        pipelines,
+        cpu_pack,
+        gpu_pack,
+        layer_index,
+        input,
+        ids,
+        forced_idx_asc,
+        false,
+    )
+}
+
+/// IDXm: como [`teacher_forced_layer_e7`], com a camada QSA pelo caminho em
+/// lote com indexer ([`qsa_layer_sparse`]: `BlkQsa` com indexer anexado e o
+/// scratch do indexer do workspace). Camadas GDN seguem iguais.
+#[allow(clippy::too_many_arguments)]
+pub fn teacher_forced_layer_e7_sparse(
+    ctx: &backend::MetalContext,
+    pipelines: &backend::PipelineCache,
+    cpu_pack: &Pack,
+    gpu_pack: &GpuPack,
+    layer_index: usize,
+    input: &[f32],
+    ids: &[u32],
+    forced_idx_asc: Option<&[u32]>,
+) -> Result<TeacherForcedLayerResult> {
+    teacher_forced_layer_e7_impl(
+        ctx,
+        pipelines,
+        cpu_pack,
+        gpu_pack,
+        layer_index,
+        input,
+        ids,
+        forced_idx_asc,
+        true,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn teacher_forced_layer_e7_impl(
+    ctx: &backend::MetalContext,
+    pipelines: &backend::PipelineCache,
+    cpu_pack: &Pack,
+    gpu_pack: &GpuPack,
+    layer_index: usize,
+    input: &[f32],
+    ids: &[u32],
+    forced_idx_asc: Option<&[u32]>,
+    sparse: bool,
+) -> Result<TeacherForcedLayerResult> {
     let rows = ids.len();
     const FLAT: usize = HIDDEN_SIZE * 4;
     ensure!(
@@ -1416,7 +1688,13 @@ pub fn teacher_forced_layer_e7(
     );
     let mut arena = Arena::new(&ctx.device);
     let mut scratch_arena = Arena::new(&ctx.device);
-    let mut ws = PrefillWorkspace::new(&mut arena, rows)?;
+    let top_k = model::qsa_indexer::IndexerConfig::default().block_topk();
+    let ratio = crate::k_index::IndexDims::default().ratio;
+    let mut ws = if sparse {
+        PrefillWorkspace::with_indexer(&mut arena, rows, rows.div_ceil(ratio), top_k)?
+    } else {
+        PrefillWorkspace::new(&mut arena, rows)?
+    };
     let mut hyper = slice_f32(&ws.hyper, 0, rows * FLAT)?;
     hyper.fill_f32(input);
     let block_out = slice_f32(&ws.block_out, 0, rows * HIDDEN_SIZE)?;
@@ -1450,7 +1728,23 @@ pub fn teacher_forced_layer_e7(
         k_elem::add_rp(&mut rec, &hyper, &ple_out, &hyper)?;
     }
     hc_read(&mut rec, &attn_hc, &hyper, &ws.hc_workspace, &hc_outputs, rows)?;
-    if is_qsa {
+    if is_qsa && sparse {
+        let weights = QsaWeights::open(gpu_pack, layer_index)?;
+        let mut block = crate::blk_qsa::BlkQsa::open(ctx, gpu_pack, layer_index, rows)?;
+        block.attach_indexer_with_capacity(gpu_pack, &mut arena, rows, top_k, 1)?;
+        let indexer_ws = ws.indexer.as_ref().context("workspace sem scratch do indexer")?;
+        qsa_layer_sparse(
+            &mut rec,
+            &weights,
+            &mut block,
+            &hc_outputs.mixed,
+            &block_out,
+            &ws.qsa_workspace,
+            indexer_ws,
+            &ws.qmm_partials,
+            rows,
+        )?;
+    } else if is_qsa {
         let weights = QsaWeights::open(gpu_pack, layer_index)?;
         let mut cache = k_attn::KvCacheGpu::new(ctx, NUM_KV_HEADS, HEAD_DIM, rows)?;
         qsa_layer(
@@ -1723,6 +2017,72 @@ pub fn prefill_batched_all_logits(
 mod tests {
     use super::*;
 
+    /// IDXm: a ordenação paralela dos pares MoE é bit-idêntica à serial
+    /// (`k_prefill_moe_sort`) em vários tamanhos de chunk, inclusive acima de
+    /// 512 linhas (caminho lento do kernel serial) e com experts vazios.
+    #[test]
+    fn idxm_parallel_moe_sort_matches_serial() -> Result<()> {
+        let ctx = match backend::MetalContext::new() {
+            Ok(c) => c,
+            Err(_) => return Ok(()),
+        };
+        let pipelines = crate::metal_engine::pipeline_cache(&ctx)?;
+        for rows in [128usize, 511, 513, 1024, 1151, 2048] {
+            let mut arena = Arena::new(&ctx.device);
+            let ws = MoeWorkspace::new(&mut arena, rows)?;
+            // Router sintético e enviesado (alguns experts vazios, alguns cheios),
+            // top-8 distinto e ascendente por linha, como o `idx_asc` real.
+            let mut state = 0x9e37_79b9u32 ^ rows as u32;
+            let mut idx = Vec::with_capacity(rows * TOP_K);
+            for _ in 0..rows {
+                let mut chosen: Vec<u32> = Vec::with_capacity(TOP_K);
+                while chosen.len() < TOP_K {
+                    state ^= state << 13;
+                    state ^= state >> 17;
+                    state ^= state << 5;
+                    let e = if state % 3 == 0 { state % 16 } else { 32 + state % 200 };
+                    if !chosen.contains(&e) {
+                        chosen.push(e);
+                    }
+                }
+                chosen.sort_unstable();
+                idx.extend_from_slice(&chosen);
+            }
+            let mut idx_asc = slice_f32(&ws.idx_asc, 0, rows * TOP_K)?;
+            fill_u32(&mut idx_asc, &idx)?;
+
+            let read = |view: &BufView, n: usize| -> Vec<u32> {
+                view.as_bytes()[..n * 4]
+                    .chunks_exact(4)
+                    .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+                    .collect()
+            };
+            let snapshot = || {
+                (
+                    read(&ws.token_indices, rows * TOP_K),
+                    read(&ws.expert_indices, rows * TOP_K),
+                    read(&ws.sorted_pos, rows * TOP_K),
+                    read(&ws.offsets, NUM_EXPERTS),
+                    read(&ws.counts, NUM_EXPERTS),
+                )
+            };
+            let mut rec = backend::Recorder::new(&ctx, &pipelines);
+            rec.begin_step()?;
+            sort_moe_pairs_serial(&mut rec, &ws, rows)?;
+            rec.commit_and_wait()?;
+            let serial = snapshot();
+            for view in [&ws.token_indices, &ws.expert_indices, &ws.sorted_pos, &ws.offsets, &ws.counts] {
+                view.clone().as_bytes_mut().fill(0xAB);
+            }
+            rec.begin_step()?;
+            sort_moe_pairs(&mut rec, &ws, rows)?;
+            rec.commit_and_wait()?;
+            let parallel = snapshot();
+            assert_eq!(parallel, serial, "ordenação MoE paralela divergiu em rows={rows}");
+        }
+        Ok(())
+    }
+
     #[test]
     fn constants_match_the_mlx_dispatch_contract() {
         // V17: 512 -> 1024. Só o tamanho do chunk muda; o contrato do dispatch
@@ -1738,6 +2098,9 @@ mod tests {
     fn source_contains_all_prefill_kernels() {
         for name in [
             KERNEL_MOE_SORT,
+            KERNEL_MOE_COUNT,
+            KERNEL_MOE_OFFSETS,
+            KERNEL_MOE_SCATTER,
             KERNEL_MOE_COMBINE,
             KERNEL_DENSE_STEEL,
             KERNEL_DENSE_NARROW_SPLITK,

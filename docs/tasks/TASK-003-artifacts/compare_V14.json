@@ -142,7 +142,7 @@
       "pass": true,
       "ple_history_exact": true,
       "regime": "P3_1pass",
-      "rollback_ms": 0.641,
+      "rollback_ms": 0.7345,
       "rows": 3,
       "state_bit_diffs": 0
     },
@@ -153,7 +153,7 @@
       "pass": true,
       "ple_history_exact": true,
       "regime": "P3_1pass",
-      "rollback_ms": 0.59875,
+      "rollback_ms": 0.638209,
       "rows": 3,
       "state_bit_diffs": 0
     },
@@ -164,7 +164,7 @@
       "pass": true,
       "ple_history_exact": true,
       "regime": "P3_1pass",
-      "rollback_ms": 0.6512920000000001,
+      "rollback_ms": 0.647,
       "rows": 3,
       "state_bit_diffs": 0
     },
@@ -175,7 +175,7 @@
       "pass": true,
       "ple_history_exact": true,
       "regime": "P3_1pass",
-      "rollback_ms": 0.698167,
+      "rollback_ms": 0.599333,
       "rows": 4,
       "state_bit_diffs": 0
     },
@@ -186,7 +186,7 @@
       "pass": true,
       "ple_history_exact": true,
       "regime": "P3_1pass",
-      "rollback_ms": 0.690083,
+      "rollback_ms": 0.689625,
       "rows": 4,
       "state_bit_diffs": 0
     },
@@ -197,7 +197,7 @@
       "pass": true,
       "ple_history_exact": true,
       "regime": "P3_1pass",
-      "rollback_ms": 0.69925,
+      "rollback_ms": 0.684791,
       "rows": 4,
       "state_bit_diffs": 0
     },
@@ -208,7 +208,7 @@
       "pass": true,
       "ple_history_exact": true,
       "regime": "P3_1pass",
-      "rollback_ms": 0.721167,
+      "rollback_ms": 0.638958,
       "rows": 4,
       "state_bit_diffs": 0
     },
@@ -219,7 +219,7 @@
       "pass": true,
       "ple_history_exact": true,
       "regime": "decode_1k_2pass",
-      "rollback_ms": 0.699167,
+      "rollback_ms": 0.680041,
       "rows": 3,
       "state_bit_diffs": 0
     }

@@ -55,6 +55,26 @@ const GROUP_SIZE: usize = 64;
 /// Sub-visão dos primeiros `elements` elementos f32 de `view` (mesmo buffer).
 pub use crate::k_attn::sub_f32 as slice_f32;
 
+/// IDXm diagnostic: `LLMH_IDXM_PROFILE_QSA=1` commits and waits between the
+/// stages of the batched indexer branch and prints the GPU time of each one.
+/// Off by default; never enabled in production measurements.
+pub(crate) fn idxm_profile_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("LLMH_IDXM_PROFILE_QSA").is_some())
+}
+
+pub(crate) fn idxm_stage(rec: &mut Recorder<'_>, layer: usize, rows: usize, label: &str) -> Result<()> {
+    if !idxm_profile_enabled() || rows == 1 {
+        return Ok(());
+    }
+    rec.commit_and_wait()?;
+    eprintln!(
+        "IDXm qsa layer={layer} rows={rows} {label}: gpu={:.3}ms",
+        rec.gpu_seconds().unwrap_or(0.0) * 1e3
+    );
+    rec.begin_step()
+}
+
 /// Uma camada QSA densa com o próprio cache de KV.
 #[derive(Debug, Clone)]
 pub struct BlkQsa {
@@ -154,6 +174,24 @@ impl BlkQsa {
         cap_tokens: usize,
         top_k: usize,
     ) -> Result<()> {
+        let rows = cap_tokens.min(crate::prefill::prefill_chunk()).max(1);
+        self.attach_indexer_with_capacity(pack, arena, cap_tokens, top_k, rows)
+    }
+
+    /// Como [`Self::attach_indexer`], com o scratch do indexer da camada
+    /// dimensionado para `rows_capacity` linhas por passo.
+    ///
+    /// IDXm: o motor anexa com 4 linhas (decode/verify); o prefill em lote usa
+    /// um scratch próprio ([`crate::prefill::PrefillWorkspace::indexer`]) em
+    /// vez de manter `[1024 × n_blocks]` f32 residente em cada camada.
+    pub fn attach_indexer_with_capacity(
+        &mut self,
+        pack: &GpuPack,
+        arena: &mut Arena,
+        cap_tokens: usize,
+        top_k: usize,
+        rows_capacity: usize,
+    ) -> Result<()> {
         ensure!(self.indexer.is_none(), "{}: indexer já anexado", self.prefix);
         let dims = crate::k_index::IndexDims::default();
         let weights = crate::k_index::IndexerWeights::open(pack, self.layer, GROUP_SIZE)
@@ -162,7 +200,7 @@ impl BlkQsa {
             .with_context(|| format!("{}: cache do indexer", self.prefix))?;
         let workspace = crate::k_index::IndexerWorkspace::new(
             arena,
-            cap_tokens.min(1024).max(1),
+            rows_capacity.clamp(1, cap_tokens.max(1)),
             cap_tokens.div_ceil(dims.ratio).max(1),
             &dims,
             top_k,
@@ -208,6 +246,125 @@ impl BlkQsa {
         if let Some(state) = self.indexer.as_mut() {
             state.cache.truncate(tokens);
         }
+    }
+
+    /// IDXm — indexer + atenção esparsa de um chunk do prefill em lote.
+    ///
+    /// Pré-condição: o chunk (`rows` linhas) já foi anexado ao cache KV
+    /// (`cache.len()` inclui as linhas novas), como em [`Self::forward_rows`].
+    /// `x` é a entrada da camada `[rows, 2048]` (fonte do `index_qk_proj`),
+    /// `q_post` as consultas já com norma e RoPE e `attended` a saída
+    /// `[rows, 16, 256]`. `project` é a projeção do indexer: o prefill passa o
+    /// `qmm` tilado da V12, o mesmo das projeções `q/k/v/o` do chunk.
+    pub fn prefill_sparse_attention<P>(
+        &mut self,
+        rec: &mut Recorder<'_>,
+        x: &BufView,
+        q_post: &BufView,
+        attended: &BufView,
+        ws: &crate::k_index::IndexerWorkspace,
+        rows: usize,
+        project: P,
+    ) -> Result<()>
+    where
+        P: FnOnce(&mut Recorder<'_>, &Qmat, &BufView, &BufView, usize) -> Result<()>,
+    {
+        ensure!(rows > 1, "{}: prefill esparso exige rows > 1", self.prefix);
+        let kv_len = self.cache.len();
+        let keys = self.cache.keys().clone();
+        let values = self.cache.values().clone();
+        let state = self
+            .indexer
+            .as_mut()
+            .with_context(|| format!("{}: prefill esparso sem indexer", self.prefix))?;
+        ensure!(
+            rows <= ws.capacity() && ws.top_k() == state.workspace.top_k(),
+            "{}: scratch do prefill incompatível (rows {rows} > {} ou top_k {} != {})",
+            self.prefix,
+            ws.capacity(),
+            ws.top_k(),
+            state.workspace.top_k()
+        );
+        ensure!(
+            state.cache.tokens() + rows == kv_len,
+            "{}: cursor do indexer ({}) + rows ({rows}) != kv_len ({kv_len})",
+            self.prefix,
+            state.cache.tokens()
+        );
+        let mut cache = state.cache.clone();
+        crate::k_index::indexer_step_with(
+            rec,
+            &state.weights,
+            &state.dims,
+            ws,
+            &mut cache,
+            x,
+            rows,
+            project,
+        )
+        .with_context(|| format!("{}: passo do indexer (prefill)", self.prefix))?;
+        state.cache = cache;
+        idxm_stage(rec, self.layer, rows, "indexer_step")?;
+        let args = k_attn::SparseArgs {
+            q: q_post,
+            keys: &keys,
+            values: &values,
+            out: attended,
+            block_ids: ws.ids(),
+            block_valid: ws.valid(),
+            heads: QSA_HEADS,
+            kv_heads: QSA_KV_HEADS,
+            kv_len,
+            rows,
+            top_k: ws.top_k(),
+            ratio: state.dims.ratio,
+        };
+        // Bit-idêntica à `sdpa_sparse_gqa` (teste em `k_index::tests`), ~28 %
+        // mais rápida no chunk de 1024 linhas em 8K.
+        k_attn::sdpa_sparse_gqa_shared(rec, &args)?;
+        idxm_stage(rec, self.layer, rows, "sparse_attn")
+    }
+
+    /// IDXm — só alimenta o cache do indexer com um chunk do prefill em lote
+    /// (chaves cruas + pooling), sem seleção: para quando a atenção do chunk
+    /// é a densa (nenhuma linha passa de 512 blocos completos). Mesma
+    /// pré-condição de [`Self::prefill_sparse_attention`].
+    pub fn prefill_indexer_pool_only<P>(
+        &mut self,
+        rec: &mut Recorder<'_>,
+        x: &BufView,
+        ws: &crate::k_index::IndexerWorkspace,
+        rows: usize,
+        project: P,
+    ) -> Result<()>
+    where
+        P: FnOnce(&mut Recorder<'_>, &Qmat, &BufView, &BufView, usize) -> Result<()>,
+    {
+        let kv_len = self.cache.len();
+        let state = self
+            .indexer
+            .as_mut()
+            .with_context(|| format!("{}: prefill sem indexer", self.prefix))?;
+        ensure!(
+            rows <= ws.capacity() && state.cache.tokens() + rows == kv_len,
+            "{}: cursor do indexer ({}) + rows ({rows}) != kv_len ({kv_len}) ou scratch pequeno",
+            self.prefix,
+            state.cache.tokens()
+        );
+        let mut cache = state.cache.clone();
+        crate::k_index::indexer_pool_only_with(
+            rec,
+            &state.weights,
+            &state.dims,
+            ws,
+            &mut cache,
+            x,
+            rows,
+            project,
+        )
+        .with_context(|| format!("{}: pooling do indexer (prefill)", self.prefix))?;
+        state.cache = cache;
+        idxm_stage(rec, self.layer, rows, "indexer_pool")
     }
 
     /// Abre a camada com o cap denso padrão do MVP (2.048).
@@ -337,6 +494,7 @@ impl BlkQsa {
         project(rec, &self.q_proj, x, &q_projected, rows)?;
         project(rec, &self.k_proj, x, &k_raw, rows)?;
         project(rec, &self.v_proj, x, &v, rows)?;
+        idxm_stage(rec, self.layer, rows, "qkv_proj")?;
 
         // 2. `q_proj` guarda [q | output_gate] por cabeça.
         split_q_gate(rec, &q_projected, &q_raw, &gate, QSA_HEADS)?;
@@ -349,6 +507,7 @@ impl BlkQsa {
 
         // 4. cache de KV (append contíguo, BF16).
         self.cache.append(rec, &k_post, &v, rows)?;
+        idxm_stage(rec, self.layer, rows, "norm_rope_append")?;
 
         // 5. atenção. Os tensores do cache são clonados (barato: Retained +
         //    Arc) para desacoplar o empréstimo de `self` do dispatch.
@@ -375,6 +534,7 @@ impl BlkQsa {
             )
             .with_context(|| format!("{}: passo do indexer", self.prefix))?;
             state.cache = cache;
+            idxm_stage(rec, self.layer, rows, "indexer_step")?;
             let top_k = state.workspace.top_k();
             let args = k_attn::SparseArgs {
                 q: &q_post,
@@ -395,8 +555,10 @@ impl BlkQsa {
             } else {
                 k_attn::sdpa_sparse_gqa(rec, &args)?;
             }
+            idxm_stage(rec, self.layer, rows, "sparse_attn")?;
             qsa_output_gate(rec, &attended, &gate, &attended)?;
             project(rec, &self.o_proj, &attended, out, rows)?;
+            idxm_stage(rec, self.layer, rows, "gate_o_proj")?;
             return Ok(());
         }
 

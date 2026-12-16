@@ -77,6 +77,18 @@ pub const DENSE_CONTEXT: usize = 2048;
 /// Cap longo, disponível com o indexer QSA ligado.
 pub const LONG_CONTEXT: usize = 32768;
 
+/// IDXm: `LLMH_IDXM_LEGACY_QSA=1` volta o prefill em lote com indexer ao
+/// caminho pré-IDXm (`BlkQsa::forward_rows`, projeções do MLX), para A/B.
+/// Lido na abertura do motor (decide também o tamanho do scratch do indexer
+/// por camada), para que testes de A/B possam abrir os dois no mesmo processo.
+pub fn idxm_legacy_qsa_prefill() -> bool {
+    matches!(std::env::var("LLMH_IDXM_LEGACY_QSA").as_deref(), Ok("1"))
+}
+
+/// IDXm: linhas do scratch do indexer por camada fora do prefill em lote
+/// (decode = 1; o verify usa o próprio scratch).
+const INDEXER_STEP_ROWS: usize = 4;
+
 /// O indexer QSA está ligado no processo (`LLMH_QSA_INDEXER=1`)?
 pub fn qsa_indexer_enabled() -> bool {
     matches!(std::env::var("LLMH_QSA_INDEXER").as_deref(), Ok("1"))
@@ -268,6 +280,10 @@ pub struct MetalEngine {
     /// it first (GPU work is ordered on the single queue; host reads are not).
     pending_restore: std::sync::Mutex<Option<InFlightCommandBuffer>>,
     pending_verify: Option<crate::verify::PendingVerify>,
+    /// IDXm: `LLMH_IDXM_LEGACY_QSA=1` na abertura — prefill em lote com
+    /// indexer pelo caminho pré-IDXm (`BlkQsa::forward_rows`, scratch do
+    /// indexer de 1024 linhas por camada). Só para A/B.
+    legacy_indexer_prefill: bool,
 }
 
 impl MetalEngine {
@@ -275,6 +291,7 @@ impl MetalEngine {
     /// build the pre-resolved [`DecodePlan`].
     pub fn open(pack: impl AsRef<Path>) -> Result<Self> {
         let pack_path = pack.as_ref().to_path_buf();
+        let legacy_indexer_prefill = idxm_legacy_qsa_prefill();
         let ctx = MetalContext::new().context("create Metal context")?;
         let gpu_pack = GpuPack::open(&ctx, &pack_path)
             .with_context(|| format!("open aligned GPU pack {}", pack_path.display()))?;
@@ -331,9 +348,20 @@ impl MetalEngine {
                             .with_context(|| format!("open layer {layer} QSA"))?;
                         if qsa_indexer_enabled() {
                             let top_k = model::qsa_indexer::IndexerConfig::default().block_topk();
-                            block
-                                .attach_indexer(&gpu_pack, &mut arena, qsa_cap, top_k)
-                                .with_context(|| format!("indexer da camada {layer}"))?;
+                            if legacy_indexer_prefill {
+                                block.attach_indexer(&gpu_pack, &mut arena, qsa_cap, top_k)
+                            } else {
+                                // Decode (1 linha) e verify; o prefill em lote
+                                // traz o próprio scratch (IDXm).
+                                block.attach_indexer_with_capacity(
+                                    &gpu_pack,
+                                    &mut arena,
+                                    qsa_cap,
+                                    top_k,
+                                    INDEXER_STEP_ROWS,
+                                )
+                            }
+                            .with_context(|| format!("indexer da camada {layer}"))?;
                         }
                         block
                     })
@@ -449,6 +477,7 @@ impl MetalEngine {
             verify_skip_slot0_once: false,
             pending_restore: std::sync::Mutex::new(None),
             pending_verify: None,
+            legacy_indexer_prefill,
         })
     }
 
@@ -576,21 +605,12 @@ impl MetalEngine {
 
         let mut arena = Arena::new(&self.ctx.device);
         let mut scratch_arena = Arena::new(&self.ctx.device);
-        let mut workspace = crate::prefill::PrefillWorkspace::new(
-            &mut arena,
-            crate::prefill::workspace_capacity(ids.len()),
-        )?;
+        let mut workspace = self.new_prefill_workspace(&mut arena, ids.len())?;
 
         let mut offset = 0usize;
         let mut logits = Vec::new();
         while ids.len() - offset >= crate::prefill::MIN_BATCH_ROWS {
-            let remaining = ids.len() - offset;
-            let mut rows = remaining.min(crate::prefill::PREFILL_CHUNK);
-            // Não deixe uma cauda de 1..127 linhas: nesse caso o chunk
-            // anterior recebe essas linhas e a cauda final fica >= 128.
-            if remaining > rows && remaining - rows < crate::prefill::MIN_BATCH_ROWS {
-                rows = remaining - crate::prefill::MIN_BATCH_ROWS;
-            }
+            let rows = self.next_chunk_rows(ids.len() - offset, workspace.capacity);
             let chunk = &ids[offset..offset + rows];
             logits = self.prefill_batched_chunk(
                 chunk,
@@ -608,6 +628,70 @@ impl MetalEngine {
         }
         ensure!(!logits.is_empty(), "prefill batched produziu logits vazios");
         Ok(logits)
+    }
+
+    /// O caminho IDXm (indexer ligado, sem o modo legado) está ativo?
+    fn idxm_sparse_prefill(&self) -> bool {
+        !self.legacy_indexer_prefill
+            && self.layers.iter().any(|layer| {
+                matches!(&layer.attention, Attention::Qsa(block) if block.indexer_enabled())
+            })
+    }
+
+    /// Workspace do prefill em lote para um prompt de `prompt_rows` tokens.
+    ///
+    /// Com o indexer (IDXm), um prompt de até `chunk + MIN_BATCH_ROWS - 1`
+    /// linhas vira um único chunk (sem o chunk de cauda de 128 linhas, que
+    /// custa ~2x por linha), e o scratch do indexer vem junto.
+    fn new_prefill_workspace(
+        &self,
+        arena: &mut Arena,
+        prompt_rows: usize,
+    ) -> Result<crate::prefill::PrefillWorkspace> {
+        let single = crate::prefill::prefill_chunk() + crate::prefill::MIN_BATCH_ROWS - 1;
+        if !self.idxm_sparse_prefill() {
+            return crate::prefill::PrefillWorkspace::new(
+                arena,
+                crate::prefill::workspace_capacity(prompt_rows),
+            );
+        }
+        let capacity = if prompt_rows <= single {
+            prompt_rows.max(crate::prefill::MIN_BATCH_ROWS)
+        } else {
+            crate::prefill::workspace_capacity(prompt_rows)
+        };
+        let (cap_tokens, ratio, top_k) = self
+            .layers
+            .iter()
+            .find_map(|layer| match &layer.attention {
+                Attention::Qsa(block) => block
+                    .indexer_refs()
+                    .map(|refs| (refs.cache.cap_tokens(), refs.dims.ratio, refs.top_k)),
+                Attention::Gdn { .. } => None,
+            })
+            .context("prefill IDXm sem camada QSA com indexer")?;
+        crate::prefill::PrefillWorkspace::with_indexer(
+            arena,
+            capacity,
+            cap_tokens.div_ceil(ratio).max(1),
+            top_k,
+        )
+    }
+
+    /// Linhas do próximo chunk do prefill em lote, dado o que falta.
+    ///
+    /// Nunca deixa uma cauda de 1..127 linhas: ou o restante cabe inteiro no
+    /// workspace (IDXm, prompt curto), ou o chunk anterior cede linhas para
+    /// a cauda ficar com `MIN_BATCH_ROWS`.
+    fn next_chunk_rows(&self, remaining: usize, capacity: usize) -> usize {
+        if remaining <= capacity {
+            return remaining;
+        }
+        let mut rows = remaining.min(crate::prefill::prefill_chunk()).min(capacity);
+        if remaining - rows < crate::prefill::MIN_BATCH_ROWS {
+            rows = remaining - crate::prefill::MIN_BATCH_ROWS;
+        }
+        rows
     }
 
     /// Snapshot somente-leitura do stream final para diagnóstico da V12.
@@ -691,20 +775,13 @@ impl MetalEngine {
 
         let mut arena = Arena::new(&self.ctx.device);
         let mut scratch_arena = Arena::new(&self.ctx.device);
-        let mut workspace = crate::prefill::PrefillWorkspace::new(
-            &mut arena,
-            crate::prefill::workspace_capacity(ids.len()),
-        )?;
+        let mut workspace = self.new_prefill_workspace(&mut arena, ids.len())?;
         let mut hiddens =
             Vec::with_capacity(ids.len().saturating_sub(hidden_from) * DECODER_FLAT_HIDDEN);
         let mut offset = 0usize;
         let mut logits = Vec::new();
         while ids.len() - offset >= crate::prefill::MIN_BATCH_ROWS {
-            let remaining = ids.len() - offset;
-            let mut rows = remaining.min(crate::prefill::PREFILL_CHUNK);
-            if remaining > rows && remaining - rows < crate::prefill::MIN_BATCH_ROWS {
-                rows = remaining - crate::prefill::MIN_BATCH_ROWS;
-            }
+            let rows = self.next_chunk_rows(ids.len() - offset, workspace.capacity);
             let chunk = &ids[offset..offset + rows];
             logits = self.prefill_batched_chunk(chunk, &mut workspace, &mut scratch_arena)?;
             if offset + rows > hidden_from {
@@ -745,6 +822,28 @@ impl MetalEngine {
         self.sync_qsa_cache_lengths();
         ensure!(!logits.is_empty(), "prefill batched produziu logits vazios");
         Ok((logits, hiddens))
+    }
+
+    /// IDXm: cursor e conteúdo do cache do indexer de cada camada QSA
+    /// (`(camada, tokens, blocos, raw[tokens*128], pooled[blocos*128])`).
+    pub fn idxm_indexer_snapshot(&self) -> Vec<(usize, usize, usize, Vec<f32>, Vec<f32>)> {
+        self.settle_restore().expect("pending GDN rollback failed");
+        let mut out = Vec::new();
+        for (layer, item) in self.layers.iter().enumerate() {
+            if let Attention::Qsa(block) = &item.attention
+                && let Some(cache) = block.indexer_cache()
+            {
+                let dim = cache.head_dim();
+                out.push((
+                    layer,
+                    cache.tokens(),
+                    cache.blocks(),
+                    cache.raw().as_f32()[..cache.tokens() * dim].to_vec(),
+                    cache.pooled().as_f32()[..cache.blocks() * dim].to_vec(),
+                ));
+            }
+        }
+        out
     }
 
     /// Snapshot somente-leitura do estado GDN/KV para o gate V12.
@@ -945,6 +1044,7 @@ impl MetalEngine {
             .and_then(|value| value.parse::<usize>().ok())
             .unwrap_or(self.layers.len());
         let profile_layers = std::env::var("LLMH_V12_PROFILE_LAYERS").is_ok();
+        let legacy_indexer_prefill = self.legacy_indexer_prefill;
         let hc_weights: Vec<(crate::prefill::HcWeights, crate::prefill::HcWeights)> = (0..self.layers.len())
             .map(|layer| {
                 Ok((
@@ -967,6 +1067,7 @@ impl MetalEngine {
                     &mut workspace.ple_workspace,
                 )?;
                 k_elem::add_rp(&mut rec, &hyper, &ple_output, &hyper)?;
+                crate::blk_qsa::idxm_stage(&mut rec, layer_index, rows, "ple")?;
             }
 
             let hc_outputs = HcOutputs {
@@ -989,6 +1090,7 @@ impl MetalEngine {
                 &hc_outputs,
                 rows,
             )?;
+            crate::blk_qsa::idxm_stage(&mut rec, layer_index, rows, "hc_read")?;
             let mixed = hc_outputs.mixed.clone();
             let inject = hc_outputs.inject.clone();
             match &mut layer.attention {
@@ -1006,9 +1108,29 @@ impl MetalEngine {
                     )?;
                 }
                 Attention::Qsa(block) => {
-                    if block.indexer_enabled() {
-                        // Indexer ligado: o bloco escolhe os blocos por consulta
-                        // e a atenção lê só eles (mais a cauda incompleta).
+                    if block.indexer_enabled() && !legacy_indexer_prefill {
+                        // IDXm: projeções `qmm` da V12 + indexer + atenção
+                        // esparsa (blocos escolhidos e cauda incompleta).
+                        let weights =
+                            crate::prefill::QsaWeights::open(&self.gpu_pack, layer_index)?;
+                        let indexer_ws = workspace
+                            .indexer
+                            .as_ref()
+                            .context("prefill em lote: workspace sem scratch do indexer")?;
+                        crate::prefill::qsa_layer_sparse(
+                            &mut rec,
+                            &weights,
+                            block,
+                            &mixed,
+                            &block_out,
+                            &workspace.qsa_workspace,
+                            indexer_ws,
+                            &workspace.qmm_partials,
+                            rows,
+                        )?;
+                    } else if block.indexer_enabled() {
+                        // Caminho pré-IDXm (A/B: `LLMH_IDXM_LEGACY_QSA=1`):
+                        // `BlkQsa::forward_rows` com as projeções do MLX.
                         block.forward_rows(
                             &mut rec,
                             &mixed,
@@ -1041,6 +1163,7 @@ impl MetalEngine {
                 &hyper,
                 rows,
             )?;
+            crate::blk_qsa::idxm_stage(&mut rec, layer_index, rows, "hc_write")?;
             if profile_layers {
                 rec.commit_and_wait()?;
                 eprintln!("V12 layer {layer_index} attn: {:.3}s", stage_started.elapsed().as_secs_f64());
@@ -1056,6 +1179,7 @@ impl MetalEngine {
                 &hc_outputs,
                 rows,
             )?;
+            crate::blk_qsa::idxm_stage(&mut rec, layer_index, rows, "hc_read")?;
             let mixed = hc_outputs.mixed.clone();
             let inject = hc_outputs.inject.clone();
             let weights = crate::prefill::MoeWeights::open(&self.gpu_pack, layer_index)?;
@@ -1076,6 +1200,7 @@ impl MetalEngine {
                 &hyper,
                 rows,
             )?;
+            crate::blk_qsa::idxm_stage(&mut rec, layer_index, rows, "hc_write")?;
             if profile_layers {
                 rec.commit_and_wait()?;
                 eprintln!("V12 layer {layer_index} moe: {:.3}s", stage_started.elapsed().as_secs_f64());
@@ -1114,7 +1239,7 @@ impl MetalEngine {
         self.last_gpu_seconds = rec.gpu_seconds();
         self.last_host_prep_ns = 0;
         ensure!(
-            self.last_stats.command_buffers == 1,
+            self.last_stats.command_buffers == 1 || crate::blk_qsa::idxm_profile_enabled(),
             "prefill batched usou {} command buffers",
             self.last_stats.command_buffers
         );

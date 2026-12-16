@@ -1,0 +1,70 @@
+{
+  "pass": false,
+  "rows": [
+    {
+      "batched_prefill_s": 152.506222208,
+      "depth": 0,
+      "drafted": null,
+      "e1b_pass": false,
+      "exact": false,
+      "first_diff": 0,
+      "gen_tokens": 64,
+      "m1_prefill_s": 231.787707125,
+      "mode": "legacy",
+      "prompt": "file:/tmp/idxm/prompts/text16k.txt:16000",
+      "prompt_tokens": 16023,
+      "ref_margin": 0.375,
+      "steps": null,
+      "two_ulp_bf16": 0.25
+    },
+    {
+      "batched_prefill_s": 147.483851291,
+      "depth": 0,
+      "drafted": null,
+      "e1b_pass": false,
+      "exact": false,
+      "first_diff": 16,
+      "gen_tokens": 64,
+      "m1_prefill_s": 232.280226958,
+      "mode": "legacy",
+      "prompt": "file:/tmp/idxm/prompts/code16k.txt:16000",
+      "prompt_tokens": 16023,
+      "ref_margin": 0.5,
+      "steps": null,
+      "two_ulp_bf16": 0.25
+    },
+    {
+      "batched_prefill_s": 296.502352083,
+      "depth": 0,
+      "drafted": null,
+      "e1b_pass": false,
+      "exact": false,
+      "first_diff": 0,
+      "gen_tokens": 64,
+      "m1_prefill_s": 466.989264584,
+      "mode": "legacy",
+      "prompt": "file:/tmp/idxm/prompts/text32k.txt:32000",
+      "prompt_tokens": 32023,
+      "ref_margin": 1.5,
+      "steps": null,
+      "two_ulp_bf16": 0.25
+    },
+    {
+      "batched_prefill_s": 296.316403459,
+      "depth": 0,
+      "drafted": null,
+      "e1b_pass": true,
+      "exact": false,
+      "first_diff": 3,
+      "gen_tokens": 64,
+      "m1_prefill_s": 469.078589584,
+      "mode": "legacy",
+      "prompt": "file:/tmp/idxm/prompts/code32k.txt:32000",
+      "prompt_tokens": 32023,
+      "ref_margin": 0.25,
+      "steps": null,
+      "two_ulp_bf16": 0.25
+    }
+  ],
+  "test": "IDXm.e1b_post_prefill"
+}

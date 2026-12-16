@@ -501,8 +501,15 @@ fn generate_spec(
     request: &GenerationRequest,
     events: &tokio_mpsc::Sender<EngineEvent>,
 ) -> Result<()> {
+    let request_started = std::time::Instant::now();
     engine.reset();
     let logits = engine.prefill(&request.prompt_ids)?;
+    if std::env::var_os("LLMH_V17_TRACE").is_some() {
+        eprintln!(
+            "IDXm server reset+prefill={:.1}ms",
+            request_started.elapsed().as_secs_f64() * 1e3
+        );
+    }
     let mut policy = SamplerTokenPolicy::new(
         request.sampler.clone(),
         &request.prompt_ids,

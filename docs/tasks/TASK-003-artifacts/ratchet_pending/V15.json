@@ -2,40 +2,40 @@
   "informational": {
     "V15.spec.depth_sweep": [
       {
-        "accept_host_ms_per_step": 0.00022324285714285703,
+        "accept_host_ms_per_step": 0.0001902214285714285,
         "acceptance_rate": 0.8214285714285714,
-        "commit_rollback_ms_per_step": 0.007176207142857147,
-        "decode_tok_s_off": 103.63012958692084,
+        "commit_rollback_ms_per_step": 0.007200564285714295,
+        "decode_tok_s_off": 102.53752219887092,
         "depth": 1,
-        "draft_ms_per_step": 1.3210425500000011,
-        "mtp_update_history_ms_per_step": 0.0013148642857142856,
-        "step_ms": 17.573680671428566,
+        "draft_ms_per_step": 1.3304094999999987,
+        "mtp_update_history_ms_per_step": 0.0012863357142857146,
+        "step_ms": 17.761053535714282,
         "tokens_per_step": 1.8214285714285712,
-        "verify_ms_per_step": 16.242047357142855
+        "verify_ms_per_step": 16.431888071428574
       },
       {
-        "accept_host_ms_per_step": 0.0002415663716814159,
+        "accept_host_ms_per_step": 0.0002297433628318583,
         "acceptance_rate": 0.6311111111111111,
-        "commit_rollback_ms_per_step": 0.020918115044247773,
-        "decode_tok_s_off": 103.96786914346636,
+        "commit_rollback_ms_per_step": 0.021240778761061938,
+        "decode_tok_s_off": 101.24691531916451,
         "depth": 2,
-        "draft_ms_per_step": 2.365657814159291,
-        "mtp_update_history_ms_per_step": 0.001633557522123894,
-        "step_ms": 21.702308637168148,
+        "draft_ms_per_step": 2.4010633628318585,
+        "mtp_update_history_ms_per_step": 0.0016059026548672568,
+        "step_ms": 22.285765530973453,
         "tokens_per_step": 2.256637168141593,
-        "verify_ms_per_step": 19.32335475221238
+        "verify_ms_per_step": 19.860304964601777
       },
       {
-        "accept_host_ms_per_step": 0.00037308333333333334,
+        "accept_host_ms_per_step": 0.00031515740740740717,
         "acceptance_rate": 0.45794392523364486,
-        "commit_rollback_ms_per_step": 0.033006944444444436,
-        "decode_tok_s_off": 88.64021094384664,
+        "commit_rollback_ms_per_step": 0.0338113888888889,
+        "decode_tok_s_off": 86.61434460091847,
         "depth": 3,
-        "draft_ms_per_step": 3.3199359259259267,
-        "mtp_update_history_ms_per_step": 0.0012222222222222218,
-        "step_ms": 26.63434142592591,
+        "draft_ms_per_step": 3.3339942407407412,
+        "mtp_update_history_ms_per_step": 0.0011743611111111108,
+        "step_ms": 27.25740627777778,
         "tokens_per_step": 2.361111111111111,
-        "verify_ms_per_step": 23.27866095370369
+        "verify_ms_per_step": 23.887072870370368
       }
     ]
   },
@@ -65,7 +65,7 @@
       ]
     },
     {
-      "best": 103.25931270220012,
+      "best": 100.5343070005007,
       "direction": "max",
       "eps": 0.0,
       "file": "docs/tasks/TASK-003-artifacts/bench_V15.json",

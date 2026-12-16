@@ -1,0 +1,44 @@
+{
+  "cases": [
+    {
+      "batched_s": 0.675373667,
+      "case": "P3",
+      "deterministic": true,
+      "hidden_rel_l2_vs_m1": 0.37289871437180483,
+      "indexer_cursor_equal": true,
+      "logits_rel_l2_vs_m1": 0.3259508677540366,
+      "m1_s": 2.226554833,
+      "m1_top1_margin": 6.25,
+      "pass": true,
+      "tokens": 156,
+      "top1_batched": 2,
+      "top1_m1": 2,
+      "top1_mlx": 2,
+      "worst_indexer_pooled_layer": 39,
+      "worst_indexer_pooled_rel_l2_vs_m1": 0.08054052850811402,
+      "worst_state_label": "layer 32 gdn tensor 0",
+      "worst_state_rel_l2_vs_m1": 0.32512585272430816
+    },
+    {
+      "batched_s": 11.710026458,
+      "case": "prefill_8k",
+      "deterministic": true,
+      "hidden_rel_l2_vs_m1": 0.35995626840441897,
+      "indexer_cursor_equal": true,
+      "logits_rel_l2_vs_m1": 0.34575826560260586,
+      "m1_s": 120.997133667,
+      "m1_top1_margin": 7.375,
+      "pass": true,
+      "tokens": 8079,
+      "top1_batched": 2064,
+      "top1_m1": 2064,
+      "top1_mlx": null,
+      "worst_indexer_pooled_layer": 35,
+      "worst_indexer_pooled_rel_l2_vs_m1": 0.395425070623857,
+      "worst_state_label": "layer 35 qsa_kv tensor 1",
+      "worst_state_rel_l2_vs_m1": 0.8004499953272727
+    }
+  ],
+  "pass": true,
+  "test": "IDXm.indexer_engine_gate"
+}

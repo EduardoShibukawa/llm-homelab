@@ -1,0 +1,22 @@
+{
+  "batched_s": 0.167970375,
+  "chunk": 1024,
+  "deterministic": true,
+  "indexer_cursor_equal": true,
+  "indexer_pooled_rel_l2": 0.0027778863966304705,
+  "indexer_raw_rel_l2": 0.00226867640151497,
+  "kv_keys_rel_l2": 0.0029331212279290263,
+  "kv_values_rel_l2": 0.002367582944129908,
+  "layer": 3,
+  "m1_s": 1.6649868749999999,
+  "max_attended_tokens": 2051,
+  "out_rel_l2_all": 0.0056482615487730755,
+  "out_rel_l2_selection_active": 0.005901671506514122,
+  "out_worst_row_rel_l2": 0.09437403577076621,
+  "pass": true,
+  "selection_rows_mismatched_vs_cpu_oracle": 0,
+  "sparse_attn_oracle_limit": 0.00001,
+  "sparse_attn_vs_f64_oracle_rel_l2": 8.955412193402906e-7,
+  "test": "IDXm.indexer_long_layer",
+  "tokens": 4096
+}

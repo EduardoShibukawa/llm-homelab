@@ -1,0 +1,173 @@
+{
+  "metrics": [
+    {
+      "name": "IDXm.server_1k_ttft_s_median_new",
+      "file": "docs/tasks/TASK-003-artifacts/bench_IDXm.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "IDXm.server_1k_ttft_s_median_new"
+      ],
+      "direction": "min",
+      "best": 1.613,
+      "eps": 0.3,
+      "informational": true
+    },
+    {
+      "name": "IDXm.server_8k_ttft_s_median_new",
+      "file": "docs/tasks/TASK-003-artifacts/bench_IDXm.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "IDXm.server_8k_ttft_s_median_new"
+      ],
+      "direction": "min",
+      "best": 11.687,
+      "eps": 1.5,
+      "informational": true
+    },
+    {
+      "name": "IDXm.server_32k_ttft_s_median_new",
+      "file": "docs/tasks/TASK-003-artifacts/bench_IDXm.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "IDXm.server_32k_ttft_s_median_new"
+      ],
+      "direction": "min",
+      "best": 47.244,
+      "eps": 5.0,
+      "informational": true
+    },
+    {
+      "name": "IDXm.server_1k_decode_tok_s_median_new",
+      "file": "docs/tasks/TASK-003-artifacts/bench_IDXm.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "IDXm.server_1k_decode_tok_s_median_new"
+      ],
+      "direction": "max",
+      "best": 94.82,
+      "eps": 10.0,
+      "informational": true
+    },
+    {
+      "name": "IDXm.server_8k_decode_tok_s_median_new",
+      "file": "docs/tasks/TASK-003-artifacts/bench_IDXm.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "IDXm.server_8k_decode_tok_s_median_new"
+      ],
+      "direction": "max",
+      "best": 88.12,
+      "eps": 10.0,
+      "informational": true
+    },
+    {
+      "name": "IDXm.server_32k_decode_tok_s_median_new",
+      "file": "docs/tasks/TASK-003-artifacts/bench_IDXm.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "IDXm.server_32k_decode_tok_s_median_new"
+      ],
+      "direction": "max",
+      "best": 90.82,
+      "eps": 10.0,
+      "informational": true
+    },
+    {
+      "name": "IDXm.server_peak_footprint_gb_max_new",
+      "file": "docs/tasks/TASK-003-artifacts/bench_IDXm.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "IDXm.server_peak_footprint_gb_max_new"
+      ],
+      "direction": "min",
+      "best": 18.502,
+      "eps": 1.0,
+      "informational": true
+    },
+    {
+      "name": "IDXm.ab2_1k_ttft_s_median_new",
+      "file": "docs/tasks/TASK-003-artifacts/bench_IDXm.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "IDXm.ab2_1k_ttft_s_median_new"
+      ],
+      "direction": "min",
+      "best": 1.378,
+      "eps": 0.3,
+      "informational": true
+    },
+    {
+      "name": "IDXm.ab2_8k_ttft_s_median_new",
+      "file": "docs/tasks/TASK-003-artifacts/bench_IDXm.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "IDXm.ab2_8k_ttft_s_median_new"
+      ],
+      "direction": "min",
+      "best": 11.203,
+      "eps": 1.5,
+      "informational": true
+    },
+    {
+      "name": "IDXm.ab2_1k_ttft_ratio_new_over_base",
+      "file": "docs/tasks/TASK-003-artifacts/bench_IDXm.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "IDXm.ab2_1k_ttft_ratio_new_over_base"
+      ],
+      "direction": "min",
+      "best": 0.149,
+      "eps": 0.03,
+      "informational": true
+    },
+    {
+      "name": "IDXm.ab2_8k_ttft_ratio_new_over_base",
+      "file": "docs/tasks/TASK-003-artifacts/bench_IDXm.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "IDXm.ab2_8k_ttft_ratio_new_over_base"
+      ],
+      "direction": "min",
+      "best": 0.161,
+      "eps": 0.03,
+      "informational": true
+    },
+    {
+      "name": "IDXm.server_32k_ttft_ratio_new_over_base",
+      "file": "docs/tasks/TASK-003-artifacts/bench_IDXm.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "IDXm.server_32k_ttft_ratio_new_over_base"
+      ],
+      "direction": "min",
+      "best": 0.158,
+      "eps": 0.03,
+      "informational": true
+    },
+    {
+      "name": "IDXm.mtp_seed_1k_gpu_ms_batched",
+      "file": "docs/tasks/TASK-003-artifacts/bench_IDXm.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "IDXm.mtp_seed_1k_gpu_ms_batched"
+      ],
+      "direction": "min",
+      "best": 35.0,
+      "eps": 10.0,
+      "informational": true
+    }
+  ]
+}

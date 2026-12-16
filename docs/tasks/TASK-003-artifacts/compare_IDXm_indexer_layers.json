@@ -1,0 +1,100 @@
+{
+  "layers": [
+    {
+      "cpu_rel_l2": 0.0006272872273048555,
+      "cpu_vs_mlx_rel_l2": 0.00007561014375468112,
+      "deterministic": true,
+      "layer": 3,
+      "mlx_limit": 0.01,
+      "mlx_rel_l2": 0.0006264775390191008,
+      "pass": true
+    },
+    {
+      "cpu_rel_l2": 0.00026142747274701477,
+      "cpu_vs_mlx_rel_l2": 0.0002856747575492353,
+      "deterministic": true,
+      "layer": 7,
+      "mlx_limit": 0.01,
+      "mlx_rel_l2": 0.00011517667350171872,
+      "pass": true
+    },
+    {
+      "cpu_rel_l2": 0.0,
+      "cpu_vs_mlx_rel_l2": 0.0001560516216479413,
+      "deterministic": true,
+      "layer": 11,
+      "mlx_limit": 0.01,
+      "mlx_rel_l2": 0.0001560516216479413,
+      "pass": true
+    },
+    {
+      "cpu_rel_l2": 0.00008436525654265348,
+      "cpu_vs_mlx_rel_l2": 0.00010345179989617929,
+      "deterministic": true,
+      "layer": 15,
+      "mlx_limit": 0.01,
+      "mlx_rel_l2": 0.00005987302794527723,
+      "pass": true
+    },
+    {
+      "cpu_rel_l2": 0.00031011274444832913,
+      "cpu_vs_mlx_rel_l2": 0.00031011391599996814,
+      "deterministic": true,
+      "layer": 19,
+      "mlx_limit": 0.01,
+      "mlx_rel_l2": 0.0,
+      "pass": true
+    },
+    {
+      "cpu_rel_l2": 0.0002188499419089087,
+      "cpu_vs_mlx_rel_l2": 0.0006609123925957318,
+      "deterministic": true,
+      "layer": 23,
+      "mlx_limit": 0.01,
+      "mlx_rel_l2": 0.0006784583116882462,
+      "pass": true
+    },
+    {
+      "cpu_rel_l2": 0.00008428451137774345,
+      "cpu_vs_mlx_rel_l2": 0.0001306704301298955,
+      "deterministic": true,
+      "layer": 27,
+      "mlx_limit": 0.01,
+      "mlx_rel_l2": 0.00009985430581466492,
+      "pass": true
+    },
+    {
+      "cpu_rel_l2": 0.0,
+      "cpu_vs_mlx_rel_l2": 0.0001112955165218954,
+      "deterministic": true,
+      "layer": 31,
+      "mlx_limit": 0.01,
+      "mlx_rel_l2": 0.0001112955165218954,
+      "pass": true
+    },
+    {
+      "cpu_rel_l2": 0.00013155648431340466,
+      "cpu_vs_mlx_rel_l2": 0.00006851078784599053,
+      "deterministic": true,
+      "layer": 35,
+      "mlx_limit": 0.01,
+      "mlx_rel_l2": 0.00012213722483196492,
+      "pass": true
+    },
+    {
+      "cpu_rel_l2": 0.00008127252425769027,
+      "cpu_vs_mlx_rel_l2": 0.00016410776930860142,
+      "deterministic": true,
+      "layer": 39,
+      "mlx_limit": 0.01,
+      "mlx_rel_l2": 0.00018312996003512147,
+      "pass": true
+    }
+  ],
+  "limits": {
+    "cpu_rel_l2": 0.002,
+    "mlx_rel_l2": 0.01
+  },
+  "pass": true,
+  "test": "IDXm.indexer_layer_parity"
+}

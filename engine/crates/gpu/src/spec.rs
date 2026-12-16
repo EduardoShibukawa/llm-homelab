@@ -71,6 +71,142 @@ const EMBED_BASE: &str = "language_model.model.embed_tokens";
 /// então entre `cap - slack` e `cap` tokens recentes (com RoPE absoluto).
 pub const MTP_WINDOW_SLACK: usize = 512;
 
+/// IDXm: linhas de histórico por command buffer na semeadura do prefill.
+/// Cada linha usa o mesmo plano capturado da história (bit-idêntico ao laço
+/// de `MAX_MTP_DEPTH` linhas), só com o staging próprio; com 64 linhas a
+/// semeadura de 1.536 linhas faz 24 esperas em vez de 512.
+const MTP_SEED_SLOTS: usize = 64;
+/// IDXm: rows per command buffer of the batched MTP seed ([`SeedBatch`]).
+const MTP_SEED_BATCH_ROWS: usize = 128;
+/// IDXm: `k_mtp_rms_norm_shifted` with one threadgroup per row (same body,
+/// same reduction order per row, so bit-identical to the single-row kernel).
+const KERNEL_IDXM_MTP_RMS_NORM_ROWS: &str = "k_idxm_mtp_rms_norm_shifted_rows";
+const IDXM_SEED_KERNEL_SOURCE: &str = r#"
+kernel void k_idxm_mtp_rms_norm_shifted_rows(
+    device const float*    x_all     [[buffer(0)]],
+    device const uint32_t* weight    [[buffer(1)]],
+    device float*          y_all     [[buffer(2)]],
+    constant uint&         width     [[buffer(3)]],
+    constant uint&         n_threads [[buffer(4)]],
+    constant float&        eps       [[buffer(5)]],
+    uint row  [[threadgroup_position_in_grid]],
+    uint tid  [[thread_position_in_threadgroup]],
+    uint sgid [[simdgroup_index_in_threadgroup]],
+    uint lane [[thread_index_in_simdgroup]])
+{
+    device const float* x = x_all + (size_t)row * width;
+    device float* y = y_all + (size_t)row * width;
+    threadgroup float tree[32];
+    if (tid < 32u) tree[tid] = 0.0f;
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+
+    float acc = 0.0f;
+    for (uint start = tid * 4u; start < width; start += n_threads * 4u) {
+        #pragma unroll
+        for (uint i = 0u; i < 4u; ++i) {
+            const uint index = start + i;
+            if (index < width) {
+                const float value = x[index];
+                acc = fma(value, value, acc);
+            }
+        }
+    }
+    const float partial = simd_sum(acc);
+    if (lane == 0u) tree[sgid] = partial;
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    if (tid < 32u) {
+        float value = tree[tid];
+        #pragma unroll
+        for (uint offset = 1u; offset < 32u; offset <<= 1) {
+            value += simd_shuffle_xor(value, offset);
+        }
+        if (tid == 0u) tree[0] = value;
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+
+    const float inverse = 1.0f / sqrt(tree[0] / (float)width + eps);
+    for (uint i = tid; i < width; i += n_threads) {
+        const float scaled = mtp_round_bf16(x[i] * inverse);
+        const float shifted = mtp_round_bf16(mtp_bf16_element(weight, i) + 1.0f);
+        y[i] = mtp_round_bf16(scaled * shifted);
+    }
+}
+"#;
+
+/// IDXm: `LLMH_IDXM_MTP_SEED_PLAN=1` returns the prefill MTP seed to the
+/// per-row history plans (pre-batched path).
+fn idxm_mtp_seed_plan() -> bool {
+    static FLAG: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *FLAG.get_or_init(|| std::env::var("LLMH_IDXM_MTP_SEED_PLAN").is_ok_and(|v| v == "1"))
+}
+
+/// IDXm: weights + row-batched buffers for seeding the MTP KV cache after
+/// the trunk prefill. Only the stages whose per-row result does not depend on
+/// the row count run batched (embed, row norms, Steel `fc_hidden`, elementwise,
+/// k norm/RoPE/append); `fc_embedding` (GEMV at M=1), the HC read (GEMV at
+/// M=1) and the k/v projections (qmv) run per row, so the cache is
+/// bit-identical to the per-row history plan.
+struct SeedBatch {
+    rows: usize,
+    embed_weight: GpuTensor,
+    embed_scales: GpuTensor,
+    embed_biases: GpuTensor,
+    pre_fc_norm_hidden: GpuTensor,
+    pre_fc_norm_embedding: GpuTensor,
+    fc_hidden: GpuTensor,
+    fc_embedding: GpuTensor,
+    k_proj: Qmat,
+    v_proj: Qmat,
+    k_norm: GpuTensor,
+    attn_hc: HcBlock,
+    widened: BufView,
+    tokens: BufView,
+    rope: BufView,
+    embedded: BufView,
+    hidden_norm: BufView,
+    embedding_norm: BufView,
+    hidden_proj: BufView,
+    embedding_proj: BufView,
+    embedding_tile: BufView,
+    hyper: BufView,
+    mixed: BufView,
+    k_raw: BufView,
+    k_normed: BufView,
+    k_post: BufView,
+    v: BufView,
+    hc_ws: Vec<HcWorkspace>,
+}
+
+/// View of row `row` (`width` f32/u32 elements) of a row-major buffer.
+fn seed_row(view: &BufView, row: usize, width: usize) -> BufView {
+    let mut slice = view.clone();
+    let esize = view.len_bytes() / view.elements().max(1);
+    slice.rebind(view.offset() + row * width * esize, width, esize);
+    slice
+}
+
+fn dispatch_shifted_rms_norm_rows(
+    rec: &mut Recorder<'_>,
+    x: &BufView,
+    weight: &GpuTensor,
+    y: &BufView,
+    width: usize,
+    rows: usize,
+) -> Result<()> {
+    let threads = (width / 4).min(PREPARE_THREADS_MAX).next_multiple_of(32);
+    rec.dispatch(
+        &PipelineKey::new(KERNEL_IDXM_MTP_RMS_NORM_ROWS),
+        &[
+            (x.buffer(), x.offset()),
+            (weight.buffer(), weight.offset),
+            (y.buffer(), y.offset()),
+        ],
+        &[width as u32, threads as u32, MTP_RMS_NORM_EPS.to_bits()],
+        3,
+        DispatchShape::linear(rows, threads),
+    )
+}
+
 /// Cap do cache KV da cabeça MTP (`LLMH_MTP_KV_CAP`, padrão
 /// [`MAX_CONTEXT`] = 2.048). Valores maiores trocam memória/tempo de semeadura
 /// por janela de atenção maior (até 32.768).
@@ -1647,6 +1783,13 @@ struct FastMtp {
 
     /// Pre-resolved plans for `0..MAX_MTP_DEPTH` history rows and `0..MAX_MTP_DEPTH` chained drafts.
     hist_plans: Vec<PlanPair>,
+    /// IDXm: staging + history plans for `MTP_SEED_SLOTS` rows per CB (prefill seeding).
+    seed_widened: Vec<BufView>,
+    seed_token: Vec<BufView>,
+    seed_rope: Vec<BufView>,
+    seed_plans: Vec<PlanPair>,
+    /// IDXm: batched prefill seed (default; see [`SeedBatch`]).
+    seed_batch: SeedBatch,
     draft_plans: Vec<PlanPair>,
     vocab: usize,
     frspec_vocab: usize,
@@ -1655,7 +1798,12 @@ struct FastMtp {
 
 impl FastMtp {
     fn build(ctx: &MetalContext, pack: &GpuPack) -> Result<Self> {
-        let source = format!("{}\n{}", mtp::kernel_source(), FRSPEC_KERNEL_SOURCE);
+        let source = format!(
+            "{}\n{}\n{}",
+            mtp::kernel_source(),
+            FRSPEC_KERNEL_SOURCE,
+            IDXM_SEED_KERNEL_SOURCE
+        );
         let pipelines =
             PipelineCache::new(ctx, &source).context("compile FastMtp + FRSpec Metal library")?;
         let mut arena = Arena::new(&ctx.device);
@@ -1706,7 +1854,53 @@ impl FastMtp {
             hist_widened.push(arena.alloc_f32(MTP_WIDENED)?);
             hist_token.push(arena.alloc(1, ElementType::U32)?);
         }
+        let mut seed_widened = Vec::with_capacity(MTP_SEED_SLOTS);
+        let mut seed_token = Vec::with_capacity(MTP_SEED_SLOTS);
+        let mut seed_rope = Vec::with_capacity(MTP_SEED_SLOTS);
+        for _ in 0..MTP_SEED_SLOTS {
+            seed_widened.push(arena.alloc_f32(MTP_WIDENED)?);
+            seed_token.push(arena.alloc(1, ElementType::U32)?);
+            seed_rope.push(arena.alloc_f32(QSA_ROTARY_DIM)?);
+        }
         let draft0_widened = arena.alloc_f32(MTP_WIDENED)?;
+        let seed_batch = {
+            let b = MTP_SEED_BATCH_ROWS;
+            let kv = QSA_KV_HEADS * QSA_HEAD_DIM;
+            let mut hc_ws = Vec::with_capacity(b);
+            for _ in 0..b {
+                hc_ws.push(HcWorkspace::new(&mut arena, 1, MTP_HIDDEN, MTP_STREAMS, 256)?);
+            }
+            SeedBatch {
+                rows: b,
+                embed_weight: embed_weight.clone(),
+                embed_scales: embed_scales.clone(),
+                embed_biases: embed_biases.clone(),
+                pre_fc_norm_hidden: pre_fc_norm_hidden.clone(),
+                pre_fc_norm_embedding: pre_fc_norm_embedding.clone(),
+                fc_hidden: fc_hidden.clone(),
+                fc_embedding: fc_embedding.clone(),
+                k_proj: k_proj.clone(),
+                v_proj: v_proj.clone(),
+                k_norm: k_norm.clone(),
+                attn_hc: attn_hc.clone(),
+                widened: arena.alloc_f32(b * MTP_WIDENED)?,
+                tokens: arena.alloc(b, ElementType::U32)?,
+                rope: arena.alloc_f32(b * QSA_ROTARY_DIM)?,
+                embedded: arena.alloc_f32(b * MTP_HIDDEN)?,
+                hidden_norm: arena.alloc_f32(b * MTP_WIDENED)?,
+                embedding_norm: arena.alloc_f32(b * MTP_HIDDEN)?,
+                hidden_proj: arena.alloc_f32(b * MTP_WIDENED)?,
+                embedding_proj: arena.alloc_f32(b * MTP_HIDDEN)?,
+                embedding_tile: arena.alloc_f32(b * MTP_WIDENED)?,
+                hyper: arena.alloc_f32(b * MTP_WIDENED)?,
+                mixed: arena.alloc_f32(b * MTP_HIDDEN)?,
+                k_raw: arena.alloc_f32(b * kv)?,
+                k_normed: arena.alloc_f32(b * kv)?,
+                k_post: arena.alloc_f32(b * kv)?,
+                v: arena.alloc_f32(b * kv)?,
+                hc_ws,
+            }
+        };
         let mut draft_tokens = Vec::with_capacity(MAX_MTP_DEPTH + 1);
         for _ in 0..=MAX_MTP_DEPTH {
             draft_tokens.push(arena.alloc(1, ElementType::U32)?);
@@ -2040,6 +2234,16 @@ impl FastMtp {
             }
         }
 
+        let seed_plans: Vec<PlanPair> = (0..MTP_SEED_SLOTS)
+            .map(|i| {
+                hist_base.clone_with_swaps(&[
+                    (&hist_widened[0], &seed_widened[i]),
+                    (&hist_token[0], &seed_token[i]),
+                    (&rope_slots[0], &seed_rope[i]),
+                ])
+            })
+            .collect();
+
         // Capture base draft plan on depth 0 and clone chained slots for depths 1..MAX_MTP_DEPTH.
         let draft_base = capture_mtp(
             &draft0_widened,
@@ -2086,6 +2290,11 @@ impl FastMtp {
             hyper_a,
             logits,
             hist_plans,
+            seed_widened,
+            seed_token,
+            seed_rope,
+            seed_plans,
+            seed_batch,
             draft_plans,
             vocab,
             frspec_vocab,
@@ -2169,6 +2378,15 @@ impl FastMtp {
             tokens.len() * MTP_WIDENED,
             widened_rows.len()
         );
+        if tokens.len() > MAX_MTP_DEPTH && self.cache.len() + tokens.len() <= self.cache.cap() {
+            // Sem descarte da janela: o laço de `MAX_MTP_DEPTH` linhas nunca
+            // chamaria `shift_front`, então agrupar mais linhas por CB não
+            // muda o conteúdo do cache.
+            if idxm_mtp_seed_plan() {
+                return self.seed_history_rows(ctx, widened_rows, tokens);
+            }
+            return self.seed_history_batched(ctx, widened_rows, tokens);
+        }
         let mut total_gpu_s = 0.0f64;
         let mut have_gpu = false;
         let mut offset = 0usize;
@@ -2204,6 +2422,245 @@ impl FastMtp {
             }
             self.cache.set_len(base_pos + chunk)?;
             offset += chunk;
+        }
+        Ok(have_gpu.then_some(total_gpu_s))
+    }
+
+    /// IDXm: [`Self::update_history_batch`] em grupos de `MTP_SEED_SLOTS`
+    /// linhas por command buffer, com o mesmo plano por linha. Exige que o
+    /// lote caiba no cache sem descarte.
+    fn seed_history_rows(
+        &mut self,
+        ctx: &MetalContext,
+        widened_rows: &[f32],
+        tokens: &[u32],
+    ) -> Result<Option<f64>> {
+        ensure!(
+            self.cache.len() + tokens.len() <= self.cache.cap(),
+            "FastMtp seed: {} + {} linhas passam do cap {}",
+            self.cache.len(),
+            tokens.len(),
+            self.cache.cap()
+        );
+        let mut total_gpu_s = 0.0f64;
+        let mut have_gpu = false;
+        let mut offset = 0usize;
+        while offset < tokens.len() {
+            let chunk = (tokens.len() - offset).min(MTP_SEED_SLOTS);
+            let base_pos = self.cache.len();
+            for i in 0..chunk {
+                let row = offset + i;
+                self.seed_widened[i]
+                    .fill_f32(&widened_rows[row * MTP_WIDENED..(row + 1) * MTP_WIDENED]);
+                self.seed_token[i].as_bytes_mut()[..4].copy_from_slice(&tokens[row].to_le_bytes());
+                let rope = *self.rope_row(base_pos + i)?;
+                self.seed_rope[i].fill_f32(&rope);
+            }
+            let gpu_s = autoreleasepool(|_| -> Result<Option<f64>> {
+                let mut rec = Recorder::new_concurrent(ctx, &self.pipelines);
+                rec.set_unretained_references(true);
+                rec.begin_step()?;
+                for i in 0..chunk {
+                    if i > 0 {
+                        rec.memory_barrier()?;
+                    }
+                    let plan = self.seed_plans[i].select_mut(base_pos + i);
+                    rec.replay_resolved(&plan.dispatches)?;
+                }
+                rec.commit_and_wait()?;
+                Ok(rec.gpu_seconds())
+            })?;
+            if let Some(s) = gpu_s {
+                total_gpu_s += s;
+                have_gpu = true;
+            }
+            self.cache.set_len(base_pos + chunk)?;
+            offset += chunk;
+        }
+        Ok(have_gpu.then_some(total_gpu_s))
+    }
+
+    /// IDXm: batched prefill seed of the MTP KV cache, `MTP_SEED_BATCH_ROWS`
+    /// rows per command buffer. Each batch is captured stage by stage and
+    /// scheduled with `schedule_concurrent` (per-row stages have no mutual
+    /// dependencies); stages are separated by full memory barriers because
+    /// the scheduler tracks hazards by exact `(buffer, offset)` and the
+    /// batched and per-row stages use different views of the same buffers.
+    fn seed_history_batched(
+        &mut self,
+        ctx: &MetalContext,
+        widened_rows: &[f32],
+        tokens: &[u32],
+    ) -> Result<Option<f64>> {
+        ensure!(
+            self.cache.len() + tokens.len() <= self.cache.cap(),
+            "FastMtp seed: {} + {} linhas passam do cap {}",
+            self.cache.len(),
+            tokens.len(),
+            self.cache.cap()
+        );
+        let kv = QSA_KV_HEADS * QSA_HEAD_DIM;
+        let mut total_gpu_s = 0.0f64;
+        let mut have_gpu = false;
+        let mut offset = 0usize;
+        let mut rope_rows: Vec<f32> = Vec::with_capacity(self.seed_batch.rows * QSA_ROTARY_DIM);
+        while offset < tokens.len() {
+            let n = (tokens.len() - offset).min(self.seed_batch.rows);
+            let base_pos = self.cache.len();
+            rope_rows.clear();
+            for i in 0..n {
+                rope_rows.extend_from_slice(self.rope_row(base_pos + i)?);
+            }
+            let Self {
+                pipelines,
+                cache,
+                seed_batch: sb,
+                ..
+            } = self;
+            let widened = sub_f32(&sb.widened, n * MTP_WIDENED)?;
+            let mut widened_fill = widened.clone();
+            widened_fill.fill_f32(&widened_rows[offset * MTP_WIDENED..(offset + n) * MTP_WIDENED]);
+            let mut tok = sub_f32(&sb.tokens, n)?;
+            {
+                let dst = tok.as_bytes_mut();
+                for (i, &id) in tokens[offset..offset + n].iter().enumerate() {
+                    dst[i * 4..(i + 1) * 4].copy_from_slice(&id.to_le_bytes());
+                }
+            }
+            let mut rope = sub_f32(&sb.rope, n * QSA_ROTARY_DIM)?;
+            rope.fill_f32(&rope_rows);
+            let embedded = sub_f32(&sb.embedded, n * MTP_HIDDEN)?;
+            let hidden_norm = sub_f32(&sb.hidden_norm, n * MTP_WIDENED)?;
+            let embedding_norm = sub_f32(&sb.embedding_norm, n * MTP_HIDDEN)?;
+            let hidden_proj = sub_f32(&sb.hidden_proj, n * MTP_WIDENED)?;
+            let embedding_proj = sub_f32(&sb.embedding_proj, n * MTP_HIDDEN)?;
+            let embedding_tile = sub_f32(&sb.embedding_tile, n * MTP_WIDENED)?;
+            let hyper = sub_f32(&sb.hyper, n * MTP_WIDENED)?;
+            let mixed = sub_f32(&sb.mixed, n * MTP_HIDDEN)?;
+            let k_raw = sub_f32(&sb.k_raw, n * kv)?;
+            let k_normed = sub_f32(&sb.k_normed, n * kv)?;
+            let k_post = sub_f32(&sb.k_post, n * kv)?;
+            let v = sub_f32(&sb.v, n * kv)?;
+
+            let mut stages: Vec<ScheduledPlan> = Vec::with_capacity(7);
+            {
+                let mut cap = Recorder::new_capture(ctx, pipelines);
+                cap.begin_step()?;
+                // 1. embed + shifted norm of the widened hidden rows.
+                k_elem::embed_rows(
+                    &mut cap,
+                    &sb.embed_weight,
+                    &sb.embed_scales,
+                    &sb.embed_biases,
+                    &tok,
+                    &embedded,
+                    MTP_HIDDEN,
+                )?;
+                dispatch_shifted_rms_norm_rows(
+                    &mut cap,
+                    &widened,
+                    &sb.pre_fc_norm_hidden,
+                    &hidden_norm,
+                    MTP_WIDENED,
+                    n,
+                )?;
+                stages.push(schedule_concurrent(cap.take_captured()));
+                // 2. embedding norm + fc_hidden (Steel, rows = streams * n: the
+                //    single-row path already runs Steel at rows = streams).
+                dispatch_shifted_rms_norm_rows(
+                    &mut cap,
+                    &embedded,
+                    &sb.pre_fc_norm_embedding,
+                    &embedding_norm,
+                    MTP_HIDDEN,
+                    n,
+                )?;
+                crate::k_dense::steel(
+                    &mut cap,
+                    &hidden_norm,
+                    &sb.fc_hidden,
+                    &hidden_proj,
+                    n * MTP_STREAMS,
+                    0,
+                    0,
+                )?;
+                stages.push(schedule_concurrent(cap.take_captured()));
+                // 3. fc_embedding per row (GEMV at M=1, as in the plan).
+                for r in 0..n {
+                    crate::k_dense::matmul(
+                        &mut cap,
+                        &seed_row(&embedding_norm, r, MTP_HIDDEN),
+                        &sb.fc_embedding,
+                        &seed_row(&embedding_proj, r, MTP_HIDDEN),
+                        1,
+                    )?;
+                }
+                stages.push(schedule_concurrent(cap.take_captured()));
+                // 4. tile + broadcast add.
+                k_elem::tile_embed(
+                    &mut cap,
+                    &embedding_proj,
+                    &embedding_tile,
+                    MTP_HIDDEN,
+                    MTP_STREAMS,
+                )?;
+                k_elem::add_rp(&mut cap, &hidden_proj, &embedding_tile, &hyper)?;
+                stages.push(schedule_concurrent(cap.take_captured()));
+                // 5. attention HC read per row (own workspace per row).
+                for r in 0..n {
+                    sb.attn_hc.read_mixed_only(
+                        &mut cap,
+                        &seed_row(&hyper, r, MTP_WIDENED),
+                        &sb.hc_ws[r],
+                        &seed_row(&mixed, r, MTP_HIDDEN),
+                        1,
+                    )?;
+                }
+                stages.push(schedule_concurrent(cap.take_captured()));
+                // 6. k/v projections per row (qmv).
+                for r in 0..n {
+                    let m = seed_row(&mixed, r, MTP_HIDDEN);
+                    qmv(&mut cap, &sb.k_proj, &m, &seed_row(&k_raw, r, kv))?;
+                    qmv(&mut cap, &sb.v_proj, &m, &seed_row(&v, r, kv))?;
+                }
+                stages.push(schedule_concurrent(cap.take_captured()));
+                // 7. k norm + RoPE + append (row-wise kernels).
+                rms_norm_row(
+                    &mut cap,
+                    &k_raw,
+                    Some(&sb.k_norm),
+                    &k_normed,
+                    HEAD_DIM,
+                    MTP_RMS_NORM_EPS,
+                )?;
+                rope_partial(&mut cap, &k_normed, &k_post, &rope, QSA_KV_HEADS)?;
+                cache.append(&mut cap, &k_post, &v, n)?;
+                stages.push(schedule_concurrent(cap.take_captured()));
+            }
+            let gpu_s = autoreleasepool(|_| -> Result<Option<f64>> {
+                let mut rec = Recorder::new_concurrent(ctx, pipelines);
+                rec.set_unretained_references(true);
+                rec.begin_step()?;
+                for (i, stage) in stages.iter().enumerate() {
+                    if i > 0 {
+                        rec.memory_barrier()?;
+                    }
+                    rec.replay_resolved(&stage.dispatches)?;
+                }
+                rec.commit_and_wait()?;
+                Ok(rec.gpu_seconds())
+            })?;
+            if let Some(s) = gpu_s {
+                total_gpu_s += s;
+                have_gpu = true;
+            }
+            ensure!(
+                self.cache.len() == base_pos + n,
+                "FastMtp seed: cache len {} != {}",
+                self.cache.len(),
+                base_pos + n
+            );
+            offset += n;
         }
         Ok(have_gpu.then_some(total_gpu_s))
     }
@@ -2534,7 +2991,9 @@ impl SpecMetalEngine {
             mtp,
             depth,
             history_policy: MtpHistoryPolicy::Committed,
-            use_batched_prefill: true,
+            // IDXm: `LLMH_PREFILL_M1=1` força o prefill M=1 (A/B e oráculo
+            // do E1(b) pós-prefill); o padrão é o lote.
+            use_batched_prefill: !matches!(std::env::var("LLMH_PREFILL_M1").as_deref(), Ok("1")),
             last_trunk_hidden: Vec::new(),
             pending_mtp_hiddens: Vec::new(),
             pending_mtp_tokens: Vec::new(),
@@ -2571,6 +3030,16 @@ impl SpecMetalEngine {
 
     pub fn depth(&self) -> usize {
         self.depth
+    }
+
+    /// IDXm: escolhe o prefill do tronco (`true` = em lote, o padrão).
+    pub fn set_batched_prefill(&mut self, batched: bool) {
+        self.use_batched_prefill = batched;
+    }
+
+    /// Prefill do tronco em lote?
+    pub fn batched_prefill(&self) -> bool {
+        self.use_batched_prefill
     }
 
     pub fn set_depth(&mut self, depth: usize) -> Result<()> {
@@ -2729,11 +3198,13 @@ impl LmEngine for SpecMetalEngine {
         if self.history_policy == MtpHistoryPolicy::Committed && self.depth > 0 && ids.len() > 1 {
             let prompt_hist_rows = ids.len() - 1;
             let hidden_from = prompt_hist_rows.saturating_sub(self.mtp.window_rows());
+            let trace_started = std::time::Instant::now();
             let (logits, hiddens) = if self.use_batched_prefill {
                 self.trunk.prefill_batched_with_hidden_from(ids, hidden_from)?
             } else {
                 self.trunk.prefill_with_hidden_from(ids, hidden_from)?
             };
+            let trunk_s = trace_started.elapsed().as_secs_f64();
             let seeded = prompt_hist_rows - hidden_from;
             let last_start = seeded * DECODER_FLAT_HIDDEN;
             ensure!(
@@ -2747,11 +3218,38 @@ impl LmEngine for SpecMetalEngine {
                 .extend_from_slice(&hiddens[last_start..last_start + DECODER_FLAT_HIDDEN]);
             self.mtp.set_pos_offset(hidden_from)?;
             let ctx = self.trunk.metal_context();
-            self.mtp.update_history_batch(
+            let seed_gpu = self.mtp.update_history_batch(
                 ctx,
                 &hiddens[..seeded * DECODER_FLAT_HIDDEN],
                 &ids[1 + hidden_from..],
             )?;
+            if std::env::var_os("LLMH_V17_TRACE").is_some() {
+                eprintln!(
+                    "IDXm spec prefill P={} trunk={:.1}ms mtp_seed={:.1}ms gpu={:.1}ms (rows {})",
+                    ids.len(),
+                    trunk_s * 1e3,
+                    (trace_started.elapsed().as_secs_f64() - trunk_s) * 1e3,
+                    seed_gpu.unwrap_or(0.0) * 1e3,
+                    seeded
+                );
+                if std::env::var_os("LLMH_IDXM_SEED_FINGERPRINT").is_some() {
+                    // FNV-1a over the valid MTP K/V bits (seed parity check).
+                    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+                    let keys = self.mtp.cache.keys_f32();
+                    let values = self.mtp.cache.values_f32();
+                    for x in keys.iter().chain(values.iter()) {
+                        for b in x.to_bits().to_le_bytes() {
+                            h ^= u64::from(b);
+                            h = h.wrapping_mul(0x0100_0000_01b3);
+                        }
+                    }
+                    eprintln!(
+                        "IDXm mtp seed fingerprint len={} fnv={h:016x} plan={}",
+                        self.mtp.cache.len(),
+                        idxm_mtp_seed_plan()
+                    );
+                }
+            }
             Ok(logits)
         } else {
             let logits = if self.use_batched_prefill && ids.len() >= crate::prefill::MIN_BATCH_ROWS

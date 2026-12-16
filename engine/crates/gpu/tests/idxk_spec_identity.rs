@@ -389,17 +389,28 @@ fn spec_greedy_identity() -> Result<()> {
     if overridden {
         println!("IDXk ident: LLMH_IDXK_* override set, expected-hash check skipped");
     } else {
+        // IDXm: o prefill em lote com indexer mudou de numérica (projeções
+        // `qmm` da V12, atenção densa da V12 até 2.048 chaves, chunk único até
+        // 1.151 linhas). Com `LLMH_IDXM_LEGACY_QSA=1` o prefill volta ao
+        // caminho pré-IDXm e o hash tem de ser o antigo: isso prova que
+        // decode/verify/spec continuam bit-idênticos.
+        let legacy = matches!(std::env::var("LLMH_IDXM_LEGACY_QSA").as_deref(), Ok("1"));
+        let expected = if legacy { EXPECTED_IDENTITY_TOTAL_PRE_IDXM } else { EXPECTED_IDENTITY_TOTAL };
         anyhow::ensure!(
-            total == EXPECTED_IDENTITY_TOTAL,
-            "greedy identity hash changed: got {total:016x}, expected {EXPECTED_IDENTITY_TOTAL:016x}"
+            total == expected,
+            "greedy identity hash changed: got {total:016x}, expected {expected:016x} (legacy_qsa={legacy})"
         );
     }
     Ok(())
 }
 
-/// `spec_greedy_identity` total for the default configuration, measured on
-/// `judge-IDXij` (641e117) and IDXk (deferred rollback, both modes).
-const EXPECTED_IDENTITY_TOTAL: u64 = 0x56e7_1f8c_2d52_a7a1;
+/// `spec_greedy_identity` total for the default configuration since IDXm
+/// (new batched prefill with the indexer; decode/spec unchanged).
+const EXPECTED_IDENTITY_TOTAL: u64 = 0xf3fd_f743_21a7_9fb7;
+
+/// Total before IDXm, measured on `judge-IDXij` (641e117) and IDXk (deferred
+/// rollback, both modes); still required with `LLMH_IDXM_LEGACY_QSA=1`.
+const EXPECTED_IDENTITY_TOTAL_PRE_IDXM: u64 = 0x56e7_1f8c_2d52_a7a1;
 
 #[test]
 #[ignore = "GPU + pack; IDXk step decomposition (lockf, release, --test-threads=1)"]

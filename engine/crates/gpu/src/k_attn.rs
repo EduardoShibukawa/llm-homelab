@@ -381,6 +381,43 @@ pub fn sdpa_sparse_gqa(rec: &mut Recorder<'_>, args: &SparseArgs<'_>) -> Result<
     )
 }
 
+/// IDXm — mesma atenção de [`sdpa_sparse_gqa`] (bit a bit), com um
+/// threadgroup por `(linha, cabeça KV)` e um simdgroup por cabeça de consulta
+/// do grupo: cada par de blocos de K/V vai uma vez para a memória do
+/// threadgroup e serve às 8 cabeças. Usado pelo prefill em lote com indexer.
+pub fn sdpa_sparse_gqa_shared(rec: &mut Recorder<'_>, args: &SparseArgs<'_>) -> Result<()> {
+    args.validate()?;
+    ensure!(
+        args.kv_heads > 0 && args.heads == args.kv_heads * 8 && args.ratio == 4,
+        "sdpa_sparse_gqa_shared: exige GQA 8 e ratio 4 (heads {}, kv_heads {}, ratio {})",
+        args.heads,
+        args.kv_heads,
+        args.ratio
+    );
+    rec.dispatch(
+        &PipelineKey::new(crate::k_index::KERNEL_ATTN_SPARSE_GQA_SHARED),
+        &[
+            (args.q.buffer(), args.q.offset()),
+            (args.keys.buffer(), args.keys.offset),
+            (args.values.buffer(), args.values.offset),
+            (args.out.buffer(), args.out.offset()),
+            (args.block_ids.buffer(), args.block_ids.offset()),
+            (args.block_valid.buffer(), args.block_valid.offset()),
+        ],
+        &[
+            args.heads as u32,
+            args.kv_heads as u32,
+            args.kv_len as u32,
+            args.rows as u32,
+            args.top_k as u32,
+            args.ratio as u32,
+            QSA_ATTENTION_SCALE.to_bits(),
+        ],
+        6,
+        DispatchShape::linear(args.rows * args.kv_heads, SDPA_THREADS * 8),
+    )
+}
+
 /// Atenção esparsa 2-pass otimizada (chunks contíguos + tiles de 8 tokens + metade das barreiras).
 pub fn sdpa_sparse_2pass_opt(
     rec: &mut Recorder<'_>,

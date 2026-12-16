@@ -30,6 +30,8 @@ pub const KERNEL_PREPARE: &str = "k_index_prepare";
 pub const KERNEL_PREP_POOL: &str = "k_index_prep_pool";
 pub const KERNEL_PREP_POOL_MULTI: &str = "k_index_prep_pool_multi";
 pub const KERNEL_ATTN_SPARSE_GQA: &str = "k_attn_sparse_gqa";
+/// IDXm: `k_attn_sparse_gqa` com K/V compartilhado pelo grupo GQA na memória do threadgroup.
+pub const KERNEL_ATTN_SPARSE_GQA_SHARED: &str = "k_attn_sparse_gqa_shared";
 pub const KERNEL_ATTN_SPARSE_2PASS_1_OPT: &str = "k_attn_sparse_2pass_1_opt";
 pub const KERNEL_ATTN_SPARSE_2PASS_2_GATE: &str = "k_attn_sparse_2pass_2_gate";
 
@@ -519,7 +521,6 @@ pub struct IndexerWorkspace {
     scores: BufView,
     ids: BufView,
     valid: BufView,
-    partials: BufView,
     capacity: usize,
     top_k: usize,
 }
@@ -545,7 +546,6 @@ impl IndexerWorkspace {
             scores: arena.alloc_f32(capacity * max_blocks.max(1))?,
             ids: arena.alloc(capacity * top_k, crate::arena::ElementType::U32)?,
             valid: arena.alloc(capacity * top_k, crate::arena::ElementType::U32)?,
-            partials: arena.alloc_f32(capacity * width * 2)?,
             capacity,
             top_k,
         })
@@ -561,6 +561,11 @@ impl IndexerWorkspace {
 
     pub fn ids(&self) -> &BufView {
         &self.ids
+    }
+
+    /// Consultas preparadas (norma + RoPE) do último passo, `[rows, n_heads, head_dim]`.
+    pub fn queries(&self) -> &BufView {
+        &self.q
     }
 
     pub fn valid(&self) -> &BufView {
@@ -591,6 +596,66 @@ pub fn indexer_step(
     x: &BufView,
     rows: usize,
 ) -> Result<()> {
+    indexer_step_with(rec, weights, dims, ws, cache, x, rows, crate::blk_qsa::project)
+}
+
+/// Como [`indexer_step`], com a projeção `index_qk_proj` injetada.
+///
+/// O decode/verify usa o despacho do MLX ([`crate::blk_qsa::project`]); o
+/// prefill em lote (IDXm) passa o `qmm` tilado da V12
+/// (`crate::prefill::qmm_project`), o mesmo das demais projeções do chunk.
+#[allow(clippy::too_many_arguments)]
+pub fn indexer_step_with<P>(
+    rec: &mut Recorder<'_>,
+    weights: &IndexerWeights,
+    dims: &IndexDims,
+    ws: &IndexerWorkspace,
+    cache: &mut IndexerCache,
+    x: &BufView,
+    rows: usize,
+    project: P,
+) -> Result<()>
+where
+    P: FnOnce(&mut Recorder<'_>, &Qmat, &BufView, &BufView, usize) -> Result<()>,
+{
+    indexer_step_impl(rec, weights, dims, ws, cache, x, rows, project, true)
+}
+
+/// IDXm: só a parte do passo que alimenta o cache (projeção, chaves cruas e
+/// pooling dos blocos completados), sem consultas, pontuação nem top-k. Para
+/// o prefill em lote quando nenhuma linha precisa de seleção.
+#[allow(clippy::too_many_arguments)]
+pub fn indexer_pool_only_with<P>(
+    rec: &mut Recorder<'_>,
+    weights: &IndexerWeights,
+    dims: &IndexDims,
+    ws: &IndexerWorkspace,
+    cache: &mut IndexerCache,
+    x: &BufView,
+    rows: usize,
+    project: P,
+) -> Result<()>
+where
+    P: FnOnce(&mut Recorder<'_>, &Qmat, &BufView, &BufView, usize) -> Result<()>,
+{
+    indexer_step_impl(rec, weights, dims, ws, cache, x, rows, project, false)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn indexer_step_impl<P>(
+    rec: &mut Recorder<'_>,
+    weights: &IndexerWeights,
+    dims: &IndexDims,
+    ws: &IndexerWorkspace,
+    cache: &mut IndexerCache,
+    x: &BufView,
+    rows: usize,
+    project: P,
+    select: bool,
+) -> Result<()>
+where
+    P: FnOnce(&mut Recorder<'_>, &Qmat, &BufView, &BufView, usize) -> Result<()>,
+{
     ensure!(rows > 0 && rows <= ws.capacity, "indexer_step: rows {rows} inválido");
     cache.ensure_space(rows)?;
     let pos_start = cache.tokens;
@@ -600,30 +665,23 @@ pub fn indexer_step(
     // 1. projeção do passo, escrevendo a chave crua direto em `cache.raw` na posição `pos_start`.
     let qk = crate::k_attn::sub_f32(&ws.qk, rows * width)?;
     let q_raw = crate::k_attn::sub_f32(&ws.q_raw, rows * q_width)?;
-    project_qk_at(
-        rec,
-        weights,
-        dims,
-        x,
-        &ws.partials,
-        &qk,
-        &q_raw,
-        &cache.raw,
-        rows,
-        pos_start,
-    )?;
+    project(rec, &weights.proj, x, &qk, rows)?;
+    split_qk_at(rec, dims, &qk, &q_raw, &cache.raw, rows, pos_start)?;
+    crate::blk_qsa::idxm_stage(rec, 0, rows, "  idx.project_qk")?;
 
     // 2. norma + RoPE da consulta na posição absoluta de cada linha.
     let q_prepared = crate::k_attn::sub_f32(&ws.q, rows * q_width)?;
-    prepare_queries(
-        rec,
-        dims,
-        &q_raw,
-        &BufView::from_tensor(&weights.q_norm),
-        &q_prepared,
-        rows,
-        pos_start,
-    )?;
+    if select {
+        prepare_queries(
+            rec,
+            dims,
+            &q_raw,
+            &BufView::from_tensor(&weights.q_norm),
+            &q_prepared,
+            rows,
+            pos_start,
+        )?;
+    }
 
     // 3. pooling dos blocos que as linhas novas completaram (RoPE absoluto por bloco).
     let (block_offset, fresh) = cache.pool_span(rows);
@@ -639,8 +697,12 @@ pub fn indexer_step(
             block_offset,
         )?;
     }
+    crate::blk_qsa::idxm_stage(rec, 0, rows, "  idx.prepare+pool")?;
     cache.tokens += rows;
     cache.blocks = cache.tokens / dims.ratio;
+    if !select {
+        return Ok(());
+    }
     if rows > 1 && cache.blocks == 0 {
         // Sem bloco completo só a cauda é visível; a atenção ignora a lista.
         return Ok(());
@@ -671,7 +733,9 @@ pub fn indexer_step(
             pos_start,
         )?;
     }
-    topk_blocks_parallel_allow_empty(rec, &scores, &ws.ids, &ws.valid, rows, cache.blocks, ws.top_k)
+    crate::blk_qsa::idxm_stage(rec, 0, rows, "  idx.score")?;
+    topk_blocks_parallel_allow_empty(rec, &scores, &ws.ids, &ws.valid, rows, cache.blocks, ws.top_k)?;
+    crate::blk_qsa::idxm_stage(rec, 0, rows, "  idx.topk")
 }
 
 /// Pesos do indexer de uma camada QSA, lidos do pack sem cópia.
@@ -1199,6 +1263,23 @@ mod tests {
                 pg_us < p1_us,
                 "regressão de custo prefill: sparse_gqa ({pg_us:.1} us) >= sparse ({p1_us:.1} us)"
             );
+
+            // IDXm: variante com K/V do grupo GQA na memória do threadgroup —
+            // bit-idêntica à `k_attn_sparse_gqa` (mesma aritmética por cabeça).
+            let out_ps = arena.alloc_f32(P_ROWS * crate::k_attn::QSA_HEADS * crate::k_attn::QSA_HEAD_DIM)?;
+            let args_ps = crate::k_attn::SparseArgs { out: &out_ps, ..args_p1 };
+            let ps_us = median_us(&ctx, &pipelines, 2, |rec| crate::k_attn::sdpa_sparse_gqa_shared(rec, &args_ps))?;
+            let shared_bit_diffs = out_ps
+                .as_f32()
+                .iter()
+                .zip(out_pg.as_f32().iter())
+                .filter(|(a, b)| a.to_bits() != b.to_bits())
+                .count();
+            println!(
+                "8192 blocks (prefill rows={P_ROWS}): k_attn_sparse_gqa_shared={ps_us:.1} us ({:.2}x vs gqa, bit_diffs={shared_bit_diffs})",
+                pg_us / ps_us
+            );
+            assert_eq!(shared_bit_diffs, 0, "k_attn_sparse_gqa_shared divergiu de k_attn_sparse_gqa");
         }
         Ok(())
     }

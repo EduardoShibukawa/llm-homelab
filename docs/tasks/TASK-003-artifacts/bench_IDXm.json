@@ -1,0 +1,1650 @@
+{
+ "task": "IDXm",
+ "protocol": "run_decode.py v1, alternado base_a,new_a,new_b,base_b,new_c; N=3 +1 warmup por servidor; porta 8116; AC",
+ "base": "pre-IDXm (254a562)",
+ "metrics": {
+  "IDXm.server_1k_ttft_s_median_base": 10.034,
+  "IDXm.server_1k_decode_tok_s_median_base": 92.45,
+  "IDXm.server_1k_n_base": 6,
+  "IDXm.server_8k_ttft_s_median_base": 75.325,
+  "IDXm.server_8k_decode_tok_s_median_base": 88.2,
+  "IDXm.server_8k_n_base": 6,
+  "IDXm.server_32k_ttft_s_median_base": 299.326,
+  "IDXm.server_32k_decode_tok_s_median_base": 94.45,
+  "IDXm.server_32k_n_base": 6,
+  "IDXm.server_peak_footprint_gb_max_base": 19.078,
+  "IDXm.server_1k_ttft_s_median_new": 1.613,
+  "IDXm.server_1k_decode_tok_s_median_new": 94.82,
+  "IDXm.server_1k_n_new": 6,
+  "IDXm.server_8k_ttft_s_median_new": 11.687,
+  "IDXm.server_8k_decode_tok_s_median_new": 88.12,
+  "IDXm.server_8k_n_new": 6,
+  "IDXm.server_32k_ttft_s_median_new": 47.244,
+  "IDXm.server_32k_decode_tok_s_median_new": 90.82,
+  "IDXm.server_32k_n_new": 9,
+  "IDXm.server_peak_footprint_gb_max_new": 18.502,
+  "IDXm.server_32k_errors_new": 0,
+  "IDXm.server_32k_requests_new": 12,
+  "IDXm.ab2_1k_ttft_s_median_base": 9.262,
+  "IDXm.ab2_1k_decode_tok_s_median_base": 93.14,
+  "IDXm.ab2_8k_ttft_s_median_base": 69.402,
+  "IDXm.ab2_8k_decode_tok_s_median_base": 98.41,
+  "IDXm.ab2_1k_ttft_s_median_new": 1.378,
+  "IDXm.ab2_1k_decode_tok_s_median_new": 94.9,
+  "IDXm.ab2_8k_ttft_s_median_new": 11.203,
+  "IDXm.ab2_8k_decode_tok_s_median_new": 89.12,
+  "IDXm.ab2_1k_ttft_ratio_new_over_base": 0.149,
+  "IDXm.ab2_8k_ttft_ratio_new_over_base": 0.161,
+  "IDXm.server_1k_ttft_ratio_new_over_base": 0.161,
+  "IDXm.server_8k_ttft_ratio_new_over_base": 0.155,
+  "IDXm.server_32k_ttft_ratio_new_over_base": 0.158,
+  "IDXm.mtp_seed_1k_gpu_ms_batched": 35.0,
+  "IDXm.mtp_seed_1k_gpu_ms_plan": 143.0,
+  "IDXm.decode_ms_per_step_median_pooled": {
+   "1k": {
+    "base": 18.56,
+    "new": 18.41
+   },
+   "8k": {
+    "base": 18.31,
+    "new": 18.85
+   },
+   "32k": {
+    "base": 18.52,
+    "new": 19.14
+   }
+  }
+ },
+ "targets": {
+  "1k": 1.5,
+  "8k": 10.0,
+  "32k": 45.0
+ },
+ "gpu_busy_mhz_mean": {
+  "base_a": 1120,
+  "new_a": 1260,
+  "new_b": 1123,
+  "base_b": 1154,
+  "new_c": 1128
+ },
+ "trace_new_server": {
+  "1k": {
+   "trunk_ms": 1470,
+   "mtp_seed_ms": 172
+  },
+  "8k": {
+   "trunk_ms": 11450,
+   "mtp_seed_ms": 254
+  }
+ },
+ "raw": {
+  "base_a": {
+   "peak_footprint_bytes": 19077917472,
+   "pmset": [
+    "Now drawing from 'AC Power'",
+    "Now drawing from 'AC Power'"
+   ],
+   "ctx": {
+    "1k": [
+     {
+      "prompt_tokens": 1034,
+      "completion_tokens": 64,
+      "ttft_s": 10.42919387499569,
+      "decode_tok_s": 105.2272909478096,
+      "finish_reason": "length",
+      "error": null,
+      "text_head": "The input contains the same 14-sentence block repeated four times (with the final repetition truncated mid-sentence). Here is the deduplicated set, preserving o",
+      "warmup": true
+     },
+     {
+      "prompt_tokens": 1036,
+      "completion_tokens": 64,
+      "ttft_s": 9.92812770800083,
+      "decode_tok_s": 95.46322392767118,
+      "finish_reason": "length",
+      "error": null,
+      "text_head": "# Local LLM Inference: A Systems Perspective\n\nThe text you've provided is a dense, repeating catalog of core concepts in local large language model inference. L",
+      "warmup": false
+     },
+     {
+      "prompt_tokens": 1036,
+      "completion_tokens": 64,
+      "ttft_s": 9.795984208001755,
+      "decode_tok_s": 92.9893187294913,
+      "finish_reason": "length",
+      "error": null,
+      "text_head": "The input appears to be a repeated block of 14 statements about local LLM inference, repeated four times (with the last repetition truncated). There is no expli",
+      "warmup": false
+     },
+     {
+      "prompt_tokens": 1036,
+      "completion_tokens": 64,
+      "ttft_s": 9.687529041984817,
+      "decode_tok_s": 96.26543589277209,
+      "finish_reason": "length",
+      "error": null,
+      "text_head": "The input is a repeated block of 14 distinct statements about local LLM inference, cycled four times (with the final repetition truncated mid-sentence). Here is",
+      "warmup": false
+     }
+    ],
+    "8k": [
+     {
+      "prompt_tokens": 8089,
+      "completion_tokens": 64,
+      "ttft_s": 73.3150463750062,
+      "decode_tok_s": 93.5581616384884,
+      "finish_reason": "length",
+      "error": null,
+      "text_head": "# Local LLM Inference: The Complete Mental Model\n\nYour text repeats a 14-fact block many times. Here is that block organized into a coherent architecture map, w",
+      "warmup": true
+     },
+     {
+      "prompt_tokens": 8089,
+      "completion_tokens": 64,
+      "ttft_s": 71.4781857499911,
+      "decode_tok_s": 86.41866141399886,
+      "finish_reason": "length",
+      "error": null,
+      "text_head": "# Local LLM Inference: A Systems Perspective\n\nYour text is a beautifully compressed set of axioms about local inference engines. Let me organize these into a co",
+      "warmup": false
+     },
+     {
+      "prompt_tokens": 8088,
+      "completion_tokens": 64,
+      "ttft_s": 72.67517045798013,
+      "decode_tok_s": 88.3431866365229,
+      "finish_reason": "length",
+      "error": null,
+      "text_head": "# Local LLM Inference: A Systems Perspective\n\nYour text is a repeated 14-fact block. Here's a structured synthesis of the unique concepts, organized by the laye",
+      "warmup": false
+     },
+     {
+      "prompt_tokens": 8090,
+      "completion_tokens": 64,
+      "ttft_s": 75.74477362501784,
+      "decode_tok_s": 88.06197089260469,
+      "finish_reason": "length",
+      "error": null,
+      "text_head": "It looks like you've pasted a set of 15 statements about local LLM inference, repeated many times over (the same block cycles through). I'm not sure what you'd ",
+      "warmup": false
+     }
+    ],
+    "32k": [
+     {
+      "prompt_tokens": 32261,
+      "completion_tokens": 64,
+      "ttft_s": 301.56827462499496,
+      "decode_tok_s": 103.98959652307332,
+      "finish_reason": "length",
+      "error": null,
+      "text_head": "It looks like you've pasted the same 14-line block many times over. Here's a consolidated view of the unique statements, grouped by theme:\n\n**Memory & Throughpu",
+      "warmup": true
+     },
+     {
+      "prompt_tokens": 32263,
+      "completion_tokens": 64,
+      "ttft_s": 299.5164044999983,
+      "decode_tok_s": 93.47325462524103,
+      "finish_reason": "length",
+      "error": null,
+      "text_head": "This appears to be a repeated block of 14 statements about local LLM inference, repeated many times. The unique content covers:\n\n**Core inference mechanics:**\n-",
+      "warmup": false
+     },
+     {
+      "prompt_tokens": 32262,
+      "completion_tokens": 64,
+      "ttft_s": 298.795409000013,
+      "decode_tok_s": 95.43171775208948,
+      "finish_reason": "length",
+      "error": null,
+      "text_head": "It looks like a block of text got pasted in many times over \u2014 the same 15 sentences repeated dozens of times, and the final copy is cut off mid-word (\"chunks\").",
+      "warmup": false
+     },
+     {
+      "prompt_tokens": 32262,
+      "completion_tokens": 64,
+      "ttft_s": 298.9426336250035,
+      "decode_tok_s": 91.99566524997057,
+      "finish_reason": "length",
+      "error": null,
+      "text_head": "This input appears to be a large block of repeated text, with the same set of 15 statements about local LLM inference repeated many times over. The content cove",
+      "warmup": false
+     }
+    ]
+   },
+   "spec": [
+    {
+     "ctx": 1097.0,
+     "steps": 33.0,
+     "fallback_ar": 0.0,
+     "drafted": 41.0,
+     "accepted": 30.0
+    },
+    {
+     "ctx": 1099.0,
+     "steps": 37.0,
+     "fallback_ar": 1.0,
+     "drafted": 39.0,
+     "accepted": 26.0
+    },
+    {
+     "ctx": 1099.0,
+     "steps": 38.0,
+     "fallback_ar": 1.0,
+     "drafted": 40.0,
+     "accepted": 25.0
+    },
+    {
+     "ctx": 1099.0,
+     "steps": 34.0,
+     "fallback_ar": 0.0,
+     "drafted": 47.0,
+     "accepted": 29.0
+    },
+    {
+     "ctx": 8152.0,
+     "steps": 37.0,
+     "fallback_ar": 1.0,
+     "drafted": 40.0,
+     "accepted": 26.0
+    },
+    {
+     "ctx": 8152.0,
+     "steps": 40.0,
+     "fallback_ar": 1.0,
+     "drafted": 42.0,
+     "accepted": 23.0
+    },
+    {
+     "ctx": 8151.0,
+     "steps": 39.0,
+     "fallback_ar": 1.0,
+     "drafted": 42.0,
+     "accepted": 24.0
+    },
+    {
+     "ctx": 8153.0,
+     "steps": 39.0,
+     "fallback_ar": 0.0,
+     "drafted": 42.0,
+     "accepted": 24.0
+    },
+    {
+     "ctx": 32324.0,
+     "steps": 33.0,
+     "fallback_ar": 0.0,
+     "drafted": 36.0,
+     "accepted": 30.0
+    },
+    {
+     "ctx": 32326.0,
+     "steps": 36.0,
+     "fallback_ar": 1.0,
+     "drafted": 38.0,
+     "accepted": 27.0
+    },
+    {
+     "ctx": 32325.0,
+     "steps": 36.0,
+     "fallback_ar": 1.0,
+     "drafted": 38.0,
+     "accepted": 27.0
+    },
+    {
+     "ctx": 32325.0,
+     "steps": 37.0,
+     "fallback_ar": 1.0,
+     "drafted": 39.0,
+     "accepted": 26.0
+    }
+   ]
+  },
+  "new_a": {
+   "peak_footprint_bytes": 18502298280,
+   "pmset": [
+    "Now drawing from 'AC Power'",
+    "Now drawing from 'AC Power'"
+   ],
+   "ctx": {
+    "1k": [
+     {
+      "prompt_tokens": 1033,
+      "completion_tokens": 64,
+      "ttft_s": 2.14005108299898,
+      "decode_tok_s": 93.33706681384906,
+      "finish_reason": "length",
+      "error": null,
+      "text_head": "# LLM Inference Engine: Core Concepts\n\nThe text you've provided is a repeated set of 14 statements describing the architecture and performance characteristics o",
+      "warmup": true
+     },
+     {
+      "prompt_tokens": 1036,
+      "completion_tokens": 64,
+      "ttft_s": 1.5769704999984242,
+      "decode_tok_s": 98.22549025579207,
+      "finish_reason": "length",
+      "error": null,
+      "text_head": "The input appears to be a repeated block of 14 statements about local LLM inference, repeated four times (with the last repetition truncated). There is no expli",
+      "warmup": false
+     },
+     {
+      "prompt_tokens": 1035,
+      "completion_tokens": 64,
+      "ttft_s": 1.6158424589957576,
+      "decode_tok_s": 91.10578013545236,
+      "finish_reason": "length",
+      "error": null,
+      "text_head": "# Local LLM Inference: A Systems Perspective\n\nThe text you've shared is a dense, repeating catalog of the core mechanisms that govern local large language model",
+      "warmup": false
+     },
+     {
+      "prompt_tokens": 1033,
+      "completion_tokens": 64,
+      "ttft_s": 1.6263632499903906,
+      "decode_tok_s": 97.47731041588969,
+      "finish_reason": "length",
+      "error": null,
+      "text_head": "# Local LLM Inference: A Systems Perspective\n\nThe text you've shared is a densely packed set of interlocking concepts describing how a local inference engine ac",
+      "warmup": false
+     }
+    ],
+    "8k": [
+     {
+      "prompt_tokens": 8089,
+      "completion_tokens": 64,
+      "ttft_s": 11.728901916008908,
+      "decode_tok_s": 87.29327449249689,
+      "finish_reason": "length",
+      "error": null,
+      "text_head": "It looks like a block of 14 distinct statements was pasted on repeat (roughly 50+ times). I'm not sure what you'd like me to do with it. A few possibilities:\n\n-",
+      "warmup": true
+     },
+     {
+      "prompt_tokens": 8089,
+      "completion_tokens": 64,
+      "ttft_s": 11.81668937500217,
+      "decode_tok_s": 86.74592789121624,
+      "finish_reason": "length",
+      "error": null,
+      "text_head": "# Local LLM Inference: A Systems Perspective\n\nYour text is a repeating 14-line block that forms a remarkably complete mental model of local inference. Here's th",
+      "warmup": false
+     },
+     {
+      "prompt_tokens": 8087,
+      "completion_tokens": 64,
+      "ttft_s": 11.893078875000356,
+      "decode_tok_s": 89.06535453398551,
+      "finish_reason": "length",
+      "error": null,
+      "text_head": "These are well-crafted one-liners covering the full stack of local LLM inference. Here's a synthesis of the key themes:\n\n## The Two Regimes\n\n| Phase | Bottlenec",
+      "warmup": false
+     },
+     {
+      "prompt_tokens": 8090,
+      "completion_tokens": 64,
+      "ttft_s": 12.00881624998874,
+      "decode_tok_s": 85.82749135880314,
+      "finish_reason": "length",
+      "error": null,
+      "text_head": "# Local LLM Inference: The Complete Mental Model\n\nYou've described a remarkably complete stack. Let me organize these 13 distinct concepts into the layers they ",
+      "warmup": false
+     }
+    ],
+    "32k": [
+     {
+      "prompt_tokens": 32262,
+      "completion_tokens": 64,
+      "ttft_s": 49.73873220899259,
+      "decode_tok_s": 86.60417304757247,
+      "finish_reason": "length",
+      "error": null,
+      "text_head": "# Local LLM Inference: The Complete Mental Model\n\nYou've pasted a 14-fact reference block repeated many times. Rather than echo it back, let me organize these i",
+      "warmup": true
+     },
+     {
+      "prompt_tokens": 32263,
+      "completion_tokens": 64,
+      "ttft_s": 51.59524170900113,
+      "decode_tok_s": 73.11863506255106,
+      "finish_reason": "length",
+      "error": null,
+      "text_head": "This input appears to be a large block of repeated text, with the same 14 sentences about local LLM inference cycling over and over. The content itself is a set",
+      "warmup": false
+     },
+     {
+      "prompt_tokens": 32262,
+      "completion_tokens": 64,
+      "ttft_s": 48.98710645799292,
+      "decode_tok_s": 79.55994088467465,
+      "finish_reason": "length",
+      "error": null,
+      "text_head": "# Local LLM Inference: The Complete Mental Model\n\nYour input contains a set of 14 distinct concepts, repeated many times. Here is a unified synthesis organized ",
+      "warmup": false
+     },
+     {
+      "prompt_tokens": 32263,
+      "completion_tokens": 64,
+      "ttft_s": 48.294906458992045,
+      "decode_tok_s": 84.91530684773426,
+      "finish_reason": "length",
+      "error": null,
+      "text_head": "It looks like a block of text got stuck in a loop \u2014 the same 14 sentences repeated dozens of times. I'm not sure what you'd like me to do with it.\n\nA few possib",
+      "warmup": false
+     }
+    ]
+   },
+   "spec": [
+    {
+     "ctx": 1096.0,
+     "steps": 36.0,
+     "fallback_ar": 1.0,
+     "drafted": 43.0,
+     "accepted": 27.0
+    },
+    {
+     "ctx": 1099.0,
+     "steps": 33.0,
+     "fallback_ar": 1.0,
+     "drafted": 43.0,
+     "accepted": 30.0
+    },
+    {
+     "ctx": 1098.0,
+     "steps": 38.0,
+     "fallback_ar": 0.0,
+     "drafted": 41.0,
+     "accepted": 25.0
+    },
+    {
+     "ctx": 1096.0,
+     "steps": 33.0,
+     "fallback_ar": 1.0,
+     "drafted": 44.0,
+     "accepted": 30.0
+    },
+    {
+     "ctx": 8152.0,
+     "steps": 39.0,
+     "fallback_ar": 0.0,
+     "drafted": 42.0,
+     "accepted": 24.0
+    },
+    {
+     "ctx": 8152.0,
+     "steps": 38.0,
+     "fallback_ar": 1.0,
+     "drafted": 41.0,
+     "accepted": 25.0
+    },
+    {
+     "ctx": 8150.0,
+     "steps": 37.0,
+     "fallback_ar": 1.0,
+     "drafted": 39.0,
+     "accepted": 26.0
+    },
+    {
+     "ctx": 8153.0,
+     "steps": 38.0,
+     "fallback_ar": 1.0,
+     "drafted": 42.0,
+     "accepted": 25.0
+    },
+    {
+     "ctx": 32325.0,
+     "steps": 38.0,
+     "fallback_ar": 0.0,
+     "drafted": 41.0,
+     "accepted": 25.0
+    },
+    {
+     "ctx": 32326.0,
+     "steps": 34.0,
+     "fallback_ar": 1.0,
+     "drafted": 56.0,
+     "accepted": 29.0
+    },
+    {
+     "ctx": 32325.0,
+     "steps": 34.0,
+     "fallback_ar": 0.0,
+     "drafted": 63.0,
+     "accepted": 29.0
+    },
+    {
+     "ctx": 32326.0,
+     "steps": 32.0,
+     "fallback_ar": 0.0,
+     "drafted": 62.0,
+     "accepted": 31.0
+    }
+   ]
+  },
+  "new_b": {
+   "peak_footprint_bytes": 18494810816,
+   "pmset": [
+    "Now drawing from 'AC Power'",
+    "Now drawing from 'AC Power'"
+   ],
+   "ctx": {
+    "1k": [
+     {
+      "prompt_tokens": 1035,
+      "completion_tokens": 64,
+      "ttft_s": 2.1596254159812815,
+      "decode_tok_s": 97.45463573624535,
+      "finish_reason": "length",
+      "error": null,
+      "text_head": "# Local LLM Inference: A Systems Perspective\n\nThe text you've shared is a dense, repeated catalog of concepts governing local large language model inference. Le",
+      "warmup": true
+     },
+     {
+      "prompt_tokens": 1035,
+      "completion_tokens": 64,
+      "ttft_s": 1.5524997919856105,
+      "decode_tok_s": 96.45114636163497,
+      "finish_reason": "length",
+      "error": null,
+      "text_head": "The input is a repeated block of 14 statements about local LLM inference, repeated four times (with the last repetition truncated). There is no explicit questio",
+      "warmup": false
+     },
+     {
+      "prompt_tokens": 1036,
+      "completion_tokens": 64,
+      "ttft_s": 1.6588805000064895,
+      "decode_tok_s": 86.11529299941819,
+      "finish_reason": "length",
+      "error": null,
+      "text_head": "The text you've provided is a dense, repeated collection of technical statements about local LLM inference systems. It reads like a **reference sheet or cheat s",
+      "warmup": false
+     },
+     {
+      "prompt_tokens": 1035,
+      "completion_tokens": 64,
+      "ttft_s": 1.6104413749999367,
+      "decode_tok_s": 93.18466927563007,
+      "finish_reason": "length",
+      "error": null,
+      "text_head": "# Local LLM Inference: A Systems Perspective\n\nThe text you've provided is a densely packed set of interrelated concepts describing how local inference engines o",
+      "warmup": false
+     }
+    ],
+    "8k": [
+     {
+      "prompt_tokens": 8089,
+      "completion_tokens": 64,
+      "ttft_s": 11.646386999986134,
+      "decode_tok_s": 90.00560927820091,
+      "finish_reason": "length",
+      "error": null,
+      "text_head": "It looks like you've pasted the same 15-line block many times over \u2014 likely an accidental repeat or a stress-test of the input. Here's the block deduplicated, w",
+      "warmup": true
+     },
+     {
+      "prompt_tokens": 8090,
+      "completion_tokens": 64,
+      "ttft_s": 11.469416832987918,
+      "decode_tok_s": 94.68562529577082,
+      "finish_reason": "length",
+      "error": null,
+      "text_head": "It looks like you've pasted a 14-line block that's been repeated many times (and the final copy is cut off mid-sentence). I'm not sure what you'd like done with",
+      "warmup": false
+     },
+     {
+      "prompt_tokens": 8088,
+      "completion_tokens": 64,
+      "ttft_s": 11.556630874983966,
+      "decode_tok_s": 87.17970032795415,
+      "finish_reason": "length",
+      "error": null,
+      "text_head": "It looks like you've pasted a set of 14 distinct statements about local LLM inference, repeated many times over. Here's a consolidated view of the unique conten",
+      "warmup": false
+     },
+     {
+      "prompt_tokens": 8090,
+      "completion_tokens": 64,
+      "ttft_s": 11.394141750002746,
+      "decode_tok_s": 96.78741328051319,
+      "finish_reason": "length",
+      "error": null,
+      "text_head": "# Local LLM Inference: The Complete Mental Model\n\nYou've described a remarkably complete stack. Here's how these pieces fit together as a coherent system, organ",
+      "warmup": false
+     }
+    ],
+    "32k": [
+     {
+      "prompt_tokens": 32261,
+      "completion_tokens": 64,
+      "ttft_s": 46.261949334002566,
+      "decode_tok_s": 91.36032814052331,
+      "finish_reason": "length",
+      "error": null,
+      "text_head": "This input appears to be a large block of repeated text, with each repetition containing the same 14 statements about local LLM inference mechanics. There is no",
+      "warmup": true
+     },
+     {
+      "prompt_tokens": 32263,
+      "completion_tokens": 64,
+      "ttft_s": 46.13361041698954,
+      "decode_tok_s": 90.82064562099026,
+      "finish_reason": "length",
+      "error": null,
+      "text_head": "# Local LLM Inference: The Complete Mental Model\n\nYou've pasted a set of 14 distinct principles, repeated many times. Let me synthesize them into a coherent fra",
+      "warmup": false
+     },
+     {
+      "prompt_tokens": 32262,
+      "completion_tokens": 64,
+      "ttft_s": 46.68887579199509,
+      "decode_tok_s": 90.41647014501334,
+      "finish_reason": "length",
+      "error": null,
+      "text_head": "This appears to be a large block of repeated text \u2014 the same 14 sentences about local LLM inference are duplicated many times over. There's no question or task ",
+      "warmup": false
+     },
+     {
+      "prompt_tokens": 32261,
+      "completion_tokens": 64,
+      "ttft_s": 47.359621624986175,
+      "decode_tok_s": 92.21657354940116,
+      "finish_reason": "length",
+      "error": null,
+      "text_head": "This input appears to be a large block of repeated text, with each repetition containing the same 14 statements about local LLM inference. The content covers:\n\n",
+      "warmup": false
+     }
+    ]
+   },
+   "spec": [
+    {
+     "ctx": 1098.0,
+     "steps": 35.0,
+     "fallback_ar": 0.0,
+     "drafted": 40.0,
+     "accepted": 28.0
+    },
+    {
+     "ctx": 1098.0,
+     "steps": 36.0,
+     "fallback_ar": 0.0,
+     "drafted": 39.0,
+     "accepted": 27.0
+    },
+    {
+     "ctx": 1099.0,
+     "steps": 40.0,
+     "fallback_ar": 1.0,
+     "drafted": 42.0,
+     "accepted": 23.0
+    },
+    {
+     "ctx": 1098.0,
+     "steps": 37.0,
+     "fallback_ar": 0.0,
+     "drafted": 40.0,
+     "accepted": 26.0
+    },
+    {
+     "ctx": 8152.0,
+     "steps": 38.0,
+     "fallback_ar": 1.0,
+     "drafted": 40.0,
+     "accepted": 25.0
+    },
+    {
+     "ctx": 8153.0,
+     "steps": 36.0,
+     "fallback_ar": 0.0,
+     "drafted": 39.0,
+     "accepted": 27.0
+    },
+    {
+     "ctx": 8151.0,
+     "steps": 39.0,
+     "fallback_ar": 1.0,
+     "drafted": 42.0,
+     "accepted": 24.0
+    },
+    {
+     "ctx": 8153.0,
+     "steps": 36.0,
+     "fallback_ar": 1.0,
+     "drafted": 37.0,
+     "accepted": 27.0
+    },
+    {
+     "ctx": 32324.0,
+     "steps": 37.0,
+     "fallback_ar": 1.0,
+     "drafted": 39.0,
+     "accepted": 26.0
+    },
+    {
+     "ctx": 32326.0,
+     "steps": 37.0,
+     "fallback_ar": 1.0,
+     "drafted": 39.0,
+     "accepted": 26.0
+    },
+    {
+     "ctx": 32325.0,
+     "steps": 37.0,
+     "fallback_ar": 1.0,
+     "drafted": 39.0,
+     "accepted": 26.0
+    },
+    {
+     "ctx": 32324.0,
+     "steps": 36.0,
+     "fallback_ar": 1.0,
+     "drafted": 37.0,
+     "accepted": 27.0
+    }
+   ]
+  },
+  "base_b": {
+   "peak_footprint_bytes": 19074640696,
+   "pmset": [
+    "Now drawing from 'AC Power'",
+    "Now drawing from 'AC Power'"
+   ],
+   "ctx": {
+    "1k": [
+     {
+      "prompt_tokens": 1034,
+      "completion_tokens": 64,
+      "ttft_s": 10.233396666997578,
+      "decode_tok_s": 93.04625695622319,
+      "finish_reason": "length",
+      "error": null,
+      "text_head": "# The Anatomy of Local LLM Inference\n\nYou've pasted a rich set of statements about local inference engines, repeated four times. Let me synthesize them into a c",
+      "warmup": true
+     },
+     {
+      "prompt_tokens": 1036,
+      "completion_tokens": 64,
+      "ttft_s": 10.139240458986023,
+      "decode_tok_s": 91.17953757427988,
+      "finish_reason": "length",
+      "error": null,
+      "text_head": "# Local LLM Inference: A Systems Perspective\n\nThe text you've provided is a dense, repeated catalog of core concepts in local large language model inference. Le",
+      "warmup": false
+     },
+     {
+      "prompt_tokens": 1033,
+      "completion_tokens": 64,
+      "ttft_s": 10.188822124997387,
+      "decode_tok_s": 91.9172236309871,
+      "finish_reason": "length",
+      "error": null,
+      "text_head": "# Local LLM Inference: A Systems Perspective\n\nYou've assembled a remarkably complete mental model of the local inference stack. Let me organize these fourteen p",
+      "warmup": false
+     },
+     {
+      "prompt_tokens": 1036,
+      "completion_tokens": 64,
+      "ttft_s": 10.384202499990351,
+      "decode_tok_s": 86.71881809679462,
+      "finish_reason": "length",
+      "error": null,
+      "text_head": "The input is a repetitive list of technical statements about local LLM inference, repeated four times with the final repetition truncated mid-sentence. There is",
+      "warmup": false
+     }
+    ],
+    "8k": [
+     {
+      "prompt_tokens": 8089,
+      "completion_tokens": 64,
+      "ttft_s": 80.90191412501736,
+      "decode_tok_s": 94.32645111972985,
+      "finish_reason": "length",
+      "error": null,
+      "text_head": "# Local LLM Inference: The Complete Mental Model\n\nYour text repeats a 13-fact cycle many times. Here is that cycle organized into a coherent architecture map.\n\n",
+      "warmup": true
+     },
+     {
+      "prompt_tokens": 8090,
+      "completion_tokens": 64,
+      "ttft_s": 78.11713891697582,
+      "decode_tok_s": 84.40113043790944,
+      "finish_reason": "length",
+      "error": null,
+      "text_head": "\u2026reasoning levels into the exact token sequence expected by the model.\n\nEvery performance claim needs a protocol: fixed prompt, fixed output length, fresh serve",
+      "warmup": false
+     },
+     {
+      "prompt_tokens": 8090,
+      "completion_tokens": 64,
+      "ttft_s": 76.0991273749969,
+      "decode_tok_s": 95.19641532884383,
+      "finish_reason": "length",
+      "error": null,
+      "text_head": "It looks like this is a list of 15 distinct statements about local LLM inference, repeated many times (the input appears to have been duplicated ~30+ times). He",
+      "warmup": false
+     },
+     {
+      "prompt_tokens": 8090,
+      "completion_tokens": 64,
+      "ttft_s": 74.90594724999391,
+      "decode_tok_s": 91.90458573305847,
+      "finish_reason": "length",
+      "error": null,
+      "text_head": "Here is a synthesized technical overview of local LLM inference, organized by system layer, based on the concepts provided in your text.\n\n### 1. Hardware & Memo",
+      "warmup": false
+     }
+    ],
+    "32k": [
+     {
+      "prompt_tokens": 32262,
+      "completion_tokens": 64,
+      "ttft_s": 299.9654909169767,
+      "decode_tok_s": 94.04217911311531,
+      "finish_reason": "length",
+      "error": null,
+      "text_head": "It looks like you've pasted the same 14-sentence block many times over. Here's the unique set, organized by layer of the stack:\n\n**Memory & Data Movement**\n- A ",
+      "warmup": true
+     },
+     {
+      "prompt_tokens": 32262,
+      "completion_tokens": 64,
+      "ttft_s": 299.5764320830058,
+      "decode_tok_s": 97.84710478946198,
+      "finish_reason": "length",
+      "error": null,
+      "text_head": "It looks like you've pasted a large block of repeated text \u2014 the same 14 sentences about local LLM inference (memory bandwidth, speculative decoding, quantizati",
+      "warmup": false
+     },
+     {
+      "prompt_tokens": 32262,
+      "completion_tokens": 64,
+      "ttft_s": 299.4141234170238,
+      "decode_tok_s": 88.28313480095552,
+      "finish_reason": "length",
+      "error": null,
+      "text_head": "It looks like a block of 14 distinct statements about local LLM inference has been pasted in, repeated many times over (the same 14 lines cycling). I'm not sure",
+      "warmup": false
+     },
+     {
+      "prompt_tokens": 32261,
+      "completion_tokens": 64,
+      "ttft_s": 299.23865679098526,
+      "decode_tok_s": 97.0259368038438,
+      "finish_reason": "length",
+      "error": null,
+      "text_head": "It looks like a block of 14 distinct statements about local LLM inference has been repeated many times (the same set cycles through dozens of iterations). The t",
+      "warmup": false
+     }
+    ]
+   },
+   "spec": [
+    {
+     "ctx": 1097.0,
+     "steps": 36.0,
+     "fallback_ar": 0.0,
+     "drafted": 43.0,
+     "accepted": 27.0
+    },
+    {
+     "ctx": 1099.0,
+     "steps": 38.0,
+     "fallback_ar": 1.0,
+     "drafted": 40.0,
+     "accepted": 25.0
+    },
+    {
+     "ctx": 1096.0,
+     "steps": 37.0,
+     "fallback_ar": 0.0,
+     "drafted": 41.0,
+     "accepted": 26.0
+    },
+    {
+     "ctx": 1099.0,
+     "steps": 38.0,
+     "fallback_ar": 0.0,
+     "drafted": 42.0,
+     "accepted": 25.0
+    },
+    {
+     "ctx": 8152.0,
+     "steps": 36.0,
+     "fallback_ar": 1.0,
+     "drafted": 38.0,
+     "accepted": 27.0
+    },
+    {
+     "ctx": 8153.0,
+     "steps": 33.0,
+     "fallback_ar": 1.0,
+     "drafted": 52.0,
+     "accepted": 30.0
+    },
+    {
+     "ctx": 8153.0,
+     "steps": 36.0,
+     "fallback_ar": 1.0,
+     "drafted": 38.0,
+     "accepted": 27.0
+    },
+    {
+     "ctx": 8153.0,
+     "steps": 37.0,
+     "fallback_ar": 0.0,
+     "drafted": 41.0,
+     "accepted": 26.0
+    },
+    {
+     "ctx": 32325.0,
+     "steps": 34.0,
+     "fallback_ar": 0.0,
+     "drafted": 45.0,
+     "accepted": 29.0
+    },
+    {
+     "ctx": 32325.0,
+     "steps": 34.0,
+     "fallback_ar": 0.0,
+     "drafted": 40.0,
+     "accepted": 29.0
+    },
+    {
+     "ctx": 32325.0,
+     "steps": 39.0,
+     "fallback_ar": 1.0,
+     "drafted": 41.0,
+     "accepted": 24.0
+    },
+    {
+     "ctx": 32324.0,
+     "steps": 35.0,
+     "fallback_ar": 0.0,
+     "drafted": 38.0,
+     "accepted": 28.0
+    }
+   ]
+  },
+  "new_c": {
+   "peak_footprint_bytes": 18479377040,
+   "pmset": [
+    "Now drawing from 'AC Power'",
+    "Now drawing from 'AC Power'"
+   ],
+   "ctx": {
+    "32k": [
+     {
+      "prompt_tokens": 32261,
+      "completion_tokens": 64,
+      "ttft_s": 47.72022762498818,
+      "decode_tok_s": 101.97534052618123,
+      "finish_reason": "length",
+      "error": null,
+      "text_head": "It looks like you've pasted the same 14-line block many times over. Here's a consolidated view of the unique statements, grouped by theme:\n\n**Memory & Compute B",
+      "warmup": true
+     },
+     {
+      "prompt_tokens": 32261,
+      "completion_tokens": 64,
+      "ttft_s": 47.243990457995096,
+      "decode_tok_s": 92.22836348163469,
+      "finish_reason": "length",
+      "error": null,
+      "text_head": "Based on the text provided, which appears to be a repetitive log or list of technical facts regarding Large Language Model (LLM) inference optimization, here is",
+      "warmup": false
+     },
+     {
+      "prompt_tokens": 32262,
+      "completion_tokens": 64,
+      "ttft_s": 46.81647008299478,
+      "decode_tok_s": 104.56417790389511,
+      "finish_reason": "length",
+      "error": null,
+      "text_head": "This appears to be a repeated block of 14 statements about local LLM inference engine internals \u2014 covering memory movement, decode vs. prefill bottlenecks, spar",
+      "warmup": false
+     },
+     {
+      "prompt_tokens": 32262,
+      "completion_tokens": 64,
+      "ttft_s": 46.92906662498717,
+      "decode_tok_s": 96.77354942900031,
+      "finish_reason": "length",
+      "error": null,
+      "text_head": "It looks like you've pasted a block of 14 distinct statements about local LLM inference, repeated many times over. I'm not sure what you'd like me to do with it",
+      "warmup": false
+     }
+    ]
+   },
+   "spec": [
+    {
+     "ctx": 32324.0,
+     "steps": 34.0,
+     "fallback_ar": 1.0,
+     "drafted": 38.0,
+     "accepted": 29.0
+    },
+    {
+     "ctx": 32324.0,
+     "steps": 31.0,
+     "fallback_ar": 0.0,
+     "drafted": 57.0,
+     "accepted": 32.0
+    },
+    {
+     "ctx": 32325.0,
+     "steps": 27.0,
+     "fallback_ar": 0.0,
+     "drafted": 51.0,
+     "accepted": 36.0
+    },
+    {
+     "ctx": 32325.0,
+     "steps": 34.0,
+     "fallback_ar": 1.0,
+     "drafted": 38.0,
+     "accepted": 29.0
+    }
+   ]
+  }
+ },
+ "ab2": {
+  "protocol": "p\u00f3s-semeadura MTP em lote; base_a,new_a,new_b,base_b; 1k/8k; N=3+1 warmup; AC",
+  "gpu_busy_mhz_mean": {
+   "base_a": 1292,
+   "new_a": 1284,
+   "new_b": 1167,
+   "base_b": 1075
+  },
+  "note": "base_b 1k: 1 requisi\u00e7\u00e3o com erro do bin\u00e1rio base (UTF-8 incompleto no corte de 64 tokens), n\u00e3o do novo",
+  "raw": {
+   "base_a": {
+    "peak_footprint_bytes": 6683945688,
+    "ctx": {
+     "1k": [
+      {
+       "prompt_tokens": 1036,
+       "completion_tokens": 64,
+       "ttft_s": 8.184034750011051,
+       "decode_tok_s": 95.25286080006201,
+       "finish_reason": "length",
+       "error": null,
+       "text_head": "# LLM Inference Engine: A Structured Overview\n\nThe input contains a set of 15 distinct statements about local LLM inference, repeated four times. Here is a cons",
+       "warmup": true
+      },
+      {
+       "prompt_tokens": 1035,
+       "completion_tokens": 64,
+       "ttft_s": 7.806096417014487,
+       "decode_tok_s": 98.39383143379334,
+       "finish_reason": "length",
+       "error": null,
+       "text_head": "The input appears to be a repeated block of technical statements about local LLM inference engines, with no explicit question or instruction. Here's a synthesis",
+       "warmup": false
+      },
+      {
+       "prompt_tokens": 1035,
+       "completion_tokens": 64,
+       "ttft_s": 7.821680458000628,
+       "decode_tok_s": 99.56710687607553,
+       "finish_reason": "length",
+       "error": null,
+       "text_head": "The input is a repeated block of 14 statements about local LLM inference, repeated four times (with the final repetition truncated mid-sentence). Here's a struc",
+       "warmup": false
+      },
+      {
+       "prompt_tokens": 1035,
+       "completion_tokens": 64,
+       "ttft_s": 7.821345582982758,
+       "decode_tok_s": 89.30116518268946,
+       "finish_reason": "length",
+       "error": null,
+       "text_head": "# Local LLM Inference: A Systems Perspective\n\nYou've assembled a remarkably complete mental model of the local inference stack. Let me organize these fourteen d",
+       "warmup": false
+      }
+     ],
+     "8k": [
+      {
+       "prompt_tokens": 8088,
+       "completion_tokens": 64,
+       "ttft_s": 61.339028707996476,
+       "decode_tok_s": 90.2621147317572,
+       "finish_reason": "length",
+       "error": null,
+       "text_head": "# Local LLM Inference: A Systems Perspective\n\nYour input contains a set of 13 distinct technical statements, repeated many times. Here's a structured synthesis ",
+       "warmup": true
+      },
+      {
+       "prompt_tokens": 8089,
+       "completion_tokens": 64,
+       "ttft_s": 61.8313347910007,
+       "decode_tok_s": 93.96728760296814,
+       "finish_reason": "length",
+       "error": null,
+       "text_head": "It looks like you've pasted the same 14-line block many times (likely a copy/paste or loop glitch). Here's a synthesis of the unique content, in case that's use",
+       "warmup": false
+      },
+      {
+       "prompt_tokens": 8089,
+       "completion_tokens": 64,
+       "ttft_s": 63.369865541986655,
+       "decode_tok_s": 96.62141372189649,
+       "finish_reason": "length",
+       "error": null,
+       "text_head": "# Local LLM Inference: The Complete Mental Model\n\nYour text repeats a 14-fact block many times. Here is that block organized into a coherent framework, with the",
+       "warmup": false
+      },
+      {
+       "prompt_tokens": 8090,
+       "completion_tokens": 64,
+       "ttft_s": 64.82624566700542,
+       "decode_tok_s": 103.44205489872505,
+       "finish_reason": "length",
+       "error": null,
+       "text_head": "It looks like you've pasted a set of 14 distinct statements about local LLM inference, repeated many times (the input appears to have been looped). Here's the d",
+       "warmup": false
+      }
+     ]
+    },
+    "spec": [
+     {
+      "ctx": 1099.0,
+      "steps": 36.0,
+      "drafted": 43.0,
+      "accepted": 27.0,
+      "total": 18.37
+     },
+     {
+      "ctx": 1098.0,
+      "steps": 35.0,
+      "drafted": 43.0,
+      "accepted": 28.0,
+      "total": 18.29
+     },
+     {
+      "ctx": 1098.0,
+      "steps": 34.0,
+      "drafted": 44.0,
+      "accepted": 29.0,
+      "total": 18.61
+     },
+     {
+      "ctx": 1098.0,
+      "steps": 40.0,
+      "drafted": 42.0,
+      "accepted": 23.0,
+      "total": 17.63
+     },
+     {
+      "ctx": 8151.0,
+      "steps": 38.0,
+      "drafted": 44.0,
+      "accepted": 25.0,
+      "total": 18.36
+     },
+     {
+      "ctx": 8152.0,
+      "steps": 37.0,
+      "drafted": 41.0,
+      "accepted": 26.0,
+      "total": 18.12
+     },
+     {
+      "ctx": 8152.0,
+      "steps": 36.0,
+      "drafted": 39.0,
+      "accepted": 27.0,
+      "total": 18.11
+     },
+     {
+      "ctx": 8153.0,
+      "steps": 34.0,
+      "drafted": 37.0,
+      "accepted": 29.0,
+      "total": 17.91
+     }
+    ]
+   },
+   "new_a": {
+    "peak_footprint_bytes": 6114699920,
+    "ctx": {
+     "1k": [
+      {
+       "prompt_tokens": 1036,
+       "completion_tokens": 64,
+       "ttft_s": 1.690154000010807,
+       "decode_tok_s": 96.81541936924249,
+       "finish_reason": "length",
+       "error": null,
+       "text_head": "# Local LLM Inference: A Systems Perspective\n\nThe text you've shared is a dense, repeating catalog of concepts that together sketch the full stack of local larg",
+       "warmup": true
+      },
+      {
+       "prompt_tokens": 1035,
+       "completion_tokens": 64,
+       "ttft_s": 1.3049392919929232,
+       "decode_tok_s": 102.4163623950455,
+       "finish_reason": "length",
+       "error": null,
+       "text_head": "# The text you've provided is a set of 14 distinct technical statements about local LLM inference, repeated four times (with the final repetition truncated mid-",
+       "warmup": false
+      },
+      {
+       "prompt_tokens": 1035,
+       "completion_tokens": 64,
+       "ttft_s": 1.3033913339895662,
+       "decode_tok_s": 102.90577469765546,
+       "finish_reason": "length",
+       "error": null,
+       "text_head": "# LLM Inference: A Systems Perspective\n\nThe text you've shared is a dense, repeating catalog of core concepts in local LLM inference. Here's a structured synthe",
+       "warmup": false
+      },
+      {
+       "prompt_tokens": 1035,
+       "completion_tokens": 64,
+       "ttft_s": 1.320588249975117,
+       "decode_tok_s": 90.25081138590677,
+       "finish_reason": "length",
+       "error": null,
+       "text_head": "# LLM Inference: The Complete Picture\n\nYou've assembled a remarkably thorough mental model of the local inference stack. Let me organize these fourteen concepts",
+       "warmup": false
+      }
+     ],
+     "8k": [
+      {
+       "prompt_tokens": 8089,
+       "completion_tokens": 64,
+       "ttft_s": 10.290864374983357,
+       "decode_tok_s": 96.16190617108342,
+       "finish_reason": "length",
+       "error": null,
+       "text_head": "\u2026reasoning levels into the exact token sequence expected by the model.\n\nEvery performance claim needs a protocol: fixed prompt, fixed output length, fresh serve",
+       "warmup": true
+      },
+      {
+       "prompt_tokens": 8090,
+       "completion_tokens": 64,
+       "ttft_s": 10.530317374999868,
+       "decode_tok_s": 90.43630673257977,
+       "finish_reason": "length",
+       "error": null,
+       "text_head": "It looks like you've pasted the same 13-line block many times (it repeats verbatim, and the final copy is cut off mid-sentence). I'm not sure what you'd like do",
+       "warmup": false
+      },
+      {
+       "prompt_tokens": 8088,
+       "completion_tokens": 64,
+       "ttft_s": 10.651541958999587,
+       "decode_tok_s": 88.19408438346105,
+       "finish_reason": "length",
+       "error": null,
+       "text_head": "# Local LLM Inference: A Systems Perspective\n\nYour text is a 14-fact loop repeated many times. Here's a consolidated walkthrough of the unique concepts, organiz",
+       "warmup": false
+      },
+      {
+       "prompt_tokens": 8088,
+       "completion_tokens": 64,
+       "ttft_s": 10.905795457976637,
+       "decode_tok_s": 89.12638104682753,
+       "finish_reason": "length",
+       "error": null,
+       "text_head": "It looks like you've pasted a set of 14 distinct statements about local LLM inference, repeated many times over (the repetition appears to be a copy/paste artif",
+       "warmup": false
+      }
+     ]
+    },
+    "spec": [
+     {
+      "ctx": 1099.0,
+      "steps": 35.0,
+      "drafted": 43.0,
+      "accepted": 28.0,
+      "total": 18.59
+     },
+     {
+      "ctx": 1098.0,
+      "steps": 34.0,
+      "drafted": 37.0,
+      "accepted": 29.0,
+      "total": 18.09
+     },
+     {
+      "ctx": 1098.0,
+      "steps": 34.0,
+      "drafted": 37.0,
+      "accepted": 29.0,
+      "total": 18.0
+     },
+     {
+      "ctx": 1098.0,
+      "steps": 38.0,
+      "drafted": 43.0,
+      "accepted": 25.0,
+      "total": 18.36
+     },
+     {
+      "ctx": 8152.0,
+      "steps": 34.0,
+      "drafted": 42.0,
+      "accepted": 29.0,
+      "total": 19.26
+     },
+     {
+      "ctx": 8153.0,
+      "steps": 38.0,
+      "drafted": 40.0,
+      "accepted": 25.0,
+      "total": 18.33
+     },
+     {
+      "ctx": 8151.0,
+      "steps": 39.0,
+      "drafted": 41.0,
+      "accepted": 24.0,
+      "total": 18.31
+     },
+     {
+      "ctx": 8151.0,
+      "steps": 38.0,
+      "drafted": 40.0,
+      "accepted": 25.0,
+      "total": 18.6
+     }
+    ]
+   },
+   "new_b": {
+    "peak_footprint_bytes": 6111537880,
+    "ctx": {
+     "1k": [
+      {
+       "prompt_tokens": 1035,
+       "completion_tokens": 64,
+       "ttft_s": 1.8360120829893276,
+       "decode_tok_s": 99.10420807468437,
+       "finish_reason": "length",
+       "error": null,
+       "text_head": "# Local LLM Inference: A Systems Perspective\n\nThe text you've shared is a dense, repeating catalog of the core mechanisms that govern local large language model",
+       "warmup": true
+      },
+      {
+       "prompt_tokens": 1035,
+       "completion_tokens": 64,
+       "ttft_s": 1.4346795419987757,
+       "decode_tok_s": 94.4334597757145,
+       "finish_reason": "length",
+       "error": null,
+       "text_head": "# LLM Inference: The Complete Mental Model\n\nYou've assembled a remarkably precise inventory of the mechanisms that govern local LLM inference. Let me organize t",
+       "warmup": false
+      },
+      {
+       "prompt_tokens": 1034,
+       "completion_tokens": 64,
+       "ttft_s": 1.4512893330247607,
+       "decode_tok_s": 89.73553118596045,
+       "finish_reason": "length",
+       "error": null,
+       "text_head": "# Local LLM Inference: A Systems Perspective\n\nThe text you've provided is a dense, repeated collection of statements covering the core mechanics of local large ",
+       "warmup": false
+      },
+      {
+       "prompt_tokens": 1033,
+       "completion_tokens": 64,
+       "ttft_s": 1.4392942499835044,
+       "decode_tok_s": 95.36391361295698,
+       "finish_reason": "length",
+       "error": null,
+       "text_head": "# Local LLM Inference: A Systems Perspective\n\nThe text you've provided is a dense, repeating catalog of concepts that together describe the full stack of local ",
+       "warmup": false
+      }
+     ],
+     "8k": [
+      {
+       "prompt_tokens": 8088,
+       "completion_tokens": 64,
+       "ttft_s": 11.206925916980254,
+       "decode_tok_s": 83.63810716327063,
+       "finish_reason": "length",
+       "error": null,
+       "text_head": "# Local LLM Inference: A Systems Perspective\n\nYour text describes a remarkably complete mental model of local inference infrastructure. Let me organize these id",
+       "warmup": true
+      },
+      {
+       "prompt_tokens": 8088,
+       "completion_tokens": 64,
+       "ttft_s": 11.501103458023863,
+       "decode_tok_s": 85.44933951618037,
+       "finish_reason": "length",
+       "error": null,
+       "text_head": "It looks like you've pasted a set of 14 distinct statements about local LLM inference, repeated many times (the repetition appears to be a copy-paste artifact).",
+       "warmup": false
+      },
+      {
+       "prompt_tokens": 8088,
+       "completion_tokens": 64,
+       "ttft_s": 11.640789083001437,
+       "decode_tok_s": 89.1131333660734,
+       "finish_reason": "length",
+       "error": null,
+       "text_head": "It looks like you've pasted the same 14-line block many times over. Here's that block organized into a coherent map of local LLM inference, plus a note on what ",
+       "warmup": false
+      },
+      {
+       "prompt_tokens": 8089,
+       "completion_tokens": 64,
+       "ttft_s": 11.919538833986735,
+       "decode_tok_s": 93.34197610790078,
+       "finish_reason": "length",
+       "error": null,
+       "text_head": "It looks like you've pasted the same 13-line block many times over. Here's a consolidated view of the unique statements, grouped by what they describe:\n\n## The ",
+       "warmup": false
+      }
+     ]
+    },
+    "spec": [
+     {
+      "ctx": 1098.0,
+      "steps": 31.0,
+      "drafted": 48.0,
+      "accepted": 32.0,
+      "total": 20.51
+     },
+     {
+      "ctx": 1098.0,
+      "steps": 36.0,
+      "drafted": 42.0,
+      "accepted": 27.0,
+      "total": 18.53
+     },
+     {
+      "ctx": 1097.0,
+      "steps": 37.0,
+      "drafted": 45.0,
+      "accepted": 26.0,
+      "total": 18.97
+     },
+     {
+      "ctx": 1096.0,
+      "steps": 36.0,
+      "drafted": 39.0,
+      "accepted": 27.0,
+      "total": 18.35
+     },
+     {
+      "ctx": 8151.0,
+      "steps": 39.0,
+      "drafted": 43.0,
+      "accepted": 24.0,
+      "total": 19.31
+     },
+     {
+      "ctx": 8151.0,
+      "steps": 38.0,
+      "drafted": 41.0,
+      "accepted": 25.0,
+      "total": 19.4
+     },
+     {
+      "ctx": 8151.0,
+      "steps": 37.0,
+      "drafted": 39.0,
+      "accepted": 26.0,
+      "total": 19.1
+     },
+     {
+      "ctx": 8152.0,
+      "steps": 33.0,
+      "drafted": 38.0,
+      "accepted": 30.0,
+      "total": 20.45
+     }
+    ]
+   },
+   "base_b": {
+    "peak_footprint_bytes": 6683896536,
+    "ctx": {
+     "1k": [
+      {
+       "prompt_tokens": 1036,
+       "completion_tokens": 64,
+       "ttft_s": 10.828629625000758,
+       "decode_tok_s": 83.6987403330661,
+       "finish_reason": "length",
+       "error": null,
+       "text_head": "The input contains the same 14 statements repeated four times (with the final repetition truncated mid-sentence). Here is a consolidated, deduplicated reference",
+       "warmup": true
+      },
+      {
+       "prompt_tokens": 1033,
+       "completion_tokens": 64,
+       "ttft_s": 10.702616374997888,
+       "decode_tok_s": 81.46777779622987,
+       "finish_reason": "length",
+       "error": null,
+       "text_head": "# LLM Inference Engine: A Structured Overview\n\nThe input contains a set of 14 distinct technical statements (repeated four times) that collectively describe the",
+       "warmup": false
+      },
+      {
+       "prompt_tokens": 1035,
+       "completion_tokens": 64,
+       "ttft_s": 11.137687290989561,
+       "decode_tok_s": 96.98412708600975,
+       "finish_reason": "length",
+       "error": null,
+       "text_head": "# The Anatomy of Local LLM Inference\n\nYou've pasted a set of dense, interlocking statements about how local inference engines work \u2014 repeated four times with a ",
+       "warmup": false
+      },
+      {
+       "prompt_tokens": null,
+       "completion_tokens": 63,
+       "ttft_s": 11.11132650001673,
+       "decode_tok_s": 77.63664048945843,
+       "finish_reason": null,
+       "error": {
+        "message": "tokenizer stream ended with an incomplete UTF-8 sequence (2 byte(s))",
+        "type": "server_error"
+       },
+       "text_head": "# Local LLM Inference: The Complete Mental Model\n\nYou've assembled a remarkably complete stack of concepts. Let me organize them into a coherent architecture, b",
+       "warmup": false
+      }
+     ],
+     "8k": [
+      {
+       "prompt_tokens": 8088,
+       "completion_tokens": 64,
+       "ttft_s": 83.27521633400465,
+       "decode_tok_s": 84.70043498893678,
+       "finish_reason": "length",
+       "error": null,
+       "text_head": "# Local LLM Inference: A Systems Perspective\n\nYour text is a set of 14 distinct statements repeated many times. Here's a synthesis of the unique concepts, organ",
+       "warmup": true
+      },
+      {
+       "prompt_tokens": 8090,
+       "completion_tokens": 64,
+       "ttft_s": 77.65421775000868,
+       "decode_tok_s": 100.20186173904878,
+       "finish_reason": "length",
+       "error": null,
+       "text_head": "It looks like you've pasted a set of 15 technical statements about local LLM inference, repeated many times over (the text is cut off mid-sentence at the end).\n",
+       "warmup": false
+      },
+      {
+       "prompt_tokens": 8088,
+       "completion_tokens": 64,
+       "ttft_s": 75.12733445799677,
+       "decode_tok_s": 88.84580829118252,
+       "finish_reason": "length",
+       "error": null,
+       "text_head": "# Local LLM Inference: The Complete Mental Model\n\nYour input contains a set of 14 distinct principles (repeated many times) that together form a layered underst",
+       "warmup": false
+      },
+      {
+       "prompt_tokens": 8090,
+       "completion_tokens": 64,
+       "ttft_s": 73.97791620800854,
+       "decode_tok_s": 101.86321416644411,
+       "finish_reason": "length",
+       "error": null,
+       "text_head": "It looks like you've pasted a set of 14 distinct statements about local LLM inference, repeated many times (the block appears to have been duplicated ~30+ times",
+       "warmup": false
+      }
+     ]
+    },
+    "spec": [
+     {
+      "ctx": 1099.0,
+      "steps": 37.0,
+      "drafted": 45.0,
+      "accepted": 26.0,
+      "total": 20.34
+     },
+     {
+      "ctx": 1096.0,
+      "steps": 33.0,
+      "drafted": 56.0,
+      "accepted": 30.0,
+      "total": 23.43
+     },
+     {
+      "ctx": 1098.0,
+      "steps": 33.0,
+      "drafted": 36.0,
+      "accepted": 30.0,
+      "total": 19.68
+     },
+     {
+      "ctx": 1095.0,
+      "steps": 35.0,
+      "drafted": 53.0,
+      "accepted": 28.0,
+      "total": 23.42
+     },
+     {
+      "ctx": 8151.0,
+      "steps": 40.0,
+      "drafted": 42.0,
+      "accepted": 23.0,
+      "total": 18.59
+     },
+     {
+      "ctx": 8153.0,
+      "steps": 34.0,
+      "drafted": 37.0,
+      "accepted": 29.0,
+      "total": 18.49
+     },
+     {
+      "ctx": 8151.0,
+      "steps": 39.0,
+      "drafted": 41.0,
+      "accepted": 24.0,
+      "total": 18.18
+     },
+     {
+      "ctx": 8153.0,
+      "steps": 34.0,
+      "drafted": 37.0,
+      "accepted": 29.0,
+      "total": 18.19
+     }
+    ]
+   }
+  }
+ }
+}

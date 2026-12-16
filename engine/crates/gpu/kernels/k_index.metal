@@ -1610,6 +1610,325 @@ kernel void k_attn_sparse_gqa(
     out4[1] = float4(acc[4] * reciprocal, acc[5] * reciprocal, acc[6] * reciprocal, acc[7] * reciprocal);
 }
 
+/// IDXm: variante de prefill de `k_attn_sparse_gqa` com K/V na memória do threadgroup.
+kernel void k_attn_sparse_gqa_shared(
+    device const float*    q           [[buffer(0)]],
+    device const uint32_t* kcache      [[buffer(1)]],
+    device const uint32_t* vcache      [[buffer(2)]],
+    device float*          out         [[buffer(3)]],
+    device const uint*     block_ids   [[buffer(4)]],
+    device const uint*     block_valid [[buffer(5)]],
+    constant uint&         heads       [[buffer(6)]],
+    constant uint&         kv_heads    [[buffer(7)]],
+    constant uint&         kv_len      [[buffer(8)]],
+    constant uint&         q_len       [[buffer(9)]],
+    constant uint&         top_k       [[buffer(10)]],
+    constant uint&         ratio       [[buffer(11)]],
+    constant float&        scale       [[buffer(12)]],
+    uint tg [[threadgroup_position_in_grid]],
+    uint tid [[thread_index_in_threadgroup]],
+    uint sg [[simdgroup_index_in_threadgroup]],
+    uint lane [[thread_index_in_simdgroup]])
+{
+    // IDXm: um threadgroup por (linha, cabeça KV), um simdgroup por cabeça de
+    // consulta do grupo GQA (8). Cada par de blocos (8 tokens) de K/V é lido
+    // uma vez da memória do dispositivo para a memória do threadgroup e
+    // reutilizado pelas 8 cabeças; a aritmética por cabeça é a mesma de
+    // `k_attn_sparse_gqa` (mesmos valores, mesma ordem).
+    threadgroup uint32_t sk[8u * (IDX_QSA_HEAD_DIM >> 1)];
+    threadgroup uint32_t sv[8u * (IDX_QSA_HEAD_DIM >> 1)];
+    const uint group = heads / kv_heads;
+    const uint tg_row = tg / kv_heads;
+    const uint tgid = tg_row * heads + (tg - tg_row * kv_heads) * group + sg;
+    const uint row = tgid / heads;
+    const uint head = tgid - row * heads;
+    const uint kv_head = (head * kv_heads) / heads;
+    const uint dim0 = lane * IDX_QSA_DIMS_PER_LANE;
+    const uint q_base = tgid * IDX_QSA_HEAD_DIM;
+    const uint kv_offset_w = (kv_head * IDX_QSA_HEAD_DIM) >> 1;
+    const uint kv_stride_w = (kv_heads * IDX_QSA_HEAD_DIM) >> 1;
+    const uint lane_w = dim0 >> 1;
+
+    const uint visible = kv_len - q_len + row + 1u;
+    const uint complete_blocks = visible / ratio;
+    const uint tail_start = complete_blocks * ratio;
+
+    const float4 q0 = *reinterpret_cast<device const float4*>(q + q_base + dim0);
+    const float4 q1 = *reinterpret_cast<device const float4*>(q + q_base + dim0 + 4u);
+    const float q_lane[IDX_QSA_DIMS_PER_LANE] = {
+        scale * q0.x, scale * q0.y, scale * q0.z, scale * q0.w,
+        scale * q1.x, scale * q1.y, scale * q1.z, scale * q1.w,
+    };
+
+    float acc[IDX_QSA_DIMS_PER_LANE] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+    float running_max = -INFINITY;
+    float running_sum = 0.0f;
+
+    const device uint* row_ids = block_ids + row * top_k;
+    const device uint* row_valid = block_valid + row * top_k;
+    const uint n_valid = simd_broadcast(lane == 0u ? idx_count_valid_blocks(row_valid, top_k) : 0u, 0u);
+
+    if (ratio == 4u) {
+        uint slot = 0u;
+        for (; slot + 1u < n_valid; slot += 2u) {
+            const uint blk0 = row_ids[slot];
+            const uint blk1 = row_ids[slot + 1u];
+            const bool ok0 = (blk0 < complete_blocks);
+            const bool ok1 = (blk1 < complete_blocks);
+            if (!ok0 && !ok1) continue;
+
+            // Carga cooperativa: token t (0..7) da cabeça KV, 128 palavras
+            // por token; 256 threads x 1 uint4 de K e 1 de V.
+            {
+                const uint t = tid >> 5u;
+                const uint word = (tid & 31u) << 2u;
+                const bool ok = (t < 4u) ? ok0 : ok1;
+                if (ok) {
+                    const uint tok = ((t < 4u) ? blk0 : blk1) * 4u + (t & 3u);
+                    const uint src = tok * kv_stride_w + kv_offset_w + word;
+                    *reinterpret_cast<threadgroup uint4*>(sk + t * (IDX_QSA_HEAD_DIM >> 1) + word) =
+                        *reinterpret_cast<device const uint4*>(kcache + src);
+                    *reinterpret_cast<threadgroup uint4*>(sv + t * (IDX_QSA_HEAD_DIM >> 1) + word) =
+                        *reinterpret_cast<device const uint4*>(vcache + src);
+                }
+            }
+            threadgroup_barrier(mem_flags::mem_threadgroup);
+
+            float s[8];
+            if (ok0) {
+                const uint first0 = blk0 * 4u;
+                #pragma unroll
+                for (uint b = 0u; b < 4u; ++b) {
+                    const uint4 kw = *reinterpret_cast<threadgroup const uint4*>(
+                        sk + b * (IDX_QSA_HEAD_DIM >> 1) + lane_w);
+                    float p = 0.0f;
+                    p += q_lane[0] * as_type<float>(kw.x << 16);
+                    p += q_lane[1] * as_type<float>(kw.x & 0xFFFF0000u);
+                    p += q_lane[2] * as_type<float>(kw.y << 16);
+                    p += q_lane[3] * as_type<float>(kw.y & 0xFFFF0000u);
+                    p += q_lane[4] * as_type<float>(kw.z << 16);
+                    p += q_lane[5] * as_type<float>(kw.z & 0xFFFF0000u);
+                    p += q_lane[6] * as_type<float>(kw.w << 16);
+                    p += q_lane[7] * as_type<float>(kw.w & 0xFFFF0000u);
+                    s[b] = simd_sum(p);
+                }
+            } else {
+                s[0] = -INFINITY; s[1] = -INFINITY; s[2] = -INFINITY; s[3] = -INFINITY;
+            }
+            if (ok1) {
+                const uint first1 = blk1 * 4u;
+                #pragma unroll
+                for (uint b = 0u; b < 4u; ++b) {
+                    const uint4 kw = *reinterpret_cast<threadgroup const uint4*>(
+                        sk + (4u + b) * (IDX_QSA_HEAD_DIM >> 1) + lane_w);
+                    float p = 0.0f;
+                    p += q_lane[0] * as_type<float>(kw.x << 16);
+                    p += q_lane[1] * as_type<float>(kw.x & 0xFFFF0000u);
+                    p += q_lane[2] * as_type<float>(kw.y << 16);
+                    p += q_lane[3] * as_type<float>(kw.y & 0xFFFF0000u);
+                    p += q_lane[4] * as_type<float>(kw.z << 16);
+                    p += q_lane[5] * as_type<float>(kw.z & 0xFFFF0000u);
+                    p += q_lane[6] * as_type<float>(kw.w << 16);
+                    p += q_lane[7] * as_type<float>(kw.w & 0xFFFF0000u);
+                    s[4u + b] = simd_sum(p);
+                }
+            } else {
+                s[4] = -INFINITY; s[5] = -INFINITY; s[6] = -INFINITY; s[7] = -INFINITY;
+            }
+
+            const float m0 = max(max(s[0], s[1]), max(s[2], s[3]));
+            const float m1 = max(max(s[4], s[5]), max(s[6], s[7]));
+            const float bmax = max(m0, m1);
+            if (bmax > running_max) {
+                const float factor = (running_max > -INFINITY)
+                    ? metal::precise::exp(running_max - bmax)
+                    : 0.0f;
+                running_sum *= factor;
+                #pragma unroll
+                for (uint j = 0u; j < IDX_QSA_DIMS_PER_LANE; ++j) acc[j] *= factor;
+                running_max = bmax;
+            }
+            float my_w = 0.0f;
+            if (lane < 8u) {
+                const bool bok = (lane < 4u) ? ok0 : ok1;
+                my_w = bok ? metal::precise::exp(s[lane] - running_max) : 0.0f;
+            }
+            running_sum += simd_sum(my_w);
+            if (ok0) {
+                const uint first0 = blk0 * 4u;
+                #pragma unroll
+                for (uint b = 0u; b < 4u; ++b) {
+                    const float wb = simd_broadcast(my_w, b);
+                    const uint4 vw = *reinterpret_cast<threadgroup const uint4*>(
+                        sv + b * (IDX_QSA_HEAD_DIM >> 1) + lane_w);
+                    acc[0] += wb * as_type<float>(vw.x << 16);
+                    acc[1] += wb * as_type<float>(vw.x & 0xFFFF0000u);
+                    acc[2] += wb * as_type<float>(vw.y << 16);
+                    acc[3] += wb * as_type<float>(vw.y & 0xFFFF0000u);
+                    acc[4] += wb * as_type<float>(vw.z << 16);
+                    acc[5] += wb * as_type<float>(vw.z & 0xFFFF0000u);
+                    acc[6] += wb * as_type<float>(vw.w << 16);
+                    acc[7] += wb * as_type<float>(vw.w & 0xFFFF0000u);
+                }
+            }
+            if (ok1) {
+                const uint first1 = blk1 * 4u;
+                #pragma unroll
+                for (uint b = 0u; b < 4u; ++b) {
+                    const float wb = simd_broadcast(my_w, 4u + b);
+                    const uint4 vw = *reinterpret_cast<threadgroup const uint4*>(
+                        sv + (4u + b) * (IDX_QSA_HEAD_DIM >> 1) + lane_w);
+                    acc[0] += wb * as_type<float>(vw.x << 16);
+                    acc[1] += wb * as_type<float>(vw.x & 0xFFFF0000u);
+                    acc[2] += wb * as_type<float>(vw.y << 16);
+                    acc[3] += wb * as_type<float>(vw.y & 0xFFFF0000u);
+                    acc[4] += wb * as_type<float>(vw.z << 16);
+                    acc[5] += wb * as_type<float>(vw.z & 0xFFFF0000u);
+                    acc[6] += wb * as_type<float>(vw.w << 16);
+                    acc[7] += wb * as_type<float>(vw.w & 0xFFFF0000u);
+                }
+            }
+            threadgroup_barrier(mem_flags::mem_threadgroup);
+        }
+        if (slot < n_valid) {
+            const uint blk = row_ids[slot];
+            if (blk < complete_blocks) {
+                const uint first = blk * 4u;
+                float s[4];
+                #pragma unroll
+                for (uint b = 0u; b < 4u; ++b) {
+                    const uint4 kw = *reinterpret_cast<device const uint4*>(
+                        kcache + (first + b) * kv_stride_w + kv_offset_w + lane_w);
+                    float p = 0.0f;
+                    p += q_lane[0] * as_type<float>(kw.x << 16);
+                    p += q_lane[1] * as_type<float>(kw.x & 0xFFFF0000u);
+                    p += q_lane[2] * as_type<float>(kw.y << 16);
+                    p += q_lane[3] * as_type<float>(kw.y & 0xFFFF0000u);
+                    p += q_lane[4] * as_type<float>(kw.z << 16);
+                    p += q_lane[5] * as_type<float>(kw.z & 0xFFFF0000u);
+                    p += q_lane[6] * as_type<float>(kw.w << 16);
+                    p += q_lane[7] * as_type<float>(kw.w & 0xFFFF0000u);
+                    s[b] = simd_sum(p);
+                }
+                const float bmax = max(max(s[0], s[1]), max(s[2], s[3]));
+                if (bmax > running_max) {
+                    const float factor = (running_max > -INFINITY)
+                        ? metal::precise::exp(running_max - bmax)
+                        : 0.0f;
+                    running_sum *= factor;
+                    #pragma unroll
+                    for (uint j = 0u; j < IDX_QSA_DIMS_PER_LANE; ++j) acc[j] *= factor;
+                    running_max = bmax;
+                }
+                const float my_w = (lane < 4u) ? metal::precise::exp(s[lane] - running_max) : 0.0f;
+                running_sum += simd_sum(my_w);
+                #pragma unroll
+                for (uint b = 0u; b < 4u; ++b) {
+                    const float wb = simd_broadcast(my_w, b);
+                    const uint4 vw = *reinterpret_cast<device const uint4*>(
+                        vcache + (first + b) * kv_stride_w + kv_offset_w + lane_w);
+                    acc[0] += wb * as_type<float>(vw.x << 16);
+                    acc[1] += wb * as_type<float>(vw.x & 0xFFFF0000u);
+                    acc[2] += wb * as_type<float>(vw.y << 16);
+                    acc[3] += wb * as_type<float>(vw.y & 0xFFFF0000u);
+                    acc[4] += wb * as_type<float>(vw.z << 16);
+                    acc[5] += wb * as_type<float>(vw.z & 0xFFFF0000u);
+                    acc[6] += wb * as_type<float>(vw.w << 16);
+                    acc[7] += wb * as_type<float>(vw.w & 0xFFFF0000u);
+                }
+            }
+        }
+    } else {
+        for (uint slot = 0u; slot < n_valid; ++slot) {
+            const uint blk = row_ids[slot];
+            if (blk >= complete_blocks) continue;
+            const uint first = blk * ratio;
+            for (uint t = first; t < first + ratio; ++t) {
+                const uint4 kw = *reinterpret_cast<device const uint4*>(
+                    kcache + t * kv_stride_w + kv_offset_w + lane_w);
+                float p = 0.0f;
+                p += q_lane[0] * as_type<float>(kw.x << 16);
+                p += q_lane[1] * as_type<float>(kw.x & 0xFFFF0000u);
+                p += q_lane[2] * as_type<float>(kw.y << 16);
+                p += q_lane[3] * as_type<float>(kw.y & 0xFFFF0000u);
+                p += q_lane[4] * as_type<float>(kw.z << 16);
+                p += q_lane[5] * as_type<float>(kw.z & 0xFFFF0000u);
+                p += q_lane[6] * as_type<float>(kw.w << 16);
+                p += q_lane[7] * as_type<float>(kw.w & 0xFFFF0000u);
+                const float score = simd_sum(p);
+                float weight;
+                if (score > running_max) {
+                    const float factor = (running_max > -INFINITY)
+                        ? metal::precise::exp(running_max - score)
+                        : 0.0f;
+                    running_sum *= factor;
+                    #pragma unroll
+                    for (uint j = 0u; j < IDX_QSA_DIMS_PER_LANE; ++j) acc[j] *= factor;
+                    running_max = score;
+                    weight = 1.0f;
+                } else {
+                    weight = metal::precise::exp(score - running_max);
+                }
+                running_sum += weight;
+                const uint4 vw = *reinterpret_cast<device const uint4*>(
+                    vcache + t * kv_stride_w + kv_offset_w + lane_w);
+                acc[0] += weight * as_type<float>(vw.x << 16);
+                acc[1] += weight * as_type<float>(vw.x & 0xFFFF0000u);
+                acc[2] += weight * as_type<float>(vw.y << 16);
+                acc[3] += weight * as_type<float>(vw.y & 0xFFFF0000u);
+                acc[4] += weight * as_type<float>(vw.z << 16);
+                acc[5] += weight * as_type<float>(vw.z & 0xFFFF0000u);
+                acc[6] += weight * as_type<float>(vw.w << 16);
+                acc[7] += weight * as_type<float>(vw.w & 0xFFFF0000u);
+            }
+        }
+    }
+
+    for (uint t = tail_start; t < visible; ++t) {
+        const uint4 kw = *reinterpret_cast<device const uint4*>(
+            kcache + t * kv_stride_w + kv_offset_w + lane_w);
+        float p = 0.0f;
+        p += q_lane[0] * as_type<float>(kw.x << 16);
+        p += q_lane[1] * as_type<float>(kw.x & 0xFFFF0000u);
+        p += q_lane[2] * as_type<float>(kw.y << 16);
+        p += q_lane[3] * as_type<float>(kw.y & 0xFFFF0000u);
+        p += q_lane[4] * as_type<float>(kw.z << 16);
+        p += q_lane[5] * as_type<float>(kw.z & 0xFFFF0000u);
+        p += q_lane[6] * as_type<float>(kw.w << 16);
+        p += q_lane[7] * as_type<float>(kw.w & 0xFFFF0000u);
+        const float score = simd_sum(p);
+        float weight;
+        if (score > running_max) {
+            const float factor = (running_max > -INFINITY)
+                ? metal::precise::exp(running_max - score)
+                : 0.0f;
+            running_sum *= factor;
+            #pragma unroll
+            for (uint j = 0u; j < IDX_QSA_DIMS_PER_LANE; ++j) acc[j] *= factor;
+            running_max = score;
+            weight = 1.0f;
+        } else {
+            weight = metal::precise::exp(score - running_max);
+        }
+        running_sum += weight;
+        const uint4 vw = *reinterpret_cast<device const uint4*>(
+            vcache + t * kv_stride_w + kv_offset_w + lane_w);
+        acc[0] += weight * as_type<float>(vw.x << 16);
+        acc[1] += weight * as_type<float>(vw.x & 0xFFFF0000u);
+        acc[2] += weight * as_type<float>(vw.y << 16);
+        acc[3] += weight * as_type<float>(vw.y & 0xFFFF0000u);
+        acc[4] += weight * as_type<float>(vw.z << 16);
+        acc[5] += weight * as_type<float>(vw.z & 0xFFFF0000u);
+        acc[6] += weight * as_type<float>(vw.w << 16);
+        acc[7] += weight * as_type<float>(vw.w & 0xFFFF0000u);
+    }
+
+    const float reciprocal = running_sum > 0.0f ? 1.0f / running_sum : 0.0f;
+    device float4* out4 = reinterpret_cast<device float4*>(out + q_base + dim0);
+    out4[0] = float4(acc[0] * reciprocal, acc[1] * reciprocal, acc[2] * reciprocal, acc[3] * reciprocal);
+    out4[1] = float4(acc[4] * reciprocal, acc[5] * reciprocal, acc[6] * reciprocal, acc[7] * reciprocal);
+}
+
 /// Atenção esparsa 2-pass otimizada (passo 1, M=1..4):
 /// - Particionamento contíguo sobre `[0, n_valid)` (localidade espacial em L2 +
 ///   zero teste de `row_valid` no laço interno).
