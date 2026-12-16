@@ -315,3 +315,5 @@
 12-15 20:27 T-ARQ: ARQ1b (só doc) despachada para MiniMax (pi)
 12-15 20:53 T-IDX: spec IDXm (prefill em lote, TTFT ~10x) na fila após IDXl; estudo prévio IDXm-design (só leitura) despachado para MiniMax
 2026-12-15 21:53 IDXk PASS
+12-15 21:53 T-IDX: IDXl despachada (Opus, ctx_91a42d04f6f4)
+2026-12-15 22:13 ARQ1b PASS
