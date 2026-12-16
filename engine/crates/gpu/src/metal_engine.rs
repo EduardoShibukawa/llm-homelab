@@ -89,6 +89,17 @@ pub fn idxm_legacy_qsa_prefill() -> bool {
 /// (decode = 1; o verify usa o próprio scratch).
 const INDEXER_STEP_ROWS: usize = 4;
 
+/// IDXm2 (só diagnóstico/A-B): `LLMH_IDXM2_INDEXER_STEP_ROWS=<n>` muda as
+/// linhas do scratch do indexer por camada no caminho novo (padrão 4), para
+/// isolar o efeito de layout da arena (o legado usa 1024). Lido na abertura.
+fn indexer_step_rows() -> usize {
+    std::env::var("LLMH_IDXM2_INDEXER_STEP_ROWS")
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok())
+        .filter(|&n| (1..=4096).contains(&n))
+        .unwrap_or(INDEXER_STEP_ROWS)
+}
+
 /// O indexer QSA está ligado no processo (`LLMH_QSA_INDEXER=1`)?
 pub fn qsa_indexer_enabled() -> bool {
     matches!(std::env::var("LLMH_QSA_INDEXER").as_deref(), Ok("1"))
@@ -358,7 +369,7 @@ impl MetalEngine {
                                     &mut arena,
                                     qsa_cap,
                                     top_k,
-                                    INDEXER_STEP_ROWS,
+                                    indexer_step_rows(),
                                 )
                             }
                             .with_context(|| format!("indexer da camada {layer}"))?;
