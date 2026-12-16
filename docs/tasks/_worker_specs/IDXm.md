@@ -13,10 +13,15 @@ O servidor faz prefill **token a token** e fica em ~95–100 tok/s de prefill, a
 
 Referências: `docs/benchmarks/2026-12-10-decode-referencia.md:42-45` (MTPLX, ~1.200/1.150/900 tok/s), `docs/benchmarks/2026-12-14-idxe-context-32k.md:21` e a coluna "TTFT" dos relatórios IDXj e IDXk.
 
-Causas:
-- `LmEngine::prefill` usa M=1 por padrão "para não alterar a paridade bit-exata aprovada pela V9/V11a" (`gpu/src/metal_engine.rs:561-569`).
-- O prefill em lote da V12/V17 (`prefill_batched`, chunk 1024, `qmm`, MoE `gather_qmm_rhs`, GDN scan) existe, mas é um entry point explícito, só cobre o caminho denso, e o servidor não o usa.
-- Com o indexer QSA (contexto longo), não há caminho em lote.
+Causas (corrigidas pelo estudo `docs/tasks/_worker_reports/IDXm-design.md`, conferido pelo coordenador):
+- O servidor (`SpecMetalEngine`, depth > 0) **já usa o prefill em lote** (`gpu/src/spec.rs:2505` `use_batched_prefill: true`; `:2700-2701` → `prefill_batched_with_hidden_from`). O M=1 padrão de `LmEngine::prefill` (`metal_engine.rs:561-569`) só vale fora do servidor especulativo.
+- Mesmo em lote, o TTFT ficou em ~11 s em 1K. O gate V1 registrou **1,77 s** em 1K com o lote V12 (`docs/benchmarks/2026-12-xx-gate-v1.md:49`). **É uma regressão de ~6× a explicar**, provavelmente entrou com o indexer (`LLMH_QSA_INDEXER=1`), a janela MTP ou o sidecar PLE.
+- Suspeitas do estudo:
+  - gather do sidecar PLE no host serializado com a GPU, porque há um command buffer por chunk (`metal_engine.rs:930-931`, `:1104`);
+  - com o indexer, o lote desvia para `BlkQsa::forward_rows` (`metal_engine.rs:1012`), sem gate de paridade próprio;
+  - o score do indexer materializa `[rows × n_blocks]` em f32 (~32 MiB por camada QSA em 32K).
+
+**Primeiro passo obrigatório:** diagnóstico antes de otimizar. Decomponha o TTFT por chunk em host (gather PLE, encode) e GPU (por camada e por kernel), com e sem `LLMH_QSA_INDEXER=1`, em 1K, 8K e 32K. Ache onde a regressão de 1,77 s para 11 s entrou (`git bisect` nos checkpoints, se ajudar).
 
 ## Alvo
 **TTFT no servidor**, pelo protocolo comum com o TTFT reportado pelo `run_decode.py`:
@@ -36,7 +41,7 @@ Causas:
   - prompts de 1K, 8K e 32K, mais um de código;
   - ≥ 64 tokens, em depth 0 e depth 2.
 - **Divergência maior que isso:** para e escala via `ask`. Não relaxe limiar.
-- **Troca do padrão de produção de M=1 para lote:** é a decisão que o owner pediu ("a melhor performance possível"). Documente no relatório o que muda na paridade e mantenha `LLMH_PREFILL_M1=1` (ou equivalente) para voltar ao M=1 em A/B e diagnóstico.
+- **Lote com o indexer** (`forward_rows`) hoje não tem gate de paridade próprio: crie um antes de otimizar. Mantenha uma flag para voltar ao caminho atual em A/B.
 
 ## Fatos úteis (não prescritivos)
 - Em lote, os pesos são lidos uma vez por chunk de 1024, e não por token. É isso que leva o MTPLX a ~1.000 tok/s.
