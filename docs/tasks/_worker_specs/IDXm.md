@@ -72,3 +72,4 @@ Não toque em `docs/reference/` nem nos `AGENTS.md` (fatias ARQ).
 - `sudo`/powermetrics não funciona no ambiente do agente; para P-state/potência use `/tmp/idxl/gpufreq.py <csv> 250` (IOReport, sem root).
 - `cargo test --workspace` sempre sob `lockf` (o micro-bench `k_index` falha fora do lock).
 - Maior alavanca esperada: mire o MTPLX (~1.000+ tok/s de prefill), não só o alvo mínimo.
+- Porta do servidor de bench: 8116.
