@@ -371,8 +371,9 @@ fn probe_other_enabled() -> bool {
 /// deeper draft only pays when its conditional acceptance is high. The
 /// controller keeps an EMA of the acceptance at each draft depth (given the
 /// previous drafts were accepted) and of the wall time of a step at each `k`,
-/// and re-probes the maximum depth periodically so deeper acceptance stays
-/// observed. Only the speed changes: greedy verification makes every emitted
+/// and periodically re-probes the stalest non-chosen depth (IDXl; the IDXj
+/// probe of the maximum depth with `LLMH_MTP_PROBE_OTHER=0`) so every
+/// estimate stays fresh. Only the speed changes: greedy verification makes every emitted
 /// token the target's argmax regardless of `k`.
 #[derive(Debug, Clone)]
 pub struct DepthController {
@@ -406,7 +407,7 @@ impl Default for DepthController {
 impl DepthController {
     const ACCEPT_ALPHA: f64 = 0.15;
     const COST_ALPHA: f64 = 0.2;
-    /// Steps between forced probes of the maximum depth.
+    /// Steps between forced probes of a non-chosen depth.
     const PROBE_EVERY: usize = 12;
     /// Observations of a depth before its estimate is trusted.
     const WARMUP: usize = 3;
