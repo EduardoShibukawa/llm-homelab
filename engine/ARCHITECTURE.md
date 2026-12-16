@@ -5,6 +5,10 @@
 > Arquivos que outras fatias estão editando em paralelo (`engine/crates/gpu/src/{metal_engine,spec,verify}.rs`)
 > foram lidos com `git show HEAD:<arquivo>`; o texto abaixo descreve o HEAD, não a working copy.
 >
+> **Atualizações depois do baseline** (as linhas citadas destas entradas são do commit `4ae2c3e`, tag `judge-IDXl`):
+> - **IDXk:** o rollback GDN passou a ser diferido. `MetalEngine::commit_deferred` (`engine/crates/gpu/src/metal_engine.rs:1690`) enfileira o CB de restauração sem esperar, e `settle_restore` (`:1452`) espera por ele antes do próximo leitor do estado, em `reset` e em `Drop`. `LLMH_IDXK_SYNC_ROLLBACK=1` volta ao `commit` síncrono (`:1682`). O gate de identidade é `gpu/tests/idxk_spec_identity.rs`, com hash esperado `56e71f8c2d52a7a1`.
+> - **IDXl:** o probe periódico do `DepthController` (`engine/crates/gpu/src/spec.rs:378`, `choose` `:425`, `observe` `:471`) roda a profundidade não escolhida há mais tempo, em vez de sempre `max_k`. `LLMH_MTP_PROBE_OTHER=0` (`:362`) volta ao probe antigo. Séries por passo para diagnóstico de tempo: `gpu/tests/idxl_gpu_series.rs`.
+>
 > Autoridade: [ADR 006 — runtime em camadas](../docs/ADRs/006-engine-layered-runtime.md).
 > Backlog de correção: [TASK-004](../docs/tasks/TASK-004-estruturacao.md).
 
@@ -118,9 +122,9 @@ loader/pack pesos, mmap, sidecar PLE
 |---|---|---|
 | **Verify esparso** | `engine/crates/gpu/src/verify.rs` (estado, pesos, plano; `VerifyState` `engine/crates/gpu/src/verify.rs:2447`), `engine/crates/gpu/src/k_index.rs` (indexer; `IndexerCache` `engine/crates/gpu/src/k_index.rs:423`), `engine/crates/gpu/src/blk_qsa.rs` (atenção esparsa; `BlkQsa` `engine/crates/gpu/src/blk_qsa.rs:60`), `engine/crates/gpu/src/metal_engine.rs` (pending/commit; `engine/crates/gpu/src/metal_engine.rs:1395`, `engine/crates/gpu/src/metal_engine.rs:1648`) | `v14_verify`, `idxj_verify_identity`, `idxb_sparse` |
 | **MTP** | `engine/crates/gpu/src/mtp.rs` (cabeça GPU; `MtpHead` `engine/crates/gpu/src/mtp.rs:900`), `engine/crates/gpu/src/spec.rs` (draft/aceitação; `SpecMetalEngine` `engine/crates/gpu/src/spec.rs:2464`), `engine/crates/model/src/mtp.rs` (oráculo CPU) | `v13b_mtp`, `model/tests/parity_v13a_mtp.rs`, `v15_spec` |
-| **DepthController** | `engine/crates/gpu/src/spec.rs:371` (`choose` `engine/crates/gpu/src/spec.rs:412`, `observe` `engine/crates/gpu/src/spec.rs:442`) | `v15_spec` (aceitação por profundidade), `idxj_verify_profile.rs:544` |
+| **DepthController** | `engine/crates/gpu/src/spec.rs:371` (`choose` `engine/crates/gpu/src/spec.rs:412`, `observe` `engine/crates/gpu/src/spec.rs:442`); em `judge-IDXl`: `:378`/`:425`/`:471`, probe da profundidade não escolhida | `v15_spec` (aceitação por profundidade), `idxj_verify_profile.rs:544`, teste de unidade `depth_controller_reprobes_shallow_depth_after_settling_deep` |
 | **FRSpec** | `engine/crates/gpu/src/spec.rs:686-689` (nomes/defaults), `resolve_frspec_ids` `engine/crates/gpu/src/spec.rs:1327`, `canonical_frspec_ids` `engine/crates/gpu/src/spec.rs:1474`, fonte MSL inline `FRSPEC_KERNEL_SOURCE` `engine/crates/gpu/src/spec.rs:1139` | `v15_spec.rs:1134` (`v15_canonical_frspec_matches_mtplx_list`) |
-| **Rollback GDN** | `engine/crates/gpu/src/verify.rs` (kernels de checkpoint `engine/crates/gpu/src/verify.rs:95-98`, `restore_gdn_and_ple` `engine/crates/gpu/src/verify.rs:3500`), `engine/crates/gpu/src/blk_gdn.rs` (estado recorrente `GdnStateGpu` `engine/crates/gpu/src/blk_gdn.rs:248`), `engine/crates/gpu/src/metal_engine.rs:1648` (`commit`) | `v14_verify`, `idxj_verify_identity` |
+| **Rollback GDN** | `engine/crates/gpu/src/verify.rs` (kernels de checkpoint `engine/crates/gpu/src/verify.rs:95-98`, `restore_gdn_and_ple` `engine/crates/gpu/src/verify.rs:3500`), `engine/crates/gpu/src/blk_gdn.rs` (estado recorrente `GdnStateGpu` `engine/crates/gpu/src/blk_gdn.rs:248`), `engine/crates/gpu/src/metal_engine.rs:1648` (`commit`); diferido desde a IDXk: `commit_deferred`/`settle_restore` (ver o topo) | `v14_verify`, `idxj_verify_identity`, `idxk_spec_identity` |
 | **Sidecar PLE** | `engine/crates/model/src/ple.rs` (mmap borrowado de 12,8 GB; `NGramSidecar` `engine/crates/model/src/ple.rs:115`, `gather` `engine/crates/model/src/ple.rs:162`), `engine/crates/gpu/src/blk_ple.rs` (bloco GPU; `PleBlock` `engine/crates/gpu/src/blk_ple.rs:247`), `engine/crates/gpu/src/plan.rs:588` (`PlePlanSlot`) | `v6_ple`, `model/tests/parity_s4a_ple.rs` |
 | **Servidor SSE** | `engine/crates/server/src/lib.rs:377` (`chat_completions`), `Sse::new` `engine/crates/server/src/lib.rs:614`, eventos `EngineEvent` em `engine/crates/server/src/engine_thread.rs:244`, detok em `engine/crates/server/src/detok.rs:16` | `server/tests/api_mock.rs:210`, `thinking_mock.rs:378`, `v10_metal_smoke.rs:346` |
 
@@ -253,6 +257,8 @@ Nesta seção, os caminhos são relativos a `engine/crates/` (ex.: `gpu/src/spec
 | `LLMH_MTP_DEPTH` | `gpu/src/spec.rs:121` → `mtp_depth_from_env` | profundidade do draft MTP (`0` desliga) | `2` (`spec.rs:62`, `:123`) | Prod | não |
 | `LLMH_MTP_KV_CAP` | `gpu/src/spec.rs:78` → `mtp_kv_cap_from_env` | cap do KV da cabeça MTP; precisa `> 512 + 3*2` e `≤ 32768` | `2048` (`MAX_CONTEXT`, `spec.rs:92`) | Prod | não |
 | `LLMH_MTP_ADAPTIVE` | `gpu/src/spec.rs:357` → `adaptive_depth_enabled` | liga/desliga o `DepthController` | ligado (≠ `0`) | A/B | quando (decisão de produto) |
+| `LLMH_MTP_PROBE_OTHER` | `gpu/src/spec.rs:362` → `probe_other_enabled` (em `judge-IDXl`) | probe do `DepthController` na profundidade não escolhida (IDXl) | ligado (≠ `0`) | A/B | quando |
+| `LLMH_IDXK_SYNC_ROLLBACK` | `gpu/src/metal_engine.rs:1693` → `commit_deferred` (em `judge-IDXl`) | `1` volta ao rollback GDN síncrono (IDXk) | desligado (diferido) | A/B | quando |
 | `LLMH_SPEC_OVERLAP` | `gpu/src/spec.rs:351` → `overlap_enabled` | overlap entre draft e verify-encode | ligado (≠ `0`) | A/B | quando |
 | `LLMH_FRSPEC_N` | `gpu/src/spec.rs:1328` → `resolve_frspec_ids` | tamanho do vocabulário do draft; `0` desliga o FRSpec | `65536` (`FRSPEC_DEFAULT_N`, `spec.rs:688`) | Prod | não |
 | `LLMH_FRSPEC_VOCAB` | `gpu/src/spec.rs:1340` → `resolve_frspec_ids` | vocabulário do draft (`builtin:…` ou arquivo externo) | `builtin:qwen38-code-64k` (`spec.rs:689`) | Prod | não |
