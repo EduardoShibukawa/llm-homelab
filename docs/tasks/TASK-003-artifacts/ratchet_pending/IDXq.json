@@ -1,0 +1,69 @@
+{
+  "metrics": [
+    {
+      "name": "IDXq.cold_server_1k_tok_s_base_median3",
+      "file": "docs/tasks/TASK-003-artifacts/bench_IDXq.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "IDXq.cold_server_1k_tok_s_base_median3"
+      ],
+      "direction": "max",
+      "best": 100.8,
+      "eps": 8,
+      "informational": true
+    },
+    {
+      "name": "IDXq.cold_server_ttft_8k_s_pipe",
+      "file": "docs/tasks/TASK-003-artifacts/bench_IDXq.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "IDXq.cold_server_ttft_8k_s_pipe"
+      ],
+      "direction": "min",
+      "best": 7.457,
+      "eps": 0.3,
+      "informational": true
+    },
+    {
+      "name": "IDXq.cold_server_ttft_32k_s_pipe",
+      "file": "docs/tasks/TASK-003-artifacts/bench_IDXq.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "IDXq.cold_server_ttft_32k_s_pipe"
+      ],
+      "direction": "min",
+      "best": 30.505,
+      "eps": 1.0,
+      "informational": true
+    },
+    {
+      "name": "IDXq.cold_pipe_ttft_ratio_8k",
+      "file": "docs/tasks/TASK-003-artifacts/bench_IDXq.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "IDXq.cold_pipe_ttft_ratio_8k"
+      ],
+      "direction": "min",
+      "best": 0.977,
+      "eps": 0.02,
+      "informational": true
+    },
+    {
+      "name": "IDXq.cold_pipe_ttft_ratio_32k",
+      "file": "docs/tasks/TASK-003-artifacts/bench_IDXq.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "IDXq.cold_pipe_ttft_ratio_32k"
+      ],
+      "direction": "min",
+      "best": 0.944,
+      "eps": 0.02,
+      "informational": true
+    }
+  ]
+}

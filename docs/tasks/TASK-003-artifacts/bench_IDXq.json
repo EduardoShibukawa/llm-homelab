@@ -1,0 +1,21 @@
+{
+  "slice": "IDXq",
+  "base": "a8b13f2",
+  "doc": "docs/benchmarks/2026-12-17-idxq-prefill-kernels.md",
+  "raw": "/tmp/idxq/",
+  "metrics": {
+    "IDXq.cold_server_1k_tok_s_base_median3": 100.8,
+    "IDXq.cold_server_1k_clock_mhz": 1380,
+    "IDXq.cold_server_ttft_8k_s_base": 7.631,
+    "IDXq.cold_server_ttft_8k_s_pipe": 7.457,
+    "IDXq.cold_server_ttft_8k_s_mtplx": 6.151,
+    "IDXq.cold_server_ttft_32k_s_base": 32.304,
+    "IDXq.cold_server_ttft_32k_s_pipe": 30.505,
+    "IDXq.cold_server_ttft_32k_s_mtplx": 34.771,
+    "IDXq.cold_pipe_ttft_ratio_8k": 0.977,
+    "IDXq.cold_pipe_ttft_ratio_32k": 0.944,
+    "IDXq.sparse_prefill_best_bitexact_variant_ratio": 1.0,
+    "IDXq.chunk2048_server_ttft_ratio_8k_not_bitexact": 0.94,
+    "IDXq.chunk2048_server_ttft_ratio_32k_not_bitexact": 0.93
+  }
+}
