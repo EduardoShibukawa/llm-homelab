@@ -42,7 +42,11 @@ use crate::k_qmv::Qmat;
 use crate::pack::{GpuPack, GpuTensor};
 
 /// MSL próprio da fatia (ordenação/combine do MoE e atenção do prefill).
-pub const KERNEL_SOURCE: &str = include_str!("../kernels/k_prefill_attn.metal");
+pub const KERNEL_SOURCE: &str = concat!(
+    include_str!("../kernels/k_prefill_attn.metal"),
+    "\n",
+    include_str!("../kernels/k_prefill_idxn.metal"),
+);
 
 pub const KERNEL_MOE_SORT: &str = "k_prefill_moe_sort";
 /// IDXm: ordenação paralela dos pares MoE (contagem, offsets, espalhamento).
@@ -65,6 +69,29 @@ pub const KERNEL_GATHER_Q8: &str = "k_prefill_gather_qmm_rhs_q8";
 pub const KERNEL_GATHER_DUAL_Q4: &str = "k_prefill_gather_qmm_rhs_dual_q4";
 pub const KERNEL_GATHER_DUAL_Q8: &str = "k_prefill_gather_qmm_rhs_dual_q8";
 pub const KERNEL_ATTENTION: &str = "k_prefill_attention";
+/// IDXn: lista de tiles `(expert, m0)` e `gather_qmm_rhs` por tile de até 64 linhas.
+pub const KERNEL_IDXN_MOE_TILES: &str = "k_prefill_idxn_moe_tiles";
+pub const KERNEL_IDXN_GATHER_DUAL_V1_Q4: &str = "k_prefill_idxn_gather_dual_v1_q4";
+pub const KERNEL_IDXN_GATHER_DUAL_V1_Q8: &str = "k_prefill_idxn_gather_dual_v1_q8";
+pub const KERNEL_IDXN_GATHER_V1_Q4: &str = "k_prefill_idxn_gather_v1_q4";
+pub const KERNEL_IDXN_GATHER_V1_Q8: &str = "k_prefill_idxn_gather_v1_q8";
+/// Linhas por tile dos kernels MoE v1 (simdgroups sem linhas válidas pulam o MMA).
+pub const IDXN_V1_BM: usize = 64;
+pub const KERNEL_IDXN_QMM_V1_Q4: &str = "k_prefill_idxn_qmm_v1_q4";
+pub const KERNEL_IDXN_QMM_V1_Q8: &str = "k_prefill_idxn_qmm_v1_q8";
+pub const KERNEL_IDXN_DENSE_PART: &str = "k_prefill_idxn_dense_part";
+pub const KERNEL_IDXN_DENSE_SUM: &str = "k_prefill_idxn_dense_sum";
+pub const KERNEL_IDXN_HC_UP_MEAN: &str = "k_prefill_idxn_hc_up_mean";
+pub const KERNEL_IDXN_ATTENTION_GQA8X: &str = "k_prefill_idxn_attention_gqa8x";
+pub const KERNEL_IDXN_ATTENTION_GQA8D: &str = "k_prefill_idxn_attention_gqa8d";
+pub const KERNEL_IDXN_GDN_SCAN: &str = "k_prefill_idxn_gdn_scan";
+pub const KERNEL_IDXN_GDN_CONV_ROWS: &str = "k_prefill_idxn_gdn_conv_rows";
+pub const KERNEL_IDXN_GDN_CONV_STATE: &str = "k_prefill_idxn_gdn_conv_state";
+/// Colunas `(head, dv)` (um simdgroup cada) por threadgroup do scan GDN.
+/// (Medido: 4 ou 8 colunas por threadgroup não mudam o tempo.)
+const IDXN_SCAN_COLUMNS_PER_TG: usize = 1;
+/// Maior `kv_len` do `k_prefill_idxn_attention_gqa8x` (`IDXN_ATTN8_MAX_KV`).
+pub const IDXN_ATTN8_MAX_KV: usize = 1264;
 pub const KERNEL_ATTENTION_GQA8: &str = "k_prefill_attention_gqa8";
 
 /// Chunk canônico do prefill batched.
@@ -93,6 +120,106 @@ pub fn prefill_chunk() -> usize {
             .unwrap_or(PREFILL_CHUNK)
     })
 }
+
+// ------------------------------------------------------------------ IDXn
+
+/// IDXn: seleção dos kernels de prefill novos (A/B no mesmo binário).
+///
+/// `LLMH_IDXN_KERNELS` = `all` (padrão), `none` (todos os kernels V12/IDXm),
+/// ou lista separada por vírgula de:
+/// - `moe_gate_up`, `moe_down`: MoE por lista de tiles `(expert, m0)` de até 64 linhas;
+/// - `qmm`: `qmm_t` com tiles de 128 linhas (N >= 4096, K <= 2048: in_proj, q_proj);
+/// - `hc`: `hc.down` split-k em duas passadas e `hc.up` + `gate_mean` fundidos;
+/// - `attn`: atenção densa GQA8 para 1025..2048 chaves;
+/// - `scan`: conv1d paralela em T e scan GDN com estado em registradores.
+///
+/// Todos são bit a bit iguais aos kernels que substituem. Relido a cada chunk
+/// por [`idxn::refresh_flags`] (uma leitura de ambiente por chunk), para que
+/// um teste possa alternar as variantes no mesmo processo.
+pub mod idxn {
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    pub const MOE_GATE_UP: u32 = 1 << 0;
+    pub const MOE_DOWN: u32 = 1 << 1;
+    pub const HC: u32 = 1 << 3;
+    pub const QMM: u32 = 1 << 4;
+    pub const ATTN: u32 = 1 << 5;
+    pub const SCAN: u32 = 1 << 6;
+    pub const ALL: u32 = MOE_GATE_UP | MOE_DOWN | HC | QMM | ATTN | SCAN;
+    const UNSET: u32 = u32::MAX;
+
+    static FLAGS: AtomicU32 = AtomicU32::new(UNSET);
+    static CHUNK_GPU: Mutex<Vec<f64>> = Mutex::new(Vec::new());
+
+    fn parse(raw: Option<&str>) -> u32 {
+        let Some(raw) = raw else { return ALL };
+        let raw = raw.trim();
+        match raw {
+            "" | "all" | "1" => return ALL,
+            "none" | "0" => return 0,
+            _ => {}
+        }
+        raw.split(',').fold(0, |acc, item| {
+            acc | match item.trim() {
+                "moe_gate_up" => MOE_GATE_UP,
+                "moe_down" => MOE_DOWN,
+                "hc" => HC,
+                "qmm" => QMM,
+                "attn" => ATTN,
+                "scan" => SCAN,
+                _ => 0,
+            }
+        })
+    }
+
+    /// Relê `LLMH_IDXN_KERNELS` e devolve os bits ativos.
+    pub fn refresh_flags() -> u32 {
+        let flags = parse(std::env::var("LLMH_IDXN_KERNELS").ok().as_deref());
+        FLAGS.store(flags, Ordering::Relaxed);
+        flags
+    }
+
+    pub fn flags() -> u32 {
+        match FLAGS.load(Ordering::Relaxed) {
+            UNSET => refresh_flags(),
+            flags => flags,
+        }
+    }
+
+    pub fn on(bit: u32) -> bool {
+        flags() & bit != 0
+    }
+
+    /// Diagnóstico: tempo de GPU de cada chunk do prefill em lote, na ordem.
+    pub fn record_chunk_gpu(seconds: f64) {
+        // Limitado: no servidor ninguém esvazia o registro.
+        if let Ok(mut log) = CHUNK_GPU.lock()
+            && log.len() < 4096
+        {
+            log.push(seconds);
+        }
+    }
+
+    /// Esvazia e devolve o registro de [`record_chunk_gpu`].
+    pub fn take_chunk_gpu() -> Vec<f64> {
+        CHUNK_GPU.lock().map(|mut log| std::mem::take(&mut *log)).unwrap_or_default()
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn parse_flag_lists() {
+            assert_eq!(parse(None), ALL);
+            assert_eq!(parse(Some("none")), 0);
+            assert_eq!(parse(Some("all")), ALL);
+            assert_eq!(parse(Some("moe_gate_up,hc")), MOE_GATE_UP | HC);
+        }
+    }
+}
+
 /// Número de experts do tronco.
 pub const NUM_EXPERTS: usize = model::moe_block::NUM_EXPERTS;
 /// Experts por token.
@@ -224,6 +351,11 @@ pub struct MoeWorkspace {
     pub shared_out: BufView,
     pub switch: BufView,
     pub gain: BufView,
+    /// IDXn: lista de tiles `(expert, m0)` (`uint2`) e o total (`uint`).
+    pub idxn_tiles: BufView,
+    pub idxn_tile_total: BufView,
+    /// IDXn: teto de tiles (`pairs / BM + experts`), tamanho do grid.
+    pub idxn_max_tiles: usize,
 }
 
 impl MoeWorkspace {
@@ -258,8 +390,17 @@ impl MoeWorkspace {
             shared_out: arena.alloc_f32(capacity * MOE_HIDDEN)?,
             switch: arena.alloc_f32(capacity)?,
             gain: arena.alloc_f32(capacity)?,
+            idxn_tiles: arena.alloc(2 * idxn_max_tiles(pairs), ElementType::U32)?,
+            idxn_tile_total: arena.alloc(4, ElementType::U32)?,
+            idxn_max_tiles: idxn_max_tiles(pairs),
         })
     }
+}
+
+/// IDXn: teto do número de tiles de [`IDXN_V1_BM`] linhas para `pairs` pares
+/// (`sum(ceil(c_e / BM)) <= pairs / BM + experts`).
+pub fn idxn_max_tiles(pairs: usize) -> usize {
+    pairs.div_ceil(IDXN_V1_BM) + NUM_EXPERTS
 }
 
 /// Estado persistente do PLE ao longo dos chunks do prefill.
@@ -513,6 +654,75 @@ fn dense_matmul_rows(
     out: usize,
     input: usize,
 ) -> Result<()> {
+    dense_matmul_rows_scratch(rec, x, weight, y, rows, out, input, None)
+}
+
+/// IDXn: split-k do Steel em duas passadas (parciais por partição em
+/// threadgroups separados + soma em ordem), bit a bit igual ao split-k dentro
+/// do kernel, com `partitions`× mais threadgroups (hc.down: 64 → 256).
+fn idxn_dense_splitk(
+    rec: &mut Recorder<'_>,
+    x: &BufView,
+    weight: &GpuTensor,
+    y: &BufView,
+    scratch: &BufView,
+    rows: usize,
+    out: usize,
+    input: usize,
+    partitions: usize,
+    partition: usize,
+) -> Result<()> {
+    rec.dispatch(
+        &PipelineKey::new(KERNEL_IDXN_DENSE_PART),
+        &[
+            (weight.buffer(), weight.offset),
+            (x.buffer(), x.offset()),
+            (scratch.buffer(), scratch.offset()),
+        ],
+        &[
+            input as u32,
+            out as u32,
+            rows as u32,
+            partitions as u32,
+            partition as u32,
+        ],
+        3,
+        DispatchShape {
+            threadgroups: MTLSize {
+                width: out / 32,
+                height: rows.div_ceil(64),
+                depth: partitions,
+            },
+            threads_per_threadgroup: MTLSize {
+                width: 256,
+                height: 1,
+                depth: 1,
+            },
+        },
+    )
+    .with_context(|| format!("prefill: idxn dense part {}", weight.name))?;
+    let count = rows * out;
+    rec.dispatch(
+        &PipelineKey::new(KERNEL_IDXN_DENSE_SUM),
+        &[(scratch.buffer(), scratch.offset()), (y.buffer(), y.offset())],
+        &[count as u32, partitions as u32],
+        2,
+        DispatchShape::linear(count.div_ceil(PREFILL_COMBINE_THREADS), PREFILL_COMBINE_THREADS),
+    )
+    .with_context(|| format!("prefill: idxn dense sum {}", weight.name))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn dense_matmul_rows_scratch(
+    rec: &mut Recorder<'_>,
+    x: &BufView,
+    weight: &GpuTensor,
+    y: &BufView,
+    rows: usize,
+    out: usize,
+    input: usize,
+    idxn_scratch: Option<&BufView>,
+) -> Result<()> {
     ensure!(
         weight.shape == [out, input],
         "prefill: dense {} tem shape {:?}, esperado [{out}, {input}]",
@@ -567,6 +777,15 @@ fn dense_matmul_rows(
     let fast_ok = out >= 32
         && input % 32 == 0
         && (partitions == 0 || (partition % 32 == 0 && (input - (partitions - 1) * partition) % 32 == 0));
+    if fast_ok
+        && partitions > 0
+        && out % 32 == 0
+        && idxn::on(idxn::HC)
+        && let Some(scratch) = idxn_scratch
+        && scratch.elements() >= partitions * rows * out
+    {
+        return idxn_dense_splitk(rec, x, weight, y, scratch, rows, out, input, partitions, partition);
+    }
     if !fast_ok {
         k_dense::matmul(rec, x, weight, y, rows)
             .with_context(|| format!("prefill: dense matmul {}", weight.name))?;
@@ -625,23 +844,58 @@ pub fn hc_read(
 
     k_elem::grouped_rms_norm(rec, hyper, &weights.norm, &normed, HIDDEN, EPS)?;
     crate::blk_qsa::idxm_stage(rec, 0, rows, "  hc.norm")?;
-    dense_matmul_rows(rec, &normed, &weights.down, &mut mix, rows, LOWRANK, flat)?;
+    // IDXn: `gates` (escrito só pelo `up`, depois) serve de scratch dos
+    // parciais do split-k do `down` (2 x rows x 256 << rows x 8192).
+    dense_matmul_rows_scratch(rec, &normed, &weights.down, &mut mix, rows, LOWRANK, flat, Some(&gates))?;
     crate::blk_qsa::idxm_stage(rec, 0, rows, "  hc.down")?;
     down_silu(rec, &mut mix, STREAMS)?;
-    dense_matmul_rows(rec, &mix, &weights.up, &gates, rows, flat, LOWRANK)?;
-    crate::blk_qsa::idxm_stage(rec, 0, rows, "  hc.up")?;
-    let n_out = rows * HIDDEN;
-    rec.dispatch(
-        &PipelineKey::new(KERNEL_HC_GATE_MEAN),
-        &[
-            (gates.buffer(), gates.offset()),
-            (normed.buffer(), normed.offset()),
-            (mixed.buffer(), mixed.offset()),
-        ],
-        &[n_out as u32, STREAMS as u32, HIDDEN as u32],
-        3,
-        DispatchShape::linear(n_out.div_ceil(PREFILL_COMBINE_THREADS), PREFILL_COMBINE_THREADS),
-    )?;
+    let up_fused = idxn::on(idxn::HC)
+        && weights.up.shape == [flat, LOWRANK]
+        && LOWRANK % 32 == 0
+        && matches!(k_dense::dense_kernel(rows, flat, LOWRANK), k_dense::DenseKernel::Steel);
+    if up_fused {
+        // IDXn: up + gate_mean num kernel só (sem escrever/reler `gates`).
+        rec.dispatch(
+            &PipelineKey::new(KERNEL_IDXN_HC_UP_MEAN),
+            &[
+                (weights.up.buffer(), weights.up.offset),
+                (mix.buffer(), mix.offset()),
+                (normed.buffer(), normed.offset()),
+                (mixed.buffer(), mixed.offset()),
+            ],
+            &[LOWRANK as u32, HIDDEN as u32, rows as u32],
+            4,
+            DispatchShape {
+                threadgroups: MTLSize {
+                    width: HIDDEN / 16,
+                    height: rows.div_ceil(64),
+                    depth: 1,
+                },
+                threads_per_threadgroup: MTLSize {
+                    width: 256,
+                    height: 1,
+                    depth: 1,
+                },
+            },
+        )
+        .context("prefill: idxn hc up+mean")?;
+        crate::blk_qsa::idxm_stage(rec, 0, rows, "  hc.up")?;
+    } else {
+        dense_matmul_rows(rec, &mix, &weights.up, &gates, rows, flat, LOWRANK)?;
+        crate::blk_qsa::idxm_stage(rec, 0, rows, "  hc.up")?;
+        let n_out = rows * HIDDEN;
+        rec.dispatch(
+            &PipelineKey::new(KERNEL_HC_GATE_MEAN),
+            &[
+                (gates.buffer(), gates.offset()),
+                (normed.buffer(), normed.offset()),
+                (mixed.buffer(), mixed.offset()),
+            ],
+            &[n_out as u32, STREAMS as u32, HIDDEN as u32],
+            3,
+            DispatchShape::linear(n_out.div_ceil(PREFILL_COMBINE_THREADS), PREFILL_COMBINE_THREADS),
+        )?;
+    }
     let mut inject = slice_f32(&out.inject, 0, rows * STREAMS)?;
     crate::blk_qsa::idxm_stage(rec, 0, rows, "  hc.gate_mean")?;
     dense_matmul_rows(rec, &normed, &weights.inject, &mut inject, rows, STREAMS, flat)?;
@@ -832,6 +1086,9 @@ pub fn qmm_batch(
             .with_context(|| format!("prefill: qmm split-k {}", mat.weight.name))?;
         return Ok(());
     }
+    if idxn::on(idxn::QMM) && idxn_qmm_v1(rec, mat, x, y, rows)? {
+        return Ok(());
+    }
     let kernel = match mat.bits {
         4 => KERNEL_QMM_Q4,
         8 => KERNEL_QMM_Q8,
@@ -867,6 +1124,65 @@ pub fn qmm_batch(
         },
     )
     .with_context(|| format!("prefill: qmm batch {}", mat.weight.name))
+}
+
+/// IDXn: `qmm_t` sem split-k com tiles de 128 linhas (bit a bit igual ao
+/// `k_prefill_qmm_*`). Devolve `false` quando o shape não serve (o chamador
+/// usa o kernel V12).
+pub fn idxn_qmm_v1(
+    rec: &mut Recorder<'_>,
+    mat: &Qmat,
+    x: &BufView,
+    y: &BufView,
+    rows: usize,
+) -> Result<bool> {
+    // Só onde o micro-bench mediu ganho (N largo, K = 2048: in_proj_qkv/z,
+    // q_proj); out_proj (K = 4096) e o shared expert (N = 512) ficam no V12.
+    if mat.out % 64 != 0
+        || mat.out < 4096
+        || mat.input > 2048
+        || mat.input % 32 != 0
+        || mat.group_size % 8 != 0
+        || rows < 256
+    {
+        return Ok(false);
+    }
+    let kernel = match mat.bits {
+        4 => KERNEL_IDXN_QMM_V1_Q4,
+        8 => KERNEL_IDXN_QMM_V1_Q8,
+        _ => return Ok(false),
+    };
+    rec.dispatch(
+        &PipelineKey::new(kernel),
+        &[
+            (x.buffer(), x.offset()),
+            (mat.weight.buffer(), mat.weight.offset),
+            (mat.scales.buffer(), mat.scales.offset),
+            (mat.biases.buffer(), mat.biases.offset),
+            (y.buffer(), y.offset()),
+        ],
+        &[
+            mat.input as u32,
+            mat.out as u32,
+            rows as u32,
+            mat.group_size as u32,
+        ],
+        5,
+        DispatchShape {
+            threadgroups: MTLSize {
+                width: mat.out / 64,
+                height: rows.div_ceil(128),
+                depth: 1,
+            },
+            threads_per_threadgroup: MTLSize {
+                width: 256,
+                height: 1,
+                depth: 1,
+            },
+        },
+    )
+    .with_context(|| format!("prefill: idxn qmm v1 {}", mat.weight.name))?;
+    Ok(true)
 }
 
 pub fn qmm_project(
@@ -912,6 +1228,42 @@ pub fn gdn_layer(
     // percorre as linhas em ordem; o estado final fica pronto para o chunk
     // seguinte.
     let conv = slice_f32(&ws.conv, 0, rows * GDN_CONV_DIM)?;
+    if idxn::on(idxn::SCAN) && rows >= 3 {
+        // IDXn: conv paralela em (linha, canal) + atualização do estado.
+        rec.dispatch(
+            &PipelineKey::new(KERNEL_IDXN_GDN_CONV_ROWS),
+            &[
+                (qkv.buffer(), qkv.offset()),
+                (weights.conv_weight.buffer(), weights.conv_weight.offset),
+                (state.conv.buffer(), state.conv.offset()),
+                (conv.buffer(), conv.offset()),
+            ],
+            &[rows as u32],
+            4,
+            DispatchShape {
+                threadgroups: MTLSize {
+                    width: GDN_CONV_DIM.div_ceil(GDN_ELEM_THREADS),
+                    height: rows,
+                    depth: 1,
+                },
+                threads_per_threadgroup: MTLSize {
+                    width: GDN_ELEM_THREADS,
+                    height: 1,
+                    depth: 1,
+                },
+            },
+        )?;
+        rec.dispatch(
+            &PipelineKey::new(KERNEL_IDXN_GDN_CONV_STATE),
+            &[
+                (qkv.buffer(), qkv.offset()),
+                (state.conv.buffer(), state.conv.offset()),
+            ],
+            &[rows as u32],
+            2,
+            DispatchShape::linear(GDN_CONV_DIM.div_ceil(GDN_ELEM_THREADS), GDN_ELEM_THREADS),
+        )?;
+    } else {
     rec.dispatch(
         &PipelineKey::new(k_gdn::KERNEL_CONV1D),
         &[
@@ -927,6 +1279,7 @@ pub fn gdn_layer(
             GDN_ELEM_THREADS,
         ),
     )?;
+    }
     let activated = slice_f32(&ws.activated, 0, rows * GDN_CONV_DIM)?;
     k_elem::silu(rec, &conv, &activated)?;
 
@@ -989,6 +1342,28 @@ pub fn gdn_layer(
     crate::blk_qsa::idxm_stage(rec, 0, rows, "gdn.conv_l2_gates")?;
     // Delta-rule scan: um dispatch, sem barreira global, sequencial em T.
     let y = slice_f32(&ws.y, 0, rows * GDN_VALUE_DIM)?;
+    if idxn::on(idxn::SCAN) {
+        // IDXn: estado em registradores e entradas da próxima linha
+        // antecipadas; bit a bit igual ao `k_gdn_recurrence` sem checkpoint.
+        rec.dispatch(
+            &PipelineKey::new(KERNEL_IDXN_GDN_SCAN),
+            &[
+                (q.buffer(), q.offset()),
+                (k.buffer(), k.offset()),
+                (v.buffer(), v.offset()),
+                (g.buffer(), g.offset()),
+                (beta.buffer(), beta.offset()),
+                (state.rec.buffer(), state.rec.offset()),
+                (y.buffer(), y.offset()),
+            ],
+            &[rows as u32],
+            7,
+            DispatchShape::linear(
+                GDN_VALUE_HEADS * GDN_HEAD_DIM / IDXN_SCAN_COLUMNS_PER_TG,
+                GDN_REC_THREADS * IDXN_SCAN_COLUMNS_PER_TG,
+            ),
+        )?;
+    } else {
     rec.dispatch(
         &PipelineKey::new(crate::blk_gdn::KERNEL_RECURRENCE),
         &[
@@ -1009,6 +1384,7 @@ pub fn gdn_layer(
         8,
         DispatchShape::linear(GDN_VALUE_HEADS * GDN_HEAD_DIM, GDN_REC_THREADS),
     )?;
+    }
 
     crate::blk_qsa::idxm_stage(rec, 0, rows, "gdn.scan")?;
     let normed = slice_f32(&ws.normed, 0, rows * GDN_VALUE_DIM)?;
@@ -1222,6 +1598,138 @@ pub fn gather_qmm_rhs_dual_silu_mul(
     )
 }
 
+/// IDXn: monta a lista de tiles `(expert, m0)` de até [`IDXN_V1_BM`] linhas a
+/// partir de `counts` (depois da ordenação), sem readback.
+pub fn idxn_build_moe_tiles(rec: &mut Recorder<'_>, ws: &MoeWorkspace) -> Result<()> {
+    ensure!(NUM_EXPERTS == 256, "IDXn: lista de tiles assume 256 experts");
+    rec.dispatch(
+        &PipelineKey::new(KERNEL_IDXN_MOE_TILES),
+        &[
+            (ws.counts.buffer(), ws.counts.offset()),
+            (ws.idxn_tiles.buffer(), ws.idxn_tiles.offset()),
+            (ws.idxn_tile_total.buffer(), ws.idxn_tile_total.offset()),
+        ],
+        &[IDXN_V1_BM as u32, NUM_EXPERTS as u32],
+        3,
+        DispatchShape::linear(1, NUM_EXPERTS),
+    )
+    .context("prefill: lista de tiles MoE")
+}
+
+/// IDXn: gate + up + SiLU(gate)·up por tile `(expert, m0)` de até 64 linhas
+/// (em vez de um threadgroup por expert, que serializava o expert mais
+/// carregado no fim do dispatch). Bit a bit igual a
+/// [`gather_qmm_rhs_dual_silu_mul`]. Precisa de [`idxn_build_moe_tiles`] antes.
+pub fn idxn_gather_qmm_rhs_dual_v1(
+    rec: &mut Recorder<'_>,
+    gate_mat: &GatherMat,
+    up_mat: &GatherMat,
+    x: &BufView,
+    ws: &MoeWorkspace,
+    row_indices: &BufView,
+    hidden_out: &BufView,
+) -> Result<()> {
+    ensure!(
+        gate_mat.bits == up_mat.bits
+            && gate_mat.input == up_mat.input
+            && gate_mat.out == up_mat.out
+            && gate_mat.group_size == up_mat.group_size
+            && gate_mat.out % 64 == 0
+            && gate_mat.input % 32 == 0
+            && gate_mat.group_size % 8 == 0,
+        "prefill: gate/up incompatíveis com o kernel IDXn v1"
+    );
+    let kernel = match gate_mat.bits {
+        4 => KERNEL_IDXN_GATHER_DUAL_V1_Q4,
+        8 => KERNEL_IDXN_GATHER_DUAL_V1_Q8,
+        bits => return Err(anyhow!("prefill: bits {bits} não suportado")),
+    };
+    rec.dispatch(
+        &PipelineKey::new(kernel),
+        &[
+            (x.buffer(), x.offset()),
+            (gate_mat.weight.buffer(), gate_mat.weight.offset),
+            (gate_mat.scales.buffer(), gate_mat.scales.offset),
+            (gate_mat.biases.buffer(), gate_mat.biases.offset),
+            (up_mat.weight.buffer(), up_mat.weight.offset),
+            (up_mat.scales.buffer(), up_mat.scales.offset),
+            (up_mat.biases.buffer(), up_mat.biases.offset),
+            (row_indices.buffer(), row_indices.offset()),
+            (ws.offsets.buffer(), ws.offsets.offset()),
+            (ws.counts.buffer(), ws.counts.offset()),
+            (ws.idxn_tiles.buffer(), ws.idxn_tiles.offset()),
+            (ws.idxn_tile_total.buffer(), ws.idxn_tile_total.offset()),
+            (hidden_out.buffer(), hidden_out.offset()),
+        ],
+        &[gate_mat.input as u32, gate_mat.out as u32, gate_mat.group_size as u32],
+        13,
+        DispatchShape {
+            threadgroups: MTLSize {
+                width: gate_mat.out / 64,
+                height: ws.idxn_max_tiles,
+                depth: 1,
+            },
+            threads_per_threadgroup: MTLSize {
+                width: 256,
+                height: 1,
+                depth: 1,
+            },
+        },
+    )
+    .with_context(|| format!("prefill: idxn gather dual v1 {}", gate_mat.weight.name))
+}
+
+/// IDXn: `gather_qmm_rhs` (down) por tile `(expert, m0)` de até 64 linhas ×
+/// 128 colunas. Bit a bit igual a [`gather_qmm_rhs_tiled`].
+pub fn idxn_gather_qmm_rhs_v1(
+    rec: &mut Recorder<'_>,
+    mat: &GatherMat,
+    x: &BufView,
+    row_indices: &BufView,
+    ws: &MoeWorkspace,
+    y: &BufView,
+) -> Result<()> {
+    ensure!(
+        mat.out % 128 == 0 && mat.input % 32 == 0 && mat.group_size % 8 == 0,
+        "prefill: down incompatível com o kernel IDXn v1"
+    );
+    let kernel = match mat.bits {
+        4 => KERNEL_IDXN_GATHER_V1_Q4,
+        8 => KERNEL_IDXN_GATHER_V1_Q8,
+        bits => return Err(anyhow!("prefill: bits {bits} não suportado")),
+    };
+    rec.dispatch(
+        &PipelineKey::new(kernel),
+        &[
+            (x.buffer(), x.offset()),
+            (mat.weight.buffer(), mat.weight.offset),
+            (mat.scales.buffer(), mat.scales.offset),
+            (mat.biases.buffer(), mat.biases.offset),
+            (row_indices.buffer(), row_indices.offset()),
+            (ws.offsets.buffer(), ws.offsets.offset()),
+            (ws.counts.buffer(), ws.counts.offset()),
+            (ws.idxn_tiles.buffer(), ws.idxn_tiles.offset()),
+            (ws.idxn_tile_total.buffer(), ws.idxn_tile_total.offset()),
+            (y.buffer(), y.offset()),
+        ],
+        &[mat.input as u32, mat.out as u32, mat.group_size as u32],
+        10,
+        DispatchShape {
+            threadgroups: MTLSize {
+                width: mat.out / 128,
+                height: ws.idxn_max_tiles,
+                depth: 1,
+            },
+            threads_per_threadgroup: MTLSize {
+                width: 256,
+                height: 1,
+                depth: 1,
+            },
+        },
+    )
+    .with_context(|| format!("prefill: idxn gather v1 {}", mat.weight.name))
+}
+
 /// Uma camada MoE em largura `rows`, opcionalmente com índices de roteamento
 /// teacher-forced (`forced_idx_asc`, `[rows * TOP_K]` na ordem ascendente do
 /// MLX `argpartition`, como exige a Emenda E7.1). As probabilidades do router e
@@ -1277,34 +1785,62 @@ pub fn moe_layer_with_forced_indices(
     // reutiliza cada tile de peso por até 16 pares, sem readback no host.
     sort_moe_pairs(rec, ws, rows)?;
     crate::blk_qsa::idxm_stage(rec, 0, rows, "moe.sort")?;
+    if crate::blk_qsa::idxm_profile_enabled() && std::env::var_os("LLMH_IDXN_MOE_STATS").is_some() {
+        // Diagnóstico (só com o perfil, que já fez commit+wait acima):
+        // distribuição de linhas por expert.
+        let counts = slice_f32(&ws.counts, 0, NUM_EXPERTS)?;
+        let counts: Vec<u32> = counts.as_f32().iter().map(|v| v.to_bits()).collect();
+        eprintln!("IDXn moe_counts rows={rows} {counts:?}");
+    }
     let token_indices = slice_f32(&ws.token_indices, 0, pairs)?;
     let pair_indices = slice_f32(&ws.pair_indices, 0, pairs)?;
     let offsets = slice_f32(&ws.offsets, 0, NUM_EXPERTS)?;
     let counts = slice_f32(&ws.counts, 0, NUM_EXPERTS)?;
     let hidden = slice_f32(&ws.hidden, 0, pairs * MOE_INTERMEDIATE)?;
-    gather_qmm_rhs_dual_silu_mul(
-        rec,
-        &weights.expert_gate,
-        &weights.expert_up,
-        x,
-        &token_indices,
-        &offsets,
-        &counts,
-        &hidden,
-    )?;
+    let idxn_gate_up = idxn::on(idxn::MOE_GATE_UP);
+    let idxn_down = idxn::on(idxn::MOE_DOWN);
+    if idxn_gate_up || idxn_down {
+        idxn_build_moe_tiles(rec, ws)?;
+    }
+    if idxn_gate_up {
+        idxn_gather_qmm_rhs_dual_v1(
+            rec,
+            &weights.expert_gate,
+            &weights.expert_up,
+            x,
+            ws,
+            &token_indices,
+            &hidden,
+        )?;
+    } else {
+        gather_qmm_rhs_dual_silu_mul(
+            rec,
+            &weights.expert_gate,
+            &weights.expert_up,
+            x,
+            &token_indices,
+            &offsets,
+            &counts,
+            &hidden,
+        )?;
+    }
     crate::blk_qsa::idxm_stage(rec, 0, rows, "moe.gate_up")?;
     // O down projeta as ativações ordenadas; os índices de token continuam
     // sendo os mesmos pares e só endereçam a saída, nunca a entrada.
     let expert_out = slice_f32(&ws.expert_out, 0, pairs * MOE_HIDDEN)?;
-    gather_qmm_rhs_tiled(
-        rec,
-        &weights.expert_down,
-        &hidden,
-        &pair_indices,
-        &offsets,
-        &counts,
-        &expert_out,
-    )?;
+    if idxn_down {
+        idxn_gather_qmm_rhs_v1(rec, &weights.expert_down, &hidden, &pair_indices, ws, &expert_out)?;
+    } else {
+        gather_qmm_rhs_tiled(
+            rec,
+            &weights.expert_down,
+            &hidden,
+            &pair_indices,
+            &offsets,
+            &counts,
+            &expert_out,
+        )?;
+    }
 
     crate::blk_qsa::idxm_stage(rec, 0, rows, "moe.down")?;
     // Shared expert: q8, largura T.
@@ -1383,6 +1919,50 @@ pub fn prefill_attention(
     if kv_len <= 1024 && NUM_HEADS == NUM_KV_HEADS * 8 {
         return rec.dispatch(
             &PipelineKey::new(KERNEL_ATTENTION_GQA8),
+            &[
+                (q.buffer(), q.offset()),
+                (keys.buffer(), keys.offset),
+                (values.buffer(), values.offset),
+                (out.buffer(), out.offset()),
+            ],
+            &[
+                NUM_HEADS as u32,
+                NUM_KV_HEADS as u32,
+                kv_len as u32,
+                rows as u32,
+                k_attn::QSA_ATTENTION_SCALE.to_bits(),
+            ],
+            4,
+            DispatchShape::linear(rows * NUM_KV_HEADS, 128),
+        );
+    }
+    if kv_len <= IDXN_ATTN8_MAX_KV && NUM_HEADS == NUM_KV_HEADS * 8 && idxn::on(idxn::ATTN) {
+        // IDXn: o kernel GQA8 com scores para até 1264 chaves (prompt de 1K
+        // num chunk só); bit a bit igual.
+        return rec.dispatch(
+            &PipelineKey::new(KERNEL_IDXN_ATTENTION_GQA8X),
+            &[
+                (q.buffer(), q.offset()),
+                (keys.buffer(), keys.offset),
+                (values.buffer(), values.offset),
+                (out.buffer(), out.offset()),
+            ],
+            &[
+                NUM_HEADS as u32,
+                NUM_KV_HEADS as u32,
+                kv_len as u32,
+                rows as u32,
+                k_attn::QSA_ATTENTION_SCALE.to_bits(),
+            ],
+            4,
+            DispatchShape::linear(rows * NUM_KV_HEADS, 128),
+        );
+    }
+    if kv_len <= 2048 && NUM_HEADS == NUM_KV_HEADS * 8 && idxn::on(idxn::ATTN) {
+        // IDXn: GQA8 com Q em registradores e K/V direto do cache (só os
+        // scores em threadgroup memory); bit a bit igual ao `k_prefill_attention`.
+        return rec.dispatch(
+            &PipelineKey::new(KERNEL_IDXN_ATTENTION_GQA8D),
             &[
                 (q.buffer(), q.offset()),
                 (keys.buffer(), keys.offset),
@@ -2113,6 +2693,21 @@ mod tests {
             KERNEL_GATHER_Q8,
             KERNEL_GATHER_DUAL_Q4,
             KERNEL_GATHER_DUAL_Q8,
+            KERNEL_IDXN_MOE_TILES,
+            KERNEL_IDXN_GATHER_DUAL_V1_Q4,
+            KERNEL_IDXN_GATHER_DUAL_V1_Q8,
+            KERNEL_IDXN_GATHER_V1_Q4,
+            KERNEL_IDXN_GATHER_V1_Q8,
+            KERNEL_IDXN_QMM_V1_Q4,
+            KERNEL_IDXN_QMM_V1_Q8,
+            KERNEL_IDXN_DENSE_PART,
+            KERNEL_IDXN_DENSE_SUM,
+            KERNEL_IDXN_HC_UP_MEAN,
+            KERNEL_IDXN_ATTENTION_GQA8X,
+            KERNEL_IDXN_ATTENTION_GQA8D,
+            KERNEL_IDXN_GDN_SCAN,
+            KERNEL_IDXN_GDN_CONV_ROWS,
+            KERNEL_IDXN_GDN_CONV_STATE,
             KERNEL_ATTENTION,
             KERNEL_ATTENTION_GQA8,
         ] {

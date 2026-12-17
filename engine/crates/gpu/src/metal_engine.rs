@@ -1037,6 +1037,7 @@ impl MetalEngine {
         let block_out = crate::prefill::slice_f32(&workspace.block_out, 0, rows * GDN_HIDDEN)?;
 
         let chunk_started = std::time::Instant::now();
+        crate::prefill::idxn::refresh_flags();
         let mut rec = Recorder::new(&self.ctx, &self.pipelines);
         rec.begin_step()?;
         k_elem::embed_rows(
@@ -1248,6 +1249,7 @@ impl MetalEngine {
         }
         self.last_stats = rec.stats();
         self.last_gpu_seconds = rec.gpu_seconds();
+        crate::prefill::idxn::record_chunk_gpu(rec.gpu_seconds().unwrap_or(0.0));
         self.last_host_prep_ns = 0;
         ensure!(
             self.last_stats.command_buffers == 1 || crate::blk_qsa::idxm_profile_enabled(),

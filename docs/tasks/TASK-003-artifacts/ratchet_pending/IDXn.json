@@ -1,0 +1,69 @@
+{
+  "metrics": [
+    {
+      "name": "IDXn.server_paired_ttft_ratio_8k",
+      "file": "docs/tasks/TASK-003-artifacts/bench_IDXn.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "IDXn.server_paired_ttft_ratio_8k"
+      ],
+      "direction": "min",
+      "best": 0.796,
+      "eps": 0.08,
+      "informational": true
+    },
+    {
+      "name": "IDXn.server_paired_ttft_ratio_32k",
+      "file": "docs/tasks/TASK-003-artifacts/bench_IDXn.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "IDXn.server_paired_ttft_ratio_32k"
+      ],
+      "direction": "min",
+      "best": 0.8,
+      "eps": 0.08,
+      "informational": true
+    },
+    {
+      "name": "IDXn.server_paired_ttft_ratio_1k",
+      "file": "docs/tasks/TASK-003-artifacts/bench_IDXn.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "IDXn.server_paired_ttft_ratio_1k"
+      ],
+      "direction": "min",
+      "best": 0.882,
+      "eps": 0.1,
+      "informational": true
+    },
+    {
+      "name": "IDXn.inproc_prefill_gpu_ratio_8k",
+      "file": "docs/tasks/TASK-003-artifacts/bench_IDXn.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "IDXn.inproc_prefill_gpu_ratio_8k"
+      ],
+      "direction": "min",
+      "best": 0.776,
+      "eps": 0.05,
+      "informational": true
+    },
+    {
+      "name": "IDXn.inproc_prefill_gpu_ratio_1k",
+      "file": "docs/tasks/TASK-003-artifacts/bench_IDXn.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "IDXn.inproc_prefill_gpu_ratio_1k"
+      ],
+      "direction": "min",
+      "best": 0.74,
+      "eps": 0.05,
+      "informational": true
+    }
+  ]
+}
