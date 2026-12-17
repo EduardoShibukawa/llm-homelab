@@ -2029,6 +2029,35 @@ V14_SHARED_KERNEL(4)
 #undef V14_SHARED_KERNEL
 "#;
 
+/// IDXo: chained verify. Copies the `k` GPU-argmax draft tokens (one u32
+/// each, in the MTP draft buffers) into rows `1..=k` of the verify token
+/// buffer, so the verify command buffer can be sent before the draft ends.
+pub const IDXO_KERNEL_SOURCE: &str = r#"
+kernel void k_idxo_verify_copy_tokens(
+    device uint*       dst [[buffer(0)]],
+    device const uint* d1  [[buffer(1)]],
+    device const uint* d2  [[buffer(2)]],
+    device const uint* d3  [[buffer(3)]],
+    constant uint&     k   [[buffer(4)]],
+    uint tid [[thread_position_in_grid]]) {
+    if (tid == 0) {
+        if (k >= 1u) { dst[1] = d1[0]; }
+        if (k >= 2u) { dst[2] = d2[0]; }
+        if (k >= 3u) { dst[3] = d3[0]; }
+    }
+}
+"#;
+
+pub const KERNEL_IDXO_COPY_TOKENS: &str = "k_idxo_verify_copy_tokens";
+
+/// IDXo: chained verify (default on; `LLMH_IDXO_CHAIN=0` disables). On,
+/// `VerifyState` also builds plans where the PLE-dependent suffix comes last,
+/// and the greedy speculative loop sends the verify before the draft
+/// finishes. Read at engine open (not on the hot path).
+pub fn idxo_chain_enabled() -> bool {
+    !matches!(std::env::var("LLMH_IDXO_CHAIN").as_deref(), Ok("0"))
+}
+
 /// Combined MSL library for `VerifyState` (compiled lazily on first `verify`).
 pub fn combined_kernel_source() -> String {
     let mut out = String::with_capacity(
@@ -2051,6 +2080,7 @@ pub fn combined_kernel_source() -> String {
         blk_ple::KERNEL_SOURCE,
         crate::blk_top::KERNEL_SOURCE,
         KERNEL_SOURCE,
+        IDXO_KERNEL_SOURCE,
     ] {
         out.push_str(src);
         out.push('\n');
@@ -2460,6 +2490,10 @@ pub struct VerifyState {
     top_max_vals: BufView,
     plans_1pass: [ScheduledPlan; 3],
     plans_2pass: [ScheduledPlan; 3],
+    /// IDXo: PLE-gated plans `(plan, first gated dispatch)`, indexed like
+    /// `plans_1pass`/`plans_2pass`; built only when chaining is on.
+    gated_1pass: Vec<(ScheduledPlan, usize)>,
+    gated_2pass: Vec<(ScheduledPlan, usize)>,
     vocab_size: usize,
     last_rows: usize,
     last_rollback_ms: Option<f64>,
@@ -2496,6 +2530,31 @@ impl VerifyState {
         embed_biases: &GpuTensor,
         vocab_size: usize,
         layers: &[LayerStateRef<'_>],
+    ) -> Result<Self> {
+        Self::build_opts(
+            ctx,
+            gpu_pack,
+            embed_weight,
+            embed_scales,
+            embed_biases,
+            vocab_size,
+            layers,
+            idxo_chain_enabled(),
+        )
+    }
+
+    /// [`Self::build`] with IDXo `chain`: also build the PLE-gated plans
+    /// used by [`Self::execute_chained`].
+    #[allow(clippy::too_many_arguments)]
+    pub fn build_opts(
+        ctx: &MetalContext,
+        gpu_pack: &GpuPack,
+        embed_weight: &GpuTensor,
+        embed_scales: &GpuTensor,
+        embed_biases: &GpuTensor,
+        vocab_size: usize,
+        layers: &[LayerStateRef<'_>],
+        chain: bool,
     ) -> Result<Self> {
         ensure!(layers.len() == NUM_LAYERS, "verify: expected {NUM_LAYERS} layers");
         let pipelines = pipeline_cache(ctx).context("compile V14 verify pipeline cache")?;
@@ -2667,6 +2726,8 @@ impl VerifyState {
         // Capture and schedule concurrent plans for r = 2, 3, 4 (both 1-pass and 2-pass).
         let mut plans_1pass_vec = Vec::with_capacity(3);
         let mut plans_2pass_vec = Vec::with_capacity(3);
+        let mut gated_1pass = Vec::new();
+        let mut gated_2pass = Vec::new();
 
         for rows in MIN_VERIFY_ROWS..=MAX_VERIFY_ROWS {
             let mut tok_view = tokens.clone();
@@ -3264,6 +3325,17 @@ impl VerifyState {
 
             let captured_1pass = cap_rec.take_captured();
             let captured_2pass = plan::splice_two_pass_sdpa(&captured_1pass, two_pass_pairs)?;
+            if chain {
+                let gate = (ple_embedding.buffer(), ple_embedding.offset());
+                let g1 = plan::schedule_concurrent_gated(captured_1pass.clone(), gate);
+                let g2 = plan::schedule_concurrent_gated(captured_2pass.clone(), gate);
+                ensure!(
+                    g1.1 < g1.0.dispatches.len() && g2.1 < g2.0.dispatches.len(),
+                    "IDXo: verify r={rows} has no PLE-gated dispatch"
+                );
+                gated_1pass.push(g1);
+                gated_2pass.push(g2);
+            }
             let plan_1pass = plan::schedule_concurrent(captured_1pass);
             let plan_2pass = plan::schedule_concurrent(captured_2pass);
             ensure!(
@@ -3300,6 +3372,8 @@ impl VerifyState {
             top_max_vals,
             plans_1pass: [p1_2, p1_3, p1_4],
             plans_2pass: [p2_2, p2_3, p2_4],
+            gated_1pass,
+            gated_2pass,
             vocab_size,
             last_rows: 0,
             last_rollback_ms: None,
@@ -3484,6 +3558,206 @@ impl VerifyState {
         Ok((
             VerifyResult {
                 logits,
+                argmax_tokens,
+                argmax_vals,
+                pre_mixer_hidden,
+                rows,
+                gpu_seconds,
+                stats,
+            },
+            tokens,
+        ))
+    }
+
+    /// IDXo: whether chained plans exist (built unless `LLMH_IDXO_CHAIN=0`).
+    pub fn has_chained_plans(&self) -> bool {
+        !self.gated_1pass.is_empty()
+    }
+
+    /// IDXo: chained verify. Writes row 0 (`last`) and the RoPE rows, encodes
+    /// a GPU copy of the `rows - 1` draft tokens (`draft_srcs`, one u32 each)
+    /// into rows `1..`, the PLE-independent prefix of the plan, a wait for
+    /// `event >= value` and the PLE-gated suffix, and commits at once, so the
+    /// GPU starts the verify right after the draft without a host round
+    /// trip. Then `inputs` (waits for the draft, gathers the PLE rows) runs,
+    /// the PLE rows are written and `event` is signaled.
+    ///
+    /// Every kernel reads the same bytes as in [`Self::execute_encode_first_opts`],
+    /// so the result is bit-identical. If `inputs` fails (or its tokens do not
+    /// match), the event is still signaled (the command buffer must not hang)
+    /// and an error is returned: the verify then ran with stale PLE rows and
+    /// the engine state is invalid until the next prefill/reset.
+    #[allow(clippy::too_many_arguments)]
+    pub fn execute_chained(
+        &mut self,
+        ctx: &MetalContext,
+        rows: usize,
+        pos0: usize,
+        rope_cache: &[[f32; QSA_ROTARY_DIM]],
+        keep_slot0: bool,
+        last: u32,
+        draft_srcs: &[(&objc2::runtime::ProtocolObject<dyn objc2_metal::MTLBuffer>, usize)],
+        event: &backend::SharedEvent,
+        value: u64,
+        inputs: &mut dyn FnMut() -> Result<(Vec<u32>, Option<Vec<f32>>)>,
+    ) -> Result<(VerifyResult, Vec<u32>)> {
+        ensure!(
+            (MIN_VERIFY_ROWS..=MAX_VERIFY_ROWS).contains(&rows),
+            "verify requires r in {MIN_VERIFY_ROWS}..={MAX_VERIFY_ROWS}, got {rows}"
+        );
+        ensure!(
+            pos0 + rows <= rope_cache.len(),
+            "verify position {pos0} + {rows} exceeds RoPE table {}",
+            rope_cache.len()
+        );
+        ensure!(self.has_chained_plans(), "IDXo chained verify plans were not built");
+        ensure!(
+            draft_srcs.len() == rows - 1,
+            "chained verify needs {} draft token buffers, got {}",
+            rows - 1,
+            draft_srcs.len()
+        );
+
+        let plan_idx = rows - MIN_VERIFY_ROWS;
+        let two_pass = pos0 + rows >= k_attn::SDPA_2PASS_MIN_KEYS;
+        let (plan, split) = if two_pass {
+            &mut self.gated_2pass[plan_idx]
+        } else {
+            &mut self.gated_1pass[plan_idx]
+        };
+        let split = *split;
+        plan.patch_position(pos0);
+        let keep = u32::from(keep_slot0);
+        for (idx, name) in plan.kernel_names.iter().enumerate() {
+            if name == KERNEL_GDN_RECURRENCE_CKPT {
+                plan.dispatches[idx].params[2] = keep;
+            }
+        }
+        self.last_keep_slot0 = keep_slot0;
+        let plan = &*plan;
+
+        // Host inputs known before the draft ends: row 0 and RoPE rows.
+        self.tokens.as_bytes_mut()[..4].copy_from_slice(&last.to_le_bytes());
+        {
+            let dst = self.rope_tables.as_f32_mut();
+            for r in 0..rows {
+                dst[r * QSA_ROTARY_DIM..(r + 1) * QSA_ROTARY_DIM]
+                    .copy_from_slice(&rope_cache[pos0 + r]);
+            }
+        }
+        let tokens_buf = &self.tokens;
+        let ple_buf = &mut self.ple_embedding;
+        let pipelines = &self.pipelines;
+
+        struct SignalOnDrop<'e>(&'e backend::SharedEvent, u64);
+        impl Drop for SignalOnDrop<'_> {
+            fn drop(&mut self) {
+                if self.0.value() < self.1 {
+                    self.0.signal(self.1);
+                }
+            }
+        }
+
+        let (stats, gpu_seconds, tokens) = autoreleasepool(|_| -> Result<_> {
+            let encode_started = Instant::now();
+            let mut rec = Recorder::new_concurrent(ctx, pipelines);
+            rec.set_unretained_references(true);
+            rec.begin_step()?;
+            let d = |i: usize| draft_srcs[i.min(draft_srcs.len() - 1)];
+            let (d1, d2, d3) = (d(0), d(1), d(2));
+            rec.dispatch(
+                &PipelineKey::new(KERNEL_IDXO_COPY_TOKENS),
+                &[
+                    (tokens_buf.buffer(), tokens_buf.offset()),
+                    (d1.0, d1.1),
+                    (d2.0, d2.1),
+                    (d3.0, d3.1),
+                ],
+                &[(rows - 1) as u32],
+                4,
+                DispatchShape::linear(1, 32),
+            )?;
+            rec.memory_barrier()?;
+            rec.replay_resolved(&plan.dispatches[..split])?;
+            rec.encode_wait_event(event, value)?;
+            rec.replay_resolved(&plan.dispatches[split..])?;
+            // From here on the command buffer is on the GPU and waits for
+            // `value`: every exit path must signal it.
+            let guard = SignalOnDrop(event, value);
+            rec.commit()?;
+            host_prof::add_since(host_prof::VF_ENCODE, encode_started);
+
+            let produced = inputs().and_then(|(tokens, values)| {
+                ensure!(
+                    tokens.len() == rows && tokens[0] == last,
+                    "chained verify inputs produced {:?}, expected {rows} tokens starting with {last}",
+                    tokens
+                );
+                Ok((tokens, values))
+            });
+            let (tokens, ple_embedding_values) = match produced {
+                Ok(v) => v,
+                Err(e) => {
+                    drop(guard);
+                    let _ = rec.wait_committed();
+                    return Err(e.context(
+                        "IDXo chained verify aborted after commit; engine state needs reset",
+                    ));
+                }
+            };
+            let inputs_started = Instant::now();
+            if let Some(emb) = ple_embedding_values.as_deref() {
+                if emb.len() != rows * PLE_EMBED_DIM {
+                    drop(guard);
+                    let _ = rec.wait_committed();
+                    anyhow::bail!(
+                        "verify PLE embedding has {} values, expected {} (chained verify aborted; engine state needs reset)",
+                        emb.len(),
+                        rows * PLE_EMBED_DIM
+                    );
+                }
+                ple_buf.as_f32_mut()[..emb.len()].copy_from_slice(emb);
+            }
+            event.signal(value);
+            drop(guard);
+            host_prof::add_since(host_prof::VF_INPUTS, inputs_started);
+
+            let wait_started = Instant::now();
+            rec.wait_committed()?;
+            host_prof::add_since(host_prof::VF_COMMIT_WAIT, wait_started);
+            if let Some(gpu) = rec.gpu_seconds() {
+                host_prof::add_ns(host_prof::VF_GPU, (gpu * 1e9) as u64);
+            }
+            let stats = rec.stats();
+            ensure!(
+                stats.command_buffers == 1,
+                "verify used {} command buffers instead of one",
+                stats.command_buffers
+            );
+            // The GPU-copied draft tokens must be the ones the host read.
+            let gpu_tokens = &tokens_buf.as_bytes()[..rows * 4];
+            for (i, &tok) in tokens.iter().enumerate() {
+                ensure!(
+                    gpu_tokens[i * 4..(i + 1) * 4] == tok.to_le_bytes(),
+                    "IDXo chained verify: GPU token row {i} differs from host token {tok}"
+                );
+            }
+            Ok((stats, rec.gpu_seconds(), tokens))
+        })?;
+
+        self.last_rows = rows;
+        let readback_started = Instant::now();
+        let argmax_tokens: Vec<u32> = self.top_tokens.as_bytes()[..rows * 4]
+            .chunks_exact(4)
+            .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+            .collect();
+        let argmax_vals = self.top_max_vals.as_f32()[..rows].to_vec();
+        let pre_mixer_hidden = self.hyper.as_f32()[..rows * PLE_FLAT].to_vec();
+        host_prof::add_since(host_prof::VF_READBACK, readback_started);
+
+        Ok((
+            VerifyResult {
+                logits: Vec::new(),
                 argmax_tokens,
                 argmax_vals,
                 pre_mixer_hidden,

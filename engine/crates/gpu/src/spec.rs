@@ -3356,12 +3356,27 @@ impl SpecLmEngine for SpecMetalEngine {
             self.trunk.prefetch_ple(&[last]);
             // IDXj: `last` (row 0) is always committed, so slot 0 is never restored.
             self.trunk.skip_slot0_checkpoint_once();
+            // IDXo: chained verify (default; `LLMH_IDXO_CHAIN=0` disables): the verify command
+            // buffer is sent before the draft ends and copies the draft
+            // tokens on the GPU; only its PLE-gated suffix waits for the host.
+            let chained = self.trunk.chained_verify_enabled();
+            let draft_srcs: Vec<(objc2::rc::Retained<objc2::runtime::ProtocolObject<dyn objc2_metal::MTLBuffer>>, usize)> =
+                if chained {
+                    (1..=k)
+                        .map(|d| {
+                            let v = &self.mtp.draft_tokens[d];
+                            (objc2::Message::retain(v.buffer()), v.offset())
+                        })
+                        .collect()
+                } else {
+                    Vec::new()
+                };
             let mtp = &mut self.mtp;
             let mut in_flight = Some(in_flight);
             let mut drafted = None;
             let mut draft_gpu_s = None;
             let mut draft_wall_s = 0.0;
-            let vr = self.trunk.verify_tokens_greedy_with(k + 1, &mut || {
+            let mut tokens_fn = || {
                 let in_flight = in_flight.take().context("draft already consumed")?;
                 let (toks, gpu_s) = mtp.finish_draft_greedy(in_flight)?;
                 draft_wall_s = draft_started.elapsed().as_secs_f64();
@@ -3371,7 +3386,15 @@ impl SpecLmEngine for SpecMetalEngine {
                 verify_tokens.push(last);
                 verify_tokens.extend_from_slice(&toks);
                 Ok(verify_tokens)
-            })?;
+            };
+            let vr = if chained {
+                let srcs: Vec<(&objc2::runtime::ProtocolObject<dyn objc2_metal::MTLBuffer>, usize)> =
+                    draft_srcs.iter().map(|(b, o)| (&**b, *o)).collect();
+                self.trunk
+                    .verify_tokens_greedy_chained(k + 1, last, &srcs, &mut tokens_fn)?
+            } else {
+                self.trunk.verify_tokens_greedy_with(k + 1, &mut tokens_fn)?
+            };
             let toks = drafted.context("verify did not request the draft tokens")?;
             if let Some(s) = draft_gpu_s {
                 self.stats.draft_gpu_s += s;

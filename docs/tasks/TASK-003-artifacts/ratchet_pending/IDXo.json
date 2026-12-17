@@ -1,0 +1,95 @@
+{
+  "metrics": [
+    {
+      "name": "IDXo.paired_chain_step_ratio_1k_adaptive",
+      "file": "docs/tasks/TASK-003-artifacts/bench_IDXo.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "IDXo.paired_chain_step_ratio_1k_adaptive"
+      ],
+      "direction": "min",
+      "best": 0.9816,
+      "eps": 0.02,
+      "informational": true
+    },
+    {
+      "name": "IDXo.paired_chain_step_ratio_8k_adaptive",
+      "file": "docs/tasks/TASK-003-artifacts/bench_IDXo.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "IDXo.paired_chain_step_ratio_8k_adaptive"
+      ],
+      "direction": "min",
+      "best": 0.9849,
+      "eps": 0.02,
+      "informational": true
+    },
+    {
+      "name": "IDXo.paired_chain_step_ratio_32k_d1",
+      "file": "docs/tasks/TASK-003-artifacts/bench_IDXo.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "IDXo.paired_chain_step_ratio_32k_d1"
+      ],
+      "direction": "min",
+      "best": 0.9826,
+      "eps": 0.02,
+      "informational": true
+    },
+    {
+      "name": "IDXo.server_1k_tok_s_median6",
+      "file": "docs/tasks/TASK-003-artifacts/bench_IDXo.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "IDXo.server_1k_tok_s_median6"
+      ],
+      "direction": "max",
+      "best": 98.37,
+      "eps": 8,
+      "informational": true
+    },
+    {
+      "name": "IDXo.server_8k_tok_s_median6",
+      "file": "docs/tasks/TASK-003-artifacts/bench_IDXo.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "IDXo.server_8k_tok_s_median6"
+      ],
+      "direction": "max",
+      "best": 101.68,
+      "eps": 8,
+      "informational": true
+    },
+    {
+      "name": "IDXo.server_32k_tok_s_median6",
+      "file": "docs/tasks/TASK-003-artifacts/bench_IDXo.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "IDXo.server_32k_tok_s_median6"
+      ],
+      "direction": "max",
+      "best": 96.08,
+      "eps": 8,
+      "informational": true
+    },
+    {
+      "name": "IDXo.inproc_non_gpu_ms_per_step_1k",
+      "file": "docs/tasks/TASK-003-artifacts/bench_IDXo.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "IDXo.inproc_non_gpu_ms_per_step_1k"
+      ],
+      "direction": "min",
+      "best": 0.58,
+      "eps": 0.3,
+      "informational": true
+    }
+  ]
+}

@@ -286,6 +286,14 @@ pub struct MetalEngine {
     verify_state: Option<Box<crate::verify::VerifyState>>,
     /// IDXj: the next verify may skip the GDN slot-0 checkpoint (one-shot).
     verify_skip_slot0_once: bool,
+    /// IDXo: event the chained verify waits on before its PLE-gated suffix
+    /// (created lazily) and the last value used.
+    idxo_event: Option<backend::SharedEvent>,
+    idxo_event_value: u64,
+    /// IDXo: chained verify on (default; `LLMH_IDXO_CHAIN=0` off; read at open).
+    idxo_chain: bool,
+    /// IDXo: runtime switch (A/B in one engine); only effective with `idxo_chain`.
+    idxo_chain_active: bool,
     /// IDXk: GDN rollback command buffer committed by `commit_deferred` and
     /// not yet waited on. Every entry point that touches trunk state settles
     /// it first (GPU work is ordered on the single queue; host reads are not).
@@ -486,6 +494,10 @@ impl MetalEngine {
             last_host_prep_ns: 0,
             verify_state: None,
             verify_skip_slot0_once: false,
+            idxo_event: None,
+            idxo_event_value: 0,
+            idxo_chain: crate::verify::idxo_chain_enabled(),
+            idxo_chain_active: true,
             pending_restore: std::sync::Mutex::new(None),
             pending_verify: None,
             legacy_indexer_prefill,
@@ -1563,7 +1575,7 @@ impl MetalEngine {
                 Attention::Qsa(block) => crate::verify::LayerStateRef::Qsa { block },
             })
             .collect();
-        let state = crate::verify::VerifyState::build(
+        let state = crate::verify::VerifyState::build_opts(
             &self.ctx,
             &self.gpu_pack,
             &self.embed_weight,
@@ -1571,6 +1583,7 @@ impl MetalEngine {
             &self.embed_biases,
             self.vocab_size,
             &layer_refs,
+            self.idxo_chain,
         )?;
         self.verify_state = Some(Box::new(state));
         Ok(())
@@ -1676,6 +1689,124 @@ impl MetalEngine {
         self.verify_rows_impl(rows, false, tokens)
     }
 
+    /// IDXo: whether the chained verify is on.
+    pub fn chained_verify_enabled(&self) -> bool {
+        self.idxo_chain && self.idxo_chain_active
+    }
+
+    /// IDXo (A/B in one process): switch the chained verify off/on between
+    /// steps. Turning it on requires the plans built at open (not `LLMH_IDXO_CHAIN=0`).
+    pub fn set_chained_verify(&mut self, on: bool) -> Result<()> {
+        ensure!(!on || self.idxo_chain, "chained verify plans not built (LLMH_IDXO_CHAIN=0 at open)");
+        self.idxo_chain_active = on;
+        Ok(())
+    }
+
+    /// IDXo: greedy verify of `[last, drafts...]` sent to the GPU before the
+    /// draft finishes. The `rows - 1` draft tokens are copied on the GPU from
+    /// `draft_srcs` (`(buffer, offset)` of one u32 each); `tokens` waits for
+    /// the draft and returns all `rows` tokens (row 0 must be `last`). Same
+    /// result and state as [`Self::verify_tokens_greedy_with`]. If `tokens`
+    /// fails after the command buffer was sent, the verify ran with stale PLE
+    /// rows: the engine is reset (a new prefill is required) and the error
+    /// is returned.
+    pub fn verify_tokens_greedy_chained(
+        &mut self,
+        rows: usize,
+        last: u32,
+        draft_srcs: &[(&objc2::runtime::ProtocolObject<dyn objc2_metal::MTLBuffer>, usize)],
+        tokens_fn: &mut dyn FnMut() -> Result<Vec<u32>>,
+    ) -> Result<crate::verify::VerifyResult> {
+        self.settle_restore()?;
+        ensure!(
+            self.pending_verify.is_none(),
+            "verify called while a previous verify window is still uncommitted; call commit() first"
+        );
+        ensure!(
+            (crate::verify::MIN_VERIFY_ROWS..=crate::verify::MAX_VERIFY_ROWS).contains(&rows),
+            "verify requires r in {}..={}, got {rows}",
+            crate::verify::MIN_VERIFY_ROWS,
+            crate::verify::MAX_VERIFY_ROWS
+        );
+        let base_pos = self.history.len();
+        if base_pos == 0 {
+            return Err(EngineError::DecodeWithoutPrefill.into());
+        }
+        if base_pos + rows > self.max_context() {
+            return Err(EngineError::ContextOverflow {
+                operation: "verify",
+                new_len: base_pos + rows,
+                max_context: self.max_context(),
+            }
+            .into());
+        }
+        if (last as usize) >= self.vocab_size {
+            return Err(EngineError::TokenOutOfVocabulary { id: last, vocab_size: self.vocab_size }.into());
+        }
+        self.prepare_verify()?;
+        if self.idxo_event.is_none() {
+            self.idxo_event = Some(backend::SharedEvent::new(&self.ctx)?);
+        }
+        self.idxo_event_value += 1;
+        let value = self.idxo_event_value;
+
+        let initial_ple_history = self.current_ple_history();
+        let vocab_size = self.vocab_size;
+        let ple = self.layers.iter().find_map(|l| l.ple.as_ref());
+        let rope_cache = self
+            .plan
+            .as_ref()
+            .context("decode plan missing for RoPE table")?
+            .rope_cache();
+        let verify_state = self
+            .verify_state
+            .as_mut()
+            .context("verify state unavailable")?;
+        let event = self.idxo_event.as_ref().context("IDXo event missing")?;
+        let mut inputs = || -> Result<(Vec<u32>, Option<Vec<f32>>)> {
+            let tokens = tokens_fn()?;
+            ensure!(
+                tokens.len() == rows,
+                "verify token source produced {} tokens, expected {rows}",
+                tokens.len()
+            );
+            for &id in &tokens {
+                if id as usize >= vocab_size {
+                    return Err(EngineError::TokenOutOfVocabulary { id, vocab_size }.into());
+                }
+            }
+            let gather_started = Instant::now();
+            let values = match ple {
+                Some(ple) => Some(ple.embedding_with_history(&tokens, initial_ple_history)?.values),
+                None => None,
+            };
+            host_prof::add_since(host_prof::VF_PLE_GATHER, gather_started);
+            Ok((tokens, values))
+        };
+        let keep_slot0 = !std::mem::take(&mut self.verify_skip_slot0_once);
+        let executed = verify_state.execute_chained(
+            &self.ctx,
+            rows,
+            base_pos,
+            rope_cache,
+            keep_slot0,
+            last,
+            draft_srcs,
+            event,
+            value,
+            &mut inputs,
+        );
+        let (result, tokens) = match executed {
+            Ok(v) => v,
+            Err(e) => {
+                // The command buffer may have run with stale PLE rows.
+                self.reset();
+                return Err(e);
+            }
+        };
+        self.finish_verify_window(base_pos, result, tokens, initial_ple_history)
+    }
+
     /// Start reading the PLE sidecar pages for `ids` (continuing the current
     /// n-gram history) so a later gather does not fault on cold pages.
     /// Advisory only (IDXi); no state changes.
@@ -1779,6 +1910,19 @@ impl MetalEngine {
             keep_slot0,
             &mut inputs,
         )?;
+        self.finish_verify_window(base_pos, result, tokens, initial_ple_history)
+    }
+
+    /// Host bookkeeping after a verify command buffer completed (shared by
+    /// the plain and the IDXo chained verify).
+    fn finish_verify_window(
+        &mut self,
+        base_pos: usize,
+        result: crate::verify::VerifyResult,
+        tokens: Vec<u32>,
+        initial_ple_history: [i64; model::ple::PLE_CONTEXT_LEN],
+    ) -> Result<crate::verify::VerifyResult> {
+        let rows = tokens.len();
         let ple_histories = crate::verify::ple_prefix_histories(initial_ple_history, &tokens);
 
         let post_started = Instant::now();

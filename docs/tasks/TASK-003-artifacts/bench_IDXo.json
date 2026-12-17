@@ -1,0 +1,25 @@
+{
+  "slice": "IDXo",
+  "base": "666fb42 (judge-IDXn)",
+  "window": "2026-12-17 03:55-04:32 -03, GPU 1100-1276 MHz (servidor, rodada r2 com 120 s de pausa), AC",
+  "metrics": {
+    "IDXo.paired_chain_step_ratio_1k_adaptive": 0.9816,
+    "IDXo.paired_chain_step_ratio_8k_adaptive": 0.9849,
+    "IDXo.paired_chain_step_ratio_32k_d1": 0.9826,
+    "IDXo.paired_aa_step_ratio_8k_adaptive": 1.0062,
+    "IDXo.server_1k_tok_s_median6": 98.37,
+    "IDXo.server_8k_tok_s_median6": 101.68,
+    "IDXo.server_32k_tok_s_median6": 96.08,
+    "IDXo.server_base_same_window_1k_tok_s_median6": 92.52,
+    "IDXo.server_base_same_window_8k_tok_s_median6": 95.36,
+    "IDXo.server_base_same_window_32k_tok_s_median6": 91.55,
+    "IDXo.mtplx_same_window_1k_tok_s_median6": 77.47,
+    "IDXo.mtplx_same_window_8k_tok_s_median6": 82.42,
+    "IDXo.mtplx_same_window_32k_tok_s_median6": 77.56,
+    "IDXo.server_ttft_8k_s": 8.05,
+    "IDXo.server_ttft_32k_s": 32.82,
+    "IDXo.mtplx_ttft_8k_s": 6.93,
+    "IDXo.mtplx_ttft_32k_s": 35.8,
+    "IDXo.inproc_non_gpu_ms_per_step_1k": 0.58
+  }
+}

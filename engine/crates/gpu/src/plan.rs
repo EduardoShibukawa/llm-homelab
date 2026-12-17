@@ -337,22 +337,47 @@ fn captured_index_ratio(captured: &[CapturedDispatch]) -> usize {
 /// Within each wave, all dispatches are mutually independent and are grouped
 /// stably by pipeline pointer to minimize `setComputePipelineState` switches.
 pub fn schedule_concurrent(captured: Vec<CapturedDispatch>) -> ScheduledPlan {
+    schedule_concurrent_impl(captured, None).0
+}
+
+/// IDXo: like [`schedule_concurrent`], but every dispatch that reads `gate`
+/// (a `(buffer, offset)` input the host writes late), or depends on one that
+/// does through any RAW/WAW/WAR edge, is placed after all the others.
+/// Returns the plan and the index of the first gated dispatch (`len()` when
+/// none): the caller may end the encoder there and make the GPU wait for the
+/// host before the gated suffix. The first gated dispatch always carries a
+/// barrier, so replaying the whole plan in one encoder is also correct.
+/// Every kernel computes the same values; only the order of independent
+/// dispatches changes.
+pub fn schedule_concurrent_gated(
+    captured: Vec<CapturedDispatch>,
+    gate: (&ProtocolObject<dyn MTLBuffer>, usize),
+) -> (ScheduledPlan, usize) {
+    let loc = (gate.0 as *const ProtocolObject<dyn MTLBuffer> as usize, gate.1);
+    schedule_concurrent_impl(captured, Some(loc))
+}
+
+fn schedule_concurrent_impl(
+    captured: Vec<CapturedDispatch>,
+    gate: Option<(usize, usize)>,
+) -> (ScheduledPlan, usize) {
     let n = captured.len();
     if n == 0 {
-        return ScheduledPlan {
+        return (ScheduledPlan {
             dispatches: Vec::new(),
             kernel_names: Vec::new(),
             waves: 0,
             barriers: 0,
             unknown_kernels: 0,
             pos_patches: Vec::new(),
-        };
+        }, 0);
     }
 
     type Loc = (usize, usize);
     let mut last_writer: HashMap<Loc, usize> = HashMap::new();
     let mut last_readers: HashMap<Loc, Vec<usize>> = HashMap::new();
     let mut waves = vec![0usize; n];
+    let mut gated = vec![false; n];
     let mut unknown_kernels = 0usize;
 
     for (idx, item) in captured.iter().enumerate() {
@@ -372,6 +397,7 @@ pub fn schedule_concurrent(captured: Vec<CapturedDispatch>) -> ScheduledPlan {
         };
 
         let mut earliest_wave = 0usize;
+        let mut is_gated = false;
         let mut read_locs: Vec<Loc> = Vec::with_capacity(num_bufs);
         let mut write_locs: Vec<Loc> = Vec::with_capacity(num_bufs);
 
@@ -385,18 +411,22 @@ pub fn schedule_concurrent(captured: Vec<CapturedDispatch>) -> ScheduledPlan {
                 // RAW: must run after the most recent writer of `loc`.
                 if let Some(&writer) = last_writer.get(&loc) {
                     earliest_wave = earliest_wave.max(waves[writer] + 1);
+                    is_gated |= gated[writer];
                 }
+                is_gated |= gate == Some(loc);
                 read_locs.push(loc);
             }
             if is_write {
                 // WAW: must run after the most recent writer of `loc`.
                 if let Some(&writer) = last_writer.get(&loc) {
                     earliest_wave = earliest_wave.max(waves[writer] + 1);
+                    is_gated |= gated[writer];
                 }
                 // WAR: must run after every reader of `loc` since the last write.
                 if let Some(readers) = last_readers.get(&loc) {
                     for &reader in readers {
                         earliest_wave = earliest_wave.max(waves[reader] + 1);
+                        is_gated |= gated[reader];
                     }
                 }
                 write_locs.push(loc);
@@ -408,9 +438,11 @@ pub fn schedule_concurrent(captured: Vec<CapturedDispatch>) -> ScheduledPlan {
         if kernel_rw_mask(&item.kernel_name, num_bufs, &item.params).is_none() && idx > 0 {
             let max_prev = waves[..idx].iter().copied().max().unwrap_or(0);
             earliest_wave = earliest_wave.max(max_prev + 1);
+            is_gated |= gated[..idx].iter().any(|&g| g);
         }
 
         waves[idx] = earliest_wave;
+        gated[idx] = is_gated;
 
         for loc in &read_locs {
             if !write_locs.contains(loc) {
@@ -427,10 +459,13 @@ pub fn schedule_concurrent(captured: Vec<CapturedDispatch>) -> ScheduledPlan {
     // strictly honored and consecutive dispatches in the same wave share
     // pipeline state whenever possible.
     let mut order: Vec<usize> = (0..n).collect();
+    // IDXo: with a gate, the gated dispatches go last (`gated[i]` is all
+    // false without one, so the default order is unchanged).
     order.sort_by_key(|&i| {
         let pipe = Retained::as_ptr(&captured[i].pipeline) as usize;
-        (waves[i], pipe, i)
+        (gated[i], waves[i], pipe, i)
     });
+    let split = gated.iter().filter(|&&g| !g).count();
 
     let index_ratio = captured_index_ratio(&captured);
     let mut slots: Vec<Option<CapturedDispatch>> = captured.into_iter().map(Some).collect();
@@ -444,7 +479,7 @@ pub fn schedule_concurrent(captured: Vec<CapturedDispatch>) -> ScheduledPlan {
     for (out_idx, orig_idx) in order.into_iter().enumerate() {
         let wave = waves[orig_idx];
         max_wave = max_wave.max(wave);
-        let barrier_before = out_idx > 0 && wave > prev_wave;
+        let barrier_before = out_idx > 0 && (wave > prev_wave || out_idx == split);
         if barrier_before {
             barriers += 1;
         }
@@ -464,14 +499,14 @@ pub fn schedule_concurrent(captured: Vec<CapturedDispatch>) -> ScheduledPlan {
         dispatches.push(ResolvedDispatch::from_captured(cap, barrier_before));
     }
 
-    ScheduledPlan {
+    (ScheduledPlan {
         dispatches,
         kernel_names,
         waves: max_wave + 1,
         barriers,
         unknown_kernels,
         pos_patches,
-    }
+    }, split)
 }
 
 /// Build a pre-resolved plan keeping the exact original serial order (no

@@ -21,7 +21,8 @@ use objc2::runtime::ProtocolObject;
 use objc2_foundation::NSRange;
 use objc2_metal::{
     MTLBarrierScope, MTLBuffer, MTLCommandBuffer, MTLCommandBufferStatus, MTLCommandEncoder,
-    MTLCommandQueue, MTLComputeCommandEncoder, MTLComputePipelineState, MTLDispatchType,
+    MTLCommandQueue, MTLComputeCommandEncoder, MTLComputePipelineState, MTLDevice,
+    MTLDispatchType, MTLEvent, MTLSharedEvent,
 };
 
 use crate::{DispatchShape, MetalContext, PipelineCache, PipelineKey};
@@ -151,6 +152,35 @@ impl ResolvedDispatch {
         self.buffers[slot] = buffer;
         self.buffer_ptrs[slot] = ptr;
         self.buffer_offsets[slot] = offset;
+    }
+}
+
+/// IDXo: a CPU-signalable GPU event (`MTLSharedEvent`). A command buffer
+/// can wait on it mid-stream ([`Recorder::encode_wait_event`]) and the host
+/// releases it with [`SharedEvent::signal`]. Values must only grow.
+pub struct SharedEvent {
+    event: Retained<ProtocolObject<dyn MTLSharedEvent>>,
+}
+
+// SAFETY: MTLSharedEvent is thread-safe (Send + Sync per the protocol).
+unsafe impl Send for SharedEvent {}
+
+impl SharedEvent {
+    pub fn new(ctx: &MetalContext) -> Result<Self> {
+        let event = ctx
+            .device
+            .newSharedEvent()
+            .ok_or_else(|| anyhow!("no shared event"))?;
+        Ok(Self { event })
+    }
+
+    /// Set the event's value (releases GPU waits for values `<= value`).
+    pub fn signal(&self, value: u64) {
+        self.event.setSignaledValue(value);
+    }
+
+    pub fn value(&self) -> u64 {
+        self.event.signaledValue()
     }
 }
 
@@ -530,6 +560,48 @@ impl<'a> Recorder<'a> {
             encoder.endEncoding();
             self.stats.end_encoding_ns += started.elapsed().as_nanos();
             self.last_pipeline_ptr = 0;
+        }
+        Ok(())
+    }
+
+    /// IDXo: end the current compute encoder and make the GPU wait, at this
+    /// point of the command buffer, until `event` reaches `value`. Later
+    /// dispatches go to a new encoder of the same command buffer. The host
+    /// must eventually signal `value`, or the command buffer never completes.
+    pub fn encode_wait_event(&mut self, event: &SharedEvent, value: u64) -> Result<()> {
+        if self.capture_mode {
+            return Ok(());
+        }
+        self.finish_encoding()?;
+        if self.buffer.is_none() {
+            self.begin_step()?;
+        }
+        let buffer = self
+            .buffer
+            .as_ref()
+            .ok_or_else(|| anyhow!("recorder has no command buffer"))?;
+        let ev: &ProtocolObject<dyn MTLEvent> = ProtocolObject::from_ref(&*event.event);
+        buffer.encodeWaitForEvent_value(ev, value);
+        Ok(())
+    }
+
+    /// IDXo: wait for a command buffer already sent with [`Self::commit`].
+    pub fn wait_committed(&mut self) -> Result<()> {
+        if self.capture_mode {
+            return Ok(());
+        }
+        if let Some(buffer) = self.buffer.as_ref() {
+            let started = Instant::now();
+            buffer.waitUntilCompleted();
+            self.stats.commit_wait_ns += started.elapsed().as_nanos();
+            if buffer.status() == MTLCommandBufferStatus::Error {
+                let detail = buffer
+                    .error()
+                    .as_ref()
+                    .map(|error| error.to_string())
+                    .unwrap_or_else(|| "unknown Metal error".to_string());
+                return Err(anyhow!("command buffer failed: {detail}"));
+            }
         }
         Ok(())
     }
