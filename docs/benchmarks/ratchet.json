@@ -1418,8 +1418,15 @@
       "scope": "machine",
       "by_machine": {
         "05f31e0b530b": {
-          "best": 0.264978432,
-          "history": []
+          "best": 0.282,
+          "history": [
+            {
+              "date": "2026-12-17T00:00",
+              "rebase": "Decisão do owner 2026-12-17 (DECISIONS.md, item 3): re-baseline pelo footprint do DecodePlan da V11b (A/B da IDXf/IDXh); valor medido pós-V11b 0,280–0,284",
+              "from": 0.264978432,
+              "to": 0.282
+            }
+          ]
         }
       },
       "kind_class": "perf",
@@ -1639,7 +1646,9 @@
       },
       "kind_class": "perf",
       "best_global_informational": 2.235208,
-      "eps_note": "Emenda E8.1: 2,5% (A/B código idêntico, deriva 1,82%)"
+      "eps_note": "Emenda E8.1: 2,5% (A/B código idêntico, deriva 1,82%)",
+      "informational": true,
+      "informational_note": "Decisão do owner 2026-12-17 (DECISIONS.md, item 4): métrica de tempo dependente do clock; informativa com clock registrado, o bloqueio é o A/B na mesma janela contra o base."
     },
     {
       "direction": "min",
@@ -1717,7 +1726,9 @@
         }
       },
       "kind_class": "correctness",
-      "best_global_informational": 0.59675
+      "best_global_informational": 0.59675,
+      "informational": true,
+      "informational_note": "Decisão do owner 2026-12-17 (DECISIONS.md, item 4): métrica de tempo dependente do clock; informativa com clock registrado, o bloqueio é o A/B na mesma janela contra o base."
     },
     {
       "direction": "min",
