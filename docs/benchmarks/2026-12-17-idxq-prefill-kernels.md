@@ -206,7 +206,7 @@ Dentro do nosso MoE: gate_up 1,454, down 0,723, shared 0,287, router 0,085, comb
 
 | Proposta | Ganho estimado em 8K | Risco de paridade |
 |---|---|---|
-| Chunk 2048 | 3–6% (8K), ~7% (32K) | Logits diferentes; greedy diverge com margem até 7 ULP (§6.2): E1(b) reprovaria como está. |
+| Chunk 2048 | 3–6% (8K), ~7% (32K) | Logits diferentes; greedy diverge com margem até 7 ULP no 2048 e 9 ULP no 4096 (§6.2): E1(b) reprovaria como está. |
 | Ativações bf16 no MoE de prefill (x e hidden em bf16 na memória em vez de f32 arredondado) | parte dos 0,63 s do MoE; menos banda em gate_up/down | Muda a ordem do arredondamento de entrada; precisa de E1(b) e de reavaliar a paridade contra o MLX. |
 | Scan GDN bloqueado no estilo omlx | parte dos 0,43 s do scan | Ordem de redução diferente (`shuffle_down` contra o nosso layout); E1(b). |
 | Combinação das três | ~10–15% (estimativa grosseira pela tabela da §7) | Todas acima; precisa de autorização do owner e de uma bateria de paridade nova. |

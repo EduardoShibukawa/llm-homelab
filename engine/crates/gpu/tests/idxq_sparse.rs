@@ -5,7 +5,7 @@
 //! borboleta `x += simd_shuffle_xor(x, d)` com d = 1, 2, 4, 8, 16 (0 diferenças
 //! em 2M amostras; as outras ordens diferem em ~59%). Isso permite reescrever
 //! reduções (por exemplo, a redução transposta de 8 scores com 9 shuffles)
-//! sem mudar um bit. As 23 variantes da atenção esparsa de prefill que usaram
+//! sem mudar um bit. As 16 variantes bit a bit (mais 7 ablações) da atenção esparsa de prefill que usaram
 //! esse fato ficaram mais lentas que a original (relatório IDXq).
 //!
 //! ```text

@@ -22,7 +22,7 @@ Escopo final, decidido pelo coordenador depois do `ask` (msg_f29687dac7d3):
   - O perfil estágio a estágio atribui a diferença ao MoE (~57%), ao GDN (~35%) e ao hc (~8%). A atenção QSA empata.
 - **PIPE (`LLMH_IDXP_PREFILL_PIPE`): proposta de padrão.** Bit a bit igual. No frio: 8K 0,977, 32K 0,944. Aquecendo: 0,980. Estrangulado (IDXp): 0,999. Não mudei o padrão.
 - **Chunk 2048/4096: não é bit a bit.**
-  - Logits diferentes já no 1º token; a divergência greedy chega a 7 ULP (passa de 2 ULP em 3 de 4 casos).
+  - Logits diferentes já no 1º token; a divergência greedy chega a 7 ULP no chunk 2048 e a 9 ULP no 4096 (32K); passa de 2 ULP em 3 de 4 casos (correção do coordenador após o juiz).
   - 2048 ganha 3–6% em 8K e ~7% em 32K; 4096 não ganha.
   - Só registrado.
 
@@ -115,9 +115,14 @@ Em `/tmp/idxq/gates/`, AC, `lockf`, `--test-threads=1` nos testes de pack.
 
    | Proposta | Ganho estimado | Risco de paridade |
    |---|---|---|
-   | chunk 2048 | 3–7% | E1(b) reprova em 3 de 4 casos, divergência até 7 ULP |
+   | chunk 2048 | 3–7% | E1(b): 2048 diverge até 7 ULP (8K) e 1 ULP (32K); com o 4096, 3 de 4 casos passam de 2 ULP (máximo 9 ULP no 32K/4096) |
    | ativações bf16 no MoE de prefill | parte dos 0,63 s | muda o arredondamento de entrada |
    | scan GDN bloqueado no estilo omlx | parte dos 0,43 s | outra ordem de redução |
 
    As três juntas são a única rota visível para TTFT 8K ≤ MTPLX.
 3. O pico de memória menor com chunk 2048 (7,5 contra 18,5 GB) precisa de conferência antes de virar argumento.
+
+
+## Nota do coordenador (pós-juiz)
+
+O juiz MiniMax reprovou o resumo por dizer "até 7 ULP" no conjunto 2048/4096 (o 32K/4096 tem 9 ULP) e por não reter a evidência das 16 variantes. Correções: texto acima; o bench descartado, as variantes e o prefill com o módulo IDXq ficam em `docs/tasks/TASK-003-artifacts/idxq_discarded/` para reprodução (não compilados no motor).
