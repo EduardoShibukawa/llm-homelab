@@ -5,6 +5,7 @@ use std::process::Command;
 use std::time::Instant;
 
 use anyhow::{Context, Result, ensure};
+use gpu::harness::{BenchGuard, bench_guard};
 use gpu::metal_engine::MetalEngine;
 use gpu::mtp::MtpHead;
 use gpu::spec::{
@@ -151,16 +152,6 @@ fn median(values: &[f64]) -> f64 {
     } else {
         0.5 * (sorted[n / 2 - 1] + sorted[n / 2])
     }
-}
-
-fn check_ac_power() -> bool {
-    Command::new("pmset")
-        .args(["-g", "batt"])
-        .output()
-        .ok()
-        .and_then(|o| String::from_utf8(o.stdout).ok())
-        .map(|s| s.contains("AC Power"))
-        .unwrap_or(false)
 }
 
 fn top_two(logits: &[f32]) -> (u32, u32, f32, f32) {
@@ -1018,6 +1009,7 @@ fn evaluate_e1b_parity(
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct ChildBenchResult {
     process_idx: usize,
+    bench_guard: BenchGuard,
     ar_off_tok_s: f64,
     spec_off_d2: SpecRunSummary,
     spec_thinking_low_d2: SpecRunSummary,
@@ -1030,6 +1022,7 @@ struct ChildBenchResult {
 }
 
 fn run_bench_child(proc_idx: usize) -> Result<ChildBenchResult> {
+    let guard = bench_guard()?;
     let pack = pack_path()?;
     let ranks = load_tiktoken_ranks(&pack.join("tiktoken.model"))?;
     let decode_1k_text =
@@ -1079,6 +1072,7 @@ fn run_bench_child(proc_idx: usize) -> Result<ChildBenchResult> {
 
     Ok(ChildBenchResult {
         process_idx: proc_idx,
+        bench_guard: guard,
         ar_off_tok_s,
         spec_off_d2,
         spec_thinking_low_d2,
@@ -1168,7 +1162,8 @@ fn v15_spec_gate() -> Result<()> {
     }
 
     let started = Instant::now();
-    let on_ac = check_ac_power();
+    let guard = bench_guard()?;
+    let on_ac = guard.is_ac();
     let pack = pack_path()?;
     let dumps = dumps_path()?;
     let ranks = load_tiktoken_ranks(&pack.join("tiktoken.model"))?;
@@ -1851,6 +1846,9 @@ fn v15_spec_gate() -> Result<()> {
     let compare_json = json!({
         "slice": "V15",
         "on_ac_power": on_ac,
+        "power": guard.power,
+        "valid": guard.valid,
+        "gpu_mhz": guard.gpu_mhz,
         "criteria": {
             "a_greedy_parity": {
                 "pass": crit_a_pass,
@@ -1929,6 +1927,9 @@ fn v15_spec_gate() -> Result<()> {
     let bench_json = json!({
         "slice": "V15",
         "on_ac_power": on_ac,
+        "power": guard.power,
+        "valid": guard.valid,
+        "gpu_mhz": guard.gpu_mhz,
         "processes": PROCESSES,
         "elapsed_s": started.elapsed().as_secs_f64(),
         "metrics": {

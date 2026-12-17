@@ -17,7 +17,7 @@ use anyhow::{Context, Result, ensure};
 use backend::{MetalContext, Recorder};
 use gpu::arena::{Arena, BufView, ElementType};
 use gpu::blk_top::TopHead;
-use gpu::harness::{self, Tier};
+use gpu::harness::{self, BenchGuard, Tier, bench_guard};
 use gpu::k_fused::{self, FusionConfig};
 use gpu::k_qmv::{self, Qmat};
 use gpu::metal_engine::{EncodeMode, MetalEngine};
@@ -182,6 +182,7 @@ struct E3Result {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct ChildReport {
     process_idx: usize,
+    bench_guard: BenchGuard,
     startup_s: f64,
     peak_rss_gb: f64,
     unfused_decode_tok_s: f64,
@@ -549,6 +550,7 @@ fn verify_lm_head_topk(pack_dir: &Path, dumps_dir: &Path) -> Result<bool> {
 }
 
 fn run_child(process_idx: usize) -> Result<ChildReport> {
+    let guard = bench_guard()?;
     let pack = pack_path()?;
     let dumps = dumps_path()?;
     let (ids_i64, _) = read_npy_i64(&dumps.join("P3/ids.npy"))?;
@@ -744,6 +746,7 @@ fn run_child(process_idx: usize) -> Result<ChildReport> {
 
     Ok(ChildReport {
         process_idx,
+        bench_guard: guard,
         startup_s,
         peak_rss_gb: peak_rss_gb(),
         unfused_decode_tok_s: unfused_tok_s,
@@ -825,6 +828,7 @@ fn v11b_fused_gate() -> Result<()> {
         return Ok(());
     }
 
+    let guard = bench_guard()?;
     let exe = std::env::current_exe()?;
     let mut runs = Vec::with_capacity(PROCESSES);
     for idx in 0..PROCESSES {
@@ -916,6 +920,9 @@ fn v11b_fused_gate() -> Result<()> {
     let bench_doc = json!({
         "test": "v11b_fused",
         "pass": parity_ok && e3_det_ok && perf_ok && e4_ok,
+        "power": guard.power,
+        "valid": guard.valid,
+        "gpu_mhz": guard.gpu_mhz,
         "protocol": {
             "processes": PROCESSES,
             "decode_steps": DECODE_STEPS,

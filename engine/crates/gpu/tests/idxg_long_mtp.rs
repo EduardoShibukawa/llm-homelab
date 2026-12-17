@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use anyhow::{Context, Result, ensure};
+use gpu::harness::bench_guard;
 use gpu::spec::{SamplerTokenPolicy, SpecLmEngine, SpecMetalEngine};
 use model::engine_api::LmEngine;
 
@@ -328,6 +329,11 @@ fn ar_margins(
 #[test]
 #[ignore = "GPU + pack; IDXg gate (lockf, release, --test-threads=1)"]
 fn long_context_mtp_depth2_matches_depth0_greedy() -> Result<()> {
+    let guard = bench_guard()?;
+    println!(
+        "IDXg bench_guard: power={} valid={} gpu_mhz={:?}",
+        guard.power, guard.valid, guard.gpu_mhz
+    );
     if std::env::var_os("LLMH_QSA_INDEXER").is_none() {
         // SAFETY: único teste do binário; nenhuma outra thread lê o ambiente aqui.
         unsafe { std::env::set_var("LLMH_QSA_INDEXER", "1") };

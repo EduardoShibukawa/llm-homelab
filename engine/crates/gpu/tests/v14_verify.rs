@@ -5,7 +5,7 @@ use std::process::Command;
 use std::time::Instant;
 
 use anyhow::{Context, Result, ensure};
-use gpu::harness::metrics;
+use gpu::harness::{BenchGuard, bench_guard, metrics};
 use gpu::metal_engine::{MetalEngine, V12StateSnapshot};
 use gpu::mtp::MtpHead;
 use gpu::verify::{self, MAX_VERIFY_ROWS, MIN_VERIFY_ROWS, unique_experts_per_layer};
@@ -99,16 +99,6 @@ fn bit_diff_count(a: &[f32], b: &[f32]) -> usize {
         .zip(b.iter())
         .filter(|(x, y)| x.to_bits() != y.to_bits())
         .count()
-}
-
-fn check_ac_power() -> bool {
-    Command::new("pmset")
-        .args(["-g", "batt"])
-        .output()
-        .ok()
-        .and_then(|o| String::from_utf8(o.stdout).ok())
-        .map(|s| s.contains("AC Power"))
-        .unwrap_or(false)
 }
 
 // ---------------------------------------------------------------------------
@@ -471,6 +461,7 @@ struct PerfSample {
 struct ChildReport {
     process_idx: usize,
     on_ac: bool,
+    bench_guard: BenchGuard,
     plan_stats_r2: (usize, usize, usize),
     plan_stats_r3: (usize, usize, usize),
     plan_stats_r4: (usize, usize, usize),
@@ -794,10 +785,11 @@ fn measure_unique_experts(
 }
 
 fn run_child(process_idx: usize) -> Result<ChildReport> {
+    let guard = bench_guard()?;
     let pack = pack_path()?;
     let dumps = dumps_path()?;
     let p3 = read_ids(&dumps.join("P3/ids.npy"))?;
-    let on_ac = check_ac_power();
+    let on_ac = guard.is_ac();
 
     let mut engine = MetalEngine::open(&pack)?;
     engine.prepare_verify()?;
@@ -937,6 +929,7 @@ fn run_child(process_idx: usize) -> Result<ChildReport> {
     Ok(ChildReport {
         process_idx,
         on_ac,
+        bench_guard: guard,
         plan_stats_r2,
         plan_stats_r3,
         plan_stats_r4,
@@ -996,6 +989,7 @@ fn v14_verify_gate() -> Result<()> {
         return Ok(());
     }
 
+    let guard = bench_guard()?;
     let exe = std::env::current_exe()?;
     let mut runs = Vec::with_capacity(PROCESSES);
     for idx in 0..PROCESSES {
@@ -1098,6 +1092,9 @@ fn v14_verify_gate() -> Result<()> {
         "test": "v14_verify",
         "processes": PROCESSES,
         "on_ac_all": ac_ok,
+        "power": guard.power,
+        "valid": guard.valid,
+        "gpu_mhz": guard.gpu_mhz,
         "plan_stats": {
             "r2": {"dispatches_1pass": r0.plan_stats_r2.0, "waves_1pass": r0.plan_stats_r2.1, "barriers_1pass": r0.plan_stats_r2.2},
             "r3": {"dispatches_1pass": r0.plan_stats_r3.0, "waves_1pass": r0.plan_stats_r3.1, "barriers_1pass": r0.plan_stats_r3.2},

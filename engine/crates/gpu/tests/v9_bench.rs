@@ -3,7 +3,7 @@ use std::process::Command;
 use std::time::Instant;
 
 use anyhow::{Context, Result, bail, ensure};
-use gpu::harness::write_json;
+use gpu::harness::{BenchGuard, bench_guard, write_json};
 use gpu::metal_engine::MetalEngine;
 use harness_io::npy::read_npy_i64;
 use model::engine_api::LmEngine;
@@ -31,6 +31,7 @@ struct RunMeasurement {
     dispatches_last_token: usize,
     one_command_buffer_per_token: bool,
     on_ac_power: bool,
+    bench_guard: BenchGuard,
     #[serde(default)]
     peak_rss_bytes: u64,
     #[serde(default)]
@@ -93,16 +94,6 @@ fn greedy_token(logits: &[f32]) -> Result<u32> {
     u32::try_from(best).context("greedy token does not fit u32")
 }
 
-fn on_ac_power() -> Result<bool> {
-    let output = Command::new("pmset")
-        .arg("-g")
-        .arg("batt")
-        .output()
-        .context("run pmset -g batt")?;
-    ensure!(output.status.success(), "pmset -g batt failed");
-    Ok(String::from_utf8_lossy(&output.stdout).contains("AC Power"))
-}
-
 fn run_child() -> Result<()> {
     let repetition = std::env::var(CHILD_ENV)
         .context("child repetition is missing")?
@@ -111,8 +102,8 @@ fn run_child() -> Result<()> {
     let output = PathBuf::from(
         std::env::var_os(CHILD_ARTIFACT_ENV).context("child artifact path is missing")?,
     );
-    let ac = on_ac_power()?;
-    ensure!(ac, "V9 performance metrics must be measured on AC power");
+    let guard = bench_guard()?;
+    let ac = guard.is_ac();
     let ids = read_p3_ids()?;
 
     let startup_started = Instant::now();
@@ -168,6 +159,7 @@ fn run_child() -> Result<()> {
         dispatches_last_token: engine.last_stats().dispatches,
         one_command_buffer_per_token,
         on_ac_power: ac,
+        bench_guard: guard,
         peak_rss_bytes: 0,
         peak_rss_gb: 0.0,
     };
@@ -223,7 +215,7 @@ fn pending_metric(name: &str, direction: &str, best: f64) -> serde_json::Value {
 }
 
 fn run_parent() -> Result<()> {
-    ensure!(on_ac_power()?, "V9 benchmark requires AC power");
+    let guard = bench_guard()?;
     let compare: serde_json::Value = serde_json::from_slice(
         &std::fs::read(compare_path()).context("run v9_e2e before v9_bench")?,
     )?;
@@ -311,6 +303,9 @@ fn run_parent() -> Result<()> {
         "test": "v9_bench",
         "kind": "performance_benchmark",
         "pass": pass,
+        "power": guard.power,
+        "valid": guard.valid,
+        "gpu_mhz": guard.gpu_mhz,
         "protocol": {
             "repetitions": REPETITIONS,
             "aggregate": "median",
@@ -323,7 +318,7 @@ fn run_parent() -> Result<()> {
             "selection_outside_timed_region": true,
             "rss_unit": "decimal_GB_bytes_divided_by_1e9",
             "pack_lock": "/tmp/llmh-pack.lock",
-            "on_ac_power": true,
+            "on_ac_power": guard.is_ac(),
         },
         "correctness_source": "docs/tasks/TASK-003-artifacts/compare_V9.json",
         "runs": runs,

@@ -26,6 +26,7 @@
 //! `rel_l2` / `max_abs` / `cos` — the metrics of `harness_io`.
 
 use std::path::Path;
+use std::process::Command;
 
 use anyhow::{Context, Result};
 use harness_io::metrics::{bf16_ulp, cosine, max_abs, rel_l2};
@@ -50,6 +51,84 @@ pub struct Tier {
     /// `None` = `rel_l2` apenas informativo (T0 julga pelos bits de BF16).
     pub rel_l2_limit: Option<f64>,
     pub max_ulp_bf16: u32,
+}
+
+/// Metadata captured by the common benchmark guard.
+///
+/// `valid` is false when a caller explicitly allowed a battery-powered debug
+/// run. Such a run may continue for diagnostics, but its timings must never be
+/// treated as admissible benchmark evidence.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct BenchGuard {
+    pub power: String,
+    pub valid: bool,
+    #[serde(default)]
+    pub gpu_mhz: Option<f64>,
+}
+
+impl BenchGuard {
+    pub fn is_ac(&self) -> bool {
+        self.power == "AC Power"
+    }
+}
+
+/// Parse `pmset -g batt` output and enforce the benchmark power policy.
+///
+/// This pure entry point keeps the detection testable without changing the
+/// machine's actual power source. `allow_battery` is the explicit debug
+/// override controlled by `LLMH_ALLOW_BATTERY=1`.
+pub fn bench_guard_from_power_output(output: &str, allow_battery: bool) -> Result<BenchGuard> {
+    let power = if output.contains("AC Power") {
+        "AC Power"
+    } else if output.contains("Battery Power") {
+        "Battery Power"
+    } else {
+        "Unknown"
+    };
+
+    if power != "AC Power" {
+        if power == "Battery Power" && allow_battery {
+            return Ok(BenchGuard {
+                power: power.to_string(),
+                valid: false,
+                gpu_mhz: bench_gpu_mhz(),
+            });
+        }
+        anyhow::bail!(
+            "benchmark requires AC power (pmset -g batt reported {power:?}); \
+             set LLMH_ALLOW_BATTERY=1 only for debugging (results are invalid)"
+        );
+    }
+
+    Ok(BenchGuard {
+        power: power.to_string(),
+        valid: true,
+        gpu_mhz: bench_gpu_mhz(),
+    })
+}
+
+/// Fail early unless the benchmark host is on AC power and return metadata to
+/// embed in the benchmark JSON.
+pub fn bench_guard() -> Result<BenchGuard> {
+    let output = Command::new("pmset")
+        .args(["-g", "batt"])
+        .output()
+        .context("run pmset -g batt")?;
+    if !output.status.success() {
+        anyhow::bail!(
+            "pmset -g batt failed with {}: {}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr).trim()
+        );
+    }
+    let allow_battery = std::env::var("LLMH_ALLOW_BATTERY").as_deref() == Ok("1");
+    bench_guard_from_power_output(&String::from_utf8_lossy(&output.stdout), allow_battery)
+}
+
+fn bench_gpu_mhz() -> Option<f64> {
+    let value = std::env::var("LLMH_BENCH_GPU_MHZ").ok()?;
+    let value = value.trim().parse::<f64>().ok()?;
+    (value.is_finite() && value > 0.0).then_some(value)
 }
 
 impl Tier {
@@ -244,6 +323,31 @@ pub fn write_json(path: impl AsRef<Path>, value: &impl Serialize) -> Result<()> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bench_guard_accepts_ac_and_rejects_battery() {
+        let guard = bench_guard_from_power_output("Now drawing from 'AC Power'", false).unwrap();
+        assert_eq!(guard.power, "AC Power");
+        assert!(guard.valid);
+        assert!(guard.is_ac());
+
+        let error = bench_guard_from_power_output("Now drawing from 'Battery Power'", false)
+            .expect_err("battery must be rejected");
+        assert!(error.to_string().contains("requires AC power"));
+    }
+
+    #[test]
+    fn bench_guard_debug_override_marks_battery_invalid() {
+        let guard =
+            bench_guard_from_power_output("Now drawing from 'Battery Power'", true).unwrap();
+        assert_eq!(guard.power, "Battery Power");
+        assert!(!guard.valid);
+        assert!(!guard.is_ac());
+
+        let error = bench_guard_from_power_output("unrecognized power state", true)
+            .expect_err("unknown power state must not be treated as battery");
+        assert!(error.to_string().contains("requires AC power"));
+    }
 
     #[test]
     fn bf16_rounding_matches_expected_patterns() {
