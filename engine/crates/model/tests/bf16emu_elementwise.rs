@@ -27,7 +27,7 @@ fn check(label: &str, x: &[f32], reference: &[f32], f: impl Fn(f32) -> f32) -> u
 }
 
 #[test]
-#[ignore]
+#[ignore = "requires S5A_ELEM reference tables"]
 fn elementwise_tables() -> Result<()> {
     let Some(dir) = std::env::var_os("S5A_ELEM").map(PathBuf::from) else {
         eprintln!("skip: S5A_ELEM not set");

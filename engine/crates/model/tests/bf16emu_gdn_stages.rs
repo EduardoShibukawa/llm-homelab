@@ -39,7 +39,7 @@ fn bf16_tensor(pack: &Pack, name: &str) -> Result<Vec<f32>> {
 }
 
 #[test]
-#[ignore]
+#[ignore = "requires S5A_GDN_STAGES reference captures and the real model pack"]
 fn gdn_stages_against_mlx() -> Result<()> {
     let Some(dir) = std::env::var_os("S5A_GDN_STAGES").map(PathBuf::from) else {
         eprintln!("skip: S5A_GDN_STAGES not set");

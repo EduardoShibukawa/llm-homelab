@@ -72,7 +72,7 @@ mod integration_tests {
     }
 
     #[test]
-    #[ignore]
+    #[ignore = "requires the real model pack and reference manifest"]
     fn validate_real_config_and_manifest() {
         let pack = pack_path();
         let manifest_file = manifest_path();

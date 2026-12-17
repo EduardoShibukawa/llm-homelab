@@ -154,7 +154,7 @@ fn compare(oracle: &[f64], candidate: &[f32], rows: usize) -> Result<serde_json:
 }
 
 #[test]
-#[ignore]
+#[ignore = "requires the real model pack and v2 reference dumps; run with --release --ignored --test-threads=1"]
 fn s9_oracle64_logits_and_metrics() -> Result<()> {
     let selected = std::env::var("LLMH_S9_PROMPTS").unwrap_or_else(|_| "P1,P2,P3".into());
     let prompts: Vec<&str> = selected.split(',').filter(|p| !p.is_empty()).collect();

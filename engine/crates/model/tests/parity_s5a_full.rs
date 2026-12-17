@@ -396,7 +396,7 @@ fn evaluate_p1(reference: &[f32], candidate: &[f32]) -> Result<(bool, serde_json
 }
 
 #[test]
-#[ignore]
+#[ignore = "requires the real model pack and v2 reference dumps; run with --release --ignored --test-threads=1"]
 fn parity_s5a_full_prefill_logits() -> Result<()> {
     let started = Instant::now();
     let pack_path = pack_path()?;

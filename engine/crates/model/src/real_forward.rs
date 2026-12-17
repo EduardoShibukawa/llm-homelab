@@ -288,7 +288,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore]
+    #[ignore = "requires the real model pack"]
     fn real_pack_read_hc_norm_tensor() {
         let home = std::env::var("HOME").unwrap();
         let pack_dir = std::path::PathBuf::from(format!(
@@ -317,7 +317,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore]
+    #[ignore = "requires the real model pack"]
     fn real_pack_hc_mixer_top_smoke() {
         let home = std::env::var("HOME").unwrap();
         let pack_dir = std::path::PathBuf::from(format!(
@@ -359,7 +359,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore]
+    #[ignore = "requires the real model pack"]
     fn real_pack_plumbing_top_mixer() {
         let home = std::env::var("HOME").unwrap();
         let pack_dir = std::path::PathBuf::from(format!(
@@ -384,7 +384,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore]
+    #[ignore = "requires the real model pack"]
     fn real_pack_embed_norm_lmhead_lowmem() {
         let home = std::env::var("HOME").unwrap();
         let pack = std::path::PathBuf::from(format!(

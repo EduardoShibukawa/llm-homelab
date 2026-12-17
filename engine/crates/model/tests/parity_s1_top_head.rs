@@ -29,7 +29,7 @@ fn top5_indices(values: &[f32]) -> Vec<usize> {
 }
 
 #[test]
-#[ignore]
+#[ignore = "requires the real model pack and reference dumps; run with --release --ignored --test-threads=1"]
 fn real_pack_plumbing_top_mixer() -> Result<()> {
     let started = Instant::now();
     let pack_path = pack_path();

@@ -135,7 +135,7 @@ fn rows_report(test: &str, tensor: &str, reference: &[i64], candidate: &[i64]) -
 }
 
 #[test]
-#[ignore]
+#[ignore = "requires the real model pack and v2 reference dumps; run with --release --ignored --test-threads=1"]
 fn parity_p1_p2_and_decode_against_v2() -> Result<()> {
     let pack = Pack::open(pack_path()?)?;
     let dumps = dumps_path()?;

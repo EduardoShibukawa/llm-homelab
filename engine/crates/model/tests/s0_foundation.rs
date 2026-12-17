@@ -285,7 +285,7 @@ fn mock_engine_is_deterministic_and_enforces_context() -> Result<()> {
 }
 
 #[test]
-#[ignore]
+#[ignore = "requires the real model pack; release benchmark"]
 fn qlinear_bench_lm_head() -> Result<()> {
     let pack_path = std::env::var_os("PACK")
         .map(PathBuf::from)

@@ -23,7 +23,7 @@ fn report(label: &str, reference: &[f32], candidate: &[f32]) {
 }
 
 #[test]
-#[ignore]
+#[ignore = "requires S5A_PLE_STAGES reference captures and the real model pack"]
 fn ple_against_mlx() -> Result<()> {
     let Some(dir) = std::env::var_os("S5A_PLE_STAGES").map(PathBuf::from) else {
         eprintln!("skip: S5A_PLE_STAGES not set");

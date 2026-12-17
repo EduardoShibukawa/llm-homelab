@@ -69,7 +69,7 @@ fn weather_request() -> Value {
 }
 
 #[tokio::test]
-#[ignore]
+#[ignore = "requires the real model pack; run with --release --ignored"]
 async fn real_weather_tool_call_smoke() -> Result<()> {
     let pack = pack_dir()?;
     let codec = Arc::new(

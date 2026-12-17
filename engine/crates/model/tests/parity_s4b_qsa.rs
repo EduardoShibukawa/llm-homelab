@@ -125,7 +125,7 @@ fn check_phase(
 }
 
 #[test]
-#[ignore]
+#[ignore = "requires the real model pack and v2 reference dumps; run with --release --ignored --test-threads=1"]
 fn parity_s4b_qsa_p2_prefill_and_decode_layers_3_and_7() -> Result<()> {
     let pack_path = pack_path();
     let dumps = dumps_path();

@@ -40,7 +40,7 @@ fn count(test: &str, reference: &[f32], candidate: &[f32]) {
 }
 
 #[test]
-#[ignore]
+#[ignore = "requires S5A_REF captures and the real model pack"]
 fn stages_diagnostic() -> Result<()> {
     let home = std::env::var("HOME").unwrap();
     let pack = Pack::open(format!(

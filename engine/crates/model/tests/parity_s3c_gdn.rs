@@ -69,7 +69,7 @@ fn record(
 }
 
 #[test]
-#[ignore]
+#[ignore = "requires the real model pack and v2 reference dumps; run with --release --ignored --test-threads=1"]
 fn real_pack_gdn_parity_prefill_decode_and_chunking() -> Result<()> {
     let started = Instant::now();
     let pack = Pack::open(pack_path()?)?;

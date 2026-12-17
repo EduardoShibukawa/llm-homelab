@@ -120,7 +120,7 @@ fn record_informational(
 }
 
 #[test]
-#[ignore]
+#[ignore = "requires the real model pack and v2 reference dumps; run with --release --ignored --test-threads=1"]
 fn parity_s4c_layers_0_through_4() -> Result<()> {
     let started = Instant::now();
     let pack = Pack::open(pack_path()?)?;

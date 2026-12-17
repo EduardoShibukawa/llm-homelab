@@ -74,7 +74,7 @@ impl ToolCallTokenizer for FixtureTokenizer {
 }
 
 #[test]
-#[ignore]
+#[ignore = "golden corpus compatibility gate; run explicitly with --ignored"]
 fn golden_toolcall_parser() {
     let goldens = repo_root().join("docs/tasks/TASK-002-artifacts/goldens/toolcall_parser.json");
     let data: Vec<Value> = serde_json::from_slice(

@@ -17,7 +17,7 @@ fn exact(a: &[f32], b: &[f32]) -> f64 {
 }
 
 #[test]
-#[ignore]
+#[ignore = "requires S5A_REF captures and the real model pack"]
 fn chain_against_full_capture() -> Result<()> {
     let Some(dir) = std::env::var_os("S5A_REF").map(PathBuf::from) else {
         eprintln!("skip: S5A_REF not set");

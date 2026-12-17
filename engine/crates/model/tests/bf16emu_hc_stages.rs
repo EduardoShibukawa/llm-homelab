@@ -25,7 +25,7 @@ fn report(label: &str, reference: &[f32], candidate: &[f32]) {
 }
 
 #[test]
-#[ignore]
+#[ignore = "requires S5A_HC_STAGES reference captures and the real model pack"]
 fn hc_stages_against_mlx() -> Result<()> {
     let Some(dir) = std::env::var_os("S5A_HC_STAGES").map(PathBuf::from) else {
         eprintln!("skip: S5A_HC_STAGES not set");

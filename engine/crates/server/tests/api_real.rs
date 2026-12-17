@@ -315,7 +315,7 @@ fn assert_usage(usage: &Value, prompt_tokens: usize) {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore]
+#[ignore = "requires the real model pack; run with --release --ignored"]
 async fn real_server_matches_s5b_greedy_stream_and_non_stream() -> Result<()> {
     let pack = pack_dir()?;
     let manifest = tokenizer_manifest();

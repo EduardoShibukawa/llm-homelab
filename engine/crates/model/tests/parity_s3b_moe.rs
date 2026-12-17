@@ -282,7 +282,7 @@ fn report(
 }
 
 #[test]
-#[ignore]
+#[ignore = "requires the real model pack and v2 reference dumps; run with --release --ignored --test-threads=1"]
 fn moe_parity_p2_layers_0_3_39() -> Result<()> {
     let dumps = dumps_root();
     if !dumps.join("P2").exists() {

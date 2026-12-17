@@ -10,7 +10,7 @@ fn repo_root() -> PathBuf {
 }
 
 #[test]
-#[ignore]
+#[ignore = "requires the real QWEN4 pack"]
 fn golden_encoder_ids() {
     let pack = std::env::var("QWEN4_PACK").unwrap_or_else(|_| {
         let home = std::env::var("HOME").unwrap();

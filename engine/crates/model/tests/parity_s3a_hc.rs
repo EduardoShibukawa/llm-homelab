@@ -74,7 +74,7 @@ fn record(
 }
 
 #[test]
-#[ignore]
+#[ignore = "requires the real model pack and v2 reference dumps; run with --release --ignored --test-threads=1"]
 fn parity_s3a_hc_p2_prefill_and_decode() -> Result<()> {
     let pack_path = pack_path();
     let pack = Pack::open(&pack_path)

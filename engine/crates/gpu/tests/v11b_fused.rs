@@ -1045,7 +1045,7 @@ fn v11b_fused_gate() -> Result<()> {
 }
 
 #[test]
-#[ignore]
+#[ignore = "requires the aligned pack, Metal GPU, P3 dumps and pack lock; run with --release --test-threads=1"]
 fn debug_moe_shared_bisect() -> Result<()> {
     let pack = pack_path()?;
     let dumps = dumps_path()?;

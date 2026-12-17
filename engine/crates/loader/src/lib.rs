@@ -261,7 +261,7 @@ mod tests {
 mod pack_tests {
     use super::*;
     #[test]
-    #[ignore]
+    #[ignore = "requires the real model pack"]
     fn smoke_load_real_pack() {
         let home = std::env::var("HOME").unwrap();
         let pack = PathBuf::from(format!(
@@ -322,7 +322,7 @@ mod manifest_validation_tests {
     }
 
     #[test]
-    #[ignore]
+    #[ignore = "requires the real model pack and reference manifest"]
     fn validate_manifest_vs_pack_real() {
         // Load manifest
         let manifest_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))

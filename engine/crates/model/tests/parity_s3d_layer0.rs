@@ -83,7 +83,7 @@ fn record(
 }
 
 #[test]
-#[ignore]
+#[ignore = "requires the real model pack and v2 reference dumps; run with --release --ignored --test-threads=1"]
 fn parity_s3d_layer0_p2_teacher_forced_and_p1_from_embed() -> Result<()> {
     let started = Instant::now();
     let pack = Pack::open(pack_path()?)?;
