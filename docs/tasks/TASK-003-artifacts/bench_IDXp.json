@@ -1,0 +1,25 @@
+{
+  "slice": "IDXp",
+  "date": "2026-12-17",
+  "window_mhz": "server ~1214 (base_a 1020), paired 944-1121",
+  "raw": "/tmp/idxp/",
+  "metrics": {
+    "IDXp.paired_draft_chain_step_ratio_1k_adaptive": 0.9867,
+    "IDXp.paired_draft_chain_step_ratio_1k_d1": 0.9812,
+    "IDXp.paired_draft_chain_step_ratio_code_adaptive": 0.9869,
+    "IDXp.paired_draft_chain_step_ratio_8k_adaptive": 0.9958,
+    "IDXp.paired_draft_chain_step_ratio_32k_d1": 0.984,
+    "IDXp.paired_aa_step_ratio_1k": 0.9949,
+    "IDXp.paired_aa_step_ratio_8k": 1.0067,
+    "IDXp.server_1k_tok_s_median6": 98.6,
+    "IDXp.server_8k_tok_s_median6": 101.76,
+    "IDXp.server_32k_tok_s_median6": 92.41,
+    "IDXp.server_ttft_8k_s": 8.51,
+    "IDXp.server_ttft_32k_s": 33.42,
+    "IDXp.mtplx_server_1k_tok_s_median6": 75.48,
+    "IDXp.mtplx_server_8k_tok_s_median6": 80.03,
+    "IDXp.mtplx_server_32k_tok_s_median6": 75.88,
+    "IDXp.mtplx_ttft_8k_s": 7.01,
+    "IDXp.mtplx_ttft_32k_s": 37.94
+  }
+}

@@ -52,7 +52,7 @@ use crate::k_fused::{self, FusionConfig};
 use crate::k_qmv::{Qmat, qmv};
 use crate::metal_engine::MetalEngine;
 use crate::metal_engine::plan::{
-    DecodePlan, FusionScratch, ScheduledPlan, clone_plan_with_swaps, fuse_captured_dispatches,
+    DecodePlan, FusionScratch, PosPatchKind, ScheduledPlan, clone_plan_with_swaps, fuse_captured_dispatches,
     precompute_rope_tables, schedule_concurrent, splice_two_pass_sdpa,
 };
 use crate::mtp::{self, KERNEL_MTP_RMS_NORM};
@@ -81,6 +81,63 @@ const MTP_SEED_BATCH_ROWS: usize = 128;
 /// IDXm: `k_mtp_rms_norm_shifted` with one threadgroup per row (same body,
 /// same reduction order per row, so bit-identical to the single-row kernel).
 const KERNEL_IDXM_MTP_RMS_NORM_ROWS: &str = "k_idxm_mtp_rms_norm_shifted_rows";
+/// IDXp: chained next draft. `k_idxp_resolve` derives the accepted prefix
+/// `h` (leading drafts equal to the verify argmax; the greedy acceptance rule)
+/// and the next `last` token on the GPU; `k_idxp_copy_sel` copies a row
+/// chosen by `h` (hidden row, RoPE row, position params) word by word.
+const IDXP_KERNEL_SOURCE: &str = r#"
+kernel void k_idxp_resolve(
+    device const uint* argmax   [[buffer(0)]],
+    device const uint* d1       [[buffer(1)]],
+    device const uint* d2       [[buffer(2)]],
+    device const uint* d3       [[buffer(3)]],
+    device uint*       hist0    [[buffer(4)]],
+    device uint*       hist1    [[buffer(5)]],
+    device uint*       hist2    [[buffer(6)]],
+    device uint*       last_out [[buffer(7)]],
+    device uint*       sel      [[buffer(8)]],
+    constant uint&     k_prev   [[buffer(9)]],
+    uint tid [[thread_position_in_grid]])
+{
+    if (tid != 0u) return;
+    const uint d[3] = { d1[0], d2[0], d3[0] };
+    uint h = 0u;
+    while (h < k_prev && argmax[h] == d[h]) { h += 1u; }
+    if (k_prev > 0u) hist0[0] = d[0];
+    if (k_prev > 1u) hist1[0] = d[1];
+    if (k_prev > 2u) hist2[0] = d[2];
+    last_out[0] = argmax[h];
+    sel[0] = h;
+}
+
+kernel void k_idxp_copy_sel(
+    device const uint* src        [[buffer(0)]],
+    device const uint* sel        [[buffer(1)]],
+    device uint*       dst        [[buffer(2)]],
+    constant uint&     n_words    [[buffer(3)]],
+    constant uint&     sel_mul    [[buffer(4)]],
+    constant uint&     add        [[buffer(5)]],
+    constant uint&     dst_stride [[buffer(6)]],
+    uint tid [[thread_position_in_grid]])
+{
+    if (tid >= n_words) return;
+    const uint row = sel[0] * sel_mul + add;
+    dst[tid * dst_stride] = src[row * n_words + tid];
+}
+"#;
+
+const KERNEL_IDXP_RESOLVE: &str = "k_idxp_resolve";
+const KERNEL_IDXP_COPY_SEL: &str = "k_idxp_copy_sel";
+/// Stride (u32 words) between GPU-written position params: 256 bytes keeps
+/// every `constant` binding offset aligned on any Metal GPU family.
+const IDXP_PARAM_STRIDE_WORDS: usize = 64;
+
+/// IDXp: `LLMH_IDXP_DRAFT_CHAIN=0` disables the chained next draft (default on).
+fn idxp_draft_chain_enabled() -> bool {
+    static FLAG: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *FLAG.get_or_init(|| !matches!(std::env::var("LLMH_IDXP_DRAFT_CHAIN").as_deref(), Ok("0")))
+}
+
 const IDXM_SEED_KERNEL_SOURCE: &str = r#"
 kernel void k_idxm_mtp_rms_norm_shifted_rows(
     device const float*    x_all     [[buffer(0)]],
@@ -1794,15 +1851,35 @@ struct FastMtp {
     vocab: usize,
     frspec_vocab: usize,
     frspec: Option<FrspecState>,
+    /// IDXp: buffers of the chained next draft.
+    idxp: IdxpChainBufs,
+}
+
+/// IDXp: GPU buffers for a draft committed before the host knows the
+/// acceptance of the verify it follows.
+struct IdxpChainBufs {
+    /// `[0]` = accepted prefix `h` resolved on the GPU.
+    sel: BufView,
+    /// Host-written tables (ping-pong: the previous chained draft may still
+    /// read the other one). RoPE rows: `k_prev` history rows, then
+    /// `(k_prev + 1) * k_next` draft candidates `[h][d]`.
+    rope_tab: [BufView; 2],
+    /// Position params of the draft plans per candidate `[h][d][patch]`.
+    param_tab: [BufView; 2],
+    /// GPU-selected position params, one 256-byte slot per `[d][patch]`.
+    param_live: BufView,
+    parity: usize,
+    patches_per_draft: usize,
 }
 
 impl FastMtp {
     fn build(ctx: &MetalContext, pack: &GpuPack) -> Result<Self> {
         let source = format!(
-            "{}\n{}\n{}",
+            "{}\n{}\n{}\n{}",
             mtp::kernel_source(),
             FRSPEC_KERNEL_SOURCE,
-            IDXM_SEED_KERNEL_SOURCE
+            IDXM_SEED_KERNEL_SOURCE,
+            IDXP_KERNEL_SOURCE
         );
         let pipelines =
             PipelineCache::new(ctx, &source).context("compile FastMtp + FRSpec Metal library")?;
@@ -2276,6 +2353,27 @@ impl FastMtp {
             (&rope_slots[MAX_MTP_DEPTH], &rope_slots[MAX_MTP_DEPTH + 2]),
         ]));
 
+        let patches_per_draft = draft_base.one_pass.pos_patches.len();
+        let rope_rows = MAX_MTP_DEPTH + (MAX_MTP_DEPTH + 1) * MAX_MTP_DEPTH;
+        let cand_words = (MAX_MTP_DEPTH + 1) * MAX_MTP_DEPTH * patches_per_draft;
+        let idxp = IdxpChainBufs {
+            sel: arena.alloc(4, ElementType::U32)?,
+            rope_tab: [
+                arena.alloc_f32(rope_rows * QSA_ROTARY_DIM)?,
+                arena.alloc_f32(rope_rows * QSA_ROTARY_DIM)?,
+            ],
+            param_tab: [
+                arena.alloc(cand_words, ElementType::U32)?,
+                arena.alloc(cand_words, ElementType::U32)?,
+            ],
+            param_live: arena.alloc(
+                MAX_MTP_DEPTH * patches_per_draft * IDXP_PARAM_STRIDE_WORDS,
+                ElementType::U32,
+            )?,
+            parity: 0,
+            patches_per_draft,
+        };
+
         Ok(Self {
             pipelines,
             arena,
@@ -2299,6 +2397,7 @@ impl FastMtp {
             vocab,
             frspec_vocab,
             frspec: frspec_state,
+            idxp,
         })
     }
 
@@ -2775,6 +2874,244 @@ impl FastMtp {
         Ok((out, gpu_s))
     }
 
+    /// IDXp: commit the next step's history + draft command buffer before
+    /// the host knows the acceptance of the verify it follows.
+    ///
+    /// The verify of `k_prev` drafts (argmax `verify_tokens`, pre-mixer rows
+    /// `verify_hyper`) must already be committed on the same queue. On the GPU,
+    /// `k_idxp_resolve` finds the accepted prefix `h` (greedy rule) and the
+    /// next `last` token, and `k_idxp_copy_sel` stages the inputs the host
+    /// path would stage: history rows `0..k_prev` (rows `h..k_prev` are
+    /// computed too; they land at cache rows the drafts overwrite or past the
+    /// cache length), draft-0 hidden = row `h`, RoPE rows and the position
+    /// params of the draft plans for `pos = base_pos + h + d` (bound by
+    /// buffer instead of `setBytes`). Every kernel of the history and draft
+    /// plans reads the same bytes as on the host path.
+    ///
+    /// `base_pos` is the cache length once the current step is reconciled.
+    /// Returns `None` when the positions do not allow it (window shift
+    /// needed, or 1-pass/2-pass SDPA would differ between candidates). The
+    /// caller fixes `new_len` once `h` is known.
+    fn precommit_chained_draft(
+        &mut self,
+        ctx: &MetalContext,
+        verify_tokens: &BufView,
+        verify_hyper: &BufView,
+        k_prev: usize,
+        base_pos: usize,
+        k_next: usize,
+    ) -> Result<Option<InFlightCommandBuffer>> {
+        ensure!(
+            (1..=MAX_MTP_DEPTH).contains(&k_prev) && (1..=MAX_MTP_DEPTH).contains(&k_next),
+            "IDXp: invalid depths {k_prev}/{k_next}"
+        );
+        if base_pos + k_prev + k_next > self.cache.cap()
+            || self.rope_row(base_pos + k_prev + k_next - 1).is_err()
+        {
+            return Ok(None);
+        }
+        let two_pass = |pos: usize| pos + 1 >= SDPA_2PASS_MIN_KEYS;
+        if two_pass(base_pos) != two_pass(base_pos + k_prev + k_next - 1) {
+            return Ok(None);
+        }
+        ensure!(
+            verify_hyper.elements() >= (k_prev + 1) * MTP_WIDENED
+                && verify_tokens.elements() >= k_prev + 1,
+            "IDXp: verify outputs too small"
+        );
+        let np = self.idxp.patches_per_draft;
+        let p = self.idxp.parity ^ 1;
+        self.idxp.parity = p;
+
+        // Host tables (RoPE and position params for every candidate `h`).
+        {
+            let Self { rope_cache, pos_offset, idxp, draft_plans, .. } = self;
+            let rope = idxp.rope_tab[p].as_f32_mut();
+            let mut row = 0usize;
+            let mut put = |pos: usize, row: usize| -> Result<()> {
+                let abs = *pos_offset + pos;
+                let src = rope_cache
+                    .get(abs)
+                    .with_context(|| format!("IDXp: posição {abs} além da tabela RoPE"))?;
+                rope[row * QSA_ROTARY_DIM..(row + 1) * QSA_ROTARY_DIM].copy_from_slice(src);
+                Ok(())
+            };
+            for i in 0..k_prev {
+                put(base_pos + i, row)?;
+                row += 1;
+            }
+            for h in 0..=k_prev {
+                for d in 0..k_next {
+                    put(base_pos + h + d, row)?;
+                    row += 1;
+                }
+            }
+            let words = idxp.param_tab[p].as_bytes_mut();
+            let mut w = 0usize;
+            for h in 0..=k_prev {
+                for (d, pair) in draft_plans.iter_mut().enumerate().take(k_next) {
+                    let plan = pair.select_mut(base_pos + h + d);
+                    ensure!(plan.pos_patches.len() == np, "IDXp: patch count changed");
+                    for patch in &plan.pos_patches {
+                        ensure!(
+                            matches!(patch.kind, PosPatchKind::Pos0 | PosPatchKind::Pos0Plus1),
+                            "IDXp: unsupported position patch {:?}",
+                            patch.kind
+                        );
+                        let v = plan.dispatches[patch.dispatch_idx].params[patch.param_idx];
+                        words[w * 4..w * 4 + 4].copy_from_slice(&v.to_le_bytes());
+                        w += 1;
+                    }
+                }
+            }
+        }
+
+        let buffer = autoreleasepool(|_| -> Result<InFlightCommandBuffer> {
+            let Self {
+                pipelines,
+                hist_widened,
+                hist_token,
+                draft0_widened,
+                draft_tokens,
+                rope_slots,
+                hist_plans,
+                draft_plans,
+                idxp,
+                ..
+            } = self;
+            let mut rec = Recorder::new_concurrent(ctx, pipelines);
+            rec.set_unretained_references(true);
+            rec.begin_step()?;
+            rec.dispatch(
+                &PipelineKey::new(KERNEL_IDXP_RESOLVE),
+                &[
+                    (verify_tokens.buffer(), verify_tokens.offset()),
+                    (draft_tokens[1].buffer(), draft_tokens[1].offset()),
+                    (draft_tokens[2].buffer(), draft_tokens[2].offset()),
+                    (draft_tokens[3].buffer(), draft_tokens[3].offset()),
+                    (hist_token[0].buffer(), hist_token[0].offset()),
+                    (hist_token[1].buffer(), hist_token[1].offset()),
+                    (hist_token[2].buffer(), hist_token[2].offset()),
+                    (draft_tokens[0].buffer(), draft_tokens[0].offset()),
+                    (idxp.sel.buffer(), idxp.sel.offset()),
+                ],
+                &[k_prev as u32],
+                9,
+                DispatchShape::linear(1, 32),
+            )?;
+            rec.memory_barrier()?;
+            let copy = |rec: &mut Recorder,
+                            src: &BufView,
+                            dst: (&objc2::runtime::ProtocolObject<dyn objc2_metal::MTLBuffer>, usize),
+                            n_words: usize,
+                            sel_mul: usize,
+                            add: usize,
+                            dst_stride: usize|
+             -> Result<()> {
+                rec.dispatch(
+                    &PipelineKey::new(KERNEL_IDXP_COPY_SEL),
+                    &[
+                        (src.buffer(), src.offset()),
+                        (idxp.sel.buffer(), idxp.sel.offset()),
+                        dst,
+                    ],
+                    &[n_words as u32, sel_mul as u32, add as u32, dst_stride as u32],
+                    3,
+                    DispatchShape::linear(n_words.div_ceil(256), 256),
+                )
+            };
+            for (i, dst) in hist_widened.iter().enumerate().take(k_prev) {
+                copy(&mut rec, verify_hyper, (dst.buffer(), dst.offset()), MTP_WIDENED, 0, i, 1)?;
+            }
+            copy(
+                &mut rec,
+                verify_hyper,
+                (draft0_widened.buffer(), draft0_widened.offset()),
+                MTP_WIDENED,
+                1,
+                0,
+                1,
+            )?;
+            for (i, dst) in rope_slots.iter().enumerate().take(k_prev) {
+                copy(&mut rec, &idxp.rope_tab[p], (dst.buffer(), dst.offset()), QSA_ROTARY_DIM, 0, i, 1)?;
+            }
+            for d in 0..k_next {
+                let dst = &rope_slots[MAX_MTP_DEPTH + d];
+                copy(
+                    &mut rec,
+                    &idxp.rope_tab[p],
+                    (dst.buffer(), dst.offset()),
+                    QSA_ROTARY_DIM,
+                    k_next,
+                    k_prev + d,
+                    1,
+                )?;
+            }
+            copy(
+                &mut rec,
+                &idxp.param_tab[p],
+                (idxp.param_live.buffer(), idxp.param_live.offset()),
+                k_next * np,
+                1,
+                0,
+                IDXP_PARAM_STRIDE_WORDS,
+            )?;
+            let mut need_barrier = true;
+            for (i, pair) in hist_plans.iter_mut().enumerate().take(k_prev) {
+                if need_barrier {
+                    rec.memory_barrier()?;
+                }
+                let plan = pair.select_mut(base_pos + i);
+                rec.replay_resolved(&plan.dispatches)?;
+                need_barrier = true;
+            }
+            let live = idxp.param_live.buffer();
+            let live_off = idxp.param_live.offset();
+            let mut overrides = Vec::with_capacity(np);
+            for (d, pair) in draft_plans.iter_mut().enumerate().take(k_next) {
+                rec.memory_barrier()?;
+                // Structure for any candidate (same SDPA variant, checked
+                // above); the position params come from `param_live`.
+                let plan = pair.select_mut(base_pos + d);
+                overrides.clear();
+                for (j, patch) in plan.pos_patches.iter().enumerate() {
+                    overrides.push((
+                        patch.dispatch_idx,
+                        patch.param_idx,
+                        live,
+                        live_off + (d * np + j) * IDXP_PARAM_STRIDE_WORDS * 4,
+                    ));
+                }
+                rec.replay_resolved_param_buffers(&plan.dispatches, &overrides)?;
+            }
+            rec.commit_in_flight()
+        })?;
+        Ok(Some(buffer))
+    }
+
+    /// IDXp: wait for a chained draft and read its tokens; `h` and `last`
+    /// are the host's acceptance, which must equal the GPU's (`sel`, row 0).
+    fn finish_chained_draft(
+        &mut self,
+        in_flight: InFlightDraft,
+        h: usize,
+        last: u32,
+    ) -> Result<(Vec<u32>, Option<f64>)> {
+        let (gpu_s, _wait_ns) = in_flight.buffer.wait()?;
+        let sel = self.idxp.sel.as_u32()[0] as usize;
+        let gpu_last = self.draft_tokens[0].as_u32()[0];
+        ensure!(
+            sel == h && gpu_last == last,
+            "IDXp: GPU acceptance (h={sel}, last={gpu_last}) differs from host (h={h}, last={last})"
+        );
+        self.cache.set_len(in_flight.new_len)?;
+        let mut out = Vec::with_capacity(in_flight.k);
+        for d in 0..in_flight.k {
+            out.push(self.draft_tokens[d + 1].as_u32()[0]);
+        }
+        Ok((out, gpu_s))
+    }
+
     /// Run a single draft row returning full `logits` and `h_pre_mixer`
     /// (used in stochastic sampling mode where `policy.sample_draft` needs full logits).
     fn draft_one_logits(
@@ -2917,6 +3254,12 @@ pub struct SpecStats {
     pub commit_rollback_s: f64,
     pub mtp_update_history_s: f64,
     pub total_step_s: f64,
+    /// IDXp: steps whose draft was committed before the previous verify's
+    /// acceptance was known (chained draft used).
+    pub idxp_chained_steps: usize,
+    /// IDXp: chained drafts committed but discarded (acceptance cut by a
+    /// stop token/budget, policy or depth change).
+    pub idxp_discards: usize,
 }
 
 impl SpecStats {
@@ -2963,6 +3306,40 @@ pub struct SpecMetalEngine {
     depth_ctl: DepthController,
     /// IDXj: adaptive depth on/off (initialized from `LLMH_MTP_ADAPTIVE`).
     adaptive_depth: bool,
+    /// IDXp: handle to the trunk's device/queue, borrowable while the trunk
+    /// runs the verify (the next draft is committed from its token source).
+    idxp_ctx: MetalContext,
+    /// IDXp: chained next draft on/off (`LLMH_IDXP_DRAFT_CHAIN`, runtime switch).
+    idxp_on: bool,
+    /// IDXp: next step's draft, already committed.
+    next_draft: Option<NextDraft>,
+    /// IDXp: adaptive depth chosen for the next step when its draft was committed.
+    idxp_k_choice: Option<usize>,
+    /// IDXp (tests): deterministic stand-in for the adaptive controller's
+    /// choice, cycled per choice.
+    depth_script: Option<(Vec<usize>, usize)>,
+}
+
+/// IDXp: a draft committed for the next step before the acceptance of the
+/// current verify was known.
+struct NextDraft {
+    buffer: InFlightCommandBuffer,
+    k: usize,
+    /// MTP cache length the draft assumes (`cycle_mtp_offset + 1`).
+    base_pos: usize,
+    /// Host acceptance equals the GPU's rule (prefix of argmax matches).
+    valid: bool,
+    h: usize,
+    last: u32,
+}
+
+impl Drop for SpecMetalEngine {
+    fn drop(&mut self) {
+        // Unretained command buffer: its buffers must outlive it.
+        if let Some(nd) = self.next_draft.take() {
+            let _ = nd.buffer.wait();
+        }
+    }
 }
 
 // All Metal resources are owned exclusively and require `&mut self`.
@@ -2986,6 +3363,10 @@ impl SpecMetalEngine {
         }
         let mtp = FastMtp::build(trunk.metal_context(), trunk.gpu_pack())
             .context("build shared-context FastMtp")?;
+        let idxp_ctx = MetalContext {
+            device: trunk.metal_context().device.clone(),
+            queue: trunk.metal_context().queue.clone(),
+        };
         Ok(Self {
             trunk,
             mtp,
@@ -3000,12 +3381,78 @@ impl SpecMetalEngine {
             stats: SpecStats::default(),
             depth_ctl: DepthController::default(),
             adaptive_depth: adaptive_depth_enabled(),
+            idxp_ctx,
+            idxp_on: idxp_draft_chain_enabled(),
+            next_draft: None,
+            idxp_k_choice: None,
+            depth_script: None,
         })
+    }
+
+    /// IDXp (tests): replace the adaptive controller's choices by `script`
+    /// (cycled; each value clamped to the step's maximum depth). Only acts
+    /// when the adaptive depth is on. `None` restores the controller.
+    pub fn set_depth_script(&mut self, script: Option<Vec<usize>>) {
+        self.idxp_k_choice = None;
+        self.depth_script = script.filter(|v| !v.is_empty()).map(|v| (v, 0));
+    }
+
+    fn choose_depth(&mut self, k_max: usize) -> usize {
+        if let Some((script, i)) = self.depth_script.as_mut() {
+            let k = script[*i % script.len()].clamp(1, k_max.max(1));
+            *i += 1;
+            return k;
+        }
+        self.depth_ctl.choose(k_max)
+    }
+
+    /// IDXp (tests): FNV-1a of the MTP KV cache's valid rows (keys, values).
+    pub fn mtp_cache_hash(&self) -> u64 {
+        let mut h = 0xcbf2_9ce4_8422_2325u64;
+        let len = self.mtp.cache.len() as u64;
+        for b in len.to_le_bytes() {
+            h ^= u64::from(b);
+            h = h.wrapping_mul(0x0100_0000_01b3);
+        }
+        for x in self.mtp.cache.keys_f32().iter().chain(&self.mtp.cache.values_f32()) {
+            for b in x.to_bits().to_le_bytes() {
+                h ^= u64::from(b);
+                h = h.wrapping_mul(0x0100_0000_01b3);
+            }
+        }
+        h
+    }
+
+    /// IDXp: wait for and drop a chained draft committed for a step that
+    /// will not use it (any path other than the next greedy `spec_step`).
+    fn drain_next_draft(&mut self) -> Result<()> {
+        self.idxp_k_choice = None;
+        if let Some(nd) = self.next_draft.take() {
+            self.stats.idxp_discards += 1;
+            nd.buffer.wait()?;
+        }
+        Ok(())
+    }
+
+    /// IDXp (A/B in one process): chained next draft on/off. Takes effect
+    /// for the draft committed during the next step.
+    pub fn set_draft_chain(&mut self, on: bool) {
+        self.idxp_on = on;
+    }
+
+    pub fn draft_chain(&self) -> bool {
+        self.idxp_on
+    }
+
+    /// IDXp: whether a chained draft is committed and not yet consumed.
+    pub fn draft_pending(&self) -> bool {
+        self.next_draft.is_some()
     }
 
     /// IDXj: enable/disable the adaptive draft depth (default from
     /// `LLMH_MTP_ADAPTIVE`, on). Disabled, every step drafts `depth` tokens.
     pub fn set_adaptive_depth(&mut self, enabled: bool) {
+        self.idxp_k_choice = None;
         if enabled != self.adaptive_depth {
             self.depth_ctl = DepthController::default();
         }
@@ -3047,6 +3494,7 @@ impl SpecMetalEngine {
             depth <= MAX_MTP_DEPTH,
             "MTP depth {depth} exceeds maximum {MAX_MTP_DEPTH}"
         );
+        self.drain_next_draft()?;
         if depth > 0 {
             self.trunk.prepare_verify()?;
         }
@@ -3062,6 +3510,9 @@ impl SpecMetalEngine {
     }
 
     pub fn set_history_policy(&mut self, policy: MtpHistoryPolicy) {
+        if let Some(nd) = self.next_draft.as_mut() {
+            nd.valid = false;
+        }
         self.history_policy = policy;
     }
 
@@ -3078,6 +3529,10 @@ impl SpecMetalEngine {
     }
 
     pub fn trunk_mut(&mut self) -> &mut MetalEngine {
+        if let Some(nd) = self.next_draft.take() {
+            self.stats.idxp_discards += 1;
+            let _ = nd.buffer.wait();
+        }
         &mut self.trunk
     }
 
@@ -3086,6 +3541,7 @@ impl SpecMetalEngine {
     }
 
     fn flush_pending_mtp_history(&mut self) -> Result<()> {
+        self.drain_next_draft()?;
         if self.pending_mtp_tokens.is_empty() {
             return Ok(());
         }
@@ -3124,6 +3580,35 @@ impl SpecMetalEngine {
         k
     }
 
+    /// IDXp: depth of the next step if it can be fixed now, before this
+    /// step's acceptance: the request budget and the context leave room for
+    /// the full depth whatever this step emits (`1..=k+1` tokens). With the
+    /// adaptive depth, the controller chooses now and the next step uses it.
+    fn idxp_next_depth(&mut self, policy: &dyn TokenPolicy, k: usize) -> Option<usize> {
+        let k_max = self.depth.min(MAX_MTP_DEPTH);
+        if k_max == 0 {
+            return None;
+        }
+        let need = (k + 1) + 1 + k_max;
+        if policy.max_new_tokens().is_some_and(|m| m < need) {
+            return None;
+        }
+        let trunk_rem = self
+            .trunk
+            .max_context()
+            .saturating_sub(self.trunk.history().len());
+        if trunk_rem < need {
+            return None;
+        }
+        if self.adaptive_depth {
+            let c = self.choose_depth(k_max);
+            self.idxp_k_choice = Some(c);
+            Some(c)
+        } else {
+            Some(k_max)
+        }
+    }
+
     fn fallback_ar_step(&mut self, last: u32, policy: &mut dyn TokenPolicy) -> Result<Vec<u32>> {
         let step_started = Instant::now();
         let mut logits = LmEngine::decode(self, last)?;
@@ -3151,7 +3636,8 @@ impl SpecMetalEngine {
         eprintln!(
             "spec: ctx={} depth={} steps={} fallback_ar={} drafted={} accepted={} accept_rate={:.4} \
              tokens/step={:.3} window_shifts={} mtp_cache={} engine_tok_s={:.2} \
-             ms/step: total={:.2} draft={:.2} verify={:.2} verify_gpu={:.2} accept={:.3} commit={:.3} hist={:.3}",
+             ms/step: total={:.2} draft={:.2} verify={:.2} verify_gpu={:.2} accept={:.3} commit={:.3} hist={:.3} \
+             idxp_chained={} idxp_discards={}",
             self.trunk.history().len(),
             self.depth,
             s.steps,
@@ -3170,6 +3656,8 @@ impl SpecMetalEngine {
             1e3 * s.accept_host_s / s.steps as f64,
             1e3 * s.commit_rollback_s / s.steps as f64,
             1e3 * s.mtp_update_history_s / s.steps as f64,
+            s.idxp_chained_steps,
+            s.idxp_discards,
         );
     }
 }
@@ -3177,6 +3665,7 @@ impl SpecMetalEngine {
 impl LmEngine for SpecMetalEngine {
     fn reset(&mut self) {
         self.log_stats_if_enabled();
+        let _ = self.drain_next_draft();
         self.trunk.reset();
         self.mtp.reset();
         self.last_trunk_hidden.clear();
@@ -3187,6 +3676,7 @@ impl LmEngine for SpecMetalEngine {
 
     fn prefill(&mut self, ids: &[u32]) -> Result<Vec<f32>> {
         self.log_stats_if_enabled();
+        self.drain_next_draft()?;
         self.mtp.reset();
         self.pending_mtp_hiddens.clear();
         self.pending_mtp_tokens.clear();
@@ -3311,11 +3801,46 @@ impl SpecLmEngine for SpecMetalEngine {
         // IDXj: adaptive depth only when the step is not truncated by the
         // request budget (the controller's cost/acceptance model is per `k`).
         let adaptive = self.adaptive_depth && k == self.depth.min(MAX_MTP_DEPTH);
+        let k_choice = self.idxp_k_choice.take();
         if adaptive {
-            k = self.depth_ctl.choose(k);
+            // IDXp: a chained draft fixed this step's depth when it was committed.
+            k = match k_choice {
+                Some(c) => c,
+                None => self.choose_depth(k),
+            };
         }
 
         let step_started = Instant::now();
+
+        // IDXi: greedy without host logits overlaps the verify encode (and the
+        // PLE page prefetch for `last`) with the draft running on the GPU. The
+        // greedy draft never touches the policy, so asking before it is exact.
+        let overlapped = overlap_enabled()
+            && policy.is_greedy()
+            && !policy.needs_target_logits(k + 1);
+        // IDXo: chained verify (default; `LLMH_IDXO_CHAIN=0` disables): the verify command
+        // buffer is sent before the draft ends and copies the draft
+        // tokens on the GPU; only its PLE-gated suffix waits for the host.
+        let chained = overlapped && self.trunk.chained_verify_enabled();
+        // IDXp: this step's draft may already be on the GPU (committed by the
+        // previous step); it is used only if the host acceptance matched the
+        // GPU's and nothing else changed, otherwise it is waited and dropped.
+        let mut chained_draft = None;
+        if let Some(nd) = self.next_draft.take() {
+            let usable = nd.valid
+                && chained
+                && self.history_policy != MtpHistoryPolicy::Cycle
+                && nd.k == k
+                && nd.last == last
+                && self.pending_mtp_tokens.len() == nd.h
+                && self.mtp.cache_len() == nd.base_pos;
+            if usable {
+                chained_draft = Some(nd);
+            } else {
+                self.stats.idxp_discards += 1;
+                nd.buffer.wait()?;
+            }
+        }
 
         if self.history_policy == MtpHistoryPolicy::Cycle {
             self.mtp.reset();
@@ -3327,39 +3852,62 @@ impl SpecLmEngine for SpecMetalEngine {
         let dropped = self.mtp.make_room(self.pending_mtp_tokens.len() + k)?;
         if dropped > 0 {
             self.stats.mtp_window_shifts += 1;
+            if let Some(nd) = chained_draft.take() {
+                // Unreachable (the chained draft checked the room); stay exact.
+                self.stats.idxp_discards += 1;
+                nd.buffer.wait()?;
+                bail!("IDXp: MTP window shift under a chained draft");
+            }
         }
         let cycle_mtp_offset = self.mtp.cache_len() + self.pending_mtp_tokens.len();
+        // IDXp: commit the next step's draft from this step's verify token
+        // source (after the verify command buffer, before this draft ends).
+        let precommit = if chained
+            && self.idxp_on
+            && self.history_policy != MtpHistoryPolicy::Cycle
+        {
+            self.idxp_next_depth(policy, k)
+        } else {
+            None
+        };
+        let verify_views = match precommit {
+            Some(_) => self.trunk.verify_output_views(),
+            None => None,
+        };
+        let next_base_pos = cycle_mtp_offset + 1;
 
         // 1. Draft k tokens recursively via FastMtp on h_pre_mixer.
         //    In greedy mode, pending MTP history rows (0..k) and all k drafts
         //    execute in ONE single concurrent command buffer with GPU argmax.
         let draft_started = Instant::now();
-        // IDXi: greedy without host logits overlaps the verify encode (and the
-        // PLE page prefetch for `last`) with the draft running on the GPU. The
-        // greedy draft never touches the policy, so asking before it is exact.
-        let overlapped = overlap_enabled()
-            && policy.is_greedy()
-            && !policy.needs_target_logits(k + 1);
         let mut overlapped_vr = None;
+        let mut next_draft_k = None;
         let (draft_tokens, draft_probs) = if overlapped {
-            let ctx = self.trunk.metal_context();
-            let in_flight = self.mtp.history_and_draft_greedy_commit(
-                ctx,
-                &self.pending_mtp_hiddens,
-                &self.pending_mtp_tokens,
-                &self.last_trunk_hidden,
-                last,
-                k,
-            )?;
+            let (in_flight, chained_hl) = if let Some(nd) = chained_draft.take() {
+                self.stats.idxp_chained_steps += 1;
+                let in_flight = InFlightDraft {
+                    buffer: nd.buffer,
+                    new_len: nd.base_pos + nd.h + k,
+                    k,
+                };
+                (in_flight, Some((nd.h, nd.last)))
+            } else {
+                let ctx = self.trunk.metal_context();
+                let in_flight = self.mtp.history_and_draft_greedy_commit(
+                    ctx,
+                    &self.pending_mtp_hiddens,
+                    &self.pending_mtp_tokens,
+                    &self.last_trunk_hidden,
+                    last,
+                    k,
+                )?;
+                (in_flight, None)
+            };
             self.pending_mtp_hiddens.clear();
             self.pending_mtp_tokens.clear();
             self.trunk.prefetch_ple(&[last]);
             // IDXj: `last` (row 0) is always committed, so slot 0 is never restored.
             self.trunk.skip_slot0_checkpoint_once();
-            // IDXo: chained verify (default; `LLMH_IDXO_CHAIN=0` disables): the verify command
-            // buffer is sent before the draft ends and copies the draft
-            // tokens on the GPU; only its PLE-gated suffix waits for the host.
-            let chained = self.trunk.chained_verify_enabled();
             let draft_srcs: Vec<(objc2::rc::Retained<objc2::runtime::ProtocolObject<dyn objc2_metal::MTLBuffer>>, usize)> =
                 if chained {
                     (1..=k)
@@ -3372,13 +3920,24 @@ impl SpecLmEngine for SpecMetalEngine {
                     Vec::new()
                 };
             let mtp = &mut self.mtp;
+            let idxp_ctx = &self.idxp_ctx;
             let mut in_flight = Some(in_flight);
             let mut drafted = None;
             let mut draft_gpu_s = None;
             let mut draft_wall_s = 0.0;
+            let mut next_buffer = None;
             let mut tokens_fn = || {
+                // IDXp: the verify command buffer is committed at this point;
+                // the next draft goes right behind it on the queue.
+                if let (Some(k_next), Some((vt, vh))) = (precommit, verify_views.as_ref()) {
+                    next_buffer =
+                        mtp.precommit_chained_draft(idxp_ctx, vt, vh, k, next_base_pos, k_next)?;
+                }
                 let in_flight = in_flight.take().context("draft already consumed")?;
-                let (toks, gpu_s) = mtp.finish_draft_greedy(in_flight)?;
+                let (toks, gpu_s) = match chained_hl {
+                    Some((h, l)) => mtp.finish_chained_draft(in_flight, h, l)?,
+                    None => mtp.finish_draft_greedy(in_flight)?,
+                };
                 draft_wall_s = draft_started.elapsed().as_secs_f64();
                 draft_gpu_s = gpu_s;
                 drafted = Some(toks.clone());
@@ -3391,10 +3950,25 @@ impl SpecLmEngine for SpecMetalEngine {
                 let srcs: Vec<(&objc2::runtime::ProtocolObject<dyn objc2_metal::MTLBuffer>, usize)> =
                     draft_srcs.iter().map(|(b, o)| (&**b, *o)).collect();
                 self.trunk
-                    .verify_tokens_greedy_chained(k + 1, last, &srcs, &mut tokens_fn)?
+                    .verify_tokens_greedy_chained(k + 1, last, &srcs, &mut tokens_fn)
             } else {
-                self.trunk.verify_tokens_greedy_with(k + 1, &mut tokens_fn)?
+                self.trunk.verify_tokens_greedy_with(k + 1, &mut tokens_fn)
             };
+            // IDXp: own the next draft before any `?` (it must be waited
+            // before its buffers are touched again); valid only after the
+            // acceptance below.
+            if let Some(buffer) = next_buffer {
+                self.next_draft = Some(NextDraft {
+                    buffer,
+                    k: precommit.unwrap_or(0),
+                    base_pos: next_base_pos,
+                    valid: false,
+                    h: 0,
+                    last: 0,
+                });
+                next_draft_k = precommit;
+            }
+            let vr = vr?;
             let toks = drafted.context("verify did not request the draft tokens")?;
             if let Some(s) = draft_gpu_s {
                 self.stats.draft_gpu_s += s;
@@ -3535,6 +4109,20 @@ impl SpecLmEngine for SpecMetalEngine {
             emitted.push(bonus);
         }
         self.stats.accept_host_s += accept_started.elapsed().as_secs_f64();
+
+        // IDXp: the chained next draft assumed the GPU's greedy rule: `h` =
+        // leading drafts equal to the argmax, next `last` = argmax[h].
+        if next_draft_k.is_some()
+            && let Some(nd) = self.next_draft.as_mut()
+        {
+            let h = (0..k)
+                .take_while(|&i| vr.argmax_tokens[i] == draft_tokens[i])
+                .count();
+            let gpu_last = vr.argmax_tokens[h];
+            nd.h = h;
+            nd.last = gpu_last;
+            nd.valid = h + 1 == emitted.len() && emitted.last() == Some(&gpu_last);
+        }
 
         // 4. Commit trunk + reconcile MTP KV cache.
         let n_commit = emitted.len();

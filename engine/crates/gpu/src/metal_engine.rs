@@ -238,6 +238,22 @@ impl MetalLayer<'_> {
 // This is the threading contract required by `LmEngine: Send`.
 unsafe impl Send for MetalEngine {}
 
+/// IDXp: an encoded, not yet committed batched prefill chunk.
+struct EncodedChunk {
+    buffer: backend::recorder::UncommittedCommandBuffer,
+    stats: RecorderStats,
+    started: Instant,
+    encode_s: f64,
+}
+
+/// IDXp: `LLMH_IDXP_PREFILL_PIPE=1` turns on the pipelined batched prefill
+/// (default off: bit-identical, but no wall-time gain measured at 8K; the
+/// GPU time per chunk grows by the idle time removed): chunk `i + 1` is
+/// encoded, and committed, while chunk `i` runs on the GPU.
+fn idxp_prefill_pipe_default() -> bool {
+    matches!(std::env::var("LLMH_IDXP_PREFILL_PIPE").as_deref(), Ok("1"))
+}
+
 pub struct MetalEngine {
     // Borrowed `DecodePlan` (PleWeights) and `layers` (PleBlock) MUST be
     // dropped before `cpu_pack` (see `Drop`).
@@ -294,6 +310,8 @@ pub struct MetalEngine {
     idxo_chain: bool,
     /// IDXo: runtime switch (A/B in one engine); only effective with `idxo_chain`.
     idxo_chain_active: bool,
+    /// IDXp: pipelined batched prefill on/off (`LLMH_IDXP_PREFILL_PIPE`, runtime switch).
+    idxp_prefill_pipe: bool,
     /// IDXk: GDN rollback command buffer committed by `commit_deferred` and
     /// not yet waited on. Every entry point that touches trunk state settles
     /// it first (GPU work is ordered on the single queue; host reads are not).
@@ -498,6 +516,7 @@ impl MetalEngine {
             idxo_event_value: 0,
             idxo_chain: crate::verify::idxo_chain_enabled(),
             idxo_chain_active: true,
+            idxp_prefill_pipe: idxp_prefill_pipe_default(),
             pending_restore: std::sync::Mutex::new(None),
             pending_verify: None,
             legacy_indexer_prefill,
@@ -803,6 +822,22 @@ impl MetalEngine {
             Vec::with_capacity(ids.len().saturating_sub(hidden_from) * DECODER_FLAT_HIDDEN);
         let mut offset = 0usize;
         let mut logits = Vec::new();
+        let pipelined = self.idxp_prefill_pipe
+            && !self.legacy_indexer_prefill
+            && !crate::blk_qsa::idxm_profile_enabled()
+            && std::env::var_os("LLMH_V12_PROFILE_LAYERS").is_none()
+            && ids.len() >= 2 * crate::prefill::MIN_BATCH_ROWS;
+        if pipelined {
+            logits = self.prefill_batched_pipelined(
+                ids,
+                hidden_from,
+                &mut arena,
+                &mut workspace,
+                &mut scratch_arena,
+                &mut hiddens,
+                &mut offset,
+            )?;
+        }
         while ids.len() - offset >= crate::prefill::MIN_BATCH_ROWS {
             let rows = self.next_chunk_rows(ids.len() - offset, workspace.capacity);
             let chunk = &ids[offset..offset + rows];
@@ -1035,6 +1070,156 @@ impl MetalEngine {
         workspace: &mut crate::prefill::PrefillWorkspace,
         scratch_arena: &mut Arena,
     ) -> Result<Vec<f32>> {
+        let encoded = self.prefill_batched_chunk_encode(ids, workspace, scratch_arena)?;
+        let in_flight = encoded.buffer.commit();
+        let logits = self.prefill_batched_chunk_finish(
+            ids.len(),
+            workspace,
+            in_flight,
+            encoded.stats,
+            encoded.started,
+            encoded.encode_s,
+            true,
+        )?;
+        scratch_arena.reset();
+        Ok(logits)
+    }
+
+    /// IDXp: the batched chunk loop with chunk `i + 1` encoded while chunk
+    /// `i` runs on the GPU, and committed right behind it unless chunk `i`'s
+    /// hidden rows must be read first (MTP seed window; chunk `i + 1` would
+    /// overwrite `workspace.hyper`). The host-written inputs (tokens, QSA
+    /// RoPE rows, PLE scratch) alternate between two copies. Every kernel
+    /// reads the same bytes as in the serial loop. Consumes every full chunk;
+    /// returns the last chunk's logits.
+    #[allow(clippy::too_many_arguments)]
+    fn prefill_batched_pipelined(
+        &mut self,
+        ids: &[u32],
+        hidden_from: usize,
+        arena: &mut Arena,
+        workspace: &mut crate::prefill::PrefillWorkspace,
+        scratch_arena: &mut Arena,
+        hiddens: &mut Vec<f32>,
+        offset: &mut usize,
+    ) -> Result<Vec<f32>> {
+        let tokens = [
+            workspace.tokens.clone(),
+            arena.alloc(workspace.tokens.elements(), ElementType::U32)?,
+        ];
+        let rope = [
+            workspace.qsa_workspace.rope_tables.clone(),
+            arena.alloc_f32(workspace.qsa_workspace.rope_tables.elements())?,
+        ];
+        let mut scratch_b = Arena::new(&self.ctx.device);
+        struct Running {
+            in_flight: InFlightCommandBuffer,
+            stats: RecorderStats,
+            started: Instant,
+            encode_s: f64,
+            rows: usize,
+            offset: usize,
+            parity: usize,
+        }
+        let mut running: Option<Running> = None;
+        let mut logits = Vec::new();
+        let mut parity = 0usize;
+        let result = (|| -> Result<()> {
+            while ids.len() - *offset >= crate::prefill::MIN_BATCH_ROWS {
+                let rows = self.next_chunk_rows(ids.len() - *offset, workspace.capacity);
+                let chunk = &ids[*offset..*offset + rows];
+                workspace.tokens = tokens[parity].clone();
+                workspace.qsa_workspace.rope_tables = rope[parity].clone();
+                let scratch = if parity == 0 { &mut *scratch_arena } else { &mut scratch_b };
+                let encoded = self.prefill_batched_chunk_encode(chunk, workspace, scratch)?;
+                let mut pending = Some(encoded.buffer);
+                if let Some(prev) = running.take() {
+                    let prev_last = false;
+                    let needs_rows = prev.offset + prev.rows > hidden_from;
+                    if !needs_rows {
+                        // Nothing to read from `prev`: queue this chunk behind it.
+                        let in_flight = pending.take().expect("pending chunk").commit();
+                        self.prefill_batched_chunk_finish(
+                            prev.rows, workspace, prev.in_flight, prev.stats, prev.started,
+                            prev.encode_s, prev_last,
+                        )?;
+                        running = Some(Running {
+                            in_flight,
+                            stats: encoded.stats,
+                            started: encoded.started,
+                            encode_s: encoded.encode_s,
+                            rows,
+                            offset: *offset,
+                            parity,
+                        });
+                    } else {
+                        self.prefill_batched_chunk_finish(
+                            prev.rows, workspace, prev.in_flight, prev.stats, prev.started,
+                            prev.encode_s, prev_last,
+                        )?;
+                        let skip = hidden_from.saturating_sub(prev.offset);
+                        hiddens.extend_from_slice(
+                            &workspace.hyper.as_f32()
+                                [skip * DECODER_FLAT_HIDDEN..prev.rows * DECODER_FLAT_HIDDEN],
+                        );
+                    }
+                    if prev.parity == 0 {
+                        scratch_arena.reset();
+                    } else {
+                        scratch_b.reset();
+                    }
+                }
+                if let Some(buffer) = pending.take() {
+                    running = Some(Running {
+                        in_flight: buffer.commit(),
+                        stats: encoded.stats,
+                        started: encoded.started,
+                        encode_s: encoded.encode_s,
+                        rows,
+                        offset: *offset,
+                        parity,
+                    });
+                }
+                self.history.extend_from_slice(chunk);
+                *offset += rows;
+                parity ^= 1;
+            }
+            if let Some(prev) = running.take() {
+                logits = self.prefill_batched_chunk_finish(
+                    prev.rows, workspace, prev.in_flight, prev.stats, prev.started,
+                    prev.encode_s, true,
+                )?;
+                if prev.offset + prev.rows > hidden_from {
+                    let skip = hidden_from.saturating_sub(prev.offset);
+                    hiddens.extend_from_slice(
+                        &workspace.hyper.as_f32()
+                            [skip * DECODER_FLAT_HIDDEN..prev.rows * DECODER_FLAT_HIDDEN],
+                    );
+                }
+            }
+            Ok(())
+        })();
+        // Never leave a chunk running on error (its buffers are freed below).
+        if let Some(prev) = running.take() {
+            let _ = prev.in_flight.wait();
+        }
+        workspace.tokens = tokens[0].clone();
+        workspace.qsa_workspace.rope_tables = rope[0].clone();
+        scratch_arena.reset();
+        result?;
+        Ok(logits)
+    }
+
+    /// IDXp: encode one batched prefill chunk into a command buffer that is
+    /// not committed yet. Host writes go to `workspace.tokens`,
+    /// `workspace.qsa_workspace.rope_tables` and `scratch_arena` (PLE): the
+    /// pipelined loop double-buffers exactly those.
+    fn prefill_batched_chunk_encode(
+        &mut self,
+        ids: &[u32],
+        workspace: &mut crate::prefill::PrefillWorkspace,
+        scratch_arena: &mut Arena,
+    ) -> Result<EncodedChunk> {
         self.settle_restore()?;
         let rows = ids.len();
         ensure!(
@@ -1248,26 +1433,54 @@ impl MetalEngine {
             &self.argmax,
             1,
         )?;
-        let trace = std::env::var("LLMH_V17_TRACE").is_ok();
         let encode_s = chunk_started.elapsed().as_secs_f64();
-        rec.commit_and_wait()?;
+        let buffer = rec.take_uncommitted()?;
+        Ok(EncodedChunk {
+            buffer,
+            stats: rec.stats(),
+            started: chunk_started,
+            encode_s,
+        })
+    }
+
+    /// IDXp: wait for a committed prefill chunk and record its stats. With
+    /// `read_outputs`, copy its last hidden row and return its logits (only
+    /// valid while no later chunk is running on the GPU).
+    #[allow(clippy::too_many_arguments)]
+    fn prefill_batched_chunk_finish(
+        &mut self,
+        rows: usize,
+        workspace: &crate::prefill::PrefillWorkspace,
+        in_flight: InFlightCommandBuffer,
+        stats: RecorderStats,
+        chunk_started: Instant,
+        encode_s: f64,
+        read_outputs: bool,
+    ) -> Result<Vec<f32>> {
+        let trace = std::env::var("LLMH_V17_TRACE").is_ok();
+        let (gpu_s, wait_ns) = in_flight.wait()?;
+        let mut stats = stats;
+        stats.commit_wait_ns += wait_ns;
         if trace {
             eprintln!(
                 "V17 chunk rows={rows} encode={:.1}ms wall={:.1}ms gpu={:.1}ms",
                 encode_s * 1e3,
                 chunk_started.elapsed().as_secs_f64() * 1e3,
-                rec.gpu_seconds().unwrap_or(0.0) * 1e3
+                gpu_s.unwrap_or(0.0) * 1e3
             );
         }
-        self.last_stats = rec.stats();
-        self.last_gpu_seconds = rec.gpu_seconds();
-        crate::prefill::idxn::record_chunk_gpu(rec.gpu_seconds().unwrap_or(0.0));
+        self.last_stats = stats;
+        self.last_gpu_seconds = gpu_s;
+        crate::prefill::idxn::record_chunk_gpu(gpu_s.unwrap_or(0.0));
         self.last_host_prep_ns = 0;
         ensure!(
             self.last_stats.command_buffers == 1 || crate::blk_qsa::idxm_profile_enabled(),
             "prefill batched usou {} command buffers",
             self.last_stats.command_buffers
         );
+        if !read_outputs {
+            return Ok(Vec::new());
+        }
         let last_hidden = crate::prefill::slice_f32(
             &workspace.hyper,
             (rows - 1) * DECODER_FLAT_HIDDEN,
@@ -1276,7 +1489,6 @@ impl MetalEngine {
         self.hyper
             .as_f32_mut()
             .copy_from_slice(last_hidden.as_f32());
-        scratch_arena.reset();
         Ok(self.top_outputs.logits.as_f32().to_vec())
     }
 
@@ -1687,6 +1899,23 @@ impl MetalEngine {
         tokens: &mut dyn FnMut() -> Result<Vec<u32>>,
     ) -> Result<crate::verify::VerifyResult> {
         self.verify_rows_impl(rows, false, tokens)
+    }
+
+    /// IDXp: `(argmax tokens, pre-mixer hidden)` GPU views of the verify
+    /// workspace (see [`crate::verify::VerifyState::idxp_outputs`]).
+    pub fn verify_output_views(&self) -> Option<(crate::arena::BufView, crate::arena::BufView)> {
+        let state = self.verify_state.as_ref()?;
+        let (tokens, hyper) = state.idxp_outputs();
+        Some((tokens.clone(), hyper.clone()))
+    }
+
+    /// IDXp (A/B in one process): pipelined batched prefill on/off.
+    pub fn set_prefill_pipeline(&mut self, on: bool) {
+        self.idxp_prefill_pipe = on;
+    }
+
+    pub fn prefill_pipeline(&self) -> bool {
+        self.idxp_prefill_pipe
     }
 
     /// IDXo: whether the chained verify is on.

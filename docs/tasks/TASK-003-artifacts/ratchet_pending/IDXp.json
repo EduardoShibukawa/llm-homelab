@@ -1,0 +1,82 @@
+{
+  "metrics": [
+    {
+      "name": "IDXp.paired_draft_chain_step_ratio_1k_adaptive",
+      "file": "docs/tasks/TASK-003-artifacts/bench_IDXp.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "IDXp.paired_draft_chain_step_ratio_1k_adaptive"
+      ],
+      "direction": "min",
+      "best": 0.9867,
+      "eps": 0.02,
+      "informational": true
+    },
+    {
+      "name": "IDXp.paired_draft_chain_step_ratio_32k_d1",
+      "file": "docs/tasks/TASK-003-artifacts/bench_IDXp.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "IDXp.paired_draft_chain_step_ratio_32k_d1"
+      ],
+      "direction": "min",
+      "best": 0.984,
+      "eps": 0.02,
+      "informational": true
+    },
+    {
+      "name": "IDXp.server_1k_tok_s_median6",
+      "file": "docs/tasks/TASK-003-artifacts/bench_IDXp.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "IDXp.server_1k_tok_s_median6"
+      ],
+      "direction": "max",
+      "best": 98.6,
+      "eps": 8,
+      "informational": true
+    },
+    {
+      "name": "IDXp.server_8k_tok_s_median6",
+      "file": "docs/tasks/TASK-003-artifacts/bench_IDXp.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "IDXp.server_8k_tok_s_median6"
+      ],
+      "direction": "max",
+      "best": 101.76,
+      "eps": 8,
+      "informational": true
+    },
+    {
+      "name": "IDXp.server_32k_tok_s_median6",
+      "file": "docs/tasks/TASK-003-artifacts/bench_IDXp.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "IDXp.server_32k_tok_s_median6"
+      ],
+      "direction": "max",
+      "best": 92.41,
+      "eps": 8,
+      "informational": true
+    },
+    {
+      "name": "IDXp.server_ttft_8k_s",
+      "file": "docs/tasks/TASK-003-artifacts/bench_IDXp.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "IDXp.server_ttft_8k_s"
+      ],
+      "direction": "min",
+      "best": 8.51,
+      "eps": 1.0,
+      "informational": true
+    }
+  ]
+}

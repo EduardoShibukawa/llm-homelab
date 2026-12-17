@@ -2520,6 +2520,13 @@ struct VerifyIndexScratch {
 unsafe impl Send for VerifyState {}
 
 impl VerifyState {
+    /// IDXp: GPU views of the latest verify's per-row argmax tokens (u32)
+    /// and pre-mixer hidden rows (f32, `PLE_FLAT` per row), for the chained
+    /// next draft. Valid until the next verify is encoded.
+    pub fn idxp_outputs(&self) -> (&BufView, &BufView) {
+        (&self.top_tokens, &self.hyper)
+    }
+
     /// Allocate verify workspaces + per-row GDN/PLE checkpoints and compile
     /// pre-resolved concurrent plans for `r = 2, 3, 4` (both 1-pass and 2-pass SDPA).
     pub fn build(

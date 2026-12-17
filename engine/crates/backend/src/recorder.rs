@@ -184,6 +184,23 @@ impl SharedEvent {
     }
 }
 
+/// IDXp: a fully encoded command buffer not yet committed
+/// ([`Recorder::take_uncommitted`]).
+pub struct UncommittedCommandBuffer {
+    buffer: Retained<ProtocolObject<dyn MTLCommandBuffer>>,
+}
+
+// SAFETY: as for `InFlightCommandBuffer`; used only by the owning engine thread.
+unsafe impl Send for UncommittedCommandBuffer {}
+
+impl UncommittedCommandBuffer {
+    /// Commit it to its queue (after every buffer committed before).
+    pub fn commit(self) -> InFlightCommandBuffer {
+        self.buffer.commit();
+        InFlightCommandBuffer { buffer: self.buffer }
+    }
+}
+
 /// Handle to a committed command buffer still executing on the GPU.
 pub struct InFlightCommandBuffer {
     buffer: Retained<ProtocolObject<dyn MTLCommandBuffer>>,
@@ -494,6 +511,89 @@ impl<'a> Recorder<'a> {
         Ok(())
     }
 
+    /// IDXp: [`Self::replay_resolved`], but some scalar params are bound from a
+    /// GPU buffer instead of `setBytes`. Each override is
+    /// `(dispatch_idx, param_idx, buffer, offset)`: param `param_idx` of
+    /// dispatch `dispatch_idx` is read from `buffer + offset` (a kernel's
+    /// `constant uint&` argument accepts either binding). The value can thus
+    /// be written by an earlier kernel of the same command buffer.
+    pub fn replay_resolved_param_buffers(
+        &mut self,
+        dispatches: &[ResolvedDispatch],
+        overrides: &[(usize, usize, &ProtocolObject<dyn MTLBuffer>, usize)],
+    ) -> Result<()> {
+        if dispatches.is_empty() {
+            return Ok(());
+        }
+        let started = Instant::now();
+        let concurrent = self.dispatch_type == MTLDispatchType::Concurrent;
+        let mut last_pipeline = self.last_pipeline_ptr;
+        let mut set_buffer_calls = 0usize;
+        let mut set_bytes_calls = 0usize;
+        let mut barriers = 0usize;
+        {
+            let encoder = self.ensure_encoder()?;
+            for (idx, dispatch) in dispatches.iter().enumerate() {
+                if concurrent && dispatch.barrier_before {
+                    encoder.memoryBarrierWithScope(MTLBarrierScope::Buffers);
+                    barriers += 1;
+                }
+                if dispatch.pipeline_ptr != last_pipeline {
+                    encoder.setComputePipelineState(&dispatch.pipeline);
+                    last_pipeline = dispatch.pipeline_ptr;
+                }
+                let n_bufs = dispatch.buffer_ptrs.len();
+                if n_bufs > 0 {
+                    unsafe {
+                        encoder.setBuffers_offsets_withRange(
+                            NonNull::new_unchecked(
+                                dispatch.buffer_ptrs.as_ptr()
+                                    as *mut *const ProtocolObject<dyn MTLBuffer>,
+                            ),
+                            NonNull::new_unchecked(dispatch.buffer_offsets.as_ptr() as *mut usize),
+                            NSRange::new(0, n_bufs),
+                        );
+                    }
+                    set_buffer_calls += n_bufs;
+                }
+                let first_param = dispatch.first_param_index;
+                for (offset, value) in dispatch.params.iter().enumerate() {
+                    if let Some(&(_, _, buffer, buf_offset)) = overrides
+                        .iter()
+                        .find(|o| o.0 == idx && o.1 == offset)
+                    {
+                        unsafe {
+                            encoder.setBuffer_offset_atIndex(
+                                Some(buffer),
+                                buf_offset,
+                                first_param + offset,
+                            );
+                        }
+                        set_buffer_calls += 1;
+                        continue;
+                    }
+                    let le = value.to_le();
+                    let pointer = NonNull::from(&le).cast::<c_void>();
+                    unsafe {
+                        encoder.setBytes_length_atIndex(pointer, 4, first_param + offset);
+                    }
+                    set_bytes_calls += 1;
+                }
+                encoder.dispatchThreadgroups_threadsPerThreadgroup(
+                    dispatch.shape.threadgroups,
+                    dispatch.shape.threads_per_threadgroup,
+                );
+            }
+        }
+        self.last_pipeline_ptr = last_pipeline;
+        self.stats.set_buffer_calls += set_buffer_calls;
+        self.stats.set_bytes_calls += set_bytes_calls;
+        self.stats.barriers += barriers;
+        self.stats.dispatches += dispatches.len();
+        self.stats.encode_ns += started.elapsed().as_nanos();
+        Ok(())
+    }
+
     /// Encode a single pre-resolved dispatch with custom `params` (used for
     /// position-dependent QSA kernels such as `kv_append` and `sdpa`).
     pub fn replay_one_with_params(
@@ -548,6 +648,18 @@ impl<'a> Recorder<'a> {
         self.stats.dispatches += 1;
         self.stats.encode_ns += started.elapsed().as_nanos();
         Ok(())
+    }
+
+    /// IDXp: end encoding and hand over the command buffer without
+    /// committing it, so it can be committed later (after another one).
+    pub fn take_uncommitted(&mut self) -> Result<UncommittedCommandBuffer> {
+        self.finish_encoding()?;
+        let buffer = self
+            .buffer
+            .take()
+            .ok_or_else(|| anyhow!("take_uncommitted called without an active command buffer"))?;
+        self.stats.command_buffers += 1;
+        Ok(UncommittedCommandBuffer { buffer })
     }
 
     /// `endEncoding` for the current step.
