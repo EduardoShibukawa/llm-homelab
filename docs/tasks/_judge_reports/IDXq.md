@@ -53,3 +53,35 @@
 Os números de janela fria, TTFT/razões PIPE, ganho do chunk 2048, memória e a tabela do perfil conferem com os brutos disponíveis; não há mudança do motor na fatia. Porém o claim agregado de divergência greedy usa **7 ULP como máximo onde o bruto mostra 9 ULP** (7 somente para 2048). Pelo critério explícito de reprovar um número central que não bate com o bruto, a fatia fica **FAIL**. A recomendação negativa dos kernels permanece plausível, mas deve ser reemitida com “9 ULP no conjunto” e com o log bruto do micro-bench anexado.
 
 VERDICT: FAIL
+
+---
+
+# Rejulgamento IDXq — rodada 2
+
+Reauditoria restrita aos achados reprovadores, sem GPU e sem `cargo`.
+
+## 1. ULP — CORRIGIDO / CONFERE
+
+- `docs/tasks/_worker_reports/IDXq.md` e `docs/benchmarks/2026-12-17-idxq-prefill-kernels.md` distinguem corretamente **até 7 ULP no chunk 2048** e **até 9 ULP no 4096 (32K)**; não há mais contradição com o bruto.
+- Recalculando `/tmp/idxq/chunk2/greedy_c*.json` em bf16, a primeira divergência de token e as margens foram: 8K/2048 = passo 7, 7/3 ULP; 8K/4096 = passo 11, 4/1 ULP; 32K/2048 = passo 23, 1/0 ULP; 32K/4096 = passo 11, 9/2 ULP. Isso confirma integralmente a tabela publicada e o máximo de 9 ULP no conjunto.
+
+## 2. Bench retido e comentário — CORRIGIDO / CONFERE
+
+- `docs/tasks/TASK-003-artifacts/idxq_discarded/` contém `prefill_with_idxq.rs`, `idxq_sparse_bench.rs` e `k_prefill_idxq_variants.metal`.
+- A tabela de kernels retida contém **16 variantes normais + 7 ablações**; o bench percorre a tabela, compara bits exatos e exige `diffs == 0` para toda variante não-ablação. Os três arquivos são idênticos às cópias originais em `/tmp/idxq/discarded/`.
+- `engine/crates/gpu/tests/idxq_sparse.rs` agora diz explicitamente **“As 16 variantes bit a bit (mais 7 ablações)”**.
+
+## 3. Ausência de mudança do motor — CONFERE
+
+- `git -C /Users/shibuka/Projetos/llm-homelab diff --stat judge-IDXq judge-IDXq2 -- engine/crates/gpu/src engine/crates/backend` retornou vazio (exit 0, 0 bytes).
+- Os arquivos auditados na cópia `/tmp/tidx-judge-q2` são byte a byte iguais aos da tag `judge-IDXq2`.
+
+## Achados restantes (ressalvas, não reprovadores)
+
+- **MÉDIO:** o código do micro-bench está agora retido, mas ainda não há log bruto de execução que registre todas as 16 razões `1,00–3,9×`; o teste Rust retido continua sendo apenas o probe de `simd_sum`, sem executar o bench completo.
+- **MÉDIO:** o perfil MTPLX versus o perfil local continua não sendo estritamente apples-to-apples por causa dos clocks diferentes e do escalonamento heurístico; a atribuição por componente deve permanecer aproximada.
+- **BAIXO:** a associação causal entre `peak memory footprint` e o tamanho do chunk continua suspeita (footprint do processo, buffers no-copy e apenas um lançamento para 4096).
+
+Os três achados que motivaram o FAIL anterior foram corrigidos; as ressalvas acima não contradizem os claims corrigidos.
+
+VERDICT: PASS
