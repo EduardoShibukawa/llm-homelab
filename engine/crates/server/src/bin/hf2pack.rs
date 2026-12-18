@@ -18,6 +18,54 @@ fn map_hf_name(name: &str) -> String {
 /// True if the tensor is a candidate for future quantization: a 2D
 /// `.weight` tensor that is not a norm, conv1d, embedding, lm_head or rotary
 /// tensor. `dtype` is not used yet (kept for the future quantization step).
+fn bf16_from_f32(x: f32) -> u16 {
+    let bits = x.to_bits();
+    // round-to-nearest-even
+    let lsb = (bits >> 16) & 1;
+    let rounding_bias = 0x7fff + lsb;
+    ((bits + rounding_bias) >> 16) as u16
+}
+
+fn f32_from_bf16(bits: u16) -> f32 {
+    f32::from_bits((bits as u32) << 16)
+}
+
+/// Quantize one row (len = K) into affine q4: weight u32[K/8], scales/biases bf16 [groups].
+fn quantize_row_q4(row: &[f32], group_size: usize) -> (Vec<u32>, Vec<u16>, Vec<u16>) {
+    let k = row.len();
+    assert!(k % group_size == 0);
+    let groups = k / group_size;
+    let mut scales = vec![0u16; groups];
+    let mut biases = vec![0u16; groups];
+    let mut qvals = vec![0u8; k];
+    for g in 0..groups {
+        let seg = &row[g * group_size..(g + 1) * group_size];
+        let mut minv = f32::INFINITY;
+        let mut maxv = f32::NEG_INFINITY;
+        for &v in seg { if v < minv { minv = v; } if v > maxv { maxv = v; } }
+        let mut scale = (maxv - minv) / 15.0;
+        if scale == 0.0 { scale = 1.0; }
+        let bias = minv;
+        scales[g] = bf16_from_f32(scale);
+        biases[g] = bf16_from_f32(bias);
+        let s = f32_from_bf16(scales[g]);
+        let b = f32_from_bf16(biases[g]);
+        let inv = if s == 0.0 { 0.0 } else { 1.0 / s };
+        for i in 0..group_size {
+            let q = ((seg[i] - b) * inv).round().clamp(0.0, 15.0) as u8;
+            qvals[g * group_size + i] = q;
+        }
+    }
+    // pack 8 nibbles per u32 (values_per_word=8 for 4-bit)
+    let mut words = vec![0u32; k / 8];
+    for col in 0..k {
+        let word_index = col / 8;
+        let shift = (col % 8) * 4;
+        words[word_index] |= (qvals[col] as u32) << shift;
+    }
+    (words, scales, biases)
+}
+
 fn is_quantized_weight(name: &str, _dtype: &str, shape: &[usize]) -> bool {
     if !name.ends_with(".weight") || shape.len() != 2 {
         return false;
