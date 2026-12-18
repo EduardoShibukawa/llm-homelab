@@ -15,6 +15,20 @@ fn map_hf_name(name: &str) -> String {
     }
 }
 
+/// True if the tensor is a candidate for future quantization: a 2D
+/// `.weight` tensor that is not a norm, conv1d, embedding, lm_head or rotary
+/// tensor. `dtype` is not used yet (kept for the future quantization step).
+fn is_quantized_weight(name: &str, _dtype: &str, shape: &[usize]) -> bool {
+    if !name.ends_with(".weight") || shape.len() != 2 {
+        return false;
+    }
+    !name.contains("norm")
+        && !name.contains("conv1d")
+        && !name.contains("embed_tokens")
+        && !name.contains("lm_head")
+        && !name.contains("rotary")
+}
+
 /// A tensor entry parsed from a shard header, with its byte range in the
 /// shard's data section.
 struct ShardTensor {
@@ -90,6 +104,15 @@ fn parse_shard(path: &Path) -> Result<Shard> {
     Ok(Shard { data_start, tensors })
 }
 
+/// Extract a shape Value as a Vec<usize>, returning an empty vec if the shape
+/// is not an array of integers.
+fn tensor_shape(shape: &Value) -> Vec<usize> {
+    shape
+        .as_array()
+        .map(|a| a.iter().filter_map(|v| v.as_u64().map(|x| x as usize)).collect())
+        .unwrap_or_default()
+}
+
 /// Merge all shards into a single output safetensors file: one JSON header
 /// with mapped names and renumbered data_offsets, 8-byte-aligned padding,
 /// then the raw tensor bytes copied verbatim (no quantization).
@@ -139,6 +162,9 @@ fn merge_shards(shards: &[Shard], src_paths: &[PathBuf], dst: &Path) -> Result<u
         let mut chunk = vec![0u8; 4 * 1024 * 1024];
         for t in &shard.tensors {
             let mut len = t.end - t.start;
+            if is_quantized_weight(&t.name, t.dtype.as_str().unwrap_or(""), &tensor_shape(&t.shape)) {
+                println!("TODO quant: {} (dtype {}, shape {:?}) — copying raw for now", t.name, t.dtype.as_str().unwrap_or("?"), tensor_shape(&t.shape));
+            }
             src.seek(SeekFrom::Start(shard.data_start + t.start))?;
             while len > 0 {
                 let n = src.read(&mut chunk)?;
