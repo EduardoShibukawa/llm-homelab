@@ -1,0 +1,300 @@
+
+#include <metal_stdlib>
+using namespace metal;
+
+constant constexpr uint V14_QMV_SIMD = 32;
+
+inline float v14_qmv_qdot_q8(
+    uint w0,
+    uint w1,
+    const thread float* x_arr,
+    float scale,
+    float bias,
+    float sum) {
+    const uint wl[2] = { w0, w1 };
+    float accum = 0.0f;
+    #pragma unroll
+    for (uint i = 0u; i < 8u; ++i) {
+        const uint word = wl[i >> 2];
+        const uint q = (word >> (8u * (i & 3u))) & 0xFFu;
+        accum += x_arr[i] * float(q);
+    }
+    return fma(scale, accum, sum * bias);
+}
+
+inline float v14_qmv_round_bf16(float value) {
+    return float(bfloat(value));
+}
+
+inline float v14_qmv_round_bf16_barrier(float value) {
+    const uint bits = as_type<uint>(value);
+    const uint lsb = (bits >> 16) & 1u;
+    return as_type<float>(((bits + 0x7FFFu + lsb) >> 16) << 16);
+}
+
+inline float v14_qmv_bf16_at(device const uint32_t* packed, size_t index) {
+    const uint word = packed[index >> 1];
+    return (index & 1u) != 0u ? as_type<float>(word & 0xFFFF0000u)
+                              : as_type<float>(word << 16u);
+}
+
+template <uint VECS, uint ROWS_PER_SG>
+METAL_FUNC void v14_qmv_wide_q4_impl(
+    device const float*    x,
+    device const uint32_t* w,
+    device const uint32_t* scales,
+    device const uint32_t* biases,
+    device float*          y,
+    uint in_vec_size,
+    uint out_vec_size,
+    uint group_size,
+    uint3 tid,
+    uint sg,
+    uint sl) {
+    constexpr uint VPT = 16;
+    constexpr uint BLOCK = VPT * V14_QMV_SIMD;     // 512
+    constexpr uint BLOCK_WORDS = BLOCK / 8u;       // 64
+    // IDXj: ROWS_PER_SG in {1, 2, 4, 8} only changes which output rows a
+    // simdgroup owns; each row's reduction order is unchanged (bit-exact).
+    constexpr uint ROWS_PER_TG = 2u * ROWS_PER_SG;
+
+    const uint out_row = tid.y * ROWS_PER_TG + sg * ROWS_PER_SG;
+    if (out_row >= out_vec_size) return;
+
+    const uint words_per_row = in_vec_size / 8u;
+    const uint groups_per_row = in_vec_size / group_size;
+    const uint groups_per_block = BLOCK / group_size;
+    const uint scale_step = group_size / VPT;
+    const uint lane_group = sl / scale_step;
+
+    device const uint32_t* wl = w + size_t(out_row) * words_per_row + size_t(sl) * 2u;
+    size_t sb_base = size_t(out_row) * groups_per_row + lane_group;
+
+    float result[ROWS_PER_SG][VECS];
+    #pragma unroll
+    for (uint r = 0u; r < ROWS_PER_SG; ++r) {
+        #pragma unroll
+        for (uint v = 0u; v < VECS; ++v) result[r][v] = 0.0f;
+    }
+
+    for (uint k = 0u; k < in_vec_size; k += BLOCK) {
+        bfloat4 x_bf[VECS][4];
+        float x_sum[VECS];
+        #pragma unroll
+        for (uint v = 0u; v < VECS; ++v) {
+            device const float4* xv4 = reinterpret_cast<device const float4*>(
+                x + size_t(v) * in_vec_size + k + sl * VPT);
+            float sum = 0.0f;
+            #pragma unroll
+            for (uint q = 0u; q < 4u; ++q) {
+                const float4 f = xv4[q];
+                const float a0 = v14_qmv_round_bf16(f.x);
+                const float a1 = v14_qmv_round_bf16(f.y);
+                const float a2 = v14_qmv_round_bf16(f.z);
+                const float a3 = v14_qmv_round_bf16(f.w);
+                const float partial = v14_qmv_round_bf16_barrier(v14_qmv_round_bf16_barrier(v14_qmv_round_bf16_barrier(
+                    a0 + a1) + a2) + a3);
+                sum += partial;
+                x_bf[v][q] = bfloat4(
+                    bfloat(a0),
+                    bfloat(a1 / 16.0f),
+                    bfloat(a2 / 256.0f),
+                    bfloat(a3 / 4096.0f));
+            }
+            x_sum[v] = sum;
+        }
+
+        #pragma unroll
+        for (uint r = 0u; r < ROWS_PER_SG; ++r) {
+            const uint row_n = out_row + r;
+            if (row_n < out_vec_size) {
+                const uint2 wp = *reinterpret_cast<const device uint2*>(wl + size_t(r) * words_per_row);
+                const size_t sb_idx = sb_base + size_t(r) * groups_per_row;
+                const float sc = v14_qmv_bf16_at(scales, sb_idx);
+                const float bi = v14_qmv_bf16_at(biases, sb_idx);
+                const uint h[4] = {
+                    wp.x & 0xFFFFu,
+                    wp.x >> 16u,
+                    wp.y & 0xFFFFu,
+                    wp.y >> 16u,
+                };
+                #pragma unroll
+                for (uint v = 0u; v < VECS; ++v) {
+                    float accum = 0.0f;
+                    #pragma unroll
+                    for (uint g = 0u; g < 4u; ++g) {
+                        const bfloat4 xv = x_bf[v][g];
+                        const uint packed = h[g];
+                        const float p = float(xv.x) * float(packed & 0x000Fu)
+                                      + float(xv.y) * float(packed & 0x00F0u)
+                                      + float(xv.z) * float(packed & 0x0F00u)
+                                      + float(xv.w) * float(packed & 0xF000u);
+                        accum += p;
+                    }
+                    result[r][v] += fma(sc, accum, x_sum[v] * bi);
+                }
+            }
+        }
+        wl += BLOCK_WORDS;
+        sb_base += groups_per_block;
+    }
+
+    #pragma unroll
+    for (uint r = 0u; r < ROWS_PER_SG; ++r) {
+        const uint row_n = out_row + r;
+        if (row_n < out_vec_size) {
+            #pragma unroll
+            for (uint v = 0u; v < VECS; ++v) {
+                const float total = simd_sum(result[r][v]);
+                if (sl == 0u) {
+                    y[size_t(v) * out_vec_size + row_n] = v14_qmv_round_bf16_barrier(total);
+                }
+            }
+        }
+    }
+}
+
+template <uint VECS, uint ROWS_PER_SG>
+METAL_FUNC void v14_qmv_wide_q8_impl(
+    device const float*    x,
+    device const uint32_t* w,
+    device const uint32_t* scales,
+    device const uint32_t* biases,
+    device float*          y,
+    uint in_vec_size,
+    uint out_vec_size,
+    uint group_size,
+    uint3 tid,
+    uint sg,
+    uint sl) {
+    constexpr uint VPT = 8;
+    constexpr uint BLOCK = VPT * V14_QMV_SIMD;     // 256
+    constexpr uint BLOCK_WORDS = BLOCK / 4u;       // 64
+    // IDXj: ROWS_PER_SG in {1, 2, 4, 8} only changes which output rows a
+    // simdgroup owns; each row's reduction order is unchanged (bit-exact).
+    constexpr uint ROWS_PER_TG = 2u * ROWS_PER_SG;
+
+    const uint out_row = tid.y * ROWS_PER_TG + sg * ROWS_PER_SG;
+    if (out_row >= out_vec_size) return;
+
+    const uint words_per_row = in_vec_size / 4u;
+    const uint groups_per_row = in_vec_size / group_size;
+    const uint groups_per_block = BLOCK / group_size;
+    const uint scale_step = group_size / VPT;
+    const uint lane_group = sl / scale_step;
+
+    device const uint32_t* wl = w + size_t(out_row) * words_per_row + size_t(sl) * 2u;
+    size_t sb_base = size_t(out_row) * groups_per_row + lane_group;
+
+    float result[ROWS_PER_SG][VECS];
+    #pragma unroll
+    for (uint r = 0u; r < ROWS_PER_SG; ++r) {
+        #pragma unroll
+        for (uint v = 0u; v < VECS; ++v) result[r][v] = 0.0f;
+    }
+
+    for (uint k = 0u; k < in_vec_size; k += BLOCK) {
+        bfloat4 x_bf[VECS][2];
+        float x_sum[VECS];
+        #pragma unroll
+        for (uint v = 0u; v < VECS; ++v) {
+            device const float4* xv4 = reinterpret_cast<device const float4*>(
+                x + size_t(v) * in_vec_size + k + sl * VPT);
+            const float4 f0 = xv4[0];
+            const float4 f1 = xv4[1];
+            const float x0 = v14_qmv_round_bf16(f0.x);
+            const float x1 = v14_qmv_round_bf16(f0.y);
+            const float x2 = v14_qmv_round_bf16(f0.z);
+            const float x3 = v14_qmv_round_bf16(f0.w);
+            const float x4 = v14_qmv_round_bf16(f1.x);
+            const float x5 = v14_qmv_round_bf16(f1.y);
+            const float x6 = v14_qmv_round_bf16(f1.z);
+            const float x7 = v14_qmv_round_bf16(f1.w);
+            float sum = 0.0f;
+            sum += x0; sum += x1; sum += x2; sum += x3;
+            sum += x4; sum += x5; sum += x6; sum += x7;
+            x_sum[v] = sum;
+            x_bf[v][0] = bfloat4(bfloat(x0), bfloat(x1), bfloat(x2), bfloat(x3));
+            x_bf[v][1] = bfloat4(bfloat(x4), bfloat(x5), bfloat(x6), bfloat(x7));
+        }
+
+        #pragma unroll
+        for (uint r = 0u; r < ROWS_PER_SG; ++r) {
+            const uint row_n = out_row + r;
+            if (row_n < out_vec_size) {
+                const uint2 wp = *reinterpret_cast<const device uint2*>(wl + size_t(r) * words_per_row);
+                const size_t sb_idx = sb_base + size_t(r) * groups_per_row;
+                const float sc = v14_qmv_bf16_at(scales, sb_idx);
+                const float bi = v14_qmv_bf16_at(biases, sb_idx);
+                #pragma unroll
+                for (uint v = 0u; v < VECS; ++v) {
+                    const bfloat4 b0 = x_bf[v][0];
+                    const bfloat4 b1 = x_bf[v][1];
+                    const float x_arr[8] = {
+                        float(b0.x), float(b0.y), float(b0.z), float(b0.w),
+                        float(b1.x), float(b1.y), float(b1.z), float(b1.w),
+                    };
+                    result[r][v] += v14_qmv_qdot_q8(wp.x, wp.y, x_arr, sc, bi, x_sum[v]);
+                }
+            }
+        }
+        wl += BLOCK_WORDS;
+        sb_base += groups_per_block;
+    }
+
+    #pragma unroll
+    for (uint r = 0u; r < ROWS_PER_SG; ++r) {
+        const uint row_n = out_row + r;
+        if (row_n < out_vec_size) {
+            #pragma unroll
+            for (uint v = 0u; v < VECS; ++v) {
+                const float total = simd_sum(result[r][v]);
+                if (sl == 0u) {
+                    y[size_t(v) * out_vec_size + row_n] = v14_qmv_round_bf16_barrier(total);
+                }
+            }
+        }
+    }
+}
+
+#define V14_QMV_KERNEL_RPS(M, RPS, SUFFIX) \
+kernel void k_verify_qmv_wide_q4_m##M##SUFFIX( \
+    device const float* x [[buffer(0)]], \
+    device const uint32_t* w [[buffer(1)]], \
+    device const uint32_t* scales [[buffer(2)]], \
+    device const uint32_t* biases [[buffer(3)]], \
+    device float* y [[buffer(4)]], \
+    constant uint32_t& in_vec_size [[buffer(5)]], \
+    constant uint32_t& out_vec_size [[buffer(6)]], \
+    constant uint32_t& group_size [[buffer(7)]], \
+    uint3 tid [[threadgroup_position_in_grid]], \
+    uint sg [[simdgroup_index_in_threadgroup]], \
+    uint sl [[thread_index_in_simdgroup]]) { \
+    v14_qmv_wide_q4_impl<M, RPS>(x, w, scales, biases, y, in_vec_size, out_vec_size, group_size, tid, sg, sl); \
+} \
+kernel void k_verify_qmv_wide_q8_m##M##SUFFIX( \
+    device const float* x [[buffer(0)]], \
+    device const uint32_t* w [[buffer(1)]], \
+    device const uint32_t* scales [[buffer(2)]], \
+    device const uint32_t* biases [[buffer(3)]], \
+    device float* y [[buffer(4)]], \
+    constant uint32_t& in_vec_size [[buffer(5)]], \
+    constant uint32_t& out_vec_size [[buffer(6)]], \
+    constant uint32_t& group_size [[buffer(7)]], \
+    uint3 tid [[threadgroup_position_in_grid]], \
+    uint sg [[simdgroup_index_in_threadgroup]], \
+    uint sl [[thread_index_in_simdgroup]]) { \
+    v14_qmv_wide_q8_impl<M, RPS>(x, w, scales, biases, y, in_vec_size, out_vec_size, group_size, tid, sg, sl); \
+}
+
+#define V14_QMV_KERNELS(M) \
+V14_QMV_KERNEL_RPS(M, 8, _r8) \
+V14_QMV_KERNEL_RPS(M, 4, ) \
+V14_QMV_KERNEL_RPS(M, 2, _r2) \
+V14_QMV_KERNEL_RPS(M, 1, _r1)
+
+V14_QMV_KERNELS(2)
+V14_QMV_KERNELS(3)
+V14_QMV_KERNELS(4)
+#undef V14_QMV_KERNELS
+#undef V14_QMV_KERNEL_RPS

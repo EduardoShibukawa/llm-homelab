@@ -1,0 +1,353 @@
+//! V14 verify — nomes de kernel, fonte MSL e wrappers de dispatch.
+//!
+//! - **Camada:** kernels (fonte MSL em `verify/*.metal`, embutida com
+//!   `include_str!`; o texto é byte a byte o das antigas `r#"…"#` de
+//!   `verify.rs`) + wrappers finos de dispatch usados por [`super::state`].
+//! - **Responsabilidade:** `KERNEL_*`, `WIDE_QMV_KERNEL_SOURCE`,
+//!   `KERNEL_SOURCE`, `IDXO_KERNEL_SOURCE`, a ordem de concatenação de
+//!   [`combined_kernel_source`] (semântica: não reordenar) e a escolha de
+//!   layout do qmv largo.
+//! - **Quem pode depender:** `verify::state` e testes de paridade; os nomes
+//!   `pub` são reexportados por `crate::verify`.
+//! - **Paridade:** `tests/v14_verify.rs`, `tests/idxj_verify_identity.rs`;
+//!   compilação sem atômicas em `tests::verify_source_compiles_without_atomics`.
+
+use anyhow::{Result, ensure};
+use backend::{DispatchShape, MetalContext, PipelineCache, PipelineKey, Recorder};
+use objc2_metal::MTLSize;
+
+use crate::arena::BufView;
+use crate::blk_hc::HC_EPS;
+use crate::blk_ple::{self};
+use crate::k_attn::{self};
+use crate::k_elem::{self};
+use crate::k_qmv::Qmat;
+use crate::pack::GpuTensor;
+
+// Kernel names registered in `plan::kernel_rw_mask`.
+pub const KERNEL_QMV_WIDE_Q4_M2: &str = "k_verify_qmv_wide_q4_m2";
+pub const KERNEL_QMV_WIDE_Q4_M3: &str = "k_verify_qmv_wide_q4_m3";
+pub const KERNEL_QMV_WIDE_Q4_M4: &str = "k_verify_qmv_wide_q4_m4";
+pub const KERNEL_QMV_WIDE_Q8_M2: &str = "k_verify_qmv_wide_q8_m2";
+pub const KERNEL_QMV_WIDE_Q8_M3: &str = "k_verify_qmv_wide_q8_m3";
+pub const KERNEL_QMV_WIDE_Q8_M4: &str = "k_verify_qmv_wide_q8_m4";
+pub const KERNEL_QMV_WIDE_Q4_M2_R8: &str = "k_verify_qmv_wide_q4_m2_r8";
+pub const KERNEL_QMV_WIDE_Q4_M3_R8: &str = "k_verify_qmv_wide_q4_m3_r8";
+pub const KERNEL_QMV_WIDE_Q4_M4_R8: &str = "k_verify_qmv_wide_q4_m4_r8";
+pub const KERNEL_QMV_WIDE_Q8_M2_R8: &str = "k_verify_qmv_wide_q8_m2_r8";
+pub const KERNEL_QMV_WIDE_Q8_M3_R8: &str = "k_verify_qmv_wide_q8_m3_r8";
+pub const KERNEL_QMV_WIDE_Q8_M4_R8: &str = "k_verify_qmv_wide_q8_m4_r8";
+pub const KERNEL_QMV_WIDE_Q4_M2_R2: &str = "k_verify_qmv_wide_q4_m2_r2";
+pub const KERNEL_QMV_WIDE_Q4_M3_R2: &str = "k_verify_qmv_wide_q4_m3_r2";
+pub const KERNEL_QMV_WIDE_Q4_M4_R2: &str = "k_verify_qmv_wide_q4_m4_r2";
+pub const KERNEL_QMV_WIDE_Q8_M2_R2: &str = "k_verify_qmv_wide_q8_m2_r2";
+pub const KERNEL_QMV_WIDE_Q8_M3_R2: &str = "k_verify_qmv_wide_q8_m3_r2";
+pub const KERNEL_QMV_WIDE_Q8_M4_R2: &str = "k_verify_qmv_wide_q8_m4_r2";
+pub const KERNEL_QMV_WIDE_Q4_M2_R1: &str = "k_verify_qmv_wide_q4_m2_r1";
+pub const KERNEL_QMV_WIDE_Q4_M3_R1: &str = "k_verify_qmv_wide_q4_m3_r1";
+pub const KERNEL_QMV_WIDE_Q4_M4_R1: &str = "k_verify_qmv_wide_q4_m4_r1";
+pub const KERNEL_QMV_WIDE_Q8_M2_R1: &str = "k_verify_qmv_wide_q8_m2_r1";
+pub const KERNEL_QMV_WIDE_Q8_M3_R1: &str = "k_verify_qmv_wide_q8_m3_r1";
+pub const KERNEL_QMV_WIDE_Q8_M4_R1: &str = "k_verify_qmv_wide_q8_m4_r1";
+pub const KERNEL_DENSE_GEMV_BN1_M2: &str = "k_verify_dense_gemv_bn1_m2";
+pub const KERNEL_DENSE_GEMV_BN1_M3: &str = "k_verify_dense_gemv_bn1_m3";
+pub const KERNEL_DENSE_GEMV_BN1_M4: &str = "k_verify_dense_gemv_bn1_m4";
+pub const KERNEL_HC_READ_DOWN_M2: &str = "k_verify_hc_read_down_m2";
+pub const KERNEL_HC_READ_DOWN_M3: &str = "k_verify_hc_read_down_m3";
+pub const KERNEL_HC_READ_DOWN_M4: &str = "k_verify_hc_read_down_m4";
+pub const KERNEL_HC_READ_UP_M2: &str = "k_verify_hc_read_up_m2";
+pub const KERNEL_HC_READ_UP_M3: &str = "k_verify_hc_read_up_m3";
+pub const KERNEL_HC_READ_UP_M4: &str = "k_verify_hc_read_up_m4";
+pub const KERNEL_GDN_PRE_CKPT: &str = "k_verify_gdn_pre_ckpt";
+pub const KERNEL_GDN_RECURRENCE_CKPT: &str = "k_verify_gdn_recurrence_ckpt";
+pub const KERNEL_GDN_NORM_GATE: &str = "k_verify_gdn_norm_gate";
+pub const KERNEL_GDN_RESTORE: &str = "k_verify_gdn_restore";
+pub const KERNEL_PLE_CONV1D_CKPT: &str = "k_verify_ple_conv1d_ckpt";
+pub const KERNEL_ROUTER_SELECT: &str = "k_verify_router_select";
+pub const KERNEL_MOE_GATE_UP_SWIGLU: &str = "k_verify_moe_gate_up_swiglu";
+pub const KERNEL_MOE_DOWN: &str = "k_verify_moe_down";
+pub const KERNEL_SHARED_GATE_UP_M2: &str = "k_verify_shared_gate_up_swiglu_m2";
+pub const KERNEL_SHARED_GATE_UP_M3: &str = "k_verify_shared_gate_up_swiglu_m3";
+pub const KERNEL_SHARED_GATE_UP_M4: &str = "k_verify_shared_gate_up_swiglu_m4";
+pub const KERNEL_MOE_COMBINE: &str = "k_verify_moe_combine";
+
+/// Wide QMV kernels compiled FIRST in `combined_kernel_source` with Metal's
+/// default FP mode (no `fp contract(off)`), mirroring `k_qmv.metal` at the top
+/// of `MetalEngine::kernel_source()`.
+pub const WIDE_QMV_KERNEL_SOURCE: &str = include_str!("wide_qmv.metal");
+
+pub const KERNEL_SOURCE: &str = include_str!("verify.metal");
+
+/// IDXo: chained verify. Copies the `k` GPU-argmax draft tokens (one u32
+/// each, in the MTP draft buffers) into rows `1..=k` of the verify token
+/// buffer, so the verify command buffer can be sent before the draft ends.
+pub const IDXO_KERNEL_SOURCE: &str = include_str!("idxo.metal");
+
+pub const KERNEL_IDXO_COPY_TOKENS: &str = "k_idxo_verify_copy_tokens";
+
+/// IDXo: chained verify (default on; `LLMH_IDXO_CHAIN=0` disables). On,
+/// `VerifyState` also builds plans where the PLE-dependent suffix comes last,
+/// and the greedy speculative loop sends the verify before the draft
+/// finishes. Read at engine open (not on the hot path).
+pub fn idxo_chain_enabled() -> bool {
+    !matches!(std::env::var("LLMH_IDXO_CHAIN").as_deref(), Ok("0"))
+}
+
+/// Combined MSL library for `VerifyState` (compiled lazily on first `verify`).
+pub fn combined_kernel_source() -> String {
+    let mut out = String::with_capacity(
+        WIDE_QMV_KERNEL_SOURCE.len()
+            + k_elem::KERNEL_SOURCE.len()
+            + k_attn::KERNEL_SOURCE.len()
+            + crate::k_index::KERNEL_SOURCE.len()
+            + crate::blk_hc::KERNEL_SOURCE.len()
+            + blk_ple::KERNEL_SOURCE.len()
+            + crate::blk_top::KERNEL_SOURCE.len()
+            + KERNEL_SOURCE.len()
+            + 64,
+    );
+    for src in [
+        WIDE_QMV_KERNEL_SOURCE,
+        k_elem::KERNEL_SOURCE,
+        k_attn::KERNEL_SOURCE,
+        crate::k_index::KERNEL_SOURCE,
+        crate::blk_hc::KERNEL_SOURCE,
+        blk_ple::KERNEL_SOURCE,
+        crate::blk_top::KERNEL_SOURCE,
+        KERNEL_SOURCE,
+        IDXO_KERNEL_SOURCE,
+    ] {
+        out.push_str(src);
+        out.push('\n');
+    }
+    out
+}
+
+pub fn pipeline_cache(ctx: &MetalContext) -> Result<PipelineCache> {
+    PipelineCache::new(ctx, &combined_kernel_source())
+}
+
+// --------------------------------------------------------- dispatch wrappers
+
+fn qmv_wide_kernel(bits: u8, rows: usize, rows_per_sg: usize) -> Result<&'static str> {
+    Ok(match (bits, rows, rows_per_sg) {
+        (4, 2, 4) => KERNEL_QMV_WIDE_Q4_M2,
+        (4, 3, 4) => KERNEL_QMV_WIDE_Q4_M3,
+        (4, 4, 4) => KERNEL_QMV_WIDE_Q4_M4,
+        (8, 2, 4) => KERNEL_QMV_WIDE_Q8_M2,
+        (8, 3, 4) => KERNEL_QMV_WIDE_Q8_M3,
+        (8, 4, 4) => KERNEL_QMV_WIDE_Q8_M4,
+        (4, 2, 8) => KERNEL_QMV_WIDE_Q4_M2_R8,
+        (4, 3, 8) => KERNEL_QMV_WIDE_Q4_M3_R8,
+        (4, 4, 8) => KERNEL_QMV_WIDE_Q4_M4_R8,
+        (8, 2, 8) => KERNEL_QMV_WIDE_Q8_M2_R8,
+        (8, 3, 8) => KERNEL_QMV_WIDE_Q8_M3_R8,
+        (8, 4, 8) => KERNEL_QMV_WIDE_Q8_M4_R8,
+        (4, 2, 2) => KERNEL_QMV_WIDE_Q4_M2_R2,
+        (4, 3, 2) => KERNEL_QMV_WIDE_Q4_M3_R2,
+        (4, 4, 2) => KERNEL_QMV_WIDE_Q4_M4_R2,
+        (8, 2, 2) => KERNEL_QMV_WIDE_Q8_M2_R2,
+        (8, 3, 2) => KERNEL_QMV_WIDE_Q8_M3_R2,
+        (8, 4, 2) => KERNEL_QMV_WIDE_Q8_M4_R2,
+        (4, 2, 1) => KERNEL_QMV_WIDE_Q4_M2_R1,
+        (4, 3, 1) => KERNEL_QMV_WIDE_Q4_M3_R1,
+        (4, 4, 1) => KERNEL_QMV_WIDE_Q4_M4_R1,
+        (8, 2, 1) => KERNEL_QMV_WIDE_Q8_M2_R1,
+        (8, 3, 1) => KERNEL_QMV_WIDE_Q8_M3_R1,
+        (8, 4, 1) => KERNEL_QMV_WIDE_Q8_M4_R1,
+        _ => anyhow::bail!(
+            "verify qmv_wide unsupported bits={bits} rows={rows} rows_per_sg={rows_per_sg}"
+        ),
+    })
+}
+
+/// IDXj: output rows per simdgroup for a wide QMV of `out` rows.
+///
+/// The M=4 layout leaves small/medium projections latency-bound (few
+/// simdgroups, each looping over all of K for 4 rows x `rows` vectors). Fewer
+/// rows per simdgroup only spreads output rows over more simdgroups; every
+/// row keeps the exact same per-lane accumulation and `simd_sum`.
+/// `LLMH_VERIFY_QMV_RPS={1,2,4}` forces one layout (A/B).
+fn qmv_wide_rows_per_sg(bits: u8, input: usize, out: usize) -> usize {
+    match std::env::var("LLMH_VERIFY_QMV_RPS").as_deref() {
+        Ok("1") => return 1,
+        Ok("2") => return 2,
+        Ok("4") => return 4,
+        Ok("8") => return 8,
+        Ok("q4_8") if bits == 4 && out > 1024 => return 8,
+        _ => {}
+    }
+    // Measured per shape (IDXj, r = 3, isolated replay): small outputs are
+    // latency-bound and want 1 row/simdgroup; 4-bit rows are ALU-heavy (x
+    // preparation is repeated per simdgroup), so large 4-bit outputs keep 4.
+    match bits {
+        4 if out > 1024 => 4,
+        4 => 1,
+        _ if out <= 1024 => 1,
+        _ if input >= 4096 && out <= 4096 => 2,
+        _ => 4,
+    }
+}
+
+pub(super) fn dispatch_qmv_wide(
+    rec: &mut Recorder<'_>,
+    mat: &Qmat,
+    x: &BufView,
+    y: &BufView,
+    rows: usize,
+) -> Result<()> {
+    ensure!(mat.is_fast(), "verify qmv_wide requires fast matrix {}", mat.weight.name);
+    let rows_per_sg = qmv_wide_rows_per_sg(mat.bits, mat.input, mat.out);
+    let kernel = qmv_wide_kernel(mat.bits, rows, rows_per_sg)?;
+    let rows_per_tg = 2 * rows_per_sg;
+    rec.dispatch(
+        &PipelineKey::new(kernel),
+        &[
+            (x.buffer(), x.offset()),
+            (mat.weight.buffer(), mat.weight.offset),
+            (mat.scales.buffer(), mat.scales.offset),
+            (mat.biases.buffer(), mat.biases.offset),
+            (y.buffer(), y.offset()),
+        ],
+        &[mat.input as u32, mat.out as u32, mat.group_size as u32],
+        5,
+        DispatchShape {
+            threadgroups: MTLSize {
+                width: 1,
+                height: mat.out.div_ceil(rows_per_tg),
+                depth: 1,
+            },
+            threads_per_threadgroup: MTLSize {
+                width: 64,
+                height: 1,
+                depth: 1,
+            },
+        },
+    )
+}
+
+pub(super) fn dispatch_dense_gemv_bn1(
+    rec: &mut Recorder<'_>,
+    w: &GpuTensor,
+    x: &BufView,
+    y: &BufView,
+    rows: usize,
+) -> Result<()> {
+    let kernel = match rows {
+        2 => KERNEL_DENSE_GEMV_BN1_M2,
+        3 => KERNEL_DENSE_GEMV_BN1_M3,
+        4 => KERNEL_DENSE_GEMV_BN1_M4,
+        _ => anyhow::bail!("verify dense_gemv_bn1 unsupported rows={rows}"),
+    };
+    let out = w.shape[0];
+    let k = w.shape[1];
+    let rows_per_tg = crate::k_dense::gemv_rows_per_threadgroup(out);
+    rec.dispatch(
+        &PipelineKey::new(kernel),
+        &[
+            (w.buffer(), w.offset),
+            (x.buffer(), x.offset()),
+            (y.buffer(), y.offset()),
+        ],
+        &[k as u32, out as u32, rows_per_tg as u32],
+        3,
+        DispatchShape::linear(out.div_ceil(rows_per_tg), rows_per_tg * 32),
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn dispatch_hc_read(
+    rec: &mut Recorder<'_>,
+    norm_w: &GpuTensor,
+    down_w: &GpuTensor,
+    up_w: &GpuTensor,
+    inject_w: Option<&GpuTensor>,
+    hyper: &BufView,
+    mix: &BufView,
+    inject_out: &BufView,
+    rms_scratch: &BufView,
+    mixed_out: &BufView,
+    rows: usize,
+) -> Result<()> {
+    let (down_kernel, up_kernel) = match rows {
+        2 => (KERNEL_HC_READ_DOWN_M2, KERNEL_HC_READ_UP_M2),
+        3 => (KERNEL_HC_READ_DOWN_M3, KERNEL_HC_READ_UP_M3),
+        4 => (KERNEL_HC_READ_DOWN_M4, KERNEL_HC_READ_UP_M4),
+        _ => anyhow::bail!("verify hc_read unsupported rows={rows}"),
+    };
+    let has_inject = inject_w.is_some();
+    let inj_tensor = inject_w.unwrap_or(down_w);
+    let total_rows = if has_inject { 260usize } else { 256usize };
+    rec.dispatch(
+        &PipelineKey::new(down_kernel),
+        &[
+            (hyper.buffer(), hyper.offset()),
+            (norm_w.buffer(), norm_w.offset),
+            (down_w.buffer(), down_w.offset),
+            (inj_tensor.buffer(), inj_tensor.offset),
+            (mix.buffer(), mix.offset()),
+            (inject_out.buffer(), inject_out.offset()),
+            (rms_scratch.buffer(), rms_scratch.offset()),
+        ],
+        &[HC_EPS.to_bits(), u32::from(has_inject)],
+        7,
+        DispatchShape::linear(total_rows.div_ceil(2), 256),
+    )?;
+    rec.dispatch(
+        &PipelineKey::new(up_kernel),
+        &[
+            (mix.buffer(), mix.offset()),
+            (up_w.buffer(), up_w.offset),
+            (hyper.buffer(), hyper.offset()),
+            (norm_w.buffer(), norm_w.offset),
+            (rms_scratch.buffer(), rms_scratch.offset()),
+            (mixed_out.buffer(), mixed_out.offset()),
+        ],
+        &[],
+        6,
+        DispatchShape::linear(256, 256),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn verify_source_compiles_without_atomics() -> Result<()> {
+        assert!(!WIDE_QMV_KERNEL_SOURCE.contains("atomic_"));
+        assert!(!KERNEL_SOURCE.contains("atomic_"));
+        let ctx = match MetalContext::new() {
+            Ok(ctx) => ctx,
+            Err(err) => {
+                eprintln!("skip: no Metal device ({err})");
+                return Ok(());
+            }
+        };
+        let cache = pipeline_cache(&ctx)?;
+        for name in [
+            KERNEL_QMV_WIDE_Q4_M2,
+            KERNEL_QMV_WIDE_Q4_M3,
+            KERNEL_QMV_WIDE_Q4_M4,
+            KERNEL_QMV_WIDE_Q8_M2,
+            KERNEL_QMV_WIDE_Q8_M3,
+            KERNEL_QMV_WIDE_Q8_M4,
+            KERNEL_DENSE_GEMV_BN1_M3,
+            KERNEL_HC_READ_DOWN_M3,
+            KERNEL_HC_READ_UP_M3,
+            KERNEL_GDN_PRE_CKPT,
+            KERNEL_GDN_RECURRENCE_CKPT,
+            KERNEL_GDN_NORM_GATE,
+            KERNEL_GDN_RESTORE,
+            KERNEL_PLE_CONV1D_CKPT,
+            KERNEL_ROUTER_SELECT,
+            KERNEL_MOE_GATE_UP_SWIGLU,
+            KERNEL_MOE_DOWN,
+            KERNEL_SHARED_GATE_UP_M3,
+            KERNEL_MOE_COMBINE,
+        ] {
+            cache.get(&PipelineKey::new(name))?;
+        }
+        Ok(())
+    }
+}

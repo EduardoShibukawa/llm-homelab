@@ -1,0 +1,611 @@
+//! V15 spec — `SpecMetalEngine`: trunk + `FastMtp` (estado e ciclo de vida).
+//!
+//! - **Camada:** strategies (spec) sobre o runtime (`MetalEngine`); borda
+//!   consumida pelo `server` via [`SpecLmEngine`]/[`LmEngine`].
+//! - **Responsabilidade:** [`SpecLmEngine`], [`MtpHistoryPolicy`],
+//!   [`SpecStats`], [`SpecMetalEngine`] (open, ajustes, `prefill`/`decode`).
+//!   O passo especulativo (`spec_step`) fica em [`step`].
+//! - **Quem pode depender:** `server`, binários e testes via `crate::spec`.
+//! - **Paridade:** `tests/v15_spec.rs`, `tests/idxg_long_mtp.rs`,
+//!   `tests/idxk_spec_identity.rs`; G-ident (saída greedy do servidor).
+
+use std::path::Path;
+use std::time::Instant;
+
+use anyhow::{Context as _, Result, bail, ensure};
+use backend::recorder::InFlightCommandBuffer;
+use backend::MetalContext;
+use model::decoder::DECODER_FLAT_HIDDEN;
+use model::engine_api::LmEngine;
+
+use crate::metal_engine::MetalEngine;
+
+use super::depth::*;
+use super::fast_mtp::*;
+use super::policy::*;
+
+mod step;
+
+/// `LLMH_SPEC_OVERLAP=0` disables the draft/verify-encode overlap (A/B kill switch).
+fn overlap_enabled() -> bool {
+    static FLAG: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *FLAG.get_or_init(|| !matches!(std::env::var("LLMH_SPEC_OVERLAP").as_deref(), Ok("0")))
+}
+
+/// Speculative extension of [`LmEngine`] consumed by `server::engine_thread`.
+pub trait SpecLmEngine: LmEngine {
+    /// Advance the engine starting from the most recently emitted (unfed) token
+    /// `last`, returning `1..=depth+1` newly emitted tokens.
+    fn spec_step(&mut self, last: u32, policy: &mut dyn TokenPolicy) -> Result<Vec<u32>>;
+}
+
+// ---------------------------------------------------------------------------
+// Speculative MTP engine statistics & history policy
+// ---------------------------------------------------------------------------
+
+/// How the MTP head's persistent KV cache is maintained across cycles.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MtpHistoryPolicy {
+    /// Product default (MTPLX `committed`): seed the MTP KV cache during
+    /// `prefill` with `(h[0..P-1], ids[1..P])` and keep every committed decode
+    /// row via `truncate(c0 + 1)` + `update_history`.
+    Committed,
+    /// Start MTP KV cache empty at decode; keep committed decode rows across
+    /// cycles via `truncate(c0 + 1)` + `update_history`.
+    DecodeOnly,
+    /// Reset MTP KV cache at the start of every speculative cycle (no
+    /// `update_history` cost per step).
+    Cycle,
+}
+
+/// Cumulative counters and per-stage wall/GPU timings for [`SpecMetalEngine`].
+#[derive(Debug, Clone, Default)]
+pub struct SpecStats {
+    pub steps: usize,
+    pub fallback_ar_steps: usize,
+    pub drafted: usize,
+    pub accepted_drafts: usize,
+    pub emitted_tokens: usize,
+    pub drafted_by_depth: [usize; MAX_MTP_DEPTH],
+    pub accepted_by_depth: [usize; MAX_MTP_DEPTH],
+    pub rollbacks: usize,
+    /// IDXg: quantas vezes a janela deslizante da cabeça MTP descartou tokens.
+    pub mtp_window_shifts: usize,
+    pub draft_s: f64,
+    pub draft_gpu_s: f64,
+    pub verify_s: f64,
+    pub verify_gpu_s: f64,
+    pub accept_host_s: f64,
+    pub commit_rollback_s: f64,
+    pub mtp_update_history_s: f64,
+    pub total_step_s: f64,
+    /// IDXp: steps whose draft was committed before the previous verify's
+    /// acceptance was known (chained draft used).
+    pub idxp_chained_steps: usize,
+    /// IDXp: chained drafts committed but discarded (acceptance cut by a
+    /// stop token/budget, policy or depth change).
+    pub idxp_discards: usize,
+}
+
+impl SpecStats {
+    pub fn acceptance_rate(&self) -> f64 {
+        if self.drafted == 0 {
+            0.0
+        } else {
+            self.accepted_drafts as f64 / self.drafted as f64
+        }
+    }
+
+    pub fn tokens_per_step(&self) -> f64 {
+        if self.steps == 0 {
+            0.0
+        } else {
+            self.emitted_tokens as f64 / self.steps as f64
+        }
+    }
+
+    pub fn decode_tok_s(&self) -> f64 {
+        if self.total_step_s <= 0.0 {
+            0.0
+        } else {
+            self.emitted_tokens as f64 / self.total_step_s
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// SpecMetalEngine: MetalEngine + FastMtp speculative loop
+// ---------------------------------------------------------------------------
+
+/// Metal Qwen4 engine with integrated MTP speculative decoding (V15).
+pub struct SpecMetalEngine {
+    trunk: MetalEngine,
+    mtp: FastMtp,
+    depth: usize,
+    history_policy: MtpHistoryPolicy,
+    use_batched_prefill: bool,
+    last_trunk_hidden: Vec<f32>,
+    pending_mtp_hiddens: Vec<f32>,
+    pending_mtp_tokens: Vec<u32>,
+    stats: SpecStats,
+    depth_ctl: DepthController,
+    /// IDXj: adaptive depth on/off (initialized from `LLMH_MTP_ADAPTIVE`).
+    adaptive_depth: bool,
+    /// IDXp: handle to the trunk's device/queue, borrowable while the trunk
+    /// runs the verify (the next draft is committed from its token source).
+    idxp_ctx: MetalContext,
+    /// IDXp: chained next draft on/off (`LLMH_IDXP_DRAFT_CHAIN`, runtime switch).
+    idxp_on: bool,
+    /// IDXp: next step's draft, already committed.
+    next_draft: Option<NextDraft>,
+    /// IDXp: adaptive depth chosen for the next step when its draft was committed.
+    idxp_k_choice: Option<usize>,
+    /// IDXp (tests): deterministic stand-in for the adaptive controller's
+    /// choice, cycled per choice.
+    depth_script: Option<(Vec<usize>, usize)>,
+}
+
+/// IDXp: a draft committed for the next step before the acceptance of the
+/// current verify was known.
+struct NextDraft {
+    buffer: InFlightCommandBuffer,
+    k: usize,
+    /// MTP cache length the draft assumes (`cycle_mtp_offset + 1`).
+    base_pos: usize,
+    /// Host acceptance equals the GPU's rule (prefix of argmax matches).
+    valid: bool,
+    h: usize,
+    last: u32,
+}
+
+impl Drop for SpecMetalEngine {
+    fn drop(&mut self) {
+        // Unretained command buffer: its buffers must outlive it.
+        if let Some(nd) = self.next_draft.take() {
+            let _ = nd.buffer.wait();
+        }
+    }
+}
+
+// All Metal resources are owned exclusively and require `&mut self`.
+unsafe impl Send for SpecMetalEngine {}
+
+impl SpecMetalEngine {
+    /// Open the aligned pack once (single `MetalContext` and `GpuPack`),
+    /// pre-compiling V14 verify plans and fused concurrent `FastMtp` plans.
+    pub fn open(pack: impl AsRef<Path>, depth: usize) -> Result<Self> {
+        ensure!(
+            depth <= MAX_MTP_DEPTH,
+            "MTP depth {depth} exceeds maximum {MAX_MTP_DEPTH}"
+        );
+        let pack_ref = pack.as_ref();
+        let mut trunk = MetalEngine::open(pack_ref)
+            .with_context(|| format!("open MetalEngine from {}", pack_ref.display()))?;
+        if depth > 0 {
+            trunk
+                .prepare_verify()
+                .context("prepare V14 verify plans for SpecMetalEngine")?;
+        }
+        let mtp = FastMtp::build(trunk.metal_context(), trunk.gpu_pack())
+            .context("build shared-context FastMtp")?;
+        let idxp_ctx = MetalContext {
+            device: trunk.metal_context().device.clone(),
+            queue: trunk.metal_context().queue.clone(),
+        };
+        Ok(Self {
+            trunk,
+            mtp,
+            depth,
+            history_policy: MtpHistoryPolicy::Committed,
+            // IDXm: `LLMH_PREFILL_M1=1` força o prefill M=1 (A/B e oráculo
+            // do E1(b) pós-prefill); o padrão é o lote.
+            use_batched_prefill: !matches!(std::env::var("LLMH_PREFILL_M1").as_deref(), Ok("1")),
+            last_trunk_hidden: Vec::new(),
+            pending_mtp_hiddens: Vec::new(),
+            pending_mtp_tokens: Vec::new(),
+            stats: SpecStats::default(),
+            depth_ctl: DepthController::default(),
+            adaptive_depth: adaptive_depth_enabled(),
+            idxp_ctx,
+            idxp_on: idxp_draft_chain_enabled(),
+            next_draft: None,
+            idxp_k_choice: None,
+            depth_script: None,
+        })
+    }
+
+    /// IDXp (tests): replace the adaptive controller's choices by `script`
+    /// (cycled; each value clamped to the step's maximum depth). Only acts
+    /// when the adaptive depth is on. `None` restores the controller.
+    pub fn set_depth_script(&mut self, script: Option<Vec<usize>>) {
+        self.idxp_k_choice = None;
+        self.depth_script = script.filter(|v| !v.is_empty()).map(|v| (v, 0));
+    }
+
+    fn choose_depth(&mut self, k_max: usize) -> usize {
+        if let Some((script, i)) = self.depth_script.as_mut() {
+            let k = script[*i % script.len()].clamp(1, k_max.max(1));
+            *i += 1;
+            return k;
+        }
+        self.depth_ctl.choose(k_max)
+    }
+
+    /// IDXp (tests): FNV-1a of the MTP KV cache's valid rows (keys, values).
+    pub fn mtp_cache_hash(&self) -> u64 {
+        let mut h = 0xcbf2_9ce4_8422_2325u64;
+        let len = self.mtp.cache.len() as u64;
+        for b in len.to_le_bytes() {
+            h ^= u64::from(b);
+            h = h.wrapping_mul(0x0100_0000_01b3);
+        }
+        for x in self.mtp.cache.keys_f32().iter().chain(&self.mtp.cache.values_f32()) {
+            for b in x.to_bits().to_le_bytes() {
+                h ^= u64::from(b);
+                h = h.wrapping_mul(0x0100_0000_01b3);
+            }
+        }
+        h
+    }
+
+    /// IDXp: wait for and drop a chained draft committed for a step that
+    /// will not use it (any path other than the next greedy `spec_step`).
+    fn drain_next_draft(&mut self) -> Result<()> {
+        self.idxp_k_choice = None;
+        if let Some(nd) = self.next_draft.take() {
+            self.stats.idxp_discards += 1;
+            nd.buffer.wait()?;
+        }
+        Ok(())
+    }
+
+    /// IDXp (A/B in one process): chained next draft on/off. Takes effect
+    /// for the draft committed during the next step.
+    pub fn set_draft_chain(&mut self, on: bool) {
+        self.idxp_on = on;
+    }
+
+    pub fn draft_chain(&self) -> bool {
+        self.idxp_on
+    }
+
+    /// IDXp: whether a chained draft is committed and not yet consumed.
+    pub fn draft_pending(&self) -> bool {
+        self.next_draft.is_some()
+    }
+
+    /// IDXj: enable/disable the adaptive draft depth (default from
+    /// `LLMH_MTP_ADAPTIVE`, on). Disabled, every step drafts `depth` tokens.
+    pub fn set_adaptive_depth(&mut self, enabled: bool) {
+        self.idxp_k_choice = None;
+        if enabled != self.adaptive_depth {
+            self.depth_ctl = DepthController::default();
+        }
+        self.adaptive_depth = enabled;
+    }
+
+    pub fn adaptive_depth(&self) -> bool {
+        self.adaptive_depth
+    }
+
+    pub fn frspec_vocab_size(&self) -> usize {
+        self.mtp.frspec_vocab()
+    }
+
+    pub fn set_use_batched_prefill(&mut self, enabled: bool) {
+        self.use_batched_prefill = enabled;
+    }
+
+    pub fn use_batched_prefill(&self) -> bool {
+        self.use_batched_prefill
+    }
+
+    pub fn depth(&self) -> usize {
+        self.depth
+    }
+
+    /// IDXm: escolhe o prefill do tronco (`true` = em lote, o padrão).
+    pub fn set_batched_prefill(&mut self, batched: bool) {
+        self.use_batched_prefill = batched;
+    }
+
+    /// Prefill do tronco em lote?
+    pub fn batched_prefill(&self) -> bool {
+        self.use_batched_prefill
+    }
+
+    pub fn set_depth(&mut self, depth: usize) -> Result<()> {
+        ensure!(
+            depth <= MAX_MTP_DEPTH,
+            "MTP depth {depth} exceeds maximum {MAX_MTP_DEPTH}"
+        );
+        self.drain_next_draft()?;
+        if depth > 0 {
+            self.trunk.prepare_verify()?;
+        }
+        if depth != self.depth {
+            self.depth_ctl = DepthController::default();
+        }
+        self.depth = depth;
+        Ok(())
+    }
+
+    pub fn history_policy(&self) -> MtpHistoryPolicy {
+        self.history_policy
+    }
+
+    pub fn set_history_policy(&mut self, policy: MtpHistoryPolicy) {
+        if let Some(nd) = self.next_draft.as_mut() {
+            nd.valid = false;
+        }
+        self.history_policy = policy;
+    }
+
+    pub fn stats(&self) -> &SpecStats {
+        &self.stats
+    }
+
+    pub fn reset_stats(&mut self) {
+        self.stats = SpecStats::default();
+    }
+
+    pub fn trunk(&self) -> &MetalEngine {
+        &self.trunk
+    }
+
+    pub fn trunk_mut(&mut self) -> &mut MetalEngine {
+        if let Some(nd) = self.next_draft.take() {
+            self.stats.idxp_discards += 1;
+            let _ = nd.buffer.wait();
+        }
+        &mut self.trunk
+    }
+
+    pub fn mtp_cache_len(&self) -> usize {
+        self.mtp.cache_len() + self.pending_mtp_tokens.len()
+    }
+
+    fn flush_pending_mtp_history(&mut self) -> Result<()> {
+        self.drain_next_draft()?;
+        if self.pending_mtp_tokens.is_empty() {
+            return Ok(());
+        }
+        let hist_started = Instant::now();
+        let ctx = self.trunk.metal_context();
+        self.mtp
+            .update_history_batch(ctx, &self.pending_mtp_hiddens, &self.pending_mtp_tokens)?;
+        self.pending_mtp_hiddens.clear();
+        self.pending_mtp_tokens.clear();
+        self.stats.mtp_update_history_s += hist_started.elapsed().as_secs_f64();
+        Ok(())
+    }
+
+    fn effective_depth(&self, policy: &dyn TokenPolicy) -> usize {
+        if self.depth == 0 {
+            return 0;
+        }
+        // IDXg: a cabeça MTP usa janela deslizante (`FastMtp::make_room`), então
+        // a especulação segue ativa acima do cap da cabeça; o verify (esparso
+        // com o indexer) garante a exatidão da saída.
+        let mut k = self.depth.min(MAX_MTP_DEPTH);
+        if let Some(max_new) = policy.max_new_tokens() {
+            if max_new <= 1 {
+                return 0;
+            }
+            k = k.min(max_new - 1);
+        }
+        let trunk_rem = self
+            .trunk
+            .max_context()
+            .saturating_sub(self.trunk.history().len());
+        if trunk_rem < 2 {
+            return 0;
+        }
+        k = k.min(trunk_rem - 1);
+        k
+    }
+
+    /// IDXp: depth of the next step if it can be fixed now, before this
+    /// step's acceptance: the request budget and the context leave room for
+    /// the full depth whatever this step emits (`1..=k+1` tokens). With the
+    /// adaptive depth, the controller chooses now and the next step uses it.
+    fn idxp_next_depth(&mut self, policy: &dyn TokenPolicy, k: usize) -> Option<usize> {
+        let k_max = self.depth.min(MAX_MTP_DEPTH);
+        if k_max == 0 {
+            return None;
+        }
+        let need = (k + 1) + 1 + k_max;
+        if policy.max_new_tokens().is_some_and(|m| m < need) {
+            return None;
+        }
+        let trunk_rem = self
+            .trunk
+            .max_context()
+            .saturating_sub(self.trunk.history().len());
+        if trunk_rem < need {
+            return None;
+        }
+        if self.adaptive_depth {
+            let c = self.choose_depth(k_max);
+            self.idxp_k_choice = Some(c);
+            Some(c)
+        } else {
+            Some(k_max)
+        }
+    }
+
+    fn fallback_ar_step(&mut self, last: u32, policy: &mut dyn TokenPolicy) -> Result<Vec<u32>> {
+        let step_started = Instant::now();
+        let mut logits = LmEngine::decode(self, last)?;
+        let token = policy.sample_bonus(&mut logits, None)?;
+        let elapsed = step_started.elapsed().as_secs_f64();
+        self.stats.steps += 1;
+        self.stats.fallback_ar_steps += 1;
+        self.stats.emitted_tokens += 1;
+        self.stats.total_step_s += elapsed;
+        Ok(vec![token])
+    }
+}
+
+impl SpecMetalEngine {
+    /// IDXg: com `LLMH_SPEC_LOG=1`, imprime no stderr os contadores da
+    /// geração que está terminando (o servidor chama `reset` a cada request),
+    /// para confirmar a especulação ativa em contexto longo.
+    fn log_stats_if_enabled(&self) {
+        if self.stats.steps == 0
+            || !matches!(std::env::var("LLMH_SPEC_LOG").as_deref(), Ok("1"))
+        {
+            return;
+        }
+        let s = &self.stats;
+        eprintln!(
+            "spec: ctx={} depth={} steps={} fallback_ar={} drafted={} accepted={} accept_rate={:.4} \
+             tokens/step={:.3} window_shifts={} mtp_cache={} engine_tok_s={:.2} \
+             ms/step: total={:.2} draft={:.2} verify={:.2} verify_gpu={:.2} accept={:.3} commit={:.3} hist={:.3} \
+             idxp_chained={} idxp_discards={}",
+            self.trunk.history().len(),
+            self.depth,
+            s.steps,
+            s.fallback_ar_steps,
+            s.drafted,
+            s.accepted_drafts,
+            s.acceptance_rate(),
+            s.tokens_per_step(),
+            s.mtp_window_shifts,
+            self.mtp.cache_len(),
+            s.decode_tok_s(),
+            1e3 * s.total_step_s / s.steps as f64,
+            1e3 * s.draft_s / s.steps as f64,
+            1e3 * s.verify_s / s.steps as f64,
+            1e3 * s.verify_gpu_s / s.steps as f64,
+            1e3 * s.accept_host_s / s.steps as f64,
+            1e3 * s.commit_rollback_s / s.steps as f64,
+            1e3 * s.mtp_update_history_s / s.steps as f64,
+            s.idxp_chained_steps,
+            s.idxp_discards,
+        );
+    }
+}
+
+impl LmEngine for SpecMetalEngine {
+    fn reset(&mut self) {
+        self.log_stats_if_enabled();
+        let _ = self.drain_next_draft();
+        self.trunk.reset();
+        self.mtp.reset();
+        self.last_trunk_hidden.clear();
+        self.pending_mtp_hiddens.clear();
+        self.pending_mtp_tokens.clear();
+        self.stats = SpecStats::default();
+    }
+
+    fn prefill(&mut self, ids: &[u32]) -> Result<Vec<f32>> {
+        self.log_stats_if_enabled();
+        self.drain_next_draft()?;
+        self.mtp.reset();
+        self.pending_mtp_hiddens.clear();
+        self.pending_mtp_tokens.clear();
+        self.stats = SpecStats::default();
+        // IDXg: o cache KV da cabeça MTP é uma janela deslizante de até
+        // `window_rows()` tokens. Prompts maiores semeiam só a cauda (linhas
+        // `hidden_from..P-1`) com RoPE absoluto; o tronco retém só os
+        // hiddens dessa cauda (sem `P * 32 KiB` no host).
+        if self.history_policy == MtpHistoryPolicy::Committed && self.depth > 0 && ids.len() > 1 {
+            let prompt_hist_rows = ids.len() - 1;
+            let hidden_from = prompt_hist_rows.saturating_sub(self.mtp.window_rows());
+            let trace_started = std::time::Instant::now();
+            let (logits, hiddens) = if self.use_batched_prefill {
+                self.trunk.prefill_batched_with_hidden_from(ids, hidden_from)?
+            } else {
+                self.trunk.prefill_with_hidden_from(ids, hidden_from)?
+            };
+            let trunk_s = trace_started.elapsed().as_secs_f64();
+            let seeded = prompt_hist_rows - hidden_from;
+            let last_start = seeded * DECODER_FLAT_HIDDEN;
+            ensure!(
+                hiddens.len() == (seeded + 1) * DECODER_FLAT_HIDDEN,
+                "prefill retornou {} floats de hidden, esperado {}",
+                hiddens.len(),
+                (seeded + 1) * DECODER_FLAT_HIDDEN
+            );
+            self.last_trunk_hidden.clear();
+            self.last_trunk_hidden
+                .extend_from_slice(&hiddens[last_start..last_start + DECODER_FLAT_HIDDEN]);
+            self.mtp.set_pos_offset(hidden_from)?;
+            let ctx = self.trunk.metal_context();
+            let seed_gpu = self.mtp.update_history_batch(
+                ctx,
+                &hiddens[..seeded * DECODER_FLAT_HIDDEN],
+                &ids[1 + hidden_from..],
+            )?;
+            if std::env::var_os("LLMH_V17_TRACE").is_some() {
+                eprintln!(
+                    "IDXm spec prefill P={} trunk={:.1}ms mtp_seed={:.1}ms gpu={:.1}ms (rows {})",
+                    ids.len(),
+                    trunk_s * 1e3,
+                    (trace_started.elapsed().as_secs_f64() - trunk_s) * 1e3,
+                    seed_gpu.unwrap_or(0.0) * 1e3,
+                    seeded
+                );
+                if std::env::var_os("LLMH_IDXM_SEED_FINGERPRINT").is_some() {
+                    // FNV-1a over the valid MTP K/V bits (seed parity check).
+                    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+                    let keys = self.mtp.cache.keys_f32();
+                    let values = self.mtp.cache.values_f32();
+                    for x in keys.iter().chain(values.iter()) {
+                        for b in x.to_bits().to_le_bytes() {
+                            h ^= u64::from(b);
+                            h = h.wrapping_mul(0x0100_0000_01b3);
+                        }
+                    }
+                    eprintln!(
+                        "IDXm mtp seed fingerprint len={} fnv={h:016x} plan={}",
+                        self.mtp.cache.len(),
+                        idxm_mtp_seed_plan()
+                    );
+                }
+            }
+            Ok(logits)
+        } else {
+            let logits = if self.use_batched_prefill && ids.len() >= crate::prefill::MIN_BATCH_ROWS
+            {
+                self.trunk.prefill_batched_with_hidden(ids)?.0
+            } else {
+                LmEngine::prefill(&mut self.trunk, ids)?
+            };
+            self.last_trunk_hidden.clear();
+            self.last_trunk_hidden
+                .extend_from_slice(self.trunk.last_pre_mixer_hidden());
+            Ok(logits)
+        }
+    }
+
+    fn decode(&mut self, id: u32) -> Result<Vec<f32>> {
+        self.flush_pending_mtp_history()?;
+        let prev_hidden = if self.history_policy != MtpHistoryPolicy::Cycle
+            && self.depth > 0
+            && self.last_trunk_hidden.len() == DECODER_FLAT_HIDDEN
+        {
+            Some(self.last_trunk_hidden.clone())
+        } else {
+            None
+        };
+        let logits = LmEngine::decode(&mut self.trunk, id)?;
+        if let Some(prev) = prev_hidden {
+            let ctx = self.trunk.metal_context();
+            self.mtp.update_history_batch(ctx, &prev, &[id])?;
+        }
+        self.last_trunk_hidden.clear();
+        self.last_trunk_hidden
+            .extend_from_slice(self.trunk.last_pre_mixer_hidden());
+        Ok(logits)
+    }
+
+    fn vocab(&self) -> usize {
+        self.trunk.vocab()
+    }
+
+    fn max_context(&self) -> usize {
+        self.trunk.max_context()
+    }
+}
