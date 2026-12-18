@@ -438,7 +438,7 @@ async fn chat_completions(
         max_tokens: {
             let base = request.max_tokens.unwrap_or(DEFAULT_MAX_TOKENS);
             // Tool-calling agents need room for reasoning + tool payload.
-            if tools_active { base.max(8192) } else { base }
+            if tools_active { base.max(16384) } else { base }
         },
         sampler,
         stop_token_ids: state.stop_token_ids.clone(),
