@@ -435,7 +435,10 @@ async fn chat_completions(
     let registration = state.thinking.register(prompt_ids.clone(), &policy);
     let mut receiver = match state.engine.try_generate(GenerationRequest {
         prompt_ids,
-        max_tokens: request.max_tokens.unwrap_or(DEFAULT_MAX_TOKENS),
+        max_tokens: {
+            let base = request.max_tokens.unwrap_or(DEFAULT_MAX_TOKENS);
+            if tools_active { base.max(1024) } else { base }
+        },
         sampler,
         stop_token_ids: state.stop_token_ids.clone(),
         codec: Arc::clone(&state.codec),
