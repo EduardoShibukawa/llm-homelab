@@ -17,6 +17,43 @@ use server::{
 
 const DEFAULT_CPU_PACK_REL: &str = ".mtplx/models/Youssofal--Qwen4-35B-A3B-MTPLX-Bare-Speed";
 const DEFAULT_METAL_PACK_REL: &str = ".cache/llm-homelab/pack-aligned";
+const DEFAULT_MODEL_ID: &str = "qwen4-mtplx";
+
+#[derive(Debug, Clone, serde::Deserialize)]
+struct ModelProfile {
+    #[serde(default = "default_schema_version")]
+    schema_version: u32,
+    #[serde(default)]
+    model_id: Option<String>,
+    #[serde(default)]
+    mtp_depth_default: Option<usize>,
+    #[serde(default)]
+    tokenizer_manifest: Option<String>,
+}
+fn default_schema_version() -> u32 { 1 }
+
+impl ModelProfile {
+    fn mtplx_default() -> Self {
+        Self { schema_version: 1, model_id: Some(DEFAULT_MODEL_ID.to_string()), mtp_depth_default: None, tokenizer_manifest: None }
+    }
+    fn load_or_default(pack: &std::path::Path) -> Self {
+        let path = pack.join("model_profile.json");
+        match std::fs::read_to_string(&path) {
+            Ok(s) => serde_json::from_str(&s).unwrap_or_else(|e| {
+                eprintln!("warning: invalid {}: {e}; using mtplx defaults", path.display());
+                Self::mtplx_default()
+            }),
+            Err(_) => Self::mtplx_default(),
+        }
+    }
+    fn model_id(&self) -> String { self.model_id.clone().unwrap_or_else(|| DEFAULT_MODEL_ID.to_string()) }
+    fn tokenizer_manifest_path(&self, pack: &std::path::Path) -> PathBuf {
+        match &self.tokenizer_manifest {
+            Some(p) => { let pb = PathBuf::from(p); if pb.is_absolute() { pb } else { pack.join(pb) } }
+            None => PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../docs/tasks/TASK-002-artifacts/goldens/tokenizer_manifest.json"),
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Backend {
@@ -57,19 +94,20 @@ fn non_empty_env(name: &str) -> Option<OsString> {
 
 fn resolve_pack_dir(
     backend: Backend,
+    model_arg: Option<OsString>,
+    llmh_model: Option<OsString>,
     qwen4_pack: Option<OsString>,
     llmh_pack: Option<OsString>,
     home: Option<OsString>,
 ) -> Result<PathBuf> {
-    if let Some(path) = qwen4_pack.filter(|value| !value.is_empty()) {
-        return Ok(PathBuf::from(path));
-    }
-    if let Some(path) = llmh_pack.filter(|value| !value.is_empty()) {
-        return Ok(PathBuf::from(path));
+    for path in [model_arg, llmh_model, qwen4_pack, llmh_pack] {
+        if let Some(path) = path.filter(|value| !value.is_empty()) {
+            return Ok(PathBuf::from(path));
+        }
     }
     let home = home
         .filter(|value| !value.is_empty())
-        .context("HOME is required when QWEN4_PACK and LLMH_PACK are unset")?;
+        .context("HOME is required when model/pack env is unset")?;
     let rel = match backend {
         Backend::Cpu => DEFAULT_CPU_PACK_REL,
         Backend::Metal => DEFAULT_METAL_PACK_REL,
@@ -77,9 +115,23 @@ fn resolve_pack_dir(
     Ok(PathBuf::from(home).join(rel))
 }
 
+fn cli_model_arg() -> Option<OsString> {
+    let mut args = std::env::args_os().skip(1);
+    while let Some(a) = args.next() {
+        let s = a.to_string_lossy();
+        if s == "--model" || s == "--pack" { return args.next(); }
+        if let Some(v) = s.strip_prefix("--model=") { return Some(OsString::from(v)); }
+        if let Some(v) = s.strip_prefix("--pack=") { return Some(OsString::from(v)); }
+        if !s.starts_with('-') { return Some(a); } // positional
+    }
+    None
+}
+
 fn pack_dir(backend: Backend) -> Result<PathBuf> {
     resolve_pack_dir(
         backend,
+        cli_model_arg(),
+        non_empty_env("LLMH_MODEL"),
         non_empty_env("QWEN4_PACK"),
         non_empty_env("LLMH_PACK"),
         non_empty_env("HOME"),
@@ -116,20 +168,21 @@ fn open_engine(
 async fn main() -> Result<()> {
     let startup_started = Instant::now();
     let backend = Backend::from_env()?;
-    let mtp_depth = mtp_depth_from_env()?;
     let pack = pack_dir(backend)?;
-    let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../docs/tasks/TASK-002-artifacts/goldens/tokenizer_manifest.json");
+    let profile = ModelProfile::load_or_default(&pack);
+    let mtp_depth = mtp_depth_from_env()?; // env wins; profile default used when env not set is handled by caller in future
+    let manifest = profile.tokenizer_manifest_path(&pack);
     let codec = Arc::new(
         Qwen4ChatEncoder::from_manifest(&pack, &manifest)
-            .with_context(|| format!("load Qwen4 tokenizer from {}", pack.display()))?,
+            .with_context(|| format!("load tokenizer from {} (pack {})", manifest.display(), pack.display()))?,
     );
-    let config = ServerConfig {
+    let mut config = ServerConfig {
         stop_token_ids: stop_token_ids_from_generation_config(
             &pack.join("generation_config.json"),
         )?,
         ..ServerConfig::default()
     };
+    config.model = profile.model_id();
 
     let engine = open_engine(backend, &pack, mtp_depth)?;
     let app = app_with_config(engine, codec, config)?;
@@ -197,30 +250,36 @@ mod tests {
 
     #[test]
     fn pack_dir_precedence_and_backend_defaults() {
+        let model_arg = Some(OsString::from("/custom/arg"));
+        let llmh_model = Some(OsString::from("/custom/model"));
         let q = Some(OsString::from("/custom/qwen4"));
         let l = Some(OsString::from("/custom/llmh"));
         let h = Some(OsString::from("/home/tester"));
 
         assert_eq!(
-            resolve_pack_dir(Backend::Cpu, q.clone(), l.clone(), h.clone()).unwrap(),
+            resolve_pack_dir(Backend::Cpu, model_arg.clone(), llmh_model.clone(), q.clone(), l.clone(), h.clone()).unwrap(),
+            PathBuf::from("/custom/arg")
+        );
+        assert_eq!(
+            resolve_pack_dir(Backend::Cpu, None, llmh_model.clone(), q.clone(), l.clone(), h.clone()).unwrap(),
+            PathBuf::from("/custom/model")
+        );
+        assert_eq!(
+            resolve_pack_dir(Backend::Cpu, None, None, q.clone(), l.clone(), h.clone()).unwrap(),
             PathBuf::from("/custom/qwen4")
         );
         assert_eq!(
-            resolve_pack_dir(Backend::Metal, q, l.clone(), h.clone()).unwrap(),
-            PathBuf::from("/custom/qwen4")
-        );
-        assert_eq!(
-            resolve_pack_dir(Backend::Metal, None, l, h.clone()).unwrap(),
+            resolve_pack_dir(Backend::Metal, None, None, None, l.clone(), h.clone()).unwrap(),
             PathBuf::from("/custom/llmh")
         );
         assert_eq!(
-            resolve_pack_dir(Backend::Cpu, None, None, h.clone()).unwrap(),
+            resolve_pack_dir(Backend::Cpu, None, None, None, None, h.clone()).unwrap(),
             PathBuf::from("/home/tester").join(DEFAULT_CPU_PACK_REL)
         );
         assert_eq!(
-            resolve_pack_dir(Backend::Metal, None, None, h).unwrap(),
+            resolve_pack_dir(Backend::Metal, None, None, None, None, h).unwrap(),
             PathBuf::from("/home/tester").join(DEFAULT_METAL_PACK_REL)
         );
-        assert!(resolve_pack_dir(Backend::Cpu, None, None, None).is_err());
+        assert!(resolve_pack_dir(Backend::Cpu, None, None, None, None, None).is_err());
     }
 }
