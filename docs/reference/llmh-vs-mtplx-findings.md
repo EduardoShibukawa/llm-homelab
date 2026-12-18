@@ -74,3 +74,7 @@ Leitura: steady-state decode llmh já > MTPLX (1k). TTFT warm ~igual (1k). TTFT 
 
 ### Regra
 - Medir antes/depois (run_decode.py 1k/8k, 3 runs warmup). Não regredir decode. GPU em lock. Registrar em learnings.
+
+### Próximo (após TTFT)
+- [ ] Verificar compactação/gestão de contexto ponta-a-ponta (server + pi/agent): sem erro "acabou contexto"; estudar MTPLX/llama.cpp/mlx-lm.
+- [ ] Usar llmh como executor das specs do projeto (goal operacional).
