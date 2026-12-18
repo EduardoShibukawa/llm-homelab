@@ -1452,7 +1452,9 @@
       },
       "kind_class": "perf",
       "best_global_informational": 0.051409542,
-      "eps_note": "Emenda E8 (12-13): 1,25% deriva de máquina (A/B código idêntico)"
+      "eps_note": "Emenda E8 (12-13): 1,25% deriva de máquina (A/B código idêntico)",
+      "informational": true,
+      "informational_note": "Decisão do owner 2026-12-17 (IDXv): informativa; dominada por MetalContext::new (driver, 38-56 ms). Bloqueante passa a ser o open sem MetalContext::new (métrica nova a medir)."
     },
     {
       "direction": "max",
@@ -1674,7 +1676,9 @@
         }
       },
       "kind_class": "correctness",
-      "best_global_informational": 1.312351861275754
+      "best_global_informational": 1.312351861275754,
+      "informational": true,
+      "informational_note": "Decisão do owner 2026-12-17 (IDXv): razão absoluta sensível a clock (1,29-1,38); informativa. Bloqueante do V14 (d) passa a ser a razão novo/base na mesma janela (ABBA, N>=5, A/A<=1%)."
     },
     {
       "direction": "min",
@@ -1889,12 +1893,19 @@
       "scope": "machine",
       "by_machine": {
         "05f31e0b530b": {
-          "best": 2.1982758620689653,
-          "history": []
+          "best": 2.1610169491525424,
+          "history": [
+            {
+              "date": "2026-12-17T00:00",
+              "rebase": "Decisão do owner 2026-12-17 (IDXv): mudança numérica aceita da V17 (a2d07ad, chunk do prefill 512->1024); HEAD com chunk 512 reproduz 2,1983 com o mesmo hash; novo hash 9ab7d051a839be4c",
+              "from": 2.1982758620689653,
+              "to": 2.1610169491525424
+            }
+          ]
         }
       },
       "kind_class": "correctness",
-      "best_global_informational": 2.1982758620689653
+      "best_global_informational": 2.1610169491525424
     },
     {
       "direction": "max",

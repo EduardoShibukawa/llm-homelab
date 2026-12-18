@@ -69,3 +69,9 @@ Recomendações de um subagent de revisão (só leitura), aceitas integralmente 
 5. **1K 4 ULP:** medir de novo no HEAD (`idxg_long_mtp`, `LLMH_IDXG_PROMPT=decode_1k`); se continuar > 2 ULP, vira entrada de guarda no modelo da IDXm, sem afrouxar a E1(b). **idxb_sparse:** apertar o limiar do código de `< 1e-2` para `≤ 4e-3`.
 6. **Limpeza:** não adotar `panic="abort"`. `LLMH_MTP_ADAPTIVE` só sai depois de virar API de teste; `LLMH_SPEC_OVERLAP`, `LLMH_PLE_PREFETCH` e as flags de reversão IDX (`IDXK_SYNC_ROLLBACK`, `IDXM_LEGACY_QSA`, `IDXN_KERNELS`, `IDXO_CHAIN`, `IDXP_DRAFT_CHAIN`) saem na ARQ0d, mantendo as usadas por testes de identidade. O assert de tempo do micro-bench do `k_index` vai para um teste `#[ignore]` com lock, sem relaxar o limiar.
 7. **Ordem:** juiz IDXq e PIPE por padrão → decisões 2–5 aplicadas → ARQ0a (CPU) → ARQ0b (guardas de AC/lock/clock) → fatia de verificação (startup V9, bisseção tokens_per_step_thinking, 1K 4 ULP, memória) → IDXr → resto da T-ARQ (ARQ5 sem panic=abort; ARQ0d com a limpeza de flags).
+
+## 2026-12-17 — Decisões do owner sobre a IDXv
+1. `V15.spec.tokens_per_step_thinking`: re-baseline 2,1983 → 2,1610 (mudança numérica aceita da V17, `a2d07ad`; HEAD com chunk 512 reproduz 2,1983 com o mesmo hash). Mudança futura de chunk (IDXr) vira re-baseline explícito.
+2. `V9.metal.startup_s`: informativa (dominada por `MetalContext::new`, driver). Bloqueante nova: tempo do `open` sem `MetalContext::new`, a medir e baselinar numa fatia de GPU.
+3. V14 critério (d): bloqueio é a razão novo/base na mesma janela (ABBA, N ≥ 5, A/A ≤ 1%); `V14.verify3_over_decode1` e o teto 1,35 ficam informativos.
+4. PIPE (`LLMH_IDXP_PREFILL_PIPE`) ligado por padrão (decisão do coordenador na IDXv, 32K por ciclos com A/A ≤ 0,4%).
