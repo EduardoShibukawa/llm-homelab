@@ -1457,6 +1457,28 @@
       "informational_note": "Decisão do owner 2026-12-17 (IDXv): informativa; dominada por MetalContext::new (driver, 38-56 ms). Bloqueante passa a ser o open sem MetalContext::new (métrica nova a medir)."
     },
     {
+      "direction": "min",
+      "eps": 0.000984,
+      "file": "docs/tasks/TASK-003-artifacts/bench_V9.json",
+      "kind": "path",
+      "name": "V9.metal.open_excl_ctx_s",
+      "path": [
+        "metrics",
+        "V9.metal.open_excl_ctx_s"
+      ],
+      "scope": "machine",
+      "by_machine": {
+        "05f31e0b530b": {
+          "best": 0.038651875,
+          "history": []
+        }
+      },
+      "kind_class": "perf",
+      "best_global_informational": 0.038651875,
+      "eps_note": "IDXv2: A/A de código idêntico, 4 execuções N=7 (0,03865/0,03951/0,03903/0,03964 s; 1242-1347 MHz, AC); eps = amplitude (~2,5%)",
+      "note": "Decisão do owner 2026-12-17 (IDXv, item 2): bloqueante; MetalEngine::open_with_context sem MetalContext::new. Juiz IDXv2 PASS."
+    },
+    {
       "direction": "max",
       "eps": 0.6150214625989509,
       "file": "docs/tasks/TASK-003-artifacts/bench_V10.json",
@@ -1704,7 +1726,9 @@
         }
       },
       "kind_class": "correctness",
-      "best_global_informational": 19.7823335
+      "best_global_informational": 19.7823335,
+      "informational": true,
+      "informational_note": "Decisão do owner 2026-12-17 (DECISIONS.md, item 4): métrica de tempo dependente do clock; informativa, o bloqueio é o A/B novo/base na mesma janela (bench/tools/ab_v14d.py)."
     },
     {
       "direction": "min",
