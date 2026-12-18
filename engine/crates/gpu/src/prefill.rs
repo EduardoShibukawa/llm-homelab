@@ -75,6 +75,15 @@ pub const KERNEL_IDXN_GATHER_DUAL_V1_Q4: &str = "k_prefill_idxn_gather_dual_v1_q
 pub const KERNEL_IDXN_GATHER_DUAL_V1_Q8: &str = "k_prefill_idxn_gather_dual_v1_q8";
 pub const KERNEL_IDXN_GATHER_V1_Q4: &str = "k_prefill_idxn_gather_v1_q4";
 pub const KERNEL_IDXN_GATHER_V1_Q8: &str = "k_prefill_idxn_gather_v1_q8";
+pub const KERNEL_IDXR_GATHER_DUAL_BF16_Q4: &str = "k_prefill_idxr_gather_dual_bf16_q4";
+pub const KERNEL_IDXR_GATHER_DUAL_BF16_Q8: &str = "k_prefill_idxr_gather_dual_bf16_q8";
+pub const KERNEL_IDXR_GATHER_BF16_Q4: &str = "k_prefill_idxr_gather_bf16_q4";
+pub const KERNEL_IDXR_GATHER_BF16_Q8: &str = "k_prefill_idxr_gather_bf16_q8";
+pub const KERNEL_IDXR_F32_TO_BF16: &str = "k_prefill_idxr_f32_to_bf16";
+pub const KERNEL_IDXR_MOE_COMBINE_BF16: &str = "k_prefill_idxr_moe_combine_bf16";
+pub const KERNEL_IDXR_GDN_SCAN_L8: &str = "k_prefill_idxr_gdn_scan_l8";
+pub const KERNEL_IDXR_GDN_SCAN_L16: &str = "k_prefill_idxr_gdn_scan_l16";
+pub const KERNEL_IDXR_GDN_SCAN_L4: &str = "k_prefill_idxr_gdn_scan_l4";
 /// Linhas por tile dos kernels MoE v1 (simdgroups sem linhas válidas pulam o MMA).
 pub const IDXN_V1_BM: usize = 64;
 pub const KERNEL_IDXN_QMM_V1_Q4: &str = "k_prefill_idxn_qmm_v1_q4";
@@ -117,8 +126,119 @@ pub fn prefill_chunk() -> usize {
             .ok()
             .and_then(|raw| raw.trim().parse::<usize>().ok())
             .filter(|&rows| (MIN_BATCH_ROWS..=4096).contains(&rows))
+            .or_else(idxr::chunk_override)
             .unwrap_or(PREFILL_CHUNK)
     })
+}
+
+// ------------------------------------------------------------------ IDXr
+
+/// IDXr: alavancas experimentais do prefill em lote, cada uma atrás da sua
+/// flag (padrão desligado). Relidas a cada chunk junto com as flags IDXn
+/// (A/B no mesmo processo).
+/// - `LLMH_IDXR_MOE_BF16=1`: ativações dos experts em bf16 na memória (`x`
+///   convertido uma vez por camada, `hidden` e saída dos experts em bf16).
+///   Os valores são os mesmos do caminho f32 (o kernel já arredondava `x`
+///   para bf16 na carga, e `hidden`/saída já eram bf16 guardados em f32):
+///   bit a bit igual, só muda o tráfego de memória. Exige os kernels IDXn
+///   `moe_gate_up` e `moe_down`.
+/// - `LLMH_IDXR_GDN_SCAN=1`: scan GDN do prefill com várias colunas por
+///   simdgroup (16 lanes por coluna; `l8`/`l4` para comparação): árvore de
+///   somas local + 4 shuffles em vez de 2 `simd_sum` de 32 lanes. Reproduz a
+///   árvore xor do `simd_sum`: bit a bit igual (conferido no motor inteiro).
+/// - `LLMH_IDXR_CHUNK=1`: chunk do prefill de 2048 linhas (lido uma vez por
+///   processo em [`prefill_chunk`]; `LLMH_PREFILL_CHUNK` tem precedência).
+///   Não é bit a bit em prompts > 1024 + 127 tokens.
+pub mod idxr {
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    pub const MOE_BF16: u32 = 1 << 0;
+    pub const GDN_SCAN: u32 = 1 << 1;
+    const UNSET: u32 = u32::MAX;
+    static FLAGS: AtomicU32 = AtomicU32::new(UNSET);
+    /// Lanes por coluna do scan (`LLMH_IDXR_GDN_SCAN` = `1`/`l16`, `l8`, `l4`).
+    /// Perfil 8K (GPU, soma das 30 camadas × 8 chunks): base 451–460 ms,
+    /// l16 336–349 ms, l4 442 ms, l8 659–740 ms.
+    static SCAN_LPC: AtomicU32 = AtomicU32::new(16);
+    /// Simdgroups por threadgroup do scan (`LLMH_IDXR_GDN_TG`, padrão 4).
+    static SCAN_TG: AtomicU32 = AtomicU32::new(4);
+
+    fn on_env(name: &str) -> bool {
+        matches!(std::env::var(name).as_deref().map(str::trim), Ok("1") | Ok("on") | Ok("true"))
+    }
+
+    /// Relê `LLMH_IDXR_MOE_BF16` e `LLMH_IDXR_GDN_SCAN`.
+    pub fn refresh_flags() -> u32 {
+        let mut flags = 0;
+        if on_env("LLMH_IDXR_MOE_BF16") {
+            flags |= MOE_BF16;
+        }
+        let lpc = match std::env::var("LLMH_IDXR_GDN_SCAN").as_deref().map(str::trim) {
+            Ok("1") | Ok("on") | Ok("true") | Ok("l16") => Some(16),
+            Ok("l8") => Some(8),
+            Ok("l4") => Some(4),
+            _ => None,
+        };
+        if let Some(lpc) = lpc {
+            flags |= GDN_SCAN;
+            SCAN_LPC.store(lpc, Ordering::Relaxed);
+        }
+        let tg = std::env::var("LLMH_IDXR_GDN_TG")
+            .ok()
+            .and_then(|v| v.trim().parse::<u32>().ok())
+            .filter(|v| [1, 2, 4, 8].contains(v))
+            .unwrap_or(4);
+        SCAN_TG.store(tg, Ordering::Relaxed);
+        FLAGS.store(flags, Ordering::Relaxed);
+        flags
+    }
+
+    pub fn flags() -> u32 {
+        match FLAGS.load(Ordering::Relaxed) {
+            UNSET => refresh_flags(),
+            flags => flags,
+        }
+    }
+
+    pub fn on(bit: u32) -> bool {
+        flags() & bit != 0
+    }
+
+    /// `(kernel, lanes por coluna, simdgroups por threadgroup)` do scan IDXr.
+    pub fn scan_kernel() -> (&'static str, usize, usize) {
+        let tg = SCAN_TG.load(Ordering::Relaxed) as usize;
+        match SCAN_LPC.load(Ordering::Relaxed) {
+            8 => (super::KERNEL_IDXR_GDN_SCAN_L8, 8, tg),
+            4 => (super::KERNEL_IDXR_GDN_SCAN_L4, 4, tg),
+            _ => (super::KERNEL_IDXR_GDN_SCAN_L16, 16, tg),
+        }
+    }
+
+    /// Diagnóstico de memória: `(phys_footprint, pico)` do processo em bytes
+    /// (o mesmo número do `/usr/bin/footprint`).
+    pub fn phys_footprint() -> Option<(u64, u64)> {
+        let mut info = std::mem::MaybeUninit::<libc::rusage_info_v4>::zeroed();
+        // SAFETY: `info` tem o tamanho de `rusage_info_v4`, o que
+        // `RUSAGE_INFO_V4` pede; o kernel só escreve nele.
+        let rc = unsafe {
+            libc::proc_pid_rusage(
+                libc::getpid(),
+                libc::RUSAGE_INFO_V4,
+                info.as_mut_ptr() as *mut libc::rusage_info_t,
+            )
+        };
+        if rc != 0 {
+            return None;
+        }
+        // SAFETY: rc == 0, a estrutura foi preenchida.
+        let info = unsafe { info.assume_init() };
+        Some((info.ri_phys_footprint, info.ri_lifetime_max_phys_footprint))
+    }
+
+    /// Chunk pedido pela alavanca 3 (`LLMH_IDXR_CHUNK=1` -> 2048).
+    pub fn chunk_override() -> Option<usize> {
+        on_env("LLMH_IDXR_CHUNK").then_some(2048)
+    }
 }
 
 // ------------------------------------------------------------------ IDXn
@@ -173,10 +293,12 @@ pub mod idxn {
         })
     }
 
-    /// Relê `LLMH_IDXN_KERNELS` e devolve os bits ativos.
+    /// Relê `LLMH_IDXN_KERNELS` (e as flags `LLMH_IDXR_*`, ver
+    /// [`super::idxr`]) e devolve os bits ativos.
     pub fn refresh_flags() -> u32 {
         let flags = parse(std::env::var("LLMH_IDXN_KERNELS").ok().as_deref());
         FLAGS.store(flags, Ordering::Relaxed);
+        super::idxr::refresh_flags();
         flags
     }
 
@@ -1342,7 +1464,28 @@ pub fn gdn_layer(
     crate::blk_qsa::idxm_stage(rec, 0, rows, "gdn.conv_l2_gates")?;
     // Delta-rule scan: um dispatch, sem barreira global, sequencial em T.
     let y = slice_f32(&ws.y, 0, rows * GDN_VALUE_DIM)?;
-    if idxn::on(idxn::SCAN) {
+    if idxr::on(idxr::GDN_SCAN) {
+        // IDXr alavanca 2: várias colunas por simdgroup, árvore local + poucos
+        // shuffles (mesma árvore de somas do `simd_sum`).
+        let (kernel, lpc, sg_per_tg) = idxr::scan_kernel();
+        let simdgroups = GDN_VALUE_HEADS * GDN_HEAD_DIM / (32 / lpc);
+        ensure!(simdgroups % sg_per_tg == 0, "IDXr scan: grid");
+        rec.dispatch(
+            &PipelineKey::new(kernel),
+            &[
+                (q.buffer(), q.offset()),
+                (k.buffer(), k.offset()),
+                (v.buffer(), v.offset()),
+                (g.buffer(), g.offset()),
+                (beta.buffer(), beta.offset()),
+                (state.rec.buffer(), state.rec.offset()),
+                (y.buffer(), y.offset()),
+            ],
+            &[rows as u32],
+            7,
+            DispatchShape::linear(simdgroups / sg_per_tg, 32 * sg_per_tg),
+        )?;
+    } else if idxn::on(idxn::SCAN) {
         // IDXn: estado em registradores e entradas da próxima linha
         // antecipadas; bit a bit igual ao `k_gdn_recurrence` sem checkpoint.
         rec.dispatch(
@@ -1629,6 +1772,35 @@ pub fn idxn_gather_qmm_rhs_dual_v1(
     row_indices: &BufView,
     hidden_out: &BufView,
 ) -> Result<()> {
+    gather_dual_tiles(rec, gate_mat, up_mat, x, ws, row_indices, hidden_out, false)
+}
+
+/// IDXr: [`idxn_gather_qmm_rhs_dual_v1`] com `x` e `hidden_out` em bf16 na
+/// memória (mesmos valores: o kernel arredonda `x` para bf16 na carga e a
+/// saída já é bf16). Os buffers são lidos/escritos como `bfloat`.
+pub fn idxr_gather_qmm_rhs_dual_bf16(
+    rec: &mut Recorder<'_>,
+    gate_mat: &GatherMat,
+    up_mat: &GatherMat,
+    x_bf16: &BufView,
+    ws: &MoeWorkspace,
+    row_indices: &BufView,
+    hidden_bf16: &BufView,
+) -> Result<()> {
+    gather_dual_tiles(rec, gate_mat, up_mat, x_bf16, ws, row_indices, hidden_bf16, true)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn gather_dual_tiles(
+    rec: &mut Recorder<'_>,
+    gate_mat: &GatherMat,
+    up_mat: &GatherMat,
+    x: &BufView,
+    ws: &MoeWorkspace,
+    row_indices: &BufView,
+    hidden_out: &BufView,
+    bf16: bool,
+) -> Result<()> {
     ensure!(
         gate_mat.bits == up_mat.bits
             && gate_mat.input == up_mat.input
@@ -1639,10 +1811,12 @@ pub fn idxn_gather_qmm_rhs_dual_v1(
             && gate_mat.group_size % 8 == 0,
         "prefill: gate/up incompatíveis com o kernel IDXn v1"
     );
-    let kernel = match gate_mat.bits {
-        4 => KERNEL_IDXN_GATHER_DUAL_V1_Q4,
-        8 => KERNEL_IDXN_GATHER_DUAL_V1_Q8,
-        bits => return Err(anyhow!("prefill: bits {bits} não suportado")),
+    let kernel = match (gate_mat.bits, bf16) {
+        (4, false) => KERNEL_IDXN_GATHER_DUAL_V1_Q4,
+        (8, false) => KERNEL_IDXN_GATHER_DUAL_V1_Q8,
+        (4, true) => KERNEL_IDXR_GATHER_DUAL_BF16_Q4,
+        (8, true) => KERNEL_IDXR_GATHER_DUAL_BF16_Q8,
+        (bits, _) => return Err(anyhow!("prefill: bits {bits} não suportado")),
     };
     rec.dispatch(
         &PipelineKey::new(kernel),
@@ -1689,14 +1863,40 @@ pub fn idxn_gather_qmm_rhs_v1(
     ws: &MoeWorkspace,
     y: &BufView,
 ) -> Result<()> {
+    gather_tiles(rec, mat, x, row_indices, ws, y, false)
+}
+
+/// IDXr: [`idxn_gather_qmm_rhs_v1`] com `x` e `y` em bf16 na memória.
+pub fn idxr_gather_qmm_rhs_bf16(
+    rec: &mut Recorder<'_>,
+    mat: &GatherMat,
+    x_bf16: &BufView,
+    row_indices: &BufView,
+    ws: &MoeWorkspace,
+    y_bf16: &BufView,
+) -> Result<()> {
+    gather_tiles(rec, mat, x_bf16, row_indices, ws, y_bf16, true)
+}
+
+fn gather_tiles(
+    rec: &mut Recorder<'_>,
+    mat: &GatherMat,
+    x: &BufView,
+    row_indices: &BufView,
+    ws: &MoeWorkspace,
+    y: &BufView,
+    bf16: bool,
+) -> Result<()> {
     ensure!(
         mat.out % 128 == 0 && mat.input % 32 == 0 && mat.group_size % 8 == 0,
         "prefill: down incompatível com o kernel IDXn v1"
     );
-    let kernel = match mat.bits {
-        4 => KERNEL_IDXN_GATHER_V1_Q4,
-        8 => KERNEL_IDXN_GATHER_V1_Q8,
-        bits => return Err(anyhow!("prefill: bits {bits} não suportado")),
+    let kernel = match (mat.bits, bf16) {
+        (4, false) => KERNEL_IDXN_GATHER_V1_Q4,
+        (8, false) => KERNEL_IDXN_GATHER_V1_Q8,
+        (4, true) => KERNEL_IDXR_GATHER_BF16_Q4,
+        (8, true) => KERNEL_IDXR_GATHER_BF16_Q8,
+        (bits, _) => return Err(anyhow!("prefill: bits {bits} não suportado")),
     };
     rec.dispatch(
         &PipelineKey::new(kernel),
@@ -1799,10 +1999,32 @@ pub fn moe_layer_with_forced_indices(
     let hidden = slice_f32(&ws.hidden, 0, pairs * MOE_INTERMEDIATE)?;
     let idxn_gate_up = idxn::on(idxn::MOE_GATE_UP);
     let idxn_down = idxn::on(idxn::MOE_DOWN);
+    // IDXr alavanca 1: ativações dos experts em bf16 (bit a bit igual).
+    let bf16 = idxn_gate_up && idxn_down && idxr::on(idxr::MOE_BF16);
     if idxn_gate_up || idxn_down {
         idxn_build_moe_tiles(rec, ws)?;
     }
-    if idxn_gate_up {
+    if bf16 {
+        // `x_pairs` (pairs * MOE_HIDDEN f32, sem uso no prefill) guarda x em bf16.
+        ensure!((rows * MOE_HIDDEN) % 4 == 0, "IDXr: rows * hidden % 4");
+        let n4 = rows * MOE_HIDDEN / 4;
+        rec.dispatch(
+            &PipelineKey::new(KERNEL_IDXR_F32_TO_BF16),
+            &[(x.buffer(), x.offset()), (ws.x_pairs.buffer(), ws.x_pairs.offset())],
+            &[n4 as u32],
+            2,
+            DispatchShape::linear(n4.div_ceil(256), 256),
+        )?;
+        idxr_gather_qmm_rhs_dual_bf16(
+            rec,
+            &weights.expert_gate,
+            &weights.expert_up,
+            &ws.x_pairs,
+            ws,
+            &token_indices,
+            &hidden,
+        )?;
+    } else if idxn_gate_up {
         idxn_gather_qmm_rhs_dual_v1(
             rec,
             &weights.expert_gate,
@@ -1828,7 +2050,9 @@ pub fn moe_layer_with_forced_indices(
     // O down projeta as ativações ordenadas; os índices de token continuam
     // sendo os mesmos pares e só endereçam a saída, nunca a entrada.
     let expert_out = slice_f32(&ws.expert_out, 0, pairs * MOE_HIDDEN)?;
-    if idxn_down {
+    if bf16 {
+        idxr_gather_qmm_rhs_bf16(rec, &weights.expert_down, &hidden, &pair_indices, ws, &expert_out)?;
+    } else if idxn_down {
         idxn_gather_qmm_rhs_v1(rec, &weights.expert_down, &hidden, &pair_indices, ws, &expert_out)?;
     } else {
         gather_qmm_rhs_tiled(
@@ -1859,8 +2083,13 @@ pub fn moe_layer_with_forced_indices(
     k_elem::sigmoid(rec, &switch, &gain)?;
 
     crate::blk_qsa::idxm_stage(rec, 0, rows, "moe.shared")?;
+    let combine_key = if bf16 {
+        PipelineKey::new(KERNEL_IDXR_MOE_COMBINE_BF16)
+    } else {
+        moe_combine_key()
+    };
     rec.dispatch(
-        &moe_combine_key(),
+        &combine_key,
         &[
             (expert_out.buffer(), expert_out.offset()),
             (w_asc.buffer(), w_asc.offset()),
@@ -2407,6 +2636,125 @@ fn teacher_forced_layer_e7_impl(
         post_attn_hyper,
     })
 }
+
+/// IDXr: uma camada inteira (PLE, hc, atenção, hc, MoE com roteamento
+/// próprio, hc) sobre `ids.len()` linhas teacher-forced, executada em chunks
+/// de `chunk` linhas com o estado (GDN, KV da QSA densa, PLE) carregado entre
+/// eles, como no laço do prefill em lote. Serve para medir o efeito do
+/// tamanho do chunk por camada contra o oráculo f64. A QSA usa o caminho
+/// denso (até [`PREFILL_DENSE_MAX_KEYS`] chaves, igual ao esparso).
+#[allow(clippy::too_many_arguments)]
+pub fn idxr_layer_chunked(
+    ctx: &backend::MetalContext,
+    pipelines: &backend::PipelineCache,
+    cpu_pack: &Pack,
+    gpu_pack: &GpuPack,
+    layer_index: usize,
+    input: &[f32],
+    ids: &[u32],
+    chunk: usize,
+) -> Result<Vec<f32>> {
+    const FLAT: usize = HIDDEN_SIZE * 4;
+    let total = ids.len();
+    ensure!(
+        input.len() == total * FLAT && chunk >= MIN_BATCH_ROWS && total <= PREFILL_DENSE_MAX_KEYS,
+        "idxr_layer_chunked: shape inválido"
+    );
+    let mut arena = Arena::new(&ctx.device);
+    let mut scratch_arena = Arena::new(&ctx.device);
+    let mut ws = PrefillWorkspace::new(&mut arena, chunk.min(total))?;
+    let has_ple = gpu_pack
+        .tensor(&format!("language_model.model.layers.{layer_index}.ple.key_proj.weight"))
+        .is_some();
+    let is_qsa = gpu_pack
+        .tensor(&format!("language_model.model.layers.{layer_index}.self_attn.q_proj.weight"))
+        .is_some();
+    let attn_hc = HcWeights::open(gpu_pack, layer_index, true)?;
+    let mlp_hc = HcWeights::open(gpu_pack, layer_index, false)?;
+    let moe_w = MoeWeights::open(gpu_pack, layer_index)?;
+    let qsa_w = if is_qsa { Some(QsaWeights::open(gpu_pack, layer_index)?) } else { None };
+    let gdn_w = if is_qsa { None } else { Some(GdnWeights::open(gpu_pack, layer_index)?) };
+    let mut cache = if is_qsa {
+        Some(k_attn::KvCacheGpu::new(ctx, NUM_KV_HEADS, HEAD_DIM, total)?)
+    } else {
+        None
+    };
+    let state = GdnStateGpu::new(&mut arena)?;
+    let mut out = Vec::with_capacity(total * FLAT);
+    let mut r0 = 0usize;
+    while r0 < total {
+        let mut rows = chunk.min(total - r0);
+        if total - r0 - rows > 0 && total - r0 - rows < MIN_BATCH_ROWS {
+            rows = total - r0 - MIN_BATCH_ROWS;
+        }
+        let chunk_ids = &ids[r0..r0 + rows];
+        let mut hyper = slice_f32(&ws.hyper, 0, rows * FLAT)?;
+        hyper.fill_f32(&input[r0 * FLAT..(r0 + rows) * FLAT]);
+        let block_out = slice_f32(&ws.block_out, 0, rows * HIDDEN_SIZE)?;
+        let hc_outputs = HcOutputs {
+            mixed: slice_f32(&ws.hc_outputs.mixed, 0, rows * HIDDEN_SIZE)?,
+            inject: slice_f32(&ws.hc_outputs.inject, 0, rows * 4)?,
+        };
+        crate::prefill::idxn::refresh_flags();
+        let mut rec = Recorder::new(ctx, pipelines);
+        rec.begin_step()?;
+        if has_ple {
+            let ple_out = ple_layer(
+                &mut rec,
+                &mut scratch_arena,
+                cpu_pack,
+                gpu_pack,
+                layer_index,
+                &hyper,
+                chunk_ids,
+                &mut ws.ple_workspace,
+            )?;
+            k_elem::add_rp(&mut rec, &hyper, &ple_out, &hyper)?;
+        }
+        hc_read(&mut rec, &attn_hc, &hyper, &ws.hc_workspace, &hc_outputs, rows)?;
+        if let (Some(w), Some(cache)) = (qsa_w.as_ref(), cache.as_mut()) {
+            qsa_layer(
+                &mut rec,
+                w,
+                cache,
+                &hc_outputs.mixed,
+                &block_out,
+                &ws.qsa_workspace,
+                &ws.qmm_partials,
+                rows,
+            )?;
+        } else if let Some(w) = gdn_w.as_ref() {
+            gdn_layer(
+                &mut rec,
+                w,
+                &hc_outputs.mixed,
+                &block_out,
+                &state,
+                &ws.gdn_workspace,
+                &ws.qmm_partials,
+                rows,
+            )?;
+        }
+        hc_write(&mut rec, &hyper, &block_out, &hc_outputs.inject, &hyper, FLAT, HIDDEN_SIZE, 4)?;
+        hc_read(&mut rec, &mlp_hc, &hyper, &ws.hc_workspace, &hc_outputs, rows)?;
+        moe_layer(
+            &mut rec,
+            &moe_w,
+            &hc_outputs.mixed,
+            &block_out,
+            &ws.moe_workspace,
+            &ws.qmm_partials,
+            rows,
+        )?;
+        hc_write(&mut rec, &hyper, &block_out, &hc_outputs.inject, &hyper, FLAT, HIDDEN_SIZE, 4)?;
+        rec.commit_and_wait()?;
+        scratch_arena.reset();
+        out.extend_from_slice(&hyper.as_f32()[..rows * FLAT]);
+        r0 += rows;
+    }
+    Ok(out)
+}
+
 
 /// Prefill em lote avaliando os logits de **todas** as posições (usado pelo
 /// gate P3 da Emenda E1/E7 sobre todas as 156 posições, reutilizando exatamente

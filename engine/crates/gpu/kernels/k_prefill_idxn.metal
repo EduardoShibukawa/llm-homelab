@@ -113,10 +113,34 @@ inline void idxn_load_x8(
     }
 }
 
+/// IDXr: `x` já em bf16 (mesmo valor que `bfloat(float)` acima): 16 bytes.
+inline void idxn_load_x8(
+    device const bfloat* x, bool valid, uint src_row, uint K, uint k, threadgroup bfloat* dst) {
+    if (valid) {
+        const device bfloat* xp = x + size_t(src_row) * K + k;
+        *((threadgroup bfloat4*)(dst)) = *((device const bfloat4*)(xp));
+        *((threadgroup bfloat4*)(dst + 4u)) = *((device const bfloat4*)(xp + 4u));
+    } else {
+        *((threadgroup bfloat4*)(dst)) = bfloat4(0.0bf);
+        *((threadgroup bfloat4*)(dst + 4u)) = bfloat4(0.0bf);
+    }
+}
+
+/// Grava 4 valores bf16 do estágio como f32 (caminho IDXn) ou bf16 (IDXr).
+inline void idxn_store4(device float* dst, threadgroup const bfloat* src) {
+    *((device float4*)(dst)) = float4(float(src[0]), float(src[1]), float(src[2]), float(src[3]));
+}
+inline void idxn_store4(device bfloat* dst, threadgroup const bfloat* src) {
+    *((device bfloat4*)(dst)) = *((threadgroup const bfloat4*)(src));
+}
+
 /// Gate + up + SiLU(gate)·up, tile de até 64 linhas × 64 colunas de saída.
-template <uint BITS>
+/// `XT`/`OT`: float (IDXn) ou bfloat (IDXr, ativações em bf16 na memória;
+/// os valores são os mesmos, porque x é arredondado para bf16 na carga e a
+/// saída já é um bf16).
+template <uint BITS, typename XT, typename OT>
 inline void idxn_gather_dual_v1(
-    device const float* x,
+    device const XT* x,
     device const uint32_t* gate_weight,
     device const uint16_t* gate_scales,
     device const uint16_t* gate_biases,
@@ -128,7 +152,7 @@ inline void idxn_gather_dual_v1(
     device const uint32_t* counts,
     device const uint2* tiles,
     device const uint* tile_total,
-    device float* hidden_out,
+    device OT* hidden_out,
     threadgroup bfloat* sx,   // [64][IDXN_S]
     threadgroup bfloat* swg,  // [64][IDXN_S]; swg..swg+2*64*IDXN_S = estágio
     threadgroup bfloat* swu,  // [64][IDXN_S]
@@ -244,19 +268,18 @@ inline void idxn_gather_dual_v1(
     const uint out_row = tid / 4u;
     const uint out_col = (tid % 4u) * 16u;
     if (out_row < valid) {
-        device float* dst = hidden_out + size_t(offset + m0 + out_row) * N + n0 + out_col;
+        device OT* dst = hidden_out + size_t(offset + m0 + out_row) * N + n0 + out_col;
         threadgroup const bfloat* src = stage + out_row * IDXN_OS + out_col;
         #pragma unroll
         for (uint c = 0u; c < 16u; c += 4u) {
-            *((device float4*)(dst + c)) = float4(
-                float(src[c + 0u]), float(src[c + 1u]), float(src[c + 2u]), float(src[c + 3u]));
+            idxn_store4(dst + c, src + c);
         }
     }
 }
 
-#define IDXN_GATHER_DUAL_V1_KERNEL(NAME, BITS)                                    \
+#define IDXN_GATHER_DUAL_V1_KERNEL(NAME, BITS, XT, OT)                            \
 kernel void NAME(                                                                 \
-    device const float* x [[buffer(0)]],                                          \
+    device const XT* x [[buffer(0)]],                                             \
     device const uint32_t* gate_weight [[buffer(1)]],                             \
     device const uint16_t* gate_scales [[buffer(2)]],                             \
     device const uint16_t* gate_biases [[buffer(3)]],                             \
@@ -268,7 +291,7 @@ kernel void NAME(                                                               
     device const uint32_t* counts [[buffer(9)]],                                  \
     device const uint2* tiles [[buffer(10)]],                                     \
     device const uint* tile_total [[buffer(11)]],                                 \
-    device float* hidden_out [[buffer(12)]],                                      \
+    device OT* hidden_out [[buffer(12)]],                                         \
     constant uint& K [[buffer(13)]],                                              \
     constant uint& N [[buffer(14)]],                                              \
     constant uint& GS [[buffer(15)]],                                             \
@@ -276,22 +299,24 @@ kernel void NAME(                                                               
     uint3 tid [[thread_position_in_threadgroup]]) {                               \
     threadgroup bfloat sx[IDXN_BM * IDXN_S];                                      \
     threadgroup bfloat sw[2 * 64 * IDXN_S];                                       \
-    idxn_gather_dual_v1<BITS>(                                                    \
+    idxn_gather_dual_v1<BITS, XT, OT>(                                            \
         x, gate_weight, gate_scales, gate_biases,                                 \
         up_weight, up_scales, up_biases,                                          \
         token_indices, offsets, counts, tiles, tile_total, hidden_out,            \
         sx, sw, sw + 64 * IDXN_S, K, N, GS, tgid, tid.x);                         \
 }
 
-IDXN_GATHER_DUAL_V1_KERNEL(k_prefill_idxn_gather_dual_v1_q4, 4u)
-IDXN_GATHER_DUAL_V1_KERNEL(k_prefill_idxn_gather_dual_v1_q8, 8u)
+IDXN_GATHER_DUAL_V1_KERNEL(k_prefill_idxn_gather_dual_v1_q4, 4u, float, float)
+IDXN_GATHER_DUAL_V1_KERNEL(k_prefill_idxn_gather_dual_v1_q8, 8u, float, float)
+IDXN_GATHER_DUAL_V1_KERNEL(k_prefill_idxr_gather_dual_bf16_q4, 4u, bfloat, bfloat)
+IDXN_GATHER_DUAL_V1_KERNEL(k_prefill_idxr_gather_dual_bf16_q8, 8u, bfloat, bfloat)
 #undef IDXN_GATHER_DUAL_V1_KERNEL
 
 /// `gather_qmm_rhs` (down), tile de até 64 linhas × 128 colunas, 8 simdgroups
-/// 4x2 com 16 linhas × 64 colunas cada.
-template <uint BITS>
+/// 4x2 com 16 linhas × 64 colunas cada. `XT`/`OT` como no gate/up.
+template <uint BITS, typename XT, typename OT>
 inline void idxn_gather_v1(
-    device const float* x,
+    device const XT* x,
     device const uint32_t* weight,
     device const uint16_t* scales,
     device const uint16_t* biases,
@@ -300,7 +325,7 @@ inline void idxn_gather_v1(
     device const uint32_t* counts,
     device const uint2* tiles,
     device const uint* tile_total,
-    device float* y,
+    device OT* y,
     threadgroup bfloat* sx,   // [64][IDXN_S]
     threadgroup bfloat* sw,   // [128][IDXN_S]; também estágio [64][128 + 8]
     uint K,
@@ -396,19 +421,18 @@ inline void idxn_gather_v1(
     const uint out_row = tid / 4u;
     const uint out_col = (tid % 4u) * 32u;
     if (out_row < valid) {
-        device float* dst = y + size_t(offset + m0 + out_row) * N + n0 + out_col;
+        device OT* dst = y + size_t(offset + m0 + out_row) * N + n0 + out_col;
         threadgroup const bfloat* s = stage + out_row * OS + out_col;
         #pragma unroll
         for (uint c = 0u; c < 32u; c += 4u) {
-            *((device float4*)(dst + c)) = float4(
-                float(s[c + 0u]), float(s[c + 1u]), float(s[c + 2u]), float(s[c + 3u]));
+            idxn_store4(dst + c, s + c);
         }
     }
 }
 
-#define IDXN_GATHER_V1_KERNEL(NAME, BITS)                                         \
+#define IDXN_GATHER_V1_KERNEL(NAME, BITS, XT, OT)                                 \
 kernel void NAME(                                                                 \
-    device const float* x [[buffer(0)]],                                          \
+    device const XT* x [[buffer(0)]],                                             \
     device const uint32_t* weight [[buffer(1)]],                                  \
     device const uint16_t* scales [[buffer(2)]],                                  \
     device const uint16_t* biases [[buffer(3)]],                                  \
@@ -417,20 +441,22 @@ kernel void NAME(                                                               
     device const uint32_t* counts [[buffer(6)]],                                  \
     device const uint2* tiles [[buffer(7)]],                                      \
     device const uint* tile_total [[buffer(8)]],                                  \
-    device float* y [[buffer(9)]],                                                \
+    device OT* y [[buffer(9)]],                                                   \
     constant uint& K [[buffer(10)]],                                              \
     constant uint& N [[buffer(11)]],                                              \
     constant uint& GS [[buffer(12)]],                                             \
     uint3 tgid [[threadgroup_position_in_grid]],                                  \
     uint3 tid [[thread_position_in_threadgroup]]) {                               \
     threadgroup bfloat smem[64 * (128 + 8)]; /* >= 64*IDXN_S + 128*IDXN_S */     \
-    idxn_gather_v1<BITS>(                                                         \
+    idxn_gather_v1<BITS, XT, OT>(                                                 \
         x, weight, scales, biases, token_indices, offsets, counts, tiles,         \
         tile_total, y, smem, smem + 64 * IDXN_S, K, N, GS, tgid, tid.x);          \
 }
 
-IDXN_GATHER_V1_KERNEL(k_prefill_idxn_gather_v1_q4, 4u)
-IDXN_GATHER_V1_KERNEL(k_prefill_idxn_gather_v1_q8, 8u)
+IDXN_GATHER_V1_KERNEL(k_prefill_idxn_gather_v1_q4, 4u, float, float)
+IDXN_GATHER_V1_KERNEL(k_prefill_idxn_gather_v1_q8, 8u, float, float)
+IDXN_GATHER_V1_KERNEL(k_prefill_idxr_gather_bf16_q4, 4u, bfloat, bfloat)
+IDXN_GATHER_V1_KERNEL(k_prefill_idxr_gather_bf16_q8, 8u, bfloat, bfloat)
 #undef IDXN_GATHER_V1_KERNEL
 
 // ------------------------------------------------ qmm denso v1 (BM = 128)
@@ -1321,3 +1347,199 @@ kernel void k_prefill_idxn_gdn_conv_state(
             : qkv[(source - (GDN_CONV_KERNEL - 1u)) * GDN_CONV_DIM + channel];
     }
 }
+
+// ------------------------------------------- IDXr: ativações bf16 no MoE
+
+/// `x` (f32) -> bf16, `bfloat(float)` (RNE), o mesmo arredondamento que a
+/// carga de `x` dentro dos kernels IDXn faz. 4 elementos por thread.
+kernel void k_prefill_idxr_f32_to_bf16(
+    device const float* x [[buffer(0)]],
+    device bfloat* y [[buffer(1)]],
+    constant uint& n4 [[buffer(2)]],
+    uint gid [[thread_position_in_grid]]) {
+    if (gid >= n4) return;
+    const float4 v = ((device const float4*)x)[gid];
+    ((device bfloat4*)y)[gid] = bfloat4(bfloat(v.x), bfloat(v.y), bfloat(v.z), bfloat(v.w));
+}
+
+/// `k_prefill_moe_combine` com as saídas dos experts em bf16 (o valor é o
+/// mesmo `float(bfloat(acc))` que o caminho f32 grava).
+kernel void k_prefill_idxr_moe_combine_bf16(
+    device const bfloat* experts [[buffer(0)]],
+    device const float* weights [[buffer(1)]],
+    device const uint32_t* sorted_pos [[buffer(2)]],
+    device const float* shared [[buffer(3)]],
+    device const float* gain [[buffer(4)]],
+    device float* y [[buffer(5)]],
+    constant uint& top_k [[buffer(6)]],
+    constant uint& hidden [[buffer(7)]],
+    constant uint& rows [[buffer(8)]],
+    uint tid [[thread_position_in_grid]]) {
+    const uint output = tid / hidden;
+    const uint column = tid % hidden;
+    if (output >= rows) return;
+
+    float accumulator = 0.0f;
+    for (uint slot = 0u; slot < top_k; ++slot) {
+        const uint pair = sorted_pos[output * top_k + slot];
+        const float term = prefill_round_bf16(
+            weights[output * top_k + slot] * float(experts[size_t(pair) * hidden + column]));
+        accumulator = prefill_round_bf16(accumulator + term);
+    }
+    const float shared_term = prefill_round_bf16(
+        gain[output] * shared[size_t(output) * hidden + column]);
+    y[size_t(output) * hidden + column] = prefill_round_bf16(accumulator + shared_term);
+}
+
+// ------------------------------- IDXr: scan GDN do prefill em blocos de lanes
+
+/// Scan GDN com `32 / LPC` colunas `(head, dv)` por simdgroup e `LPC` lanes
+/// por coluna (`EPL = 128 / LPC` elementos do estado por lane). Em vez de duas
+/// `simd_sum` de 32 lanes por linha (10 shuffles), cada lane soma os seus
+/// grupos de 4 elementos numa árvore local e só `log2(LPC)` shuffles cruzam
+/// lanes. A árvore reproduz a borboleta xor 1, 2, 4, 8, 16 do `simd_sum`
+/// (achado da IDXq: `simd_sum` == borboleta xor no M3 Max): o grupo `j` da
+/// lane `l` é a antiga lane `l * NG + j`, os níveis xor 1..NG/2 viram somas
+/// locais em pares e os demais viram `simd_shuffle_xor` 1..LPC/2. Cada soma
+/// tem os mesmos operandos na mesma ordem (a adição é comutativa), então a
+/// saída deve ser bit a bit igual ao `k_prefill_idxn_gdn_scan`; o teste de
+/// identidade do motor confere.
+template <uint LPC>
+inline float idxr_lane_tree(thread const float* c) {
+    constexpr uint NG = GDN_HEAD_DIM / LPC / 4u;
+    if (NG == 1u) {
+        return c[0];
+    } else if (NG == 2u) {
+        return c[0] + c[1];
+    } else if (NG == 4u) {
+        return (c[0] + c[1]) + (c[2] + c[3]);
+    } else {
+        return ((c[0] + c[1]) + (c[2] + c[3])) + ((c[4] + c[5]) + (c[6] + c[7]));
+    }
+}
+
+template <uint LPC>
+inline float idxr_cross_sum(float r) {
+    #pragma unroll
+    for (uint m = 1u; m < LPC; m <<= 1u) {
+        r = r + simd_shuffle_xor(r, ushort(m));
+    }
+    return r;
+}
+
+template <uint LPC>
+inline void idxr_gdn_scan(
+    device const float* q,
+    device const float* k,
+    device const float* v,
+    device const float* g,
+    device const float* beta,
+    device float* state,
+    device float* y,
+    uint rows,
+    uint simd_global,
+    uint lane) {
+    constexpr uint EPL = GDN_HEAD_DIM / LPC;
+    constexpr uint NG = EPL / 4u;
+    constexpr uint CPS = 32u / LPC;
+    const uint sub = lane / LPC;
+    const uint l = lane % LPC;
+    const uint column = simd_global * CPS + sub;     // (head, dv); CPS | 128
+    const uint head = column / GDN_HEAD_DIM;
+    const uint dv = column % GDN_HEAD_DIM;
+    const uint qk_head = head / 2u;
+    const uint start = l * EPL;
+    const uint state_base = (head * GDN_HEAD_DIM + dv) * GDN_HEAD_DIM + start;
+
+    float4 s[NG];
+    #pragma unroll
+    for (uint j = 0u; j < NG; ++j) {
+        s[j] = *((device const float4*)(state + state_base + 4u * j));
+    }
+    if (rows == 0u) return;
+
+    float4 kk[NG];
+    float4 qq[NG];
+    const uint qk0 = qk_head * GDN_HEAD_DIM + start;
+    #pragma unroll
+    for (uint j = 0u; j < NG; ++j) {
+        kk[j] = *((device const float4*)(k + qk0 + 4u * j));
+        qq[j] = *((device const float4*)(q + qk0 + 4u * j));
+    }
+    float decay = g[head];
+    float b = beta[head];
+    float vv = v[head * GDN_HEAD_DIM + dv];
+    for (uint row = 0u; row < rows; ++row) {
+        const uint nrow = min(row + 1u, rows - 1u);
+        const uint nqk = nrow * GDN_KEY_DIM + qk0;
+        float4 nk[NG];
+        float4 nq[NG];
+        #pragma unroll
+        for (uint j = 0u; j < NG; ++j) {
+            nk[j] = *((device const float4*)(k + nqk + 4u * j));
+            nq[j] = *((device const float4*)(q + nqk + 4u * j));
+        }
+        const float ndecay = g[nrow * GDN_VALUE_HEADS + head];
+        const float nb = beta[nrow * GDN_VALUE_HEADS + head];
+        const float nv = v[nrow * GDN_VALUE_DIM + head * GDN_HEAD_DIM + dv];
+
+        float c[NG];
+        #pragma unroll
+        for (uint j = 0u; j < NG; ++j) {
+            float kv = 0.0f;
+            s[j][0] = s[j][0] * decay; kv = fma(s[j][0], kk[j][0], kv);
+            s[j][1] = s[j][1] * decay; kv = fma(s[j][1], kk[j][1], kv);
+            s[j][2] = s[j][2] * decay; kv = fma(s[j][2], kk[j][2], kv);
+            s[j][3] = s[j][3] * decay; kv = fma(s[j][3], kk[j][3], kv);
+            c[j] = kv;
+        }
+        const float kv_sum = idxr_cross_sum<LPC>(idxr_lane_tree<LPC>(c));
+        const float delta = (vv - kv_sum) * b;
+        #pragma unroll
+        for (uint j = 0u; j < NG; ++j) {
+            float out = 0.0f;
+            s[j][0] = fma(kk[j][0], delta, s[j][0]); out = fma(s[j][0], qq[j][0], out);
+            s[j][1] = fma(kk[j][1], delta, s[j][1]); out = fma(s[j][1], qq[j][1], out);
+            s[j][2] = fma(kk[j][2], delta, s[j][2]); out = fma(s[j][2], qq[j][2], out);
+            s[j][3] = fma(kk[j][3], delta, s[j][3]); out = fma(s[j][3], qq[j][3], out);
+            c[j] = out;
+        }
+        const float o = idxr_cross_sum<LPC>(idxr_lane_tree<LPC>(c));
+        if (l == 0u) {
+            y[row * GDN_VALUE_DIM + head * GDN_HEAD_DIM + dv] = gdn_round_bf16(o);
+        }
+        #pragma unroll
+        for (uint j = 0u; j < NG; ++j) {
+            kk[j] = nk[j];
+            qq[j] = nq[j];
+        }
+        decay = ndecay; b = nb; vv = nv;
+    }
+    #pragma unroll
+    for (uint j = 0u; j < NG; ++j) {
+        *((device float4*)(state + state_base + 4u * j)) = s[j];
+    }
+}
+
+#define IDXR_GDN_SCAN_KERNEL(NAME, LPC)                                           \
+kernel void NAME(                                                                 \
+    device const float* q       [[buffer(0)]],                                    \
+    device const float* k       [[buffer(1)]],                                    \
+    device const float* v       [[buffer(2)]],                                    \
+    device const float* g       [[buffer(3)]],                                    \
+    device const float* beta    [[buffer(4)]],                                    \
+    device float*       state   [[buffer(5)]],                                    \
+    device float*       y       [[buffer(6)]],                                    \
+    constant uint&      rows    [[buffer(7)]],                                    \
+    uint tgid [[threadgroup_position_in_grid]],                                   \
+    uint sg_index [[simdgroup_index_in_threadgroup]],                             \
+    uint sg_count [[simdgroups_per_threadgroup]],                                 \
+    uint lane [[thread_index_in_simdgroup]]) {                                    \
+    idxr_gdn_scan<LPC>(q, k, v, g, beta, state, y, rows,                          \
+                       tgid * sg_count + sg_index, lane);                         \
+}
+
+IDXR_GDN_SCAN_KERNEL(k_prefill_idxr_gdn_scan_l8, 8u)
+IDXR_GDN_SCAN_KERNEL(k_prefill_idxr_gdn_scan_l16, 16u)
+IDXR_GDN_SCAN_KERNEL(k_prefill_idxr_gdn_scan_l4, 4u)
+#undef IDXR_GDN_SCAN_KERNEL

@@ -1,0 +1,44 @@
+{
+  "proposals": [
+    {
+      "name": "V15.spec.tokens_per_step_thinking",
+      "action": "re-baseline (só se o owner ligar LLMH_IDXR_CHUNK por padrão)",
+      "current_best": 2.16102,
+      "proposed_best": 2.2767857143,
+      "evidence": "idxv_tps_thinking_probe na bateria IDXr com LLMH_IDXR_MOE_BF16=1 LLMH_IDXR_GDN_SCAN=1 LLMH_IDXR_CHUNK=1: tokens_per_step=2.2767857143 steps=112 drafted=223 accepted=143 tokens=256 hash=0521cc96a1684870 (chunk 1024: 2.1610169492, hash 9ab7d051a839be4c). Log /tmp/idxr/gates/idxr_on_v15_spec.log.",
+      "cause": "mudança numérica do chunk 2048 (kernels escolhidos por M: split-k do qmm e kernel denso); as flags 1 e 2 são bit a bit. Mesmo processo: V15.spec.tokens_per_step_off 2.257 -> 2.383.",
+      "note": "Decisão do owner 2026-12-17 (IDXv, item 1): mudança de chunk vira re-baseline explícito. Não editado em ratchet.json."
+    }
+  ],
+  "informative": {
+    "IDXr.inprocess_8k_ratio_moe_bf16": 0.9895,
+    "IDXr.inprocess_8k_ratio_gdn_scan_l16": 0.9843,
+    "IDXr.inprocess_8k_ratio_l12": 0.9738,
+    "IDXr.inprocess_32k_ratio_l12": 0.9638,
+    "IDXr.inprocess_8k_aa": 1.0001,
+    "IDXr.server_ttft_8k_all_s": 7.037,
+    "IDXr.server_ttft_32k_all_s": 29.125,
+    "IDXr.server_ttft_8k_base_s": 7.478,
+    "IDXr.server_ttft_32k_base_s": 30.901,
+    "IDXr.server_ttft_8k_ratio_all": 0.941,
+    "IDXr.server_ttft_32k_ratio_all": 0.9425,
+    "IDXr.server_ttft_8k_mtplx_s": 6.16,
+    "IDXr.server_aa_8k": 1.0008,
+    "IDXr.server_peak_32k_gb_chunk1024": 16.0,
+    "IDXr.server_peak_32k_gb_chunk2048": 7.1,
+    "IDXr.scan_stage_8k_ms_base": 455.8,
+    "IDXr.scan_stage_8k_ms_l16": 343.5,
+    "IDXr.tf_c2048_over_c1024_rel_l2_median": 0.914,
+    "IDXr.tf_c2048_over_c1024_rel_l2_max": 0.965,
+    "clock_mhz_server_valid": "1366-1380 (1K/8K), 1276-1294 (32K)",
+    "source": "docs/benchmarks/2026-12-18-idxr-prefill.md; brutos /tmp/idxr/"
+  },
+  "hashes_flags_on": {
+    "flags": "LLMH_IDXR_MOE_BF16=1 LLMH_IDXR_GDN_SCAN=1 LLMH_IDXR_CHUNK=1",
+    "idxk_spec_identity": "f3fdf74321a79fb7 (igual)",
+    "idxk_spec_identity_legacy": "78efbe36f8e3ef38 (novo; só pelo chunk: com MOE_BF16+GDN_SCAN sem chunk fica 56e71f8c2d52a7a1)",
+    "idxj_verify_identity": "f33bb1fa13d4e76b (igual)",
+    "idxj_verify_identity_legacy": "b95de5c0ea1713b7 (novo; base f04a2a63e7bba900)",
+    "v15_tps_thinking_hash": "0521cc96a1684870 (base 9ab7d051a839be4c)"
+  }
+}

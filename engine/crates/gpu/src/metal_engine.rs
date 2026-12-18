@@ -1471,11 +1471,15 @@ impl MetalEngine {
         let mut stats = stats;
         stats.commit_wait_ns += wait_ns;
         if trace {
+            // IDXr: pico de memória por chunk (diagnóstico do chunk 1024 em 32K).
+            let (fp, fp_peak) = crate::prefill::idxr::phys_footprint().unwrap_or((0, 0));
             eprintln!(
-                "V17 chunk rows={rows} encode={:.1}ms wall={:.1}ms gpu={:.1}ms",
+                "V17 chunk rows={rows} encode={:.1}ms wall={:.1}ms gpu={:.1}ms footprint={:.3}GiB peak={:.3}GiB",
                 encode_s * 1e3,
                 chunk_started.elapsed().as_secs_f64() * 1e3,
-                gpu_s.unwrap_or(0.0) * 1e3
+                gpu_s.unwrap_or(0.0) * 1e3,
+                fp as f64 / (1u64 << 30) as f64,
+                fp_peak as f64 / (1u64 << 30) as f64
             );
         }
         self.last_stats = stats;
