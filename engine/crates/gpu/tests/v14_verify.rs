@@ -25,8 +25,9 @@ const DECODE_BENCH_STEPS: usize = 16;
 const VERIFY_BENCH_WINDOWS: usize = 12;
 const ROLLBACK_BENCH_WINDOWS: usize = 12;
 /// Criterion (d) (owner decision 2026-12-17, item 4): paired ratio
-/// verify(3)/decode(1) measured alternately in the same process, so both
-/// sides see the same clock. `PAIRED_N` pairs (>= 5), each pair a block of
+/// verify(3)/decode(1) measured alternately in the same process (paired in
+/// the same process, still clock-sensitive: it rises in low-clock windows;
+/// the blocking check is new/base via `bench/tools/ab_v14d.py`). `PAIRED_N` pairs (>= 5), each pair a block of
 /// `PAIRED_BLOCK` decode steps and `PAIRED_BLOCK` verify(3) windows; the
 /// order inside a pair alternates (ABBA) to cancel drift.
 const PAIRED_N: usize = 8;
@@ -1115,9 +1116,11 @@ fn v14_verify_gate() -> Result<()> {
     let crit_b_ok = !r0.criterion_b.is_empty() && r0.criterion_b.iter().all(|c| c.pass);
     let mtp_ok = r0.mtp_rollback.as_ref().map_or(false, |m| m.pass);
     let det_ok = r0.determinism_r3_bit_identical;
-    // Criterion (d): paired same-process ratio (clock-independent), with the
-    // old absolute limit as its ceiling. The unpaired ratio stays informative.
-    let crit_d_ok = verify3_over_decode1_paired <= VERIFY3_OVER_DECODE1_LIMIT;
+    // Criterion (d) (owner decision 2026-12-17 on IDXv, item 3): the blocking
+    // check is the new/base ratio of `V14.verify3_over_decode1_paired` in the
+    // same window (`bench/tools/ab_v14d.py`, ABBA, N >= 5, A/A <= 1%). The
+    // 1.35 ceiling is informative: recorded in the JSON, never fails here.
+    let crit_d_ceiling_ok = verify3_over_decode1_paired <= VERIFY3_OVER_DECODE1_LIMIT;
     let ac_ok = runs.iter().all(|r| r.on_ac);
 
     let u2 = r0
@@ -1206,10 +1209,12 @@ fn v14_verify_gate() -> Result<()> {
             "V14.unique_experts_r4": u4,
         },
         "criterion_d_limit": VERIFY3_OVER_DECODE1_LIMIT,
+        "criterion_d_limit_informative": true,
         "criterion_d_metric": "V14.verify3_over_decode1_paired",
         "criterion_d_paired_n": PAIRED_N,
         "criterion_d_paired_block": PAIRED_BLOCK,
-        "criterion_d_pass": crit_d_ok,
+        "criterion_d_ceiling_pass": crit_d_ceiling_ok,
+        "criterion_d_blocking": "bench/tools/ab_v14d.py: new/base of V14.verify3_over_decode1_paired <= 1.01 with A/A <= 1% (ABBA, N >= 5 per arm, same window)",
         "unique_experts_decode_1k": r0.unique_experts,
         "perf_decode_1k_diag": r0.perf_decode_1k_diag,
         "per_process": runs.iter().map(|r| json!({
@@ -1270,16 +1275,53 @@ fn v14_verify_gate() -> Result<()> {
     )?;
 
     println!(
-        "\n=== V14 SUMMARY (median N={PROCESSES}, AC={ac_ok}) ===\n  decode(1)={decode1_wall_ms:.3}ms (gpu {decode1_gpu_ms:.3}ms)\n  verify(2)={verify2_wall_ms:.3}ms verify(3)={verify3_wall_ms:.3}ms (gpu {verify3_gpu_ms:.3}ms) verify(4)={verify4_wall_ms:.3}ms\n  verify(3)/decode(1)={verify3_over_decode1:.4}x (gpu {verify3_over_decode1_gpu:.4}x, informative)\n  paired verify(3)/decode(1)={verify3_over_decode1_paired:.4}x (N={PAIRED_N}, limit <= {VERIFY3_OVER_DECODE1_LIMIT}x)\n  rollback={rollback_ms:.3}ms\n  U(2)={u2:.2} U(3)={u3:.2} U(4)={u4:.2}\n  Crit(a)={crit_a_ok} Crit(b)={crit_b_ok} MTP={mtp_ok} Det={det_ok} Crit(d)={crit_d_ok}"
+        "\n=== V14 SUMMARY (median N={PROCESSES}, AC={ac_ok}) ===\n  decode(1)={decode1_wall_ms:.3}ms (gpu {decode1_gpu_ms:.3}ms)\n  verify(2)={verify2_wall_ms:.3}ms verify(3)={verify3_wall_ms:.3}ms (gpu {verify3_gpu_ms:.3}ms) verify(4)={verify4_wall_ms:.3}ms\n  verify(3)/decode(1)={verify3_over_decode1:.4}x (gpu {verify3_over_decode1_gpu:.4}x, informative)\n  paired verify(3)/decode(1)={verify3_over_decode1_paired:.4}x (N={PAIRED_N}, informative ceiling {VERIFY3_OVER_DECODE1_LIMIT}x)\n  rollback={rollback_ms:.3}ms\n  U(2)={u2:.2} U(3)={u3:.2} U(4)={u4:.2}\n  Crit(a)={crit_a_ok} Crit(b)={crit_b_ok} MTP={mtp_ok} Det={det_ok} Crit(d) ceiling (informative)={crit_d_ceiling_ok}; blocking (d) = bench/tools/ab_v14d.py"
     );
 
     ensure!(crit_a_ok, "Criterion (a) failed");
     ensure!(crit_b_ok, "Criterion (b) failed");
     ensure!(mtp_ok, "MTP cache rollback failed");
     ensure!(det_ok, "verify(3) determinism failed");
-    ensure!(
-        crit_d_ok,
-        "Criterion (d) failed: paired verify(3)/decode(1) = {verify3_over_decode1_paired:.4} > {VERIFY3_OVER_DECODE1_LIMIT}"
-    );
+    if !crit_d_ceiling_ok {
+        println!(
+            "  NOTE: paired verify(3)/decode(1) = {verify3_over_decode1_paired:.4} > {VERIFY3_OVER_DECODE1_LIMIT} (informative; run bench/tools/ab_v14d.py for the blocking new/base check)"
+        );
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// IDXv2: one paired-ratio sample per process, for `bench/tools/ab_v14d.py`.
+// Same engine setup and `run_paired_ratio` as the gate child (P3), without
+// the parity criteria and without writing repo artifacts. Only uses
+// `MetalEngine::open`, so this file also builds against older base commits.
+// ---------------------------------------------------------------------------
+
+const PROBE_OUT_ENV: &str = "LLMH_V14_PROBE_OUT";
+
+#[test]
+#[ignore = "GPU timing probe for bench/tools/ab_v14d.py (lockf, release, AC)"]
+fn v14_paired_probe() -> Result<()> {
+    let guard = bench_guard()?;
+    let p3 = read_ids(&dumps_path()?.join("P3/ids.npy"))?;
+    let mut engine = MetalEngine::open(pack_path()?)?;
+    engine.prepare_verify()?;
+    // Same order as the gate child: the unpaired sample warms the engine first.
+    let perf_p3 = run_perf_sample(&mut engine, &p3)?;
+    let paired = run_paired_ratio(&mut engine, &p3)?;
+    let doc = json!({
+        "metric": "V14.verify3_over_decode1_paired",
+        "value": paired.median_ratio,
+        "paired_n": PAIRED_N,
+        "paired_block": PAIRED_BLOCK,
+        "pairs": paired.pairs,
+        "unpaired_verify3_over_decode1": perf_p3.verify3_over_decode1,
+        "power": guard.power,
+        "valid": guard.valid,
+    });
+    println!("V14_PAIRED_PROBE {}", serde_json::to_string(&doc)?);
+    if let Some(out) = std::env::var_os(PROBE_OUT_ENV) {
+        fs::write(out, serde_json::to_vec_pretty(&doc)?)?;
+    }
     Ok(())
 }

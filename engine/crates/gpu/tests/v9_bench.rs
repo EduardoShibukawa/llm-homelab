@@ -32,6 +32,13 @@ struct RunMeasurement {
     repetition: usize,
     prompt_tokens: usize,
     startup_s: f64,
+    /// IDXv2: `MetalContext::new` alone (driver-bound, informative).
+    #[serde(default)]
+    ctx_new_s: f64,
+    /// IDXv2 (owner decision 2026-12-17, item 2): `MetalEngine::open` without
+    /// `MetalContext::new` (`open_with_context`). Blocking metric.
+    #[serde(default)]
+    open_excl_ctx_s: f64,
     prefill_s: f64,
     prefill_tok_s_p3: f64,
     warmup_decode_s: f64,
@@ -117,9 +124,17 @@ fn run_child() -> Result<()> {
     let ac = guard.is_ac();
     let ids = read_p3_ids()?;
 
-    let startup_started = Instant::now();
-    let mut engine = MetalEngine::open(pack_path()?)?;
-    let startup_s = startup_started.elapsed().as_secs_f64();
+    // `MetalEngine::open` == `MetalContext::new` + `open_with_context`; the
+    // two stages are timed separately and `startup_s` is their sum (same
+    // region as before IDXv2).
+    let pack = pack_path()?;
+    let ctx_started = Instant::now();
+    let ctx = gpu::MetalContext::new()?;
+    let ctx_new_s = ctx_started.elapsed().as_secs_f64();
+    let open_started = Instant::now();
+    let mut engine = MetalEngine::open_with_context(ctx, &pack)?;
+    let open_excl_ctx_s = open_started.elapsed().as_secs_f64();
+    let startup_s = ctx_new_s + open_excl_ctx_s;
     let prefill_started = Instant::now();
     let mut logits = engine.prefill(&ids)?;
     let prefill_s = prefill_started.elapsed().as_secs_f64();
@@ -160,6 +175,8 @@ fn run_child() -> Result<()> {
         repetition,
         prompt_tokens: ids.len(),
         startup_s,
+        ctx_new_s,
+        open_excl_ctx_s,
         prefill_s,
         prefill_tok_s_p3: ids.len() as f64 / prefill_s,
         warmup_decode_s,
@@ -279,6 +296,8 @@ fn run_parent() -> Result<()> {
 
     let decode_tok_s = median(runs.iter().map(|run| run.decode_tok_s))?;
     let startup_s = median(runs.iter().map(|run| run.startup_s))?;
+    let ctx_new_s = median(runs.iter().map(|run| run.ctx_new_s))?;
+    let open_excl_ctx_s = median(runs.iter().map(|run| run.open_excl_ctx_s))?;
     let peak_rss_gb = median(runs.iter().map(|run| run.peak_rss_gb))?;
     let prefill_tok_s = median(runs.iter().map(|run| run.prefill_tok_s_p3))?;
     let p3_kl = number(correctness, "V9.metal.P3.mean_kl_eligible_vs_mlx")?;
@@ -298,6 +317,14 @@ fn run_parent() -> Result<()> {
     metrics.insert(
         "V9.metal.startup_s".to_string(),
         serde_json::json!(startup_s),
+    );
+    metrics.insert(
+        "V9.metal.ctx_new_s".to_string(),
+        serde_json::json!(ctx_new_s),
+    );
+    metrics.insert(
+        "V9.metal.open_excl_ctx_s".to_string(),
+        serde_json::json!(open_excl_ctx_s),
     );
     metrics.insert(
         "V9.metal.prefill_p3_tok_s".to_string(),
@@ -358,17 +385,19 @@ fn run_parent() -> Result<()> {
     println!("=== V9 bench (N={repetitions} processes, median) ===");
     for run in &runs {
         println!(
-            "run {}: decode={:.3} tok/s, prefill={:.3} tok/s, startup={:.3}s, RSS={:.3}GB, dispatches={}",
+            "run {}: decode={:.3} tok/s, prefill={:.3} tok/s, startup={:.3}s (ctx={:.4}s open_excl_ctx={:.4}s), RSS={:.3}GB, dispatches={}",
             run.repetition,
             run.decode_tok_s,
             run.prefill_tok_s_p3,
             run.startup_s,
+            run.ctx_new_s,
+            run.open_excl_ctx_s,
             run.peak_rss_gb,
             run.dispatches_last_token
         );
     }
     println!(
-        "median: decode={decode_tok_s:.3} tok/s (min {MIN_DECODE_TOK_S}), startup={startup_s:.3}s, peak RSS={peak_rss_gb:.3}GB"
+        "median: decode={decode_tok_s:.3} tok/s (min {MIN_DECODE_TOK_S}), startup={startup_s:.3}s, ctx_new={ctx_new_s:.4}s, open_excl_ctx={open_excl_ctx_s:.4}s, peak RSS={peak_rss_gb:.3}GB"
     );
     println!(
         "artifacts: {} / {}",

@@ -328,9 +328,17 @@ impl MetalEngine {
     /// Open the aligned pack, preallocate all decode state/workspaces, and
     /// build the pre-resolved [`DecodePlan`].
     pub fn open(pack: impl AsRef<Path>) -> Result<Self> {
+        let ctx = MetalContext::new().context("create Metal context")?;
+        Self::open_with_context(ctx, pack)
+    }
+
+    /// IDXv2: same as [`MetalEngine::open`], but takes an already created
+    /// [`MetalContext`] so `V9.metal.open_excl_ctx_s` can time the open
+    /// without the driver-bound `MetalContext::new`. `open` is exactly
+    /// `MetalContext::new` followed by this call.
+    pub fn open_with_context(ctx: MetalContext, pack: impl AsRef<Path>) -> Result<Self> {
         let pack_path = pack.as_ref().to_path_buf();
         let legacy_indexer_prefill = idxm_legacy_qsa_prefill();
-        let ctx = MetalContext::new().context("create Metal context")?;
         let gpu_pack = GpuPack::open(&ctx, &pack_path)
             .with_context(|| format!("open aligned GPU pack {}", pack_path.display()))?;
         let cpu_pack = Arc::new(

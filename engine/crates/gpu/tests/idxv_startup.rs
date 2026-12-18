@@ -35,7 +35,23 @@ fn idxv_startup_breakdown() -> Result<()> {
         let e = MetalEngine::open(&pack)?;
         let open2_s = t.elapsed().as_secs_f64();
         drop(e);
-        println!("IDXV_STARTUP stages ctx={ctx_s:.4} gpu_pack={gpack_s:.4} cpu_pack={cpack_s:.4} open_after={open2_s:.4}");
+        // IDXv2: the V9 blocking metric's region (`open_with_context`).
+        let t = Instant::now();
+        let e = MetalEngine::open_with_context(ctx, &pack)?;
+        let open_excl_s = t.elapsed().as_secs_f64();
+        drop(e);
+        println!("IDXV_STARTUP stages ctx={ctx_s:.4} gpu_pack={gpack_s:.4} cpu_pack={cpack_s:.4} open_after={open2_s:.4} open_excl_ctx_after={open_excl_s:.4}");
+    } else if mode == "split" {
+        // IDXv2: fresh-process split identical to `v9_bench` (ctx, then
+        // `open_with_context`).
+        let t = Instant::now();
+        let ctx = gpu::MetalContext::new()?;
+        let ctx_s = t.elapsed().as_secs_f64();
+        let t = Instant::now();
+        let e = MetalEngine::open_with_context(ctx, &pack)?;
+        let open_excl_s = t.elapsed().as_secs_f64();
+        drop(e);
+        println!("IDXV_STARTUP split ctx={ctx_s:.4} open_excl_ctx={open_excl_s:.4} total={:.4}", ctx_s + open_excl_s);
     } else {
         let t = Instant::now();
         let e = MetalEngine::open(&pack)?;

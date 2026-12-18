@@ -1280,10 +1280,14 @@ mod tests {
                 p1_us / pg_us
             );
             assert!(l2_p < 1e-5, "prefill k_attn_sparse_gqa divergiu ({l2_p:.3e})");
-            assert!(
-                pg_us < p1_us,
-                "regressão de custo prefill: sparse_gqa ({pg_us:.1} us) >= sparse ({p1_us:.1} us)"
-            );
+            // IDXv2 (juiz da IDXv): o assert de custo só roda no teste de
+            // timing `#[ignore]` (bench_guard, AC), como os outros dois.
+            if check_cost {
+                assert!(
+                    pg_us < p1_us,
+                    "regressão de custo prefill: sparse_gqa ({pg_us:.1} us) >= sparse ({p1_us:.1} us)"
+                );
+            }
 
             // IDXm: variante com K/V do grupo GQA na memória do threadgroup —
             // bit-idêntica à `k_attn_sparse_gqa` (mesma aritmética por cabeça).

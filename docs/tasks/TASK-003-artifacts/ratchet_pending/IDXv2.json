@@ -1,0 +1,17 @@
+{
+  "metrics": [
+    {
+      "name": "V9.metal.open_excl_ctx_s",
+      "direction": "min",
+      "eps": 0.000984,
+      "file": "docs/tasks/TASK-003-artifacts/bench_V9.json",
+      "kind": "path",
+      "path": ["metrics", "V9.metal.open_excl_ctx_s"],
+      "scope": "machine",
+      "best": 0.038651875,
+      "kind_class": "perf",
+      "eps_note": "IDXv2: A/A de código idêntico, 4 execuções v9_bench N=7 (medianas 0,03865 / 0,03951 / 0,03903 / 0,03964 s; janelas 1242-1347 MHz, AC); eps = amplitude max-min (≈2,5%)",
+      "note": "Decisão do owner 2026-12-17 (IDXv, item 2): bloqueante nova. MetalEngine::open_with_context cronometrado sem MetalContext::new; V9.metal.startup_s e V9.metal.ctx_new_s ficam informativas."
+    }
+  ]
+}
