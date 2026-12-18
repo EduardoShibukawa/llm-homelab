@@ -30,3 +30,4 @@ Registro curto de aprendizados de uso real (feedback loop). Não é spec.
 - 2026-12-18 — Teste PREFILL_CHUNK=2048 (8k): TTFT 8.46s mediana, decode 94.23 tok/s (pior que default). Chunk maior não ajudou aqui.
 - 2026-12-18 — Tasks reais comparativo (20 tasks, 1 sample, temp 0.2): llmh 20/20, 41.06 tok/s, avg_out 327. MTPLX 18/20, 84.89 tok/s, avg_out 543 (falhou n_queens,rle). MTPLX mais rápido por token mas gerou mais tokens; llmh mais preciso nesta amostra.
 - 2026-12-18 — Tasks reais temp=0 (20 tasks): llmh 20/20, 89.52 tok/s, avg_out 379. MTPLX 20/20, 93.83 tok/s, avg_out 474. Qualidade igual; MTPLX ligeiramente mais rápido no total (gera mais tokens). Diferença de tokens gerados sugere diferença de template/sampling residual.
+- 2026-12-18 — TTFT 8k breakdown: prefill_ms=7384ms (prompt 8090) ~ todo TTFT. Gargalo é prefill GPU, não host/decode.
