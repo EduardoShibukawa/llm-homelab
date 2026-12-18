@@ -437,7 +437,7 @@ async fn chat_completions(
         prompt_ids,
         max_tokens: {
             let base = request.max_tokens.unwrap_or(DEFAULT_MAX_TOKENS);
-            if tools_active { base.max(1024) } else { base }
+            if tools_active { base.max(4096) } else { base }
         },
         sampler,
         stop_token_ids: state.stop_token_ids.clone(),
