@@ -6,7 +6,7 @@
 > foram lidos com `git show HEAD:<arquivo>`; o texto abaixo descreve o HEAD, não a working copy.
 >
 > **Atualizações depois do baseline** (as linhas citadas destas entradas são do commit `4ae2c3e`, tag `judge-IDXl`):
-> - **IDXk:** o rollback GDN passou a ser diferido. `MetalEngine::commit_deferred` (`engine/crates/gpu/src/metal_engine.rs:1690`) enfileira o CB de restauração sem esperar, e `settle_restore` (`:1452`) espera por ele antes do próximo leitor do estado, em `reset` e em `Drop`. `LLMH_IDXK_SYNC_ROLLBACK=1` volta ao `commit` síncrono (`:1682`). O gate de identidade é `gpu/tests/idxk_spec_identity.rs`, com hash esperado `56e71f8c2d52a7a1`.
+> - **IDXk:** o rollback GDN passou a ser diferido. `MetalEngine::commit_deferred` (`engine/crates/gpu/src/metal_engine.rs:1690`) enfileira o CB de restauração sem esperar, e `settle_restore` (`:1452`) espera por ele antes do próximo leitor do estado, em `reset` e em `Drop`. `LLMH_IDXK_SYNC_ROLLBACK=1` volta ao `commit` síncrono (`:1682`). O gate de identidade é `gpu/tests/idxk_spec_identity.rs`, com hash esperado `56e71f8c2d52a7a1` na época; desde a IDXm o padrão é `f3fdf74321a79fb7`, e o legado (`LLMH_IDXM_LEGACY_QSA=1`) é `78efbe36f8e3ef38` com o chunk 2048 padrão da IDXr2 ou `56e71f8c2d52a7a1` com `LLMH_IDXR_CHUNK=0`.
 > - **IDXl:** o probe periódico do `DepthController` (`engine/crates/gpu/src/spec.rs:378`, `choose` `:425`, `observe` `:471`) roda a profundidade não escolhida há mais tempo, em vez de sempre `max_k`. `LLMH_MTP_PROBE_OTHER=0` (`:362`) volta ao probe antigo. Séries por passo para diagnóstico de tempo: `gpu/tests/idxl_gpu_series.rs`.
 >
 > Autoridade: [ADR 006 — runtime em camadas](../docs/ADRs/006-engine-layered-runtime.md).
@@ -369,7 +369,7 @@ Padrões repetidos (o valor vem do pai; o filho só o consome):
 | `LLMH_V15_CHILD_IDX` | `gpu/tests/v15_spec.rs:61` (const) | índice do filho | injetado pelo pai | Teste | manter |
 | `LLMH_V15_CHILD_OUT` | `gpu/tests/v15_spec.rs:62` (const) | arquivo de saída do filho | injetado pelo pai | Teste | manter |
 | `LLMH_V15_COOLDOWN_S` | `gpu/tests/v15_spec.rs:1659` → `v15_spec_gate` | pausa de resfriamento entre processos | `15` s (`v15_spec.rs:56`) | Teste | manter |
-| `LLMH_V17_ROWS` | `gpu/tests/v17_prefill.rs:71` → `v17_profile_stages` | largura do chunk medido | `PREFILL_CHUNK = 1024` (`prefill.rs:72`) | Teste | manter |
+| `LLMH_V17_ROWS` | `gpu/tests/v17_prefill.rs:71` → `v17_profile_stages` | largura do chunk medido | `PREFILL_CHUNK = 1024` (`prefill.rs:112`; o prefill do motor usa 2048 por padrão desde a IDXr2, `IDXR_PREFILL_CHUNK`, `prefill.rs:118`) | Teste | manter |
 
 **Contagem:** 24 (produção/A-B/diag) + 1 (ferramenta) + 80 (testes) = **105** variáveis.
 

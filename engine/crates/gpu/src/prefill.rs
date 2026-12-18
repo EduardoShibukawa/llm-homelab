@@ -103,7 +103,8 @@ const IDXN_SCAN_COLUMNS_PER_TG: usize = 1;
 pub const IDXN_ATTN8_MAX_KV: usize = 1264;
 pub const KERNEL_ATTENTION_GQA8: &str = "k_prefill_attention_gqa8";
 
-/// Chunk canônico do prefill batched.
+/// Chunk do prefill batched com `LLMH_IDXR_CHUNK=0` (o padrão é
+/// [`IDXR_PREFILL_CHUNK`] = 2048 desde a IDXr2; ver [`prefill_chunk`]).
 ///
 /// V17: era 512. Em 1K tokens, o chunk de 1024 mede 1,1880 s de TTFT contra
 /// 1,3049 s do 512 (9,0% melhor, mediana de N=3, AC, sob lockf); o de 2048 fica
@@ -111,14 +112,21 @@ pub const KERNEL_ATTENTION_GQA8: &str = "k_prefill_attention_gqa8";
 /// camadas teacher-forced, P3 E1 e determinismo) foi remedida e passa com 1024.
 pub const PREFILL_CHUNK: usize = 1024;
 
+/// IDXr2: chunk padrão do prefill batched (decisão do owner 2026-12-18).
+/// Servidor, mesma janela: TTFT 8K 0,973 e 32K 0,978 do chunk 1024, pico de
+/// memória em 32K 16,0 -> 7,1 GB. Não é bit a bit com o 1024 em prompts
+/// > 1024 + 127 tokens; E1(b) e teacher-forced por camada passam (IDXr).
+pub const IDXR_PREFILL_CHUNK: usize = 2048;
+
 /// IDXm: maior `kv_len` em que o prefill com indexer usa a atenção densa da
 /// V12 (`k_prefill_attention` guarda os scores em `PREFILL_MAX_KEYS = 2048`
 /// floats de threadgroup). Com até 2.048 tokens visíveis a seleção de 512
 /// blocos de 4 cobre todos os blocos completos: esparso == denso.
 pub const PREFILL_DENSE_MAX_KEYS: usize = 2048;
 
-/// IDXm: chunk efetivo do prefill (`LLMH_PREFILL_CHUNK`, padrão
-/// [`PREFILL_CHUNK`]; aceito em `MIN_BATCH_ROWS..=4096`).
+/// IDXm: chunk efetivo do prefill. Ordem: `LLMH_PREFILL_CHUNK` (aceito em
+/// `MIN_BATCH_ROWS..=4096`), depois [`IDXR_PREFILL_CHUNK`] (padrão desde a
+/// IDXr2) e, com `LLMH_IDXR_CHUNK=0`, [`PREFILL_CHUNK`].
 pub fn prefill_chunk() -> usize {
     static CHUNK: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
     *CHUNK.get_or_init(|| {
@@ -133,21 +141,25 @@ pub fn prefill_chunk() -> usize {
 
 // ------------------------------------------------------------------ IDXr
 
-/// IDXr: alavancas experimentais do prefill em lote, cada uma atrás da sua
-/// flag (padrão desligado). Relidas a cada chunk junto com as flags IDXn
-/// (A/B no mesmo processo).
-/// - `LLMH_IDXR_MOE_BF16=1`: ativações dos experts em bf16 na memória (`x`
-///   convertido uma vez por camada, `hidden` e saída dos experts em bf16).
+/// IDXr: alavancas do prefill em lote, cada uma atrás da sua flag. IDXr2
+/// (decisão do owner 2026-12-18): as três ligadas por padrão; cada uma
+/// desliga só com `=0` (mesmo padrão do `LLMH_IDXP_PREFILL_PIPE`). Relidas a
+/// cada chunk junto com as flags IDXn (A/B no mesmo processo).
+/// - `LLMH_IDXR_MOE_BF16` (padrão ligado): ativações dos experts em bf16 na
+///   memória (`x` convertido uma vez por camada, `hidden` e saída dos
+///   experts em bf16).
 ///   Os valores são os mesmos do caminho f32 (o kernel já arredondava `x`
 ///   para bf16 na carga, e `hidden`/saída já eram bf16 guardados em f32):
 ///   bit a bit igual, só muda o tráfego de memória. Exige os kernels IDXn
 ///   `moe_gate_up` e `moe_down`.
-/// - `LLMH_IDXR_GDN_SCAN=1`: scan GDN do prefill com várias colunas por
-///   simdgroup (16 lanes por coluna; `l8`/`l4` para comparação): árvore de
-///   somas local + 4 shuffles em vez de 2 `simd_sum` de 32 lanes. Reproduz a
+/// - `LLMH_IDXR_GDN_SCAN` (padrão ligado = `l16`): scan GDN do prefill com
+///   várias colunas por simdgroup (16 lanes por coluna; `l8`/`l4` para
+///   comparação; `0` volta ao scan IDXn): árvore de somas local + 4
+///   shuffles em vez de 2 `simd_sum` de 32 lanes. Reproduz a
 ///   árvore xor do `simd_sum`: bit a bit igual (conferido no motor inteiro).
-/// - `LLMH_IDXR_CHUNK=1`: chunk do prefill de 2048 linhas (lido uma vez por
-///   processo em [`prefill_chunk`]; `LLMH_PREFILL_CHUNK` tem precedência).
+/// - `LLMH_IDXR_CHUNK` (padrão ligado): chunk do prefill de 2048 linhas (lido
+///   uma vez por processo em [`prefill_chunk`]; `LLMH_PREFILL_CHUNK` tem
+///   precedência; `0` volta a [`PREFILL_CHUNK`] = 1024).
 ///   Não é bit a bit em prompts > 1024 + 127 tokens.
 pub mod idxr {
     use std::sync::atomic::{AtomicU32, Ordering};
@@ -156,15 +168,16 @@ pub mod idxr {
     pub const GDN_SCAN: u32 = 1 << 1;
     const UNSET: u32 = u32::MAX;
     static FLAGS: AtomicU32 = AtomicU32::new(UNSET);
-    /// Lanes por coluna do scan (`LLMH_IDXR_GDN_SCAN` = `1`/`l16`, `l8`, `l4`).
+    /// Lanes por coluna do scan (`LLMH_IDXR_GDN_SCAN` = padrão/`l16`, `l8`, `l4`).
     /// Perfil 8K (GPU, soma das 30 camadas × 8 chunks): base 451–460 ms,
     /// l16 336–349 ms, l4 442 ms, l8 659–740 ms.
     static SCAN_LPC: AtomicU32 = AtomicU32::new(16);
     /// Simdgroups por threadgroup do scan (`LLMH_IDXR_GDN_TG`, padrão 4).
     static SCAN_TG: AtomicU32 = AtomicU32::new(4);
 
+    /// Padrão ligado; só `0` desliga (IDXr2).
     fn on_env(name: &str) -> bool {
-        matches!(std::env::var(name).as_deref().map(str::trim), Ok("1") | Ok("on") | Ok("true"))
+        !matches!(std::env::var(name).as_deref().map(str::trim), Ok("0"))
     }
 
     /// Relê `LLMH_IDXR_MOE_BF16` e `LLMH_IDXR_GDN_SCAN`.
@@ -174,10 +187,10 @@ pub mod idxr {
             flags |= MOE_BF16;
         }
         let lpc = match std::env::var("LLMH_IDXR_GDN_SCAN").as_deref().map(str::trim) {
-            Ok("1") | Ok("on") | Ok("true") | Ok("l16") => Some(16),
+            Ok("0") => None,
             Ok("l8") => Some(8),
             Ok("l4") => Some(4),
-            _ => None,
+            _ => Some(16),
         };
         if let Some(lpc) = lpc {
             flags |= GDN_SCAN;
@@ -235,9 +248,10 @@ pub mod idxr {
         Some((info.ri_phys_footprint, info.ri_lifetime_max_phys_footprint))
     }
 
-    /// Chunk pedido pela alavanca 3 (`LLMH_IDXR_CHUNK=1` -> 2048).
+    /// Chunk da alavanca 3: [`super::IDXR_PREFILL_CHUNK`] (2048), salvo com
+    /// `LLMH_IDXR_CHUNK=0`.
     pub fn chunk_override() -> Option<usize> {
-        on_env("LLMH_IDXR_CHUNK").then_some(2048)
+        on_env("LLMH_IDXR_CHUNK").then_some(super::IDXR_PREFILL_CHUNK)
     }
 }
 

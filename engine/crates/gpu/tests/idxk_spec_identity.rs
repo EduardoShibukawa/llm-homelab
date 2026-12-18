@@ -394,11 +394,22 @@ fn spec_greedy_identity() -> Result<()> {
         // 1.151 linhas). Com `LLMH_IDXM_LEGACY_QSA=1` o prefill volta ao
         // caminho pré-IDXm e o hash tem de ser o antigo: isso prova que
         // decode/verify/spec continuam bit-idênticos.
+        //
+        // IDXr2: chunk 2048 por padrão (decisão do owner 2026-12-18). O
+        // caminho legado faz prefill em chunks de `prefill_chunk()` linhas, então
+        // o hash legado depende do chunk efetivo: 2048 (padrão) ou 1024
+        // (`LLMH_IDXR_CHUNK=0` ou `LLMH_PREFILL_CHUNK=1024`). O hash padrão
+        // é o mesmo nos dois chunks (medido na IDXr).
         let legacy = matches!(std::env::var("LLMH_IDXM_LEGACY_QSA").as_deref(), Ok("1"));
-        let expected = if legacy { EXPECTED_IDENTITY_TOTAL_PRE_IDXM } else { EXPECTED_IDENTITY_TOTAL };
+        let chunk = gpu::prefill::prefill_chunk();
+        let expected = match (legacy, chunk) {
+            (false, _) => EXPECTED_IDENTITY_TOTAL,
+            (true, gpu::prefill::PREFILL_CHUNK) => EXPECTED_IDENTITY_TOTAL_PRE_IDXM_CHUNK1024,
+            (true, _) => EXPECTED_IDENTITY_TOTAL_PRE_IDXM,
+        };
         anyhow::ensure!(
             total == expected,
-            "greedy identity hash changed: got {total:016x}, expected {expected:016x} (legacy_qsa={legacy})"
+            "greedy identity hash changed: got {total:016x}, expected {expected:016x} (legacy_qsa={legacy}, chunk={chunk})"
         );
     }
     Ok(())
@@ -408,9 +419,16 @@ fn spec_greedy_identity() -> Result<()> {
 /// (new batched prefill with the indexer; decode/spec unchanged).
 const EXPECTED_IDENTITY_TOTAL: u64 = 0xf3fd_f743_21a7_9fb7;
 
+/// Total with `LLMH_IDXM_LEGACY_QSA=1` and the default 2048-row prefill chunk.
+/// IDXr2: chunk 2048 por padrão (decisão do owner 2026-12-18); was
+/// `56e71f8c2d52a7a1` with the 1024 chunk (measured in IDXr with
+/// `LLMH_IDXR_CHUNK=1`: `78efbe36f8e3ef38`).
+const EXPECTED_IDENTITY_TOTAL_PRE_IDXM: u64 = 0x78ef_be36_f8e3_ef38;
+
 /// Total before IDXm, measured on `judge-IDXij` (641e117) and IDXk (deferred
-/// rollback, both modes); still required with `LLMH_IDXM_LEGACY_QSA=1`.
-const EXPECTED_IDENTITY_TOTAL_PRE_IDXM: u64 = 0x56e7_1f8c_2d52_a7a1;
+/// rollback, both modes); required with `LLMH_IDXM_LEGACY_QSA=1` and the 1024
+/// chunk (`LLMH_IDXR_CHUNK=0`).
+const EXPECTED_IDENTITY_TOTAL_PRE_IDXM_CHUNK1024: u64 = 0x56e7_1f8c_2d52_a7a1;
 
 #[test]
 #[ignore = "GPU + pack; IDXk step decomposition (lockf, release, --test-threads=1)"]
