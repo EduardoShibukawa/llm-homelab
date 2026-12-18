@@ -200,8 +200,7 @@ async fn main() -> Result<()> {
             let _ = engine.decode(1);
         }
         eprintln!("warmup: done in {:.3}s", t0.elapsed().as_secs_f64());
-        // rebuild engine for clean state
-        engine = open_engine(backend, &pack, mtp_depth)?;
+        engine.reset();
     }
     let app = app_with_config(engine, codec, config)?;
     let address: SocketAddr = std::env::var("LLMH_BIND")
