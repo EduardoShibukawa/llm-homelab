@@ -6,6 +6,7 @@
 
 PYTHON ?= python3
 RUNNER ?= docs/tasks/_runner/arq0c.py
+NONCE_SEED ?= arq0c
 
 .PHONY: default test gate gates-pack bench-server ab ab-v14d ratchet judge-copy
 
@@ -25,13 +26,13 @@ gates-pack:
 bench-server:
 	@test -n "$(PORT)" || { echo "usage: make bench-server PORT=<port> CTX='1k 8k'" >&2; exit 2; }
 	@test -n "$(CTX)" || { echo "usage: make bench-server PORT=<port> CTX='1k 8k'" >&2; exit 2; }
-	@$(PYTHON) $(RUNNER) bench-server --port "$(PORT)" --ctx $(CTX)
+	@$(PYTHON) $(RUNNER) bench-server --port "$(PORT)" --ctx $(CTX) --nonce-seed "$(NONCE_SEED)"
 
 ab:
 	@test -n "$(REF_BASE)" || { echo "usage: make ab REF_BASE=<ref> REF_NEW=<ref> CTX='1k 8k'" >&2; exit 2; }
 	@test -n "$(REF_NEW)" || { echo "usage: make ab REF_BASE=<ref> REF_NEW=<ref> CTX='1k 8k'" >&2; exit 2; }
 	@test -n "$(CTX)" || { echo "usage: make ab REF_BASE=<ref> REF_NEW=<ref> CTX='1k 8k'" >&2; exit 2; }
-	@$(PYTHON) $(RUNNER) ab --base "$(REF_BASE)" --new "$(REF_NEW)" --ctx $(CTX)
+	@$(PYTHON) $(RUNNER) ab --base "$(REF_BASE)" --new "$(REF_NEW)" --ctx $(CTX) --nonce-seed "$(NONCE_SEED)"
 
 ab-v14d:
 	@test -n "$(REF_BASE)" || { echo "usage: make ab-v14d REF_BASE=<ref>" >&2; exit 2; }

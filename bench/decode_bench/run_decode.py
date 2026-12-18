@@ -15,6 +15,7 @@ Then:
 Metric: decode_tok_s = (completion_tokens - 1) / (t_last_token - t_first_token),
 SSE stream, temperature 0, thinking off, max_tokens 64. A short random nonce is
 prepended to every request so the prefix cache never serves a repeated prompt.
+With --nonce-seed, the nonce is deterministic and can be paired across A/B arms.
 """
 import argparse
 import csv
@@ -201,6 +202,13 @@ def summarize_gpu_frequency(csv_path, measured_windows):
     return mhz_mean, active_frac
 
 
+def request_nonce(seed, ctx, index):
+    """Return a random nonce or a deterministic context/request nonce."""
+    if seed is None:
+        return f"[{uuid.uuid4().hex[:8]}]"
+    return f"[{seed}{ctx}{index}]"
+
+
 def one_request(url, prompt, max_tokens, timeout):
     body = {
         "model": "qwen4",
@@ -274,6 +282,13 @@ def main():
     ap.add_argument("--warmup", type=int, default=1)
     ap.add_argument("--max-tokens", type=int, default=64)
     ap.add_argument("--timeout", type=float, default=1800)
+    ap.add_argument(
+        "--nonce-seed",
+        help=(
+            "use deterministic request nonces ([<seed><ctx><index>]); "
+            "omit for the existing random nonce behavior"
+        ),
+    )
     ap.add_argument("--out")
     a = ap.parse_args()
 
@@ -289,6 +304,7 @@ def main():
     result = {
         "protocol": "T-IDX run_decode.py v1",
         "max_tokens": a.max_tokens,
+        "nonce_seed": a.nonce_seed,
         "power": power,
         "valid": True,
         "started_at": started_at,
@@ -311,8 +327,10 @@ def main():
                 base = f.read()
             runs = []
             for i in range(a.warmup + a.runs):
-                prompt = f"[{uuid.uuid4().hex[:8]}] " + base
+                nonce = request_nonce(a.nonce_seed, ctx, i)
+                prompt = f"{nonce} " + base
                 r = one_request(url, prompt, a.max_tokens, a.timeout)
+                r["nonce"] = nonce
                 r["warmup"] = i < a.warmup
                 runs.append(r)
                 print(json.dumps({"ctx": ctx, **r}, ensure_ascii=False), flush=True)

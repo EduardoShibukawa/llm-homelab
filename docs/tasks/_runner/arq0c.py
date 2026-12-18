@@ -30,6 +30,7 @@ RUNNER = ROOT / "docs" / "tasks" / "_runner"
 LOCK = "/tmp/llmh-pack.lock"
 PACK = Path.home() / ".cache" / "llm-homelab" / "pack-aligned"
 HOST = "127.0.0.1"
+DEFAULT_NONCE_SEED = "arq0c"
 
 PACK_GATES: tuple[tuple[str, bool], ...] = (
     # ARQ-COMMON G-pack: the ignored flag is part of the long-form command.
@@ -290,6 +291,7 @@ def run_decode_client(
     *,
     runs: int,
     warmup: int,
+    nonce_seed: str | None = None,
     client: Path | None = None,
 ) -> dict:
     script = client or (ROOT / "bench" / "decode_bench" / "run_decode.py")
@@ -312,6 +314,8 @@ def run_decode_client(
         "--out",
         str(output),
     ]
+    if nonce_seed is not None:
+        cmd.extend(("--nonce-seed", nonce_seed))
     run(cmd)
     if not output.is_file():
         raise RunnerError(f"decode client did not write its result: {output}")
@@ -321,7 +325,9 @@ def run_decode_client(
     return result
 
 
-def recipe_bench_server(port: int, contexts: Sequence[str]) -> None:
+def recipe_bench_server(
+    port: int, contexts: Sequence[str], nonce_seed: str | None = None
+) -> None:
     if not contexts:
         raise RunnerError("bench-server requires at least one context (1k, 8k or 32k)")
     runs = int(os.environ.get("BENCH_RUNS", "3"))
@@ -348,6 +354,7 @@ def recipe_bench_server(port: int, contexts: Sequence[str]) -> None:
             output,
             runs=runs,
             warmup=warmup,
+            nonce_seed=nonce_seed,
         )
         for context in contexts:
             item = result["ctx"][context]
@@ -446,7 +453,12 @@ def abba_order(runs_per_arm: int) -> list[str]:
     return order[: runs_per_arm * 2]
 
 
-def recipe_ab(base_ref: str, new_ref: str, contexts: Sequence[str]) -> None:
+def recipe_ab(
+    base_ref: str,
+    new_ref: str,
+    contexts: Sequence[str],
+    nonce_seed: str = DEFAULT_NONCE_SEED,
+) -> None:
     if not contexts:
         raise RunnerError("ab requires at least one context (1k, 8k or 32k)")
     runs_per_arm = int(os.environ.get("AB_RUNS", "3"))
@@ -488,6 +500,7 @@ def recipe_ab(base_ref: str, new_ref: str, contexts: Sequence[str]) -> None:
                 output,
                 runs=1,
                 warmup=0,
+                nonce_seed=nonce_seed,
             )
         finally:
             stop_process_group(proc)
@@ -515,14 +528,17 @@ def recipe_ab(base_ref: str, new_ref: str, contexts: Sequence[str]) -> None:
         "new_ref": new_ref,
         "new_commit": new_commit,
         "contexts": list(contexts),
+        "nonce_seed": nonce_seed,
         "runs_per_arm": runs_per_arm,
         "order": order,
         "samples": samples,
     }
     summary["median_decode_tok_s"] = {}
     summary["new_over_base"] = {}
+    summary["median_ttft_s"] = {}
+    summary["new_over_base_ttft"] = {}
     for context in contexts:
-        by_arm = {
+        decode_by_arm = {
             arm: [
                 sample["ctx"][context]["median_decode_tok_s"]
                 for sample in samples
@@ -530,9 +546,22 @@ def recipe_ab(base_ref: str, new_ref: str, contexts: Sequence[str]) -> None:
             ]
             for arm in ("base", "new")
         }
-        medians = {arm: statistics.median(values) for arm, values in by_arm.items()}
-        summary["median_decode_tok_s"][context] = medians
-        summary["new_over_base"][context] = medians["new"] / medians["base"]
+        ttft_by_arm = {
+            arm: [
+                sample["ctx"][context]["median_ttft_s"]
+                for sample in samples
+                if sample["arm"] == arm
+            ]
+            for arm in ("base", "new")
+        }
+        decode_medians = {
+            arm: statistics.median(values) for arm, values in decode_by_arm.items()
+        }
+        ttft_medians = {arm: statistics.median(values) for arm, values in ttft_by_arm.items()}
+        summary["median_decode_tok_s"][context] = decode_medians
+        summary["new_over_base"][context] = decode_medians["new"] / decode_medians["base"]
+        summary["median_ttft_s"][context] = ttft_medians
+        summary["new_over_base_ttft"][context] = ttft_medians["new"] / ttft_medians["base"]
     summary_path = Path(os.environ.get("AB_OUT", str(work / "summary.json")))
     summary_path.write_text(json.dumps(summary, indent=2) + "\n")
     print(f"ARQ0c ab summary: {summary_path}", flush=True)
@@ -540,7 +569,10 @@ def recipe_ab(base_ref: str, new_ref: str, contexts: Sequence[str]) -> None:
         print(
             f"ARQ0c ab {context}: base={summary['median_decode_tok_s'][context]['base']} "
             f"new={summary['median_decode_tok_s'][context]['new']} "
-            f"new/base={summary['new_over_base'][context]}",
+            f"new/base={summary['new_over_base'][context]}; "
+            f"TTFT base={summary['median_ttft_s'][context]['base']} "
+            f"new={summary['median_ttft_s'][context]['new']} "
+            f"new/base={summary['new_over_base_ttft'][context]}",
             flush=True,
         )
 
@@ -659,10 +691,12 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     bench = sub.add_parser("bench-server")
     bench.add_argument("--port", type=int, required=True)
     bench.add_argument("--ctx", nargs="+", required=True)
+    bench.add_argument("--nonce-seed")
     ab = sub.add_parser("ab")
     ab.add_argument("--base", required=True)
     ab.add_argument("--new", required=True)
     ab.add_argument("--ctx", nargs="+", required=True)
+    ab.add_argument("--nonce-seed", default=DEFAULT_NONCE_SEED)
     abv14 = sub.add_parser("ab-v14d")
     abv14.add_argument("--base", required=True)
     sub.add_parser("ratchet")
@@ -681,9 +715,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         elif args.recipe == "gates-pack":
             recipe_gates_pack()
         elif args.recipe == "bench-server":
-            recipe_bench_server(args.port, args.ctx)
+            recipe_bench_server(args.port, args.ctx, args.nonce_seed)
         elif args.recipe == "ab":
-            recipe_ab(args.base, args.new, args.ctx)
+            recipe_ab(args.base, args.new, args.ctx, args.nonce_seed)
         elif args.recipe == "ab-v14d":
             recipe_ab_v14d(args.base)
         elif args.recipe == "ratchet":
