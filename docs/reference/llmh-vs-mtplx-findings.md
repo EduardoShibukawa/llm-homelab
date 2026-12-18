@@ -15,6 +15,8 @@ Tasks reais (20, temp 0.2): llmh 20/20 pass, 41.06 tok/s.
 
 Leitura: steady-state decode llmh já > MTPLX (1k). TTFT warm ~igual (1k). TTFT cold e 8k TTFT piores. Precisa confirmar 8k/32k lado a lado.
 
+| 32k, warmup+2 runs (median) | 88.29 | 34.81s | OOM (memória host) | OOM |
+
 ## Gargalo medido (HOST_PROF, 8k)
 - `vf_commit_wait` ~36ms/step, `vf_gpu` ~36ms/step, `vf_encode` 0.8ms/step. Host não é gargalo; GPU é.
 
