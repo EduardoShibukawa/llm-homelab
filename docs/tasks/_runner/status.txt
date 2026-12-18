@@ -346,3 +346,5 @@
 2026-12-18 11:00:01 ARQ2 DONE (judge pending)
 2026-12-18 11:45:24 ARQ2 PASS
 2026-12-18 11:54:48 ARQ5 DONE (judge pending)
+2026-12-18 12:17:24 ARQ7 FAIL (rodada 1 rejeitada; refazendo)
+2026-12-18 12:25:18 ARQ5 PASS
