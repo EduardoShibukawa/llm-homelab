@@ -1,0 +1,13 @@
+# Learnings — Qwen4 no engine próprio
+
+Registro curto de aprendizados de uso real (feedback loop). Não é spec.
+
+## Como registrar
+- Data + contexto (modelo/pack, backend cpu/metal, prompt/tarefa)
+- O que aconteceu (bom/ruim, número se houver)
+- Ação/hipótese
+
+## Entradas
+- 2026-12-18 — Setup: `serve` (Rust) sobe em `LLMH_BIND=127.0.0.1:8011` com `/v1/models` e `/v1/chat/completions` compatível; provider `llmh` configurado no pi. Smoke OK (respondeu, mas limite de 8 tokens caiu em reasoning_content — ajustar `max_tokens`/thinking ao testar).
+- 2026-12-18 — Modelo: base `Qwen4-35B-A3B` (MTPLX pack) como padrão de paridade/métrica. Swift-Qwen4-35B-A3B é candidato a perfil “executor rápido” (mesma arquitetura/MTP/template), não substituir base para tarefas complexas.
+- 2026-12-18 — Estratégia: rodar Qwen4 no nosso engine primeiro, coletar feedback; só depois generalizar loader/profile para outros modelos (HF FP8/base) via importador HF→pack.
