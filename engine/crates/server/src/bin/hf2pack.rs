@@ -1,6 +1,158 @@
-use std::path::PathBuf;
-use anyhow::{Context, Result, bail};
-use serde_json::Value;
+use std::collections::HashSet;
+use std::io::{BufWriter, Read, Seek, SeekFrom, Write};
+use std::path::{Path, PathBuf};
+use anyhow::{bail, Context, Result};
+use serde_json::{Map, Value};
+
+/// Map a raw HF tensor name to the packed (language_model.*) naming scheme.
+fn map_hf_name(name: &str) -> String {
+    if let Some(rest) = name.strip_prefix("model.") {
+        format!("language_model.model.{}", rest)
+    } else if let Some(rest) = name.strip_prefix("lm_head.") {
+        format!("language_model.lm_head.{}", rest)
+    } else {
+        name.to_string()
+    }
+}
+
+/// A tensor entry parsed from a shard header, with its byte range in the
+/// shard's data section.
+struct ShardTensor {
+    /// Mapped (packed) name.
+    name: String,
+    /// dtype and shape, copied verbatim into the merged header.
+    dtype: Value,
+    shape: Value,
+    /// Byte range of the raw tensor data within the shard data section.
+    start: u64,
+    end: u64,
+}
+
+/// A parsed shard: where the data section starts in the file, plus its
+/// tensors sorted by data offset.
+struct Shard {
+    /// Absolute file offset of the data section (after 8-byte len + header + pad).
+    data_start: u64,
+    tensors: Vec<ShardTensor>,
+}
+
+/// Parse a safetensors file header (without loading the data) and return the
+/// data-section start plus the tensor entries sorted by offset.
+fn parse_shard(path: &Path) -> Result<Shard> {
+    let mut f = std::fs::File::open(path).with_context(|| format!("open {}", path.display()))?;
+    let mut len_buf = [0u8; 8];
+    f.read_exact(&mut len_buf).context("read safetensors header length")?;
+    let header_len = u64::from_le_bytes(len_buf) as usize;
+    let mut header_buf = vec![0u8; header_len];
+    f.read_exact(&mut header_buf).context("read safetensors header")?;
+    let header: Value =
+        serde_json::from_slice(&header_buf).context("parse safetensors header")?;
+    let obj = header.as_object().context("safetensors header is not an object")?;
+
+    let mut tensors = Vec::new();
+    for (k, v) in obj {
+        if k == "__metadata__" {
+            continue;
+        }
+        let entry = v.as_object().with_context(|| format!("tensor {} entry is not an object", k))?;
+        let dtype = entry.get("dtype").cloned().context("tensor missing dtype")?;
+        let shape = entry.get("shape").cloned().context("tensor missing shape")?;
+        let offs = entry
+            .get("data_offsets")
+            .and_then(|v| v.as_array())
+            .with_context(|| format!("tensor {} missing data_offsets", k))?;
+        if offs.len() != 2 {
+            bail!("tensor {}: data_offsets must have 2 elements", k);
+        }
+        let start = offs[0].as_u64().context("data_offsets[0] not a u64")?;
+        let end = offs[1].as_u64().context("data_offsets[1] not a u64")?;
+        if end < start {
+            bail!("tensor {}: data_offsets end < start", k);
+        }
+        tensors.push(ShardTensor {
+            name: map_hf_name(k),
+            dtype,
+            shape,
+            start,
+            end,
+        });
+    }
+    tensors.sort_by_key(|t| t.start);
+    let mut prev_end = 0u64;
+    for t in &tensors {
+        if t.start < prev_end {
+            bail!("tensor {} overlaps previous tensor data in {}", t.name, path.display());
+        }
+        prev_end = t.end;
+    }
+    let pad = (8 - (header_len % 8)) % 8;
+    let data_start = 8u64 + header_len as u64 + pad as u64;
+    Ok(Shard { data_start, tensors })
+}
+
+/// Merge all shards into a single output safetensors file: one JSON header
+/// with mapped names and renumbered data_offsets, 8-byte-aligned padding,
+/// then the raw tensor bytes copied verbatim (no quantization).
+fn merge_shards(shards: &[Shard], src_paths: &[PathBuf], dst: &Path) -> Result<usize> {
+    let mut used = HashSet::new();
+    let mut merged = Map::new();
+    let mut cursor = 0u64;
+    let mut tensor_count = 0usize;
+
+    for shard in shards {
+        for t in &shard.tensors {
+            if !used.insert(t.name.clone()) {
+                bail!("mapped tensor name collision: {}", t.name);
+            }
+            let new_start = cursor;
+            let new_end = cursor + (t.end - t.start);
+            cursor = new_end;
+            let mut entry = Map::new();
+            entry.insert("dtype".to_string(), t.dtype.clone());
+            entry.insert("shape".to_string(), t.shape.clone());
+            entry.insert(
+                "data_offsets".to_string(),
+                Value::Array(vec![Value::from(new_start), Value::from(new_end)]),
+            );
+            merged.insert(t.name.clone(), Value::Object(entry));
+            tensor_count += 1;
+        }
+    }
+
+    let header_json = serde_json::to_string(&Value::Object(merged))?;
+    let header_bytes = header_json.as_bytes();
+    let header_len = header_bytes.len();
+    // Safetensors requires the header (after the 8-byte length prefix) to be
+    // padded with spaces to a multiple of 8.
+    let pad = (8 - (header_len % 8)) % 8;
+
+    let dst_f = std::fs::File::create(dst).with_context(|| format!("create {}", dst.display()))?;
+    let mut dst_w = BufWriter::with_capacity(4 * 1024 * 1024, dst_f);
+    dst_w.write_all(&(header_len as u64).to_le_bytes())?;
+    dst_w.write_all(header_bytes)?;
+    if pad > 0 {
+        dst_w.write_all(&vec![b' '; pad])?;
+    }
+
+    for (path, shard) in src_paths.iter().zip(shards) {
+        let mut src = std::fs::File::open(path).with_context(|| format!("open {}", path.display()))?;
+        let mut chunk = vec![0u8; 4 * 1024 * 1024];
+        for t in &shard.tensors {
+            let mut len = t.end - t.start;
+            src.seek(SeekFrom::Start(shard.data_start + t.start))?;
+            while len > 0 {
+                let n = src.read(&mut chunk)?;
+                if n == 0 {
+                    bail!("{}: truncated tensor {}", path.display(), t.name);
+                }
+                dst_w.write_all(&chunk[..n])?;
+                len -= n as u64;
+            }
+        }
+    }
+    dst_w.flush()?;
+    Ok(tensor_count)
+}
 
 fn main() -> Result<()> {
     let mut args = std::env::args().skip(1);
@@ -27,8 +179,37 @@ fn main() -> Result<()> {
         "mtp_depth_default": cfg.get("num_nextn_predict_layers").and_then(|v| v.as_u64()),
         "source": "hf",
     });
+
+    // Enumerate safetensors shards in the HF dir.
+    let mut shards_paths: Vec<PathBuf> = std::fs::read_dir(&hf)?
+        .filter_map(|e| e.ok())
+        .map(|e| e.path())
+        .filter(|p| p.extension().map(|x| x == "safetensors").unwrap_or(false))
+        .collect();
+    shards_paths.sort();
+    if shards_paths.is_empty() {
+        anyhow::bail!("no .safetensors files found in {}", hf.display());
+    }
+
+    let mut shards = Vec::new();
+    for p in &shards_paths {
+        let s = parse_shard(p)?;
+        println!("parsed {}: {} tensors", p.display(), s.tensors.len());
+        shards.push(s);
+    }
+
+    // Write a single merged safetensors with remapped names and raw bytes.
+    let dst = out.join("model.safetensors");
+    let total = merge_shards(&shards, &shards_paths, &dst)?;
+    println!(
+        "wrote single safetensors {}: {} tensors merged from {} shard(s)",
+        dst.display(),
+        total,
+        shards_paths.len()
+    );
+
     std::fs::write(out.join("model_profile.json"), serde_json::to_string_pretty(&profile)? + "\n")?;
     println!("ok: wrote {}", out.join("model_profile.json").display());
-    println!("note: tensor import/quant not implemented yet (see ARQ9b-mapping.md)");
+    println!("note: no quantization performed; raw dtype bytes preserved");
     Ok(())
 }
