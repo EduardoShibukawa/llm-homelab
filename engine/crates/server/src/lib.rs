@@ -436,9 +436,9 @@ async fn chat_completions(
     let mut receiver = match state.engine.try_generate(GenerationRequest {
         prompt_ids,
         max_tokens: {
-            let base = request.max_tokens.unwrap_or(DEFAULT_MAX_TOKENS);
-            // Clients (pi) may send a small max_tokens; tool loops need room.
-            // engine_thread clamps to (context_limit - prompt_tokens).
+            // Default: fill remaining context (engine_thread clamps to context_limit-prompt).
+            // Avoid artificial low ceiling (256) that breaks reasoning/xhigh.
+            let base = request.max_tokens.unwrap_or(state.engine.context_limit());
             if tools_active { base.max(4096) } else { base }
         },
         sampler,
