@@ -189,7 +189,20 @@ async fn main() -> Result<()> {
     };
     config.model = profile.model_id();
 
-    let engine = open_engine(backend, &pack, mtp_depth)?;
+    let mut engine = open_engine(backend, &pack, mtp_depth)?;
+    // Warmup: compile hot PSOs / fault pages before serving (reduces cold TTFT).
+    if std::env::var_os("LLMH_NO_WARMUP").is_none() {
+        eprintln!("warmup: starting");
+        let t0 = Instant::now();
+        let warm_ids: Vec<u32> = vec![1u32; 256];
+        if let Ok(_) = engine.prefill(&warm_ids) {
+            // one decode step to prime decode path
+            let _ = engine.decode(1);
+        }
+        eprintln!("warmup: done in {:.3}s", t0.elapsed().as_secs_f64());
+        // rebuild engine for clean state
+        engine = open_engine(backend, &pack, mtp_depth)?;
+    }
     let app = app_with_config(engine, codec, config)?;
     let address: SocketAddr = std::env::var("LLMH_BIND")
         .unwrap_or_else(|_| "127.0.0.1:8000".to_string())
