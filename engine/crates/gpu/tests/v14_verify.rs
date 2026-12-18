@@ -24,6 +24,13 @@ const WARMUP_STEPS: usize = 4;
 const DECODE_BENCH_STEPS: usize = 16;
 const VERIFY_BENCH_WINDOWS: usize = 12;
 const ROLLBACK_BENCH_WINDOWS: usize = 12;
+/// Criterion (d) (owner decision 2026-12-17, item 4): paired ratio
+/// verify(3)/decode(1) measured alternately in the same process, so both
+/// sides see the same clock. `PAIRED_N` pairs (>= 5), each pair a block of
+/// `PAIRED_BLOCK` decode steps and `PAIRED_BLOCK` verify(3) windows; the
+/// order inside a pair alternates (ABBA) to cancel drift.
+const PAIRED_N: usize = 8;
+const PAIRED_BLOCK: usize = 4;
 
 const CHILD_ENV: &str = "LLMH_V14_CHILD";
 const CHILD_IDX_ENV: &str = "LLMH_V14_CHILD_IDX";
@@ -458,6 +465,13 @@ struct PerfSample {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+struct PairedRatio {
+    /// Per pair: (decode(1) median ms, verify(3) median ms, ratio).
+    pairs: Vec<(f64, f64, f64)>,
+    median_ratio: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 struct ChildReport {
     process_idx: usize,
     on_ac: bool,
@@ -466,6 +480,7 @@ struct ChildReport {
     plan_stats_r3: (usize, usize, usize),
     plan_stats_r4: (usize, usize, usize),
     perf_p3: PerfSample,
+    paired_p3: PairedRatio,
     perf_decode_1k_diag: Option<PerfSample>,
     criterion_a: Vec<CriterionARow>,
     criterion_b: Vec<CriterionBRow>,
@@ -784,6 +799,63 @@ fn measure_unique_experts(
     Ok(reports)
 }
 
+fn run_paired_ratio(engine: &mut MetalEngine, prompt: &[u32]) -> Result<PairedRatio> {
+    // Tokens for the verify windows: greedy continuation of the prompt (the
+    // content only matters for routing realism, as in `run_perf_sample`).
+    let first_logits = engine.prefill(prompt)?;
+    let mut tok = argmax(&first_logits);
+    let mut continuation = Vec::with_capacity(64);
+    while continuation.len() < 64 {
+        let logits = engine.decode(tok)?;
+        tok = argmax(&logits);
+        continuation.push(tok);
+    }
+
+    let first_logits = engine.prefill(prompt)?;
+    let mut tok = argmax(&first_logits);
+    let mut win = 0usize;
+    let decode_block = |engine: &mut MetalEngine, tok: &mut u32| -> Result<f64> {
+        let mut ms = Vec::with_capacity(PAIRED_BLOCK);
+        for _ in 0..PAIRED_BLOCK {
+            let t0 = Instant::now();
+            let logits = engine.decode(*tok)?;
+            ms.push(t0.elapsed().as_secs_f64() * 1e3);
+            *tok = argmax(&logits);
+        }
+        Ok(median(&ms))
+    };
+    let verify_block = |engine: &mut MetalEngine, win: &mut usize| -> Result<f64> {
+        let mut ms = Vec::with_capacity(PAIRED_BLOCK);
+        for _ in 0..PAIRED_BLOCK {
+            let off = (*win * 3) % (continuation.len() - 3);
+            *win += 1;
+            let chunk = &continuation[off..off + 3];
+            let t0 = Instant::now();
+            let _ = engine.verify_tokens(chunk)?;
+            ms.push(t0.elapsed().as_secs_f64() * 1e3);
+            engine.commit(3)?;
+        }
+        Ok(median(&ms))
+    };
+    // Warmup: one block of each.
+    decode_block(engine, &mut tok)?;
+    verify_block(engine, &mut win)?;
+
+    let mut pairs = Vec::with_capacity(PAIRED_N);
+    for i in 0..PAIRED_N {
+        let (d, v) = if i % 2 == 0 {
+            let d = decode_block(engine, &mut tok)?;
+            (d, verify_block(engine, &mut win)?)
+        } else {
+            let v = verify_block(engine, &mut win)?;
+            (decode_block(engine, &mut tok)?, v)
+        };
+        pairs.push((d, v, v / d));
+    }
+    let median_ratio = median(&pairs.iter().map(|p| p.2).collect::<Vec<_>>());
+    Ok(PairedRatio { pairs, median_ratio })
+}
+
 fn run_child(process_idx: usize) -> Result<ChildReport> {
     let guard = bench_guard()?;
     let pack = pack_path()?;
@@ -810,6 +882,17 @@ fn run_child(process_idx: usize) -> Result<ChildReport> {
         perf_p3.verify3_over_decode1,
         perf_p3.verify3_over_decode1_gpu,
         perf_p3.rollback_ms,
+    );
+
+    let paired_p3 = run_paired_ratio(&mut engine, &p3)?;
+    println!(
+        "  [proc {process_idx}] P3 paired verify(3)/decode(1): median={:.4}x pairs={:?}",
+        paired_p3.median_ratio,
+        paired_p3
+            .pairs
+            .iter()
+            .map(|p| format!("{:.3}/{:.3}={:.4}", p.1, p.0, p.2))
+            .collect::<Vec<_>>(),
     );
 
     let mut criterion_a = Vec::new();
@@ -934,6 +1017,7 @@ fn run_child(process_idx: usize) -> Result<ChildReport> {
         plan_stats_r3,
         plan_stats_r4,
         perf_p3,
+        paired_p3,
         perf_decode_1k_diag,
         criterion_a,
         criterion_b,
@@ -956,6 +1040,7 @@ fn v14_constants_and_zero_atomics() {
     assert_eq!(LOGITS_REL_L2_LIMIT, 1e-2);
     assert_eq!(STATE_REL_L2_LIMIT, 1e-3);
     assert_eq!(VERIFY3_OVER_DECODE1_LIMIT, 1.35);
+    assert!(PAIRED_N >= 5);
 }
 
 #[test]
@@ -1023,13 +1108,16 @@ fn v14_verify_gate() -> Result<()> {
     let verify3_over_decode1 = med(|r| r.perf_p3.verify3_over_decode1);
     let verify3_over_decode1_gpu = med(|r| r.perf_p3.verify3_over_decode1_gpu);
     let rollback_ms = med(|r| r.perf_p3.rollback_ms);
+    let verify3_over_decode1_paired = med(|r| r.paired_p3.median_ratio);
 
     let r0 = &runs[0];
     let crit_a_ok = !r0.criterion_a.is_empty() && r0.criterion_a.iter().all(|c| c.pass);
     let crit_b_ok = !r0.criterion_b.is_empty() && r0.criterion_b.iter().all(|c| c.pass);
     let mtp_ok = r0.mtp_rollback.as_ref().map_or(false, |m| m.pass);
     let det_ok = r0.determinism_r3_bit_identical;
-    let crit_d_ok = verify3_over_decode1 <= VERIFY3_OVER_DECODE1_LIMIT;
+    // Criterion (d): paired same-process ratio (clock-independent), with the
+    // old absolute limit as its ceiling. The unpaired ratio stays informative.
+    let crit_d_ok = verify3_over_decode1_paired <= VERIFY3_OVER_DECODE1_LIMIT;
     let ac_ok = runs.iter().all(|r| r.on_ac);
 
     let u2 = r0
@@ -1111,12 +1199,16 @@ fn v14_verify_gate() -> Result<()> {
             "V14.verify4_gpu_ms": verify4_gpu_ms,
             "V14.verify3_over_decode1": verify3_over_decode1,
             "V14.verify3_over_decode1_gpu": verify3_over_decode1_gpu,
+            "V14.verify3_over_decode1_paired": verify3_over_decode1_paired,
             "V14.rollback_ms": rollback_ms,
             "V14.unique_experts_r2": u2,
             "V14.unique_experts_r3": u3,
             "V14.unique_experts_r4": u4,
         },
         "criterion_d_limit": VERIFY3_OVER_DECODE1_LIMIT,
+        "criterion_d_metric": "V14.verify3_over_decode1_paired",
+        "criterion_d_paired_n": PAIRED_N,
+        "criterion_d_paired_block": PAIRED_BLOCK,
         "criterion_d_pass": crit_d_ok,
         "unique_experts_decode_1k": r0.unique_experts,
         "perf_decode_1k_diag": r0.perf_decode_1k_diag,
@@ -1124,6 +1216,7 @@ fn v14_verify_gate() -> Result<()> {
             "process_idx": r.process_idx,
             "on_ac": r.on_ac,
             "perf_p3": r.perf_p3,
+            "paired_p3": r.paired_p3,
         })).collect::<Vec<_>>(),
     });
     fs::write(
@@ -1177,7 +1270,7 @@ fn v14_verify_gate() -> Result<()> {
     )?;
 
     println!(
-        "\n=== V14 SUMMARY (median N={PROCESSES}, AC={ac_ok}) ===\n  decode(1)={decode1_wall_ms:.3}ms (gpu {decode1_gpu_ms:.3}ms)\n  verify(2)={verify2_wall_ms:.3}ms verify(3)={verify3_wall_ms:.3}ms (gpu {verify3_gpu_ms:.3}ms) verify(4)={verify4_wall_ms:.3}ms\n  verify(3)/decode(1)={verify3_over_decode1:.4}x (gpu {verify3_over_decode1_gpu:.4}x, limit <= {VERIFY3_OVER_DECODE1_LIMIT}x)\n  rollback={rollback_ms:.3}ms\n  U(2)={u2:.2} U(3)={u3:.2} U(4)={u4:.2}\n  Crit(a)={crit_a_ok} Crit(b)={crit_b_ok} MTP={mtp_ok} Det={det_ok} Crit(d)={crit_d_ok}"
+        "\n=== V14 SUMMARY (median N={PROCESSES}, AC={ac_ok}) ===\n  decode(1)={decode1_wall_ms:.3}ms (gpu {decode1_gpu_ms:.3}ms)\n  verify(2)={verify2_wall_ms:.3}ms verify(3)={verify3_wall_ms:.3}ms (gpu {verify3_gpu_ms:.3}ms) verify(4)={verify4_wall_ms:.3}ms\n  verify(3)/decode(1)={verify3_over_decode1:.4}x (gpu {verify3_over_decode1_gpu:.4}x, informative)\n  paired verify(3)/decode(1)={verify3_over_decode1_paired:.4}x (N={PAIRED_N}, limit <= {VERIFY3_OVER_DECODE1_LIMIT}x)\n  rollback={rollback_ms:.3}ms\n  U(2)={u2:.2} U(3)={u3:.2} U(4)={u4:.2}\n  Crit(a)={crit_a_ok} Crit(b)={crit_b_ok} MTP={mtp_ok} Det={det_ok} Crit(d)={crit_d_ok}"
     );
 
     ensure!(crit_a_ok, "Criterion (a) failed");
@@ -1186,7 +1279,7 @@ fn v14_verify_gate() -> Result<()> {
     ensure!(det_ok, "verify(3) determinism failed");
     ensure!(
         crit_d_ok,
-        "Criterion (d) failed: verify(3)/decode(1) = {verify3_over_decode1:.4} > {VERIFY3_OVER_DECODE1_LIMIT}"
+        "Criterion (d) failed: paired verify(3)/decode(1) = {verify3_over_decode1_paired:.4} > {VERIFY3_OVER_DECODE1_LIMIT}"
     );
     Ok(())
 }

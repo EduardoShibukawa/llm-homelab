@@ -135,7 +135,9 @@ fn sparse_attention_matches_dense_on_a_short_context() -> Result<()> {
 
     // A esparsa soma o escore em ordem diferente (simd_sum contra soma
     // sequencial), então a igualdade é até arredondamento, não bit a bit.
-    assert!(l2 < 1e-2, "atenção esparsa divergiu da densa ({l2:.3e})");
+    // Limiar apertado de < 1e-2 para <= 4e-3 (decisão do owner 2026-12-17,
+    // item 5); medido 3,633e-3 na IDXv.
+    assert!(l2 <= 4e-3, "atenção esparsa divergiu da densa ({l2:.3e})");
     Ok(())
 }
 

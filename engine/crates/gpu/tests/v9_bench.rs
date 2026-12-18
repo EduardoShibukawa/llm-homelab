@@ -10,6 +10,17 @@ use model::engine_api::LmEngine;
 use serde::{Deserialize, Serialize};
 
 const REPETITIONS: usize = 3;
+/// IDXv (owner decision 2026-12-17, item 3): `V9.metal.startup_s` is judged on
+/// a median of N >= 7 fresh processes. `LLMH_V9_REPETITIONS` raises N (never
+/// below the protocol's 3); the other metrics keep the same median rule.
+const REPETITIONS_ENV: &str = "LLMH_V9_REPETITIONS";
+
+fn repetitions() -> usize {
+    std::env::var(REPETITIONS_ENV)
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok())
+        .map_or(REPETITIONS, |n| n.max(REPETITIONS))
+}
 const DECODE_STEPS: usize = 64;
 const MIN_DECODE_TOK_S: f64 = 20.0;
 const TEST_NAME: &str = "v9_bench_gate";
@@ -231,7 +242,8 @@ fn run_parent() -> Result<()> {
     let process_id = std::process::id();
     let mut runs = Vec::new();
 
-    for repetition in 0..REPETITIONS {
+    let repetitions = repetitions();
+    for repetition in 0..repetitions {
         let run_path = temporary.join(format!("llmh-v9-bench-{process_id}-{repetition}.json"));
         let _ = std::fs::remove_file(&run_path);
         let output = Command::new("/usr/bin/time")
@@ -291,7 +303,7 @@ fn run_parent() -> Result<()> {
         "V9.metal.prefill_p3_tok_s".to_string(),
         serde_json::json!(prefill_tok_s),
     );
-    let pass = runs.len() == REPETITIONS
+    let pass = runs.len() == repetitions
         && runs.iter().all(|run| {
             run.decode_tok_s.is_finite()
                 && run.peak_rss_bytes > 0
@@ -307,7 +319,7 @@ fn run_parent() -> Result<()> {
         "valid": guard.valid,
         "gpu_mhz": guard.gpu_mhz,
         "protocol": {
-            "repetitions": REPETITIONS,
+            "repetitions": repetitions,
             "aggregate": "median",
             "prompt": "P3",
             "prompt_tokens": 156,
@@ -343,7 +355,7 @@ fn run_parent() -> Result<()> {
     });
     write_json(pending_path(), &pending)?;
 
-    println!("=== V9 bench (N=3 processes, median) ===");
+    println!("=== V9 bench (N={repetitions} processes, median) ===");
     for run in &runs {
         println!(
             "run {}: decode={:.3} tok/s, prefill={:.3} tok/s, startup={:.3}s, RSS={:.3}GB, dispatches={}",

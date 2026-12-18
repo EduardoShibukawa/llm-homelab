@@ -2086,3 +2086,47 @@ fn v15_spec_gate() -> Result<()> {
     );
     Ok(())
 }
+
+// ---------------------------------------------------------------------------
+// IDXv instrumentation: reproduces only the `tokens_per_step_thinking` path of
+// `run_bench_child` (same engine sequence: warmup, AR, fixed-k sweep 1..=3,
+// then thinking-low at k=2) in one process, for bisection. No timing gate.
+// ---------------------------------------------------------------------------
+#[test]
+#[ignore = "IDXv probe; GPU, run under lockf with --release --ignored --nocapture"]
+fn idxv_tps_thinking_probe() -> Result<()> {
+    let pack = pack_path()?;
+    let ranks = load_tiktoken_ranks(&pack.join("tiktoken.model"))?;
+    let decode_1k_text =
+        fs::read_to_string(repo_root().join("bench/decode_bench/prompts/decode_1k.txt"))?;
+    let off_ids = encode_qwen4_chat_prompt(&decode_1k_text, "off", &ranks)?;
+    let thk_low_ids = encode_qwen4_chat_prompt(&decode_1k_text, "low", &ranks)?;
+    let stops = stop_set();
+    let mut engine = SpecMetalEngine::open(&pack, DEFAULT_MTP_DEPTH)?;
+    engine.set_history_policy(MtpHistoryPolicy::Committed);
+    let warmup_prompt = &off_ids[..128.min(off_ids.len())];
+    let _ = run_spec_greedy(&mut engine, warmup_prompt, 16, &stops)?;
+    engine.set_depth(0)?;
+    let _ = run_ar_greedy(engine.trunk_mut(), &off_ids, GREEDY_TOKENS, &stops, true)?;
+    engine.set_adaptive_depth(false);
+    let mut sweep = Vec::new();
+    for depth in 1..=MAX_MTP_DEPTH {
+        engine.set_depth(depth)?;
+        let s = run_spec_greedy(&mut engine, &off_ids, GREEDY_TOKENS, &stops)?;
+        sweep.push((depth, s.tokens_per_step, s.steps, s.tokens.len()));
+    }
+    engine.set_depth(DEFAULT_MTP_DEPTH)?;
+    let thk = run_spec_greedy(&mut engine, &thk_low_ids, GREEDY_TOKENS, &stops)?;
+    let mut h: u64 = 0xcbf29ce484222325;
+    for &t in &thk.tokens {
+        h ^= t as u64;
+        h = h.wrapping_mul(0x100000001b3);
+    }
+    println!("IDXV_SWEEP {:?}", sweep);
+    println!(
+        "IDXV_TPS_THINKING tokens_per_step={:.10} steps={} drafted={} accepted={} tokens={} hash={:016x}",
+        thk.tokens_per_step, thk.steps, thk.drafted, thk.accepted_drafts, thk.tokens.len(), h
+    );
+    println!("IDXV_TOKENS {:?}", thk.tokens);
+    Ok(())
+}

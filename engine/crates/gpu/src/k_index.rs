@@ -1027,8 +1027,27 @@ mod tests {
         }
     }
 
+    /// Parity of the 8192-block indexer/sparse micro-bench (always runs).
+    /// The cost asserts live in `bench_indexer_and_sparse_at_8192_blocks_timing`
+    /// (owner decision 2026-12-17, item 6): GPU timing depends on clock,
+    /// so it only runs under the pack lock, on AC.
     #[test]
     fn bench_indexer_and_sparse_at_8192_blocks() -> Result<()> {
+        run_bench_indexer_and_sparse_8192(false)
+    }
+
+    /// Cost asserts of the micro-bench (same thresholds as before the move).
+    /// Run with `lockf -k /tmp/llmh-pack.lock cargo test --release -p gpu --lib
+    /// bench_indexer_and_sparse_at_8192_blocks_timing -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "GPU timing; lockf, AC"]
+    fn bench_indexer_and_sparse_at_8192_blocks_timing() -> Result<()> {
+        let guard = crate::harness::bench_guard()?;
+        println!("bench_guard: power={} valid={}", guard.power, guard.valid);
+        run_bench_indexer_and_sparse_8192(true)
+    }
+
+    fn run_bench_indexer_and_sparse_8192(check_cost: bool) -> Result<()> {
         let ctx = match backend::MetalContext::new() {
             Ok(c) => c,
             Err(_) => return Ok(()),
@@ -1208,14 +1227,16 @@ mod tests {
             assert!(l2_gqa < 1e-5, "k_attn_sparse_gqa divergiu ({l2_gqa:.3e})");
             assert!(l2_2p < 1e-5, "k_attn_sparse_2pass_opt divergiu ({l2_2p:.3e})");
             assert!(l2_2p_vs_1p < 1e-5, "k_attn_sparse_2pass_opt vs 1p divergiu ({l2_2p_vs_1p:.3e})");
-            assert!(
-                score_bf16_us <= score_f32_us * 1.05,
-                "regressão de custo: score_bf16 ({score_bf16_us:.1} us) > score_f32 ({score_f32_us:.1} us)"
-            );
-            assert!(
-                sparse2_opt_us < sparse1_us * 0.25,
-                "regressão de custo: sparse2p_opt ({sparse2_opt_us:.1} us) não atingiu >=4x sobre sparse1 ({sparse1_us:.1} us)"
-            );
+            if check_cost {
+                assert!(
+                    score_bf16_us <= score_f32_us * 1.05,
+                    "regressão de custo: score_bf16 ({score_bf16_us:.1} us) > score_f32 ({score_f32_us:.1} us)"
+                );
+                assert!(
+                    sparse2_opt_us < sparse1_us * 0.25,
+                    "regressão de custo: sparse2p_opt ({sparse2_opt_us:.1} us) não atingiu >=4x sobre sparse1 ({sparse1_us:.1} us)"
+                );
+            }
         }
 
         // Prefill regime (rows=64): 128 TGs GQA-8 vs 1024 TGs 1-SG sem reuso de KV.

@@ -246,12 +246,13 @@ struct EncodedChunk {
     encode_s: f64,
 }
 
-/// IDXp: `LLMH_IDXP_PREFILL_PIPE=1` turns on the pipelined batched prefill
-/// (default off: bit-identical, but no wall-time gain measured at 8K; the
-/// GPU time per chunk grows by the idle time removed): chunk `i + 1` is
-/// encoded, and committed, while chunk `i` runs on the GPU.
+/// IDXp: pipelined batched prefill, bit-identical to the serial one: chunk
+/// `i + 1` is encoded, and committed, while chunk `i` runs on the GPU.
+/// Default on since IDXv (server A/B in the same window, N=5 alternated:
+/// TTFT 8K 0.978x wall with A/A 1.002; 32K 0.958x in cycles with A/A
+/// 1.003/1.004; lower memory peak). `LLMH_IDXP_PREFILL_PIPE=0` turns it off.
 fn idxp_prefill_pipe_default() -> bool {
-    matches!(std::env::var("LLMH_IDXP_PREFILL_PIPE").as_deref(), Ok("1"))
+    !matches!(std::env::var("LLMH_IDXP_PREFILL_PIPE").as_deref(), Ok("0"))
 }
 
 pub struct MetalEngine {

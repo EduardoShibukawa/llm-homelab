@@ -1,0 +1,81 @@
+{
+  "metrics": [
+    {
+      "name": "IDXv.idxb_sparse_rel_l2",
+      "direction": "min",
+      "eps": 0.0,
+      "file": "docs/tasks/TASK-003-artifacts/bench_IDXv.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "IDXv.idxb_sparse_rel_l2"
+      ],
+      "best": 0.003633,
+      "note": "informativa (IDXv)"
+    },
+    {
+      "name": "IDXv.decode_1k_first_div_margin_ulp",
+      "direction": "min",
+      "eps": 0.0,
+      "file": "docs/tasks/TASK-003-artifacts/bench_IDXv.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "IDXv.decode_1k_first_div_margin_ulp"
+      ],
+      "best": 1.0,
+      "note": "informativa (IDXv)"
+    },
+    {
+      "name": "IDXv.V14.verify3_over_decode1_paired",
+      "direction": "min",
+      "eps": 0.0,
+      "file": "docs/tasks/TASK-003-artifacts/bench_IDXv.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "IDXv.V14.verify3_over_decode1_paired"
+      ],
+      "best": 1.2935,
+      "note": "informativa (IDXv)"
+    },
+    {
+      "name": "IDXv.pipe.ttft8k_ratio_wall",
+      "direction": "min",
+      "eps": 0.0,
+      "file": "docs/tasks/TASK-003-artifacts/bench_IDXv.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "IDXv.pipe.ttft8k_ratio_wall"
+      ],
+      "best": 0.978,
+      "note": "informativa (IDXv)"
+    },
+    {
+      "name": "IDXv.pipe.ttft32k_ratio_cycles",
+      "direction": "min",
+      "eps": 0.0,
+      "file": "docs/tasks/TASK-003-artifacts/bench_IDXv.json",
+      "kind": "path",
+      "path": [
+        "metrics",
+        "IDXv.pipe.ttft32k_ratio_cycles"
+      ],
+      "best": 0.958,
+      "note": "informativa (IDXv)"
+    }
+  ],
+  "proposals_for_owner": [
+    {
+      "name": "V15.spec.tokens_per_step_thinking",
+      "proposal": "re-baseline para 2.1610169491525424",
+      "reason": "bisseção: muda em a2d07ad (V17, chunk 512->1024, aprovado pelo juiz); HEAD com LLMH_PREFILL_CHUNK=512 reproduz 2.1983 com o mesmo hash de tokens do best: mudança numérica aceita (E1(b))"
+    },
+    {
+      "name": "V9.metal.startup_s",
+      "proposal": "não re-baselinar; mediana N=7 0,086 s > 0,081 s",
+      "reason": "MetalContext::new (driver) domina e varia com o estado de energia da GPU"
+    }
+  ]
+}

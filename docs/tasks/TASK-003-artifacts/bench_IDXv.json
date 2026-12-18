@@ -1,0 +1,155 @@
+{
+  "test": "idxv_verificacao",
+  "date": "2026-12-17",
+  "base": "08b9ffe (HEAD a124550)",
+  "power": "AC Power",
+  "valid": true,
+  "notes": "IDXv: fatia de verificação. Brutos em /tmp/idxv/. Clock = média ativa ponderada (bench/tools/gpufreq.py).",
+  "metrics": {
+    "IDXv.V9.startup_s_median_n7": 0.086,
+    "IDXv.V15.tokens_per_step_thinking_head": 2.1610169491525424,
+    "IDXv.V15.tokens_per_step_thinking_head_chunk512": 2.1982758620689653,
+    "IDXv.idxb_sparse_rel_l2": 0.003633,
+    "IDXv.decode_1k_first_div_margin_ulp": 1.0,
+    "IDXv.V14.verify3_over_decode1_paired": 1.2935,
+    "IDXv.pipe.ttft8k_ratio_wall": 0.978,
+    "IDXv.pipe.ttft32k_ratio_cycles": 0.958
+  },
+  "v9_startup": {
+    "protocol": "v9_bench, LLMH_V9_REPETITIONS=7, processos novos",
+    "gpu_mhz": 1368.8,
+    "runs_s": [
+      0.049,
+      0.088,
+      0.089,
+      0.085,
+      0.091,
+      0.084,
+      0.086
+    ],
+    "median_s": 0.086,
+    "threshold_s": 0.081,
+    "gate_battery_n3_s": [
+      0.048,
+      0.11,
+      0.086
+    ],
+    "open_breakdown_probe": "tests/idxv_startup.rs: MetalContext::new 0,038-0,056 s de 0,043-0,088 s de open; ver /tmp/idxv/startup.log"
+  },
+  "v15_bisect": {
+    "best_commit": "e919e59",
+    "best": 2.1982758620689653,
+    "first_changed": "a2d07ad (V17: chunk do prefill 512 -> 1024)",
+    "value_after": 2.1610169491525424,
+    "hash_e919e59": "270b045517642d72",
+    "hash_a2d07ad": "9ab7d051a839be4c",
+    "hash_head": "9ab7d051a839be4c",
+    "hash_head_chunk512": "270b045517642d72"
+  },
+  "decode_1k_e1b": {
+    "first_diff": 27,
+    "ar_margin": 0.125,
+    "two_ulp_bf16": 0.25,
+    "margin_ulp": 1,
+    "e1b_pass": true
+  },
+  "v14_paired": {
+    "window_items2": {
+      "gpu_mhz": 1088.4,
+      "per_process_median": [
+        1.2689,
+        1.2935,
+        1.4
+      ],
+      "median": 1.2935,
+      "unpaired": 1.4291
+    },
+    "window_gates": {
+      "gpu_mhz": 1154.8,
+      "per_process_median": [
+        1.2398,
+        1.302,
+        1.3155
+      ],
+      "median": 1.302,
+      "unpaired": 1.4416
+    },
+    "limit": 1.35,
+    "N_pairs": 8,
+    "block": 4
+  },
+  "memory_per_chunk_gb": {
+    "protocol": "V16a: /usr/bin/footprint -p <pid> (phys_footprint_peak) depois de cada requisição; servidor novo por lançamento; warmup 1K, 8K, 32K; 2 lançamentos por chunk; PIPE=0",
+    "1024": {
+      "8k": [
+        5.834,
+        5.831
+      ],
+      "32k": [
+        17.408,
+        17.408
+      ]
+    },
+    "2048": {
+      "8k": [
+        4.865,
+        4.865
+      ],
+      "32k": [
+        7.133,
+        7.133
+      ]
+    },
+    "4096": {
+      "8k": [
+        6.64,
+        6.701
+      ],
+      "32k": [
+        9.74,
+        9.803
+      ]
+    },
+    "warmup_1k_peak": 2.58,
+    "units": "GB = MB/1000 do footprint (MB binário)"
+  },
+  "pipe_ab": {
+    "csv": "/tmp/idxv/pipe_ttft_clock_per_request.csv",
+    "window1_8k": {
+      "A": 7.734,
+      "B": 7.564,
+      "AA": 7.748,
+      "B_over_A": 0.978,
+      "AA_over_A": 1.0019,
+      "cycles_B_over_A": 0.9762,
+      "cycles_AA_over_A": 1.0013
+    },
+    "window1_32k": {
+      "A": 32.932,
+      "B": 31.439,
+      "AA": 32.132,
+      "B_over_A": 0.9547,
+      "AA_over_A": 0.9757,
+      "cycles_B_over_A": 0.9579,
+      "cycles_AA_over_A": 1.0031
+    },
+    "window2_32k": {
+      "A": 33.416,
+      "B": 31.387,
+      "AA": 31.888,
+      "B_over_A": 0.9393,
+      "AA_over_A": 0.9543,
+      "cycles_B_over_A": 0.9581,
+      "cycles_AA_over_A": 1.0037
+    },
+    "peak_gb_pipe0": {
+      "8k": 5.77,
+      "32k": 17.41
+    },
+    "peak_gb_pipe1": {
+      "8k": 4.59,
+      "32k": 16.38
+    },
+    "decision": "default ligado (coordenador msg_5565f76785cc): 8K pela parede, 32K por ciclos"
+  }
+}
