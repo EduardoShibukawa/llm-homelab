@@ -231,6 +231,22 @@ fn merge_shards(shards: &[Shard], src_paths: &[PathBuf], dst: &Path) -> Result<u
 
 fn bf16_to_f32(bits: u16) -> f32 { f32::from_bits((bits as u32) << 16) }
 
+
+fn quantize_tensor_q4(data: &[u8], dtype: &str, rows: usize, cols: usize, group_size: usize) -> Result<(Vec<u8>, Vec<u8>, Vec<u8>, Vec<usize>, Vec<usize>, Vec<usize>)> {
+    let mut w: Vec<u8> = Vec::with_capacity(rows * cols / 2);
+    let groups = cols / group_size;
+    let mut scales: Vec<u8> = Vec::with_capacity(rows * groups * 2);
+    let mut biases: Vec<u8> = Vec::with_capacity(rows * groups * 2);
+    for r in 0..rows {
+        let row = read_f32_row(data, dtype, r, cols)?;
+        let (words, sc, bi) = quantize_row_q4(&row, group_size);
+        for v in words { w.extend_from_slice(&v.to_le_bytes()); }
+        for v in sc { scales.extend_from_slice(&v.to_le_bytes()); }
+        for v in bi { biases.extend_from_slice(&v.to_le_bytes()); }
+    }
+    Ok((w, scales, biases, vec![rows, cols/8], vec![rows, groups], vec![rows, groups]))
+}
+
 fn read_f32_row(data: &[u8], dtype: &str, row: usize, cols: usize) -> Result<Vec<f32>> {
     let mut out = vec![0f32; cols];
     match dtype {
