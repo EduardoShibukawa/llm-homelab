@@ -75,3 +75,6 @@ Recomendações de um subagent de revisão (só leitura), aceitas integralmente 
 2. `V9.metal.startup_s`: informativa (dominada por `MetalContext::new`, driver). Bloqueante nova: tempo do `open` sem `MetalContext::new`, a medir e baselinar numa fatia de GPU.
 3. V14 critério (d): bloqueio é a razão novo/base na mesma janela (ABBA, N ≥ 5, A/A ≤ 1%); `V14.verify3_over_decode1` e o teto 1,35 ficam informativos.
 4. PIPE (`LLMH_IDXP_PREFILL_PIPE`) ligado por padrão (decisão do coordenador na IDXv, 32K por ciclos com A/A ≤ 0,4%).
+
+## 2026-12-18 — Decisão do owner sobre a IDXr
+Ligar por padrão as três alavancas da IDXr (`LLMH_IDXR_MOE_BF16`, `LLMH_IDXR_GDN_SCAN`, `LLMH_IDXR_CHUNK` = 2048), desligáveis com `=0`. Re-baseline de `V15.spec.tokens_per_step_thinking` 2,1610 → 2,2768 e hashes legados de identidade atualizados (idxk `78efbe36f8e3ef38`, idxj `b95de5c0ea1713b7`). Juiz IDXr PASS.
