@@ -33,3 +33,4 @@ Registro curto de aprendizados de uso real (feedback loop). Não é spec.
 - 2026-12-18 — TTFT 8k breakdown: prefill_ms=7384ms (prompt 8090) ~ todo TTFT. Gargalo é prefill GPU, não host/decode.
 - 2026-12-18 — Chunk 4096 (8k): TTFT 7.41s, decode 96.43 tok/s. Sem ganho vs default. Prefill 8k ~7.38s domina TTFT.
 - 2026-12-18 — Toggle MTP depth: depth=1 -> 102.97 tok/s 1k; depth=2 -> 110.65 tok/s. Depth 2 melhor no decode.
+- 2026-12-18 — Toggle MTP depth 3: 99.04 tok/s 1k (abaixo de depth 2). Melhor = depth 2.
