@@ -188,6 +188,21 @@ impl DepthController {
 }
 
 #[cfg(test)]
+fn arq7_proptest_config() -> proptest::test_runner::Config {
+    proptest::test_runner::contextualize_config(proptest::test_runner::Config {
+        rng_algorithm: proptest::test_runner::RngAlgorithm::ChaCha,
+        rng_seed: proptest::test_runner::RngSeed::Fixed(0x4152_5137_4445_5044),
+        failure_persistence: Some(Box::new(
+            proptest::test_runner::FileFailurePersistence::SourceParallel("proptest-regressions"),
+        )),
+        ..proptest::test_runner::Config::default()
+    })
+}
+
+#[cfg(test)]
+mod arq7_controller;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

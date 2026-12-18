@@ -590,3 +590,22 @@ mod idxi_greedy_tests {
         );
     }
 }
+
+#[cfg(test)]
+fn arq7_proptest_config() -> proptest::test_runner::Config {
+    proptest::test_runner::contextualize_config(proptest::test_runner::Config {
+        rng_algorithm: proptest::test_runner::RngAlgorithm::ChaCha,
+        rng_seed: proptest::test_runner::RngSeed::Fixed(0x4152_5137_5341_4d50),
+        failure_persistence: Some(Box::new(
+            proptest::test_runner::FileFailurePersistence::SourceParallel("proptest-regressions"),
+        )),
+        ..proptest::test_runner::Config::default()
+    })
+}
+
+#[cfg(test)]
+mod arq7_greedy;
+#[cfg(test)]
+mod arq7_nonfinite;
+#[cfg(test)]
+mod arq7_tie;

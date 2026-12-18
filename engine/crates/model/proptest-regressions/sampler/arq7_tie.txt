@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 54335086350fc270b722a2ccbc54b90b692cbb09c164cc46c3d74b019dacbf7c # shrinks to (logits, prompt, completion, config) = ([0.0, 0.0, -100000.0], [], [], SamplerConfig { temperature: 0.0, top_p: 1.0, top_k: 0, min_p: 0.0, presence_penalty: 0.0, frequency_penalty: 0.0, repetition_penalty: 0.5, seed: Some(1) })
