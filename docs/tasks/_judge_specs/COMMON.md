@@ -22,6 +22,20 @@ Emendas aprovadas pelo owner (`docs/reviews/*emenda*.md`) prevalecem sobre o pla
 
 Rode também `python3 docs/tasks/_runner/ratchet.py check`: qualquer REGRESSION em métrica rastreada (docs/benchmarks/ratchet.json) = VERDICT: FAIL.
 
+## Receitas nomeadas (ARQ0c)
+
+Prefira as receitas da raiz para reproduzir os gates com as mesmas garantias de lock, release, serialização, pack e AC:
+
+- `just test` (workspace release/serial);
+- `just gate <teste>` (um gate de `-p gpu`);
+- `just gates-pack` (G-pack completo);
+- `just bench-server <porta> <ctx...>` (servidor + `run_decode.py` + clock + cleanup do servidor órfão);
+- `just ab <ref-base> <ref-novo> <ctx...>` (servidores release alternados ABBA);
+- `just ab-v14d <ref-base>` (critério (d) do V14);
+- `just ratchet` e `just judge-copy <tag>`.
+
+Em um host sem `just`, use o `Makefile` da raiz, que chama o mesmo runner: `make test`; `make gate TEST=<teste>`; `make gates-pack`; `make bench-server PORT=<porta> CTX='1k 8k'`; `make ab REF_BASE=<ref> REF_NEW=<ref> CTX='1k 8k'`; `make ab-v14d REF_BASE=<ref>`; `make ratchet`; `make judge-copy TAG=<tag>`. Registre no relatório a receita usada e sua saída. Uma falha numérica da receita é evidência do gate, não motivo para relaxar limiar ou repetir até passar.
+
 Para fatias **V*** (V1/GPU): o plano autoritativo é `docs/reviews/2026-12-12-plano-v1-fatias.md` (§2 convenções e tiers de paridade, seção da fatia, §4) + correções de `docs/reviews/2026-12-12-juiz-plano-v1.md`; artefatos em `docs/tasks/TASK-003-artifacts/`; métricas novas em `TASK-003-artifacts/ratchet_pending/<FATIA>.json` (confira que existem e batem com o medido).
 
 **Fatias em paralelo (atribuição de falhas):** várias fatias rodam ao mesmo tempo no mesmo workspace. Se `cargo test --workspace` falhar SOMENTE em testes/arquivos pertencentes a outra fatia em andamento (confira o escopo de arquivos no plano e `git diff pre-<FATIA>`), NÃO reprove por isso: registre a falha, rode o workspace excluindo o crate/teste alheio (`cargo test --workspace --exclude <crate>` ou listando os testes da sua fatia + crates que ela toca) e julgue pelos resultados atribuíveis à fatia. Reprove só se a falha vier de arquivos da própria fatia ou de regressão causada por ela.

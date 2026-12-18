@@ -19,6 +19,23 @@ Responda e documente em português; código e comentários técnicos em inglês 
    - Fatias de **janela exclusiva** só começam quando o coordenador confirmar que não há outra fatia aberta.
 4. **GPU:** `lockf -k /tmp/llmh-pack.lock`, `--release`, `--test-threads=1`, em AC (confira `pmset -g batt` antes de cada medição e grave a saída).
 
+## Comandos nomeados (ARQ0c)
+
+As receitas abaixo ficam na raiz e implementam a regra de GPU em um único runner (`docs/tasks/_runner/arq0c.py`):
+
+- `just test` — workspace em release e serial;
+- `just gate <teste>` — um gate Rust de `-p gpu`;
+- `just gates-pack` — todos os gates G-pack listados abaixo;
+- `just bench-server <porta> <ctx...>` — sobe o servidor release, mede com `run_decode.py`/clock de `gpufreq.py`, mata o grupo inteiro e confere que a porta ficou fechada;
+- `just ab <ref-base> <ref-novo> <ctx...>` — A/B alternado ABBA com servidores frescos e árvores por `git archive`;
+- `just ab-v14d <ref-base>` — helper `bench/tools/ab_v14d.py`;
+- `just ratchet` — ratchet em modo `check`;
+- `just judge-copy <tag>` — `git archive` + symlink de `bench/` + ratchet apontado.
+
+Variáveis para demonstrações reduzidas: `BENCH_RUNS`/`BENCH_WARMUP` no `bench-server`, `AB_RUNS` no `ab` e `AB_V14D_CYCLES` no `ab-v14d`. Os defaults são N=3, warmup=1, N=3 por braço e 4 ciclos, respectivamente.
+
+Em hosts sem `just`, use o `Makefile` da raiz (mesmo runner e mesmos resultados): `make test`, `make gate TEST=<teste>`, `make gates-pack`, `make bench-server PORT=<porta> CTX='1k 8k'`, `make ab REF_BASE=<ref> REF_NEW=<ref> CTX='1k 8k'`, `make ab-v14d REF_BASE=<ref>`, `make ratchet` e `make judge-copy TAG=<tag>`. Ao reportar gates, execute a receita correspondente uma vez e inclua a saída.
+
 ## Gates (os que se aplicam à sua fatia)
 
 **G-doc (só documentação)**

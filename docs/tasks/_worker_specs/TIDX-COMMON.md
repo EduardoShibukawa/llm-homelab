@@ -21,6 +21,22 @@ dispatches/token < 500 · decode 1K ≥ 100 tok/s · decode 8K ≥ 95 tok/s · M
    `lockf -k /tmp/llmh-pack.lock env LLMH_BACKEND=metal LLMH_QSA_INDEXER=1 LLMH_KV_CAP=32768 LLMH_PACK=$HOME/.cache/llm-homelab/pack-aligned LLMH_BIND=127.0.0.1:<porta> ./engine/target/release/serve`
    e cliente `python3 bench/decode_bench/run_decode.py --port <porta> --ctx 1k 8k 32k --runs 3 --warmup 1 --out <json>`. Reporte mediana N=3 e os 3 valores. Use uma porta própria (IDXg 8111, IDXh 8112, IDXi 8113). Mate o servidor ao terminar.
    - **V14 critério (d)** (decisão do owner 2026-12-17, IDXv item 3): o bloqueio é a razão novo/base de `V14.verify3_over_decode1_paired` na mesma janela, medida com `python3 bench/tools/ab_v14d.py --base <commit>` (da raiz, em AC, sem outro processo de GPU seu). O script extrai o base por `git archive` em `/tmp/idxv2/ab_v14d/base_src`, sobrepõe o `tests/v14_verify.rs` atual (mesmo harness `v14_paired_probe`), compila com `CARGO_TARGET_DIR` próprio e roda, sob `lockf` durante a série inteira, ciclos palindrômicos novo, base, A/A, A/A, base, novo (um processo novo por amostra; `--cycles 4` → N=8 por braço; A/A = cópia idêntica do binário novo). Ele grava `ab_v14d.json` com a razão, o A/A, o clock (`gpufreq.py`) e o `pmset`. Passa com novo/base ≤ 1,01 e |A/A − 1| ≤ 1%. Saída 0 PASS, 1 FAIL, 2 INVALID (A/A fora, bateria). O teto 1,35 do `v14_verify` é só informativo (`criterion_d_ceiling_pass` no JSON).
+
+### Comandos nomeados (ARQ0c)
+
+Prefira as receitas da raiz; elas encapsulam o `lockf -k /tmp/llmh-pack.lock`, o pack alinhado, `--release`, `--test-threads=1` e a guarda de AC. Toda receita de GPU aborta **antes** de abrir o pack se `pmset -g batt` não reportar `AC Power`.
+
+- `just test` — workspace em release e serial;
+- `just gate <teste>` — um gate Rust de `-p gpu` (release, serial; `idxb_sparse` usa o comando não ignorado e os demais usam `--ignored`);
+- `just gates-pack` — a lista completa de G-pack do ARQ-COMMON;
+- `just bench-server <porta> <ctx...>` — servidor release, cliente `run_decode.py` com clock de `gpufreq.py`, encerramento do grupo `lockf`/servidor e verificação da porta (defaults: N=3, warmup=1; reduza com `BENCH_RUNS`/`BENCH_WARMUP` somente para demonstração);
+- `just ab <ref-base> <ref-novo> <ctx...>` — árvores por `git archive`, binários release separados e servidores frescos em ordem alternada ABBA (default N=3 por braço; `AB_RUNS` ajusta);
+- `just ab-v14d <ref-base>` — helper bloqueante `bench/tools/ab_v14d.py` (default: 4 ciclos, N=8 por braço);
+- `just ratchet` — `docs/tasks/_runner/ratchet.py check`;
+- `just judge-copy <tag>` — cópia de juiz por `git archive`, com `bench/` e o ratchet apontados para o workspace atual.
+
+Se `just` não estiver instalado, use o `Makefile` da raiz, que chama o mesmo runner e produz os mesmos resultados: `make test`; `make gate TEST=<teste>`; `make gates-pack`; `make bench-server PORT=<porta> CTX='1k 8k'`; `make ab REF_BASE=<ref> REF_NEW=<ref> CTX='1k 8k'`; `make ab-v14d REF_BASE=<ref>`; `make ratchet`; `make judge-copy TAG=<tag>`. Não abra processos paralelos: o lock serializa apenas jobs que respeitam `/tmp/llmh-pack.lock`.
+
 5. **Paridade nunca é negociável**: não relaxe limiares, não altere testes para passar, não use `#[ignore]` para esconder falha. Gates existentes que continuam obrigatórios:
    - `cd engine && cargo test --workspace` → 0 falhas.
    - `lockf -k /tmp/llmh-pack.lock cargo test --release -p gpu --test idxb_sparse -- --nocapture` → rel_l2 ≤ 3,633e-3.
