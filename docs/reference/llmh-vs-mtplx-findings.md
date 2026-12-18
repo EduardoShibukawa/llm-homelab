@@ -8,7 +8,7 @@ Objetivo: llmh melhor que MTPLX em todos os sentidos. Atualizar a cada ciclo.
 |---|---:|---:|---:|---:|
 | 1k, no warmup (1 run) | 95.41 | 7.39s | 70.77 | 0.995s |
 | 1k, warmup+3 runs (median) | 110.65 | 0.97s | 61.85 | 0.92s |
-| 8k, warmup+2 runs (median) | 97.38 | 7.55s | (pendente) | (pendente) |
+| 8k, warmup+2 runs (median) | 97.38 | 7.55s | 66.97 | 7.24s |
 | 8k, chunk=2048 | 94.23 | 8.46s | - | - |
 
 Tasks reais (20, temp 0.2): llmh 20/20 pass, 41.06 tok/s.
