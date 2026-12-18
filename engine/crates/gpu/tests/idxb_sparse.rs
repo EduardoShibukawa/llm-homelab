@@ -61,7 +61,7 @@ fn sparse_attention_matches_dense_on_a_short_context() -> Result<()> {
     let mut dense = BlkQsa::open(&ctx, &pack, LAYER, CAP)?;
     let mut sparse = BlkQsa::open(&ctx, &pack, LAYER, CAP)?;
     let top_k = model::qsa_indexer::IndexerConfig::default().block_topk();
-    sparse.attach_indexer(&pack, &mut arena, CAP, top_k)?;
+    sparse.attach_indexer(&pack, &mut arena, CAP, top_k, gpu::prefill::prefill_chunk())?;
     ensure!(sparse.indexer_enabled(), "indexer não anexado");
 
     let hidden = model::qsa::HIDDEN_SIZE;
@@ -180,7 +180,7 @@ fn evaluate_topk_quality_vs_dense_2k() -> Result<()> {
     for top_k in [512usize, 384, 256, 128, 64] {
         let mut s_arena = Arena::new(&ctx.device);
         let mut sparse = BlkQsa::open(&ctx, &pack, LAYER, EVAL_TOKENS)?;
-        sparse.attach_indexer(&pack, &mut s_arena, EVAL_TOKENS, top_k)?;
+        sparse.attach_indexer(&pack, &mut s_arena, EVAL_TOKENS, top_k, gpu::prefill::prefill_chunk())?;
         let s_ws = QsaWorkspace::new(&mut s_arena, 1)?;
         let sx = s_arena.alloc_f32(hidden)?;
         let sout = s_arena.alloc_f32(hidden)?;

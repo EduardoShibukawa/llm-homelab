@@ -39,6 +39,7 @@ impl ConstValue {
     fn apply(self, values: &MTLFunctionConstantValues, name: &str) {
         let name = NSString::from_str(name);
         let data_type = self.data_type();
+        // SAFETY: invariants upheld by caller; see surrounding context.
         unsafe {
             match self {
                 ConstValue::U32(value) => values.setConstantValue_type_withName(

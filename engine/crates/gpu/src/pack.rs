@@ -97,6 +97,7 @@ impl GpuTensor {
     pub fn bytes(&self) -> &[u8] {
         let pointer = self.buffer.contents().as_ptr() as *const u8;
         debug_assert!(self.buffer.length() >= self.offset + self.byte_len());
+        // SAFETY: `pointer` is a live MTLBuffer mapping; offset/len were validated against tensor metadata at load.
         unsafe { std::slice::from_raw_parts(pointer.add(self.offset), self.byte_len()) }
     }
 
@@ -109,6 +110,7 @@ impl GpuTensor {
             self.dtype
         );
         let pointer = self.buffer.contents().as_ptr() as *const u32;
+        // SAFETY: `pointer` is a live MTLBuffer mapping; offset/len were validated against tensor metadata at load.
         unsafe { std::slice::from_raw_parts(pointer.add(self.offset / 4), self.elements()) }
     }
 
@@ -121,6 +123,7 @@ impl GpuTensor {
             self.dtype
         );
         let pointer = self.buffer.contents().as_ptr() as *const u16;
+        // SAFETY: `pointer` is a live MTLBuffer mapping; offset/len were validated against tensor metadata at load.
         unsafe { std::slice::from_raw_parts(pointer.add(self.offset / 2), self.elements()) }
     }
 }
@@ -471,6 +474,7 @@ mod tests {
         assert_eq!(tensor.as_u32(), &[0u32, 1, 2, 3]);
         // E o inicio do buffer é o começo do arquivo (offset 0 do tensor).
         let visible =
+            // SAFETY: tensor buffer is a live MTLBuffer mapping with at least 8 bytes.
             unsafe { std::slice::from_raw_parts(tensor.buffer().contents().as_ptr() as *const u8, 8) };
         assert_eq!(visible, &file[..8]);
         let _ = std::fs::remove_dir_all(&dir);

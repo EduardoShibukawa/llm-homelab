@@ -260,13 +260,13 @@ pub fn grouped_rms_norm(
         "grouped_rms_norm: group {group} acima de {MAX_NORM_GROUP}"
     );
     ensure!(
-        weight.elements() % group == 0,
+        weight.elements().is_multiple_of(group),
         "peso {} tem {} elementos, não é múltiplo do grupo {group}",
         weight.name,
         weight.elements()
     );
     ensure!(
-        weight.offset % 4 == 0,
+        weight.offset.is_multiple_of(4),
         "peso {} no offset {}, não alinhado a 4 B",
         weight.name,
         weight.offset
@@ -346,7 +346,7 @@ pub fn mean_streams(
     ensure!(streams > 0, "mean_streams: streams deve ser > 0");
     ensure!(width > 0, "mean_streams: width deve ser > 0");
     ensure!(
-        values.elements() % (streams * width) == 0,
+        values.elements().is_multiple_of(streams * width),
         "mean_streams: {} valores não preenchem {} streams x {width}",
         values.elements(),
         streams
@@ -385,7 +385,7 @@ pub fn embed_rows(
     hidden: usize,
 ) -> Result<()> {
     ensure!(
-        hidden % 4 == 0 && hidden % EMBED_GROUP_SIZE == 0,
+        hidden.is_multiple_of(4) && hidden.is_multiple_of(EMBED_GROUP_SIZE),
         "embed_rows: hidden {hidden} não é múltiplo de 4 e de {EMBED_GROUP_SIZE}"
     );
     let row_words = hidden / 4;
@@ -461,7 +461,7 @@ pub fn tile_embed(
 ) -> Result<()> {
     ensure!(width > 0 && streams > 0, "tile_embed: width/streams > 0");
     ensure!(
-        x.elements() % width == 0,
+        x.elements().is_multiple_of(width),
         "tile_embed: {} valores não preenchem linhas de {width}",
         x.elements()
     );
@@ -502,7 +502,7 @@ fn ensure_same_len(a: &BufView, b: &BufView, label: &str) -> Result<()> {
 fn ensure_grouped(x: &BufView, y: &BufView, group: usize, label: &str) -> Result<usize> {
     ensure_same_len(x, y, label)?;
     ensure!(
-        x.elements() % group == 0,
+        x.elements().is_multiple_of(group),
         "{label}: {} valores não preenchem grupos de {group}",
         x.elements()
     );

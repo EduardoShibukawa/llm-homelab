@@ -116,6 +116,7 @@ fn repo_relative(path: &Path) -> String {
 
 /// Pico de RSS do processo (macOS: `ru_maxrss` em bytes).
 fn peak_rss_bytes() -> u64 {
+    // SAFETY: invariants upheld by caller; see surrounding context.
     let mut usage: libc::rusage = unsafe { std::mem::zeroed() };
     // SAFETY: rusage is a plain struct and RUSAGE_SELF is a valid selector.
     let code = unsafe { libc::getrusage(libc::RUSAGE_SELF, &mut usage) };

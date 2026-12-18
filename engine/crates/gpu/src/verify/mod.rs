@@ -40,6 +40,18 @@
 //! mudaram com a divisão). Paridade: `tests/v14_verify.rs`,
 //! `tests/idxj_verify_identity.rs` (hash), `tests/idxc_plan.rs`.
 
+/// Whether to copy logits to host.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CopyLogits { No, Yes }
+impl CopyLogits { pub fn yes(self) -> bool { matches!(self, Self::Yes) } }
+impl From<bool> for CopyLogits { fn from(v: bool) -> Self { if v { Self::Yes } else { Self::No } } }
+
+/// Whether to keep the slot-0 GDN checkpoint.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeepSlot0 { No, Yes }
+impl KeepSlot0 { pub fn keep(self) -> bool { matches!(self, Self::Yes) } pub fn as_u32(self) -> u32 { self.keep() as u32 } }
+impl From<bool> for KeepSlot0 { fn from(v: bool) -> Self { if v { Self::Yes } else { Self::No } } }
+
 mod kernels;
 mod result;
 mod state;

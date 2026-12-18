@@ -35,6 +35,25 @@ use crate::{
     verify,
 };
 
+/// Cap denso (sem indexer): o teto do `threadgroup` dos kernels de atenção.
+pub const DENSE_CONTEXT: usize = 2048;
+/// Cap longo de contexto (indexer QSA ligado). Fonte canônica para planos.
+pub const LONG_CONTEXT: usize = 32768;
+
+/// O indexer QSA está ligado no processo (`LLMH_QSA_INDEXER=1`)?
+pub fn qsa_indexer_enabled() -> bool {
+    matches!(std::env::var("LLMH_QSA_INDEXER").as_deref(), Ok("1"))
+}
+
+/// Cap do cache KV: o denso para sem indexer, o longo com o indexer ligado.
+pub fn qsa_context_cap() -> usize {
+    if qsa_indexer_enabled() {
+        LONG_CONTEXT
+    } else {
+        DENSE_CONTEXT
+    }
+}
+
 /// How a position-dependent dispatch is updated before replaying `pos0`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PosPatchKind {
@@ -842,16 +861,16 @@ pub fn fuse_captured_dispatches(
             && buf_eq(&captured[i + 2].buffers[0], &captured[i].buffers[0])
             && buf_eq(&captured[i + 3].buffers[0], &captured[i].buffers[0])
             && captured[i].params.len() >= 3
-            && captured[i + 1].params.get(0) == captured[i].params.get(0)
-            && captured[i + 2].params.get(0) == captured[i].params.get(0)
-            && captured[i + 3].params.get(0) == captured[i].params.get(0)
+            && captured[i + 1].params.first() == captured[i].params.first()
+            && captured[i + 2].params.first() == captured[i].params.first()
+            && captured[i + 3].params.first() == captured[i].params.first()
             && captured[i + 1].params.get(2) == captured[i].params.get(2)
             && captured[i + 2].params.get(2) == captured[i].params.get(2)
             && captured[i + 3].params.get(2) == captured[i].params.get(2)
-            && captured[i].params[1] % 8 == 0
-            && captured[i + 1].params[1] % 8 == 0
-            && captured[i + 2].params[1] % 8 == 0
-            && captured[i + 3].params[1] % 8 == 0
+            && captured[i].params[1].is_multiple_of(8)
+            && captured[i + 1].params[1].is_multiple_of(8)
+            && captured[i + 2].params[1].is_multiple_of(8)
+            && captured[i + 3].params[1].is_multiple_of(8)
         {
             let in_size = captured[i].params[0];
             let n0 = captured[i].params[1];
@@ -941,16 +960,16 @@ pub fn fuse_captured_dispatches(
             && captured[i + 12].params.get(2) == Some(&128)
             && captured[i + 12].params.get(3) == Some(&64)
             && captured[i].params.len() >= 3
-            && captured[i + 1].params.get(0) == captured[i].params.get(0)
-            && captured[i + 2].params.get(0) == captured[i].params.get(0)
-            && captured[i + 9].params.get(0) == captured[i].params.get(0)
+            && captured[i + 1].params.first() == captured[i].params.first()
+            && captured[i + 2].params.first() == captured[i].params.first()
+            && captured[i + 9].params.first() == captured[i].params.first()
             && captured[i + 1].params.get(2) == captured[i].params.get(2)
             && captured[i + 2].params.get(2) == captured[i].params.get(2)
             && captured[i + 9].params.get(2) == captured[i].params.get(2)
             && captured[i].params[1] == 8192
             && captured[i + 1].params[1] == 512
             && captured[i + 2].params[1] == 512
-            && captured[i + 9].params[1] % 8 == 0
+            && captured[i + 9].params[1].is_multiple_of(8)
         {
             let in_size = captured[i].params[0];
             let n0 = captured[i].params[1];
@@ -1181,8 +1200,8 @@ pub fn fuse_captured_dispatches(
             && captured[i + 1].params[0] == captured[i + 1].params[1]
             && captured[i + 1].params[2] == captured[i].params[1]
             && captured[i + 1].params[3] == 4
-            && captured[i].params[0] % 256 == 0
-            && captured[i].params[1] % 8 == 0
+            && captured[i].params[0].is_multiple_of(256)
+            && captured[i].params[1].is_multiple_of(8)
         {
             let in_size = captured[i].params[0];
             let out_size = captured[i].params[1];
@@ -1275,9 +1294,9 @@ pub fn fuse_captured_dispatches(
             && captured[i].params.get(2) == captured[i + 10].params.get(2)
             && captured[i + 10].params.get(2) == captured[i + 11].params.get(2)
             && captured[i + 10].params.get(2) == captured[i + 15].params.get(2)
-            && captured[i + 10].params[1] % 8 == 0
-            && captured[i].params[1] % 8 == 0
-            && captured[i + 14].params[1] % 8 == 0
+            && captured[i + 10].params[1].is_multiple_of(8)
+            && captured[i].params[1].is_multiple_of(8)
+            && captured[i + 14].params[1].is_multiple_of(8)
         {
             let hidden = captured[i].params[0];
             let router_out = captured[i].params[1];
@@ -1839,8 +1858,8 @@ impl DecodePlan {
             "expected 2 dispatches from sdpa_vector_2pass, got {}",
             items.len()
         );
-        let pass2 = items.pop().unwrap();
-        let pass1 = items.pop().unwrap();
+        let pass2 = items.pop().expect("sdpa_vector_2pass pass2");
+        let pass1 = items.pop().expect("sdpa_vector_2pass pass1");
         Ok([pass1, pass2])
     }
 
@@ -2002,7 +2021,7 @@ impl DecodePlan {
 mod tests {
     use super::*;
     use backend::{DispatchShape, PipelineKey};
-    use crate::metal_engine::LONG_CONTEXT;
+    use super::LONG_CONTEXT;
     use model::engine_api::LmEngine;
 
     fn read_binding_f32(
@@ -2011,6 +2030,7 @@ mod tests {
         elements: usize,
     ) -> Vec<f32> {
         let base = binding.0.contents().as_ptr().cast::<f32>();
+        // SAFETY: pointer/len come from a live buffer mapping validated at allocation/load time.
         unsafe { std::slice::from_raw_parts(base.add(binding.1 / 4 + element_offset), elements) }
             .to_vec()
     }
@@ -2021,6 +2041,7 @@ mod tests {
         words: usize,
     ) -> Vec<f32> {
         let base = binding.0.contents().as_ptr().cast::<u32>();
+        // SAFETY: invariants upheld by caller; see surrounding context.
         let packed = unsafe {
             std::slice::from_raw_parts(base.add(binding.1 / 4 + word_offset), words)
         };
@@ -2040,6 +2061,7 @@ mod tests {
         words: usize,
     ) -> Vec<u32> {
         let base = binding.0.contents().as_ptr().cast::<u32>();
+        // SAFETY: pointer/len come from a live buffer mapping validated at allocation/load time.
         unsafe { std::slice::from_raw_parts(base.add(binding.1 / 4), words) }.to_vec()
     }
 
@@ -2110,6 +2132,7 @@ mod tests {
                 std::path::PathBuf::from(std::env::var_os("HOME").expect("HOME"))
                     .join(".cache/llm-homelab/pack-aligned")
             });
+        // SAFETY: serialized test/process context; no concurrent env mutation.
         unsafe { std::env::set_var("LLMH_QSA_INDEXER", "1") };
         let mut engine = crate::metal_engine::MetalEngine::open(&pack)?;
         let qsa_config = FusionConfig {
@@ -2252,6 +2275,7 @@ mod tests {
                 std::path::PathBuf::from(std::env::var_os("HOME").expect("HOME"))
                     .join(".cache/llm-homelab/pack-aligned")
             });
+        // SAFETY: serialized test/process context; no concurrent env mutation.
         unsafe { std::env::set_var("LLMH_QSA_INDEXER", "1") };
         let mut engine = crate::metal_engine::MetalEngine::open(&pack)?;
         let qmv_hc_config = FusionConfig {
@@ -2577,7 +2601,7 @@ mod tests {
 
 /// IDXj diagnostic: group kernel profiles by `(name, params)` instead of name.
 pub fn profile_by_shape() -> bool {
-    matches!(std::env::var("LLMH_PROFILE_BY_SHAPE").as_deref(), Ok("1"))
+    crate::config::profile_by_shape()
 }
 
 /// IDXj diagnostic: critical-path contribution per kernel group.
@@ -2614,7 +2638,7 @@ pub fn ablation_profile(
         v[v.len() / 2]
     };
     // Full and ablated replays alternate so clock/thermal drift cancels.
-    let mut run_pair = |subset: &[ResolvedDispatch]| -> Result<(f64, f64)> {
+    let run_pair = |subset: &[ResolvedDispatch]| -> Result<(f64, f64)> {
         once(&plan.dispatches)?;
         let (mut f, mut a) = (Vec::with_capacity(reps), Vec::with_capacity(reps));
         for _ in 0..reps {
@@ -2624,7 +2648,7 @@ pub fn ablation_profile(
         Ok((med(&mut f), med(&mut a)))
     };
     let (full, _) = run_pair(&plan.dispatches)?;
-    if std::env::var_os("LLMH_PROFILE_ONLY_FULL").is_some() {
+    if crate::config::profile_only_full() {
         return Ok((full, Vec::new()));
     }
     let mut grouped: HashMap<String, Vec<usize>> = HashMap::new();

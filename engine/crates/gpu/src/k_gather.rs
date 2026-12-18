@@ -70,14 +70,14 @@ pub fn router_softmax(
     experts: usize,
 ) -> Result<()> {
     ensure!(
-        experts > 0 && experts % (SOFTMAX_READS * 32) == 0,
+        experts > 0 && experts.is_multiple_of(SOFTMAX_READS * 32),
         "router_softmax: experts={experts} precisa ser múltiplo de {}",
         SOFTMAX_READS * 32
     );
     let threads = experts / SOFTMAX_READS;
     let simdgroups = threads.div_ceil(32);
     ensure!(
-        logits.elements() % experts == 0,
+        logits.elements().is_multiple_of(experts),
         "router_softmax: logits com {} elementos não é múltiplo de experts={experts}",
         logits.elements()
     );
@@ -88,7 +88,7 @@ pub fn router_softmax(
         probs.elements()
     );
     ensure!(
-        logits.offset() % 4 == 0 && probs.offset() % 4 == 0,
+        logits.offset().is_multiple_of(4) && probs.offset().is_multiple_of(4),
         "router_softmax: visões desalinhadas (logits+{}, probs+{})",
         logits.offset(),
         probs.offset()
@@ -149,7 +149,7 @@ pub fn router_topk(
         "router_topk: k={k} fora de 1..={MAX_TOP_K} (experts={experts})"
     );
     ensure!(
-        probs.elements() % experts == 0,
+        probs.elements().is_multiple_of(experts),
         "router_topk: probs com {} elementos não é múltiplo de experts={experts}",
         probs.elements()
     );
@@ -206,7 +206,7 @@ pub fn router_normalize(
         "router_normalize: k={k} fora de 1..={MAX_TOP_K}"
     );
     ensure!(
-        probs.elements() % experts == 0,
+        probs.elements().is_multiple_of(experts),
         "router_normalize: probs com {} elementos não é múltiplo de experts={experts}",
         probs.elements()
     );
@@ -421,14 +421,14 @@ pub fn gather_qmv(
         mat.out
     );
     ensure!(
-        mat.input % mat.group_size == 0,
+        mat.input.is_multiple_of(mat.group_size),
         "{}: K={} não é múltiplo de gs={}",
         mat.weight.name,
         mat.input,
         mat.group_size
     );
     ensure!(
-        mat.input % 4 == 0,
+        mat.input.is_multiple_of(4),
         "{}: K={} precisa ser múltiplo de 4 (somas de 4 nibbles)",
         mat.weight.name,
         mat.input
@@ -458,7 +458,7 @@ pub fn gather_qmv(
         );
     }
     ensure!(
-        x.offset() % 4 == 0 && indices.offset() % 4 == 0 && y.offset() % 4 == 0,
+        x.offset().is_multiple_of(4) && indices.offset().is_multiple_of(4) && y.offset().is_multiple_of(4),
         "gather_qmv: visões desalinhadas (x+{}, idx+{}, y+{})",
         x.offset(),
         indices.offset(),
@@ -510,8 +510,8 @@ pub fn pipeline_cache(ctx: &MetalContext) -> Result<PipelineCache> {
 }
 
 /// Aloca uma view `u32` de índices de expert e a preenche.
-pub fn indices_view<'a>(
-    arena: &'a mut crate::arena::Arena,
+pub fn indices_view(
+    arena: &mut crate::arena::Arena,
     indices: &[u32],
 ) -> Result<BufView> {
     let mut view = arena.alloc(indices.len(), ElementType::U32)?;

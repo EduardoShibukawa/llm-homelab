@@ -90,7 +90,7 @@ pub const KERNEL_IDXO_COPY_TOKENS: &str = "k_idxo_verify_copy_tokens";
 /// and the greedy speculative loop sends the verify before the draft
 /// finishes. Read at engine open (not on the hot path).
 pub fn idxo_chain_enabled() -> bool {
-    !matches!(std::env::var("LLMH_IDXO_CHAIN").as_deref(), Ok("0"))
+    crate::config::idxo_chain()
 }
 
 /// Combined MSL library for `VerifyState` (compiled lazily on first `verify`).

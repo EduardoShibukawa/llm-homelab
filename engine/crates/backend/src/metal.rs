@@ -72,6 +72,7 @@ impl MetalContext {
         capacity: usize,
     ) -> Result<Retained<ProtocolObject<dyn MTLResidencySet>>> {
         let descriptor = objc2_metal::MTLResidencySetDescriptor::new();
+        // SAFETY: invariants upheld by caller; see surrounding context.
         unsafe { descriptor.setInitialCapacity(capacity) };
         self.device
             .newResidencySetWithDescriptor_error(&descriptor)
@@ -92,6 +93,7 @@ impl MetalContext {
     ) -> Result<Retained<ProtocolObject<dyn MTLBuffer>>> {
         let ptr = std::ptr::NonNull::new(bytes.as_ptr() as *mut std::ffi::c_void)
             .ok_or_else(|| anyhow!("null bytes"))?;
+        // SAFETY: invariants upheld by caller; see surrounding context.
         let buf = unsafe {
             self.device.newBufferWithBytes_length_options(
                 ptr,

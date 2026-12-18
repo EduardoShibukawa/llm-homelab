@@ -12,3 +12,5 @@ memmap2 = "0.9"
 objc2 = { version = "0.6", features = ["alloc"] }
 objc2-foundation = "0.3"
 objc2-metal = { version = "0.3", features = ["MTLCommandEncoder", "MTLComputeCommandEncoder", "MTLCommandBuffer", "MTLDevice", "MTLCommandQueue", "MTLLibrary", "MTLComputePipeline", "MTLBuffer", "MTLResource", "MTLResidencySet", "MTLAllocation", "MTLFunctionConstantValues", "MTLDataType", "MTLEvent"] }
+[lints]
+workspace = true

@@ -52,7 +52,7 @@ pub fn block_size(bits: u8, fast: bool) -> usize {
 /// Despacho do MLX (`Q.cpp:147-149`): `fast` exige `N % 8 == 0` e
 /// `K % block == 0`; qualquer outra matriz cai no `qmv` protegido.
 pub fn selects_fast(out: usize, input: usize, bits: u8) -> bool {
-    out % ROWS_PER_THREADGROUP == 0 && input % block_size(bits, true) == 0
+    out.is_multiple_of(ROWS_PER_THREADGROUP) && input.is_multiple_of(block_size(bits, true))
 }
 
 /// Uma matriz quantizada affine `[N, K]` (pesos U32 + escalas/viés BF16).
@@ -203,20 +203,20 @@ pub fn qmv(rec: &mut Recorder<'_>, mat: &Qmat, x: &BufView, y: &BufView) -> Resu
     let out = mat.out;
 
     ensure!(
-        input % mat.group_size == 0,
+        input.is_multiple_of(mat.group_size),
         "{}: K={input} não é múltiplo de gs={}",
         mat.weight.name,
         mat.group_size
     );
     ensure!(
-        mat.group_size % values_per_thread == 0,
+        mat.group_size.is_multiple_of(values_per_thread),
         "{}: gs={} não é múltiplo de values_per_thread={values_per_thread} (caminho {})",
         mat.weight.name,
         mat.group_size,
         if fast { "fast" } else { "slow" }
     );
     ensure!(
-        input % 4 == 0,
+        input.is_multiple_of(4),
         "{}: K={input} precisa ser múltiplo de 4 (somas de 4 nibbles)",
         mat.weight.name
     );
@@ -254,7 +254,7 @@ pub fn qmv(rec: &mut Recorder<'_>, mat: &Qmat, x: &BufView, y: &BufView) -> Resu
         );
     }
     ensure!(
-        x.offset() % 4 == 0 && y.offset() % 4 == 0,
+        x.offset().is_multiple_of(4) && y.offset().is_multiple_of(4),
         "ativação/saída desalinhadas: x+{} y+{}",
         x.offset(),
         y.offset()
@@ -280,6 +280,28 @@ pub fn qmv(rec: &mut Recorder<'_>, mat: &Qmat, x: &BufView, y: &BufView) -> Resu
         5,
         qmv_shape(out),
     )
+}
+
+/// Uma projeção quantizada `[rows, K] -> [rows, N]` no despacho do
+/// `quantized_matmul` do MLX 0.32.2 (receita §1): `qmv` para M = 1,
+/// `qmv_wide` para `2 <= M < VL` e `qmm`/split-k para `M >= VL`.
+pub fn project(
+    rec: &mut Recorder<'_>,
+    mat: &Qmat,
+    x: &BufView,
+    y: &BufView,
+    rows: usize,
+) -> Result<()> {
+    let limit = crate::k_qmv_wide::batch_limit(mat.input, mat.out);
+    let x_rows = crate::k_attn::sub_f32(x, rows * mat.input)?;
+    let y_rows = crate::k_attn::sub_f32(y, rows * mat.out)?;
+    if rows == 1 {
+        qmv(rec, mat, &x_rows, &y_rows)
+    } else if rows < limit {
+        crate::k_qmv_wide::qmv_wide(rec, mat, &x_rows, &y_rows, rows)
+    } else {
+        crate::k_attn::qmm_batched(rec, mat, &x_rows, &y_rows, rows)
+    }
 }
 
 /// Compila os kernels da V1 neste contexto.

@@ -240,6 +240,7 @@ fn willneed(bytes: &[u8]) {
     // SAFETY: the range covers pages of a live read-only mapping (or heap
     // memory in tests); MADV_WILLNEED is advisory and never changes contents.
     // Failures are ignored on purpose: the gather simply faults as before.
+    // SAFETY: invariants upheld by caller; see surrounding context.
     unsafe {
         madvise(aligned as *mut std::ffi::c_void, len, MADV_WILLNEED);
     }

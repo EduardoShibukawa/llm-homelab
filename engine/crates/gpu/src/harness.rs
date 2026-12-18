@@ -121,7 +121,7 @@ pub fn bench_guard() -> Result<BenchGuard> {
             String::from_utf8_lossy(&output.stderr).trim()
         );
     }
-    let allow_battery = std::env::var("LLMH_ALLOW_BATTERY").as_deref() == Ok("1");
+    let allow_battery = crate::config::allow_battery();
     bench_guard_from_power_output(&String::from_utf8_lossy(&output.stdout), allow_battery)
 }
 

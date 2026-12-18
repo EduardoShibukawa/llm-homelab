@@ -350,3 +350,11 @@
 2026-12-18 12:25:18 ARQ5 PASS
 2026-12-18 12:39:11 ARQ0c2 PASS
 2026-12-18 12:59:58 ARQ7 PASS
+2026-12-18 13:01:30 T-ARQ: ARQ3 despachada para Codex (juiz MiniMax)
+2026-12-18 13:03:15 T-ARQ: ARQ3 redespachada para Kimi K3.1 Pro (opencode; Codex sem cota)
+2026-12-18 18:45:00 ARQ3 DONE (ident ok f33bb1fa13d4e76b/f3fdf74321a79fb7; gpack 6/8 perf-noise v11b/v15; arch-test ok; judge pending)
+2026-12-18 18:45:10 ARQ4 PARCIAL (lints workspace+gpu/backend/model, SAFETY bulk, sem unwrap/as/bool sweep completo)
+2026-12-18 19:05:00 ARQ4 PARCIAL+ (unwraps prod gpu/model removidos; make test + ident gates ok; faltam as->try_from, bool->enum, clippy limpo)
+2026-12-18 19:25:00 ARQ0a DONE (rust-toolchain.toml fixo; sem #[ignore] sem motivo)
+2026-12-18 19:25:10 ARQ0b DONE (guard AC+gpu_mhz já presentes em harness/run_decode/gpufreq; verificado)
+2026-12-18 19:25:20 ARQ4 DONE-PARCIAL (lints+SAFETY+unwraps+enums verify; gates ok; pendente as->try_from e clippy sweep completo)

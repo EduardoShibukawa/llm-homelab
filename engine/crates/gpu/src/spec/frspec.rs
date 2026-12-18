@@ -481,7 +481,7 @@ pub(super) const FRSPEC_KERNEL_SOURCE: &str = include_str!("frspec.metal");
 /// same set explicitly; an external ranked file may also be supplied. Set
 /// `LLMH_FRSPEC_N=0` to disable FRSpec and use the full `lm_head`.
 pub(super) fn resolve_frspec_ids(vocab: usize) -> Result<Option<Vec<u32>>> {
-    let requested_n = match std::env::var(FRSPEC_N_ENV) {
+    let requested_n = match crate::config::frspec_n().ok_or(std::env::VarError::NotPresent) {
         Ok(raw) if !raw.trim().is_empty() => Some(
             raw.trim()
                 .parse::<usize>()
@@ -493,7 +493,7 @@ pub(super) fn resolve_frspec_ids(vocab: usize) -> Result<Option<Vec<u32>>> {
             bail!("{FRSPEC_N_ENV} must be valid UTF-8 (integer)")
         }
     };
-    let raw_vocab = std::env::var(FRSPEC_VOCAB_ENV).unwrap_or_default();
+    let raw_vocab = crate::config::frspec_vocab();
     resolve_frspec_ids_from(vocab, raw_vocab.trim(), requested_n)
 }
 
@@ -597,11 +597,11 @@ fn decode_frspec_bitmap_b64(encoded: &str) -> Result<Vec<u8>> {
 
     let bytes = encoded.as_bytes();
     ensure!(
-        bytes.len() % 4 == 0,
+        bytes.len().is_multiple_of(4),
         "embedded FRSpec bitmap has invalid base64 length"
     );
     let mut out = Vec::with_capacity(bytes.len() / 4 * 3);
-    for chunk in bytes.chunks_exact(4) {
+    for chunk in bytes.as_chunks::<4>().0 {
         let a = value(chunk[0])?;
         let b = value(chunk[1])?;
         out.push((a << 2) | (b >> 4));
@@ -691,7 +691,7 @@ fn read_frspec_ids(path: &Path) -> Result<Vec<u32>> {
             path.display()
         );
         return Ok(payload
-            .chunks_exact(4)
+            .as_chunks::<4>().0.iter()
             .map(|chunk| u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]))
             .collect());
     }

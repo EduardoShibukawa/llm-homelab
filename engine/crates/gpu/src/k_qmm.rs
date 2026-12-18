@@ -113,11 +113,11 @@ pub fn gather_rhs_shape(out: usize, pairs: usize) -> DispatchShape {
 fn validate_common(input: usize, out: usize, group_size: usize, name: &str) -> Result<()> {
     ensure!(input > 0 && out > 0, "{name}: shape degenerada");
     ensure!(
-        matches!(group_size, 32 | 64) && input % group_size == 0,
+        matches!(group_size, 32 | 64) && input.is_multiple_of(group_size),
         "{name}: K={input} e group_size={group_size} incompatíveis"
     );
     ensure!(
-        input % QMM_BK == 0,
+        input.is_multiple_of(QMM_BK),
         "{name}: qmm/gather_qmm_rhs exige K múltiplo de BK=32, recebeu K={input}"
     );
     ensure!(
@@ -158,7 +158,7 @@ fn validate_qmm(mat: &Qmat, x: &BufView, y: &BufView, rows: usize) -> Result<()>
         "qmm usa views f32 para x/y"
     );
     ensure!(
-        x.offset() % 4 == 0 && y.offset() % 4 == 0,
+        x.offset().is_multiple_of(4) && y.offset().is_multiple_of(4),
         "qmm: ativação/saída desalinhadas"
     );
     for tensor in [&mat.weight, &mat.scales, &mat.biases] {
@@ -262,7 +262,7 @@ pub fn qmm_splitk(
         mat.weight.name,
         partials.elements()
     );
-    ensure!(partials.offset() % 4 == 0, "scratch split-k desalinhado");
+    ensure!(partials.offset().is_multiple_of(4), "scratch split-k desalinhado");
     dispatch_qmm_tiled(rec, mat, x, partials, rows, split_k)?;
     let output_elements = rows * mat.out;
     ensure!(
@@ -332,7 +332,7 @@ pub fn gather_qmm_rhs(
         );
     }
     ensure!(
-        x.elements() > 0 && x.elements() % mat.input == 0,
+        x.elements() > 0 && x.elements().is_multiple_of(mat.input),
         "{}: x deve conter linhas inteiras de K={}",
         mat.weight.name,
         mat.input
@@ -351,7 +351,7 @@ pub fn gather_qmm_rhs(
         "gather_qmm_rhs usa views f32 para x/y"
     );
     ensure!(
-        x.offset() % 4 == 0 && y.offset() % 4 == 0,
+        x.offset().is_multiple_of(4) && y.offset().is_multiple_of(4),
         "gather_qmm_rhs: x/y desalinhados"
     );
     for tensor in [&mat.weight, &mat.scales, &mat.biases] {

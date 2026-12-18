@@ -529,6 +529,7 @@ fn indexer_multirow_kernels_match_single_row() -> Result<()> {
         for i in 0..n {
             let kf = ((((i * 13) % 127) as f32) - 63.0) * 0.02;
             let vf = ((((i * 17) % 131) as f32) - 65.0) * 0.02;
+            // SAFETY: invariants upheld by caller; see surrounding context.
             unsafe {
                 *kp.add(i) = (kf.to_bits() >> 16) as u16;
                 *vp.add(i) = (vf.to_bits() >> 16) as u16;

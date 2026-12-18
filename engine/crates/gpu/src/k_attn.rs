@@ -4,7 +4,7 @@
 //! O módulo é a camada de *kernel*: recebe ativações da arena (`BufView`) e o
 //! cache de KV (dois `GpuTensor` BF16 donos dos seus buffers), e só codifica
 //! dispatches. A composição em bloco (`q/k/v/o` → normas → RoPE → atenção →
-//! gate → `o_proj`) está em [`crate::blk_qsa`].
+//! gate → `o_proj`) fica na camada de blocos (QSA).
 //!
 //! Oráculo: `model::qsa` (`apply_partial_rope_at` para o RoPE,
 //! `dense_attention_head` para o `sdpa_vector`, `Qsa::forward_with_precision`
@@ -847,6 +847,7 @@ impl KvCacheGpu {
             let base = tensor.buffer.contents().as_ptr() as *mut u16;
             // SAFETY: shared-storage buffer of `cap * per_token` u16 words;
             // `drop + keep <= len <= cap`; ranges may overlap (ptr::copy).
+            // SAFETY: invariants upheld by caller; see surrounding context.
             unsafe {
                 let base = base.add(tensor.offset / 2);
                 std::ptr::copy(base.add(drop * per_token), base, keep * per_token);
@@ -1247,7 +1248,7 @@ pub fn qmm_batched(
         mat.bits
     );
     ensure!(
-        mat.group_size > 0 && mat.input % mat.group_size == 0,
+        mat.group_size > 0 && mat.input.is_multiple_of(mat.group_size),
         "{}: K={} não é múltiplo de gs={}",
         mat.weight.name,
         mat.input,
@@ -1255,7 +1256,7 @@ pub fn qmm_batched(
     );
     let split_k = model::mlx_emu::qk::choose_split_k(rows, mat.out, mat.input, mat.group_size);
     ensure!(
-        (1..=QSA_QMM_MAX_SPLIT_K).contains(&split_k) && mat.input % split_k == 0,
+        (1..=QSA_QMM_MAX_SPLIT_K).contains(&split_k) && mat.input.is_multiple_of(split_k),
         "{}: split_k {split_k} fora do suportado (1..={QSA_QMM_MAX_SPLIT_K})",
         mat.weight.name
     );
@@ -1269,7 +1270,7 @@ pub fn qmm_batched(
         rows * mat.out
     );
     ensure!(
-        x.offset() % 4 == 0 && y.offset() % 4 == 0,
+        x.offset().is_multiple_of(4) && y.offset().is_multiple_of(4),
         "qmm_batched: ativações desalinhadas"
     );
     for tensor in [&mat.weight, &mat.scales, &mat.biases] {

@@ -17,7 +17,7 @@ use gpu::arena::{Arena, ElementType};
 use gpu::k_attn;
 use gpu::k_fused::FusionConfig;
 use gpu::k_index::{self, INDEX_THREADS, IndexDims, TOPK_THREADS};
-use gpu::metal_engine::plan::{PosPatchKind, schedule_concurrent};
+use gpu::plan::{PosPatchKind, schedule_concurrent};
 use gpu::metal_engine::{EncodeMode, LONG_CONTEXT, MetalEngine, pipeline_cache};
 use model::engine_api::LmEngine;
 
@@ -486,6 +486,7 @@ fn profile_sparse_kernels_at_8k() -> Result<()> {
         "pack ausente em {}",
         dir.display()
     );
+    // SAFETY: invariants upheld by caller; see surrounding context.
     unsafe {
         std::env::set_var("LLMH_QSA_INDEXER", "1");
     }

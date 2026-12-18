@@ -45,8 +45,7 @@ use crate::k_attn::{
     rope_partial, sdpa, sdpa_unfused, sub_f32,
 };
 use crate::k_elem::{RMS_NORM_EPS as NORM_EPS, rms_norm_row};
-use crate::k_qmv::{Qmat, qmv};
-use crate::k_qmv_wide::{self, qmv_wide};
+use crate::k_qmv::Qmat;
 use crate::pack::GpuPack;
 
 /// Grupo de quantização do tronco (`mtplx_recipe.base.group_size`).
@@ -54,26 +53,8 @@ const GROUP_SIZE: usize = 64;
 
 /// Sub-visão dos primeiros `elements` elementos f32 de `view` (mesmo buffer).
 pub use crate::k_attn::sub_f32 as slice_f32;
-
-/// IDXm diagnostic: `LLMH_IDXM_PROFILE_QSA=1` commits and waits between the
-/// stages of the batched indexer branch and prints the GPU time of each one.
-/// Off by default; never enabled in production measurements.
-pub(crate) fn idxm_profile_enabled() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("LLMH_IDXM_PROFILE_QSA").is_some())
-}
-
-pub(crate) fn idxm_stage(rec: &mut Recorder<'_>, layer: usize, rows: usize, label: &str) -> Result<()> {
-    if !idxm_profile_enabled() || rows == 1 {
-        return Ok(());
-    }
-    rec.commit_and_wait()?;
-    eprintln!(
-        "IDXm qsa layer={layer} rows={rows} {label}: gpu={:.3}ms",
-        rec.gpu_seconds().unwrap_or(0.0) * 1e3
-    );
-    rec.begin_step()
-}
+pub(crate) use crate::k_index::idxm_profile_enabled;
+pub(crate) use crate::k_index::idxm_stage;
 
 /// Uma camada QSA densa com o próprio cache de KV.
 #[derive(Debug, Clone)]
@@ -173,8 +154,9 @@ impl BlkQsa {
         arena: &mut Arena,
         cap_tokens: usize,
         top_k: usize,
+        rows_capacity: usize,
     ) -> Result<()> {
-        let rows = cap_tokens.min(crate::prefill::prefill_chunk()).max(1);
+        let rows = cap_tokens.min(rows_capacity).max(1);
         self.attach_indexer_with_capacity(pack, arena, cap_tokens, top_k, rows)
     }
 
@@ -626,24 +608,7 @@ impl AttnMode {
 /// Uma projeção quantizada `[rows, K] -> [rows, N]` no despacho do
 /// `quantized_matmul` do MLX 0.32.2 (receita §1): `qmv` para M = 1,
 /// `qmv_wide` para `2 <= M < VL` e `qmm`/split-k para `M >= VL`.
-pub fn project(
-    rec: &mut Recorder<'_>,
-    mat: &Qmat,
-    x: &BufView,
-    y: &BufView,
-    rows: usize,
-) -> Result<()> {
-    let limit = k_qmv_wide::batch_limit(mat.input, mat.out);
-    let x_rows = sub_f32(x, rows * mat.input)?;
-    let y_rows = sub_f32(y, rows * mat.out)?;
-    if rows == 1 {
-        qmv(rec, mat, &x_rows, &y_rows)
-    } else if rows < limit {
-        qmv_wide(rec, mat, &x_rows, &y_rows, rows)
-    } else {
-        k_attn::qmm_batched(rec, mat, &x_rows, &y_rows, rows)
-    }
-}
+pub use crate::k_qmv::project;
 
 /// Tensor de norma BF16 `[head_dim]` do pack.
 fn norm_tensor(pack: &GpuPack, name: &str) -> Result<crate::pack::GpuTensor> {

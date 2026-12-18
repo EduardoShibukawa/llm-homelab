@@ -228,7 +228,7 @@ impl FastMtp {
         }
         ensure!(
             verify_hyper.elements() >= (k_prev + 1) * MTP_WIDENED
-                && verify_tokens.elements() >= k_prev + 1,
+                && verify_tokens.elements() > k_prev,
             "IDXp: verify outputs too small"
         );
         let np = self.idxp.patches_per_draft;

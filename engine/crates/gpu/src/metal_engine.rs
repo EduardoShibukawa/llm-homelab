@@ -12,8 +12,7 @@
 //! double buffer overlaps CPU preparation and encoding of token `n+1` with GPU
 //! execution of token `n`.
 
-#[path = "plan.rs"]
-pub mod plan;
+// plan module is declared at crate root (`crate::plan`).
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -44,7 +43,7 @@ use crate::k_elem;
 use crate::k_fused::{self, FusionConfig};
 use crate::pack::{GpuPack, GpuTensor};
 
-use self::plan::{DecodePlan, FusionScratch, FusionStats, PlePlanSlot};
+use crate::plan::{DecodePlan, FusionScratch, FusionStats, PlePlanSlot};
 
 const EMBED_BASE: &str = "language_model.model.embed_tokens";
 const TRUNK_GROUP_SIZE: usize = MOE_GROUP_SIZE;
@@ -72,17 +71,14 @@ pub struct PlanSummary {
     pub qsa_layers: usize,
 }
 
-/// Cap denso (sem indexer): o teto do `threadgroup` dos kernels de atenção.
-pub const DENSE_CONTEXT: usize = 2048;
-/// Cap longo, disponível com o indexer QSA ligado.
-pub const LONG_CONTEXT: usize = 32768;
+pub use crate::plan::{DENSE_CONTEXT, LONG_CONTEXT};
 
 /// IDXm: `LLMH_IDXM_LEGACY_QSA=1` volta o prefill em lote com indexer ao
 /// caminho pré-IDXm (`BlkQsa::forward_rows`, projeções do MLX), para A/B.
 /// Lido na abertura do motor (decide também o tamanho do scratch do indexer
 /// por camada), para que testes de A/B possam abrir os dois no mesmo processo.
 pub fn idxm_legacy_qsa_prefill() -> bool {
-    matches!(std::env::var("LLMH_IDXM_LEGACY_QSA").as_deref(), Ok("1"))
+    crate::config::idxm_legacy_qsa()
 }
 
 /// IDXm: linhas do scratch do indexer por camada fora do prefill em lote
@@ -100,98 +96,14 @@ fn indexer_step_rows() -> usize {
         .unwrap_or(INDEXER_STEP_ROWS)
 }
 
-/// O indexer QSA está ligado no processo (`LLMH_QSA_INDEXER=1`)?
-pub fn qsa_indexer_enabled() -> bool {
-    matches!(std::env::var("LLMH_QSA_INDEXER").as_deref(), Ok("1"))
-}
-
-/// Cap do cache KV: o denso para sem indexer, o longo com o indexer ligado.
-pub fn qsa_context_cap() -> usize {
-    if qsa_indexer_enabled() { LONG_CONTEXT } else { DENSE_CONTEXT }
-}
+pub use crate::plan::{qsa_indexer_enabled, qsa_context_cap};
 
 /// IDXi: host-side stage timers for the server decode path.
 ///
 /// Enabled with `LLMH_HOST_PROF=1`; otherwise every call is a relaxed load of
 /// a cached flag. Counters accumulate nanoseconds per stage and are printed
 /// (and cleared) by [`host_prof::report`], called by the server per request.
-pub mod host_prof {
-    use std::sync::OnceLock;
-    use std::sync::atomic::{AtomicU64, Ordering};
-    use std::time::Instant;
-
-    pub const STAGES: [&str; 14] = [
-        "ar_ple_prep",
-        "ar_encode",
-        "ar_commit_wait",
-        "ar_gpu",
-        "ar_logits_copy",
-        "vf_ple_gather",
-        "vf_inputs",
-        "vf_encode",
-        "vf_commit_wait",
-        "vf_gpu",
-        "vf_readback",
-        "vf_post",
-        "srv_sample",
-        "srv_emit",
-    ];
-    static NS: [AtomicU64; 14] = [const { AtomicU64::new(0) }; 14];
-    static COUNT: [AtomicU64; 14] = [const { AtomicU64::new(0) }; 14];
-
-    pub fn enabled() -> bool {
-        static FLAG: OnceLock<bool> = OnceLock::new();
-        *FLAG.get_or_init(|| matches!(std::env::var("LLMH_HOST_PROF").as_deref(), Ok("1")))
-    }
-
-    pub fn add_ns(stage: usize, ns: u64) {
-        if enabled() {
-            NS[stage].fetch_add(ns, Ordering::Relaxed);
-            COUNT[stage].fetch_add(1, Ordering::Relaxed);
-        }
-    }
-
-    pub fn add_since(stage: usize, started: Instant) {
-        if enabled() {
-            add_ns(stage, started.elapsed().as_nanos() as u64);
-        }
-    }
-
-    /// Print `stage=total_ms/count(avg_us)` for every non-empty stage and clear.
-    pub fn report(label: &str, tokens: usize) {
-        if !enabled() {
-            return;
-        }
-        let mut line = format!("host_prof: {label} tokens={tokens}");
-        for (i, name) in STAGES.iter().enumerate() {
-            let ns = NS[i].swap(0, Ordering::Relaxed);
-            let n = COUNT[i].swap(0, Ordering::Relaxed);
-            if n > 0 {
-                line.push_str(&format!(
-                    " {name}={:.2}ms/{n}({:.0}us)",
-                    ns as f64 / 1e6,
-                    ns as f64 / 1e3 / n as f64
-                ));
-            }
-        }
-        eprintln!("{line}");
-    }
-
-    pub const AR_PLE_PREP: usize = 0;
-    pub const AR_ENCODE: usize = 1;
-    pub const AR_COMMIT_WAIT: usize = 2;
-    pub const AR_GPU: usize = 3;
-    pub const AR_LOGITS_COPY: usize = 4;
-    pub const VF_PLE_GATHER: usize = 5;
-    pub const VF_INPUTS: usize = 6;
-    pub const VF_ENCODE: usize = 7;
-    pub const VF_COMMIT_WAIT: usize = 8;
-    pub const VF_GPU: usize = 9;
-    pub const VF_READBACK: usize = 10;
-    pub const VF_POST: usize = 11;
-    pub const SRV_SAMPLE: usize = 12;
-    pub const SRV_EMIT: usize = 13;
-}
+pub use crate::host_prof;
 
 /// Snapshot do estado híbrido usado pelo gate V12 (GDN e cache KV).
 #[derive(Debug, Clone)]
@@ -252,20 +164,20 @@ struct EncodedChunk {
 /// TTFT 8K 0.978x wall with A/A 1.002; 32K 0.958x in cycles with A/A
 /// 1.003/1.004; lower memory peak). `LLMH_IDXP_PREFILL_PIPE=0` turns it off.
 fn idxp_prefill_pipe_default() -> bool {
-    !matches!(std::env::var("LLMH_IDXP_PREFILL_PIPE").as_deref(), Ok("0"))
+    crate::config::idxp_prefill_pipe_default()
 }
 
 pub struct MetalEngine {
     // Borrowed `DecodePlan` (PleWeights) and `layers` (PleBlock) MUST be
     // dropped before `cpu_pack` (see `Drop`).
-    plan: Option<DecodePlan>,
+    pub(crate) plan: Option<DecodePlan>,
     layers: Vec<MetalLayer<'static>>,
     #[allow(dead_code)]
     cpu_pack: Arc<Pack>,
     #[allow(dead_code)]
     gpu_pack: GpuPack,
-    ctx: MetalContext,
-    pipelines: PipelineCache,
+    pub(crate) ctx: MetalContext,
+    pub(crate) pipelines: PipelineCache,
     #[allow(dead_code)]
     pack_path: PathBuf,
 
@@ -356,6 +268,8 @@ impl MetalEngine {
         // SAFETY: the Arc allocation is stable. `Drop` clears `plan` and
         // `layers` before the Arc is released, and no method exposes this
         // borrowed reference.
+        // SAFETY: `cpu_pack` is stored in `Self` and dropped last (Drop order). The Arc keeps the Pack alive
+        // for the engine's lifetime, so the borrowed reference remains valid.
         let cpu_pack_ref: &'static Pack = unsafe { &*Arc::as_ptr(&cpu_pack) };
         let mut arena = Arena::new(&ctx.device);
         let mut scratch_arena = Arena::new(&ctx.device);
@@ -395,7 +309,13 @@ impl MetalEngine {
                         if qsa_indexer_enabled() {
                             let top_k = model::qsa_indexer::IndexerConfig::default().block_topk();
                             if legacy_indexer_prefill {
-                                block.attach_indexer(&gpu_pack, &mut arena, qsa_cap, top_k)
+                                block.attach_indexer(
+                                    &gpu_pack,
+                                    &mut arena,
+                                    qsa_cap,
+                                    top_k,
+                                    crate::prefill::prefill_chunk(),
+                                )
                             } else {
                                 // Decode (1 linha) e verify; o prefill em lote
                                 // traz o próprio scratch (IDXm).
@@ -834,7 +754,7 @@ impl MetalEngine {
         let pipelined = self.idxp_prefill_pipe
             && !self.legacy_indexer_prefill
             && !crate::blk_qsa::idxm_profile_enabled()
-            && std::env::var_os("LLMH_V12_PROFILE_LAYERS").is_none()
+            && crate::config::v12_profile_layers_none()
             && ids.len() >= 2 * crate::prefill::MIN_BATCH_ROWS;
         if pipelined {
             logits = self.prefill_batched_pipelined(
@@ -950,8 +870,7 @@ impl MetalEngine {
         self.settle_restore()?;
         let rows = ids.len();
         ensure!(
-            rows >= crate::prefill::MIN_BATCH_ROWS
-                && rows <= crate::prefill::PREFILL_CHUNK
+            (crate::prefill::MIN_BATCH_ROWS..=crate::prefill::PREFILL_CHUNK).contains(&rows)
                 && input.len() == rows * DECODER_FLAT_HIDDEN,
             "teacher forced batched: shape inválido"
         );
@@ -1261,7 +1180,7 @@ impl MetalEngine {
             .ok()
             .and_then(|value| value.parse::<usize>().ok())
             .unwrap_or(self.layers.len());
-        let profile_layers = std::env::var("LLMH_V12_PROFILE_LAYERS").is_ok();
+        let profile_layers = crate::config::v12_profile_layers();
         let legacy_indexer_prefill = self.legacy_indexer_prefill;
         let hc_weights: Vec<(crate::prefill::HcWeights, crate::prefill::HcWeights)> = (0..self.layers.len())
             .map(|layer| {
@@ -1466,7 +1385,7 @@ impl MetalEngine {
         encode_s: f64,
         read_outputs: bool,
     ) -> Result<Vec<f32>> {
-        let trace = std::env::var("LLMH_V17_TRACE").is_ok();
+        let trace = crate::config::v17_trace();
         let (gpu_s, wait_ns) = in_flight.wait()?;
         let mut stats = stats;
         stats.commit_wait_ns += wait_ns;
@@ -1820,7 +1739,7 @@ impl MetalEngine {
     /// to the next verify only. `LLMH_VERIFY_SLOT0=1` keeps the checkpoint.
     pub fn skip_slot0_checkpoint_once(&mut self) {
         static KEEP: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        let keep = *KEEP.get_or_init(|| matches!(std::env::var("LLMH_VERIFY_SLOT0").as_deref(), Ok("1")));
+        let keep = *KEEP.get_or_init(|| crate::config::verify_slot0());
         self.verify_skip_slot0_once = !keep;
     }
 
@@ -1882,20 +1801,20 @@ impl MetalEngine {
     /// Speculative trunk verification returning logits, GPU argmax tokens,
     /// pre-mixer hidden states (for V15 MTP history), and GPU timing stats.
     pub fn verify_tokens(&mut self, tokens: &[u32]) -> Result<crate::verify::VerifyResult> {
-        self.verify_tokens_impl(tokens, true)
+        self.verify_tokens_impl(tokens, crate::verify::CopyLogits::Yes)
     }
 
     /// Greedy speculative trunk verification skipping the `[r * vocab]` host
     /// logits copy (returns `argmax_tokens` + `pre_mixer_hidden` bit-identical
     /// to [`verify_tokens`]; V15 minimal wiring per Emenda E9).
     pub fn verify_tokens_greedy(&mut self, tokens: &[u32]) -> Result<crate::verify::VerifyResult> {
-        self.verify_tokens_impl(tokens, false)
+        self.verify_tokens_impl(tokens, crate::verify::CopyLogits::No)
     }
 
     fn verify_tokens_impl(
         &mut self,
         tokens: &[u32],
-        copy_logits: bool,
+        copy_logits: crate::verify::CopyLogits,
     ) -> Result<crate::verify::VerifyResult> {
         self.verify_rows_impl(tokens.len(), copy_logits, &mut || Ok(tokens.to_vec()))
     }
@@ -1911,7 +1830,7 @@ impl MetalEngine {
         rows: usize,
         tokens: &mut dyn FnMut() -> Result<Vec<u32>>,
     ) -> Result<crate::verify::VerifyResult> {
-        self.verify_rows_impl(rows, false, tokens)
+        self.verify_rows_impl(rows, crate::verify::CopyLogits::No, tokens)
     }
 
     /// IDXp: `(argmax tokens, pre-mixer hidden)` GPU views of the verify
@@ -2031,7 +1950,7 @@ impl MetalEngine {
             rows,
             base_pos,
             rope_cache,
-            keep_slot0,
+            crate::verify::KeepSlot0::from(keep_slot0),
             last,
             draft_srcs,
             event,
@@ -2079,7 +1998,7 @@ impl MetalEngine {
     fn verify_rows_impl(
         &mut self,
         rows: usize,
-        copy_logits: bool,
+        copy_logits: crate::verify::CopyLogits,
         tokens_fn: &mut dyn FnMut() -> Result<Vec<u32>>,
     ) -> Result<crate::verify::VerifyResult> {
         self.settle_restore()?;
@@ -2149,7 +2068,7 @@ impl MetalEngine {
             base_pos,
             rope_cache,
             copy_logits,
-            keep_slot0,
+            crate::verify::KeepSlot0::from(keep_slot0),
             &mut inputs,
         )?;
         self.finish_verify_window(base_pos, result, tokens, initial_ple_history)
@@ -2179,7 +2098,7 @@ impl MetalEngine {
             }
         }
         // Advance host PLE history to post-row `r-1` (rolled back by `commit`).
-        let final_ple_history = *ple_histories.last().unwrap();
+        let final_ple_history = *ple_histories.last().expect("ple_histories non-empty after verify");
         for layer in &mut self.layers {
             if let Some(ple) = layer.ple.as_mut() {
                 ple.set_history(final_ple_history);
@@ -2214,7 +2133,7 @@ impl MetalEngine {
     pub fn commit_deferred(&mut self, n_accept: usize) -> Result<()> {
         static SYNC: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
         let sync = *SYNC.get_or_init(|| {
-            matches!(std::env::var("LLMH_IDXK_SYNC_ROLLBACK").as_deref(), Ok("1"))
+            crate::config::idxk_sync_rollback()
         });
         self.commit_impl(n_accept, !sync)
     }
@@ -2618,30 +2537,7 @@ fn validate_decode_id(id: u32, history_len: usize, vocab_size: usize) -> Result<
 /// performs the required file-scope renames for V1/V2a/V3; the remaining V4a,
 /// V4b, V5a/V5b, V6, V7 and V8a helpers have region-specific names.
 pub fn kernel_source() -> String {
-    let mut source = blk_moe_source();
-    let fused_src = crate::k_fused::kernel_source();
-    for text in [
-        crate::k_dense::KERNEL_SOURCE,
-        crate::blk_hc::KERNEL_SOURCE,
-        crate::k_gdn::KERNEL_SOURCE,
-        crate::blk_gdn::REC_KERNEL_SOURCE,
-        crate::k_attn::KERNEL_SOURCE,
-        crate::k_index::KERNEL_SOURCE,
-        crate::k_qmv_wide::KERNEL_SOURCE,
-        crate::blk_ple::KERNEL_SOURCE,
-        crate::blk_top::KERNEL_SOURCE,
-        crate::k_qmm::KERNEL_SOURCE,
-        crate::prefill::KERNEL_SOURCE,
-        fused_src.as_str(),
-    ] {
-        source.push('\n');
-        source.push_str(text);
-    }
-    source
-}
-
-fn blk_moe_source() -> String {
-    crate::blk_moe::kernel_source()
+    crate::kernel_source::combined()
 }
 
 pub fn pipeline_cache(ctx: &MetalContext) -> Result<PipelineCache> {

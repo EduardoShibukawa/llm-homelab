@@ -27,8 +27,8 @@
 //!   **eager** no ramo do inject).
 //!
 //! O mixer do topo (`model::top_head::top_mixer`) é a MESMA cadeia sem o ramo
-//! do inject — exposto como [`HcBlock::read_mixed_only`] e usado por
-//! [`crate::blk_top`].
+//! do inject — exposto como [`HcBlock::read_mixed_only`] e usado pelo
+//! bloco de topo.
 //!
 //! Nenhum peso é copiado: `norm`/`down`/`up`/`block_inject` são tensores do
 //! pack realinhado (no-copy). Um `hc_read`/`hc_write` inteiro cabe num único
@@ -255,7 +255,7 @@ impl HcBlock {
                 "{base}: inject tem largura {}, esperado {flat}",
                 inject.shape[1]
             );
-            ensure!(flat % streams == 0, "{base}: flat {flat} não divide por {streams} streams");
+            ensure!(flat.is_multiple_of(streams), "{base}: flat {flat} não divide por {streams} streams");
             (flat / streams, streams)
         } else {
             // Sem inject (mixer do topo): a geometria vem do down — 4 streams
@@ -283,7 +283,7 @@ impl HcBlock {
             );
         }
         ensure!(
-            down.offset % 8 == 0 && up.offset % 8 == 0,
+            down.offset.is_multiple_of(8) && up.offset.is_multiple_of(8),
             "{base}: down/up no offset {}/{}, não alinhados a 8 B",
             down.offset,
             up.offset
@@ -438,7 +438,7 @@ impl HcBlock {
             hyper.elements()
         );
         ensure!(
-            hyper.offset() % 4 == 0,
+            hyper.offset().is_multiple_of(4),
             "{}: hyper no offset {}, não alinhado a 4 B",
             self.base,
             hyper.offset()

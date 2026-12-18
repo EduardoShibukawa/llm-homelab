@@ -15,6 +15,10 @@
 //! ([`crate::blk_hc::HcBlock::read_mixed_only`]) — os pesos vivem em
 //! `language_model.model.hyper_connection_mixer`.
 //!
+//! Dependência: `blk_top` importa `HcBlock`/`HcWorkspace` da camada inferior
+//! `blk_hc` para o caminho do mixer (sem inject). Esta é uma依赖 de baixo para
+//! cima: bloco não importa da estratégia de topo.
+//!
 //! O `lm_head` segue o despacho do `quantized_matmul` do MLX 0.32.2
 //! (`mlx_emu::qk::batch_limit`): `qmv`/`qmv_fast` com M = 1 (V1), `qmv_wide`
 //! para 2 <= M < VL (V8a) e `qmm` para M >= VL. A forma `qmm` reusada aqui é a

@@ -1,6 +1,6 @@
 //! V14 verify — `VerifyState`: workspaces, checkpoints e montagem dos planos.
 //!
-//! - **Camada:** strategies (verify); monta planos (`metal_engine::plan`)
+//! - **Camada:** strategies (verify); monta planos (`plan`)
 //!   sobre blocos e kernels. A execução por passo, o rollback e os perfis
 //!   ficam em [`execute`] (submódulo, mesmo `impl VerifyState`).
 //! - **Responsabilidade:** [`LayerStateRef`], [`VerifyState`] e
@@ -32,8 +32,8 @@ use crate::k_attn::{self, QSA_Q_STREAM, QSA_ROTARY_DIM, TwoPassScratch, sub_f32}
 use crate::k_elem::{self, RMS_NORM_EPS};
 use crate::k_gdn;
 use crate::k_qmv::Qmat;
-use crate::metal_engine::host_prof;
-use crate::metal_engine::plan::{self, ScheduledPlan};
+use crate::host_prof;
+use crate::plan::{self, ScheduledPlan};
 use crate::pack::{GpuPack, GpuTensor};
 
 use super::kernels::*;
@@ -82,7 +82,7 @@ pub struct VerifyState {
 /// IDXg (diagnóstico A/B): `LLMH_VERIFY_DENSE=1` força o verify denso antigo
 /// mesmo com o indexer ligado.
 fn verify_dense_forced() -> bool {
-    matches!(std::env::var("LLMH_VERIFY_DENSE").as_deref(), Ok("1"))
+    crate::config::verify_dense()
 }
 
 /// IDXg: scratch do indexer no verify esparso (`[MAX_VERIFY_ROWS, ...]`).
@@ -107,6 +107,9 @@ impl VerifyState {
 
     /// Allocate verify workspaces + per-row GDN/PLE checkpoints and compile
     /// pre-resolved concurrent plans for `r = 2, 3, 4` (both 1-pass and 2-pass SDPA).
+    /// 
+    /// Recebe um contexto do runtime (`MetalContext`) em vez de importar
+    /// `metal_engine` diretamente. O plano é montado uma vez e reexecutado por passo.
     pub fn build(
         ctx: &MetalContext,
         gpu_pack: &GpuPack,
@@ -219,15 +222,14 @@ impl VerifyState {
         let idx_scratch = {
             let mut found: Option<(crate::k_index::IndexDims, usize, usize)> = None;
             for layer in layers {
-                if let LayerStateRef::Qsa { block } = layer {
-                    if let Some(ix) = block.indexer_refs() {
+                if let LayerStateRef::Qsa { block } = layer
+                    && let Some(ix) = block.indexer_refs() {
                         let max_blocks = ix.cache.cap_tokens().div_ceil(ix.dims.ratio).max(1);
                         found = Some(match found {
                             Some((d, mb, tk)) => (d, mb.max(max_blocks), tk.max(ix.top_k)),
                             None => (ix.dims, max_blocks, ix.top_k),
                         });
                     }
-                }
             }
             match found {
                 Some((dims, max_blocks, top_k)) => {
@@ -680,8 +682,8 @@ impl VerifyState {
                         k_attn::sdpa_vector_2pass(&mut tp_cap, &sdpa_2pass_args)?;
                         let mut tp_items = tp_cap.take_captured();
                         ensure!(tp_items.len() == 2, "verify: expected 2 dispatches from sdpa_vector_2pass");
-                        let pass2 = tp_items.pop().unwrap();
-                        let pass1 = tp_items.pop().unwrap();
+                        let pass2 = tp_items.pop().expect("sdpa_vector_2pass pass2");
+                        let pass1 = tp_items.pop().expect("sdpa_vector_2pass pass1");
                         two_pass_pairs.push([pass1, pass2]);
 
                         k_attn::qsa_output_gate(&mut cap_rec, &qsa_att_v, &qsa_gate_v, &qsa_att_v)?;

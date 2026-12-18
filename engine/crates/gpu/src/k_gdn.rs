@@ -223,7 +223,7 @@ fn rows_for(view: &BufView, width: usize, label: &str) -> Result<usize> {
 
 fn ensure_f32(view: &BufView, label: &str) -> Result<()> {
     ensure!(
-        view.len_bytes() == view.elements() * 4 && view.offset() % 4 == 0,
+        view.len_bytes() == view.elements() * 4 && view.offset().is_multiple_of(4),
         "{label} must be an aligned f32 BufView"
     );
     Ok(())
@@ -256,7 +256,7 @@ fn ensure_bf16_parameter(
         );
     }
     ensure!(
-        tensor.offset % 4 == 0,
+        tensor.offset.is_multiple_of(4),
         "{label} {} has byte offset {}, expected 4-byte alignment",
         tensor.name,
         tensor.offset

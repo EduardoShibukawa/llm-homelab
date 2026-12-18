@@ -16,3 +16,6 @@ rayon = "1"
 [dev-dependencies]
 harness-io = { path = "../harness_io" }
 proptest = "1.12"
+
+[lints]
+workspace = true

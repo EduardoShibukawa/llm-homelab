@@ -352,6 +352,7 @@ fn open_side(name: &'static str, legacy: bool, depth: usize, adaptive: bool) -> 
     }
     let mut engine = SpecMetalEngine::open(pack_path()?, depth)?;
     engine.set_adaptive_depth(adaptive);
+    // SAFETY: invariants upheld by caller; see surrounding context.
     unsafe { std::env::remove_var("LLMH_IDXM_LEGACY_QSA") };
     Ok(Side {
         name,
@@ -546,10 +547,12 @@ fn decode_paired() -> Result<()> {
         .collect::<Result<_>>()?;
     // SAFETY: single-threaded test; lido na abertura do motor.
     for (k, v) in &kvs {
+        // SAFETY: serialized test/process context; no concurrent env mutation.
         unsafe { std::env::set_var(k, v) };
     }
     let mut b = open_side("B", b_env.contains("LLMH_IDXM_LEGACY_QSA=1"), depth, false)?;
     for (k, _) in &kvs {
+        // SAFETY: invariants upheld by caller; see surrounding context.
         unsafe { std::env::remove_var(k) };
     }
     println!("IDXm2 decode_paired B_ENV={b_env}");

@@ -34,7 +34,7 @@
 //! `tests/idxp_draft_chain.rs`.
 
 #[cfg(doc)]
-use crate::metal_engine::MetalEngine;
+use crate::MetalEngine;
 #[cfg(doc)]
 use fast_mtp::FastMtp;
 

@@ -375,7 +375,7 @@ pub fn compute_g_precise(
     ensure!(
         a_log.dtype == DType::BF16
             && a_log.elements() == GDN_VALUE_HEADS
-            && a_log.offset % 4 == 0,
+            && a_log.offset.is_multiple_of(4),
         "GDN precise compute_g A_log must be aligned BF16 [32]"
     );
     rec.dispatch(
@@ -518,7 +518,7 @@ pub fn slice_f32(view: &BufView, start: usize, elements: usize) -> Result<BufVie
         view.elements()
     );
     ensure!(
-        view.len_bytes() == view.elements() * 4 && view.offset() % 4 == 0,
+        view.len_bytes() == view.elements() * 4 && view.offset().is_multiple_of(4),
         "GDN subview source must be an aligned f32 BufView"
     );
     let mut slice = view.clone();
@@ -565,7 +565,7 @@ fn bf16_tensor(pack: &GpuPack, name: &str, shape: &[usize]) -> Result<GpuTensor>
 
 fn ensure_f32(view: &BufView, label: &str) -> Result<()> {
     ensure!(
-        view.len_bytes() == view.elements() * 4 && view.offset() % 4 == 0,
+        view.len_bytes() == view.elements() * 4 && view.offset().is_multiple_of(4),
         "{label} must be an aligned f32 BufView"
     );
     Ok(())

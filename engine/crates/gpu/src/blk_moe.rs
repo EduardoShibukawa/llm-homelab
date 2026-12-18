@@ -692,7 +692,7 @@ pub fn repeat_row(
         "repeat_row: {pairs} x {width} não cabe em u32"
     );
     ensure!(
-        x.offset() % 4 == 0 && y.offset() % 4 == 0,
+        x.offset().is_multiple_of(4) && y.offset().is_multiple_of(4),
         "repeat_row: visões desalinhadas (x+{}, y+{})",
         x.offset(),
         y.offset()

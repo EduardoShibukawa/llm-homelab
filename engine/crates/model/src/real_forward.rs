@@ -57,8 +57,7 @@ fn read_quantized_matrix(
         .tensor(&sname)
         .with_context(|| format!("missing {sname}"))?;
     let sbytes = sf.view_bytes(&sname)?;
-    let bbytes = if pack.tensor(&bname).is_some() {
-        let (bf, _) = pack.tensor(&bname).unwrap();
+    let bbytes = if let Some((bf, _)) = pack.tensor(&bname) {
         Some(bf.view_bytes(&bname)?.to_vec())
     } else {
         None

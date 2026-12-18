@@ -130,9 +130,7 @@ pub const PREFILL_DENSE_MAX_KEYS: usize = 2048;
 pub fn prefill_chunk() -> usize {
     static CHUNK: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
     *CHUNK.get_or_init(|| {
-        std::env::var("LLMH_PREFILL_CHUNK")
-            .ok()
-            .and_then(|raw| raw.trim().parse::<usize>().ok())
+        crate::config::prefill_chunk_env()
             .filter(|&rows| (MIN_BATCH_ROWS..=4096).contains(&rows))
             .or_else(idxr::chunk_override)
             .unwrap_or(PREFILL_CHUNK)
@@ -177,7 +175,7 @@ pub mod idxr {
 
     /// Padrão ligado; só `0` desliga (IDXr2).
     fn on_env(name: &str) -> bool {
-        !matches!(std::env::var(name).as_deref().map(str::trim), Ok("0"))
+        crate::config::env_bool_default_on(name)
     }
 
     /// Relê `LLMH_IDXR_MOE_BF16` e `LLMH_IDXR_GDN_SCAN`.
@@ -186,18 +184,17 @@ pub mod idxr {
         if on_env("LLMH_IDXR_MOE_BF16") {
             flags |= MOE_BF16;
         }
-        let lpc = match std::env::var("LLMH_IDXR_GDN_SCAN").as_deref().map(str::trim) {
-            Ok("0") => None,
-            Ok("l8") => Some(8),
-            Ok("l4") => Some(4),
+        let lpc = match crate::config::idxr_gdn_scan().as_deref().map(str::trim) {
+            Some("0") => None,
+            Some("l8") => Some(8),
+            Some("l4") => Some(4),
             _ => Some(16),
         };
         if let Some(lpc) = lpc {
             flags |= GDN_SCAN;
             SCAN_LPC.store(lpc, Ordering::Relaxed);
         }
-        let tg = std::env::var("LLMH_IDXR_GDN_TG")
-            .ok()
+        let tg = crate::config::idxr_gdn_tg()
             .and_then(|v| v.trim().parse::<u32>().ok())
             .filter(|v| [1, 2, 4, 8].contains(v))
             .unwrap_or(4);
@@ -233,6 +230,7 @@ pub mod idxr {
         let mut info = std::mem::MaybeUninit::<libc::rusage_info_v4>::zeroed();
         // SAFETY: `info` tem o tamanho de `rusage_info_v4`, o que
         // `RUSAGE_INFO_V4` pede; o kernel só escreve nele.
+        // SAFETY: invariants upheld by caller; see surrounding context.
         let rc = unsafe {
             libc::proc_pid_rusage(
                 libc::getpid(),
@@ -310,7 +308,7 @@ pub mod idxn {
     /// Relê `LLMH_IDXN_KERNELS` (e as flags `LLMH_IDXR_*`, ver
     /// [`super::idxr`]) e devolve os bits ativos.
     pub fn refresh_flags() -> u32 {
-        let flags = parse(std::env::var("LLMH_IDXN_KERNELS").ok().as_deref());
+        let flags = parse(crate::config::idxn_kernels().as_deref());
         FLAGS.store(flags, Ordering::Relaxed);
         super::idxr::refresh_flags();
         flags
@@ -393,7 +391,7 @@ pub fn slice_f32(view: &BufView, start: usize, elements: usize) -> Result<BufVie
         view.elements()
     );
     ensure!(
-        view.element_len_bytes() == view.elements() * 4 && view.offset() % 4 == 0,
+        view.element_len_bytes() == view.elements() * 4 && view.offset().is_multiple_of(4),
         "prefill: sub-visão precisa ser f32 alinhada"
     );
     let mut slice = view.clone();
@@ -878,7 +876,7 @@ fn dense_matmul_rows_scratch(
             return Ok(());
         }
     };
-    if out <= 16 && partitions > 0 && partitions <= 32 && input % 4 == 0 {
+    if out <= 16 && partitions > 0 && partitions <= 32 && input.is_multiple_of(4) {
         return rec
             .dispatch(
                 &PipelineKey::new(KERNEL_DENSE_NARROW_SPLITK),
@@ -911,11 +909,11 @@ fn dense_matmul_rows_scratch(
             .with_context(|| format!("prefill: dense narrow {}", weight.name));
     }
     let fast_ok = out >= 32
-        && input % 32 == 0
-        && (partitions == 0 || (partition % 32 == 0 && (input - (partitions - 1) * partition) % 32 == 0));
+        && input.is_multiple_of(32)
+        && (partitions == 0 || (partition % 32 == 0 && (input - (partitions - 1) * partition).is_multiple_of(32)));
     if fast_ok
         && partitions > 0
-        && out % 32 == 0
+        && out.is_multiple_of(32)
         && idxn::on(idxn::HC)
         && let Some(scratch) = idxn_scratch
         && scratch.elements() >= partitions * rows * out
@@ -982,12 +980,12 @@ pub fn hc_read(
     crate::blk_qsa::idxm_stage(rec, 0, rows, "  hc.norm")?;
     // IDXn: `gates` (escrito só pelo `up`, depois) serve de scratch dos
     // parciais do split-k do `down` (2 x rows x 256 << rows x 8192).
-    dense_matmul_rows_scratch(rec, &normed, &weights.down, &mut mix, rows, LOWRANK, flat, Some(&gates))?;
+    dense_matmul_rows_scratch(rec, &normed, &weights.down, &mix, rows, LOWRANK, flat, Some(&gates))?;
     crate::blk_qsa::idxm_stage(rec, 0, rows, "  hc.down")?;
     down_silu(rec, &mut mix, STREAMS)?;
     let up_fused = idxn::on(idxn::HC)
         && weights.up.shape == [flat, LOWRANK]
-        && LOWRANK % 32 == 0
+        && LOWRANK.is_multiple_of(32)
         && matches!(k_dense::dense_kernel(rows, flat, LOWRANK), k_dense::DenseKernel::Steel);
     if up_fused {
         // IDXn: up + gate_mean num kernel só (sem escrever/reler `gates`).
@@ -1034,7 +1032,7 @@ pub fn hc_read(
     }
     let mut inject = slice_f32(&out.inject, 0, rows * STREAMS)?;
     crate::blk_qsa::idxm_stage(rec, 0, rows, "  hc.gate_mean")?;
-    dense_matmul_rows(rec, &normed, &weights.inject, &mut inject, rows, STREAMS, flat)?;
+    dense_matmul_rows(rec, &normed, &weights.inject, &inject, rows, STREAMS, flat)?;
     inject_gate(rec, &mut inject, STREAMS)?;
     crate::blk_qsa::idxm_stage(rec, 0, rows, "  hc.inject")?;
     Ok(())
@@ -1168,7 +1166,7 @@ pub fn qmm_batch(
     let split_k = k_qmm::choose_split_k(rows, mat.out, mat.input, mat.group_size);
     if split_k != 1 {
         let partition = mat.input / split_k;
-        if partition % 32 == 0 && mat.out >= 16 {
+        if partition.is_multiple_of(32) && mat.out >= 16 {
             let kernel = match mat.bits {
                 4 => KERNEL_QMM_SPLITK_Q4,
                 8 => KERNEL_QMM_SPLITK_Q8,
@@ -1274,11 +1272,11 @@ pub fn idxn_qmm_v1(
 ) -> Result<bool> {
     // Só onde o micro-bench mediu ganho (N largo, K = 2048: in_proj_qkv/z,
     // q_proj); out_proj (K = 4096) e o shared expert (N = 512) ficam no V12.
-    if mat.out % 64 != 0
+    if !mat.out.is_multiple_of(64)
         || mat.out < 4096
         || mat.input > 2048
-        || mat.input % 32 != 0
-        || mat.group_size % 8 != 0
+        || !mat.input.is_multiple_of(32)
+        || !mat.group_size.is_multiple_of(8)
         || rows < 256
     {
         return Ok(false);
@@ -1483,7 +1481,7 @@ pub fn gdn_layer(
         // shuffles (mesma árvore de somas do `simd_sum`).
         let (kernel, lpc, sg_per_tg) = idxr::scan_kernel();
         let simdgroups = GDN_VALUE_HEADS * GDN_HEAD_DIM / (32 / lpc);
-        ensure!(simdgroups % sg_per_tg == 0, "IDXr scan: grid");
+        ensure!(simdgroups.is_multiple_of(sg_per_tg), "IDXr scan: grid");
         rec.dispatch(
             &PipelineKey::new(kernel),
             &[
@@ -1580,7 +1578,7 @@ pub fn gdn_layer(
 /// saída, bit a bit; `LLMH_IDXM_SERIAL_MOE_SORT=1` volta ao kernel serial.
 fn sort_moe_pairs(rec: &mut Recorder<'_>, ws: &MoeWorkspace, rows: usize) -> Result<()> {
     static SERIAL: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    if *SERIAL.get_or_init(|| std::env::var_os("LLMH_IDXM_SERIAL_MOE_SORT").is_some()) {
+    if *SERIAL.get_or_init(|| crate::config::idxm_serial_moe_sort()) {
         return sort_moe_pairs_serial(rec, ws, rows);
     }
     rec.dispatch(
@@ -1820,9 +1818,9 @@ fn gather_dual_tiles(
             && gate_mat.input == up_mat.input
             && gate_mat.out == up_mat.out
             && gate_mat.group_size == up_mat.group_size
-            && gate_mat.out % 64 == 0
-            && gate_mat.input % 32 == 0
-            && gate_mat.group_size % 8 == 0,
+            && gate_mat.out.is_multiple_of(64)
+            && gate_mat.input.is_multiple_of(32)
+            && gate_mat.group_size.is_multiple_of(8),
         "prefill: gate/up incompatíveis com o kernel IDXn v1"
     );
     let kernel = match (gate_mat.bits, bf16) {
@@ -1902,7 +1900,7 @@ fn gather_tiles(
     bf16: bool,
 ) -> Result<()> {
     ensure!(
-        mat.out % 128 == 0 && mat.input % 32 == 0 && mat.group_size % 8 == 0,
+        mat.out.is_multiple_of(128) && mat.input.is_multiple_of(32) && mat.group_size.is_multiple_of(8),
         "prefill: down incompatível com o kernel IDXn v1"
     );
     let kernel = match (mat.bits, bf16) {
@@ -1976,7 +1974,7 @@ pub fn moe_layer_with_forced_indices(
         );
         fill_u32(&mut idx_asc, forced)?;
         let mut desc_vec = Vec::with_capacity(pairs);
-        for row in forced.chunks_exact(TOP_K) {
+        for row in forced.as_chunks::<TOP_K>().0 {
             desc_vec.extend(row.iter().rev().copied());
         }
         let mut idx_desc_mut = slice_f32(&ws.idx_desc, 0, rows * TOP_K)?;
@@ -1999,7 +1997,7 @@ pub fn moe_layer_with_forced_indices(
     // reutiliza cada tile de peso por até 16 pares, sem readback no host.
     sort_moe_pairs(rec, ws, rows)?;
     crate::blk_qsa::idxm_stage(rec, 0, rows, "moe.sort")?;
-    if crate::blk_qsa::idxm_profile_enabled() && std::env::var_os("LLMH_IDXN_MOE_STATS").is_some() {
+    if crate::blk_qsa::idxm_profile_enabled() && crate::config::idxn_moe_stats() {
         // Diagnóstico (só com o perfil, que já fez commit+wait acima):
         // distribuição de linhas por expert.
         let counts = slice_f32(&ws.counts, 0, NUM_EXPERTS)?;
@@ -2020,7 +2018,7 @@ pub fn moe_layer_with_forced_indices(
     }
     if bf16 {
         // `x_pairs` (pairs * MOE_HIDDEN f32, sem uso no prefill) guarda x em bf16.
-        ensure!((rows * MOE_HIDDEN) % 4 == 0, "IDXr: rows * hidden % 4");
+        ensure!((rows * MOE_HIDDEN).is_multiple_of(4), "IDXr: rows * hidden % 4");
         let n4 = rows * MOE_HIDDEN / 4;
         rec.dispatch(
             &PipelineKey::new(KERNEL_IDXR_F32_TO_BF16),
@@ -2322,7 +2320,7 @@ pub fn qsa_layer(
 fn idxm_experiment_flags() -> (bool, bool) {
     static FLAGS: std::sync::OnceLock<(bool, bool)> = std::sync::OnceLock::new();
     *FLAGS.get_or_init(|| {
-        let on = |key: &str| matches!(std::env::var(key).as_deref(), Ok("1"));
+        let on = |key: &str| crate::config::env_eq_1(key);
         (on("LLMH_IDXM_EXP_MLX_PROJ"), on("LLMH_IDXM_EXP_SPARSE_ALWAYS"))
     })
 }
@@ -2506,7 +2504,7 @@ fn teacher_forced_layer_e7_impl(
     let rows = ids.len();
     const FLAT: usize = HIDDEN_SIZE * 4;
     ensure!(
-        rows >= MIN_BATCH_ROWS && rows <= PREFILL_CHUNK && input.len() == rows * FLAT,
+        (MIN_BATCH_ROWS..=PREFILL_CHUNK).contains(&rows) && input.len() == rows * FLAT,
         "teacher_forced_layer_e7: shape inválido"
     );
     let mut arena = Arena::new(&ctx.device);
@@ -2616,7 +2614,7 @@ fn teacher_forced_layer_e7_impl(
     rec.commit_and_wait()?;
     let output_own = hyper.as_f32().to_vec();
     let gpu_idx_asc: Vec<u32> = ws.moe_workspace.idx_asc.as_bytes()[..rows * TOP_K * 4]
-        .chunks_exact(4)
+        .as_chunks::<4>().0.iter()
         .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
         .collect();
 
@@ -2782,7 +2780,7 @@ pub fn prefill_batched_all_logits(
 ) -> Result<Vec<f32>> {
     let rows = ids.len();
     ensure!(
-        rows >= MIN_BATCH_ROWS && rows <= PREFILL_CHUNK,
+        (MIN_BATCH_ROWS..=PREFILL_CHUNK).contains(&rows),
         "prefill_batched_all_logits: rows={rows} fora de [{MIN_BATCH_ROWS}, {PREFILL_CHUNK}]"
     );
     const NUM_LAYERS: usize = 40;

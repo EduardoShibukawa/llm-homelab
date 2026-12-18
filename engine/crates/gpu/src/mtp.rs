@@ -502,7 +502,7 @@ fn mtp_project_qsa(
 ) -> Result<()> {
     if mat.bits == 4 && mat.is_fast() {
         ensure!(
-            mat.input % mat.group_size == 0 && mat.group_size % 16 == 0,
+            mat.input.is_multiple_of(mat.group_size) && mat.group_size.is_multiple_of(16),
             "{}: invalid q4 fast geometry K={} gs={}",
             mat.weight.name,
             mat.input,
@@ -540,7 +540,7 @@ fn mtp_qmv_q8(
 ) -> Result<()> {
     if mat.bits == 8 && mat.is_fast() {
         ensure!(
-            mat.input % mat.group_size == 0 && mat.group_size % 8 == 0,
+            mat.input.is_multiple_of(mat.group_size) && mat.group_size.is_multiple_of(8),
             "{}: invalid q8 fast geometry K={} gs={}",
             mat.weight.name,
             mat.input,
@@ -601,7 +601,7 @@ fn mtp_output_gate(
 ) -> Result<()> {
     let n = attended.elements();
     ensure!(
-        n % 4 == 0 && gate.elements() == n && y.elements() == n,
+        n.is_multiple_of(4) && gate.elements() == n && y.elements() == n,
         "mtp_output_gate: mismatched lengths ({}, {}, {})",
         n,
         gate.elements(),
@@ -623,7 +623,7 @@ fn mtp_output_gate(
 /// Combined source used only by the MTP head. V9 already performs all the
 /// file-scope helper renames needed by V1/V2a/V3/V4a/V4b/V7/V8a.
 pub fn kernel_source() -> String {
-    let mut source = crate::metal_engine::kernel_source();
+    let mut source = crate::kernel_source::combined();
     source.push('\n');
     source.push_str(MTP_KERNEL_SOURCE);
     source
@@ -674,7 +674,7 @@ fn dense_tensor(pack: &GpuPack, base: &str) -> Result<GpuTensor> {
 
 fn prepare_threads(width: usize) -> Result<usize> {
     ensure!(
-        width > 0 && width % 4 == 0,
+        width > 0 && width.is_multiple_of(4),
         "norm width {width} is not a multiple of four"
     );
     let threads = (width / 4).min(PREPARE_THREADS_MAX).next_multiple_of(32);

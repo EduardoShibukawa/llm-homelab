@@ -20,7 +20,7 @@ impl VerifyState {
         rope_cache: &[[f32; QSA_ROTARY_DIM]],
         ple_embedding_values: Option<&[f32]>,
     ) -> Result<VerifyResult> {
-        self.execute_with_logits_copy(ctx, tokens, pos0, rope_cache, ple_embedding_values, true)
+        self.execute_with_logits_copy(ctx, tokens, pos0, rope_cache, ple_embedding_values, crate::verify::CopyLogits::Yes)
     }
 
     /// Execute one speculative verification pass, optionally skipping the
@@ -33,7 +33,7 @@ impl VerifyState {
         pos0: usize,
         rope_cache: &[[f32; QSA_ROTARY_DIM]],
         ple_embedding_values: Option<&[f32]>,
-        copy_logits: bool,
+        copy_logits: crate::verify::CopyLogits,
     ) -> Result<VerifyResult> {
         let mut provide = || Ok((tokens.to_vec(), ple_embedding_values.map(<[f32]>::to_vec)));
         Ok(self
@@ -55,10 +55,10 @@ impl VerifyState {
         rows: usize,
         pos0: usize,
         rope_cache: &[[f32; QSA_ROTARY_DIM]],
-        copy_logits: bool,
+        copy_logits: crate::verify::CopyLogits,
         inputs: &mut dyn FnMut() -> Result<(Vec<u32>, Option<Vec<f32>>)>,
     ) -> Result<(VerifyResult, Vec<u32>)> {
-        self.execute_encode_first_opts(ctx, rows, pos0, rope_cache, copy_logits, true, inputs)
+        self.execute_encode_first_opts(ctx, rows, pos0, rope_cache, copy_logits, crate::verify::KeepSlot0::Yes, inputs)
     }
 
     /// [`Self::execute_encode_first`] with IDXj `keep_slot0`: `false` skips
@@ -71,8 +71,8 @@ impl VerifyState {
         rows: usize,
         pos0: usize,
         rope_cache: &[[f32; QSA_ROTARY_DIM]],
-        copy_logits: bool,
-        keep_slot0: bool,
+        copy_logits: crate::verify::CopyLogits,
+        keep_slot0: crate::verify::KeepSlot0,
         inputs: &mut dyn FnMut() -> Result<(Vec<u32>, Option<Vec<f32>>)>,
     ) -> Result<(VerifyResult, Vec<u32>)> {
         ensure!(
@@ -93,13 +93,13 @@ impl VerifyState {
             &mut self.plans_1pass[plan_idx]
         };
         plan.patch_position(pos0);
-        let keep = u32::from(keep_slot0);
+        let keep = keep_slot0.as_u32();
         for (idx, name) in plan.kernel_names.iter().enumerate() {
             if name == KERNEL_GDN_RECURRENCE_CKPT {
                 plan.dispatches[idx].params[2] = keep;
             }
         }
-        self.last_keep_slot0 = keep_slot0;
+        self.last_keep_slot0 = keep_slot0.keep();
         let plan = &*plan;
         let tokens_buf = &mut self.tokens;
         let rope_buf = &mut self.rope_tables;
@@ -163,13 +163,13 @@ impl VerifyState {
 
         self.last_rows = rows;
         let readback_started = Instant::now();
-        let logits = if copy_logits {
+        let logits = if copy_logits.yes() {
             self.top_logits.as_f32()[..rows * self.vocab_size].to_vec()
         } else {
             Vec::new()
         };
         let argmax_tokens: Vec<u32> = self.top_tokens.as_bytes()[..rows * 4]
-            .chunks_exact(4)
+            .as_chunks::<4>().0.iter()
             .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
             .collect();
         let argmax_vals = self.top_max_vals.as_f32()[..rows].to_vec();
@@ -215,7 +215,7 @@ impl VerifyState {
         rows: usize,
         pos0: usize,
         rope_cache: &[[f32; QSA_ROTARY_DIM]],
-        keep_slot0: bool,
+        keep_slot0: crate::verify::KeepSlot0,
         last: u32,
         draft_srcs: &[(&objc2::runtime::ProtocolObject<dyn objc2_metal::MTLBuffer>, usize)],
         event: &backend::SharedEvent,
@@ -248,13 +248,13 @@ impl VerifyState {
         };
         let split = *split;
         plan.patch_position(pos0);
-        let keep = u32::from(keep_slot0);
+        let keep = keep_slot0.as_u32();
         for (idx, name) in plan.kernel_names.iter().enumerate() {
             if name == KERNEL_GDN_RECURRENCE_CKPT {
                 plan.dispatches[idx].params[2] = keep;
             }
         }
-        self.last_keep_slot0 = keep_slot0;
+        self.last_keep_slot0 = keep_slot0.keep();
         let plan = &*plan;
 
         // Host inputs known before the draft ends: row 0 and RoPE rows.
@@ -369,7 +369,7 @@ impl VerifyState {
         self.last_rows = rows;
         let readback_started = Instant::now();
         let argmax_tokens: Vec<u32> = self.top_tokens.as_bytes()[..rows * 4]
-            .chunks_exact(4)
+            .as_chunks::<4>().0.iter()
             .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
             .collect();
         let argmax_vals = self.top_max_vals.as_f32()[..rows].to_vec();
@@ -446,7 +446,7 @@ impl VerifyState {
             Ok(None)
         })?;
 
-        if let (Some(dst), Some(ckpt)) = (ple_conv_state.as_deref_mut(), self.ple_conv_ckpt.as_ref())
+        if let (Some(dst), Some(ckpt)) = (ple_conv_state, self.ple_conv_ckpt.as_ref())
         {
             let elems = PLE_CONV_STATE_LEN * PLE_FLAT;
             let src = &ckpt.as_f32()[n_accept * elems..(n_accept + 1) * elems];
@@ -470,7 +470,7 @@ impl VerifyState {
         let mut out = Vec::with_capacity(self.moe_idx_asc.len());
         for view in &self.moe_idx_asc {
             let ids: Vec<u32> = view.as_bytes()[..pairs * 4]
-                .chunks_exact(4)
+                .as_chunks::<4>().0.iter()
                 .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
                 .collect();
             out.push(ids);

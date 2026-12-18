@@ -73,7 +73,9 @@ fn median(values: &[f64]) -> f64 {
 }
 
 fn peak_rss_gb() -> f64 {
+    // SAFETY: invariants upheld by caller; see surrounding context.
     let mut usage: libc::rusage = unsafe { std::mem::zeroed() };
+    // SAFETY: invariants upheld by caller; see surrounding context.
     let rc = unsafe { libc::getrusage(libc::RUSAGE_SELF, &mut usage) };
     if rc == 0 {
         usage.ru_maxrss as f64 / 1e9

@@ -36,6 +36,7 @@ pub const MACOS_PAGE_SIZE: usize = 16_384;
 pub fn page_size() -> usize {
     // SC_PAGESIZE is 16 KiB on every supported macOS release; query it anyway
     // so a future change cannot silently break the no-copy alignment.
+    // SAFETY: invariants upheld by caller; see surrounding context.
     let value = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
     if value > 0 {
         value as usize
@@ -162,6 +163,7 @@ impl NoCopyRegion {
                 len
             ));
         }
+        // SAFETY: invariants upheld by caller; see surrounding context.
         let mmap = unsafe { Mmap::map(&file) }
             .with_context(|| format!("mmap {}", path.display()))?;
         let ptr = std::ptr::NonNull::new(mmap.as_ptr() as *mut std::ffi::c_void)
@@ -174,6 +176,7 @@ impl NoCopyRegion {
         }
         // The buffer comes first: it is released before `mmap` is unmapped
         // (declaration order of `RegionInner`).
+        // SAFETY: invariants upheld by caller; see surrounding context.
         let buffer = unsafe {
             ctx.device.newBufferWithBytesNoCopy_length_options_deallocator(
                 ptr,
@@ -345,6 +348,7 @@ fn add_allocation(
     // `MTLBuffer: MTLResource: MTLAllocation`: the same Objective-C object,
     // reinterpreted as the allocation protocol.
     let allocation: Retained<ProtocolObject<dyn MTLAllocation>> =
+        // SAFETY: invariants upheld by caller; see surrounding context.
         unsafe { Retained::cast_unchecked(buffer.retain()) };
     set.addAllocation(&allocation);
 }

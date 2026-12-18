@@ -42,10 +42,15 @@
 
 pub mod arena;
 pub mod harness;
+pub mod host_prof;
+pub mod kernel_source;
 pub mod pack;
 pub mod v0_infra;
 
+pub use metal_engine::MetalEngine;
+
 // Fatias irmãs — arquivos reservados pela V0b (cada stub declara o dono).
+pub mod config;
 pub mod blk_gdn;
 pub mod blk_hc;
 pub mod blk_moe;
@@ -64,6 +69,7 @@ pub mod k_qmv;
 pub mod k_qmv_wide;
 pub mod metal_engine;
 pub mod mtp;
+pub mod plan;
 pub mod prefill;
 pub mod spec;
 pub mod verify;

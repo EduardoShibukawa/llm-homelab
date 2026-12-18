@@ -50,6 +50,7 @@ impl BufView {
     pub fn from_tensor(tensor: &crate::pack::GpuTensor) -> Self {
         let pointer = tensor.buffer() as *const ProtocolObject<dyn MTLBuffer> as *mut _;
         // O tensor mantém o buffer vivo; a view segura a própria referência.
+        // SAFETY: invariants upheld by caller; see surrounding context.
         let buffer = unsafe { Retained::retain(pointer) }.expect("buffer do tensor vivo");
         Self {
             buffer,
@@ -97,6 +98,7 @@ impl BufView {
             self.element_size
         );
         let data = self.contents() as *const f32;
+        // SAFETY: pointer/len come from a live buffer mapping validated at allocation/load time.
         unsafe { std::slice::from_raw_parts(data.add(self.offset / 4), self.elements) }
     }
 
@@ -108,23 +110,27 @@ impl BufView {
             self.element_size
         );
         let data = self.contents() as *mut f32;
+        // SAFETY: pointer/len come from a live buffer mapping validated at allocation/load time.
         unsafe { std::slice::from_raw_parts_mut(data.add(self.offset / 4), self.elements) }
     }
 
     pub fn as_u32(&self) -> &[u32] {
         assert_eq!(self.element_size, 4, "as_u32 needs a u32 view");
         let data = self.contents() as *const u32;
+        // SAFETY: pointer/len come from a live buffer mapping validated at allocation/load time.
         unsafe { std::slice::from_raw_parts(data.add(self.offset / 4), self.elements) }
     }
 
     pub fn as_u16(&self) -> &[u16] {
         assert_eq!(self.element_size, 2, "as_u16 needs a bf16 view");
         let data = self.contents() as *const u16;
+        // SAFETY: pointer/len come from a live buffer mapping validated at allocation/load time.
         unsafe { std::slice::from_raw_parts(data.add(self.offset / 2), self.elements) }
     }
 
     pub fn as_bytes(&self) -> &[u8] {
         let data = self.contents() as *const u8;
+        // SAFETY: pointer/len come from a live buffer mapping validated at allocation/load time.
         unsafe { std::slice::from_raw_parts(data.add(self.offset), self.len_bytes) }
     }
 
@@ -135,6 +141,7 @@ impl BufView {
 
     pub fn as_bytes_mut(&mut self) -> &mut [u8] {
         let data = self.contents() as *mut u8;
+        // SAFETY: pointer/len come from a live buffer mapping validated at allocation/load time.
         unsafe { std::slice::from_raw_parts_mut(data.add(self.offset), self.len_bytes) }
     }
 
@@ -160,6 +167,7 @@ impl BufView {
         );
         assert_eq!(self.element_size, 2, "fill_bf16 needs a bf16 view");
         let data = self.contents() as *mut u16;
+        // SAFETY: pointer/len come from a live buffer mapping validated at allocation/load time.
         let out = unsafe { std::slice::from_raw_parts_mut(data.add(self.offset / 2), self.elements) };
         for (slot, value) in out.iter_mut().zip(values) {
             *slot = crate::harness::bf16_bits(*value);

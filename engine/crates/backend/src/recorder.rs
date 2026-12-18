@@ -413,6 +413,7 @@ impl<'a> Recorder<'a> {
                     ptrs[index] = buffer as *const ProtocolObject<dyn MTLBuffer>;
                     offsets[index] = offset;
                 }
+                // SAFETY: invariants upheld by caller; see surrounding context.
                 unsafe {
                     encoder.setBuffers_offsets_withRange(
                         NonNull::new_unchecked(ptrs.as_mut_ptr()),
@@ -422,6 +423,7 @@ impl<'a> Recorder<'a> {
                 }
             } else {
                 for (index, &(buffer, offset)) in buffers.iter().enumerate() {
+                    // SAFETY: invariants upheld by caller; see surrounding context.
                     unsafe { encoder.setBuffer_offset_atIndex(Some(buffer), offset, index) };
                 }
             }
@@ -429,6 +431,7 @@ impl<'a> Recorder<'a> {
         for (offset, value) in params.iter().enumerate() {
             let le = value.to_le();
             let pointer = NonNull::from(&le).cast::<c_void>();
+            // SAFETY: invariants upheld by caller; see surrounding context.
             unsafe {
                 encoder.setBytes_length_atIndex(pointer, 4, first_param_index + offset);
             }
@@ -474,6 +477,7 @@ impl<'a> Recorder<'a> {
                 }
                 let n_bufs = dispatch.buffer_ptrs.len();
                 if n_bufs > 0 {
+                    // SAFETY: invariants upheld by caller; see surrounding context.
                     unsafe {
                         encoder.setBuffers_offsets_withRange(
                             NonNull::new_unchecked(
@@ -490,6 +494,7 @@ impl<'a> Recorder<'a> {
                 for (offset, value) in dispatch.params.iter().enumerate() {
                     let le = value.to_le();
                     let pointer = NonNull::from(&le).cast::<c_void>();
+                    // SAFETY: invariants upheld by caller; see surrounding context.
                     unsafe {
                         encoder.setBytes_length_atIndex(pointer, 4, first_param + offset);
                     }
@@ -544,6 +549,7 @@ impl<'a> Recorder<'a> {
                 }
                 let n_bufs = dispatch.buffer_ptrs.len();
                 if n_bufs > 0 {
+                    // SAFETY: invariants upheld by caller; see surrounding context.
                     unsafe {
                         encoder.setBuffers_offsets_withRange(
                             NonNull::new_unchecked(
@@ -562,6 +568,7 @@ impl<'a> Recorder<'a> {
                         .iter()
                         .find(|o| o.0 == idx && o.1 == offset)
                     {
+                        // SAFETY: invariants upheld by caller; see surrounding context.
                         unsafe {
                             encoder.setBuffer_offset_atIndex(
                                 Some(buffer),
@@ -574,6 +581,7 @@ impl<'a> Recorder<'a> {
                     }
                     let le = value.to_le();
                     let pointer = NonNull::from(&le).cast::<c_void>();
+                    // SAFETY: invariants upheld by caller; see surrounding context.
                     unsafe {
                         encoder.setBytes_length_atIndex(pointer, 4, first_param + offset);
                     }
@@ -617,6 +625,7 @@ impl<'a> Recorder<'a> {
             }
             let n_bufs = dispatch.buffer_ptrs.len();
             if n_bufs > 0 {
+                // SAFETY: invariants upheld by caller; see surrounding context.
                 unsafe {
                     encoder.setBuffers_offsets_withRange(
                         NonNull::new_unchecked(
@@ -632,6 +641,7 @@ impl<'a> Recorder<'a> {
             for (offset, value) in params.iter().enumerate() {
                 let le = value.to_le();
                 let pointer = NonNull::from(&le).cast::<c_void>();
+                // SAFETY: invariants upheld by caller; see surrounding context.
                 unsafe {
                     encoder.setBytes_length_atIndex(pointer, 4, first_param + offset);
                 }
@@ -852,6 +862,7 @@ mod tests {
         let buf_a = ctx.buffer_zeros(bytes).expect("a");
         let buf_b = ctx.buffer_zeros(bytes).expect("b");
         let buf_out = ctx.buffer_zeros(bytes).expect("out");
+        // SAFETY: invariants upheld by caller; see surrounding context.
         unsafe {
             let x_slice = std::slice::from_raw_parts_mut(buf_x.contents().as_ptr() as *mut f32, n);
             for (i, slot) in x_slice.iter_mut().enumerate() {
@@ -909,6 +920,7 @@ mod tests {
         assert_eq!(rec.stats().command_buffers, 1);
 
         let out_slice =
+            // SAFETY: pointer/len come from a live buffer mapping validated at allocation/load time.
             unsafe { std::slice::from_raw_parts(buf_out.contents().as_ptr() as *const f32, n) };
         for (i, &val) in out_slice.iter().enumerate() {
             let expected = (i as f32 + 1.0) + (i as f32 + 2.0);

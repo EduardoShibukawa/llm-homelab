@@ -1,7 +1,7 @@
 //! V15 spec — `FastMtp`: cabeça MTP no contexto do trunk (estado e montagem).
 //!
 //! - **Camada:** strategies (spec); monta planos concorrentes
-//!   (`metal_engine::plan`) sobre `mtp`, blocos e kernels. Fonte MSL própria
+//!   (`plan`) sobre `mtp`, blocos e kernels. Fonte MSL própria
 //!   em `spec/fast_mtp/{idxp,idxm_seed}.metal` (byte a byte as antigas
 //!   `r#"…"#`).
 //! - **Responsabilidade:** constantes/chaves IDXm/IDXp, `SeedBatch`,
@@ -38,7 +38,7 @@ use crate::k_attn::{
 use crate::k_elem::{self, rms_norm_row};
 use crate::k_fused::{self, FusionConfig};
 use crate::k_qmv::{Qmat, qmv};
-use crate::metal_engine::plan::{
+use crate::plan::{
     DecodePlan, FusionScratch, PosPatchKind, ScheduledPlan, clone_plan_with_swaps, fuse_captured_dispatches,
     precompute_rope_tables, schedule_concurrent, splice_two_pass_sdpa,
 };
@@ -84,7 +84,7 @@ const IDXP_PARAM_STRIDE_WORDS: usize = 64;
 /// IDXp: `LLMH_IDXP_DRAFT_CHAIN=0` disables the chained next draft (default on).
 pub(super) fn idxp_draft_chain_enabled() -> bool {
     static FLAG: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *FLAG.get_or_init(|| !matches!(std::env::var("LLMH_IDXP_DRAFT_CHAIN").as_deref(), Ok("0")))
+    *FLAG.get_or_init(|| crate::config::idxp_draft_chain())
 }
 
 const IDXM_SEED_KERNEL_SOURCE: &str = include_str!("fast_mtp/idxm_seed.metal");
@@ -93,7 +93,7 @@ const IDXM_SEED_KERNEL_SOURCE: &str = include_str!("fast_mtp/idxm_seed.metal");
 /// per-row history plans (pre-batched path).
 pub(super) fn idxm_mtp_seed_plan() -> bool {
     static FLAG: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *FLAG.get_or_init(|| std::env::var("LLMH_IDXM_MTP_SEED_PLAN").is_ok_and(|v| v == "1"))
+    *FLAG.get_or_init(|| crate::config::idxm_mtp_seed_plan())
 }
 
 /// IDXm: weights + row-batched buffers for seeding the MTP KV cache after
@@ -311,7 +311,7 @@ impl FastMtp {
         // RoPE absoluto: a janela deslizante pode estar em qualquer posição do
         // contexto do tronco, então a tabela cobre o cap do tronco.
         let rope_cache =
-            precompute_rope_tables(crate::metal_engine::qsa_context_cap().max(MAX_CONTEXT));
+            precompute_rope_tables(crate::plan::qsa_context_cap().max(MAX_CONTEXT));
 
         // Allocate staging & working buffers.
         let mut hist_widened = Vec::with_capacity(MAX_MTP_DEPTH);

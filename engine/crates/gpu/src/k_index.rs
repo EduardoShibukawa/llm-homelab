@@ -6,7 +6,7 @@
 //! diferença possível é arredondamento, não ordem de soma.
 //!
 //! Os kernels ficam em `kernels/k_index.metal` e entram na biblioteca única
-//! por [`crate::metal_engine::kernel_source`].
+//! de kernels do motor.
 
 use anyhow::{Context, Result, ensure};
 use backend::{DispatchShape, PipelineKey, Recorder};
@@ -71,6 +71,31 @@ pub fn split_qk_key() -> PipelineKey {
 
 pub fn prepare_key() -> PipelineKey {
     PipelineKey::new(KERNEL_PREPARE)
+}
+
+/// IDXm diagnostic: `LLMH_IDXM_PROFILE_QSA=1` commits and waits between the
+/// stages of the batched indexer branch and prints the GPU time of each one.
+/// Off by default; never enabled in production measurements.
+pub(crate) fn idxm_profile_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| crate::config::idxm_profile_qsa())
+}
+
+pub(crate) fn idxm_stage(
+    rec: &mut Recorder<'_>,
+    layer: usize,
+    rows: usize,
+    label: &str,
+) -> Result<()> {
+    if !idxm_profile_enabled() || rows == 1 {
+        return Ok(());
+    }
+    rec.commit_and_wait()?;
+    eprintln!(
+        "IDXm qsa layer={layer} rows={rows} {label}: gpu={:.3}ms",
+        rec.gpu_seconds().unwrap_or(0.0) * 1e3
+    );
+    rec.begin_step()
 }
 
 /// Threads por linha do top-k paralelo (mesmo valor do kernel).
@@ -596,13 +621,13 @@ pub fn indexer_step(
     x: &BufView,
     rows: usize,
 ) -> Result<()> {
-    indexer_step_with(rec, weights, dims, ws, cache, x, rows, crate::blk_qsa::project)
+    indexer_step_with(rec, weights, dims, ws, cache, x, rows, crate::k_qmv::project)
 }
 
 /// Como [`indexer_step`], com a projeção `index_qk_proj` injetada.
 ///
-/// O decode/verify usa o despacho do MLX ([`crate::blk_qsa::project`]); o
-/// prefill em lote (IDXm) passa o `qmm` tilado da V12
+/// O decode/verify usa o despacho de matmul quantizado (`crate::k_qmv::project`);
+/// o prefill em lote (IDXm) passa o `qmm` tilado da V12
 /// (`crate::prefill::qmm_project`), o mesmo das demais projeções do chunk.
 #[allow(clippy::too_many_arguments)]
 pub fn indexer_step_with<P>(
@@ -667,7 +692,7 @@ where
     let q_raw = crate::k_attn::sub_f32(&ws.q_raw, rows * q_width)?;
     project(rec, &weights.proj, x, &qk, rows)?;
     split_qk_at(rec, dims, &qk, &q_raw, &cache.raw, rows, pos_start)?;
-    crate::blk_qsa::idxm_stage(rec, 0, rows, "  idx.project_qk")?;
+    idxm_stage(rec, 0, rows, "  idx.project_qk")?;
 
     // 2. norma + RoPE da consulta na posição absoluta de cada linha.
     let q_prepared = crate::k_attn::sub_f32(&ws.q, rows * q_width)?;
@@ -697,7 +722,7 @@ where
             block_offset,
         )?;
     }
-    crate::blk_qsa::idxm_stage(rec, 0, rows, "  idx.prepare+pool")?;
+    idxm_stage(rec, 0, rows, "  idx.prepare+pool")?;
     cache.tokens += rows;
     cache.blocks = cache.tokens / dims.ratio;
     if !select {
@@ -733,9 +758,9 @@ where
             pos_start,
         )?;
     }
-    crate::blk_qsa::idxm_stage(rec, 0, rows, "  idx.score")?;
+    idxm_stage(rec, 0, rows, "  idx.score")?;
     topk_blocks_parallel_allow_empty(rec, &scores, &ws.ids, &ws.valid, rows, cache.blocks, ws.top_k)?;
-    crate::blk_qsa::idxm_stage(rec, 0, rows, "  idx.topk")
+    idxm_stage(rec, 0, rows, "  idx.topk")
 }
 
 /// Pesos do indexer de uma camada QSA, lidos do pack sem cópia.
@@ -827,7 +852,7 @@ pub fn project_qk_at(
     // Mesmo despacho por número de linhas do resto do motor: `qmv` (M = 1),
     // `qmv_wide` até o limite do lote e `qmm`/split-k acima.
     let _ = partials;
-    crate::blk_qsa::project(rec, &weights.proj, x, qk, rows)?;
+    crate::k_qmv::project(rec, &weights.proj, x, qk, rows)?;
     split_qk_at(rec, dims, qk, q, k, rows, k_offset)
 }
 
@@ -1052,7 +1077,13 @@ mod tests {
             Ok(c) => c,
             Err(_) => return Ok(()),
         };
-        let pipelines = crate::metal_engine::pipeline_cache(&ctx)?;
+        let source = format!(
+            "{}\n{}\n{}",
+            crate::k_attn::KERNEL_SOURCE,
+            crate::k_qmv::KERNEL_SOURCE,
+            KERNEL_SOURCE
+        );
+        let pipelines = backend::PipelineCache::new(&ctx, &source)?;
         let mut arena = Arena::new(&ctx.device);
         let dims = IndexDims::default();
         const N_BLOCKS: usize = 8192;
@@ -1096,6 +1127,7 @@ mod tests {
             for i in 0..total {
                 let kf = (((i * 13) % 127) as f32 - 63.0) * 0.02;
                 let vf = (((i * 17) % 131) as f32 - 65.0) * 0.02;
+                // SAFETY: invariants upheld by caller; see surrounding context.
                 unsafe {
                     *k_ptr.add(i) = (model::precision::round_bf16(kf).to_bits() >> 16) as u16;
                     *v_ptr.add(i) = (model::precision::round_bf16(vf).to_bits() >> 16) as u16;

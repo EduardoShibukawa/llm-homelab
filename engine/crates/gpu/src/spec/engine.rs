@@ -18,7 +18,7 @@ use backend::MetalContext;
 use model::decoder::DECODER_FLAT_HIDDEN;
 use model::engine_api::LmEngine;
 
-use crate::metal_engine::MetalEngine;
+use crate::MetalEngine;
 
 use super::depth::*;
 use super::fast_mtp::*;
@@ -29,7 +29,7 @@ mod step;
 /// `LLMH_SPEC_OVERLAP=0` disables the draft/verify-encode overlap (A/B kill switch).
 fn overlap_enabled() -> bool {
     static FLAG: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *FLAG.get_or_init(|| !matches!(std::env::var("LLMH_SPEC_OVERLAP").as_deref(), Ok("0")))
+    *FLAG.get_or_init(|| crate::config::spec_overlap())
 }
 
 /// Speculative extension of [`LmEngine`] consumed by `server::engine_thread`.
@@ -199,7 +199,7 @@ impl SpecMetalEngine {
             history_policy: MtpHistoryPolicy::Committed,
             // IDXm: `LLMH_PREFILL_M1=1` força o prefill M=1 (A/B e oráculo
             // do E1(b) pós-prefill); o padrão é o lote.
-            use_batched_prefill: !matches!(std::env::var("LLMH_PREFILL_M1").as_deref(), Ok("1")),
+            use_batched_prefill: !crate::config::prefill_m1(),
             last_trunk_hidden: Vec::new(),
             pending_mtp_hiddens: Vec::new(),
             pending_mtp_tokens: Vec::new(),
@@ -453,7 +453,7 @@ impl SpecMetalEngine {
     /// para confirmar a especulação ativa em contexto longo.
     fn log_stats_if_enabled(&self) {
         if self.stats.steps == 0
-            || !matches!(std::env::var("LLMH_SPEC_LOG").as_deref(), Ok("1"))
+            || !crate::config::spec_log()
         {
             return;
         }
@@ -538,7 +538,7 @@ impl LmEngine for SpecMetalEngine {
                 &hiddens[..seeded * DECODER_FLAT_HIDDEN],
                 &ids[1 + hidden_from..],
             )?;
-            if std::env::var_os("LLMH_V17_TRACE").is_some() {
+            if crate::config::v17_trace_os() {
                 eprintln!(
                     "IDXm spec prefill P={} trunk={:.1}ms mtp_seed={:.1}ms gpu={:.1}ms (rows {})",
                     ids.len(),
@@ -547,7 +547,7 @@ impl LmEngine for SpecMetalEngine {
                     seed_gpu.unwrap_or(0.0) * 1e3,
                     seeded
                 );
-                if std::env::var_os("LLMH_IDXM_SEED_FINGERPRINT").is_some() {
+                if crate::config::idxm_seed_fingerprint() {
                     // FNV-1a over the valid MTP K/V bits (seed parity check).
                     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
                     let keys = self.mtp.cache.keys_f32();

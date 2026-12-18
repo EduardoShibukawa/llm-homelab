@@ -82,7 +82,7 @@ pub fn dense_kernel(rows: usize, out: usize, input: usize) -> DenseKernel {
     }
     // `GemvWide` no oráculo é `steel_dot` (comentário "Provisional" do próprio
     // oráculo); o kernel é o mesmo do Steel.
-    if input % 4 == 0 && (rows + 4) / 5 <= 3 {
+    if input.is_multiple_of(4) && rows.div_ceil(5) <= 3 {
         return DenseKernel::Steel;
     }
     let tm = rows.div_ceil(16);
@@ -137,18 +137,18 @@ fn dense_shape(w: &GpuTensor, x: &BufView, y: &BufView, rows: usize) -> Result<(
         input
     );
     ensure!(
-        w.offset % 8 == 0,
+        w.offset.is_multiple_of(8),
         "peso {} no offset {}, não alinhado a 8 B",
         w.name,
         w.offset
     );
     ensure!(
-        x.offset() % 16 == 0,
+        x.offset().is_multiple_of(16),
         "ativação no offset {}, não alinhada a 16 B",
         x.offset()
     );
     ensure!(
-        y.offset() % 4 == 0,
+        y.offset().is_multiple_of(4),
         "saída no offset {}, não alinhada a 4 B",
         y.offset()
     );
@@ -261,7 +261,7 @@ pub fn steel(
         "split-k inválido: partitions={partitions} partition={partition} K={input}"
     );
     ensure!(
-        partitions == 0 || partition % 16 == 0,
+        partitions == 0 || partition.is_multiple_of(16),
         "partição de {partition} elementos não é múltipla de 16 (o MLX usa (tk/partitions)*16)"
     );
     let grid_x = out.div_ceil(STEEL_BN);

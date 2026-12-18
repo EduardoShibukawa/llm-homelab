@@ -51,14 +51,14 @@ pub fn mtp_depth_from_env() -> Result<usize> {
 /// IDXj: adaptive draft depth (`LLMH_MTP_ADAPTIVE=0` disables; default on).
 pub(super) fn adaptive_depth_enabled() -> bool {
     static FLAG: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *FLAG.get_or_init(|| !matches!(std::env::var("LLMH_MTP_ADAPTIVE").as_deref(), Ok("0")))
+    *FLAG.get_or_init(|| crate::config::mtp_adaptive())
 }
 
 /// IDXl: the periodic probe refreshes the stalest non-chosen depth
 /// (`LLMH_MTP_PROBE_OTHER=0` restores the IDXj probe of the maximum depth).
 fn probe_other_enabled() -> bool {
     static FLAG: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *FLAG.get_or_init(|| !matches!(std::env::var("LLMH_MTP_PROBE_OTHER").as_deref(), Ok("0")))
+    *FLAG.get_or_init(|| crate::config::mtp_probe_other())
 }
 
 /// IDXj: picks the draft depth `k <= depth` that maximizes expected emitted

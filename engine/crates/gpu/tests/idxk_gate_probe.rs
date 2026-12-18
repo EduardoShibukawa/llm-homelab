@@ -51,6 +51,7 @@ kernel void k_probe_work(
 
 fn dmb_sy() {
     #[cfg(target_arch = "aarch64")]
+    // SAFETY: invariants upheld by caller; see surrounding context.
     unsafe {
         std::arch::asm!("dmb sy");
     }
@@ -140,6 +141,7 @@ fn gate_probe() -> Result<()> {
         }
         dmb_sy();
         let t = Instant::now();
+        // SAFETY: invariants upheld by caller; see surrounding context.
         unsafe {
             std::ptr::write_volatile(flag.as_bytes_mut().as_mut_ptr().cast::<u32>(), seq);
         }

@@ -50,6 +50,7 @@ impl SafeTensorsFile {
         let path = path.as_ref().to_path_buf();
         let file = File::open(&path).with_context(|| format!("open {}", path.display()))?;
         let mmap =
+            // SAFETY: invariants upheld by caller; see surrounding context.
             unsafe { Mmap::map(&file) }.with_context(|| format!("mmap {}", path.display()))?;
         if mmap.len() < 8 {
             bail!("safetensors file too small: {}", path.display());

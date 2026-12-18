@@ -1,88 +1,230 @@
 {
+  "criterion_d_blocking": "bench/tools/ab_v14d.py: new/base of V14.verify3_over_decode1_paired <= 1.01 with A/A <= 1% (ABBA, N >= 5 per arm, same window)",
+  "criterion_d_ceiling_pass": false,
   "criterion_d_limit": 1.35,
-  "criterion_d_pass": true,
+  "criterion_d_limit_informative": true,
+  "criterion_d_metric": "V14.verify3_over_decode1_paired",
+  "criterion_d_paired_block": 4,
+  "criterion_d_paired_n": 8,
+  "gpu_mhz": null,
   "metrics": {
-    "V14.decode1_gpu_ms": 14.353374994243495,
-    "V14.decode1_ms": 15.1015625,
-    "V14.rollback_ms": 0.6055835,
+    "V14.decode1_gpu_ms": 14.925604162272066,
+    "V14.decode1_ms": 18.4204585,
+    "V14.rollback_ms": 1.6156665,
     "V14.unique_experts_r2": 12.641666666666662,
     "V14.unique_experts_r3": 16.7,
     "V14.unique_experts_r4": 20.191666666666663,
-    "V14.verify2_gpu_ms": 15.964916674420238,
-    "V14.verify2_ms": 16.7412085,
-    "V14.verify3_gpu_ms": 18.483541658497415,
-    "V14.verify3_ms": 19.276875500000003,
-    "V14.verify3_over_decode1": 1.2764531815830316,
-    "V14.verify3_over_decode1_gpu": 1.285642037626262,
-    "V14.verify4_gpu_ms": 22.131541671114977,
-    "V14.verify4_ms": 22.944792
+    "V14.verify2_gpu_ms": 19.056645833188668,
+    "V14.verify2_ms": 20.667979000000003,
+    "V14.verify3_gpu_ms": 26.199125015409663,
+    "V14.verify3_ms": 28.4879375,
+    "V14.verify3_over_decode1": 1.546537915980756,
+    "V14.verify3_over_decode1_gpu": 1.7573748151816715,
+    "V14.verify3_over_decode1_paired": 1.4236692337860473,
+    "V14.verify4_gpu_ms": 33.32599997520447,
+    "V14.verify4_ms": 38.835896
   },
   "on_ac_all": true,
   "per_process": [
     {
       "on_ac": true,
+      "paired_p3": {
+        "median_ratio": 1.376311196290137,
+        "pairs": [
+          [
+            17.118771,
+            23.5744585,
+            1.3771116220901605
+          ],
+          [
+            18.9184795,
+            26.2112295,
+            1.3854828819620522
+          ],
+          [
+            17.5626045,
+            24.5273545,
+            1.3965670353733697
+          ],
+          [
+            18.6719795,
+            25.5182085,
+            1.366657911122921
+          ],
+          [
+            17.822375,
+            24.2349795,
+            1.3598063950511643
+          ],
+          [
+            18.516917,
+            25.9885,
+            1.4035003775196486
+          ],
+          [
+            17.442521,
+            23.9923755,
+            1.3755107704901144
+          ],
+          [
+            17.928103999999998,
+            24.497854500000003,
+            1.366449820906885
+          ]
+        ]
+      },
       "perf_p3": {
-        "decode1_gpu_ms": 14.353374994243495,
-        "decode1_wall_ms": 15.1015625,
-        "rollback_ms": 0.6055835,
-        "verify2_gpu_ms": 15.946354178595357,
-        "verify2_wall_ms": 16.7047295,
-        "verify3_gpu_ms": 18.439666673657484,
-        "verify3_over_decode1": 1.2764531815830316,
-        "verify3_over_decode1_gpu": 1.2846920449756811,
-        "verify3_wall_ms": 19.2764375,
-        "verify4_gpu_ms": 22.09612500155345,
-        "verify4_wall_ms": 22.910479
+        "decode1_gpu_ms": 14.056145824724808,
+        "decode1_wall_ms": 19.1193125,
+        "rollback_ms": 1.6156665,
+        "verify2_gpu_ms": 18.63454165868461,
+        "verify2_wall_ms": 19.761041499999997,
+        "verify3_gpu_ms": 24.701916670892388,
+        "verify3_over_decode1": 1.3587058112052932,
+        "verify3_over_decode1_gpu": 1.7573748151816715,
+        "verify3_wall_ms": 25.977521000000003,
+        "verify4_gpu_ms": 30.513833335135132,
+        "verify4_wall_ms": 32.205
       },
       "process_idx": 0
     },
     {
       "on_ac": true,
+      "paired_p3": {
+        "median_ratio": 1.4433722903015342,
+        "pairs": [
+          [
+            19.085583,
+            27.728541999999997,
+            1.4528527632611483
+          ],
+          [
+            20.157271,
+            29.0382705,
+            1.4405854096023216
+          ],
+          [
+            19.08325,
+            27.597417,
+            1.4461591710007469
+          ],
+          [
+            21.0121875,
+            29.028,
+            1.3814839602016686
+          ],
+          [
+            21.8474585,
+            33.349625,
+            1.5264761802843112
+          ],
+          [
+            21.3499585,
+            34.594708499999996,
+            1.6203642035182408
+          ],
+          [
+            19.743625,
+            26.7616875,
+            1.3554596736921412
+          ],
+          [
+            21.283146,
+            28.970042,
+            1.3611729205823235
+          ]
+        ]
+      },
       "perf_p3": {
-        "decode1_gpu_ms": 14.376895836903714,
-        "decode1_wall_ms": 15.1250005,
-        "rollback_ms": 0.683396,
-        "verify2_gpu_ms": 15.964916674420238,
-        "verify2_wall_ms": 16.7412085,
-        "verify3_gpu_ms": 18.483541658497415,
-        "verify3_over_decode1": 1.2745041231568888,
-        "verify3_over_decode1_gpu": 1.285642037626262,
-        "verify3_wall_ms": 19.276875500000003,
-        "verify4_gpu_ms": 22.131541671114977,
-        "verify4_wall_ms": 22.944792
+        "decode1_gpu_ms": 17.093041620682925,
+        "decode1_wall_ms": 17.927812,
+        "rollback_ms": 2.7206665,
+        "verify2_gpu_ms": 19.056645833188668,
+        "verify2_wall_ms": 20.667979000000003,
+        "verify3_gpu_ms": 26.199125015409663,
+        "verify3_over_decode1": 1.6574329036917612,
+        "verify3_over_decode1_gpu": 1.5327362792885375,
+        "verify3_wall_ms": 29.7141455,
+        "verify4_gpu_ms": 33.32599997520447,
+        "verify4_wall_ms": 38.835896
       },
       "process_idx": 1
     },
     {
       "on_ac": true,
+      "paired_p3": {
+        "median_ratio": 1.4236692337860473,
+        "pairs": [
+          [
+            18.1289375,
+            34.581208000000004,
+            1.907514326198102
+          ],
+          [
+            19.818624999999997,
+            65.1099165,
+            3.285289292269267
+          ],
+          [
+            22.7383745,
+            27.285999500000003,
+            1.1999978054719789
+          ],
+          [
+            29.4185835,
+            23.8771875,
+            0.81163620607362
+          ],
+          [
+            18.629646,
+            36.821895999999995,
+            1.9765215077087344
+          ],
+          [
+            35.845603999999994,
+            26.8361455,
+            0.7486593195639835
+          ],
+          [
+            18.0695005,
+            25.728208,
+            1.4238472170273884
+          ],
+          [
+            20.5741665,
+            29.287146,
+            1.4234912505447062
+          ]
+        ]
+      },
       "perf_p3": {
-        "decode1_gpu_ms": 14.235541675589047,
-        "decode1_wall_ms": 15.0098125,
-        "rollback_ms": 0.605583,
-        "verify2_gpu_ms": 16.018499998608604,
-        "verify2_wall_ms": 16.7951875,
-        "verify3_gpu_ms": 18.49543749995064,
-        "verify3_over_decode1": 1.2873995261433144,
-        "verify3_over_decode1_gpu": 1.2992436762463642,
-        "verify3_wall_ms": 19.3236255,
-        "verify4_gpu_ms": 22.13783333718311,
-        "verify4_wall_ms": 22.9448335
+        "decode1_gpu_ms": 14.925604162272066,
+        "decode1_wall_ms": 18.4204585,
+        "rollback_ms": 0.6411875,
+        "verify2_gpu_ms": 26.817395846592262,
+        "verify2_wall_ms": 27.703146,
+        "verify3_gpu_ms": 27.0485625078436,
+        "verify3_over_decode1": 1.546537915980756,
+        "verify3_over_decode1_gpu": 1.81222563681644,
+        "verify3_wall_ms": 28.4879375,
+        "verify4_gpu_ms": 36.19187499862164,
+        "verify4_wall_ms": 40.418208500000006
       },
       "process_idx": 2
     }
   ],
   "perf_decode_1k_diag": {
-    "decode1_gpu_ms": 14.183041668729857,
-    "decode1_wall_ms": 14.910187,
-    "rollback_ms": 0.6790624999999999,
-    "verify2_gpu_ms": 15.911062495433724,
-    "verify2_wall_ms": 16.657791500000002,
-    "verify3_gpu_ms": 18.587229162221774,
-    "verify3_over_decode1": 1.3000954649328007,
-    "verify3_over_decode1_gpu": 1.3105248927810793,
-    "verify3_wall_ms": 19.3846665,
-    "verify4_gpu_ms": 22.314687492325906,
-    "verify4_wall_ms": 23.2130625
+    "decode1_gpu_ms": 23.492270847782493,
+    "decode1_wall_ms": 24.281917,
+    "rollback_ms": 0.8246245000000001,
+    "verify2_gpu_ms": 18.950229161418974,
+    "verify2_wall_ms": 21.999396499999996,
+    "verify3_gpu_ms": 35.330729151610285,
+    "verify3_over_decode1": 1.4961201992412707,
+    "verify3_over_decode1_gpu": 1.5039299257417365,
+    "verify3_wall_ms": 36.3286665,
+    "verify4_gpu_ms": 35.95054167089984,
+    "verify4_wall_ms": 36.9598955
   },
   "plan_stats": {
     "r2": {
@@ -101,6 +243,7 @@
       "waves_1pass": 674
     }
   },
+  "power": "AC Power",
   "processes": 3,
   "test": "v14_verify",
   "unique_experts_decode_1k": [
@@ -251,5 +394,6 @@
       "rows": 4,
       "windows": 6
     }
-  ]
+  ],
+  "valid": true
 }

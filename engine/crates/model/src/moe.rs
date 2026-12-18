@@ -3,7 +3,7 @@ use crate::ops::softmax;
 /// Select top-k experts from gate logits. Returns (indices, weights).
 pub fn topk_gate(logits: &[f32], k: usize) -> (Vec<usize>, Vec<f32>) {
     let mut idx: Vec<usize> = (0..logits.len()).collect();
-    idx.sort_by(|&a, &b| logits[b].partial_cmp(&logits[a]).unwrap());
+    idx.sort_by(|&a, &b| logits[b].partial_cmp(&logits[a]).expect("gate logit is finite"));
     idx.truncate(k);
     let selected: Vec<f32> = idx.iter().map(|&i| logits[i]).collect();
     let w = softmax(&selected);

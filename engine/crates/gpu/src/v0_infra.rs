@@ -48,7 +48,7 @@ pub fn gemv_key() -> PipelineKey {
 
 /// Grade do GEMV: 8 linhas por threadgroup.
 pub fn gemv_shape(n: usize) -> DispatchShape {
-    assert!(n % ROWS_PER_THREADGROUP == 0, "N must be a multiple of 8");
+    assert!(n.is_multiple_of(ROWS_PER_THREADGROUP), "N must be a multiple of 8");
     DispatchShape::linear(n / ROWS_PER_THREADGROUP, THREADS_PER_THREADGROUP)
 }
 
@@ -126,10 +126,10 @@ pub fn gemv_4bit_with_shape(
     gs: usize,
     shape: DispatchShape,
 ) -> Result<()> {
-    if k % BLOCK_K != 0 {
+    if !k.is_multiple_of(BLOCK_K) {
         return Err(anyhow!("K={k} must be a multiple of {BLOCK_K}"));
     }
-    if k % gs != 0 || gs % 16 != 0 {
+    if !k.is_multiple_of(gs) || !gs.is_multiple_of(16) {
         return Err(anyhow!("gs={gs} must divide K={k} and be a multiple of 16"));
     }
     // Contrato do tensor (2-D [N, kpacked] com 4 bits; escalas/viés [N, K/gs]).
@@ -177,7 +177,7 @@ pub fn gemv_4bit_with_shape(
         );
     }
     ensure!(
-        (y.offset() + y_offset_bytes) % 4 == 0,
+        (y.offset() + y_offset_bytes).is_multiple_of(4),
         "saída desalinhada: {}+{}",
         y.offset(),
         y_offset_bytes
@@ -216,7 +216,7 @@ pub fn gemv_naive(
     n: usize,
     gs: usize,
 ) -> Result<()> {
-    ensure!(k % 4 == 0, "K={k} deve ser múltiplo de 4");
+    ensure!(k.is_multiple_of(4), "K={k} deve ser múltiplo de 4");
     ensure!(
         w.shape.len() == 2 && w.shape[0] == n && w.shape[1] * 8 == k,
         "peso {} tem shape {:?}, esperado [{n}, {}]",

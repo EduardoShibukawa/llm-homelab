@@ -115,7 +115,7 @@ fn validate_wide(mat: &Qmat, x: &BufView, y: &BufView, rows: usize) -> Result<()
         mat.weight.name
     );
     ensure!(
-        mat.input % mat.group_size == 0 && matches!(mat.group_size, 32 | 64),
+        mat.input.is_multiple_of(mat.group_size) && matches!(mat.group_size, 32 | 64),
         "{}: K={} e group_size={} incompatíveis (group_size 32/64, K múltiplo do grupo)",
         mat.weight.name,
         mat.input,
@@ -141,7 +141,7 @@ fn validate_wide(mat: &Qmat, x: &BufView, y: &BufView, rows: usize) -> Result<()
         "qmv_wide usa views f32 para x/y"
     );
     ensure!(
-        x.offset() % 16 == 0 && y.offset() % 4 == 0,
+        x.offset().is_multiple_of(16) && y.offset().is_multiple_of(4),
         "qmv_wide: ativação (16 B, lida em float4) ou saída (4 B) desalinhadas"
     );
     for tensor in [&mat.weight, &mat.scales, &mat.biases] {
@@ -154,7 +154,7 @@ fn validate_wide(mat: &Qmat, x: &BufView, y: &BufView, rows: usize) -> Result<()
     }
     // The kernel reads whole groups with 16-byte vector loads.
     ensure!(
-        mat.weight.offset % 16 == 0,
+        mat.weight.offset.is_multiple_of(16),
         "{}: offset {} do peso não alinhado a 16 B (qmv_wide lê o grupo em uint4)",
         mat.weight.name,
         mat.weight.offset
@@ -338,20 +338,20 @@ pub fn gather_qmv(
         );
     }
     ensure!(
-        mat.input % mat.group_size == 0 && mat.group_size >= 4,
+        mat.input.is_multiple_of(mat.group_size) && mat.group_size >= 4,
         "{}: K/group_size inválidos",
         mat.weight.name
     );
     let fast = mat.is_fast();
     let values_per_thread = k_qmv::values_per_thread(mat.bits, fast);
     ensure!(
-        mat.group_size % values_per_thread == 0,
+        mat.group_size.is_multiple_of(values_per_thread),
         "{}: group_size={} não é múltiplo de values_per_thread={values_per_thread}",
         mat.weight.name,
         mat.group_size
     );
     ensure!(
-        x.elements() % mat.input == 0 && x.elements() > 0,
+        x.elements().is_multiple_of(mat.input) && x.elements() > 0,
         "{}: x deve conter linhas inteiras de K={}",
         mat.weight.name,
         mat.input

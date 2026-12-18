@@ -47,7 +47,7 @@ pub fn gate_floor() -> f32 {
 
 fn ensure_f32(view: &BufView, label: &str) -> Result<()> {
     ensure!(
-        view.len_bytes() == view.elements() * 4 && view.offset() % 4 == 0,
+        view.len_bytes() == view.elements() * 4 && view.offset().is_multiple_of(4),
         "{label} must be an aligned f32 BufView"
     );
     Ok(())
@@ -77,7 +77,7 @@ fn ensure_bf16_weight(tensor: &GpuTensor, shape: &[usize], label: &str) -> Resul
         tensor.shape
     );
     ensure!(
-        tensor.offset % 4 == 0,
+        tensor.offset.is_multiple_of(4),
         "{label} {} has unaligned byte offset {}",
         tensor.name,
         tensor.offset
@@ -210,7 +210,7 @@ impl PleGpuWeights {
             conv_weight: get("conv_weight", &[PLE_FLAT, PLE_CONV_KERNEL, 1])?,
         };
         ensure!(
-            result.key_proj.offset % 8 == 0 && result.value_proj.offset % 8 == 0,
+            result.key_proj.offset.is_multiple_of(8) && result.value_proj.offset.is_multiple_of(8),
             "PLE dense projections require 8-byte-aligned pack offsets"
         );
         Ok(result)

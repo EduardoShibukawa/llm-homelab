@@ -549,7 +549,6 @@ pub mod qk {
         let mut rounded = x.to_vec();
         rp(&mut rounded, Precision::Bf16Emu);
         let use_rhs = total_pairs >= 64
-            && total_pairs >= 16
             && total_pairs / num_experts >= 4;
         let fast = out % 8 == 0 && input % (if mat.bits == 4 { 512 } else { 256 }) == 0;
         let values_per_thread = if fast {
