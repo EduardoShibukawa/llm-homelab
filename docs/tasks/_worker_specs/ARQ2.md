@@ -25,3 +25,10 @@ A API pública (`pub use`) não muda; os chamadores não são editados. Se preci
 
 ## Gates
 G-build, G-ident, G-pack, G-perf, ratchet.
+
+## Adendo do coordenador (2026-12-18)
+- Base: commit `daeec5c`. Janela exclusiva confirmada: nenhuma outra fatia aberta. Sem commit, reset, checkout ou stash; o coordenador integra.
+- Use as receitas do `Makefile` (`make test`, `make gates-pack`, `make gate TEST=...`, `make ab REF_BASE=daeec5c ...`, `make ratchet`); `just` não está instalado.
+- G-perf: A/B na mesma janela contra `daeec5c` (decode 1K/8K, N ≥ 5 por braço, A/A ≤ 1%, clock gravado). Movimento mecânico não deve mudar nada; diferença além do A/A é achado a explicar.
+- Hashes intactos: `f3fdf74321a79fb7` / `f33bb1fa13d4e76b` (padrão); legados `78efbe36f8e3ef38` / `b95de5c0ea1713b7`.
+- Não regrave `bench_V*.json` em janela < 1,2 GHz. Relatório `docs/tasks/_worker_reports/ARQ2.md`, brutos em `/tmp/arq2/`.
