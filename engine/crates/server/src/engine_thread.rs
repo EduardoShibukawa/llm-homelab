@@ -456,7 +456,9 @@ fn generate(
     events: &tokio_mpsc::Sender<EngineEvent>,
 ) -> Result<()> {
     engine.reset();
+    let prefill_started = std::time::Instant::now();
     let mut logits = engine.prefill(&request.prompt_ids)?;
+    eprintln!("ttft_prof: prefill_ms={:.2} prompt_tokens={}", prefill_started.elapsed().as_secs_f64()*1000.0, request.prompt_ids.len());
     let prompt_tokens: Vec<usize> = request
         .prompt_ids
         .iter()
