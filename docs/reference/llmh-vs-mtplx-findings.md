@@ -55,3 +55,22 @@ Leitura: steady-state decode llmh já > MTPLX (1k). TTFT warm ~igual (1k). TTFT 
 4. Prefix KV cache (maior ganho em agente).
 5. Otimizar prefill GPU (kernel quente / fusão MoE) — guiado por perfil.
 6. Avaliar MTP acceptance/ganho real no llmh.
+
+## Plano de execução (autônomo)
+
+### P0 feito (parcial)
+- [x] Warmup startup (PSO/page-in) — feito, TTFT cold request 1.38s. Pendente: evitar rebuild pós-warmup (reset estado).
+
+### P0 próximo
+- [ ] Prefix KV cache LCP 1 slot (engine_thread + snapshot/restore em metal_engine). Ganho: TTFT ~0 em prefixo repetido.
+- [ ] Instrumentar TTFT por fase (encode, prefill, 1º decode) com HOST_PROF/trace.
+
+### P1
+- [ ] Prefill chunk adaptativo por memória/prompt_len (substituir OnceLock estático).
+- [ ] Overlap CPU/GPU completo no prefill simples (generalizar IDXp) + reutilizar arena/workspace.
+
+### P2
+- [ ] Prime/travar lane kernels prefill (bf16/gather/scan) no warmup + telemetria de lane.
+
+### Regra
+- Medir antes/depois (run_decode.py 1k/8k, 3 runs warmup). Não regredir decode. GPU em lock. Registrar em learnings.
