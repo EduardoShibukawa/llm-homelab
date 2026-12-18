@@ -13,3 +13,9 @@ Testes novos e o `Cargo.toml` (dev-deps) dos crates afetados.
 
 ## Gates
 G-build. Rodar com 10× o número padrão de casos uma vez e reportar.
+
+## Adendo do coordenador (2026-12-18)
+- Base: HEAD atual (depois da ARQ2: as funções puras estão em `engine/crates/gpu/src/spec/math.rs` e `spec/depth.rs`). Sem commit, reset, checkout ou stash.
+- Não use GPU. Rode só testes de CPU (`cargo test -p model` e os testes unitários puros de `gpu` que não abrem Metal; se precisar compilar `gpu`, use `--release` e não execute testes `#[ignore]`).
+- Se a função alvo não for acessível, adicione o teste dentro do módulo (`#[cfg(test)] mod proptests`) sem mudar a lógica nem a visibilidade pública.
+- Relatório `docs/tasks/_worker_reports/ARQ7.md`, com a contagem de casos e o tempo da rodada de 10×.
