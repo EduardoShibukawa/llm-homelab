@@ -71,8 +71,17 @@ impl ContextCap {
 
     /// Validação pura, sem ambiente (usada pelos testes).
     pub fn parse(cap: Option<&str>, indexer: Option<&str>) -> Result<Self, String> {
+        let indexer = match indexer {
+            None | Some("") | Some("0") => false,
+            Some("1") => true,
+            Some(other) => {
+                return Err(format!(
+                    "LLMH_QSA_INDEXER inválido: {other:?} (use 1 para ligar)"
+                ));
+            }
+        };
         let requested = match cap {
-            None | Some("") => SERVER_CONTEXT_LIMIT,
+            None | Some("") => if indexer { KERNEL_CONTEXT_LIMIT } else { SERVER_CONTEXT_LIMIT },
             Some(raw) => {
                 let value: usize = raw
                     .trim()
@@ -82,15 +91,6 @@ impl ContextCap {
                     return Err("LLMH_KV_CAP=0 não faz sentido: use pelo menos 1".to_string());
                 }
                 value
-            }
-        };
-        let indexer = match indexer {
-            None | Some("") | Some("0") => false,
-            Some("1") => true,
-            Some(other) => {
-                return Err(format!(
-                    "LLMH_QSA_INDEXER inválido: {other:?} (use 1 para ligar)"
-                ));
             }
         };
         if requested > SERVER_CONTEXT_LIMIT && !indexer {

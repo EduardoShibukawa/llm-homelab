@@ -166,6 +166,11 @@ fn open_engine(
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    // Default to QSA indexer on for 32k context (dense cap is 2048).
+    if std::env::var_os("LLMH_QSA_INDEXER").is_none() {
+        // SAFETY: set before engine threads start.
+        unsafe { std::env::set_var("LLMH_QSA_INDEXER", "1"); }
+    }
     let startup_started = Instant::now();
     let backend = Backend::from_env()?;
     let pack = pack_dir(backend)?;
