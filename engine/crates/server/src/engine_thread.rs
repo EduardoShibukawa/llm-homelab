@@ -364,13 +364,19 @@ impl EngineHandle {
         if request.prompt_ids.is_empty() {
             return Err(SubmitError::EmptyPrompt);
         }
-        let total = request.prompt_ids.len().saturating_add(request.max_tokens);
-        if total > self.context_limit {
+        let prompt_tokens = request.prompt_ids.len();
+        let available = self.context_limit.saturating_sub(prompt_tokens);
+        if available == 0 {
             return Err(SubmitError::ContextExceeded {
-                prompt_tokens: request.prompt_ids.len(),
+                prompt_tokens,
                 max_tokens: request.max_tokens,
                 context_limit: self.context_limit,
             });
+        }
+        let mut request = request;
+        if request.max_tokens > available {
+            eprintln!("aviso: max_tokens={} clamped to {} (prompt={}, context_limit={})", request.max_tokens, available, prompt_tokens, self.context_limit);
+            request.max_tokens = available;
         }
         // Validate at admission so client errors remain HTTP 400 rather than
         // becoming an asynchronous engine failure.
