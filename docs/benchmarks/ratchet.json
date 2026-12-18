@@ -1917,19 +1917,25 @@
       "scope": "machine",
       "by_machine": {
         "05f31e0b530b": {
-          "best": 2.1610169491525424,
+          "best": 2.2767857142857144,
           "history": [
             {
               "date": "2026-12-17T00:00",
               "rebase": "Decisão do owner 2026-12-17 (IDXv): mudança numérica aceita da V17 (a2d07ad, chunk do prefill 512->1024); HEAD com chunk 512 reproduz 2,1983 com o mesmo hash; novo hash 9ab7d051a839be4c",
               "from": 2.1982758620689653,
               "to": 2.1610169491525424
+            },
+            {
+              "date": "2026-12-18T00:00",
+              "rebase": "Decisão do owner 2026-12-18 (IDXr): chunk do prefill 2048 por padrão (IDXr2, juiz PASS); bench_V15 a 1366 MHz",
+              "from": 2.1610169491525424,
+              "to": 2.2767857142857144
             }
           ]
         }
       },
       "kind_class": "correctness",
-      "best_global_informational": 2.1610169491525424
+      "best_global_informational": 2.2767857142857144
     },
     {
       "direction": "max",
