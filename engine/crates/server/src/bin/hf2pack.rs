@@ -228,6 +228,36 @@ fn merge_shards(shards: &[Shard], src_paths: &[PathBuf], dst: &Path) -> Result<u
     Ok(tensor_count)
 }
 
+
+fn bf16_to_f32(bits: u16) -> f32 { f32::from_bits((bits as u32) << 16) }
+
+fn read_f32_row(data: &[u8], dtype: &str, row: usize, cols: usize) -> Result<Vec<f32>> {
+    let mut out = vec![0f32; cols];
+    match dtype {
+        "F32" => {
+            for c in 0..cols { let off=(row*cols+c)*4; out[c]=f32::from_le_bytes(data[off..off+4].try_into().unwrap()); }
+        }
+        "BF16" => {
+            for c in 0..cols { let off=(row*cols+c)*2; let bits=u16::from_le_bytes(data[off..off+2].try_into().unwrap()); out[c]=bf16_to_f32(bits); }
+        }
+        "F16" => {
+            for c in 0..cols { let off=(row*cols+c)*2; let bits=u16::from_le_bytes(data[off..off+2].try_into().unwrap()); // f16 to f32
+                let sign = ((bits >> 15) & 1) as u32;
+                let exp = ((bits >> 10) & 0x1f) as u32;
+                let frac = (bits & 0x3ff) as u32;
+                out[c] = if exp == 0 {
+                    if frac == 0 { f32::from_bits(sign<<31) } else { let mut e=127-14; let mut f=frac; while (f&0x400)==0 { f<<=1; e-=1; } f&=0x3ff; f32::from_bits((sign<<31)|((e)<<23)|(f<<13)) }
+                } else if exp == 31 {
+                    f32::from_bits((sign<<31)|(0xff<<23)|(frac<<13))
+                } else {
+                    f32::from_bits((sign<<31)|((exp + (127-15))<<23)|(frac<<13))
+                }; }
+        }
+        _ => bail!("unsupported dtype for quant import: {dtype}"),
+    }
+    Ok(out)
+}
+
 fn main() -> Result<()> {
     let mut args = std::env::args().skip(1);
     let mut hf = None;
