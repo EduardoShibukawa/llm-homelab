@@ -44,3 +44,24 @@ ratchet:
 judge-copy:
 	@test -n "$(TAG)" || { echo "usage: make judge-copy TAG=<tag-or-commit>" >&2; exit 2; }
 	@$(PYTHON) $(RUNNER) judge-copy --tag "$(TAG)"
+
+PREFIX ?= $(HOME)/.local
+BINDIR ?= $(PREFIX)/bin
+CONFIG_DIR ?= $(HOME)/.config/llm-homelab
+
+.PHONY: build-serve install uninstall
+
+build-serve:
+	cd engine && cargo build --release -p server
+
+install: build-serve
+	@mkdir -p "$(BINDIR)" "$(CONFIG_DIR)"
+	@install -m 0755 engine/target/release/serve "$(BINDIR)/llm-homelab-serve"
+	@ln -sf "$(BINDIR)/llm-homelab-serve" "$(BINDIR)/llmh"
+	@test -f "$(CONFIG_DIR)/config.env" || printf '# llm-homelab config\n# PORT=8080\n# HOST=127.0.0.1\n' > "$(CONFIG_DIR)/config.env"
+	@echo "installed: $(BINDIR)/llm-homelab-serve (alias: llmh)"
+	@echo "config:    $(CONFIG_DIR)/config.env"
+
+uninstall:
+	@rm -f "$(BINDIR)/llm-homelab-serve" "$(BINDIR)/llmh"
+	@echo "removed binaries (config kept at $(CONFIG_DIR))"
