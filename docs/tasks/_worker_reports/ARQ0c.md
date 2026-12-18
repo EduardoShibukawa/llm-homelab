@@ -323,3 +323,7 @@ Verifiquei os symlinks, o manifest JSON e a presença de `engine/Cargo.toml` na 
 ## Conclusão
 
 As receitas nomeadas e o fallback `Makefile` foram implementados, documentação e judge foram atualizados, e todas as capacidades pedidas foram exercitadas uma vez: workspace, gate, G-pack, servidor com cleanup, A/B alternado, helper V14(d), ratchet e cópia de juiz. Não houve alteração do motor nem dos limiares. Restam somente duas revalidações numéricas dependentes do estado térmico/clock da máquina: V15 (e) e o A/A de `ab_v14d`; todas as demais evidências estão verdes.
+
+## Revalidação do coordenador (2026-12-18)
+- `make gate TEST=v15_spec` a 1301 MHz (média ativa, `bench/tools/gpufreq.py`): PASS; critério (e) spec_off 102,64 tok/s (≥ 96). Artefatos regravados descartados (referência a 1366 MHz mantida).
+- `make ab-v14d REF_BASE=b103266` (código de motor idêntico ao HEAD): PASS, novo/base 1,0092, A/A 0,9957, N=8 por braço, janela 865 MHz. Com código idêntico a razão ficou a 0,08 ponto do teto de 1,01: o teto é apertado em janela estrangulada.
