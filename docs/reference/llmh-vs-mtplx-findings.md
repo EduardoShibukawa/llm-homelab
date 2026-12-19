@@ -78,3 +78,10 @@ Leitura: steady-state decode llmh já > MTPLX (1k). TTFT warm ~igual (1k). TTFT 
 ### Próximo (após TTFT)
 - [ ] Verificar compactação/gestão de contexto ponta-a-ponta (server + pi/agent): sem erro "acabou contexto"; estudar MTPLX/llama.cpp/mlx-lm.
 - [ ] Usar llmh como executor das specs do projeto (goal operacional).
+
+## Achados subagent engines (código GitHub)
+- llama.cpp server-context.cpp: prompt_save/load, update_prompt_cache, get_reuse (SWA-aware), KV checkpoints RAM+disk. Reuso de prefixo reduz tokens prefillados.
+- mlx-lm generate.py: prefill_step_size (chunked), mx.eval por chunk, cache_prompt. Overlap/materialização controlada.
+- vLLM kv_cache_manager.py + scheduler.py: prefix cache block-level, chunked prefill, batching.
+- llama.cpp ggml-metal-ops.cpp: flash_attn_ext caminho batched para prefill (ne1>1) reduz dispatch.
+- Conclusão para nosso gap: bench usa nonce (sem prefix hit), então ganho vem de prefill kernel/overlap/dispatch, não de cache. Cache ajuda agente real.
