@@ -128,6 +128,13 @@ pub const PREFILL_DENSE_MAX_KEYS: usize = 2048;
 /// `MIN_BATCH_ROWS..=4096`), depois [`IDXR_PREFILL_CHUNK`] (padrão desde a
 /// IDXr2) e, com `LLMH_IDXR_CHUNK=0`, [`PREFILL_CHUNK`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PrefillPipeStrategy { On, Off }
+impl PrefillPipeStrategy {
+    pub fn from_env() -> Self { if crate::config::idxp_prefill_pipe_default() { Self::On } else { Self::Off } }
+    pub fn enabled(self) -> bool { matches!(self, Self::On) }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PrefillChunkStrategy {
     Fixed(usize),
 }

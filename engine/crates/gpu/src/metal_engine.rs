@@ -747,7 +747,8 @@ impl MetalEngine {
             Vec::with_capacity(ids.len().saturating_sub(hidden_from) * DECODER_FLAT_HIDDEN);
         let mut offset = 0usize;
         let mut logits = Vec::new();
-        let pipelined = self.idxp_prefill_pipe
+        let pipelined = crate::prefill::PrefillPipeStrategy::from_env().enabled()
+            && self.idxp_prefill_pipe
             && !self.legacy_indexer_prefill
             && !crate::blk_qsa::idxm_profile_enabled()
             && crate::config::v12_profile_layers_none()
