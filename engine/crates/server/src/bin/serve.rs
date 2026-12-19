@@ -194,7 +194,7 @@ async fn main() -> Result<()> {
     if std::env::var_os("LLMH_NO_WARMUP").is_none() {
         eprintln!("warmup: starting");
         let t0 = Instant::now();
-        let warm_ids: Vec<u32> = vec![1u32; 256];
+        let warm_ids: Vec<u32> = vec![1u32; 1024];
         if let Ok(_) = engine.prefill(&warm_ids) {
             // one decode step to prime decode path
             let _ = engine.decode(1);
