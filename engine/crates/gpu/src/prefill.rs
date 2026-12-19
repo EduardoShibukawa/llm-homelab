@@ -151,6 +151,20 @@ impl PrefillChunkStrategy {
     }
 }
 
+/// Config injetável da slice de prefill (sem env no hot path).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PrefillConfig {
+    pub chunk: PrefillChunkStrategy,
+    pub pipe: PrefillPipeStrategy,
+    pub gdn_scan: idxr::GdnScanStrategy,
+}
+
+impl PrefillConfig {
+    pub fn from_env() -> Self {
+        Self { chunk: PrefillChunkStrategy::from_env(), pipe: PrefillPipeStrategy::from_env(), gdn_scan: idxr::GdnScanStrategy::from_env() }
+    }
+}
+
 pub fn prefill_chunk() -> usize {
     static CHUNK: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
     *CHUNK.get_or_init(|| {
