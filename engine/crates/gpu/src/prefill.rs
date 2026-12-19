@@ -195,12 +195,7 @@ pub mod idxr {
         if on_env("LLMH_IDXR_MOE_BF16") {
             flags |= MOE_BF16;
         }
-        let lpc = match crate::config::idxr_gdn_scan().as_deref().map(str::trim) {
-            Some("0") => None,
-            Some("l8") => Some(8),
-            Some("l4") => Some(4),
-            _ => Some(16),
-        };
+        let lpc = GdnScanStrategy::from_env().lpc();
         if let Some(lpc) = lpc {
             flags |= GDN_SCAN;
             SCAN_LPC.store(lpc, Ordering::Relaxed);
