@@ -165,6 +165,25 @@ impl PrefillConfig {
     }
 }
 
+#[cfg(test)]
+mod strategy_tests {
+    use super::*;
+    #[test]
+    fn chunk_strategy_fixed_respects_capacity_and_tail() {
+        let s = PrefillChunkStrategy::Fixed(1024);
+        assert_eq!(s.pick(500, 2048), 500);
+        assert_eq!(s.pick(1200, 2048), 1024);
+        // when remaining exceeds capacity, avoid tiny tail
+        assert_eq!(s.pick(1152, 1024), 1024); // fits in cap
+        assert_eq!(s.pick(1152, 900), 900);   // capped
+    }
+    #[test]
+    fn pipe_strategy_toggle() {
+        assert!(PrefillPipeStrategy::On.enabled());
+        assert!(!PrefillPipeStrategy::Off.enabled());
+    }
+}
+
 pub fn prefill_chunk() -> usize {
     static CHUNK: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
     *CHUNK.get_or_init(|| {
