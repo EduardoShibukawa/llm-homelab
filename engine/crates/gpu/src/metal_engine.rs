@@ -658,11 +658,7 @@ impl MetalEngine {
         if remaining <= capacity {
             return remaining;
         }
-        let mut rows = remaining.min(crate::prefill::prefill_chunk()).min(capacity);
-        if remaining - rows < crate::prefill::MIN_BATCH_ROWS {
-            rows = remaining - crate::prefill::MIN_BATCH_ROWS;
-        }
-        rows
+        crate::prefill::PrefillChunkStrategy::from_env().pick(remaining, capacity)
     }
 
     /// Snapshot somente-leitura do stream final para diagnóstico da V12.

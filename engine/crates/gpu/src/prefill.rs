@@ -127,6 +127,23 @@ pub const PREFILL_DENSE_MAX_KEYS: usize = 2048;
 /// IDXm: chunk efetivo do prefill. Ordem: `LLMH_PREFILL_CHUNK` (aceito em
 /// `MIN_BATCH_ROWS..=4096`), depois [`IDXR_PREFILL_CHUNK`] (padrão desde a
 /// IDXr2) e, com `LLMH_IDXR_CHUNK=0`, [`PREFILL_CHUNK`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PrefillChunkStrategy {
+    Fixed(usize),
+}
+
+impl PrefillChunkStrategy {
+    pub fn from_env() -> Self { Self::Fixed(prefill_chunk()) }
+    pub fn pick(&self, remaining: usize, capacity: usize) -> usize {
+        let cap = remaining.min(capacity);
+        let mut rows = match *self { Self::Fixed(n) => remaining.min(n).min(capacity) };
+        if remaining > capacity && remaining - rows < MIN_BATCH_ROWS {
+            rows = remaining - MIN_BATCH_ROWS;
+        }
+        rows.min(cap)
+    }
+}
+
 pub fn prefill_chunk() -> usize {
     static CHUNK: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
     *CHUNK.get_or_init(|| {
