@@ -233,7 +233,7 @@ pub mod idxr {
         if on_env("LLMH_IDXR_MOE_BF16") {
             flags |= MOE_BF16;
         }
-        let lpc = GdnScanStrategy::from_env().lpc();
+        let lpc = super::PrefillConfig::from_env().gdn_scan.lpc();
         if let Some(lpc) = lpc {
             flags |= GDN_SCAN;
             SCAN_LPC.store(lpc, Ordering::Relaxed);
