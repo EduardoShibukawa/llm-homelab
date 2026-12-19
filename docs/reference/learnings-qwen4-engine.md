@@ -37,3 +37,4 @@ Registro curto de aprendizados de uso real (feedback loop). Não é spec.
 - 2026-12-18 — Tasks temp=0 2 samples (40 tasks): llmh 40/40, 88.41 tok/s, avg_out 379. MTPLX 40/40, 87.58 tok/s, avg_out 494. llmh ligeiramente acima em tok/s; MTPLX gera mais tokens.
 - 2026-12-18 — Toggle IDXP prefill pipe OFF (8k): TTFT 7.76s, decode 100.64 tok/s (pior TTFT que default 7.55s). Pipe ON ajuda.
 - 2026-12-18 — Chunk 512 (8k): TTFT 8.64s, decode 99.59 tok/s. Pior que default 1024.
+- 2026-12-18 — Chunk 8192 (8k, 1 chunk): TTFT 7.42s, decode 106.94 tok/s. Sem ganho claro.
