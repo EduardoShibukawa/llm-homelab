@@ -173,6 +173,17 @@ pub mod idxr {
     /// Simdgroups por threadgroup do scan (`LLMH_IDXR_GDN_TG`, padrão 4).
     static SCAN_TG: AtomicU32 = AtomicU32::new(4);
 
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum GdnScanStrategy { Off, L4, L8, L16 }
+    impl GdnScanStrategy {
+        pub fn lpc(self) -> Option<u32> { match self { Self::Off=>None, Self::L4=>Some(4), Self::L8=>Some(8), Self::L16=>Some(16) } }
+        pub fn from_env() -> Self {
+            match crate::config::idxr_gdn_scan().as_deref().map(str::trim) {
+                Some("0") => Self::Off, Some("l8") => Self::L8, Some("l4") => Self::L4, _ => Self::L16,
+            }
+        }
+    }
+
     /// Padrão ligado; só `0` desliga (IDXr2).
     fn on_env(name: &str) -> bool {
         crate::config::env_bool_default_on(name)
