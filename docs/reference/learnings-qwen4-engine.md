@@ -36,3 +36,4 @@ Registro curto de aprendizados de uso real (feedback loop). Não é spec.
 - 2026-12-18 — Toggle MTP depth 3: 99.04 tok/s 1k (abaixo de depth 2). Melhor = depth 2.
 - 2026-12-18 — Tasks temp=0 2 samples (40 tasks): llmh 40/40, 88.41 tok/s, avg_out 379. MTPLX 40/40, 87.58 tok/s, avg_out 494. llmh ligeiramente acima em tok/s; MTPLX gera mais tokens.
 - 2026-12-18 — Toggle IDXP prefill pipe OFF (8k): TTFT 7.76s, decode 100.64 tok/s (pior TTFT que default 7.55s). Pipe ON ajuda.
+- 2026-12-18 — Chunk 512 (8k): TTFT 8.64s, decode 99.59 tok/s. Pior que default 1024.
