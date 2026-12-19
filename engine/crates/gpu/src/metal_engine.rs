@@ -658,7 +658,7 @@ impl MetalEngine {
         if remaining <= capacity {
             return remaining;
         }
-        crate::prefill::PrefillChunkStrategy::from_env().pick(remaining, capacity)
+        crate::prefill::PrefillConfig::from_env().chunk.pick(remaining, capacity)
     }
 
     /// Snapshot somente-leitura do stream final para diagnóstico da V12.
