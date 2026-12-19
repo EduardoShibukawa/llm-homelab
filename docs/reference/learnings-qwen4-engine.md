@@ -40,3 +40,4 @@ Registro curto de aprendizados de uso real (feedback loop). Não é spec.
 - 2026-12-18 — Chunk 8192 (8k, 1 chunk): TTFT 7.42s, decode 106.94 tok/s. Sem ganho claro.
 - 2026-12-18 — Toggle IDXR_MOE_BF16=0 (8k): TTFT 7.95s, decode 92.06. Pior que default ON.
 - 2026-12-18 — Warmup 1024 tokens: TTFT 8k 7.40s, decode 101.46. Sem ganho vs warmup 256.
+- 2026-12-18 — Toggle GDN TG=2 (8k): 1a bateria 7.06s/95.83 (bom), confirmação 7.78s/100.58 (ruído). Inconsistente.
