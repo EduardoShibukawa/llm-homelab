@@ -129,6 +129,10 @@ pub const PREFILL_DENSE_MAX_KEYS: usize = 2048;
 /// IDXr2) e, com `LLMH_IDXR_CHUNK=0`, [`PREFILL_CHUNK`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PrefillPipeStrategy { On, Off }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MoeLaneStrategy { Bf16, F32 }
+impl MoeLaneStrategy { pub fn from_env() -> Self { if crate::config::env_bool_default_on("LLMH_IDXR_MOE_BF16") { Self::Bf16 } else { Self::F32 } } }
 impl PrefillPipeStrategy {
     pub fn from_env() -> Self { if crate::config::idxp_prefill_pipe_default() { Self::On } else { Self::Off } }
     pub fn enabled(self) -> bool { matches!(self, Self::On) }
