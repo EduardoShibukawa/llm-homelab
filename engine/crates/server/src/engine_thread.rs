@@ -1144,6 +1144,28 @@ impl PrefixCache {
             .rposition(|s| s.prompt_ids.as_slice() == prompt_ids)
     }
 
+    /// Longest block-aligned common prefix length with any cached slot strictly
+    /// shorter than `prompt_ids.len()` and at least `MIN_SYSTEM_CHECKPOINT_TOKENS`.
+    fn find_best_partial_prefix_len(&self, prompt_ids: &[u32]) -> Option<usize> {
+        self.slots
+            .iter()
+            .filter_map(|s| {
+                let lcp = s
+                    .prompt_ids
+                    .iter()
+                    .zip(prompt_ids.iter())
+                    .take_while(|(a, b)| a == b)
+                    .count();
+                let aligned = (lcp / PREFIX_BLOCK_TOKENS) * PREFIX_BLOCK_TOKENS;
+                if aligned >= MIN_SYSTEM_CHECKPOINT_TOKENS && aligned < prompt_ids.len() {
+                    Some(aligned)
+                } else {
+                    None
+                }
+            })
+            .max()
+    }
+
     fn find_longest_prefix_idx(&self, prompt_ids: &[u32]) -> Option<usize> {
         self.slots
             .iter()
@@ -1294,6 +1316,26 @@ fn align_prefix_checkpoint(cp_len: usize) -> usize {
     if aligned >= MIN_SYSTEM_CHECKPOINT_TOKENS { aligned } else { cp_len }
 }
 
+/// Chooses the checkpoint length for a cold prefill: the codec-supplied
+/// system checkpoint (aligned), a block-aligned partial prefix discovered
+/// against existing `PrefixCache` slots, or whichever of the two is longer.
+fn choose_checkpoint_len(
+    prompt_ids: &[u32],
+    prefix_checkpoint_len: Option<usize>,
+    cache: &PrefixCache,
+) -> Option<usize> {
+    let explicit = prefix_checkpoint_len
+        .map(align_prefix_checkpoint)
+        .filter(|&len| len >= MIN_SYSTEM_CHECKPOINT_TOKENS && len < prompt_ids.len());
+    let partial = cache.find_best_partial_prefix_len(prompt_ids);
+    match (explicit, partial) {
+        (Some(a), Some(b)) => Some(a.max(b)),
+        (Some(a), None) => Some(a),
+        (None, Some(b)) => Some(b),
+        (None, None) => None,
+    }
+}
+
 fn prefill_with_cache<E: LmEngine + ?Sized>(
     engine: &mut E,
     prompt_ids: &[u32],
@@ -1352,8 +1394,7 @@ fn prefill_with_cache<E: LmEngine + ?Sized>(
     let prefill_started = std::time::Instant::now();
     let logits = if policy == PrefixCachePolicy::Exact
         && cache.use_full_snapshots()
-        && let Some(cp_len) = prefix_checkpoint_len.map(align_prefix_checkpoint)
-        && (MIN_SYSTEM_CHECKPOINT_TOKENS..prompt_ids.len()).contains(&cp_len)
+        && let Some(cp_len) = choose_checkpoint_len(prompt_ids, prefix_checkpoint_len, cache)
     {
         let sys_logits = engine.prefill(&prompt_ids[..cp_len])?;
         if let Some((snapshot, byte_size, has_kv)) = capture_lm_snapshot(engine, cache)
@@ -1559,8 +1600,11 @@ fn generate_spec(
             let prefill_started = std::time::Instant::now();
             let l = if policy_cache == PrefixCachePolicy::Exact
                 && prefix_cache.use_full_snapshots()
-                && let Some(cp_len) = request.prefix_checkpoint_len
-                && (MIN_SYSTEM_CHECKPOINT_TOKENS..request.prompt_ids.len()).contains(&cp_len)
+                && let Some(cp_len) = choose_checkpoint_len(
+                    &request.prompt_ids,
+                    request.prefix_checkpoint_len,
+                    prefix_cache,
+                )
             {
                 let sys_logits = engine.prefill(&request.prompt_ids[..cp_len])?;
                 if let Some((snapshot, byte_size, has_kv)) = capture_spec_snapshot(engine, prefix_cache)
@@ -1709,6 +1753,80 @@ mod prefix_cache_tests {
         assert_eq!(align_prefix_checkpoint(200), 192);
         // below min block keeps original
         assert_eq!(align_prefix_checkpoint(32), 32);
+    }
+
+    fn cache_with_slots(slot_seqs: &[Vec<u32>]) -> super::PrefixCache {
+        super::PrefixCache {
+            slots: slot_seqs
+                .iter()
+                .enumerate()
+                .map(|(i, ids)| super::PrefixCacheSlot {
+                    prompt_ids: ids.clone(),
+                    logits: vec![],
+                    snapshot: Box::new(()),
+                    byte_size: 0,
+                    has_kv: false,
+                    last_used: i as u64,
+                })
+                .collect(),
+            max_slots: 8,
+            max_bytes: 0,
+            total_bytes: 0,
+            clock: 0,
+        }
+    }
+
+    #[test]
+    fn partial_prefix_finds_block_aligned_lcp() {
+        // Slot shares 150 tokens with the prompt; aligned LCP is 128.
+        let slot_ids: Vec<u32> = (0..150).collect();
+        let prompt: Vec<u32> = (0..200).collect();
+        let cache = cache_with_slots(&[slot_ids]);
+        assert_eq!(cache.find_best_partial_prefix_len(&prompt), Some(128));
+    }
+
+    #[test]
+    fn partial_prefix_ignores_short_and_full_matches() {
+        // Shared prefix of only 32 tokens aligns to 0 blocks -> ignored.
+        let prompt_short_share: Vec<u32> = (0..100).collect();
+        let cache_short = cache_with_slots(&[(0..32).collect::<Vec<u32>>()]);
+        assert_eq!(
+            cache_short.find_best_partial_prefix_len(&prompt_short_share),
+            None
+        );
+
+        // Full match (slot == prompt, len multiple of block): not strictly shorter aligned.
+        let prompt_full: Vec<u32> = (0..192).collect();
+        let cache_full = cache_with_slots(&[prompt_full.clone()]);
+        assert_eq!(cache_full.find_best_partial_prefix_len(&prompt_full), None);
+    }
+
+    #[test]
+    fn choose_checkpoint_len_prefers_longer_of_explicit_and_partial() {
+        let prompt: Vec<u32> = (0..300).collect();
+        // explicit Some(70) aligns to 64, partial from a 200-token slot aligns to 192
+        // -> the longer partial wins.
+        let cache = cache_with_slots(&[(0..200).collect::<Vec<u32>>()]);
+        assert_eq!(
+            super::choose_checkpoint_len(&prompt, Some(70), &cache),
+            Some(192)
+        );
+
+        // explicit longer than partial: explicit wins.
+        let cache_short = cache_with_slots(&[(0..128).collect::<Vec<u32>>()]);
+        assert_eq!(
+            super::choose_checkpoint_len(&prompt, Some(256), &cache_short),
+            Some(256)
+        );
+
+        // explicit only / partial only / none.
+        let empty = cache_with_slots(&[]);
+        assert_eq!(super::choose_checkpoint_len(&prompt, Some(129), &empty), Some(128));
+        assert_eq!(
+            super::choose_checkpoint_len(&prompt, None, &cache),
+            Some(192)
+        );
+        assert_eq!(super::choose_checkpoint_len(&prompt, None, &empty), None);
     }
 }
 
