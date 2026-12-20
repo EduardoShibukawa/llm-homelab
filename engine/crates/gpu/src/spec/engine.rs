@@ -112,6 +112,9 @@ pub struct SpecStats {
     pub idxp_discards: usize,
     /// SamLookup: steps drafted from the CPU suffix automaton (skipping MTP draft CB).
     pub lookup_steps: usize,
+    /// SamLookup: tokens drafted/accepted via lookup path (for EMA/cost control).
+    pub lookup_drafted: usize,
+    pub lookup_accepted: usize,
 }
 
 impl SpecStats {

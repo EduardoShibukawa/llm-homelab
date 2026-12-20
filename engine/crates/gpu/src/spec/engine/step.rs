@@ -157,6 +157,7 @@ impl SpecLmEngine for SpecMetalEngine {
             }
             let lk = toks.len();
             self.stats.lookup_steps += 1;
+            self.stats.lookup_drafted += lk;
             for depth_idx in 0..lk {
                 self.stats.drafted += 1;
                 self.stats.drafted_by_depth[depth_idx] += 1;
@@ -367,6 +368,9 @@ impl SpecLmEngine for SpecMetalEngine {
                 n_acc += 1;
                 self.stats.accepted_drafts += 1;
                 self.stats.accepted_by_depth[i] += 1;
+                if used_lookup {
+                    self.stats.lookup_accepted += 1;
+                }
                 if policy.is_stop_token(outcome.token)
                     || policy
                         .max_new_tokens()
