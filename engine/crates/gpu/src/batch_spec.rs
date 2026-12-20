@@ -19,6 +19,21 @@ use crate::spec::lookup::SuffixAutomaton;
 /// Minimum suffix match length required before a slot drafts at all.
 pub const BATCH_SPEC_MIN_MATCH: usize = 4;
 
+/// Parse the `LLMH_BATCH_SPEC` toggle: only `1`, `true`, `on` (case-
+/// insensitive, whitespace-trimmed) enable the batched speculative path.
+pub fn parse_batch_spec(raw: Option<&str>) -> bool {
+    matches!(
+        raw.map(|s| s.trim().to_ascii_lowercase()).as_deref(),
+        Some("1") | Some("true") | Some("on")
+    )
+}
+
+/// Whether `LLMH_BATCH_SPEC` enables the batched speculative verify path
+/// ([`crate::batch_engine::BatchEngine::step_spec_verify`]). Default off.
+pub fn batch_spec_enabled() -> bool {
+    parse_batch_spec(std::env::var("LLMH_BATCH_SPEC").ok().as_deref())
+}
+
 /// Aggregate counters for the batched speculative loop.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct BatchSpecStats {
@@ -173,6 +188,17 @@ impl BatchSpecState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parse_batch_spec_toggle() {
+        assert!(!parse_batch_spec(None));
+        assert!(!parse_batch_spec(Some("")));
+        assert!(!parse_batch_spec(Some("0")));
+        assert!(parse_batch_spec(Some("1")));
+        assert!(parse_batch_spec(Some("true")));
+        assert!(parse_batch_spec(Some("on")));
+        assert!(!parse_batch_spec(Some(" off ")));
+    }
 
     #[test]
     fn verify_greedy_batch_handles_full_partial_and_empty_drafts() {

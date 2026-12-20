@@ -130,6 +130,28 @@ pub(crate) struct PagedKvPoolState {
     pub int8_layers: Vec<crate::paged_kv::PagedKvInt8Layer>, // [qsa_layer]
 }
 
+/// Pre-step CPU-side state of one `BatchSlotPool` slot, used by
+/// `BatchEngine::step_spec_verify` to roll a slot back to its exact
+/// pre-verification position after a rejected speculative draft.
+///
+/// Deliberately excludes the QSA KV cache: KV rows past `position` are
+/// overwritten by the next `kv_append` before they are ever read (both the
+/// contiguous read and the paged read bound attention by `position + 1`), so
+/// stale draft-era rows are unreachable garbage, not corruption. The paged
+/// page tables are re-truncated on restore so logical lengths stay exact.
+#[derive(Debug, Clone)]
+pub struct SlotStateSnapshot {
+    pub slot: usize,
+    pub position: u32,
+    /// Per GDN layer conv state slice for this slot.
+    pub gdn_conv: Vec<Vec<f32>>,
+    /// Per GDN layer recurrence state slice for this slot.
+    pub gdn_rec: Vec<Vec<f32>>,
+    /// PLE conv1d state slice, `None` when the pool has no PLE layer.
+    pub ple_conv: Option<Vec<f32>>,
+    pub ple_history: [i64; PLE_CONTEXT_LEN],
+}
+
 /// Decode little-endian BF16 bytes into f32 (exact: shift the 16-bit pattern
 /// into the top half of the f32 word).
 fn bf16_bytes_to_f32(bytes: &[u8]) -> Vec<f32> {
@@ -158,6 +180,17 @@ impl PagedKvPoolState {
         for tbl in &mut self.tables[slot] {
             tbl.release_all(&mut self.allocator);
         }
+    }
+
+    /// Roll one slot's logical length back to `tokens`: truncates every qsa
+    /// layer's page table (freeing pages past the prefix) and re-uploads the
+    /// page-table buffers so the GPU view never carries a stale length.
+    pub fn truncate_slot(&mut self, slot: usize, tokens: usize) -> Result<()> {
+        for (qidx, tbl) in self.tables[slot].iter_mut().enumerate() {
+            tbl.truncate(&mut self.allocator, tokens);
+            crate::paged_kv::PagedKvLayer::upload_page_table(&mut self.page_table_bufs[slot][qidx], tbl)?;
+        }
+        Ok(())
     }
 }
 
@@ -309,6 +342,74 @@ impl BatchSlotPool {
         let Some(paged) = self.paged_kv.as_mut() else { return; };
         if slot >= self.num_slots { return; }
         paged.release_slot(slot);
+    }
+
+    /// Capture the exact CPU-side state of `slot` (GDN conv/rec slices, PLE
+    /// conv slice + history, and position) for a later rollback via
+    /// [`Self::restore_slot_state`]. Does not copy QSA KV (draft-era rows past
+    /// `position` are overwritten before they can be read).
+    pub fn snapshot_slot_state(&self, slot: usize) -> Result<SlotStateSnapshot> {
+        ensure!(slot < self.num_slots, "snapshot_slot_state: slot {slot} out of range {}", self.num_slots);
+        let gdn_conv = self
+            .gdn_conv
+            .iter()
+            .map(|v| v.as_f32()[slot * GDN_CONV_STATE_LEN..(slot + 1) * GDN_CONV_STATE_LEN].to_vec())
+            .collect();
+        let gdn_rec = self
+            .gdn_rec
+            .iter()
+            .map(|v| v.as_f32()[slot * GDN_REC_STATE_LEN..(slot + 1) * GDN_REC_STATE_LEN].to_vec())
+            .collect();
+        let ple_conv = self.ple_layer.as_ref().map(|(_, buf)| {
+            buf.as_f32()[slot * PLE_CONV_BUFFER_LEN..(slot + 1) * PLE_CONV_BUFFER_LEN].to_vec()
+        });
+        Ok(SlotStateSnapshot {
+            slot,
+            position: self.positions[slot],
+            gdn_conv,
+            gdn_rec,
+            ple_conv,
+            ple_history: self.ple_histories[slot],
+        })
+    }
+
+    /// Restore `slot` to a [`SlotStateSnapshot`] taken before a speculative
+    /// verify wave: GDN conv/rec, PLE conv/history and position go back to the
+    /// exact pre-step values. When the paged-KV pool is active, the slot's
+    /// page tables are truncated back to the snapshot position so no stale
+    /// length or page mapping survives the rollback (re-appended tokens get
+    /// fresh pages through the normal `ensure_tokens` path).
+    pub fn restore_slot_state(&mut self, snap: &SlotStateSnapshot) -> Result<()> {
+        let slot = snap.slot;
+        ensure!(slot < self.num_slots, "restore_slot_state: slot {slot} out of range {}", self.num_slots);
+        ensure!(
+            snap.gdn_conv.len() == self.gdn_conv.len() && snap.gdn_rec.len() == self.gdn_rec.len(),
+            "restore_slot_state: snapshot layer count mismatch (conv {} vs {}, rec {} vs {})",
+            snap.gdn_conv.len(),
+            self.gdn_conv.len(),
+            snap.gdn_rec.len(),
+            self.gdn_rec.len()
+        );
+        for (idx, view) in self.gdn_conv.iter_mut().enumerate() {
+            let dst = &mut view.as_f32_mut()[slot * GDN_CONV_STATE_LEN..(slot + 1) * GDN_CONV_STATE_LEN];
+            dst.copy_from_slice(&snap.gdn_conv[idx]);
+        }
+        for (idx, view) in self.gdn_rec.iter_mut().enumerate() {
+            let dst = &mut view.as_f32_mut()[slot * GDN_REC_STATE_LEN..(slot + 1) * GDN_REC_STATE_LEN];
+            dst.copy_from_slice(&snap.gdn_rec[idx]);
+        }
+        if let (Some((_, ple_buf)), Some(conv)) = (self.ple_layer.as_mut(), snap.ple_conv.as_ref()) {
+            let dst = &mut ple_buf.as_f32_mut()[slot * PLE_CONV_BUFFER_LEN..(slot + 1) * PLE_CONV_BUFFER_LEN];
+            dst.copy_from_slice(conv);
+        }
+        self.ple_histories[slot] = snap.ple_history;
+        self.positions[slot] = snap.position;
+        // Keep paged tables consistent on rollback: truncate back to the
+        // snapshot position instead of leaving a stale (grown) length.
+        if let Some(paged) = self.paged_kv.as_mut() {
+            paged.truncate_slot(slot, snap.position as usize)?;
+        }
+        Ok(())
     }
 
     /// Copy a full portable `PrefixSnapshot` (with QSA KV bytes) into `slot`.
@@ -776,6 +877,91 @@ impl BatchEngine {
             ]));
         }
         Ok(out)
+    }
+
+    /// Run exact speculative verify + rollback for one batch wave using
+    /// `batch_spec` (audit #2). Active slots must be in
+    /// `2..=MAX_BATCH_DECODE_ROWS`.
+    ///
+    /// For each slot, proposes up to `max_depth` lookup drafts from
+    /// `spec_state`, steps the batch `0..=max_draft` times recording the
+    /// target's greedy argmax rows, verifies every slot with
+    /// [`crate::batch_spec::verify_greedy_batch`], restores
+    /// [`SlotStateSnapshot`] for every slot that ran dummy tokens past its
+    /// draft or had a draft rejection, then commits the outcomes to
+    /// `spec_state`.
+    ///
+    /// After this call, a slot whose snapshot was restored sits at its exact
+    /// pre-step position with pre-step GDN/PLE state: callers must replay
+    /// `outcome.emitted` through normal steps for such slots (rollback > 0,
+    /// or a draft shorter than `max_draft`). Slots with
+    /// `outcome.rollback == 0 && outcome.emitted.len() == max_draft + 1` and
+    /// a full-length draft already advanced in place — the caller advances
+    /// those without replay. The flag `LLMH_BATCH_SPEC=1` gates whether any
+    /// caller invokes this; default behavior is untouched.
+    pub fn step_spec_verify(
+        &mut self,
+        pool: &mut BatchSlotPool,
+        spec_state: &mut crate::batch_spec::BatchSpecState,
+        slot_ids: &[u32],
+        last_tokens: &[u32],
+        max_depth: usize,
+    ) -> Result<Vec<crate::batch_spec::BatchSpecOutcome>> {
+        let rows = slot_ids.len();
+        ensure!(
+            slot_ids.len() == last_tokens.len()
+                && (MIN_BATCH_DECODE_ROWS..=MAX_BATCH_DECODE_ROWS).contains(&rows),
+            "step_spec_verify: slots {} vs tokens {} must match and be in {MIN_BATCH_DECODE_ROWS}..={MAX_BATCH_DECODE_ROWS}",
+            slot_ids.len(),
+            last_tokens.len()
+        );
+
+        let drafts = spec_state.propose_drafts(slot_ids, last_tokens, max_depth);
+        let max_draft = drafts.iter().map(|d| d.len()).max().unwrap_or(0);
+
+        // Snapshot every drafted slot so rollback is exact.
+        let mut saved: Vec<Option<SlotStateSnapshot>> = Vec::with_capacity(rows);
+        for i in 0..rows {
+            if drafts[i].is_empty() {
+                saved.push(None);
+            } else {
+                saved.push(Some(pool.snapshot_slot_state(slot_ids[i] as usize)?));
+            }
+        }
+
+        let mut target_rows: Vec<Vec<u32>> = vec![Vec::with_capacity(max_draft + 1); rows];
+        for step_idx in 0..=max_draft {
+            let step_tokens: Vec<u32> = (0..rows)
+                .map(|i| {
+                    if step_idx == 0 {
+                        last_tokens[i]
+                    } else {
+                        drafts[i].get(step_idx - 1).copied().unwrap_or(last_tokens[i])
+                    }
+                })
+                .collect();
+            let argmax = self.step_argmax(pool, slot_ids, &step_tokens, None)?;
+            for i in 0..rows {
+                if step_idx <= drafts[i].len() {
+                    target_rows[i].push(argmax[i]);
+                }
+            }
+        }
+
+        let outcomes = crate::batch_spec::verify_greedy_batch(slot_ids, &drafts, &target_rows);
+
+        // Roll back every slot that either ran a dummy token past its draft or
+        // had a draft rejection, so no slot keeps corrupted GDN/PLE state. A
+        // fully accepted full-length draft with rollback == 0 stays advanced.
+        for (i, outcome) in outcomes.iter().enumerate() {
+            let ran_dummy = drafts[i].len() < max_draft;
+            if (ran_dummy || outcome.rollback > 0) && let Some(snap) = saved[i].as_ref() {
+                pool.restore_slot_state(snap)?;
+            }
+        }
+
+        spec_state.commit_outcomes(&outcomes);
+        Ok(outcomes)
     }
 
     /// Run one full 40-layer batched decode step for `rows ∈ {2, 3, 4}` active slots,
