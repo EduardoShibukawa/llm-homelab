@@ -418,13 +418,31 @@ fn plan_tensors(shards: &[Shard], quant: Option<&str>) -> Vec<Meta> {
                     planned.push(Meta{name:format!("{base}.weight"),dtype:"U32".into(),shape:vec![rows,cols/kdiv],len:wlen,shard_i:si,tensor_i:ti,quantize:true});
                     planned.push(Meta{name:format!("{base}.scales"),dtype:"BF16".into(),shape:vec![rows,groups],len:(rows*groups*2) as u64,shard_i:si,tensor_i:ti,quantize:true});
                     planned.push(Meta{name:format!("{base}.biases"),dtype:"BF16".into(),shape:vec![rows,groups],len:(rows*groups*2) as u64,shard_i:si,tensor_i:ti,quantize:true});
+                } else if base.ends_with(".mlp.experts.gate_up_proj") && shape[1] % 2 == 0 {
+                    let (e, rows2, cols) = (shape[0], shape[1], shape[2]);
+                    let half = rows2 / 2;
+                    let groups = cols / gs;
+                    let wlen = if q8 { (e * half * cols) as u64 } else { (e * half * cols / 2) as u64 };
+                    let slen = (e * half * groups * 2) as u64;
+                    let prefix = base.strip_suffix(".mlp.experts.gate_up_proj").unwrap();
+                    for sub in ["gate_proj", "up_proj"] {
+                        let b = format!("{prefix}.mlp.switch_mlp.{sub}");
+                        planned.push(Meta{name:format!("{b}.weight"),dtype:"U32".into(),shape:vec![e,half,cols/kdiv],len:wlen,shard_i:si,tensor_i:ti,quantize:true});
+                        planned.push(Meta{name:format!("{b}.scales"),dtype:"BF16".into(),shape:vec![e,half,groups],len:slen,shard_i:si,tensor_i:ti,quantize:true});
+                        planned.push(Meta{name:format!("{b}.biases"),dtype:"BF16".into(),shape:vec![e,half,groups],len:slen,shard_i:si,tensor_i:ti,quantize:true});
+                    }
                 } else {
                     let (e, rows, cols) = (shape[0], shape[1], shape[2]);
                     let groups = cols / gs;
+                    let out_base = if let Some(prefix) = base.strip_suffix(".mlp.experts.down_proj") {
+                        format!("{prefix}.mlp.switch_mlp.down_proj")
+                    } else {
+                        base
+                    };
                     let wlen = if q8 { (e*rows*cols) as u64 } else { (e*rows*cols/2) as u64 };
-                    planned.push(Meta{name:format!("{base}.weight"),dtype:"U32".into(),shape:vec![e,rows,cols/kdiv],len:wlen,shard_i:si,tensor_i:ti,quantize:true});
-                    planned.push(Meta{name:format!("{base}.scales"),dtype:"BF16".into(),shape:vec![e,rows,groups],len:(e*rows*groups*2) as u64,shard_i:si,tensor_i:ti,quantize:true});
-                    planned.push(Meta{name:format!("{base}.biases"),dtype:"BF16".into(),shape:vec![e,rows,groups],len:(e*rows*groups*2) as u64,shard_i:si,tensor_i:ti,quantize:true});
+                    planned.push(Meta{name:format!("{out_base}.weight"),dtype:"U32".into(),shape:vec![e,rows,cols/kdiv],len:wlen,shard_i:si,tensor_i:ti,quantize:true});
+                    planned.push(Meta{name:format!("{out_base}.scales"),dtype:"BF16".into(),shape:vec![e,rows,groups],len:(e*rows*groups*2) as u64,shard_i:si,tensor_i:ti,quantize:true});
+                    planned.push(Meta{name:format!("{out_base}.biases"),dtype:"BF16".into(),shape:vec![e,rows,groups],len:(e*rows*groups*2) as u64,shard_i:si,tensor_i:ti,quantize:true});
                 }
             } else {
                 planned.push(Meta{name:t.name.clone(),dtype,shape,len:t.end-t.start,shard_i:si,tensor_i:ti,quantize:false});
@@ -531,8 +549,40 @@ fn write_shard(
             let data = read_tensor_bytes(path, shard, t)?;
             let gs = quant_group_size(&t.name);
             let outs = quantize_outputs(&t.name, &dtype, &shape, &data, gs)?;
-            for (n,_d,_s,bytes) in &outs { if n != &m.name { wrote.insert(n.clone()); } dst_w.write_all(bytes)?; }
-            println!("quant {}: {} (g={gs})", if want_q8(&t.name) { "q8" } else { "q4" }, t.name);
+            let src_base = t.name.strip_suffix(".weight").unwrap_or(&t.name);
+            if src_base.ends_with(".mlp.experts.gate_up_proj") && shape.len() == 3 && shape[1] % 2 == 0 {
+                let prefix = src_base.strip_suffix(".mlp.experts.gate_up_proj").unwrap();
+                let e = shape[0];
+                for (suffix, bytes) in [("weight", &outs[0].3), ("scales", &outs[1].3), ("biases", &outs[2].3)] {
+                    let ex_stride = bytes.len() / e;
+                    let half_bytes = ex_stride / 2;
+                    let gn = format!("{prefix}.mlp.switch_mlp.gate_proj.{suffix}");
+                    let un = format!("{prefix}.mlp.switch_mlp.up_proj.{suffix}");
+                    wrote.insert(gn);
+                    for ex in 0..e {
+                        let start = ex * ex_stride;
+                        dst_w.write_all(&bytes[start..start + half_bytes])?;
+                    }
+                    wrote.insert(un);
+                    for ex in 0..e {
+                        let start = ex * ex_stride + half_bytes;
+                        dst_w.write_all(&bytes[start..start + half_bytes])?;
+                    }
+                }
+                println!("quant {} (split switch_mlp): {} (g={gs})", if want_q8(&t.name) { "q8" } else { "q4" }, t.name);
+            } else {
+                for (n,_d,_s,bytes) in &outs {
+                    let out_n = if let Some(prefix) = src_base.strip_suffix(".mlp.experts.down_proj") {
+                        let sfx = n.rsplit('.').next().unwrap_or("weight");
+                        format!("{prefix}.mlp.switch_mlp.down_proj.{sfx}")
+                    } else {
+                        n.clone()
+                    };
+                    if out_n != m.name { wrote.insert(out_n); }
+                    dst_w.write_all(bytes)?;
+                }
+                println!("quant {}: {} (g={gs})", if want_q8(&t.name) { "q8" } else { "q4" }, t.name);
+            }
         } else if is_delta {
             let data = read_tensor_bytes(path, shard, t)?;
             let patched = add_one_to_norm_tensor(&data, &dtype)?;

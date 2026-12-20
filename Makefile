@@ -65,3 +65,40 @@ install: build-serve
 uninstall:
 	@rm -f "$(BINDIR)/llm-homelab-serve" "$(BINDIR)/llmh"
 	@echo "removed binaries (config kept at $(CONFIG_DIR))"
+
+# Tuned Qwen4-35B-A3B HF server presets (PLE ON, MTP3 + adaptive, SamLookup, PrefixCache).
+MODEL ?= $(HOME)/.cache/llm-homelab/qwen4-hf-q4pack
+HOST ?= 127.0.0.1
+PORT ?= 8000
+LLMH_MTP_DEPTH ?= 3
+LLMH_MTP_ADAPTIVE ?= 1
+LLMH_LOOKUP_DRAFT ?= 1
+LLMH_PREFIX_CACHE ?= exact
+LLMH_PREFIX_CACHE_SLOTS ?= 4
+LLMH_QSA_INDEXER ?= 1
+LLMH_PREFILL_PATH ?= batched
+PACK_LOCK ?= /tmp/llmh-pack.lock
+
+SERVE_ENV = \
+	LLMH_BACKEND=metal \
+	LLMH_BIND=$(HOST):$(PORT) \
+	LLMH_QSA_INDEXER=$(LLMH_QSA_INDEXER) \
+	LLMH_MTP_DEPTH=$(LLMH_MTP_DEPTH) \
+	LLMH_MTP_ADAPTIVE=$(LLMH_MTP_ADAPTIVE) \
+	LLMH_LOOKUP_DRAFT=$(LLMH_LOOKUP_DRAFT) \
+	LLMH_PREFIX_CACHE=$(LLMH_PREFIX_CACHE) \
+	LLMH_PREFIX_CACHE_SLOTS=$(LLMH_PREFIX_CACHE_SLOTS) \
+	LLMH_PREFILL_PATH=$(LLMH_PREFILL_PATH)
+
+.PHONY: serve serve-fast serve-mtplx
+
+serve:
+	@test -x engine/target/release/serve || $(MAKE) build-serve
+	@cd engine && $(SERVE_ENV) lockf -k "$(PACK_LOCK)" ./target/release/serve --model "$(MODEL)"
+
+serve-fast:
+	@test -x engine/target/release/serve || $(MAKE) build-serve
+	@cd engine && $(SERVE_ENV) LLMH_NO_WARMUP=1 lockf -k "$(PACK_LOCK)" ./target/release/serve --model "$(MODEL)"
+
+serve-mtplx:
+	@$(MAKE) serve MODEL="$(HOME)/.cache/llm-homelab/pack-aligned"

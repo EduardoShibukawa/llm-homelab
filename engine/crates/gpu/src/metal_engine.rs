@@ -2601,6 +2601,56 @@ impl LmEngine for MetalEngine {
         if ids.is_empty() {
             return Err(EngineError::EmptyPrefill.into());
         }
+        if self.prefill_cfg.path == crate::prefill::PrefillPathStrategy::Batched
+            && ids.len() >= crate::prefill::MIN_BATCH_ROWS
+        {
+            let mut arena = Arena::new(&self.ctx.device);
+            let mut scratch_arena = Arena::new(&self.ctx.device);
+            let mut workspace = self.new_prefill_workspace(&mut arena, ids.len())?;
+            // Seed workspace PLE state from live engine state so the continuation matches fresh prefill.
+            let ple_hist = self.current_ple_history();
+            workspace.ple_workspace.history = ple_hist;
+            if let Some(ple) = self.layers.iter().find_map(|l| l.ple.as_ref()) {
+                workspace
+                    .ple_workspace
+                    .conv_state
+                    .as_f32_mut()
+                    .copy_from_slice(ple.conv_state().as_f32());
+            }
+            let mut offset = 0usize;
+            let mut result = Vec::new();
+            while ids.len() - offset >= crate::prefill::MIN_BATCH_ROWS {
+                let rows = self.next_chunk_rows(ids.len() - offset, workspace.capacity);
+                let chunk = &ids[offset..offset + rows];
+                result = self.prefill_batched_chunk(chunk, &mut workspace, &mut scratch_arena)?;
+                let last_start = (rows - 1) * DECODER_FLAT_HIDDEN;
+                let last_end = rows * DECODER_FLAT_HIDDEN;
+                self.hyper
+                    .as_f32_mut()
+                    .copy_from_slice(&workspace.hyper.as_f32()[last_start..last_end]);
+                self.history.extend_from_slice(chunk);
+                offset += rows;
+            }
+            // Sync PLE state back into live layer + DecodePlan before any tail or decode.
+            let ple_hist = workspace.ple_workspace.history;
+            let ple_conv = workspace.ple_workspace.conv_state.as_f32();
+            for layer in &mut self.layers {
+                if let Some(ple) = layer.ple.as_mut() {
+                    ple.conv_state_mut().as_f32_mut().copy_from_slice(ple_conv);
+                    ple.set_history(ple_hist);
+                }
+            }
+            if let Some(plan) = self.plan.as_mut() {
+                plan.set_ple_history(ple_hist);
+            }
+            self.sync_qsa_cache_lengths();
+            for &id in &ids[offset..] {
+                result = self.forward_token(id)?;
+                self.history.push(id);
+            }
+            self.sync_qsa_cache_lengths();
+            return Ok(result);
+        }
         let mut result = Vec::new();
         for &id in ids {
             result = self.forward_token(id)?;
