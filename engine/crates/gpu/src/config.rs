@@ -61,11 +61,55 @@ pub fn v12_profile_layers() -> bool { static V: OnceLock<bool> = OnceLock::new()
 pub fn v12_profile_layers_none() -> bool { static V: OnceLock<bool> = OnceLock::new(); *V.get_or_init(|| std::env::var_os("LLMH_V12_PROFILE_LAYERS").is_none()) }
 
 pub fn env_bool_default_on(name: &str) -> bool { !matches!(std::env::var(name).as_deref().map(str::trim), Ok("0")) }
+
+/// KV cache storage dtype (scaffold for audit #5). Default bf16.
+/// `LLMH_KV_DTYPE=int8` is parsed/gated but the int8 kernel path is not wired yet;
+/// callers must keep bf16 behavior until the quality gate passes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KvDtype { Bf16, Int8 }
+
+impl KvDtype {
+    pub fn as_str(self) -> &'static str { match self { Self::Bf16 => "bf16", Self::Int8 => "int8" } }
+}
+
+pub fn parse_kv_dtype(raw: Option<&str>) -> KvDtype {
+    match raw.map(str::trim).map(str::to_ascii_lowercase).as_deref() {
+        Some("int8") | Some("i8") => KvDtype::Int8,
+        _ => KvDtype::Bf16,
+    }
+}
+
+pub fn kv_dtype() -> KvDtype {
+    static V: OnceLock<KvDtype> = OnceLock::new();
+    *V.get_or_init(|| parse_kv_dtype(std::env::var("LLMH_KV_DTYPE").ok().as_deref()))
+}
 pub fn idxr_gdn_scan() -> Option<String> { std::env::var("LLMH_IDXR_GDN_SCAN").ok() }
 pub fn idxr_gdn_tg() -> Option<String> { std::env::var("LLMH_IDXR_GDN_TG").ok() }
 pub fn idxn_kernels() -> Option<String> { std::env::var("LLMH_IDXN_KERNELS").ok() }
 pub fn env_eq_1(key: &str) -> bool { matches!(std::env::var(key).as_deref(), Ok("1")) }
 pub fn frspec_n() -> Option<String> { std::env::var("LLMH_FRSPEC_N").ok() }
 pub fn frspec_vocab() -> String { std::env::var("LLMH_FRSPEC_VOCAB").unwrap_or_default() }
+
+#[cfg(test)]
+mod tests {
+    use super::{parse_kv_dtype, KvDtype};
+
+    #[test]
+    fn parse_kv_dtype_defaults_to_bf16() {
+        assert_eq!(parse_kv_dtype(None), KvDtype::Bf16);
+        assert_eq!(parse_kv_dtype(Some("")), KvDtype::Bf16);
+        assert_eq!(parse_kv_dtype(Some("bf16")), KvDtype::Bf16);
+        assert_eq!(parse_kv_dtype(Some("garbage")), KvDtype::Bf16);
+    }
+
+    #[test]
+    fn parse_kv_dtype_accepts_int8_aliases() {
+        assert_eq!(parse_kv_dtype(Some("int8")), KvDtype::Int8);
+        assert_eq!(parse_kv_dtype(Some("i8")), KvDtype::Int8);
+        assert_eq!(parse_kv_dtype(Some(" INT8 ")), KvDtype::Int8);
+        assert_eq!(KvDtype::Int8.as_str(), "int8");
+        assert_eq!(KvDtype::Bf16.as_str(), "bf16");
+    }
+}
 
 

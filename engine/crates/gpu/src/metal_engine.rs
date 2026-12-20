@@ -311,6 +311,10 @@ impl MetalEngine {
         // scratch do indexer usam sempre `chunk.max_rows()`, nunca o pick do
         // momento (ver `next_chunk_rows`).
         let prefill_cfg = crate::prefill::PrefillConfig::from_env();
+        let kv_dtype = crate::config::kv_dtype();
+        if kv_dtype == crate::config::KvDtype::Int8 {
+            eprintln!("warn: LLMH_KV_DTYPE=int8 requested but KV int8 kernels are not wired yet; using bf16 (quality gate required before enabling).");
+        }
         let is_hf_qwen35 = is_hf_qwen35_moe(&config);
         let text = config
             .resolved_text_config()
