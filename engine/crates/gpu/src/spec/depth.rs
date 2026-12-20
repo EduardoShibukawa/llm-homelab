@@ -162,6 +162,11 @@ impl DepthController {
         best
     }
 
+    /// Snapshot for logs/tests (acceptance EMA per position, cost EMA per depth).
+    pub fn debug_snapshot(&self) -> ([f64; MAX_MTP_DEPTH], [f64; MAX_MTP_DEPTH + 1]) {
+        (self.accept, self.cost)
+    }
+
     /// Record one speculative step with `k` drafts, `accepted` leading drafts
     /// accepted, and `elapsed_s` wall time.
     /// `judged` is how many drafts were compared against the target (a stop
@@ -256,6 +261,20 @@ mod tests {
         // stale 30 ms warm-up cost is re-measured. The IDXj probe (always
         // `max_k`) never re-runs k=1 here and stays on k=2.
         assert!(picked_one > 150, "k=1 picked {picked_one}/200");
+    }
+
+    #[test]
+    fn debug_snapshot_tracks_ema_updates() {
+        let mut ctl = DepthController::default();
+        let (acc0, cost0) = ctl.debug_snapshot();
+        assert!(acc0.iter().all(|v| v.is_finite()));
+        assert!(cost0.iter().all(|v| v.is_finite()));
+        // observe a perfect depth-2 step: accepted both drafts.
+        ctl.observe(2, 2, 2, 0.020);
+        let (acc1, cost1) = ctl.debug_snapshot();
+        assert!(acc1[0] > 0.0 && acc1[0] <= 1.0);
+        assert!(acc1[1] > 0.0 && acc1[1] <= 1.0);
+        assert!(cost1[2] > 0.0);
     }
 
     #[test]
