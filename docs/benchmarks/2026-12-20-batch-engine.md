@@ -105,6 +105,12 @@ Identical prompt workload (`"Explain concisely how Metal unified memory reduces 
 - Scaling is now **strictly monotonic from `B=1` (`65.8 tok/s` AR) → `B=8` (`174.3 agg tok/s`, `2.65×` vs AR)**!
 - `batch_engine_parity_and_throughput` still passes `4/4` top-1 exact (`220/220/16/13350`), and HTTP E2E `sample[0]` / `sample[7]` are 100% coherent with `swap_delta = 0.0 MB`.
 
+### Vectorized `wide_qmv` Follow-Up (`uchar4` + `dot(float4, float4)` + Native `bfloat`)
+- Replaced scalar byte-shift `q8` dot product with `uchar4` + hardware `dot(float4, float4)` (`v14_qmv_qdot_q8` / `v14_qmv_qdot_q8_vec`) and replaced bit-manipulation `v14_qmv_round_bf16_barrier` in `q4` (`VECS > 4`) with native hardware `bfloat` + `fma`.
+- **New all-time `BatchEngine` peaks (`batch_engine_b8_scaling`, `8×512`, `PLE ON`, 4/4 top-1 exact)**:
+  - `divergent`: **`B=6` `34.17 ms` (`175.6 agg tok/s`, `+57.6%` vs `bd22b5f`)**, **`B=8` `46.02 ms` (`173.8 agg tok/s`, `+25.0%` vs `bd22b5f`)**
+  - `same_prompt`: **`B=4` `24.51 ms` (`163.2 agg tok/s`)**, **`B=6` `33.13 ms` (`181.1 agg tok/s`, `2.75×` vs AR)**, **`B=8` `44.83 ms` (`178.4 agg tok/s`, `2.71×` vs AR)**
+
 ---
 
 ## Remaining Work for Future Passes

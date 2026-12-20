@@ -11,15 +11,25 @@ inline float v14_qmv_qdot_q8(
     float scale,
     float bias,
     float sum) {
-    const uint wl[2] = { w0, w1 };
-    float accum = 0.0f;
-    #pragma unroll
-    for (uint i = 0u; i < 8u; ++i) {
-        const uint word = wl[i >> 2];
-        const uint q = (word >> (8u * (i & 3u))) & 0xFFu;
-        accum += x_arr[i] * float(q);
-    }
+    const uchar4 b0 = as_type<uchar4>(w0);
+    const uchar4 b1 = as_type<uchar4>(w1);
+    const float4 xf0 = float4(x_arr[0], x_arr[1], x_arr[2], x_arr[3]);
+    const float4 xf1 = float4(x_arr[4], x_arr[5], x_arr[6], x_arr[7]);
+    const float accum = dot(xf0, float4(b0)) + dot(xf1, float4(b1));
     return fma(scale, accum, sum * bias);
+}
+
+inline float v14_qmv_qdot_q8_vec(
+    uint w0,
+    uint w1,
+    float4 xf0,
+    float4 xf1,
+    float scale,
+    float bias,
+    float sum) {
+    const float4 q0 = float4(as_type<uchar4>(w0));
+    const float4 q1 = float4(as_type<uchar4>(w1));
+    return fma(scale, dot(xf0, q0) + dot(xf1, q1), sum * bias);
 }
 
 inline float v14_qmv_round_bf16(float value) {
@@ -161,38 +171,41 @@ METAL_FUNC void v14_qmv_wide_q4_impl(
                 #pragma unroll
                 for (uint q = 0u; q < 4u; ++q) {
                     const float4 f = xv4[q];
-                    const float a0 = v14_qmv_round_bf16(f.x);
-                    const float a1 = v14_qmv_round_bf16(f.y);
-                    const float a2 = v14_qmv_round_bf16(f.z);
-                    const float a3 = v14_qmv_round_bf16(f.w);
-                    x_sum += v14_qmv_round_bf16_barrier(v14_qmv_round_bf16_barrier(v14_qmv_round_bf16_barrier(
-                        a0 + a1) + a2) + a3);
+                    const bfloat a0 = bfloat(f.x);
+                    const bfloat a1 = bfloat(f.y);
+                    const bfloat a2 = bfloat(f.z);
+                    const bfloat a3 = bfloat(f.w);
+                    x_sum += float(bfloat(bfloat(bfloat(a0 + a1) + a2) + a3));
                     x_bf[q] = bfloat4(
-                        bfloat(a0),
-                        bfloat(a1 / 16.0f),
-                        bfloat(a2 / 256.0f),
-                        bfloat(a3 / 4096.0f));
+                        a0,
+                        bfloat(float(a1) * (1.0f / 16.0f)),
+                        bfloat(float(a2) * (1.0f / 256.0f)),
+                        bfloat(float(a3) * (1.0f / 4096.0f)));
                 }
                 #pragma unroll
                 for (uint r = 0u; r < ROWS_PER_SG; ++r) {
                     const uint2 wp = wp_r[r];
-                    const uint h[4] = {
-                        wp.x & 0xFFFFu,
-                        wp.x >> 16u,
-                        wp.y & 0xFFFFu,
-                        wp.y >> 16u,
-                    };
+                    const uint h0 = wp.x & 0xFFFFu;
+                    const uint h1 = wp.x >> 16u;
+                    const uint h2 = wp.y & 0xFFFFu;
+                    const uint h3 = wp.y >> 16u;
                     float accum = 0.0f;
-                    #pragma unroll
-                    for (uint g = 0u; g < 4u; ++g) {
-                        const bfloat4 xv = x_bf[g];
-                        const uint packed = h[g];
-                        const float p = float(xv.x) * float(packed & 0x000Fu)
-                                      + float(xv.y) * float(packed & 0x00F0u)
-                                      + float(xv.z) * float(packed & 0x0F00u)
-                                      + float(xv.w) * float(packed & 0xF000u);
-                        accum += p;
-                    }
+                    accum = fma(float(x_bf[0].x), float(h0 & 0x000Fu), accum);
+                    accum = fma(float(x_bf[0].y), float(h0 & 0x00F0u), accum);
+                    accum = fma(float(x_bf[0].z), float(h0 & 0x0F00u), accum);
+                    accum = fma(float(x_bf[0].w), float(h0 & 0xF000u), accum);
+                    accum = fma(float(x_bf[1].x), float(h1 & 0x000Fu), accum);
+                    accum = fma(float(x_bf[1].y), float(h1 & 0x00F0u), accum);
+                    accum = fma(float(x_bf[1].z), float(h1 & 0x0F00u), accum);
+                    accum = fma(float(x_bf[1].w), float(h1 & 0xF000u), accum);
+                    accum = fma(float(x_bf[2].x), float(h2 & 0x000Fu), accum);
+                    accum = fma(float(x_bf[2].y), float(h2 & 0x00F0u), accum);
+                    accum = fma(float(x_bf[2].z), float(h2 & 0x0F00u), accum);
+                    accum = fma(float(x_bf[2].w), float(h2 & 0xF000u), accum);
+                    accum = fma(float(x_bf[3].x), float(h3 & 0x000Fu), accum);
+                    accum = fma(float(x_bf[3].y), float(h3 & 0x00F0u), accum);
+                    accum = fma(float(x_bf[3].z), float(h3 & 0x0F00u), accum);
+                    accum = fma(float(x_bf[3].w), float(h3 & 0xF000u), accum);
                     result[r][v] += fma(sc_r[r], accum, x_sum * bi_r[r]);
                 }
             }
@@ -323,21 +336,13 @@ METAL_FUNC void v14_qmv_wide_q8_impl(
                     x + size_t(v) * in_vec_size + k + sl * VPT);
                 const float4 f0 = xv4[0];
                 const float4 f1 = xv4[1];
-                const float x0 = v14_qmv_round_bf16(f0.x);
-                const float x1 = v14_qmv_round_bf16(f0.y);
-                const float x2 = v14_qmv_round_bf16(f0.z);
-                const float x3 = v14_qmv_round_bf16(f0.w);
-                const float x4 = v14_qmv_round_bf16(f1.x);
-                const float x5 = v14_qmv_round_bf16(f1.y);
-                const float x6 = v14_qmv_round_bf16(f1.z);
-                const float x7 = v14_qmv_round_bf16(f1.w);
-                float sum = 0.0f;
-                sum += x0; sum += x1; sum += x2; sum += x3;
-                sum += x4; sum += x5; sum += x6; sum += x7;
-                const float x_arr[8] = { x0, x1, x2, x3, x4, x5, x6, x7 };
+                const float4 xf0 = float4(bfloat4(f0));
+                const float4 xf1 = float4(bfloat4(f1));
+                const float sum = ((xf0.x + xf0.y) + (xf0.z + xf0.w))
+                                + ((xf1.x + xf1.y) + (xf1.z + xf1.w));
                 #pragma unroll
                 for (uint r = 0u; r < ROWS_PER_SG; ++r) {
-                    result[r][v] += v14_qmv_qdot_q8(wp_r[r].x, wp_r[r].y, x_arr, sc_r[r], bi_r[r], sum);
+                    result[r][v] += v14_qmv_qdot_q8_vec(wp_r[r].x, wp_r[r].y, xf0, xf1, sc_r[r], bi_r[r], sum);
                 }
             }
         }
