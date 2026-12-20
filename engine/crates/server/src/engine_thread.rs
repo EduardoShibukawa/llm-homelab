@@ -1025,9 +1025,15 @@ fn emit_token(
 enum PrefixCachePolicy { Off, Exact }
 impl PrefixCachePolicy {
     fn from_env() -> Self {
-        match std::env::var("LLMH_PREFIX_CACHE").as_deref().map(str::trim) {
-            Ok("1") | Ok("exact") | Ok("on") => Self::Exact,
-            _ => Self::Off,
+        match std::env::var("LLMH_PREFIX_CACHE")
+            .ok()
+            .as_deref()
+            .map(str::trim)
+            .map(str::to_ascii_lowercase)
+            .as_deref()
+        {
+            Some("0") | Some("off") | Some("none") | Some("false") => Self::Off,
+            _ => Self::Exact,
         }
     }
 }
