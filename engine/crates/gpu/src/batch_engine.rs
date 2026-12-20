@@ -229,6 +229,24 @@ impl BatchSlotPool {
         self.positions[slot]
     }
 
+    /// Paged-KV scaffold: keep per-slot page tables in sync with logical length.
+    pub(crate) fn paged_sync_len(&mut self, slot: usize, tokens: usize) -> Result<()> {
+        let Some(paged) = self.paged_kv.as_mut() else { return Ok(()); };
+        ensure!(slot < self.num_slots, "paged_sync_len: slot out of range");
+        for tbl in &mut paged.tables[slot] {
+            tbl.ensure_tokens(&mut paged.allocator, tokens)?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn paged_release_slot(&mut self, slot: usize) {
+        let Some(paged) = self.paged_kv.as_mut() else { return; };
+        if slot >= self.num_slots { return; }
+        for tbl in &mut paged.tables[slot] {
+            tbl.release_all(&mut paged.allocator);
+        }
+    }
+
     /// Copy a full portable `PrefixSnapshot` (with QSA KV bytes) into `slot`.
     pub fn import_snapshot(&mut self, slot: usize, snap: &PrefixSnapshot) -> Result<()> {
         ensure!(slot < self.num_slots, "import_snapshot: slot {slot} out of range");
@@ -278,6 +296,7 @@ impl BatchSlotPool {
             }
         }
         self.positions[slot] = snap.prompt_len as u32;
+        self.paged_sync_len(slot, snap.prompt_len)?;
         Ok(())
     }
 
