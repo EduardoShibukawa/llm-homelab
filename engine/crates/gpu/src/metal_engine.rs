@@ -307,6 +307,10 @@ impl MetalEngine {
         let config_path = cpu_pack.root.join("config.json");
         let config = ModelConfig::from_file(&config_path)
             .with_context(|| format!("read model config {}", config_path.display()))?;
+        // Config de prefill lida uma vez na abertura: o sizing de workspace e o
+        // scratch do indexer usam sempre `chunk.max_rows()`, nunca o pick do
+        // momento (ver `next_chunk_rows`).
+        let prefill_cfg = crate::prefill::PrefillConfig::from_env();
         let is_hf_qwen35 = is_hf_qwen35_moe(&config);
         let text = config
             .resolved_text_config()
@@ -386,7 +390,7 @@ impl MetalEngine {
                                     &mut arena,
                                     qsa_cap,
                                     top_k,
-                                    crate::prefill::prefill_chunk(),
+                                    prefill_cfg.chunk.max_rows(),
                                 )
                             } else {
                                 // Decode (1 linha) e verify; o prefill em lote
@@ -484,7 +488,6 @@ impl MetalEngine {
             .context("build pre-resolved DecodePlan")?,
         );
 
-        let prefill_cfg = crate::prefill::PrefillConfig::from_env();
         crate::prefill::idxr::apply_config(&prefill_cfg);
         crate::prefill::idxn::apply_config();
 
@@ -530,7 +533,7 @@ impl MetalEngine {
             idxo_chain: crate::verify::idxo_chain_enabled(),
             idxo_chain_active: true,
             idxp_prefill_pipe: idxp_prefill_pipe_default(),
-            prefill_cfg: crate::prefill::PrefillConfig::from_env(),
+            prefill_cfg,
             pending_restore: std::sync::Mutex::new(None),
             pending_verify: None,
             legacy_indexer_prefill,
@@ -733,7 +736,7 @@ impl MetalEngine {
         arena: &mut Arena,
         prompt_rows: usize,
     ) -> Result<crate::prefill::PrefillWorkspace> {
-        let single = crate::prefill::prefill_chunk() + crate::prefill::MIN_BATCH_ROWS - 1;
+        let single = self.prefill_cfg.chunk.max_rows() + crate::prefill::MIN_BATCH_ROWS - 1;
         if !self.idxm_sparse_prefill() {
             return crate::prefill::PrefillWorkspace::new(
                 arena,
@@ -768,9 +771,24 @@ impl MetalEngine {
     /// Nunca deixa uma cauda de 1..127 linhas: ou o restante cabe inteiro no
     /// workspace (IDXm, prompt curto), ou o chunk anterior cede linhas para
     /// a cauda ficar com `MIN_BATCH_ROWS`.
+    ///
+    /// Com `PrefillChunkStrategy::MemoryAdaptive` o pick também consulta o
+    /// dispositivo e reduz o chunk quando o working set se aproxima do
+    /// orçamento sugerido pelo OS; `Fixed` mantém exatamente o comportamento
+    /// atual. O sizing de workspace continua no teto (`max_rows`), nunca no
+    /// pick do momento.
     fn next_chunk_rows(&self, remaining: usize, capacity: usize) -> usize {
         if remaining <= capacity {
             return remaining;
+        }
+        if matches!(self.prefill_cfg.chunk, crate::prefill::PrefillChunkStrategy::MemoryAdaptive { .. }) {
+            use objc2_metal::MTLDevice as _;
+            let allocated = self.ctx.device.currentAllocatedSize() as u64;
+            let recommended = self.ctx.device.recommendedMaxWorkingSetSize() as u64;
+            return self
+                .prefill_cfg
+                .chunk
+                .pick_with_headroom(remaining, capacity, allocated, recommended);
         }
         self.prefill_cfg.chunk.pick(remaining, capacity)
     }

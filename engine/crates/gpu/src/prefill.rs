@@ -138,18 +138,107 @@ impl PrefillPipeStrategy {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PrefillChunkStrategy {
     Fixed(usize),
+    /// Escolhe entre rungs (`max`, `max / 2`, …, `>= ADAPTIVE_CHUNK_FLOOR`) por
+    /// pressão de memória. `max` é o teto e também é o valor usado no sizing de
+    /// workspace (ver [`PrefillChunkStrategy::max_rows`]).
+    MemoryAdaptive { max: usize },
 }
 
+/// Piso dos rungs do chunk adaptativo: abaixo disso o custo fixo por chunk
+/// (lançamento de command buffer, pesos, scratch) domina o tempo.
+pub const ADAPTIVE_CHUNK_FLOOR: usize = 1024;
+
 impl PrefillChunkStrategy {
-    pub fn from_env() -> Self { Self::Fixed(prefill_chunk()) }
+    /// Ordem: `LLMH_PREFILL_CHUNK` explícito (chunk fixo, compat exata), depois
+    /// `LLMH_PREFILL_CHUNK_ADAPTIVE=1` (chunk adaptativo por pressão de
+    /// memória, teto em [`prefill_chunk`]) e, por último, o chunk fixo atual.
+    pub fn from_env() -> Self {
+        if crate::config::prefill_chunk_env().is_some() {
+            Self::Fixed(prefill_chunk())
+        } else if std::env::var("LLMH_PREFILL_CHUNK_ADAPTIVE")
+            .ok()
+            .as_deref()
+            .map(str::trim)
+            == Some("1")
+        {
+            Self::MemoryAdaptive { max: prefill_chunk() }
+        } else {
+            Self::Fixed(prefill_chunk())
+        }
+    }
+
+    /// Maior chunk permitido por esta estratégia: o valor do [`Self::Fixed`],
+    /// ou o teto do adaptativo. É o número que dimensiona workspace, scratch do
+    /// indexer e a janela de cauda — nunca o pick do momento.
+    pub fn max_rows(&self) -> usize {
+        match *self {
+            Self::Fixed(n) => n,
+            Self::MemoryAdaptive { max } => max,
+        }
+    }
+
+    /// Chunk do próximo passo ignorando memória: só `remaining`/`capacity`.
     pub fn pick(&self, remaining: usize, capacity: usize) -> usize {
         let cap = remaining.min(capacity);
-        let mut rows = match *self { Self::Fixed(n) => remaining.min(n).min(capacity) };
+        let mut rows = self.max_rows().min(remaining).min(capacity);
         if remaining > capacity && remaining - rows < MIN_BATCH_ROWS {
             rows = remaining - MIN_BATCH_ROWS;
         }
         rows.min(cap)
     }
+
+    /// Chunk do próximo passo com o dispositivo no laço.
+    ///
+    /// Em [`Self::Fixed`] é idêntico a [`Self::pick`] (o comportamento atual);
+    /// em [`Self::MemoryAdaptive`] reduz o rung quando `allocated` se aproxima
+    /// de `recommended`.
+    pub fn pick_with_headroom(
+        &self,
+        remaining: usize,
+        capacity: usize,
+        allocated: u64,
+        recommended: u64,
+    ) -> usize {
+        match *self {
+            Self::Fixed(_) => self.pick(remaining, capacity),
+            Self::MemoryAdaptive { max } => {
+                adaptive_chunk_for_pressure(max, remaining, capacity, allocated, recommended)
+            }
+        }
+    }
+}
+
+/// Chunk do prefill sob pressão de memória (puro, testável sem GPU).
+///
+/// Bands de pressão sobre `recommended` (o orçamento que o OS sugere para o
+/// working set): `pressure < 0.80` mantém o `max`; `0.80 <= pressure < 0.90`
+/// cai para `max / 2` (só se ainda houver `>= ADAPTIVE_CHUNK_FLOOR`); a partir
+/// de `0.90` — que também cobre a linha de admissão a 0.97 de `recommended` —
+/// vai ao piso de [`ADAPTIVE_CHUNK_FLOOR`]. `recommended == 0` significa "sem
+/// limite declarado" e mantém o `max`. Depois aplica o mesmo ajuste de cauda de
+/// [`PrefillChunkStrategy::pick`] (nunca deixar 1..`MIN_BATCH_ROWS` linhas
+/// sobrando) e o clamp por `min(remaining, capacity)`.
+pub fn adaptive_chunk_for_pressure(
+    max: usize,
+    remaining: usize,
+    capacity: usize,
+    allocated: u64,
+    recommended: u64,
+) -> usize {
+    let pressure = if recommended == 0 { 0.0 } else { allocated as f64 / recommended as f64 };
+    let rung = if pressure < 0.80 {
+        max
+    } else if pressure < 0.90 && max / 2 >= ADAPTIVE_CHUNK_FLOOR {
+        max / 2
+    } else {
+        ADAPTIVE_CHUNK_FLOOR.min(max)
+    };
+    let cap = remaining.min(capacity);
+    let mut rows = rung.min(remaining).min(capacity);
+    if remaining > capacity && remaining - rows < MIN_BATCH_ROWS {
+        rows = remaining - MIN_BATCH_ROWS;
+    }
+    rows.min(cap)
 }
 
 /// Lane de ativações do MoE no prefill batched.
@@ -219,6 +308,76 @@ mod strategy_tests {
         // when remaining exceeds capacity, avoid tiny tail
         assert_eq!(s.pick(1152, 1024), 1024); // fits in cap
         assert_eq!(s.pick(1152, 900), 900);   // capped
+    }
+
+    // ---- chunk adaptativo por pressão de memória (Slice 1 / item 1.1) ----
+
+    const REC: u64 = 24 * 1024 * 1024 * 1024; // 24 GiB de "recommended"
+    /// `allocated` que dá ~`pct`% de pressão sobre [`REC`]. Arredonda para o
+    /// inteiro mais próximo para não depender de truncamento de divisão.
+    fn at(pct: u64) -> u64 { (REC * pct + 50) / 100 }
+
+    #[test]
+    fn adaptive_chunk_uses_max_under_low_pressure() {
+        // pressure < 0.80 => max, respeitando remaining/capacity.
+        assert_eq!(adaptive_chunk_for_pressure(2048, 8000, 2048, at(50), REC), 2048);
+        // prompt que cabe inteiro: devolve o restante.
+        assert_eq!(adaptive_chunk_for_pressure(2048, 500, 2048, at(50), REC), 500);
+        // capacity menor que o rung: clamp por capacity.
+        assert_eq!(adaptive_chunk_for_pressure(2048, 8000, 1024, at(79), REC), 1024);
+    }
+
+    #[test]
+    fn adaptive_chunk_steps_down_under_pressure() {
+        // 0.85 => max / 2; 0.95 => piso.
+        assert_eq!(adaptive_chunk_for_pressure(4096, 8000, 4096, at(85), REC), 2048);
+        assert_eq!(adaptive_chunk_for_pressure(4096, 8000, 4096, at(95), REC), 1024);
+        // Cada banda, com margem (0.79 mantém o max; 0.81..0.89 cai um rung).
+        assert_eq!(adaptive_chunk_for_pressure(4096, 8000, 4096, at(79), REC), 4096);
+        assert_eq!(adaptive_chunk_for_pressure(4096, 8000, 4096, at(81), REC), 2048);
+        assert_eq!(adaptive_chunk_for_pressure(4096, 8000, 4096, at(89), REC), 2048);
+        assert_eq!(adaptive_chunk_for_pressure(4096, 8000, 4096, at(91), REC), 1024);
+        // max/2 abaixo do piso não abre rung intermediário: fica no max.
+        assert_eq!(adaptive_chunk_for_pressure(1024, 8000, 1024, at(85), REC), 1024);
+    }
+
+    #[test]
+    fn adaptive_chunk_respects_capacity_and_tail() {
+        // remaining > capacity: nunca deixa cauda de 1..MIN_BATCH_ROWS-1.
+        for (remaining, capacity) in [(1100usize, 1024usize), (2100, 2048), (1130, 1024)] {
+            let rows = adaptive_chunk_for_pressure(2048, remaining, capacity, at(50), REC);
+            assert!(rows <= capacity, "rows {rows} > capacity {capacity}");
+            let tail = remaining - rows;
+            assert!(
+                tail == 0 || tail >= MIN_BATCH_ROWS,
+                "cauda inválida: remaining={remaining} rows={rows} tail={tail}"
+            );
+        }
+    }
+
+    #[test]
+    fn adaptive_chunk_no_limit_when_recommended_zero() {
+        assert_eq!(adaptive_chunk_for_pressure(2048, 8000, 2048, 0, 0), 2048);
+        assert_eq!(adaptive_chunk_for_pressure(2048, 8000, 2048, 1u64 << 40, 0), 2048);
+    }
+
+    #[test]
+    fn max_rows_and_pick_agree_for_fixed() {
+        let fixed = PrefillChunkStrategy::Fixed(2048);
+        assert_eq!(fixed.max_rows(), 2048);
+        for (remaining, capacity) in
+            [(8000usize, 2048usize), (1100, 1024), (500, 2048), (8000, 900)]
+        {
+            // Fixed ignora memória: idêntico ao pick de hoje.
+            assert_eq!(fixed.pick_with_headroom(remaining, capacity, 0, REC), fixed.pick(remaining, capacity));
+        }
+        // MemoryAdaptive cai para o teto no pick sem memória.
+        let adaptive = PrefillChunkStrategy::MemoryAdaptive { max: 2048 };
+        assert_eq!(adaptive.max_rows(), 2048);
+        assert_eq!(adaptive.pick(1200, 2048), 1200);
+        assert_eq!(adaptive.pick(500, 2048), 500);
+        assert_eq!(adaptive.pick(1152, 1024), 1024);
+        assert_eq!(adaptive.pick(1152, 900), 900);
     }
     #[test]
     fn pipe_strategy_toggle() {
