@@ -38,7 +38,7 @@ use crate::{
 /// Cap denso (sem indexer): o teto do `threadgroup` dos kernels de atenção.
 pub const DENSE_CONTEXT: usize = 2048;
 /// Cap longo de contexto (indexer QSA ligado). Fonte canônica para planos.
-pub const LONG_CONTEXT: usize = 32768;
+pub const LONG_CONTEXT: usize = 262_144;
 
 /// O indexer QSA está ligado no processo (`LLMH_QSA_INDEXER=1`)?
 pub fn qsa_indexer_enabled() -> bool {

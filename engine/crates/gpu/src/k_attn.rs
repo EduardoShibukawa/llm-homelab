@@ -87,7 +87,7 @@ pub const DEFAULT_KV_CAP: usize = model::kvcache::DEFAULT_MAX_CONTEXT;
 /// (`scaled_dot_product_attention.cpp:871-879`, dispositivo 's').
 pub const SDPA_2PASS_MIN_KEYS: usize = 1024;
 /// Teto do cache no kernel (`threadgroup float scores[QSA_MAX_KEYS]`).
-pub const MAX_KV_CAP: usize = 32768;
+pub const MAX_KV_CAP: usize = 262_144;
 /// Blocos do `sdpa_vector_2pass` (E4 / V11b: 256 blocos intercalados).
 pub const SDPA_2PASS_BLOCKS: usize = 256;
 /// Threads por threadgroup do `k_sdpa_unfused` (1 simdgroup).
@@ -1462,9 +1462,9 @@ mod tests {
     fn two_pass_threshold_matches_the_mlx_dispatch() {
         assert_eq!(SDPA_2PASS_MIN_KEYS, 1024);
         assert_eq!(DEFAULT_KV_CAP, 2048);
-        assert_eq!(MAX_KV_CAP, 32768);
+        assert_eq!(MAX_KV_CAP, 262_144);
         assert_eq!(SDPA_2PASS_BLOCKS, 256);
-        // teto de tokens por bloco do 2-pass: 32768 / 256 = 128 (o denso só usa até 2048)
-        assert_eq!(MAX_KV_CAP / SDPA_2PASS_BLOCKS, 128);
+        // teto de tokens por bloco do 2-pass: 262144 / 256 = 1024 (o denso só usa até 2048)
+        assert_eq!(MAX_KV_CAP / SDPA_2PASS_BLOCKS, 1024);
     }
 }
