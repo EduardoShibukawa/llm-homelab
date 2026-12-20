@@ -335,7 +335,17 @@ impl MetalEngine {
         let gdn_workspace = GdnWorkspace::new(&mut arena, 1)?;
         let qsa_workspace = QsaWorkspace::new(&mut arena, 1)?;
         let rope_slot1 = arena.alloc_f32(k_attn::QSA_ROTARY_DIM)?;
-        let qsa_cap = qsa_context_cap();
+        let num_qsa_layers = text
+            .layer_types
+            .iter()
+            .filter(|t| matches!(t, LayerType::FullAttention))
+            .count();
+        let model_max_pos = if text.max_position_embeddings > 0 {
+            text.max_position_embeddings
+        } else {
+            LONG_CONTEXT
+        };
+        let qsa_cap = crate::plan::qsa_context_cap_for_model(model_max_pos, num_qsa_layers);
 
         let mut layers = Vec::with_capacity(NUM_LAYERS);
         let has_hc = text.has_hyper_connections();

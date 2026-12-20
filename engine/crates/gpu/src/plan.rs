@@ -45,13 +45,25 @@ pub fn qsa_indexer_enabled() -> bool {
     matches!(std::env::var("LLMH_QSA_INDEXER").as_deref(), Ok("1"))
 }
 
-/// Cap do cache KV: o denso para sem indexer, o longo com o indexer ligado.
-pub fn qsa_context_cap() -> usize {
-    if qsa_indexer_enabled() {
-        LONG_CONTEXT
-    } else {
-        DENSE_CONTEXT
+/// Derive the runtime KV cache cap from the model's declared max context,
+/// `LLMH_KV_BUDGET_MB` (default 8 GiB), and optional `LLMH_KV_CAP` override.
+pub fn qsa_context_cap_for_model(model_max_pos: usize, num_qsa_layers: usize) -> usize {
+    if !qsa_indexer_enabled() {
+        return DENSE_CONTEXT;
     }
+    let env_cap = std::env::var("LLMH_KV_CAP")
+        .ok()
+        .and_then(|s| s.parse::<usize>().ok())
+        .filter(|&v| v > 0);
+    let bpt = crate::paged_kv::qwen4_kv_bytes_per_token(num_qsa_layers.max(1), 2, 256, 128, 4);
+    let budget = crate::paged_kv::kv_budget_bytes_from_env();
+    let derived = crate::paged_kv::effective_kv_cap(model_max_pos, bpt, budget, env_cap);
+    derived.clamp(DENSE_CONTEXT, LONG_CONTEXT)
+}
+
+/// Cap do cache KV: o denso para sem indexer, o longo derivado por orçamento com o indexer ligado.
+pub fn qsa_context_cap() -> usize {
+    qsa_context_cap_for_model(LONG_CONTEXT, 10)
 }
 
 /// How a position-dependent dispatch is updated before replaying `pos0`.
