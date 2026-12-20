@@ -113,11 +113,12 @@ pub struct V12StateSnapshot {
     pub tensors: Vec<Vec<f32>>,
 }
 
-/// Snapshot mínimo para prefix cache 1-slot.
+/// Snapshot mínimo para prefix cache (GDN+QSA len+PLE+history+last_hidden).
 #[derive(Debug, Clone)]
 pub struct PrefixSnapshot {
     pub prompt_len: usize,
     pub history: Vec<u32>,
+    pub last_hidden: Vec<f32>,
     pub gdn: Vec<(usize, Vec<f32>, Vec<f32>)>,
     pub qsa_lens: Vec<(usize, usize)>,
     pub ple: Vec<(usize, Vec<f32>, [i64; model::ple::PLE_CONTEXT_LEN])>,
@@ -926,6 +927,7 @@ impl MetalEngine {
         let mut gdn = Vec::new();
         let mut qsa_lens = Vec::new();
         let mut ple = Vec::new();
+        let authoritative_ple_history = self.current_ple_history();
         for (layer, item) in self.layers.iter().enumerate() {
             match &item.attention {
                 Attention::Gdn { state, .. } => {
@@ -936,12 +938,13 @@ impl MetalEngine {
                 }
             }
             if let Some(p) = &item.ple {
-                ple.push((layer, p.conv_state().as_f32().to_vec(), p.history()));
+                ple.push((layer, p.conv_state().as_f32().to_vec(), authoritative_ple_history));
             }
         }
         PrefixSnapshot {
             prompt_len: self.history.len(),
             history: self.history.clone(),
+            last_hidden: self.hyper.as_f32().to_vec(),
             gdn,
             qsa_lens,
             ple,
@@ -971,6 +974,9 @@ impl MetalEngine {
                 p.conv_state_mut().as_f32_mut().copy_from_slice(conv);
                 p.set_history(*hist);
             }
+        }
+        if snap.last_hidden.len() == self.hyper.elements() {
+            self.hyper.as_f32_mut().copy_from_slice(&snap.last_hidden);
         }
         self.history.clear();
         self.history.extend_from_slice(&snap.history);

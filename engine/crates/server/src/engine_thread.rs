@@ -378,9 +378,9 @@ impl EngineHandle {
             .name("qwen4-engine".to_string())
             .spawn(move || {
                 raise_engine_thread_qos();
-                let mut prefix_slot: Option<PrefixCacheSlot> = None;
+                let mut prefix_cache = PrefixCache::from_env();
                 while let Ok(job) = receiver.recv() {
-                    run_job(&mut engine, job, &mut prefix_slot);
+                    run_job(&mut engine, job, &mut prefix_cache);
                 }
             })?;
         Ok(Self {
@@ -451,7 +451,7 @@ impl EngineHandle {
     }
 }
 
-fn run_job(engine: &mut EngineSlot, job: EngineJob, prefix_slot: &mut Option<PrefixCacheSlot>) {
+fn run_job(engine: &mut EngineSlot, job: EngineJob, prefix_cache: &mut PrefixCache) {
     let EngineJob {
         request,
         events,
@@ -460,11 +460,11 @@ fn run_job(engine: &mut EngineSlot, job: EngineJob, prefix_slot: &mut Option<Pre
     let result = match engine {
         EngineSlot::Plain(lm) => {
             eprintln!("ttft_prof: engine_slot=plain");
-            generate(&mut **lm, &request, &events, prefix_slot)
+            generate(&mut **lm, &request, &events, prefix_cache)
         }
         EngineSlot::Spec(spec) => {
             eprintln!("ttft_prof: engine_slot=spec");
-            generate_spec(&mut **spec, &request, &events, prefix_slot)
+            generate_spec(&mut **spec, &request, &events, prefix_cache)
         }
     };
     if let Err(error) = result {
@@ -499,11 +499,11 @@ fn emit_token(
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum PrefixCachePolicy { Off, Exact1Slot }
+enum PrefixCachePolicy { Off, Exact }
 impl PrefixCachePolicy {
     fn from_env() -> Self {
         match std::env::var("LLMH_PREFIX_CACHE").as_deref().map(str::trim) {
-            Ok("1") | Ok("exact") | Ok("on") => Self::Exact1Slot,
+            Ok("1") | Ok("exact") | Ok("on") => Self::Exact,
             _ => Self::Off,
         }
     }
@@ -515,48 +515,108 @@ struct PrefixCacheSlot {
     snapshot: Box<dyn std::any::Any + Send>,
 }
 
+/// Multi-slot monotonic prefix checkpoint cache over the shared GPU KV buffer.
+///
+/// Every retained slot is guaranteed to be a prefix of the KV cache currently
+/// resident on the GPU, so exact hits, extensions, and turn rewinds are all
+/// valid with zero extra KV memory. Divergent full prefills clear the chain.
+struct PrefixCache {
+    slots: Vec<PrefixCacheSlot>,
+    max_slots: usize,
+}
+
+impl PrefixCache {
+    fn from_env() -> Self {
+        let max_slots = std::env::var("LLMH_PREFIX_CACHE_SLOTS")
+            .ok()
+            .and_then(|s| s.trim().parse::<usize>().ok())
+            .filter(|&n| n > 0)
+            .unwrap_or(4);
+        Self {
+            slots: Vec::with_capacity(max_slots),
+            max_slots,
+        }
+    }
+
+    fn find_exact(&self, prompt_ids: &[u32]) -> Option<&PrefixCacheSlot> {
+        self.slots
+            .iter()
+            .rev()
+            .find(|s| s.prompt_ids.as_slice() == prompt_ids)
+    }
+
+    fn find_longest_prefix(&self, prompt_ids: &[u32]) -> Option<&PrefixCacheSlot> {
+        self.slots
+            .iter()
+            .filter(|s| prompt_ids.len() > s.prompt_ids.len() && prompt_ids.starts_with(&s.prompt_ids))
+            .max_by_key(|s| s.prompt_ids.len())
+    }
+
+    fn store_after_reset(&mut self, slot: PrefixCacheSlot) {
+        self.slots.clear();
+        self.slots.push(slot);
+    }
+
+    fn store_checkpoint(&mut self, slot: PrefixCacheSlot) {
+        // Retain only checkpoints that remain valid prefixes of the extended KV cache.
+        self.slots
+            .retain(|s| s.prompt_ids.len() < slot.prompt_ids.len() && slot.prompt_ids.starts_with(&s.prompt_ids));
+        if self.slots.len() >= self.max_slots {
+            // Keep slot 0 (usually system/root prompt) and evict oldest intermediate turn.
+            let evict_idx = if self.slots.len() > 1 { 1 } else { 0 };
+            self.slots.remove(evict_idx);
+        }
+        self.slots.push(slot);
+    }
+
+    fn clear(&mut self) {
+        self.slots.clear();
+    }
+}
+
 fn prefill_with_cache<E: LmEngine + ?Sized>(
     engine: &mut E,
     prompt_ids: &[u32],
-    slot: &mut Option<PrefixCacheSlot>,
+    cache: &mut PrefixCache,
 ) -> Result<Vec<f32>> {
     let policy = PrefixCachePolicy::from_env();
-    eprintln!("ttft_prof: prefix_cache_policy={:?} has_slot={}", policy, slot.is_some());
-    if policy == PrefixCachePolicy::Exact1Slot {
-        if let Some(s) = slot.as_ref() {
-            if prompt_ids == s.prompt_ids.as_slice() {
-                engine.restore_prefix_snapshot(s.snapshot.as_ref())?;
-                eprintln!("ttft_prof: prefix_cache=exact_hit prefix_tokens={}", s.prompt_ids.len());
-                return Ok(s.logits.clone());
+    eprintln!("ttft_prof: prefix_cache_policy={:?} slots={}", policy, cache.slots.len());
+    if policy == PrefixCachePolicy::Exact {
+        if let Some(s) = cache.find_exact(prompt_ids) {
+            engine.restore_prefix_snapshot(s.snapshot.as_ref())?;
+            eprintln!("ttft_prof: prefix_cache=exact_hit prefix_tokens={}", s.prompt_ids.len());
+            return Ok(s.logits.clone());
+        }
+        if let Some(s) = cache.find_longest_prefix(prompt_ids) {
+            let prefix_len = s.prompt_ids.len();
+            engine.restore_prefix_snapshot(s.snapshot.as_ref())?;
+            let delta = &prompt_ids[prefix_len..];
+            let prefill_started = std::time::Instant::now();
+            let logits = engine.prefill_continue(delta)?;
+            eprintln!(
+                "ttft_prof: prefix_cache=extend_hit prefix_tokens={} delta_tokens={} prefill_ms={:.2}",
+                prefix_len,
+                delta.len(),
+                prefill_started.elapsed().as_secs_f64() * 1000.0
+            );
+            if let Some(snapshot) = engine.take_prefix_snapshot() {
+                cache.store_checkpoint(PrefixCacheSlot { prompt_ids: prompt_ids.to_vec(), logits: logits.clone(), snapshot });
+                eprintln!("ttft_prof: prefix_cache=store prefix_tokens={} slots={}", prompt_ids.len(), cache.slots.len());
             }
-            if prompt_ids.len() > s.prompt_ids.len() && prompt_ids.starts_with(&s.prompt_ids) {
-                let prefix_len = s.prompt_ids.len();
-                engine.restore_prefix_snapshot(s.snapshot.as_ref())?;
-                let delta = &prompt_ids[prefix_len..];
-                let prefill_started = std::time::Instant::now();
-                let logits = if delta.is_empty() { s.logits.clone() } else { engine.prefill_continue(delta)? };
-                eprintln!(
-                    "ttft_prof: prefix_cache=extend_hit prefix_tokens={} delta_tokens={} prefill_ms={:.2}",
-                    prefix_len,
-                    delta.len(),
-                    prefill_started.elapsed().as_secs_f64() * 1000.0
-                );
-                if let Some(snapshot) = engine.take_prefix_snapshot() {
-                    *slot = Some(PrefixCacheSlot { prompt_ids: prompt_ids.to_vec(), logits: logits.clone(), snapshot });
-                }
-                return Ok(logits);
-            }
+            return Ok(logits);
         }
     }
     engine.reset();
     let prefill_started = std::time::Instant::now();
     let logits = engine.prefill(prompt_ids)?;
     eprintln!("ttft_prof: prefill_ms={:.2} prompt_tokens={}", prefill_started.elapsed().as_secs_f64()*1000.0, prompt_ids.len());
-    if policy == PrefixCachePolicy::Exact1Slot {
+    if policy == PrefixCachePolicy::Exact {
         if let Some(snapshot) = engine.take_prefix_snapshot() {
-            *slot = Some(PrefixCacheSlot { prompt_ids: prompt_ids.to_vec(), logits: logits.clone(), snapshot });
-            eprintln!("ttft_prof: prefix_cache=store prefix_tokens={}", prompt_ids.len());
+            cache.store_after_reset(PrefixCacheSlot { prompt_ids: prompt_ids.to_vec(), logits: logits.clone(), snapshot });
+            eprintln!("ttft_prof: prefix_cache=store prefix_tokens={} slots={}", prompt_ids.len(), cache.slots.len());
         }
+    } else {
+        cache.clear();
     }
     Ok(logits)
 }
@@ -565,9 +625,10 @@ fn generate(
     engine: &mut dyn LmEngine,
     request: &GenerationRequest,
     events: &tokio_mpsc::Sender<EngineEvent>,
-    prefix_slot: &mut Option<PrefixCacheSlot>,
+    prefix_cache: &mut PrefixCache,
 ) -> Result<()> {
     let mut logits = if let Some(vision) = request.vision.as_ref() {
+        prefix_cache.clear();
         engine.reset();
         let prefill_started = std::time::Instant::now();
         let l = engine.prefill_vision(
@@ -582,7 +643,7 @@ fn generate(
         );
         l
     } else {
-        prefill_with_cache(engine, &request.prompt_ids, prefix_slot)?
+        prefill_with_cache(engine, &request.prompt_ids, prefix_cache)?
     };
     let prompt_tokens: Vec<usize> = request
         .prompt_ids
@@ -632,26 +693,22 @@ fn generate(
 fn try_spec_prefix_cache_hit(
     engine: &mut dyn SpecLmEngine,
     prompt_ids: &[u32],
-    slot: &mut Option<PrefixCacheSlot>,
+    cache: &mut PrefixCache,
     policy: PrefixCachePolicy,
 ) -> Result<Option<Vec<f32>>> {
-    if policy != PrefixCachePolicy::Exact1Slot {
+    if policy != PrefixCachePolicy::Exact {
         return Ok(None);
     }
-    let Some(s) = slot.as_ref() else { return Ok(None); };
-
-    if prompt_ids == s.prompt_ids.as_slice() {
+    if let Some(s) = cache.find_exact(prompt_ids) {
         engine.spec_restore_prefix_snapshot(s.snapshot.as_ref())?;
         eprintln!("ttft_prof: prefix_cache=exact_hit prefix_tokens={}", s.prompt_ids.len());
         return Ok(Some(s.logits.clone()));
     }
 
-    let prefix_len = s.prompt_ids.len();
-    let is_extension = prompt_ids.len() > prefix_len && prompt_ids.starts_with(&s.prompt_ids);
-    if !is_extension {
+    let Some(s) = cache.find_longest_prefix(prompt_ids) else {
         return Ok(None);
-    }
-
+    };
+    let prefix_len = s.prompt_ids.len();
     engine.spec_restore_prefix_snapshot(s.snapshot.as_ref())?;
     let delta = &prompt_ids[prefix_len..];
     let t0 = std::time::Instant::now();
@@ -663,8 +720,8 @@ fn try_spec_prefix_cache_hit(
         t0.elapsed().as_secs_f64() * 1000.0
     );
     if let Some(snapshot) = engine.spec_take_prefix_snapshot() {
-        *slot = Some(PrefixCacheSlot { prompt_ids: prompt_ids.to_vec(), logits: logits.clone(), snapshot });
-        eprintln!("ttft_prof: prefix_cache=store prefix_tokens={}", prompt_ids.len());
+        cache.store_checkpoint(PrefixCacheSlot { prompt_ids: prompt_ids.to_vec(), logits: logits.clone(), snapshot });
+        eprintln!("ttft_prof: prefix_cache=store prefix_tokens={} slots={}", prompt_ids.len(), cache.slots.len());
     }
     Ok(Some(logits))
 }
@@ -673,29 +730,31 @@ fn generate_spec(
     engine: &mut dyn SpecLmEngine,
     request: &GenerationRequest,
     events: &tokio_mpsc::Sender<EngineEvent>,
-    prefix_slot: &mut Option<PrefixCacheSlot>,
+    prefix_cache: &mut PrefixCache,
 ) -> Result<()> {
     if request.vision.is_some() {
         // Vision prefill seeds trunk hidden/KV via legacy serial path without
         // populating the MTP draft window; decode safely via AR on the trunk.
-        return generate(engine, request, events, prefix_slot);
+        return generate(engine, request, events, prefix_cache);
     }
     let request_started = std::time::Instant::now();
     let policy_cache = PrefixCachePolicy::from_env();
-    eprintln!("ttft_prof: prefix_cache_policy={:?} has_slot={}", policy_cache, prefix_slot.is_some());
+    eprintln!("ttft_prof: prefix_cache_policy={:?} slots={}", policy_cache, prefix_cache.slots.len());
 
-    let logits = match try_spec_prefix_cache_hit(engine, &request.prompt_ids, prefix_slot, policy_cache)? {
+    let logits = match try_spec_prefix_cache_hit(engine, &request.prompt_ids, prefix_cache, policy_cache)? {
         Some(l) => l,
         None => {
             engine.reset();
             let prefill_started = std::time::Instant::now();
             let l = engine.prefill(&request.prompt_ids)?;
             eprintln!("ttft_prof: prefill_ms={:.2} prompt_tokens={}", prefill_started.elapsed().as_secs_f64()*1000.0, request.prompt_ids.len());
-            if policy_cache == PrefixCachePolicy::Exact1Slot {
+            if policy_cache == PrefixCachePolicy::Exact {
                 if let Some(snapshot) = engine.spec_take_prefix_snapshot() {
-                    *prefix_slot = Some(PrefixCacheSlot { prompt_ids: request.prompt_ids.clone(), logits: l.clone(), snapshot });
-                    eprintln!("ttft_prof: prefix_cache=store prefix_tokens={}", request.prompt_ids.len());
+                    prefix_cache.store_after_reset(PrefixCacheSlot { prompt_ids: request.prompt_ids.clone(), logits: l.clone(), snapshot });
+                    eprintln!("ttft_prof: prefix_cache=store prefix_tokens={} slots={}", request.prompt_ids.len(), prefix_cache.slots.len());
                 }
+            } else {
+                prefix_cache.clear();
             }
             l
         }

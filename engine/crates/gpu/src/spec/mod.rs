@@ -42,6 +42,7 @@ mod depth;
 mod engine;
 mod fast_mtp;
 mod frspec;
+pub mod lookup;
 mod math;
 mod policy;
 
@@ -53,6 +54,7 @@ pub use fast_mtp::{MTP_WINDOW_SLACK, mtp_kv_cap_from_env};
 pub use frspec::{
     FRSPEC_N_ENV, FRSPEC_VOCAB_ENV, FRSPEC_DEFAULT_N, FRSPEC_BUILTIN_VOCAB, canonical_frspec_ids,
 };
+pub use lookup::{DEFAULT_MIN_MATCH, SuffixAutomaton, lookup_draft_enabled};
 pub use math::{
     SpeculativeDecision, acceptance_probability, residual_distribution, sample_from_distribution,
     verify_one_token, speculative_output_marginal,

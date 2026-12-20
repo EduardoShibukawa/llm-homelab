@@ -124,13 +124,47 @@ impl SpecLmEngine for SpecMetalEngine {
         };
         let next_base_pos = cycle_mtp_offset + 1;
 
-        // 1. Draft k tokens recursively via FastMtp on h_pre_mixer.
-        //    In greedy mode, pending MTP history rows (0..k) and all k drafts
-        //    execute in ONE single concurrent command buffer with GPU argmax.
+        // 1. Draft k tokens.
+        //    SamLookup fast path (LLMH_LOOKUP_DRAFT=1): when a suffix match is
+        //    found in the committed history (proposing up to `MAX_MTP_DEPTH`
+        //    tokens when policy budget allows), skip the MTP draft command
+        //    buffer and send the lookup continuation straight to exact verify.
         let draft_started = Instant::now();
         let mut overlapped_vr = None;
         let mut next_draft_k = None;
-        let (draft_tokens, draft_probs) = if overlapped {
+        let lookup_cap = policy
+            .max_new_tokens()
+            .map_or(MAX_MTP_DEPTH, |m| m.saturating_sub(1).min(MAX_MTP_DEPTH));
+        let lookup_draft = if self.lookup_on
+            && policy.is_greedy()
+            && lookup_cap >= k
+            && !policy.needs_target_logits(lookup_cap + 1)
+        {
+            self.lookup
+                .propose_after(self.trunk.history(), last, lookup_cap)
+                .filter(|(toks, match_len)| *match_len >= 4 && toks.len() >= k)
+                .map(|(toks, _)| toks)
+        } else {
+            None
+        };
+        let used_lookup = lookup_draft.is_some();
+        let (draft_tokens, draft_probs) = if let Some(toks) = lookup_draft {
+            // If an IDXp draft was precommitted, wait & drop it cleanly so its
+            // buffers are idle before our lookup verify runs.
+            if let Some(nd) = chained_draft.take() {
+                self.stats.idxp_discards += 1;
+                nd.buffer.wait()?;
+            }
+            let lk = toks.len();
+            self.stats.lookup_steps += 1;
+            for depth_idx in 0..lk {
+                self.stats.drafted += 1;
+                self.stats.drafted_by_depth[depth_idx] += 1;
+            }
+            // Match `k` to the actual lookup window used for verify/accept.
+            k = lk;
+            (toks, vec![None; lk])
+        } else if overlapped {
             let (in_flight, chained_hl) = if let Some(nd) = chained_draft.take() {
                 self.stats.idxp_chained_steps += 1;
                 let in_flight = InFlightDraft {
@@ -380,11 +414,13 @@ impl SpecLmEngine for SpecMetalEngine {
         }
         let commit_started = Instant::now();
         self.trunk.commit_deferred(n_commit)?;
-        let mtp_keep_len = match self.history_policy {
-            MtpHistoryPolicy::Cycle => 0,
-            MtpHistoryPolicy::Committed | MtpHistoryPolicy::DecodeOnly => cycle_mtp_offset + 1,
-        };
-        self.mtp.truncate_history(mtp_keep_len)?;
+        if !used_lookup {
+            let mtp_keep_len = match self.history_policy {
+                MtpHistoryPolicy::Cycle => 0,
+                MtpHistoryPolicy::Committed | MtpHistoryPolicy::DecodeOnly => cycle_mtp_offset + 1,
+            };
+            self.mtp.truncate_history(mtp_keep_len)?;
+        }
         self.stats.commit_rollback_s += commit_started.elapsed().as_secs_f64();
 
         // Update trunk pre-mixer hidden to the last committed row.

@@ -22,6 +22,7 @@ use crate::MetalEngine;
 
 use super::depth::*;
 use super::fast_mtp::*;
+use super::lookup::{SuffixAutomaton, lookup_draft_enabled};
 use super::policy::*;
 
 mod step;
@@ -101,6 +102,8 @@ pub struct SpecStats {
     /// IDXp: chained drafts committed but discarded (acceptance cut by a
     /// stop token/budget, policy or depth change).
     pub idxp_discards: usize,
+    /// SamLookup: steps drafted from the CPU suffix automaton (skipping MTP draft CB).
+    pub lookup_steps: usize,
 }
 
 impl SpecStats {
@@ -159,6 +162,9 @@ pub struct SpecMetalEngine {
     /// IDXp (tests): deterministic stand-in for the adaptive controller's
     /// choice, cycled per choice.
     depth_script: Option<(Vec<usize>, usize)>,
+    /// SamLookup: CPU suffix automaton drafter (`LLMH_LOOKUP_DRAFT=1`).
+    lookup: SuffixAutomaton,
+    lookup_on: bool,
 }
 
 /// IDXp: a draft committed for the next step before the acceptance of the
@@ -227,6 +233,8 @@ impl SpecMetalEngine {
             next_draft: None,
             idxp_k_choice: None,
             depth_script: None,
+            lookup: SuffixAutomaton::default(),
+            lookup_on: lookup_draft_enabled(),
         })
     }
 
@@ -478,7 +486,7 @@ impl SpecMetalEngine {
             "spec: ctx={} depth={} steps={} fallback_ar={} drafted={} accepted={} accept_rate={:.4} \
              tokens/step={:.3} window_shifts={} mtp_cache={} engine_tok_s={:.2} \
              ms/step: total={:.2} draft={:.2} verify={:.2} verify_gpu={:.2} accept={:.3} commit={:.3} hist={:.3} \
-             idxp_chained={} idxp_discards={}",
+             idxp_chained={} idxp_discards={} lookup_steps={}",
             self.trunk.history().len(),
             self.depth,
             s.steps,
@@ -499,6 +507,7 @@ impl SpecMetalEngine {
             1e3 * s.mtp_update_history_s / s.steps as f64,
             s.idxp_chained_steps,
             s.idxp_discards,
+            s.lookup_steps,
         );
     }
 }
