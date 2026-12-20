@@ -295,6 +295,8 @@ impl BatchSlotPool {
                 self.ple_histories[slot] = *hist;
             }
         }
+        // reuse: release old paged tables before re-importing
+        self.paged_release_slot(slot);
         self.positions[slot] = snap.prompt_len as u32;
         self.paged_sync_len(slot, snap.prompt_len)?;
         Ok(())
