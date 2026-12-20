@@ -162,6 +162,21 @@ impl DepthController {
         best
     }
 
+    /// Maximum measured `expected_tokens(k) / cost[k]` over `k in 1..=max_k`
+    /// where the depth has warmed up (`cost_obs >= WARMUP`) and the cost is
+    /// positive; `None` while no depth has warmed up yet. Used to gate
+    /// lookup drafts against the MTP path (see [`LookupPolicy`]).
+    pub fn best_rate(&self, max_k: usize) -> Option<f64> {
+        let mut best: Option<f64> = None;
+        for k in 1..=max_k {
+            if self.cost_obs[k] >= Self::WARMUP && self.cost[k] > 0.0 {
+                let rate = self.expected_tokens(k) / self.cost[k];
+                best = Some(best.map_or(rate, |b| b.max(rate)));
+            }
+        }
+        best
+    }
+
     /// Snapshot for logs/tests (acceptance EMA per position, cost EMA per depth).
     pub fn debug_snapshot(&self) -> ([f64; MAX_MTP_DEPTH], [f64; MAX_MTP_DEPTH + 1]) {
         (self.accept, self.cost)
@@ -189,6 +204,105 @@ impl DepthController {
         self.steps_since_probe += 1;
         self.step += 1;
         self.last_run[k] = self.step;
+    }
+}
+
+/// Audit #4.5: gates CPU suffix-automaton lookup drafts
+/// (`LLMH_LOOKUP_DRAFT=1`) against the measured MTP `tok/s` rate.
+///
+/// The policy keeps an EMA of the lookup draft acceptance and of the step
+/// wall time. Once warmed up, a `lookup_k`-token lookup draft is suppressed
+/// when its geometric expected tokens per second fall below the best
+/// warmed-up MTP depth's rate ([`DepthController::best_rate`]); every
+/// [`Self::PROBE_EVERY`] suppressed steps it re-probes the lookup draft so a
+/// context that becomes repetitive again is picked up without waiting for the
+/// EMA to recover.
+#[derive(Debug, Clone)]
+pub struct LookupPolicy {
+    /// EMA of the lookup draft acceptance rate (accepted / judged).
+    accept_ema: f64,
+    /// EMA of the lookup step wall seconds.
+    cost_ema_s: f64,
+    /// Observations recorded so far.
+    obs: usize,
+    /// Consecutive steps the policy has suppressed the lookup draft.
+    steps_since_probe: usize,
+}
+
+impl Default for LookupPolicy {
+    fn default() -> Self {
+        Self {
+            accept_ema: 0.7,
+            cost_ema_s: 0.0,
+            obs: 0,
+            steps_since_probe: 0,
+        }
+    }
+}
+
+impl LookupPolicy {
+    const ACCEPT_ALPHA: f64 = 0.2;
+    const COST_ALPHA: f64 = 0.2;
+    /// Lookup observations before the policy's estimates are trusted.
+    const WARMUP: usize = 3;
+    /// Steps between forced lookup probes while the draft is suppressed.
+    const PROBE_EVERY: usize = 16;
+
+    /// Whether a lookup draft of `lookup_k` tokens may run this step.
+    ///
+    /// `mtp_rate` is the best warmed-up MTP rate in tokens/second
+    /// ([`DepthController::best_rate`]). While the policy is warming up, the
+    /// MTP rate is unknown or the lookup cost is unmeasured, every lookup
+    /// draft is allowed; a suppressed draft is re-probed every
+    /// [`Self::PROBE_EVERY`] steps.
+    pub fn allow_lookup(&mut self, lookup_k: usize, mtp_rate: Option<f64>) -> bool {
+        if lookup_k == 0 {
+            return false;
+        }
+        if self.obs < Self::WARMUP || mtp_rate.is_none() || self.cost_ema_s <= 0.0 {
+            return true;
+        }
+        if self.steps_since_probe >= Self::PROBE_EVERY {
+            self.steps_since_probe = 0;
+            return true;
+        }
+        // Geometric expected tokens for `lookup_k` drafts at the EMA acceptance.
+        let mut total = 1.0;
+        let mut chain = 1.0;
+        for _ in 0..lookup_k {
+            chain *= self.accept_ema;
+            total += chain;
+        }
+        let rate = total / self.cost_ema_s;
+        if rate >= mtp_rate.unwrap() {
+            true
+        } else {
+            self.steps_since_probe += 1;
+            false
+        }
+    }
+
+    /// Record one step that ran the lookup draft: `accepted` of `judged`
+    /// drafts accepted, `elapsed_s` step wall time.
+    pub fn observe(&mut self, accepted: usize, judged: usize, elapsed_s: f64) {
+        if judged > 0 {
+            let sample = (accepted as f64 / judged as f64).clamp(0.0, 1.0);
+            self.accept_ema += Self::ACCEPT_ALPHA * (sample - self.accept_ema);
+        }
+        if elapsed_s > 0.0 {
+            if self.obs == 0 || self.cost_ema_s <= 0.0 {
+                self.cost_ema_s = elapsed_s;
+            } else {
+                self.cost_ema_s += Self::COST_ALPHA * (elapsed_s - self.cost_ema_s);
+            }
+        }
+        self.obs += 1;
+        self.steps_since_probe = 0;
+    }
+
+    /// Snapshot for logs/tests `(accept_ema, cost_ema_s, obs)`.
+    pub fn debug_snapshot(&self) -> (f64, f64, usize) {
+        (self.accept_ema, self.cost_ema_s, self.obs)
     }
 }
 
@@ -275,6 +389,73 @@ mod tests {
         assert!(acc1[0] > 0.0 && acc1[0] <= 1.0);
         assert!(acc1[1] > 0.0 && acc1[1] <= 1.0);
         assert!(cost1[2] > 0.0);
+    }
+
+    #[test]
+    fn lookup_policy_warms_up_then_suppresses_low_rate() {
+        let mut lp = LookupPolicy::default();
+        // Zero acceptance while warming up: every lookup draft is allowed.
+        for _ in 0..LookupPolicy::WARMUP {
+            assert!(lp.allow_lookup(1, Some(10.0)));
+            lp.observe(0, 1, 0.02);
+        }
+        // (1 + 0.3584) tokens / 20 ms ≈ 68 tok/s < 100 tok/s: suppressed.
+        assert!(!lp.allow_lookup(1, Some(100.0)));
+        // A fresh policy never suppresses (obs < WARMUP); a zero-length
+        // lookup never runs.
+        let mut fresh = LookupPolicy::default();
+        assert!(fresh.allow_lookup(1, Some(1e9)));
+        assert!(!fresh.allow_lookup(0, None));
+    }
+
+    #[test]
+    fn lookup_policy_reprobes_after_interval() {
+        let mut lp = LookupPolicy::default();
+        for _ in 0..LookupPolicy::WARMUP {
+            lp.observe(0, 1, 0.02);
+        }
+        // Rate stays below the MTP rate: suppressed every step...
+        assert!(!lp.allow_lookup(1, Some(100.0)));
+        for _ in 1..LookupPolicy::PROBE_EVERY {
+            assert!(!lp.allow_lookup(1, Some(100.0)));
+        }
+        // ...until PROBE_EVERY suppressed steps force a probe.
+        assert!(lp.allow_lookup(1, Some(100.0)));
+        // Suppression resumes right after the probe.
+        assert!(!lp.allow_lookup(1, Some(100.0)));
+    }
+
+    #[test]
+    fn lookup_policy_allows_when_rate_beats_mtp() {
+        let mut lp = LookupPolicy::default();
+        // Perfect acceptance keeps the rate far above any realistic MTP rate.
+        for _ in 0..LookupPolicy::WARMUP {
+            lp.observe(2, 2, 0.005);
+        }
+        assert!(lp.allow_lookup(2, Some(100.0)));
+        // An unmeasured MTP rate (None) never suppresses the lookup draft.
+        assert!(lp.allow_lookup(2, None));
+        let (accept_ema, cost_ema_s, obs) = lp.debug_snapshot();
+        assert!(accept_ema > 0.8 && accept_ema <= 1.0);
+        assert!((cost_ema_s - 0.005).abs() < 1e-12);
+        assert_eq!(obs, LookupPolicy::WARMUP);
+    }
+
+    #[test]
+    fn depth_controller_best_rate_none_before_warmup() {
+        let mut ctl = DepthController::default();
+        // Nothing has warmed up yet.
+        assert_eq!(ctl.best_rate(MAX_MTP_DEPTH), None);
+        ctl.observe(1, 1, 1, 0.02);
+        assert_eq!(ctl.best_rate(MAX_MTP_DEPTH), None);
+        for _ in 0..DepthController::WARMUP - 1 {
+            ctl.observe(1, 1, 1, 0.02);
+        }
+        // Only depth 1 has warmed up: its rate is the only candidate.
+        let rate = ctl.best_rate(MAX_MTP_DEPTH).expect("depth 1 warmed up");
+        assert!(rate > 1.0 && rate < 200.0, "rate = {rate}");
+        // max_k = 0 has no candidates.
+        assert_eq!(ctl.best_rate(0), None);
     }
 
     #[test]

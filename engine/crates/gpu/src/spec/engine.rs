@@ -20,6 +20,7 @@ use model::engine_api::LmEngine;
 
 use crate::MetalEngine;
 
+use super::depth::LookupPolicy;
 use super::depth::*;
 use super::fast_mtp::*;
 use super::lookup::{SuffixAutomaton, lookup_draft_enabled};
@@ -176,6 +177,8 @@ pub struct SpecMetalEngine {
     /// SamLookup: CPU suffix automaton drafter (`LLMH_LOOKUP_DRAFT=1`).
     lookup: SuffixAutomaton,
     lookup_on: bool,
+    /// Audit #4.5: gates lookup drafts against the measured MTP rate (EMA).
+    lookup_policy: LookupPolicy,
 }
 
 /// IDXp: a draft committed for the next step before the acceptance of the
@@ -246,6 +249,7 @@ impl SpecMetalEngine {
             depth_script: None,
             lookup: SuffixAutomaton::default(),
             lookup_on: lookup_draft_enabled(),
+            lookup_policy: LookupPolicy::default(),
         })
     }
 
@@ -315,6 +319,7 @@ impl SpecMetalEngine {
         self.idxp_k_choice = None;
         if enabled != self.adaptive_depth {
             self.depth_ctl = DepthController::default();
+            self.lookup_policy = LookupPolicy::default();
         }
         self.adaptive_depth = enabled;
     }
@@ -360,6 +365,7 @@ impl SpecMetalEngine {
         }
         if depth != self.depth {
             self.depth_ctl = DepthController::default();
+            self.lookup_policy = LookupPolicy::default();
         }
         self.depth = depth;
         Ok(())
