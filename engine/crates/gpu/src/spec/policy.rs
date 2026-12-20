@@ -18,6 +18,70 @@ use model::sampler::{
 use super::math::*;
 
 // ---------------------------------------------------------------------------
+// Logprob records (audit #4: minimal logprobs support, default off)
+// ---------------------------------------------------------------------------
+
+/// Per-token logprob record recorded by [`SamplerTokenPolicy`] when logprobs
+/// are enabled. `top_logprobs` holds the top-k `(id, logprob)` pairs sorted
+/// descending by logit (same softmax normalization as `logprob`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct TokenLogprobRecord {
+    pub id: u32,
+    pub logprob: f32,
+    pub top_logprobs: Vec<(u32, f32)>,
+}
+
+/// Log-softmax record for `token` under `logits`, computed with a numerically
+/// stable log-sum-exp in `f64` (`max_l`, then `sum(exp(x - max_l))`,
+/// `lse = max_l + sum.ln()`). Out-of-bounds token or empty logits yield
+/// `f32::NEG_INFINITY`. When `top_k > 0`, the top `top_k.min(logits.len())`
+/// `(id, logprob)` pairs are collected in O(V) via `select_nth_unstable_by`
+/// plus a sort on the selected slice.
+pub fn compute_logprob_record(logits: &[f32], token: u32, top_k: usize) -> TokenLogprobRecord {
+    if logits.is_empty() {
+        return TokenLogprobRecord {
+            id: token,
+            logprob: f32::NEG_INFINITY,
+            top_logprobs: Vec::new(),
+        };
+    }
+    let mut max_l = f64::NEG_INFINITY;
+    for &x in logits {
+        let x = x as f64;
+        if x > max_l {
+            max_l = x;
+        }
+    }
+    let mut sum = 0.0f64;
+    for &x in logits {
+        sum += (x as f64 - max_l).exp();
+    }
+    let lse = max_l + sum.ln();
+    let logprob = logits
+        .get(token as usize)
+        .map(|&x| (x as f64 - lse) as f32)
+        .unwrap_or(f32::NEG_INFINITY);
+    let mut top_logprobs = Vec::new();
+    if top_k > 0 {
+        let k = top_k.min(logits.len());
+        let mut order: Vec<usize> = (0..logits.len()).collect();
+        // O(V) partition to the top-k by logit (descending), then exact sort.
+        order.select_nth_unstable_by(k - 1, |&a, &b| logits[b].total_cmp(&logits[a]));
+        let mut top = order[..k].to_vec();
+        top.sort_by(|&a, &b| logits[b].total_cmp(&logits[a]));
+        top_logprobs = top
+            .into_iter()
+            .map(|id| (id as u32, (logits[id] as f64 - lse) as f32))
+            .collect();
+    }
+    TokenLogprobRecord {
+        id: token,
+        logprob,
+        top_logprobs,
+    }
+}
+
+// ---------------------------------------------------------------------------
 // TokenPolicy and SpecLmEngine traits
 // ---------------------------------------------------------------------------
 
@@ -100,6 +164,11 @@ pub struct SamplerTokenPolicy {
     completion_tokens: Vec<usize>,
     stop_token_ids: BTreeSet<u32>,
     max_new_tokens: Option<usize>,
+    /// `Some` once [`SamplerTokenPolicy::enable_logprobs`] has been called;
+    /// records one [`TokenLogprobRecord`] per emitted token while enabled.
+    logprobs_out: Option<Vec<TokenLogprobRecord>>,
+    /// Top-k width requested via [`SamplerTokenPolicy::enable_logprobs`].
+    top_logprobs: usize,
 }
 
 impl SamplerTokenPolicy {
@@ -119,6 +188,8 @@ impl SamplerTokenPolicy {
             completion_tokens: Vec::new(),
             stop_token_ids,
             max_new_tokens: None,
+            logprobs_out: None,
+            top_logprobs: 0,
         })
     }
 
@@ -157,6 +228,26 @@ impl SamplerTokenPolicy {
         self.completion_tokens.push(token as usize);
     }
 
+    /// Start recording per-token logprob records with the given top-k width.
+    /// While enabled, [`TokenPolicy::can_use_raw_argmax`] is false and
+    /// [`TokenPolicy::needs_target_logits`] is true so the engine feeds real
+    /// target logits to the policy.
+    pub fn enable_logprobs(&mut self, top_k: usize) {
+        self.logprobs_out = Some(Vec::new());
+        self.top_logprobs = top_k;
+    }
+
+    /// Drain the recorded logprob records while keeping logging enabled.
+    pub fn take_logprobs(&mut self) -> Vec<TokenLogprobRecord> {
+        match self.logprobs_out.take() {
+            Some(records) => {
+                self.logprobs_out = Some(Vec::new());
+                records
+            }
+            None => Vec::new(),
+        }
+    }
+
     /// Sample the first token from prefill logits and append it to completion history.
     pub fn sample_initial(&mut self, logits: &[f32]) -> Result<u32> {
         let token = if self.config.temperature <= 0.0 && !self.has_penalties() {
@@ -175,6 +266,9 @@ impl SamplerTokenPolicy {
                 &mut self.rng,
             )? as u32
         };
+        if let Some(out) = self.logprobs_out.as_mut() {
+            out.push(compute_logprob_record(logits, token, self.top_logprobs));
+        }
         self.completion_tokens.push(token as usize);
         Ok(token)
     }
@@ -203,7 +297,11 @@ impl TokenPolicy for SamplerTokenPolicy {
     }
 
     fn can_use_raw_argmax(&self) -> bool {
-        self.config.temperature <= 0.0 && !self.has_penalties()
+        self.config.temperature <= 0.0 && !self.has_penalties() && self.logprobs_out.is_none()
+    }
+
+    fn needs_target_logits(&self, _positions: usize) -> bool {
+        self.logprobs_out.is_some() || !self.can_use_raw_argmax()
     }
 
     fn max_new_tokens(&self) -> Option<usize> {
@@ -240,6 +338,9 @@ impl TokenPolicy for SamplerTokenPolicy {
             let target_token = self.greedy_target_token(target_logits, gpu_argmax)?;
             let accepted = target_token == draft_token;
             let token = if accepted { draft_token } else { target_token };
+            if let Some(out) = self.logprobs_out.as_mut() {
+                out.push(compute_logprob_record(target_logits, token, self.top_logprobs));
+            }
             self.completion_tokens.push(token as usize);
             return Ok(VerifyStepOutcome {
                 accepted,
@@ -266,6 +367,9 @@ impl TokenPolicy for SamplerTokenPolicy {
             }
         };
         let decision = verify_one_token(&target_p, q, draft_token, &mut self.rng)?;
+        if let Some(out) = self.logprobs_out.as_mut() {
+            out.push(compute_logprob_record(target_logits, decision.token_id, self.top_logprobs));
+        }
         self.completion_tokens.push(decision.token_id as usize);
         Ok(VerifyStepOutcome {
             accepted: decision.accepted,
@@ -286,6 +390,9 @@ impl TokenPolicy for SamplerTokenPolicy {
                 &mut self.rng,
             )? as u32
         };
+        if let Some(out) = self.logprobs_out.as_mut() {
+            out.push(compute_logprob_record(target_logits, token, self.top_logprobs));
+        }
         self.completion_tokens.push(token as usize);
         Ok(token)
     }
@@ -312,5 +419,63 @@ mod tests {
         let out = policy.verify_draft(&mut logits, Some(1), 1, None).unwrap();
         assert!(!out.accepted);
         assert_eq!(out.token, 2);
+    }
+
+    #[test]
+    fn compute_logprob_record_normalizes_and_orders_top_k() {
+        let logits = [1.0f32, 3.0, 2.0];
+        // lse = 3 + ln(e^(1-3) + e^(2-3) + e^0), computed in f64.
+        let lse = 3.0f64 + ((1.0f64 - 3.0).exp() + (2.0f64 - 3.0).exp() + 1.0).ln();
+        let lp0 = (1.0f64 - lse) as f32;
+        let lp1 = (3.0f64 - lse) as f32;
+        let lp2 = (2.0f64 - lse) as f32;
+
+        let rec = compute_logprob_record(&logits, 1, 2);
+        assert_eq!(rec.id, 1);
+        assert!((rec.logprob - lp1).abs() < 1e-6, "{} != {lp1}", rec.logprob);
+        // Descending by logit: ids 1 then 2, never 0.
+        assert_eq!(rec.top_logprobs, vec![(1, lp1), (2, lp2)]);
+
+        // top_k larger than the vocab clamps to logits.len().
+        let rec_all = compute_logprob_record(&logits, 0, 10);
+        assert_eq!(rec_all.top_logprobs.len(), 3);
+        assert_eq!(rec_all.top_logprobs[0].0, 1);
+        assert!((rec_all.top_logprobs[0].1 - lp1).abs() < 1e-6);
+        assert!((rec_all.top_logprobs[2].1 - lp0).abs() < 1e-6);
+
+        // top_k = 0 disables the top slice.
+        let rec_off = compute_logprob_record(&logits, 0, 0);
+        assert!(rec_off.top_logprobs.is_empty());
+        assert!((rec_off.logprob - lp0).abs() < 1e-6);
+
+        // Out-of-bounds token id and empty logits are -inf.
+        let oob = compute_logprob_record(&logits, 7, 2);
+        assert_eq!(oob.logprob, f32::NEG_INFINITY);
+        assert_eq!(oob.top_logprobs.len(), 2);
+        let empty = compute_logprob_record(&[], 0, 4);
+        assert_eq!(empty.logprob, f32::NEG_INFINITY);
+        assert!(empty.top_logprobs.is_empty());
+    }
+
+    #[test]
+    fn logprobs_toggle_disables_raw_argmax_and_records_per_token() {
+        let mut policy = SamplerTokenPolicy::greedy(&[0], BTreeSet::new()).unwrap();
+        assert!(policy.can_use_raw_argmax());
+        policy.enable_logprobs(2);
+        assert!(!policy.can_use_raw_argmax());
+        assert!(policy.needs_target_logits(1));
+        let first = policy.sample_initial(&[0.0, 1.5, 1.0]).unwrap();
+        assert_eq!(first, 1);
+        let recs = policy.take_logprobs();
+        assert_eq!(recs.len(), 1);
+        assert_eq!(recs[0].id, 1);
+        assert_eq!(recs[0].top_logprobs.len(), 2);
+        // Draining keeps logging enabled for subsequent tokens.
+        let mut logits = vec![0.0f32, 1.5, 1.0];
+        let out = policy.verify_draft(&mut logits, None, 1, None).unwrap();
+        assert_eq!(out.token, 1);
+        let recs = policy.take_logprobs();
+        assert_eq!(recs.len(), 1);
+        assert_eq!(recs[0].id, 1);
     }
 }

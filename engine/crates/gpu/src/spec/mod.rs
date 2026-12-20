@@ -44,7 +44,7 @@ mod fast_mtp;
 mod frspec;
 pub mod lookup;
 mod math;
-mod policy;
+pub mod policy;
 
 pub use depth::{
     DEFAULT_MTP_DEPTH, MAX_MTP_DEPTH, parse_mtp_depth, mtp_depth_from_env, DepthController,

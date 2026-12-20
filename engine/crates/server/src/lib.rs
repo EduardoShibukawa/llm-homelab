@@ -429,6 +429,13 @@ pub struct ChatCompletionRequest {
     pub thinking_token_budget: Option<Value>,
     pub reasoning: Option<Value>,
     pub chat_template_kwargs: Option<Value>,
+    /// Audit #4: optional per-token logprobs on `/v1/chat/completions`.
+    /// Absent or `false` keeps the default (no logging, zero overhead).
+    #[serde(default)]
+    pub logprobs: Option<bool>,
+    /// Top-k alternatives per token; clamped to 64 server-side.
+    #[serde(default)]
+    pub top_logprobs: Option<usize>,
 }
 
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -537,6 +544,7 @@ fn non_stream_chunk(
     output: &GenerationOutput,
     reasoning_tokens: Option<usize>,
     tool_calls: Vec<Value>,
+    logprobs_content: Option<Vec<Value>>,
 ) -> Value {
     let has_tool_calls = !tool_calls.is_empty();
     let content = if has_tool_calls && content.is_empty() {
@@ -556,16 +564,20 @@ fn non_stream_chunk(
     } else {
         output.finish_reason.as_str()
     };
+    let mut choice = json!({
+        "index": 0,
+        "message": message,
+        "finish_reason": finish_reason
+    });
+    if let Some(logprobs_content) = logprobs_content {
+        choice["logprobs"] = json!({"content": logprobs_content});
+    }
     json!({
         "id": meta.id,
         "object": "chat.completion",
         "created": meta.created,
         "model": meta.model,
-        "choices": [{
-            "index": 0,
-            "message": message,
-            "finish_reason": finish_reason
-        }],
+        "choices": [choice],
         "usage": Usage::from_output(output, reasoning_tokens)
     })
 }
@@ -755,6 +767,8 @@ async fn chat_completions(
         .is_some_and(|options| options.include_usage);
     let usage_details_requested = policy.usage_details_requested;
     let reasoning_content_enabled = policy.enabled;
+    let logprobs_requested = request.logprobs.unwrap_or(false);
+    let top_logprobs = request.top_logprobs.unwrap_or(0).min(64);
     let mut splitter = ThinkingSplitter::new(&policy, &prompt_ids);
     let registration = state.thinking.register(prompt_ids.clone(), &policy);
     let prefix_checkpoint_len = if vision_input.is_none() {
@@ -775,6 +789,8 @@ async fn chat_completions(
         codec: Arc::clone(&state.codec),
         vision: vision_input,
         prefix_checkpoint_len,
+        logprobs: logprobs_requested,
+        top_logprobs,
     }) {
         Ok(receiver) => receiver,
         Err(error) => {
@@ -801,14 +817,23 @@ async fn chat_completions(
         let mut content = String::new();
         let mut content_ids = Vec::new();
         let mut reasoning_content = String::new();
+        let mut logprob_entries: Vec<Value> = Vec::new();
         while let Some(event) = receiver.recv().await {
             match event {
-                EngineEvent::Token(token) => match splitter.observe(token.id) {
-                    TokenChannel::Reasoning => reasoning_content.push_str(&token.text),
-                    TokenChannel::Content if tools_active => content_ids.push(token.id),
-                    TokenChannel::Content => content.push_str(&token.text),
-                    TokenChannel::Marker => {}
-                },
+                EngineEvent::Token(token) => {
+                    if logprobs_requested
+                        && let Some(logprob) = token.logprob.as_ref()
+                        && let Ok(entry) = serde_json::to_value(logprob)
+                    {
+                        logprob_entries.push(entry);
+                    }
+                    match splitter.observe(token.id) {
+                        TokenChannel::Reasoning => reasoning_content.push_str(&token.text),
+                        TokenChannel::Content if tools_active => content_ids.push(token.id),
+                        TokenChannel::Content => content.push_str(&token.text),
+                        TokenChannel::Marker => {}
+                    }
+                }
                 EngineEvent::Finished(output) => {
                     let (content, tool_calls) = if tools_active {
                         match non_stream_response(state.codec.as_ref(), &meta.id, &content_ids) {
@@ -835,6 +860,7 @@ async fn chat_completions(
                         &output,
                         reasoning_tokens,
                         tool_calls,
+                        logprobs_requested.then(|| std::mem::take(&mut logprob_entries)),
                     ))
                     .into_response();
                 }
@@ -873,6 +899,14 @@ async fn chat_completions(
         while let Some(event) = receiver.recv().await {
             match event {
                 EngineEvent::Token(token) => {
+                    let logprob_entry = if logprobs_requested {
+                        token
+                            .logprob
+                            .as_ref()
+                            .and_then(|logprob| serde_json::to_value(logprob).ok())
+                    } else {
+                        None
+                    };
                     let delta = match splitter.observe(token.id) {
                         TokenChannel::Reasoning => json!({"reasoning_content": token.text}),
                         TokenChannel::Content => match tool_call_stream.observe(token) {
@@ -890,8 +924,12 @@ async fn chat_completions(
                         },
                         TokenChannel::Marker => continue,
                     };
+                    let mut chunk_value = chunk(&meta, delta, None);
+                    if let Some(entry) = logprob_entry {
+                        chunk_value["choices"][0]["logprobs"] = json!({"content": [entry]});
+                    }
                     yield Ok(Event::default().data(
-                        chunk(&meta, delta, None).to_string()
+                        chunk_value.to_string()
                     ));
                 }
                 EngineEvent::Finished(output) => {

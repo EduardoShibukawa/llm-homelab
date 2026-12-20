@@ -370,11 +370,32 @@ impl FinishReason {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct GeneratedToken {
     pub id: u32,
     /// Empty when this token ends inside a multi-byte UTF-8 code point.
     pub text: String,
+    /// Per-token logprob record; `Some` only when the request asked for
+    /// `logprobs` (audit #4). `None` otherwise — zero overhead when unset.
+    pub logprob: Option<TokenLogprob>,
+}
+
+/// One alternative token with its logprob, OpenAI-compatible shape.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TopLogprob {
+    pub id: u32,
+    pub token: String,
+    pub logprob: f32,
+}
+
+/// Logprob record for one emitted token: its own logprob plus the top-k
+/// alternatives. Only attached when the request set `logprobs`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TokenLogprob {
+    pub id: u32,
+    pub token: String,
+    pub logprob: f32,
+    pub top_logprobs: Vec<TopLogprob>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -406,6 +427,10 @@ pub struct GenerationRequest {
     pub codec: Arc<dyn ChatCodec>,
     pub vision: Option<VisionInput>,
     pub prefix_checkpoint_len: Option<usize>,
+    /// Record per-token logprobs (audit #4). Default `false`: no overhead.
+    pub logprobs: bool,
+    /// Top-k alternatives recorded per token when `logprobs` is set.
+    pub top_logprobs: usize,
 }
 
 #[derive(Debug, Error)]
@@ -809,7 +834,7 @@ fn admit_batch_slot(
                 if job.request.stop_token_ids.contains(&tok) {
                     finish_reason = FinishReason::Stop;
                     done = true;
-                } else if emit_token(tok, &job.request, &mut detok, &job.events).is_err() {
+                } else if emit_token(tok, &job.request, &mut detok, &job.events, None).is_err() {
                     done = true;
                 } else if generated_ids.len() >= job.request.max_tokens {
                     done = true;
@@ -927,7 +952,7 @@ fn run_batch_wave(
                         if s.job.request.stop_token_ids.contains(&tok) {
                             s.finish_reason = FinishReason::Stop;
                             s.done = true;
-                        } else if emit_token(tok, &s.job.request, &mut s.detok, &s.job.events).is_err()
+                        } else if emit_token(tok, &s.job.request, &mut s.detok, &s.job.events, None).is_err()
                             || s.generated_ids.len() >= s.job.request.max_tokens
                         {
                             s.done = true;
@@ -976,7 +1001,7 @@ fn run_batch_wave(
             if s.job.request.stop_token_ids.contains(&tok) {
                 s.finish_reason = FinishReason::Stop;
                 s.done = true;
-            } else if emit_token(tok, &s.job.request, &mut s.detok, &s.job.events).is_err()
+            } else if emit_token(tok, &s.job.request, &mut s.detok, &s.job.events, None).is_err()
                 || s.generated_ids.len() >= s.job.request.max_tokens
             {
                 s.done = true;
@@ -1010,15 +1035,38 @@ fn emit_token(
     request: &GenerationRequest,
     detok: &mut IncrementalDetok,
     events: &tokio_mpsc::Sender<EngineEvent>,
+    logprob: Option<TokenLogprob>,
 ) -> Result<()> {
     let started = std::time::Instant::now();
     let bytes = request.codec.decode_token(token)?;
     let text = detok.push(&bytes)?.unwrap_or_default();
     let sent = events
-        .blocking_send(EngineEvent::Token(GeneratedToken { id: token, text }))
+        .blocking_send(EngineEvent::Token(GeneratedToken { id: token, text, logprob }))
         .map_err(|_| anyhow!("stream receiver disconnected"));
     host_prof::add_since(host_prof::SRV_EMIT, started);
     sent
+}
+
+/// Convert a gpu-side logprob record into the wire shape, decoding token ids
+/// through the codec (undecodable ids fall back to an empty string).
+fn convert_logprob(
+    rec: gpu::spec::policy::TokenLogprobRecord,
+    codec: &dyn ChatCodec,
+) -> TokenLogprob {
+    TokenLogprob {
+        id: rec.id,
+        token: codec.decode_tokens(&[rec.id]).unwrap_or_default(),
+        logprob: rec.logprob,
+        top_logprobs: rec
+            .top_logprobs
+            .into_iter()
+            .map(|(id, logprob)| TopLogprob {
+                token: codec.decode_tokens(&[id]).unwrap_or_default(),
+                id,
+                logprob,
+            })
+            .collect(),
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1402,7 +1450,15 @@ fn generate(
             break;
         }
 
-        emit_token(token, request, &mut detok, events)?;
+        let logprob = if request.logprobs {
+            Some(convert_logprob(
+                gpu::spec::policy::compute_logprob_record(&logits, token, request.top_logprobs),
+                request.codec.as_ref(),
+            ))
+        } else {
+            None
+        };
+        emit_token(token, request, &mut detok, events, logprob)?;
 
         if generated_ids.len() < request.max_tokens {
             logits = engine.decode(token)?;
@@ -1564,6 +1620,9 @@ fn generate_spec(
         &request.prompt_ids,
         request.stop_token_ids.clone(),
     )?;
+    if request.logprobs {
+        policy.enable_logprobs(request.top_logprobs);
+    }
     let mut detok = IncrementalDetok::new();
     let mut generated_ids = Vec::with_capacity(request.max_tokens);
     let mut finish_reason = FinishReason::Length;
@@ -1571,12 +1630,21 @@ fn generate_spec(
     let decode_started = std::time::Instant::now();
     if request.max_tokens > 0 {
         let first_token = policy.sample_initial(&logits)?;
+        let first_logprob = if request.logprobs {
+            policy
+                .take_logprobs()
+                .into_iter()
+                .next()
+                .map(|rec| convert_logprob(rec, request.codec.as_ref()))
+        } else {
+            None
+        };
         generated_ids.push(first_token);
 
         if request.stop_token_ids.contains(&first_token) {
             finish_reason = FinishReason::Stop;
         } else {
-            emit_token(first_token, request, &mut detok, events)?;
+            emit_token(first_token, request, &mut detok, events, first_logprob)?;
             let mut last = first_token;
 
             'outer: while generated_ids.len() < request.max_tokens {
@@ -1587,13 +1655,22 @@ fn generate_spec(
                     !step_tokens.is_empty(),
                     "spec_step returned zero tokens with {remaining} tokens remaining"
                 );
-                for token in step_tokens {
+                let step_logprobs: Vec<Option<TokenLogprob>> = if request.logprobs {
+                    policy
+                        .take_logprobs()
+                        .into_iter()
+                        .map(|rec| Some(convert_logprob(rec, request.codec.as_ref())))
+                        .collect()
+                } else {
+                    Vec::new()
+                };
+                for (token, logprob) in step_tokens.into_iter().zip(step_logprobs.into_iter()) {
                     generated_ids.push(token);
                     if request.stop_token_ids.contains(&token) {
                         finish_reason = FinishReason::Stop;
                         break 'outer;
                     }
-                    emit_token(token, request, &mut detok, events)?;
+                    emit_token(token, request, &mut detok, events, logprob)?;
                     last = token;
                     if generated_ids.len() >= request.max_tokens {
                         break 'outer;
@@ -1783,6 +1860,8 @@ mod context_cap_tests {
                 codec: std::sync::Arc::clone(&codec),
                 vision: None,
                 prefix_checkpoint_len: None,
+                logprobs: false,
+                top_logprobs: 0,
             };
             let rx = handle.try_generate(req).expect("queued request should be accepted");
             rxs.push((i, rx));

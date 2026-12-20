@@ -9,7 +9,7 @@ If --port/--model are given to compare, it captures candidate on the fly.
 Prompts file: one prompt per line (blank/# ignored).
 """
 from __future__ import annotations
-import argparse, json, os, random, statistics, time, urllib.request
+import argparse, json, math, os, random, statistics, sys, time, urllib.request
 
 
 def load_prompts(path: str) -> list[str]:
@@ -22,9 +22,14 @@ def load_prompts(path: str) -> list[str]:
     return out
 
 
-def generate(base: str, model: str, prompt: str, max_tokens: int) -> dict:
+def generate(base: str, model: str, prompt: str, max_tokens: int,
+             logprobs: bool = False, top_logprobs: int = 0) -> dict:
     body = {"model": model, "messages":[{"role":"user","content":prompt}],
             "max_tokens": max_tokens, "temperature": 0.0, "stream": False}
+    if logprobs:
+        body["logprobs"] = True
+        if top_logprobs > 0:
+            body["top_logprobs"] = top_logprobs
     req = urllib.request.Request(base.rstrip('/') + '/chat/completions',
                                  json.dumps(body).encode(), {"Content-Type":"application/json"})
     t0 = time.perf_counter()
@@ -35,14 +40,18 @@ def generate(base: str, model: str, prompt: str, max_tokens: int) -> dict:
     msg = choice.get('message') or {}
     text = msg.get('content') or msg.get('reasoning_content') or ''
     usage = o.get('usage') or {}
-    return {"prompt": prompt, "text": text, "finish_reason": choice.get('finish_reason'),
-            "completion_tokens": usage.get('completion_tokens'), "dt_s": dt}
+    out = {"prompt": prompt, "text": text, "finish_reason": choice.get('finish_reason'),
+           "completion_tokens": usage.get('completion_tokens'), "dt_s": dt}
+    lp = (choice.get('logprobs') or {}).get('content')
+    if lp is not None:
+        out["logprobs"] = lp
+    return out
 
 
-def capture(prompts, base, model, max_tokens):
+def capture(prompts, base, model, max_tokens, logprobs: bool = False, top_logprobs: int = 0):
     rows = []
     for i, p in enumerate(prompts):
-        r = generate(base, model, p, max_tokens)
+        r = generate(base, model, p, max_tokens, logprobs=logprobs, top_logprobs=top_logprobs)
         r['i'] = i
         print(f"[{i+1}/{len(prompts)}] tokens={r['completion_tokens']} dt={r['dt_s']:.2f}s", flush=True)
         rows.append(r)
@@ -81,7 +90,42 @@ def bootstrap_mean(vals, iters=2000, seed=0):
     return (sum(vals)/n, lo, hi)
 
 
-def compare(ref, cand, min_top1: float):
+def _percentile(vals: list[float], q: float) -> float:
+    if not vals:
+        return 0.0
+    s = sorted(vals)
+    idx = min(len(s) - 1, max(0, int(q * (len(s) - 1))))
+    return s[idx]
+
+
+def _kl_from_top_logprobs(ref_top: list[dict], cand_top: list[dict], floor_lp: float = -27.63) -> float:
+    # KL(ref || cand) over normalized top-k distributions (floor for missing tokens).
+    def to_map(items):
+        m = {}
+        for x in items:
+            key = x.get('id', x.get('token'))
+            if key is not None and isinstance(x.get('logprob'), (int, float)):
+                m[key] = float(x['logprob'])
+        return m
+    rm = to_map(ref_top)
+    cm = to_map(cand_top)
+    if not rm or not cm:
+        return 0.0
+    # Renormalize ref probabilities over union keys present in ref_top.
+    raw_p = {k: math.exp(v) for k, v in rm.items()}
+    z = sum(raw_p.values())
+    if z <= 0.0:
+        return 0.0
+    kl = 0.0
+    for k, rp in raw_p.items():
+        p = rp / z
+        rlp = math.log(max(p, 1e-12))
+        clp = cm.get(k, floor_lp)
+        kl += p * (rlp - clp)
+    return max(0.0, kl)
+
+
+def compare(ref, cand, min_top1: float, max_kl: float | None = None):
     by_prompt = {r['prompt']: r for r in ref}
     pairs = []
     missing = 0
@@ -95,13 +139,41 @@ def compare(ref, cand, min_top1: float):
     approx = [top1_agreement(r['text'], c['text']) for r,c in pairs]
     ex_mean, ex_lo, ex_hi = bootstrap_mean(exact)
     ap_mean, ap_lo, ap_hi = bootstrap_mean(approx)
+    passed = ap_mean >= min_top1
     report = {
         'pairs': len(pairs), 'missing': missing,
         'exact_match_mean': round(ex_mean,6), 'exact_match_ci95': [round(ex_lo,6), round(ex_hi,6)],
         'text_agreement_mean': round(ap_mean,6), 'text_agreement_ci95': [round(ap_lo,6), round(ap_hi,6)],
         'min_top1': min_top1,
-        'pass': ap_mean >= min_top1,
     }
+    ref_nll, cand_nll, kls = [], [], []
+    for r, c in pairs:
+        rlp = r.get('logprobs') or []
+        clp = c.get('logprobs') or []
+        for x in rlp:
+            if isinstance(x.get('logprob'), (int, float)):
+                ref_nll.append(-float(x['logprob']))
+        for x in clp:
+            if isinstance(x.get('logprob'), (int, float)):
+                cand_nll.append(-float(x['logprob']))
+        for rt, ct in zip(rlp, clp):
+            rtop = rt.get('top_logprobs') or []
+            ctop = ct.get('top_logprobs') or []
+            if rtop and ctop:
+                kls.append(_kl_from_top_logprobs(rtop, ctop))
+    if ref_nll:
+        report['ref_nll_mean'] = round(statistics.mean(ref_nll), 6)
+    if cand_nll:
+        report['cand_nll_mean'] = round(statistics.mean(cand_nll), 6)
+    if kls:
+        kl_mean = statistics.mean(kls)
+        report['kl_positions'] = len(kls)
+        report['kl_mean'] = round(kl_mean, 6)
+        report['kl_p99'] = round(_percentile(kls, 0.99), 6)
+        if max_kl is not None:
+            report['max_kl'] = max_kl
+            passed = passed and (kl_mean <= max_kl)
+    report['pass'] = passed
     return report
 
 
@@ -115,6 +187,8 @@ def main():
     cap.add_argument('--host', default='127.0.0.1')
     cap.add_argument('--model', default='qwen4_moe')
     cap.add_argument('--max-tokens', type=int, default=64)
+    cap.add_argument('--logprobs', action='store_true')
+    cap.add_argument('--top-logprobs', type=int, default=0)
 
     cmp = sub.add_parser('compare')
     cmp.add_argument('--ref', required=True)
@@ -125,13 +199,17 @@ def main():
     cmp.add_argument('--model', default='qwen4_moe')
     cmp.add_argument('--max-tokens', type=int, default=64)
     cmp.add_argument('--min-top1', type=float, default=0.99)
+    cmp.add_argument('--max-kl', type=float, default=None)
+    cmp.add_argument('--logprobs', action='store_true')
+    cmp.add_argument('--top-logprobs', type=int, default=0)
     cmp.add_argument('--out')
 
     args = ap.parse_args()
     base = f"http://{args.host}:{args.port}/v1"
     if args.cmd == 'capture':
         prompts = load_prompts(args.prompts)
-        rows = capture(prompts, base, args.model, args.max_tokens)
+        rows = capture(prompts, base, args.model, args.max_tokens,
+                       logprobs=args.logprobs, top_logprobs=args.top_logprobs)
         save_jsonl(rows, args.out)
         print(f"saved {len(rows)} -> {args.out}")
     else:
@@ -141,9 +219,10 @@ def main():
         else:
             if not args.prompts: raise SystemExit('compare needs --cand or --prompts')
             prompts = load_prompts(args.prompts)
-            cand = capture(prompts, base, args.model, args.max_tokens)
+            cand = capture(prompts, base, args.model, args.max_tokens,
+                           logprobs=args.logprobs, top_logprobs=args.top_logprobs)
             if args.out: save_jsonl(cand, args.out)
-        report = compare(ref, cand, args.min_top1)
+        report = compare(ref, cand, args.min_top1, max_kl=args.max_kl)
         print('REPORT ' + json.dumps(report, indent=2))
         if not report['pass']:
             sys.exit(1)
