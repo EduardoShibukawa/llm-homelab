@@ -14,15 +14,15 @@ use crate::pack::{GpuPack, GpuTensor};
 
 // ------------------------------------------------------------ weight views
 
-pub(super) struct VerifyHcWeights {
-    pub(super) norm: GpuTensor,
-    pub(super) down: GpuTensor,
-    pub(super) up: GpuTensor,
-    pub(super) inject: Option<GpuTensor>,
+pub(crate) struct VerifyHcWeights {
+    pub(crate) norm: GpuTensor,
+    pub(crate) down: GpuTensor,
+    pub(crate) up: GpuTensor,
+    pub(crate) inject: Option<GpuTensor>,
 }
 
 impl VerifyHcWeights {
-    pub(super) fn open(pack: &GpuPack, base: &str, with_inject: bool) -> Result<Self> {
+    pub(crate) fn open(pack: &GpuPack, base: &str, with_inject: bool) -> Result<Self> {
         let get = |suffix: &str| -> Result<GpuTensor> {
             let name = format!("{base}.{suffix}");
             pack.tensor(&name)
@@ -42,20 +42,20 @@ impl VerifyHcWeights {
     }
 }
 
-pub(super) struct VerifyGdnWeights {
-    pub(super) in_proj_qkv: Qmat,
-    pub(super) in_proj_z: Qmat,
-    pub(super) in_proj_b: Qmat,
-    pub(super) in_proj_a: Qmat,
-    pub(super) out_proj: Qmat,
-    pub(super) conv_weight: GpuTensor,
-    pub(super) a_log: GpuTensor,
-    pub(super) dt_bias: GpuTensor,
-    pub(super) norm_weight: GpuTensor,
+pub(crate) struct VerifyGdnWeights {
+    pub(crate) in_proj_qkv: Qmat,
+    pub(crate) in_proj_z: Qmat,
+    pub(crate) in_proj_b: Qmat,
+    pub(crate) in_proj_a: Qmat,
+    pub(crate) out_proj: Qmat,
+    pub(crate) conv_weight: GpuTensor,
+    pub(crate) a_log: GpuTensor,
+    pub(crate) dt_bias: GpuTensor,
+    pub(crate) norm_weight: GpuTensor,
 }
 
 impl VerifyGdnWeights {
-    pub(super) fn open(pack: &GpuPack, layer: usize) -> Result<Self> {
+    pub(crate) fn open(pack: &GpuPack, layer: usize) -> Result<Self> {
         let prefix = format!("language_model.model.layers.{layer}.linear_attn");
         let get = |suffix: &str| -> Result<GpuTensor> {
             let name = format!("{prefix}.{suffix}");
@@ -77,17 +77,17 @@ impl VerifyGdnWeights {
     }
 }
 
-pub(super) struct VerifyQsaWeights {
-    pub(super) q_proj: Qmat,
-    pub(super) k_proj: Qmat,
-    pub(super) v_proj: Qmat,
-    pub(super) o_proj: Qmat,
-    pub(super) q_norm: GpuTensor,
-    pub(super) k_norm: GpuTensor,
+pub(crate) struct VerifyQsaWeights {
+    pub(crate) q_proj: Qmat,
+    pub(crate) k_proj: Qmat,
+    pub(crate) v_proj: Qmat,
+    pub(crate) o_proj: Qmat,
+    pub(crate) q_norm: GpuTensor,
+    pub(crate) k_norm: GpuTensor,
 }
 
 impl VerifyQsaWeights {
-    pub(super) fn open(pack: &GpuPack, layer: usize) -> Result<Self> {
+    pub(crate) fn open(pack: &GpuPack, layer: usize) -> Result<Self> {
         let prefix = format!("language_model.model.layers.{layer}.self_attn");
         let get = |suffix: &str| -> Result<GpuTensor> {
             let name = format!("{prefix}.{suffix}");
@@ -106,17 +106,17 @@ impl VerifyQsaWeights {
     }
 }
 
-pub(super) struct VerifyPleWeights {
-    pub(super) key_proj: GpuTensor,
-    pub(super) value_proj: GpuTensor,
-    pub(super) norm_key: GpuTensor,
-    pub(super) norm_query: GpuTensor,
-    pub(super) norm_conv: GpuTensor,
-    pub(super) conv_weight: GpuTensor,
+pub(crate) struct VerifyPleWeights {
+    pub(crate) key_proj: GpuTensor,
+    pub(crate) value_proj: GpuTensor,
+    pub(crate) norm_key: GpuTensor,
+    pub(crate) norm_query: GpuTensor,
+    pub(crate) norm_conv: GpuTensor,
+    pub(crate) conv_weight: GpuTensor,
 }
 
 impl VerifyPleWeights {
-    pub(super) fn open(pack: &GpuPack, layer: usize) -> Result<Self> {
+    pub(crate) fn open(pack: &GpuPack, layer: usize) -> Result<Self> {
         let base = format!("language_model.model.layers.{layer}.ple");
         let get = |suffix: &str| -> Result<GpuTensor> {
             let name = format!("{base}.{suffix}");
@@ -135,19 +135,19 @@ impl VerifyPleWeights {
     }
 }
 
-pub(super) struct VerifyMoeWeights {
-    pub(super) router: Qmat,
-    pub(super) shared_gate: Qmat,
-    pub(super) shared_up: Qmat,
-    pub(super) shared_down: Qmat,
-    pub(super) shared_switch: Qmat,
-    pub(super) expert_gate: GatherMat,
-    pub(super) expert_up: GatherMat,
-    pub(super) expert_down: GatherMat,
+pub(crate) struct VerifyMoeWeights {
+    pub(crate) router: Qmat,
+    pub(crate) shared_gate: Qmat,
+    pub(crate) shared_up: Qmat,
+    pub(crate) shared_down: Qmat,
+    pub(crate) shared_switch: Qmat,
+    pub(crate) expert_gate: GatherMat,
+    pub(crate) expert_up: GatherMat,
+    pub(crate) expert_down: GatherMat,
 }
 
 impl VerifyMoeWeights {
-    pub(super) fn open(pack: &GpuPack, layer: usize) -> Result<Self> {
+    pub(crate) fn open(pack: &GpuPack, layer: usize) -> Result<Self> {
         let prefix = format!("language_model.model.layers.{layer}.mlp");
         let (expert_gate, expert_up) = if pack
             .tensor(&format!("{prefix}.switch_mlp.gate_proj.weight"))

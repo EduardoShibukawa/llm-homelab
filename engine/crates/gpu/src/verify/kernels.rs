@@ -189,7 +189,7 @@ fn qmv_wide_rows_per_sg(bits: u8, input: usize, out: usize) -> usize {
     }
 }
 
-pub(super) fn dispatch_qmv_wide(
+pub(crate) fn dispatch_qmv_wide(
     rec: &mut Recorder<'_>,
     mat: &Qmat,
     x: &BufView,
@@ -226,7 +226,7 @@ pub(super) fn dispatch_qmv_wide(
     )
 }
 
-pub(super) fn dispatch_dense_gemv_bn1(
+pub(crate) fn dispatch_dense_gemv_bn1(
     rec: &mut Recorder<'_>,
     w: &GpuTensor,
     x: &BufView,
@@ -256,7 +256,7 @@ pub(super) fn dispatch_dense_gemv_bn1(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(super) fn dispatch_hc_read(
+pub(crate) fn dispatch_hc_read(
     rec: &mut Recorder<'_>,
     norm_w: &GpuTensor,
     down_w: &GpuTensor,

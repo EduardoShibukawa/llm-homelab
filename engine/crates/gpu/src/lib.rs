@@ -72,6 +72,7 @@ pub mod mtp;
 pub mod plan;
 pub mod prefill;
 pub mod spec;
+pub mod batch_engine;
 pub mod batch_slots;
 pub mod verify;
 

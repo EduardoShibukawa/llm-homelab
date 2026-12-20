@@ -52,10 +52,10 @@ pub enum KeepSlot0 { No, Yes }
 impl KeepSlot0 { pub fn keep(self) -> bool { matches!(self, Self::Yes) } pub fn as_u32(self) -> u32 { self.keep() as u32 } }
 impl From<bool> for KeepSlot0 { fn from(v: bool) -> Self { if v { Self::Yes } else { Self::No } } }
 
-mod kernels;
+pub(crate) mod kernels;
 mod result;
 mod state;
-mod weights;
+pub(crate) mod weights;
 
 pub use kernels::{
     KERNEL_QMV_WIDE_Q4_M2, KERNEL_QMV_WIDE_Q4_M3, KERNEL_QMV_WIDE_Q4_M4, KERNEL_QMV_WIDE_Q8_M2,

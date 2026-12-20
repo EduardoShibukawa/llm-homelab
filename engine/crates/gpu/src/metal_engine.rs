@@ -952,6 +952,52 @@ impl MetalEngine {
         snapshots
     }
 
+    /// Open a zero-copy 40-layer row-batched continuous batching engine and slot pool
+    /// sharing this engine's `GpuPack` weights (zero extra weight memory).
+    pub fn open_batch_engine(
+        &self,
+        num_slots: usize,
+        cap_tokens: usize,
+    ) -> Result<(crate::batch_engine::BatchEngine, crate::batch_engine::BatchSlotPool)> {
+        let ple_layer_id = self
+            .layers
+            .iter()
+            .position(|l| l.ple.is_some());
+        let engine = crate::batch_engine::BatchEngine::open(
+            MetalContext::new()?,
+            &self.gpu_pack,
+            self.layers.len(),
+            ple_layer_id,
+            self.vocab(),
+        )?;
+        let pool = crate::batch_engine::BatchSlotPool::new(
+            &self.ctx,
+            &self.gpu_pack,
+            self.layers.len(),
+            ple_layer_id,
+            num_slots,
+            cap_tokens,
+        )?;
+        Ok((engine, pool))
+    }
+
+    /// Gather per-slot PLE n-gram embeddings for a row-batched decode step.
+    pub fn gather_ple_for_batch(
+        &self,
+        token_ids: &[u32],
+        histories: &[[i64; model::ple::PLE_CONTEXT_LEN]],
+    ) -> Result<Option<Vec<f32>>> {
+        let Some(ple_blk) = self.layers.iter().find_map(|l| l.ple.as_ref()) else {
+            return Ok(None);
+        };
+        let mut out = Vec::with_capacity(token_ids.len() * model::ple::PLE_EMBED_DIM);
+        for (&tok, &hist) in token_ids.iter().zip(histories.iter()) {
+            let emb = ple_blk.embedding_with_history(&[tok], hist)?;
+            out.extend_from_slice(&emb.values);
+        }
+        Ok(Some(out))
+    }
+
     /// Snapshot mínimo para prefix cache 1-slot (GDN+QSA len+PLE+history).
     pub fn prefix_snapshot(&self) -> PrefixSnapshot {
         self.capture_prefix_snapshot(false)
