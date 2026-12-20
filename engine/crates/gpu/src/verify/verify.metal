@@ -148,6 +148,10 @@ kernel void k_verify_dense_gemv_bn1_m##M( \
 V14_DENSE_KERNEL(2)
 V14_DENSE_KERNEL(3)
 V14_DENSE_KERNEL(4)
+V14_DENSE_KERNEL(5)
+V14_DENSE_KERNEL(6)
+V14_DENSE_KERNEL(7)
+V14_DENSE_KERNEL(8)
 #undef V14_DENSE_KERNEL
 
 // ----------------------------------------- 3. Wide Fused HC Read (down / up)
@@ -432,6 +436,10 @@ kernel void k_verify_hc_read_up_m##M( \
 V14_HC_KERNELS(2)
 V14_HC_KERNELS(3)
 V14_HC_KERNELS(4)
+V14_HC_KERNELS(5)
+V14_HC_KERNELS(6)
+V14_HC_KERNELS(7)
+V14_HC_KERNELS(8)
 #undef V14_HC_KERNELS
 
 // ------------------------------- 4. GDN Pre + Recurrence + NormGate + Restore
@@ -1614,4 +1622,243 @@ kernel void k_verify_shared_gate_up_swiglu_m##M( \
 V14_SHARED_KERNEL(2)
 V14_SHARED_KERNEL(3)
 V14_SHARED_KERNEL(4)
+V14_SHARED_KERNEL(5)
+V14_SHARED_KERNEL(6)
+V14_SHARED_KERNEL(7)
+V14_SHARED_KERNEL(8)
+
+// ---- Batch B<=8 MoE router & deduplicated expert kernels (additive) ----
+// `uniq_table` layout (1153 u32s):
+//   [0]          = num_unique (<= 64)
+//   [1..64]      = expert id
+//   [65..128]    = count (1..=8)
+//   [129..640]   = ar[u * 8 + a] (row index)
+//   [641..1152]  = ap[u * 8 + a] (pair index)
+kernel void k_batch_router_select(
+    device const float* logits     [[buffer(0)]],
+    device uint32_t*    idx_desc   [[buffer(1)]],
+    device uint32_t*    idx_asc    [[buffer(2)]],
+    device float*       w_asc      [[buffer(3)]],
+    device float*       w_desc     [[buffer(4)]],
+    device uint32_t*    uniq_table [[buffer(5)]],
+    constant uint32_t&  experts    [[buffer(6)]],
+    constant uint32_t&  top_k      [[buffer(7)]],
+    constant uint32_t&  rows       [[buffer(8)]],
+    uint sg  [[simdgroup_index_in_threadgroup]],
+    uint sl  [[thread_index_in_simdgroup]]) {
+    constexpr uint N_READS = 4;
+    threadgroup float tg_max[8][2];
+    threadgroup float tg_sum[8][2];
+    threadgroup float tg_probs[8][256];
+    threadgroup uint  tg_idx_asc[64];
+    threadgroup uint  tg_uniq_e[64];
+
+    const uint row = sg >> 1u;
+    const uint local_sg = sg & 1u;
+    device const float* row_logits = logits + size_t(row) * experts;
+    const uint t = local_sg * V14_SIMD + sl;
+    const uint base = t * N_READS;
+    float v[N_READS];
+    #pragma unroll
+    for (uint i = 0u; i < N_READS; ++i) {
+        const uint idx = base + i;
+        v[i] = (idx < experts) ? row_logits[idx] : -INFINITY;
+    }
+    const float lane_max = simd_max(max(max(v[0], v[1]), max(v[2], v[3])));
+    if (sl == 0u) tg_max[row][local_sg] = lane_max;
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    const float row_max = max(tg_max[row][0], tg_max[row][1]);
+
+    float e[N_READS];
+    #pragma unroll
+    for (uint i = 0u; i < N_READS; ++i) {
+        e[i] = fast::exp(v[i] - row_max);
+    }
+    const float thread_sum = ((e[0] + e[1]) + e[2]) + e[3];
+    const float lane_sum = simd_sum(thread_sum);
+    if (sl == 0u) tg_sum[row][local_sg] = lane_sum;
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    const float normalizer = 1.0f / (tg_sum[row][0] + tg_sum[row][1]);
+
+    #pragma unroll
+    for (uint i = 0u; i < N_READS; ++i) {
+        const uint idx = base + i;
+        if (idx < 256u) {
+            tg_probs[row][idx] = (idx < experts) ? v14_round_bf16(e[i] * normalizer) : -INFINITY;
+        }
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+
+    if (local_sg == 0u) {
+        float p[8];
+        #pragma unroll
+        for (uint i = 0u; i < 8u; ++i) {
+            p[i] = tg_probs[row][sl * 8u + i];
+        }
+        uint used = 0u;
+        float sel_p[8];
+
+        const uint out_off = row * top_k;
+        for (uint step = 0u; step < top_k; ++step) {
+            float best_val = -INFINITY;
+            uint best_idx = 0u;
+            #pragma unroll
+            for (uint i = 0u; i < 8u; ++i) {
+                if (((used >> i) & 1u) == 0u) {
+                    const float pv = p[i];
+                    const uint idx = sl * 8u + i;
+                    if (pv >= best_val) {
+                        best_val = pv;
+                        best_idx = idx;
+                    }
+                }
+            }
+            const float gmax = simd_max(best_val);
+            const uint cand = (best_val == gmax) ? best_idx : 0u;
+            const uint winner = simd_max(cand);
+            if ((winner >> 3) == sl) {
+                used |= (1u << (winner & 7u));
+            }
+            if (sl == 0u) {
+                idx_desc[out_off + step] = winner;
+                sel_p[step] = gmax;
+            }
+        }
+        if (sl == 0u) {
+            uint d_idx[8];
+            for (uint s = 0u; s < top_k; ++s) {
+                d_idx[s] = idx_desc[out_off + s];
+            }
+            float w_sum = 0.0f;
+            for (uint s = 0u; s < top_k; ++s) {
+                w_sum += sel_p[s];
+            }
+            const float inv = (w_sum == 0.0f) ? 0.0f : (1.0f / w_sum);
+            for (uint s = 0u; s < top_k; ++s) {
+                w_desc[out_off + s] = v14_round_bf16(sel_p[s] * inv);
+            }
+            for (uint s = 0u; s < top_k; ++s) {
+                const uint rev = top_k - 1u - s;
+                const uint ex = d_idx[rev];
+                idx_asc[out_off + s] = ex;
+                tg_idx_asc[out_off + s] = ex;
+                w_asc[out_off + s] = w_desc[out_off + rev];
+            }
+        }
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+
+    const uint pairs = rows * top_k;
+    const uint t_flat = sg * V14_SIMD + sl;
+    uint my_ex = 0u;
+    uint my_first = 0u;
+    uint my_slot = 0u;
+    if (t_flat < pairs) {
+        my_ex = tg_idx_asc[t_flat];
+        my_first = t_flat;
+        for (uint p = 0u; p < t_flat; ++p) {
+            if (tg_idx_asc[p] == my_ex) {
+                if (my_first == t_flat) my_first = p;
+                ++my_slot;
+            }
+        }
+        tg_uniq_e[t_flat] = my_first;
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    if (t_flat < pairs) {
+        uint uid = 0u;
+        for (uint q = 0u; q < my_first; ++q) {
+            uid += (tg_uniq_e[q] == q) ? 1u : 0u;
+        }
+        if (my_first == t_flat) {
+            uint count = 0u;
+            for (uint q = t_flat; q < pairs; ++q) {
+                count += (tg_uniq_e[q] == t_flat) ? 1u : 0u;
+            }
+            uniq_table[1u + uid] = my_ex;
+            uniq_table[65u + uid] = count;
+        }
+        uniq_table[129u + uid * 8u + my_slot] = t_flat / top_k;
+        uniq_table[641u + uid * 8u + my_slot] = t_flat;
+        if (t_flat == 0u) {
+            uint num_unique = 0u;
+            for (uint q = 0u; q < pairs; ++q) {
+                num_unique += (tg_uniq_e[q] == q) ? 1u : 0u;
+            }
+            uniq_table[0] = num_unique;
+        }
+    }
+}
+
+kernel void k_batch_moe_gate_up_swiglu(
+    device const float*    x          [[buffer(0)]],
+    device const uint32_t* gate_w     [[buffer(1)]],
+    device const uint32_t* gate_s     [[buffer(2)]],
+    device const uint32_t* gate_b     [[buffer(3)]],
+    device const uint32_t* up_w       [[buffer(4)]],
+    device const uint32_t* up_s       [[buffer(5)]],
+    device const uint32_t* up_b       [[buffer(6)]],
+    device const uint32_t* uniq_table [[buffer(7)]],
+    device float*          hidden_out [[buffer(8)]],
+    constant uint32_t&     in_size    [[buffer(9)]],
+    constant uint32_t&     out_size   [[buffer(10)]],
+    constant uint32_t&     group_size [[buffer(11)]],
+    constant uint32_t&     top_k      [[buffer(12)]],
+    uint3 tid [[threadgroup_position_in_grid]],
+    uint sg   [[simdgroup_index_in_threadgroup]],
+    uint sl   [[thread_index_in_simdgroup]]) {
+    const uint u = tid.x;
+    if (u >= uniq_table[0]) return;
+    const uint expert = uniq_table[1u + u];
+    const uint n_active = uniq_table[65u + u];
+    const uint out_row = tid.y * 4u + sg * 2u;
+    for (uint base = 0u; base < n_active; base += 4u) {
+        const uint chunk = min(4u, n_active - base);
+        uint ar[4] = {0u, 0u, 0u, 0u};
+        uint ap[4] = {0u, 0u, 0u, 0u};
+        for (uint a = 0u; a < chunk; ++a) {
+            ar[a] = uniq_table[129u + u * 8u + base + a];
+            ap[a] = uniq_table[641u + u * 8u + base + a];
+        }
+        switch (chunk) {
+            case 1u: v14_moe_gate_up_n<1>(x, gate_w, gate_s, gate_b, up_w, up_s, up_b, hidden_out, expert, ar, ap, in_size, out_size, group_size, out_row, sl); break;
+            case 2u: v14_moe_gate_up_n<2>(x, gate_w, gate_s, gate_b, up_w, up_s, up_b, hidden_out, expert, ar, ap, in_size, out_size, group_size, out_row, sl); break;
+            case 3u: v14_moe_gate_up_n<3>(x, gate_w, gate_s, gate_b, up_w, up_s, up_b, hidden_out, expert, ar, ap, in_size, out_size, group_size, out_row, sl); break;
+            default: v14_moe_gate_up_n<4>(x, gate_w, gate_s, gate_b, up_w, up_s, up_b, hidden_out, expert, ar, ap, in_size, out_size, group_size, out_row, sl); break;
+        }
+    }
+}
+
+kernel void k_batch_moe_down(
+    device const float*    x          [[buffer(0)]],
+    device const uint32_t* w          [[buffer(1)]],
+    device const uint32_t* scales     [[buffer(2)]],
+    device const uint32_t* biases     [[buffer(3)]],
+    device const uint32_t* uniq_table [[buffer(4)]],
+    device float*          y          [[buffer(5)]],
+    constant uint32_t&     in_size    [[buffer(6)]],
+    constant uint32_t&     out_size   [[buffer(7)]],
+    constant uint32_t&     group_size [[buffer(8)]],
+    uint3 tid [[threadgroup_position_in_grid]],
+    uint sg   [[simdgroup_index_in_threadgroup]],
+    uint sl   [[thread_index_in_simdgroup]]) {
+    const uint u = tid.x;
+    if (u >= uniq_table[0]) return;
+    const uint expert = uniq_table[1u + u];
+    const uint n_active = uniq_table[65u + u];
+    const uint out_row = tid.y * 8u + sg * 4u;
+    for (uint base = 0u; base < n_active; base += 4u) {
+        const uint chunk = min(4u, n_active - base);
+        uint ap[4] = {0u, 0u, 0u, 0u};
+        for (uint a = 0u; a < chunk; ++a) {
+            ap[a] = uniq_table[641u + u * 8u + base + a];
+        }
+        switch (chunk) {
+            case 1u: v14_moe_down_n<1>(x, w, scales, biases, y, expert, ap, in_size, out_size, group_size, out_row, sl); break;
+            case 2u: v14_moe_down_n<2>(x, w, scales, biases, y, expert, ap, in_size, out_size, group_size, out_row, sl); break;
+            case 3u: v14_moe_down_n<3>(x, w, scales, biases, y, expert, ap, in_size, out_size, group_size, out_row, sl); break;
+            default: v14_moe_down_n<4>(x, w, scales, biases, y, expert, ap, in_size, out_size, group_size, out_row, sl); break;
+        }
+    }
+}
 #undef V14_SHARED_KERNEL

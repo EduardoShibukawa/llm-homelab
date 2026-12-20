@@ -62,8 +62,31 @@ Cold divergent prompts (`max_tokens = 64`, `temperature = 0.0`, `enable_thinking
 
 ---
 
+## `B = 8` Expansion (Verified Real HTTP E2E, `PLE ON`)
+
+Expanded `BatchEngine`, `k_gdn::MAX_ROWS`, `verify/wide_qmv.metal`, `verify/verify.metal`, `verify/kernels.rs`, and `engine_thread::MAX_BATCH_SLOTS` from `4` → `8` active slots (`BatchSlotPool: 8×2048 = 824.8 MB`, `swap_delta = 0.0 MB`, zero weight copy).
+
+### Bug Found & Fixed During `B = 8` Bring-Up
+- When `5..8` concurrent agents routed to the same expert (`layer=5, expert=221, n_active=7`), instantiating `v14_moe_down_n<5..8>` caused Metal register-pressure overflow (`NaN` in `eout`, while `hc_mixed`, router logits, and `hid` remained finite), turning tokens into `'!'`.
+- Fixed in [verify.metal](file:///Users/shibuka/Projetos/llm-homelab/engine/crates/gpu/src/verify/verify.metal) by tiling `k_batch_moe_gate_up_swiglu` and `k_batch_moe_down` in chunks of `<= 4` (reusing only the proven, zero-spill `v14_moe_*_n<1..4>` kernels with the 1153-u32 `uniq_table`).
+
+### Measured Results (`serve`, `LLMH_BATCH_DECODE=1`, `slots=8`, `cap=2048`, `temperature=0.0`)
+
+Identical prompt workload (`"Explain concisely how Metal unified memory reduces latency for LLM inference."`, `enable_thinking=false`, `swap_delta = 0.0 MB`, `sample[0]` and `sample[7]` 100% coherent Markdown on both `t=64` and `t=256`):
+
+| Workload | OK | Wall | Total Tok | HTTP Agg Tok/s | Batch Decode Tok/s | p50 | p95 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `b8_n4_t64` | 4 | `5.26 s` | 256 | `48.7` | `52.2` (`189/3.62s`) | `5,253 ms` | `5,254 ms` |
+| **`b8_n4_t256`** | 4 | **`9.71 s`** | 1,024 | **`105.4`** | **`105.0`** (`1020/9.71s`) | **`9,714 ms`** | **`9,714 ms`** |
+| `b8_n8_t64` | 8 | `11.04 s` | 512 | `46.4` | `45.9` (`441/9.62s`) | `11,044 ms` | `11,045 ms` |
+| `b8_n8_t256` | 8 | `21.95 s` | 2,048 | `93.3` | `93.0` (`2040/21.94s`) | `21,944 ms` | `21,945 ms` |
+
+- **Takeaway (`B=4` vs `B=8`)**: `B=8` runs cleanly with zero `NaN` and zero swap in `824.8 MB`, but on high-collision prompts `B=4` (`105.4 agg tok/s`, `p95=9.71s`) outperforms `B=8` (`93.3 agg tok/s`, `p95=21.95s`) because tiling `n_active > 4` into two chunks re-reads expert weights twice, and `m8` `qmv_wide` has higher register pressure than `m4`. A register-light single-pass `v14_moe_down_n<5..8>` kernel (fewer `ROWS_PER_SG`) is the clear next step for `B=8` peak throughput.
+
+---
+
 ## Remaining Work for Future Passes
 
-1. **Extend `batch_slots` to `B = 5..8`** (add `k_verify_qmv_wide_*_m{5..8}` / `k_verify_hc_read_*_m{5..8}`).
+1. **Single-pass register-light `v14_moe_*_n<5..8>`** to eliminate the double weight-read when `> 4` agents collide on one expert in `B=8`.
 2. **Sparse indexer slot-indexing** for `> 2048` ctx per slot (`k_batch_index_*` + `k_batch_attn_sparse_2pass`).
 3. **Overlap / reduce prefill cost** when admitting new agents into a running batch wave.

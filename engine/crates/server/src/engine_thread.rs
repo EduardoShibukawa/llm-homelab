@@ -308,7 +308,7 @@ fn batch_decode_cap() -> usize {
         .unwrap_or(2048)
 }
 
-const MAX_BATCH_SLOTS: usize = 4;
+const MAX_BATCH_SLOTS: usize = 8;
 
 impl EngineSlot {
     fn max_context(&self) -> usize {

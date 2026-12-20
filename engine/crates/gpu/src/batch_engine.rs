@@ -38,8 +38,7 @@ use crate::k_qmv::Qmat;
 use crate::metal_engine::PrefixSnapshot;
 use crate::pack::{GpuPack, GpuTensor};
 use crate::verify::kernels::{
-    KERNEL_GDN_NORM_GATE, KERNEL_MOE_COMBINE, KERNEL_MOE_DOWN, KERNEL_MOE_GATE_UP_SWIGLU,
-    KERNEL_ROUTER_SELECT, KERNEL_SHARED_GATE_UP_M2, KERNEL_SHARED_GATE_UP_M3,
+    KERNEL_GDN_NORM_GATE, KERNEL_MOE_COMBINE, KERNEL_SHARED_GATE_UP_M2, KERNEL_SHARED_GATE_UP_M3,
     KERNEL_SHARED_GATE_UP_M4, combined_kernel_source, dispatch_dense_gemv_bn1, dispatch_hc_read,
     dispatch_qmv_wide,
 };
@@ -48,7 +47,7 @@ use crate::verify::weights::{
 };
 
 pub const MIN_BATCH_DECODE_ROWS: usize = 2;
-pub const MAX_BATCH_DECODE_ROWS: usize = 4;
+pub const MAX_BATCH_DECODE_ROWS: usize = 8;
 const DECODER_FLAT_HIDDEN: usize = HC_STREAMS * GDN_HIDDEN;
 const RMS_NORM_EPS: f32 = 1e-6;
 const ROPE_THETA: f32 = 1e7;
@@ -402,7 +401,7 @@ impl BatchWorkspace {
             block_out: a.alloc_f32(max_rows * GDN_HIDDEN)?,
             hc_mix: a.alloc_f32(max_rows * 256)?,
             hc_inj: a.alloc_f32(max_rows * HC_STREAMS)?,
-            hc_rms: a.alloc_f32(max_rows)?,
+            hc_rms: a.alloc_f32(max_rows * HC_STREAMS)?,
             hc_mixed: a.alloc_f32(max_rows * GDN_HIDDEN)?,
             gdn_qkv: a.alloc_f32(max_rows * GDN_CONV_DIM)?,
             gdn_z: a.alloc_f32(max_rows * GDN_VALUE_DIM)?,
@@ -446,7 +445,7 @@ impl BatchWorkspace {
             moe_ia: a.alloc_f32(pairs)?,
             moe_wa: a.alloc_f32(pairs)?,
             moe_wd: a.alloc_f32(pairs)?,
-            moe_uniq: a.alloc_f32(384)?,
+            moe_uniq: a.alloc_f32(1153)?,
             moe_hid: a.alloc_f32(pairs * MOE_INTERMEDIATE)?,
             moe_eout: a.alloc_f32(pairs * MOE_HIDDEN)?,
             moe_shid: a.alloc_f32(max_rows * MOE_INTERMEDIATE)?,
@@ -462,7 +461,7 @@ impl BatchWorkspace {
     }
 }
 
-/// Zero-copy 40-layer row-batched continuous batching decode engine (`B ∈ {2, 3, 4}`).
+/// Zero-copy 40-layer row-batched continuous batching decode engine (`B ∈ {2..=8}`).
 pub struct BatchEngine {
     ctx: MetalContext,
     pipelines: PipelineCache,
@@ -655,7 +654,7 @@ impl BatchEngine {
         let block_out_v = slice_f32(&self.ws.block_out, 0, rows * GDN_HIDDEN)?;
         let hc_mix_v = slice_f32(&self.ws.hc_mix, 0, rows * 256)?;
         let hc_inj_v = slice_f32(&self.ws.hc_inj, 0, rows * HC_STREAMS)?;
-        let hc_rms_v = slice_f32(&self.ws.hc_rms, 0, rows)?;
+        let hc_rms_v = slice_f32(&self.ws.hc_rms, 0, rows * HC_STREAMS)?;
         let hc_mixed_v = slice_f32(&self.ws.hc_mixed, 0, rows * GDN_HIDDEN)?;
 
         let gdn_qkv_v = slice_f32(&self.ws.gdn_qkv, 0, rows * GDN_CONV_DIM)?;
@@ -850,11 +849,11 @@ impl BatchEngine {
                 rows,
             )?;
 
-            // 6. MoE (deduplicated across all active agents!)
+            // 6. MoE (deduplicated across all active agents, B <= 8!)
             let mw = &lw.moe;
             dispatch_qmv_wide(&mut rec, &mw.router, &hc_mixed_v, &moe_rlog_v, rows)?;
             rec.dispatch(
-                &PipelineKey::new(KERNEL_ROUTER_SELECT),
+                &PipelineKey::new("k_batch_router_select"),
                 &[
                     (moe_rlog_v.buffer(), moe_rlog_v.offset()),
                     (moe_id_v.buffer(), moe_id_v.offset()),
@@ -868,7 +867,7 @@ impl BatchEngine {
                 DispatchShape::linear(1, rows * 64),
             )?;
             rec.dispatch(
-                &PipelineKey::new(KERNEL_MOE_GATE_UP_SWIGLU),
+                &PipelineKey::new("k_batch_moe_gate_up_swiglu"),
                 &[
                     (hc_mixed_v.buffer(), hc_mixed_v.offset()),
                     (mw.expert_gate.weight.buffer(), mw.expert_gate.weight.offset),
@@ -888,7 +887,7 @@ impl BatchEngine {
                 },
             )?;
             rec.dispatch(
-                &PipelineKey::new(KERNEL_MOE_DOWN),
+                &PipelineKey::new("k_batch_moe_down"),
                 &[
                     (moe_hid_v.buffer(), moe_hid_v.offset()),
                     (mw.expert_down.weight.buffer(), mw.expert_down.weight.offset),
@@ -908,6 +907,10 @@ impl BatchEngine {
                 2 => KERNEL_SHARED_GATE_UP_M2,
                 3 => KERNEL_SHARED_GATE_UP_M3,
                 4 => KERNEL_SHARED_GATE_UP_M4,
+                5 => "k_verify_shared_gate_up_swiglu_m5",
+                6 => "k_verify_shared_gate_up_swiglu_m6",
+                7 => "k_verify_shared_gate_up_swiglu_m7",
+                8 => "k_verify_shared_gate_up_swiglu_m8",
                 _ => unreachable!(),
             };
             rec.dispatch(
