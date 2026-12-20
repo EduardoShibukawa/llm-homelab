@@ -111,16 +111,19 @@ def _kl_from_top_logprobs(ref_top: list[dict], cand_top: list[dict], floor_lp: f
     cm = to_map(cand_top)
     if not rm or not cm:
         return 0.0
-    # Renormalize ref probabilities over union keys present in ref_top.
-    raw_p = {k: math.exp(v) for k, v in rm.items()}
-    z = sum(raw_p.values())
-    if z <= 0.0:
+    raw_r = {k: math.exp(v) for k, v in rm.items()}
+    zr = sum(raw_r.values())
+    raw_c = {k: math.exp(v) for k, v in cm.items()}
+    zc = sum(raw_c.values())
+    if zr <= 0.0 or zc <= 0.0:
         return 0.0
+    log_zr = math.log(zr)
+    log_zc = math.log(zc)
     kl = 0.0
-    for k, rp in raw_p.items():
-        p = rp / z
-        rlp = math.log(max(p, 1e-12))
-        clp = cm.get(k, floor_lp)
+    for k, rp in raw_r.items():
+        p = rp / zr
+        rlp = rm[k] - log_zr
+        clp = (cm[k] - log_zc) if k in cm else floor_lp
         kl += p * (rlp - clp)
     return max(0.0, kl)
 
