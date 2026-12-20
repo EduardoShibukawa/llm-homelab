@@ -47,9 +47,11 @@
 | `xhigh-t1.0-k20` (`T=1.0`, `k=20`, `p=0.95`) | **`19/20`** | `42.7` | `523` | `229` | `245.0 s` | `rle` |
 
 ### Key Findings from the Task Matrix
-1. **`T=0.0` (greedy) vs `T>0` (sampled)**: Under our current speculative decoder, `T=0.0` delivers **`93.46 tok/s`** end-to-end vs **`37–43 tok/s`** at `T=0.6/1.0` (**>2.1× faster**), because greedy MTP3 + SamLookup acceptance avoids non-greedy rejection sampling.
+1. **`T=0.0` (greedy) vs `T>0` (sampled) — ROOT CAUSE FOUND & FIXED**: Under the original dense `shaped_distribution`, every call allocated `~8.5 MB` + sorted all `248,320` vocab elements (`O(V log V)`) + ran `248,320` `f64::exp()` calls (up to 7× per speculative step!). Replacing it with the exact single-pass `O(V)` sparse top-k fast path `shaped_distribution_sparse` in `engine/crates/model/src/sampler.rs` delivered an immediate **`1.87×` speedup** on `T=0.6, k=20, p=0.95` and **`1.72×` speedup** on `T=1.0, k=20, p=0.95` (measured on 256-token Dijkstra prompt, HTTP E2E):
+   - `T=0.0` (greedy): `92.7 tok/s` (`2.76 s`) → `91.3 tok/s` (`2.80 s`)
+   - **`T=0.6, k=20, p=0.95`**: `47.1 tok/s` (`5.43 s`) → **`88.2 tok/s` (`2.90 s`, `+87.3%`)**
+   - **`T=1.0, k=20, p=0.95`**: `48.8 tok/s` (`5.25 s`) → **`83.7 tok/s` (`3.06 s`, `+71.5%`)**
 2. **Quality vs wall time**: `off-t0` finishes all 20 tasks in **`63.8 s`** (`19/20`, `3.9×` faster wall than `high`/`xhigh` because `avg_out=159` vs `523–546`). `high` and `xhigh` both score `19/20` and spend ~212–229 tokens on reasoning.
-3. **Next high-leverage optimization**: Investigate speculative acceptance/overhead when `temperature > 0` (e.g., draft-side sampling or adaptive depth throttling when `T > 0`) to bring `T=0.6/1.0` closer to greedy speed.
 
 ---
 

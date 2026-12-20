@@ -163,6 +163,129 @@ impl Sampler {
 /// Controls are applied in this order: repetition, presence/frequency,
 /// temperature, top-k, top-p, min-p. Top-p=0 disables top-p, as in MTPLX;
 /// top-k=0 disables top-k. Temperature<=0 returns a one-hot argmax row.
+/// Fast exact sparse top-k shaped distribution returning only non-zero
+/// `(token_id, probability)` entries, avoiding `O(V log V)` sorts and multiple
+/// `2 MB` allocations when `top_k > 0` and penalties are inactive.
+pub fn shaped_distribution_sparse(
+    logits: &[f32],
+    config: &SamplerConfig,
+    prompt_tokens: &[usize],
+    completion_tokens: &[usize],
+) -> Result<Vec<(usize, f64)>, SamplerError> {
+    validate_config(config)?;
+    let has_penalties = config.presence_penalty != 0.0
+        || config.frequency_penalty != 0.0
+        || config.repetition_penalty != 1.0;
+    if config.temperature <= 0.0 || config.top_k == 0 || has_penalties {
+        let dense = shaped_distribution(logits, config, prompt_tokens, completion_tokens)?;
+        return Ok(dense
+            .into_iter()
+            .enumerate()
+            .filter(|&(_, p)| p > 0.0)
+            .collect());
+    }
+    if logits.is_empty() {
+        return Err(SamplerError::EmptyLogits);
+    }
+    let temperature = f64::from(config.temperature);
+    let k = config.top_k.min(logits.len());
+
+    // Single pass: maintain top-k `(scaled_logit, index)` (largest first, tie by smaller index)
+    // and track the global max scaled logit for exact numerical stability.
+    let mut top: Vec<(f64, usize)> = Vec::with_capacity(k + 1);
+    let mut global_max = f64::NEG_INFINITY;
+    for (i, &raw) in logits.iter().enumerate() {
+        if !raw.is_finite() {
+            return Err(SamplerError::NonFiniteLogit {
+                index: i,
+                value: raw,
+            });
+        }
+        let s = f64::from(raw) / temperature;
+        if s > global_max {
+            global_max = s;
+        }
+        if top.len() < k {
+            top.push((s, i));
+            if top.len() == k {
+                top.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+            }
+        } else {
+            let last = top[k - 1];
+            if s > last.0 || (s == last.0 && i < last.1) {
+                top[k - 1] = (s, i);
+                // Insertion bubble up (k is tiny, e.g. 20).
+                let mut pos = k - 1;
+                while pos > 0 {
+                    let prev = top[pos - 1];
+                    let cur = top[pos];
+                    if cur.0 > prev.0 || (cur.0 == prev.0 && cur.1 < prev.1) {
+                        top.swap(pos - 1, pos);
+                        pos -= 1;
+                    } else {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    if top.len() < k {
+        top.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+    }
+
+    // If nucleus filtering is active, compute exact global softmax denominator
+    // with zero allocations so top_p matches MTPLX's original-probability mass.
+    let mut entries: Vec<(usize, f64)> = Vec::with_capacity(k);
+    if config.top_p > 0.0 && config.top_p < 1.0 {
+        let mut sum_all_exp = 0.0f64;
+        for &raw in logits {
+            let s = f64::from(raw) / temperature;
+            sum_all_exp += (s - global_max).exp();
+        }
+        let inv_sum = 1.0 / sum_all_exp;
+        let top_p = f64::from(config.top_p);
+        let mut cumulative = 0.0f64;
+        for &(s, idx) in &top {
+            if cumulative >= top_p {
+                break;
+            }
+            let p_orig = (s - global_max).exp() * inv_sum;
+            entries.push((idx, p_orig));
+            cumulative += p_orig;
+        }
+    } else {
+        for &(s, idx) in &top {
+            entries.push((idx, (s - global_max).exp()));
+        }
+    }
+
+    // Normalize surviving entries.
+    let sum: f64 = entries.iter().map(|&(_, p)| p).sum();
+    if !sum.is_finite() || sum <= 0.0 {
+        return Err(SamplerError::NoProbabilityMass);
+    }
+    let inv = 1.0 / sum;
+    for (_, p) in &mut entries {
+        *p *= inv;
+    }
+
+    // min_p filter relative to max of shaped, normalized row.
+    if config.min_p > 0.0 {
+        let max_p = entries.iter().map(|&(_, p)| p).fold(0.0f64, f64::max);
+        let threshold = f64::from(config.min_p) * max_p;
+        entries.retain(|&(_, p)| p >= threshold);
+        let sum2: f64 = entries.iter().map(|&(_, p)| p).sum();
+        if !sum2.is_finite() || sum2 <= 0.0 {
+            return Err(SamplerError::NoProbabilityMass);
+        }
+        let inv2 = 1.0 / sum2;
+        for (_, p) in &mut entries {
+            *p *= inv2;
+        }
+    }
+    Ok(entries)
+}
+
 pub fn shaped_distribution(
     logits: &[f32],
     config: &SamplerConfig,
@@ -170,6 +293,17 @@ pub fn shaped_distribution(
     completion_tokens: &[usize],
 ) -> Result<Vec<f64>, SamplerError> {
     validate_config(config)?;
+    let has_penalties = config.presence_penalty != 0.0
+        || config.frequency_penalty != 0.0
+        || config.repetition_penalty != 1.0;
+    if config.temperature > 0.0 && config.top_k > 0 && !has_penalties {
+        let sparse = shaped_distribution_sparse(logits, config, prompt_tokens, completion_tokens)?;
+        let mut dense = vec![0.0f64; logits.len()];
+        for (idx, p) in sparse {
+            dense[idx] = p;
+        }
+        return Ok(dense);
+    }
     let adjusted = adjust_logits(logits, config, prompt_tokens, completion_tokens)?;
 
     if config.temperature <= 0.0 {
@@ -258,6 +392,26 @@ pub fn try_sample_with_history(
     if config.temperature <= 0.0 {
         validate_config(config)?;
         return greedy_token(logits, config, prompt_tokens, completion_tokens);
+    }
+    let has_penalties = config.presence_penalty != 0.0
+        || config.frequency_penalty != 0.0
+        || config.repetition_penalty != 1.0;
+    if config.top_k > 0 && !has_penalties {
+        let entries = shaped_distribution_sparse(logits, config, prompt_tokens, completion_tokens)?;
+        let draw = rng.next_f64();
+        let mut cumulative = 0.0;
+        let mut last_nonzero = None;
+        for (index, probability) in entries {
+            if probability <= 0.0 {
+                continue;
+            }
+            last_nonzero = Some(index);
+            cumulative += probability;
+            if draw < cumulative {
+                return Ok(index);
+            }
+        }
+        return last_nonzero.ok_or(SamplerError::NoProbabilityMass);
     }
     let probs = shaped_distribution(logits, config, prompt_tokens, completion_tokens)?;
 
