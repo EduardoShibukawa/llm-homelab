@@ -1237,6 +1237,14 @@ fn capture_spec_snapshot(
 }
 
 const MIN_SYSTEM_CHECKPOINT_TOKENS: usize = 64;
+/// Align prefix checkpoints to block boundaries so shared prefixes are reusable
+/// across divergent conversations (paged-KV block size = 64).
+const PREFIX_BLOCK_TOKENS: usize = 64;
+
+fn align_prefix_checkpoint(cp_len: usize) -> usize {
+    let aligned = (cp_len / PREFIX_BLOCK_TOKENS) * PREFIX_BLOCK_TOKENS;
+    if aligned >= MIN_SYSTEM_CHECKPOINT_TOKENS { aligned } else { cp_len }
+}
 
 fn prefill_with_cache<E: LmEngine + ?Sized>(
     engine: &mut E,
@@ -1296,7 +1304,7 @@ fn prefill_with_cache<E: LmEngine + ?Sized>(
     let prefill_started = std::time::Instant::now();
     let logits = if policy == PrefixCachePolicy::Exact
         && cache.use_full_snapshots()
-        && let Some(cp_len) = prefix_checkpoint_len
+        && let Some(cp_len) = prefix_checkpoint_len.map(align_prefix_checkpoint)
         && (MIN_SYSTEM_CHECKPOINT_TOKENS..prompt_ids.len()).contains(&cp_len)
     {
         let sys_logits = engine.prefill(&prompt_ids[..cp_len])?;
@@ -1607,6 +1615,22 @@ fn generate_spec(
         .blocking_send(EngineEvent::Finished(output))
         .map_err(|_| anyhow!("stream receiver disconnected"))?;
     Ok(())
+}
+
+#[cfg(test)]
+mod prefix_cache_tests {
+    use super::align_prefix_checkpoint;
+
+    #[test]
+    fn align_prefix_checkpoint_rounds_down_to_block() {
+        assert_eq!(align_prefix_checkpoint(64), 64);
+        assert_eq!(align_prefix_checkpoint(65), 64);
+        assert_eq!(align_prefix_checkpoint(127), 64);
+        assert_eq!(align_prefix_checkpoint(128), 128);
+        assert_eq!(align_prefix_checkpoint(200), 192);
+        // below min block keeps original
+        assert_eq!(align_prefix_checkpoint(32), 32);
+    }
 }
 
 #[cfg(test)]
