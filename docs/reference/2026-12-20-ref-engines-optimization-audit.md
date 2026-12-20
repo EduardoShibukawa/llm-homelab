@@ -16,6 +16,18 @@ Estado atual de partida (baseline desta auditoria):
 - Prefix cache multi-slot LRU já existe (`engine_thread.rs`: `LLMH_PREFIX_CACHE`,
   `_SLOTS`, `_MAX_MB`, exact hit + `extend_hit` comprovados), **default off**, sem
   block alignment nem disco.
+- **Atualizações pós-auditoria (2026-12-20)**:
+  - **Paged KV hot tier (Fases 1–3)** implementado e validado na GPU em `3f710f8` +
+    `e4f3697` (`engine/crates/gpu/src/paged_kv.rs` + `kernels/paged_kv.metal`,
+    `PAGE_TOKENS=64`, `refcount` + `fork_prefix` + `cow_if_shared`, cap dinâmico
+    `qsa_context_cap_for_model` via `max_position_embeddings` e `LLMH_KV_BUDGET_MB`,
+    paridade GPU `max_abs < 1e-4` PASS). Resta o tier frio em disco e o wiring
+    default no `BlkQsa`/`BatchSlotPool`.
+  - **MTP adaptativo (`LLMH_MTP_ADAPTIVE=1`)** já existe e está ligado no `serve`
+    (além do `depth=2/3` fixo dos benchmarks).
+  - **QSA sparse indexer em `qwen4_moe`** reativado em `395888a` (antes era pulado
+    por `is_hf_qwen35_moe`), com needle-in-a-haystack `5/5` até `7,500` tok e teto
+    elevado para `256K` (`074499c`).
 
 Legenda de status: `have` / `partial` / `missing`. Esforço: S (<1 dia) / M (1–3 dias) / L (>3 dias).
 
@@ -127,8 +139,11 @@ Repo `/Users/shibuka/Projetos/omlx` (fork MLX-based, Apple Silicon, server multi
 - **Técnica/arquivo:** `omlx/cache/paged_cache.py` + `omlx/cache/paged_ssd_cache.py`
   (blocks em safetensors, dir por hash, LRU, startup scan; "restored from disk instead
   of recomputed... even after a server restart" — README L188–191). Inspiração vLLM.
-- **Estado llmh:** KV contíguo por request (`verify::weights` zero-copy no batch),
-  prefix cache RAM-only com snapshot completo; **sem paginação, sem CoW, sem disco**.
+- **Estado llmh:** **hot tier (Fases 1–3) pronto e validado na GPU** (`3f710f8` +
+  `e4f3697`: `paged_kv.rs` + `paged_kv.metal`, `PAGE_TOKENS=64`, `refcount`,
+  `fork_prefix`, `cow_if_shared`, `qsa_context_cap_for_model`). Falta wiring default
+  em `BlkQsa`/`BatchSlotPool` e o **tier frio em disco** (prefix cache atual é
+  RAM-only).
 - **Impacto esperado:** (a) TTFT ~0 após restart de serve em agentes (hoje cold
   prefill sempre); (b) RAM: hoje o snapshot do prefix cache copia KV inteiro por slot
   (`PrefixCacheSlot.logits` + snapshot); páginas compartilhadas eliminariam cópias
@@ -285,8 +300,9 @@ spec controller por custo).
 - **Técnica:** `engine/src/spec/controller.cpp`: `step_ms = dense + cpu_miss + sync +
   draft`; compara `E/step_ms` vs min_gain; EMA por posição (`mtp_p_`) e bucket de
   match (`lookup_q_`); drafts verificados como MTP => qualidade preservada.
-- **Estado llmh:** MTP depth fixo 2 (melhor medido: depth 2 > 1/3); SamLookup existe;
-  **não há controller adaptativo** — não há desligar draft quando aceitação cai.
+- **Estado llmh:** `LLMH_MTP_ADAPTIVE=1` já existe no `serve` (depth adaptativo);
+  SamLookup existe; falta o controller explícito `E/step_ms` com EMA por posição
+  (`mtp_p_`) e bucket de match (`lookup_q_`) para desligar draft quando aceitação cai.
 - **Impacto:** decode robusto em tasks divergentes (hoje draft sempre on). **M,
   risco baixo** (telemetria de aceitação já existe no spec engine?).
 
