@@ -179,7 +179,7 @@ impl GpuPack {
         }
 
         let mut regions = BTreeMap::new();
-        let mut copied: BTreeMap<String, BufferHandle> = BTreeMap::new();
+        let copied: BTreeMap<String, BufferHandle> = BTreeMap::new();
         let mut per_tensor_files: BTreeMap<String, Vec<(String,DType,Vec<usize>,usize,usize)>> = BTreeMap::new();
         let mut skipped_files = Vec::new();
         for name in &files {

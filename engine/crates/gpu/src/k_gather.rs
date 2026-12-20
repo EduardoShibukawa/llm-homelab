@@ -29,7 +29,7 @@
 
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use backend::{DispatchShape, MetalContext, PipelineCache, PipelineKey, Recorder};
-use objc2_metal::{MTLBuffer, MTLDevice, MTLResource, MTLResourceOptions, MTLSize};
+use objc2_metal::{MTLBuffer, MTLResource, MTLSize};
 
 use crate::arena::{BufView, ElementType};
 use crate::k_qmv::selects_fast;

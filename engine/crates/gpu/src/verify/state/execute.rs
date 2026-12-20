@@ -402,7 +402,7 @@ impl VerifyState {
         ctx: &MetalContext,
         n_accept: usize,
         gdn_states: &[&GdnStateGpu],
-        mut ple_conv_state: Option<&mut BufView>,
+        ple_conv_state: Option<&mut BufView>,
         defer: bool,
     ) -> Result<Option<backend::recorder::InFlightCommandBuffer>> {
         ensure!(

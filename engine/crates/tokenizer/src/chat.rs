@@ -1,6 +1,5 @@
 use anyhow::{Result, bail};
 use serde_json::Value;
-use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Segment {

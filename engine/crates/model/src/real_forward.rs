@@ -426,7 +426,7 @@ pub struct RealEmbedLmHeadStreaming<'a> {
 impl<'a> RealEmbedLmHeadStreaming<'a> {
     pub fn embed_row(&self, token_id: usize) -> anyhow::Result<Vec<f32>> {
         let k = self.hidden;
-        let vals_per_u32 = (32 / self.embed_bits as usize);
+        let vals_per_u32 = 32 / self.embed_bits as usize;
         let row_packed = k / vals_per_u32;
         let base = token_id * row_packed * 4;
         let mut out = vec![0.0f32; k];
@@ -506,7 +506,7 @@ pub fn forward_one_lowmem(pack_dir: &Path, token_id: usize) -> Result<(Vec<f32>,
     let bits = (total_bits / k) as u8;
     let group_size = k / groups;
     // dequant one row
-    let vals_per_u32 = (32 / bits as usize);
+    let vals_per_u32 = 32 / bits as usize;
     let row_packed = k / vals_per_u32;
     let base = token_id * row_packed * 4;
     let mask: u32 = (1u32 << bits) - 1;
@@ -744,7 +744,7 @@ pub fn linear_quantized(
     } else {
         None
     };
-    let groups = smeta.shape[1];
+    let _groups = smeta.shape[1];
     let scales_dtype = match smeta.dtype {
         loader::DType::BF16 => "BF16",
         loader::DType::F16 => "F16",

@@ -3106,12 +3106,6 @@ fn encode_layer(
     Ok(())
 }
 
-fn tensor(pack: &GpuPack, name: &str) -> Result<GpuTensor> {
-    pack.tensor(name)
-        .cloned()
-        .with_context(|| format!("missing tensor {name}"))
-}
-
 fn layer_has_hc(pack: &GpuPack, layer: usize) -> bool {
     pack.tensor(&format!(
         "language_model.model.layers.{layer}.attn_hyper_connection.hc_norm.weight"
@@ -3130,15 +3124,6 @@ fn is_hf_qwen35_moe(config: &model::config::ModelConfig) -> bool {
                 "Qwen3_5MoeForConditionalGeneration" | "Qwen4MoeForCausalLM" | "Qwen3MoeForCausalLM"
             )
         })
-    })
-}
-
-fn is_hf_qwen4_moe(config: &model::config::ModelConfig) -> bool {
-    if matches!(config.model_type.as_deref(), Some("qwen4_moe")) {
-        return true;
-    }
-    config.architectures.as_ref().is_some_and(|archs| {
-        archs.iter().any(|a| a == "Qwen4MoeForCausalLM")
     })
 }
 
