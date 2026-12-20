@@ -11,6 +11,13 @@ pub trait LmEngine: Send {
 
     /// Snapshot opaco para prefix cache (default: não suportado).
     fn take_prefix_snapshot(&self) -> Option<Box<dyn std::any::Any + Send>> { None }
+    /// Portable snapshot including QSA KV/indexer bytes so divergent prompts
+    /// can be restored without losing cached prefixes (default: None).
+    fn take_full_prefix_snapshot(&self) -> Option<Box<dyn std::any::Any + Send>> { None }
+    /// Estimated heap size in bytes of a snapshot returned by this engine.
+    fn prefix_snapshot_bytes(&self, _snap: &dyn std::any::Any) -> usize { 0 }
+    /// True if the snapshot contains full QSA KV bytes (safe across divergent prompts).
+    fn prefix_snapshot_has_kv(&self, _snap: &dyn std::any::Any) -> bool { false }
     /// Restaura snapshot opaco de prefix cache.
     fn restore_prefix_snapshot(&mut self, _snap: &dyn std::any::Any) -> Result<()> {
         bail!("prefix cache snapshot not supported by this engine")

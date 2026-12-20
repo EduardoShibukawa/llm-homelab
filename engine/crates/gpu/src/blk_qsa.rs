@@ -211,6 +211,11 @@ impl BlkQsa {
         self.indexer.as_ref().map(|state| &state.cache)
     }
 
+    /// Mutable access to the indexer cache (for full prefix snapshot restore).
+    pub fn indexer_cache_mut(&mut self) -> Option<&mut crate::k_index::IndexerCache> {
+        self.indexer.as_mut().map(|state| &mut state.cache)
+    }
+
     /// Referências somente-leitura ao indexer anexado (pesos, cache, dims,
     /// `top_k`), para que o verify (V14) capture o caminho esparso
     /// multi-linha sobre o mesmo cache que o decode usa (IDXg).

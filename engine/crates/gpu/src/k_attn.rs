@@ -917,6 +917,67 @@ impl KvCacheGpu {
     pub fn values_head_major(&self) -> Vec<f32> {
         to_head_major(&self.values_f32(), self.len, self.kv_heads(), self.head_dim())
     }
+
+    /// Raw BF16 byte snapshot of the first `len` tokens (`keys || values`).
+    pub fn snapshot_kv_bytes(&self, len: usize) -> Result<Vec<u8>> {
+        ensure!(
+            len <= self.len && len <= self.cap(),
+            "KvCacheGpu::snapshot_kv_bytes: {len} > len {} (cap {})",
+            self.len,
+            self.cap()
+        );
+        let words = len * self.kv_heads() * self.head_dim();
+        let half_bytes = words * std::mem::size_of::<u16>();
+        let mut out = vec![0u8; half_bytes * 2];
+        if half_bytes > 0 {
+            let k_ptr = self.keys.buffer.contents().as_ptr() as *const u8;
+            let v_ptr = self.values.buffer.contents().as_ptr() as *const u8;
+            // SAFETY: shared MTLBuffers hold `cap * kv_heads * head_dim` u16 values;
+            // `len <= cap` and `half_bytes` fits inside each tensor slice.
+            unsafe {
+                std::ptr::copy_nonoverlapping(k_ptr.add(self.keys.offset), out.as_mut_ptr(), half_bytes);
+                std::ptr::copy_nonoverlapping(
+                    v_ptr.add(self.values.offset),
+                    out.as_mut_ptr().add(half_bytes),
+                    half_bytes,
+                );
+            }
+        }
+        Ok(out)
+    }
+
+    /// Restore a raw BF16 byte snapshot (`keys || values`) for `len` tokens.
+    pub fn restore_kv_bytes(&mut self, len: usize, bytes: &[u8]) -> Result<()> {
+        ensure!(
+            len <= self.cap(),
+            "KvCacheGpu::restore_kv_bytes: {len} > cap {}",
+            self.cap()
+        );
+        let words = len * self.kv_heads() * self.head_dim();
+        let half_bytes = words * std::mem::size_of::<u16>();
+        ensure!(
+            bytes.len() == half_bytes * 2,
+            "KvCacheGpu::restore_kv_bytes: expected {} bytes for len {len}, got {}",
+            half_bytes * 2,
+            bytes.len()
+        );
+        if half_bytes > 0 {
+            let k_ptr = self.keys.buffer.contents().as_ptr() as *mut u8;
+            let v_ptr = self.values.buffer.contents().as_ptr() as *mut u8;
+            // SAFETY: exclusive `&mut self` access; shared MTLBuffers hold `cap` tokens;
+            // `len <= cap` and `bytes` length was validated above.
+            unsafe {
+                std::ptr::copy_nonoverlapping(bytes.as_ptr(), k_ptr.add(self.keys.offset), half_bytes);
+                std::ptr::copy_nonoverlapping(
+                    bytes.as_ptr().add(half_bytes),
+                    v_ptr.add(self.values.offset),
+                    half_bytes,
+                );
+            }
+        }
+        self.len = len;
+        Ok(())
+    }
 }
 
 fn bf16_words_to_f32(words: &[u16]) -> Vec<f32> {

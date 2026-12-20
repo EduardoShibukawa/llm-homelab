@@ -113,7 +113,7 @@ pub struct V12StateSnapshot {
     pub tensors: Vec<Vec<f32>>,
 }
 
-/// Snapshot mínimo para prefix cache (GDN+QSA len+PLE+history+last_hidden).
+/// Snapshot para prefix cache (GDN+QSA len+PLE+history+last_hidden, opcionalmente com KV/indexer).
 #[derive(Debug, Clone)]
 pub struct PrefixSnapshot {
     pub prompt_len: usize,
@@ -121,7 +121,38 @@ pub struct PrefixSnapshot {
     pub last_hidden: Vec<f32>,
     pub gdn: Vec<(usize, Vec<f32>, Vec<f32>)>,
     pub qsa_lens: Vec<(usize, usize)>,
+    pub qsa_kv: Vec<(usize, Vec<u8>)>,
+    pub qsa_indexer: Vec<(usize, crate::k_index::IndexerCacheSnapshot)>,
     pub ple: Vec<(usize, Vec<f32>, [i64; model::ple::PLE_CONTEXT_LEN])>,
+}
+
+impl PrefixSnapshot {
+    /// Estimated heap footprint in bytes.
+    pub fn byte_size(&self) -> usize {
+        let gdn_bytes: usize = self
+            .gdn
+            .iter()
+            .map(|(_, c, r)| (c.len() + r.len()) * std::mem::size_of::<f32>())
+            .sum();
+        let ple_bytes: usize = self
+            .ple
+            .iter()
+            .map(|(_, c, h)| c.len() * std::mem::size_of::<f32>() + std::mem::size_of_val(h))
+            .sum();
+        let kv_bytes: usize = self.qsa_kv.iter().map(|(_, b)| b.len()).sum();
+        let idx_bytes: usize = self.qsa_indexer.iter().map(|(_, s)| s.byte_size()).sum();
+        gdn_bytes
+            + ple_bytes
+            + kv_bytes
+            + idx_bytes
+            + self.last_hidden.len() * std::mem::size_of::<f32>()
+            + self.history.len() * std::mem::size_of::<u32>()
+    }
+
+    /// True if every QSA layer's KV bytes are stored (safe to restore across divergent prompts).
+    pub fn has_full_kv(&self) -> bool {
+        self.qsa_lens.is_empty() || self.qsa_kv.len() == self.qsa_lens.len()
+    }
 }
 
 /// One decoder layer and its persistent attention/PLE state.
@@ -923,9 +954,20 @@ impl MetalEngine {
 
     /// Snapshot mínimo para prefix cache 1-slot (GDN+QSA len+PLE+history).
     pub fn prefix_snapshot(&self) -> PrefixSnapshot {
+        self.capture_prefix_snapshot(false)
+    }
+
+    /// Full portable snapshot including QSA KV and indexer bytes (safe across divergent prompts).
+    pub fn prefix_snapshot_full(&self) -> PrefixSnapshot {
+        self.capture_prefix_snapshot(true)
+    }
+
+    fn capture_prefix_snapshot(&self, include_kv: bool) -> PrefixSnapshot {
         self.settle_restore().expect("pending GDN rollback failed");
         let mut gdn = Vec::new();
         let mut qsa_lens = Vec::new();
+        let mut qsa_kv = Vec::new();
+        let mut qsa_indexer = Vec::new();
         let mut ple = Vec::new();
         let authoritative_ple_history = self.current_ple_history();
         for (layer, item) in self.layers.iter().enumerate() {
@@ -934,7 +976,18 @@ impl MetalEngine {
                     gdn.push((layer, state.conv.as_f32().to_vec(), state.rec.as_f32().to_vec()));
                 }
                 Attention::Qsa(block) => {
-                    qsa_lens.push((layer, block.cache().len()));
+                    let len = block.cache().len();
+                    qsa_lens.push((layer, len));
+                    if include_kv {
+                        let bytes = block
+                            .cache()
+                            .snapshot_kv_bytes(len)
+                            .expect("snapshot_kv_bytes failed");
+                        qsa_kv.push((layer, bytes));
+                        if let Some(idx_cache) = block.indexer_cache() {
+                            qsa_indexer.push((layer, idx_cache.snapshot(len)));
+                        }
+                    }
                 }
             }
             if let Some(p) = &item.ple {
@@ -947,11 +1000,13 @@ impl MetalEngine {
             last_hidden: self.hyper.as_f32().to_vec(),
             gdn,
             qsa_lens,
+            qsa_kv,
+            qsa_indexer,
             ple,
         }
     }
 
-    /// Restaura snapshot de prefixo (assume KV prefixo QSA intacto; só ajusta len).
+    /// Restaura snapshot de prefixo (KV+indexer completos se presentes; senão só ajusta len).
     pub fn restore_prefix_snapshot(&mut self, snap: &PrefixSnapshot) -> Result<()> {
         self.settle_restore()?;
         for (layer, conv, rec) in &snap.gdn {
@@ -961,11 +1016,35 @@ impl MetalEngine {
                 state.rec.fill_f32(rec);
             }
         }
-        for (layer, len) in &snap.qsa_lens {
-            let item = self.layers.get_mut(*layer).context("qsa layer")?;
-            if let Attention::Qsa(block) = &mut item.attention {
-                let _ = block.cache_mut().set_len(*len);
-                block.sync_indexer(*len);
+        if !snap.qsa_kv.is_empty() {
+            for (layer, bytes) in &snap.qsa_kv {
+                let len = snap
+                    .qsa_lens
+                    .iter()
+                    .find(|(l, _)| l == layer)
+                    .map(|(_, len)| *len)
+                    .unwrap_or(0);
+                let item = self.layers.get_mut(*layer).context("qsa layer")?;
+                if let Attention::Qsa(block) = &mut item.attention {
+                    block.cache_mut().restore_kv_bytes(len, bytes)?;
+                    block.sync_indexer(len);
+                }
+            }
+            for (layer, idx_snap) in &snap.qsa_indexer {
+                let item = self.layers.get_mut(*layer).context("qsa indexer layer")?;
+                if let Attention::Qsa(block) = &mut item.attention {
+                    if let Some(idx_cache) = block.indexer_cache_mut() {
+                        idx_cache.restore(idx_snap)?;
+                    }
+                }
+            }
+        } else {
+            for (layer, len) in &snap.qsa_lens {
+                let item = self.layers.get_mut(*layer).context("qsa layer")?;
+                if let Attention::Qsa(block) = &mut item.attention {
+                    let _ = block.cache_mut().set_len(*len);
+                    block.sync_indexer(*len);
+                }
             }
         }
         for (layer, conv, hist) in &snap.ple {
@@ -2586,6 +2665,22 @@ impl LmEngine for MetalEngine {
 
     fn take_prefix_snapshot(&self) -> Option<Box<dyn std::any::Any + Send>> {
         Some(Box::new(self.prefix_snapshot()))
+    }
+
+    fn take_full_prefix_snapshot(&self) -> Option<Box<dyn std::any::Any + Send>> {
+        Some(Box::new(self.prefix_snapshot_full()))
+    }
+
+    fn prefix_snapshot_bytes(&self, snap: &dyn std::any::Any) -> usize {
+        snap.downcast_ref::<PrefixSnapshot>()
+            .map(PrefixSnapshot::byte_size)
+            .unwrap_or(0)
+    }
+
+    fn prefix_snapshot_has_kv(&self, snap: &dyn std::any::Any) -> bool {
+        snap.downcast_ref::<PrefixSnapshot>()
+            .map(PrefixSnapshot::has_full_kv)
+            .unwrap_or(false)
     }
 
     fn restore_prefix_snapshot(&mut self, snap: &dyn std::any::Any) -> Result<()> {

@@ -44,6 +44,9 @@ pub trait SpecLmEngine: LmEngine {
 
     /// Prefix-cache snapshot (delegates to LmEngine by default).
     fn spec_take_prefix_snapshot(&self) -> Option<Box<dyn std::any::Any + Send>> { self.take_prefix_snapshot() }
+    fn spec_take_full_prefix_snapshot(&self) -> Option<Box<dyn std::any::Any + Send>> { self.take_full_prefix_snapshot() }
+    fn spec_prefix_snapshot_bytes(&self, snap: &dyn std::any::Any) -> usize { self.prefix_snapshot_bytes(snap) }
+    fn spec_prefix_snapshot_has_kv(&self, snap: &dyn std::any::Any) -> bool { self.prefix_snapshot_has_kv(snap) }
     fn spec_restore_prefix_snapshot(&mut self, snap: &dyn std::any::Any) -> Result<()> { self.restore_prefix_snapshot(snap) }
     fn spec_prefill_continue(&mut self, ids: &[u32]) -> Result<Vec<f32>> { LmEngine::prefill_continue(self, ids) }
     fn spec_prefill_vision(
@@ -636,6 +639,18 @@ impl LmEngine for SpecMetalEngine {
 
     fn take_prefix_snapshot(&self) -> Option<Box<dyn std::any::Any + Send>> {
         self.trunk.take_prefix_snapshot()
+    }
+
+    fn take_full_prefix_snapshot(&self) -> Option<Box<dyn std::any::Any + Send>> {
+        self.trunk.take_full_prefix_snapshot()
+    }
+
+    fn prefix_snapshot_bytes(&self, snap: &dyn std::any::Any) -> usize {
+        self.trunk.prefix_snapshot_bytes(snap)
+    }
+
+    fn prefix_snapshot_has_kv(&self, snap: &dyn std::any::Any) -> bool {
+        self.trunk.prefix_snapshot_has_kv(snap)
     }
 
     fn restore_prefix_snapshot(&mut self, snap: &dyn std::any::Any) -> Result<()> {

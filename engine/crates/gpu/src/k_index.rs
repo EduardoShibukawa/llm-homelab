@@ -445,6 +445,21 @@ pub fn topk_blocks(
 ///
 /// `raw` guarda a projeção de chave sem norma e sem RoPE, um token por linha.
 /// `pooled` guarda um bloco por linha (`ratio` tokens cada), já com norma e
+#[derive(Debug, Clone)]
+pub struct IndexerCacheSnapshot {
+    pub tokens: usize,
+    pub blocks: usize,
+    pub raw_bytes: Vec<u8>,
+    pub pooled_bytes: Vec<u8>,
+    pub pooled_bf16_bytes: Vec<u8>,
+}
+
+impl IndexerCacheSnapshot {
+    pub fn byte_size(&self) -> usize {
+        self.raw_bytes.len() + self.pooled_bytes.len() + self.pooled_bf16_bytes.len()
+    }
+}
+
 /// RoPE. Os dois crescem por append; `tokens` e `blocks` são o cursor.
 #[derive(Debug, Clone)]
 pub struct IndexerCache {
@@ -476,6 +491,51 @@ impl IndexerCache {
             ratio,
             head_dim,
         })
+    }
+
+    pub fn snapshot(&self, tokens: usize) -> IndexerCacheSnapshot {
+        let clamped_tokens = tokens.min(self.tokens).min(self.cap_tokens);
+        let clamped_blocks = (clamped_tokens / self.ratio).min(self.blocks);
+        let raw_len = clamped_tokens * self.head_dim * std::mem::size_of::<f32>();
+        let pooled_len = clamped_blocks * self.head_dim * std::mem::size_of::<f32>();
+        let pooled_bf16_len = clamped_blocks * self.head_dim * std::mem::size_of::<u16>();
+        IndexerCacheSnapshot {
+            tokens: clamped_tokens,
+            blocks: clamped_blocks,
+            raw_bytes: self.raw.as_bytes()[..raw_len].to_vec(),
+            pooled_bytes: self.pooled.as_bytes()[..pooled_len].to_vec(),
+            pooled_bf16_bytes: self.pooled_bf16.as_bytes()[..pooled_bf16_len].to_vec(),
+        }
+    }
+
+    pub fn restore(&mut self, snap: &IndexerCacheSnapshot) -> Result<()> {
+        ensure!(
+            snap.tokens <= self.cap_tokens,
+            "IndexerCache::restore: tokens {} > cap {}",
+            snap.tokens,
+            self.cap_tokens
+        );
+        let raw_len = snap.tokens * self.head_dim * std::mem::size_of::<f32>();
+        let pooled_len = snap.blocks * self.head_dim * std::mem::size_of::<f32>();
+        let pooled_bf16_len = snap.blocks * self.head_dim * std::mem::size_of::<u16>();
+        ensure!(
+            snap.raw_bytes.len() == raw_len
+                && snap.pooled_bytes.len() == pooled_len
+                && snap.pooled_bf16_bytes.len() == pooled_bf16_len,
+            "IndexerCache::restore: snapshot byte lengths mismatch"
+        );
+        if raw_len > 0 {
+            self.raw.as_bytes_mut()[..raw_len].copy_from_slice(&snap.raw_bytes);
+        }
+        if pooled_len > 0 {
+            self.pooled.as_bytes_mut()[..pooled_len].copy_from_slice(&snap.pooled_bytes);
+        }
+        if pooled_bf16_len > 0 {
+            self.pooled_bf16.as_bytes_mut()[..pooled_bf16_len].copy_from_slice(&snap.pooled_bf16_bytes);
+        }
+        self.tokens = snap.tokens;
+        self.blocks = snap.blocks;
+        Ok(())
     }
 
     pub fn tokens(&self) -> usize {

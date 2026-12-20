@@ -495,6 +495,15 @@ impl SpecLmEngine for ThinkingSpecCore {
     fn spec_take_prefix_snapshot(&self) -> Option<Box<dyn std::any::Any + Send>> {
         self.inner.spec_take_prefix_snapshot()
     }
+    fn spec_take_full_prefix_snapshot(&self) -> Option<Box<dyn std::any::Any + Send>> {
+        self.inner.spec_take_full_prefix_snapshot()
+    }
+    fn spec_prefix_snapshot_bytes(&self, snap: &dyn std::any::Any) -> usize {
+        self.inner.spec_prefix_snapshot_bytes(snap)
+    }
+    fn spec_prefix_snapshot_has_kv(&self, snap: &dyn std::any::Any) -> bool {
+        self.inner.spec_prefix_snapshot_has_kv(snap)
+    }
     fn spec_restore_prefix_snapshot(&mut self, snap: &dyn std::any::Any) -> Result<()> {
         self.inner.spec_restore_prefix_snapshot(snap)
     }
@@ -726,6 +735,41 @@ impl LmEngine for ThinkingEngine {
                 .unwrap_or_else(|e| e.into_inner())
                 .as_ref()
                 .and_then(|engine| engine.spec_take_prefix_snapshot()),
+        }
+    }
+
+    fn take_full_prefix_snapshot(&self) -> Option<Box<dyn std::any::Any + Send>> {
+        match &self.backend {
+            ThinkingBackend::Plain { inner, .. } => inner.take_full_prefix_snapshot(),
+            ThinkingBackend::Spec { slot, .. } => slot
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .as_ref()
+                .and_then(|engine| engine.spec_take_full_prefix_snapshot()),
+        }
+    }
+
+    fn prefix_snapshot_bytes(&self, snap: &dyn std::any::Any) -> usize {
+        match &self.backend {
+            ThinkingBackend::Plain { inner, .. } => inner.prefix_snapshot_bytes(snap),
+            ThinkingBackend::Spec { slot, .. } => slot
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .as_ref()
+                .map(|engine| engine.spec_prefix_snapshot_bytes(snap))
+                .unwrap_or(0),
+        }
+    }
+
+    fn prefix_snapshot_has_kv(&self, snap: &dyn std::any::Any) -> bool {
+        match &self.backend {
+            ThinkingBackend::Plain { inner, .. } => inner.prefix_snapshot_has_kv(snap),
+            ThinkingBackend::Spec { slot, .. } => slot
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .as_ref()
+                .map(|engine| engine.spec_prefix_snapshot_has_kv(snap))
+                .unwrap_or(false),
         }
     }
 
