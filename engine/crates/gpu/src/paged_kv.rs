@@ -466,7 +466,7 @@ mod tests {
         let mut pt_buf = arena.alloc_f32(16).unwrap();
         PagedKvLayer::upload_page_table(&mut pt_buf, &table).unwrap();
 
-        let mut contig = KvCacheGpu::new(&ctx, 256, kv_heads, head_dim).unwrap();
+        let mut contig = KvCacheGpu::new(&ctx, kv_heads, head_dim, n_tokens).unwrap();
 
         let mut k_data = vec![0.0f32; n_tokens * kv_heads * head_dim];
         let mut v_data = vec![0.0f32; n_tokens * kv_heads * head_dim];
