@@ -145,9 +145,12 @@ impl SpecLmEngine for SpecMetalEngine {
                 .filter(|(toks, match_len)| *match_len >= 4 && toks.len() >= k)
                 // Audit #4.5: suppress low-acceptance lookup drafts against
                 // the measured MTP rate (re-probed every PROBE_EVERY steps).
+                // `LLMH_LOOKUP_POLICY=0` disables the gate (always-on A/B).
                 .filter(|(toks, _)| {
-                    self.lookup_policy
-                        .allow_lookup(toks.len(), self.depth_ctl.best_rate(self.depth))
+                    !self.lookup_policy_on
+                        || self
+                            .lookup_policy
+                            .allow_lookup(toks.len(), self.depth_ctl.best_rate(self.depth))
                 })
                 .map(|(toks, _)| toks)
         } else {
@@ -458,8 +461,11 @@ impl SpecLmEngine for SpecMetalEngine {
         let step_s = step_started.elapsed().as_secs_f64();
         if used_lookup {
             // Audit #4.5: lookup steps feed the lookup-vs-MTP policy, not the
-            // MTP depth controller's cost model.
-            self.lookup_policy.observe(n_acc, n_judged, step_s);
+            // MTP depth controller's cost model. `LLMH_LOOKUP_POLICY=0`
+            // freezes the policy entirely (drafts stay always-on).
+            if self.lookup_policy_on {
+                self.lookup_policy.observe(n_acc, n_judged, step_s);
+            }
         } else if adaptive {
             // A stop token / budget cut is not a rejection: only drafts that
             // were compared count.

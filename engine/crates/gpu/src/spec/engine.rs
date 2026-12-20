@@ -20,7 +20,7 @@ use model::engine_api::LmEngine;
 
 use crate::MetalEngine;
 
-use super::depth::LookupPolicy;
+use super::depth::{LookupPolicy, lookup_policy_enabled};
 use super::depth::*;
 use super::fast_mtp::*;
 use super::lookup::{SuffixAutomaton, lookup_draft_enabled};
@@ -179,6 +179,9 @@ pub struct SpecMetalEngine {
     lookup_on: bool,
     /// Audit #4.5: gates lookup drafts against the measured MTP rate (EMA).
     lookup_policy: LookupPolicy,
+    /// Audit #4.5 (A/B): `LLMH_LOOKUP_POLICY=0` disables the gating above so
+    /// `LLMH_LOOKUP_DRAFT=1` stays always-on (default on).
+    lookup_policy_on: bool,
 }
 
 /// IDXp: a draft committed for the next step before the acceptance of the
@@ -250,6 +253,7 @@ impl SpecMetalEngine {
             lookup: SuffixAutomaton::default(),
             lookup_on: lookup_draft_enabled(),
             lookup_policy: LookupPolicy::default(),
+            lookup_policy_on: lookup_policy_enabled(),
         })
     }
 

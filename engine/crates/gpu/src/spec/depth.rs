@@ -61,6 +61,21 @@ fn probe_other_enabled() -> bool {
     *FLAG.get_or_init(|| crate::config::mtp_probe_other())
 }
 
+/// Audit #4.5 (A/B): `LLMH_LOOKUP_POLICY=0` isolates the [`LookupPolicy`]
+/// EMA gating from always-on `LLMH_LOOKUP_DRAFT=1` for clean comparisons.
+/// Default on; `0` / `false` / `off` (trimmed, case-insensitive) disable.
+pub fn parse_lookup_policy(raw: Option<&str>) -> bool {
+    match raw.map(|s| s.trim().to_ascii_lowercase()).as_deref() {
+        Some("0") | Some("false") | Some("off") => false,
+        _ => true,
+    }
+}
+
+pub(super) fn lookup_policy_enabled() -> bool {
+    static FLAG: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *FLAG.get_or_init(|| parse_lookup_policy(std::env::var("LLMH_LOOKUP_POLICY").ok().as_deref()))
+}
+
 /// IDXj: picks the draft depth `k <= depth` that maximizes expected emitted
 /// tokens per second of step time.
 ///
@@ -456,6 +471,20 @@ mod tests {
         assert!(rate > 1.0 && rate < 200.0, "rate = {rate}");
         // max_k = 0 has no candidates.
         assert_eq!(ctl.best_rate(0), None);
+    }
+
+    #[test]
+    fn parse_lookup_policy_toggle() {
+        // Default on: unset, empty, or any value that is not a disable token.
+        assert!(parse_lookup_policy(None));
+        assert!(parse_lookup_policy(Some("")));
+        assert!(parse_lookup_policy(Some("1")));
+        assert!(parse_lookup_policy(Some("true")));
+        // Disable: 0 / false / off, trimmed and case-insensitive.
+        assert!(!parse_lookup_policy(Some("0")));
+        assert!(!parse_lookup_policy(Some("false")));
+        assert!(!parse_lookup_policy(Some("off")));
+        assert!(!parse_lookup_policy(Some(" OFF ")));
     }
 
     #[test]
