@@ -113,20 +113,23 @@ pub struct BatchSlotPool {
     pub positions: Vec<u32>,
     pub memory_bytes: usize,
     /// Paged-KV scaffold (audit #2.1 / paged_kv wiring): allocator+tables per
-    /// (slot,qsa_layer) when `LLMH_PAGED_KV=1`. Not yet used by attention kernels.
+    /// (slot,qsa_layer) when `LLMH_PAGED_KV=1`. Dual-written every decode step;
+    /// attention kernels still read the contiguous caches (source of truth).
     pub(crate) paged_kv: Option<PagedKvPoolState>,
 }
 
 pub(crate) struct PagedKvPoolState {
     pub allocator: crate::paged_kv::PageAllocator,
     pub tables: Vec<Vec<crate::paged_kv::SequencePageTable>>, // [slot][qsa_layer]
+    pub page_table_bufs: Vec<Vec<BufView>>, // [slot][qsa_layer], u32 page ids
     pub layers: Vec<crate::paged_kv::PagedKvLayer>, // [qsa_layer]
 }
 
 impl PagedKvPoolState {
     pub fn sync_slot_len(&mut self, slot: usize, tokens: usize) -> Result<()> {
-        for tbl in &mut self.tables[slot] {
+        for (qidx, tbl) in self.tables[slot].iter_mut().enumerate() {
             tbl.ensure_tokens(&mut self.allocator, tokens)?;
+            crate::paged_kv::PagedKvLayer::upload_page_table(&mut self.page_table_bufs[slot][qidx], tbl)?;
         }
         Ok(())
     }
@@ -204,6 +207,14 @@ impl BatchSlotPool {
             let tables = (0..num_slots)
                 .map(|_| (0..qsa_layers.len()).map(|_| crate::paged_kv::SequencePageTable::new()).collect())
                 .collect();
+            let mut page_table_bufs = Vec::with_capacity(num_slots);
+            for _ in 0..num_slots {
+                let mut bufs = Vec::with_capacity(qsa_layers.len());
+                for _ in 0..qsa_layers.len() {
+                    bufs.push(arena.alloc_f32(pages_per.max(1))?);
+                }
+                page_table_bufs.push(bufs);
+            }
             let mut layers = Vec::with_capacity(qsa_layers.len());
             for _ in 0..qsa_layers.len() {
                 layers.push(crate::paged_kv::PagedKvLayer::new(
@@ -220,7 +231,7 @@ impl BatchSlotPool {
                 pages_per,
                 total_pages
             );
-            Some(PagedKvPoolState { allocator, tables, layers })
+            Some(PagedKvPoolState { allocator, tables, page_table_bufs, layers })
         } else {
             None
         };
@@ -554,7 +565,12 @@ impl BatchEngine {
     ) -> Result<Self> {
         let mut source = combined_kernel_source();
         // Append GDN pre/rec kernels (k_gdn_l2norm_precise, k_gdn_gates, k_gdn_compute_g_precise).
-        for src in [k_gdn::KERNEL_SOURCE, blk_gdn::REC_KERNEL_SOURCE, batch_slots::KERNEL_SOURCE] {
+        for src in [
+            k_gdn::KERNEL_SOURCE,
+            blk_gdn::REC_KERNEL_SOURCE,
+            batch_slots::KERNEL_SOURCE,
+            crate::paged_kv::PAGED_KV_KERNEL_SOURCE,
+        ] {
             let body = src
                 .replace("#include <metal_stdlib>", "")
                 .replace("using namespace metal;", "");
@@ -691,6 +707,17 @@ impl BatchEngine {
                 pool.cap_tokens
             );
             positions.push(pos);
+        }
+
+        // Paged-KV dual-write: ensure every active slot's page tables cover the
+        // current write position (pos + 1 tokens) before the layer loop records
+        // any append. No-op when `LLMH_PAGED_KV` is unset.
+        if pool.paged_kv.is_some() {
+            for &s in slot_ids {
+                let slot = s as usize;
+                let pos = pool.positions[slot] as usize;
+                pool.paged_sync_len(slot, pos + 1)?;
+            }
         }
 
         // Copy pre-gathered per-slot PLE n-gram embeddings into GPU workspace.
@@ -882,6 +909,28 @@ impl BatchEngine {
                     pool.cap_tokens,
                     rows,
                 )?;
+                // Paged-KV dual-write: mirror this step's K/V into the physical
+                // paged pool per (slot, qsa_layer). The contiguous caches above
+                // remain the source of truth; sdpa_vector below still reads them.
+                if let Some(paged) = pool.paged_kv.as_ref() {
+                    let kv_elems = QSA_KV_HEADS * QSA_HEAD_DIM;
+                    for (row, &s) in slot_ids.iter().enumerate() {
+                        let slot = s as usize;
+                        let pos = pool.positions[slot] as usize;
+                        let mut k_row = qsa_kpost_v.clone();
+                        k_row.rebind(qsa_kpost_v.offset() + row * kv_elems * 4, kv_elems, 4);
+                        let mut v_row = qsa_v_v.clone();
+                        v_row.rebind(qsa_v_v.offset() + row * kv_elems * 4, kv_elems, 4);
+                        paged.layers[qidx].append(
+                            &mut rec,
+                            &k_row,
+                            &v_row,
+                            &paged.page_table_bufs[slot][qidx],
+                            pos,
+                            1,
+                        )?;
+                    }
+                }
                 batch_slots::sdpa_vector(
                     &mut rec,
                     &qsa_qpost_v,
