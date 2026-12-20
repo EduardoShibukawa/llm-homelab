@@ -1,5 +1,6 @@
 
 #include <metal_stdlib>
+#include <metal_simdgroup_matrix>
 using namespace metal;
 
 constant constexpr uint V14_QMV_SIMD = 32;
@@ -410,3 +411,94 @@ V14_QMV_KERNELS(7)
 V14_QMV_KERNELS(8)
 #undef V14_QMV_KERNELS
 #undef V14_QMV_KERNEL_RPS
+
+// Hardware simdgroup_matrix (8x8x8 BF16->FP32 AMX) kernel for q8 group_size=64, M=8.
+// Grid: (1, ceil(out/16), 1), threads_per_threadgroup: (64, 1, 1).
+kernel void k_verify_qmv_q8_sgm_m8(
+    device const float*    x            [[buffer(0)]],
+    device const uint32_t* w            [[buffer(1)]],
+    device const uint32_t* scales       [[buffer(2)]],
+    device const uint32_t* biases       [[buffer(3)]],
+    device float*          y            [[buffer(4)]],
+    constant uint32_t&     in_vec_size  [[buffer(5)]],
+    constant uint32_t&     out_vec_size [[buffer(6)]],
+    constant uint32_t&     group_size   [[buffer(7)]],
+    uint3 tid [[threadgroup_position_in_grid]],
+    uint sg   [[simdgroup_index_in_threadgroup]],
+    uint sl   [[thread_index_in_simdgroup]]) {
+    const uint out_row = tid.y * 16u + sg * 8u;
+    const uint groups_per_row = in_vec_size / 64u;
+    const uint t = sg * 32u + sl;
+
+    threadgroup bfloat tg_x[64][8];
+    threadgroup float  tg_xsum_sg[2][8];
+    threadgroup bfloat tg_w[2][8][8];
+    threadgroup float  tg_gout[2][8][8];
+
+    float acc[2];
+    const uint my_r0 = sl >> 2u;       // 0..7
+    const uint my_v0 = (sl & 3u) * 2u; // 0, 2, 4, 6
+    acc[0] = 0.0f;
+    acc[1] = 0.0f;
+
+    device const uint8_t* w_bytes = reinterpret_cast<device const uint8_t*>(w);
+
+    for (uint k0 = 0u; k0 < in_vec_size; k0 += 64u) {
+        const uint grp = k0 >> 6u;
+        // 1. Cooperative load of X[0..8, k0..k0+64] into tg_x[64][8]
+        #pragma unroll
+        for (uint v = 0u; v < 8u; ++v) {
+            const bfloat xv = bfloat(x[size_t(v) * in_vec_size + k0 + t]);
+            tg_x[t][v] = xv;
+            const float ps = simd_sum(float(xv));
+            if (sl == 0u) tg_xsum_sg[sg][v] = ps;
+        }
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+
+        // 2. Accumulate 8x8 BF16->FP32 matrix products across ks = 0..56
+        simdgroup_matrix<float, 8, 8> gacc = simdgroup_matrix<float, 8, 8>(0.0f);
+        const uint wr = sl >> 2u;
+        const uint wc = (sl & 3u) * 2u;
+        const uint row_g = out_row + wr;
+        const bool valid_row = row_g < out_vec_size;
+        const size_t w_row_base = size_t(row_g) * in_vec_size + k0 + wc;
+
+        for (uint ks = 0u; ks < 64u; ks += 8u) {
+            if (valid_row) {
+                tg_w[sg][wr][wc]      = bfloat(float(w_bytes[w_row_base + ks]));
+                tg_w[sg][wr][wc + 1u] = bfloat(float(w_bytes[w_row_base + ks + 1u]));
+            } else {
+                tg_w[sg][wr][wc]      = bfloat(0.0f);
+                tg_w[sg][wr][wc + 1u] = bfloat(0.0f);
+            }
+            simdgroup_barrier(mem_flags::mem_threadgroup);
+            simdgroup_matrix<bfloat, 8, 8> a;
+            simdgroup_matrix<bfloat, 8, 8> b;
+            simdgroup_load(a, &tg_w[sg][0][0], 8);
+            simdgroup_load(b, &tg_x[ks][0], 8);
+            simdgroup_multiply_accumulate(gacc, a, b, gacc);
+            simdgroup_barrier(mem_flags::mem_threadgroup);
+        }
+
+        // 3. Apply per-row group scale and bias
+        simdgroup_store(gacc, &tg_gout[sg][0][0], 8);
+        simdgroup_barrier(mem_flags::mem_threadgroup);
+        const uint out_r = out_row + my_r0;
+        if (out_r < out_vec_size) {
+            const size_t sb_idx = size_t(out_r) * groups_per_row + grp;
+            const float sc = v14_qmv_bf16_at(scales, sb_idx);
+            const float bi = v14_qmv_bf16_at(biases, sb_idx);
+            const float xs0 = tg_xsum_sg[0][my_v0] + tg_xsum_sg[1][my_v0];
+            const float xs1 = tg_xsum_sg[0][my_v0 + 1u] + tg_xsum_sg[1][my_v0 + 1u];
+            acc[0] += fma(sc, tg_gout[sg][my_r0][my_v0], xs0 * bi);
+            acc[1] += fma(sc, tg_gout[sg][my_r0][my_v0 + 1u], xs1 * bi);
+        }
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+    }
+
+    const uint out_r = out_row + my_r0;
+    if (out_r < out_vec_size) {
+        y[size_t(my_v0) * out_vec_size + out_r]      = v14_qmv_round_bf16_barrier(acc[0]);
+        y[size_t(my_v0 + 1u) * out_vec_size + out_r] = v14_qmv_round_bf16_barrier(acc[1]);
+    }
+}

@@ -222,6 +222,11 @@ fn qmv_wide_rows_per_sg(bits: u8, input: usize, out: usize) -> usize {
     }
 }
 
+fn q8_sgm_mode() -> &'static str {
+    static MODE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    MODE.get_or_init(|| std::env::var("LLMH_Q8_SGM").unwrap_or_else(|_| "lm_head".to_string()))
+}
+
 pub(crate) fn dispatch_qmv_wide(
     rec: &mut Recorder<'_>,
     mat: &Qmat,
@@ -230,6 +235,39 @@ pub(crate) fn dispatch_qmv_wide(
     rows: usize,
 ) -> Result<()> {
     ensure!(mat.is_fast(), "verify qmv_wide requires fast matrix {}", mat.weight.name);
+    if mat.bits == 8 && rows == 8 && mat.group_size == 64 && mat.input % 64 == 0 {
+        let use_sgm = match q8_sgm_mode() {
+            "all" => mat.out >= 1024,
+            "lm_head" => mat.out >= 16384,
+            _ => false,
+        };
+        if use_sgm {
+            return rec.dispatch(
+                &PipelineKey::new("k_verify_qmv_q8_sgm_m8"),
+                &[
+                    (x.buffer(), x.offset()),
+                    (mat.weight.buffer(), mat.weight.offset),
+                    (mat.scales.buffer(), mat.scales.offset),
+                    (mat.biases.buffer(), mat.biases.offset),
+                    (y.buffer(), y.offset()),
+                ],
+                &[mat.input as u32, mat.out as u32, mat.group_size as u32],
+                5,
+                DispatchShape {
+                    threadgroups: MTLSize {
+                        width: 1,
+                        height: mat.out.div_ceil(16),
+                        depth: 1,
+                    },
+                    threads_per_threadgroup: MTLSize {
+                        width: 64,
+                        height: 1,
+                        depth: 1,
+                    },
+                },
+            );
+        }
+    }
     let rows_per_sg = qmv_wide_rows_per_sg(mat.bits, mat.input, mat.out);
     let kernel = qmv_wide_kernel(mat.bits, rows, rows_per_sg)?;
     let rows_per_tg = 2 * rows_per_sg;

@@ -111,6 +111,14 @@ Identical prompt workload (`"Explain concisely how Metal unified memory reduces 
   - `divergent`: **`B=6` `34.17 ms` (`175.6 agg tok/s`, `+57.6%` vs `bd22b5f`)**, **`B=8` `46.02 ms` (`173.8 agg tok/s`, `+25.0%` vs `bd22b5f`)**
   - `same_prompt`: **`B=4` `24.51 ms` (`163.2 agg tok/s`)**, **`B=6` `33.13 ms` (`181.1 agg tok/s`, `2.75×` vs AR)**, **`B=8` `44.83 ms` (`178.4 agg tok/s`, `2.71×` vs AR)**
 
+### Hardware `simdgroup_matrix` (`8×8×8` BF16→FP32 AMX) `lm_head` at `B=8`
+- Added `k_verify_qmv_q8_sgm_m8` in [wide_qmv.metal](file:///Users/shibuka/Projetos/llm-homelab/engine/crates/gpu/src/verify/wide_qmv.metal) (`< 2 KB` threadgroup memory, `u8` `0..255` exact in `bfloat16`), dispatched via `LLMH_Q8_SGM` (`lm_head` default for `out >= 16384`, cached with `OnceLock` in [kernels.rs](file:///Users/shibuka/Projetos/llm-homelab/engine/crates/gpu/src/verify/kernels.rs)).
+- A/B on `batch_engine_b8_scaling` (`B=8`, `8×512`, `PLE ON`, 40 steps):
+  - `LLMH_Q8_SGM=off`: `divergent` `46.11 ms` (`173.5 agg`), `same_prompt` `44.81 ms` (`178.5 agg`)
+  - **`LLMH_Q8_SGM=lm_head` (default)**: `divergent` **`45.24 ms` (`176.8 agg tok/s`, `-0.87 ms`)**, `same_prompt` **`44.21 ms` (`180.9 agg tok/s`, `-0.60 ms`)** — **`B=8` now beats `B=6` on both workloads**!
+  - `LLMH_Q8_SGM=all`: `53.61 ms` (`149.2 agg`) — barrier overhead hurts smaller QSA projections.
+- Verified `8/8` HTTP E2E coherence (`wave_start active=8`, `184/184` tokens exact `"The capital of France is **Paris**..."`).
+
 ---
 
 ## Remaining Work for Future Passes
