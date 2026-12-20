@@ -1655,16 +1655,18 @@ fn generate_spec(
                     !step_tokens.is_empty(),
                     "spec_step returned zero tokens with {remaining} tokens remaining"
                 );
-                let step_logprobs: Vec<Option<TokenLogprob>> = if request.logprobs {
+                let mut step_logprobs = if request.logprobs {
                     policy
                         .take_logprobs()
                         .into_iter()
-                        .map(|rec| Some(convert_logprob(rec, request.codec.as_ref())))
-                        .collect()
+                        .map(|rec| convert_logprob(rec, request.codec.as_ref()))
+                        .collect::<Vec<_>>()
+                        .into_iter()
                 } else {
-                    Vec::new()
+                    Vec::new().into_iter()
                 };
-                for (token, logprob) in step_tokens.into_iter().zip(step_logprobs.into_iter()) {
+                for token in step_tokens {
+                    let logprob = step_logprobs.next();
                     generated_ids.push(token);
                     if request.stop_token_ids.contains(&token) {
                         finish_reason = FinishReason::Stop;
