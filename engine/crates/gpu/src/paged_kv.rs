@@ -88,6 +88,135 @@ pub fn paged_kv_read_enabled() -> bool {
     parse_paged_kv_read(std::env::var("LLMH_PAGED_KV_READ").ok().as_deref())
 }
 
+/// Read `LLMH_PAGED_KV_COLD_DIR`: opt-in directory for the file-backed cold tier.
+/// Empty/whitespace-only values are treated as unset (default RAM-only behavior).
+pub fn paged_kv_cold_dir_from_env() -> Option<std::path::PathBuf> {
+    std::env::var("LLMH_PAGED_KV_COLD_DIR")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .map(std::path::PathBuf::from)
+}
+
+/// Simple file-backed cold tier for evicted physical KV pages (audit #2.1).
+///
+/// One file per spilled page — `page_{layer_idx}_{key_hash:016x}.bin` holding the raw
+/// concatenation `[k_page_bytes, v_page_bytes]` of the BF16 physical page. Spills are
+/// written atomically (tmp file + rename) so a crash never leaves a half-written page.
+pub struct PagedKvColdTier {
+    root: std::path::PathBuf,
+}
+
+impl PagedKvColdTier {
+    pub fn new(root: impl Into<std::path::PathBuf>) -> Result<Self> {
+        let root = root.into();
+        std::fs::create_dir_all(&root)?;
+        Ok(Self { root })
+    }
+
+    pub fn root(&self) -> &std::path::Path {
+        &self.root
+    }
+
+    fn page_path(&self, layer_idx: usize, key_hash: u64) -> std::path::PathBuf {
+        self.root.join(format!("page_{layer_idx}_{key_hash:016x}.bin"))
+    }
+
+    /// Pure-CPU primitive: write raw `[k_bytes, v_bytes]` atomically to the page file.
+    /// Returns the total bytes written (`2 * page_bytes`). No Metal device involved.
+    pub fn spill_bytes(&self, layer_idx: usize, key_hash: u64, k_bytes: &[u8], v_bytes: &[u8]) -> Result<usize> {
+        ensure!(
+            k_bytes.len() == v_bytes.len(),
+            "paged_kv cold tier: K page ({} B) != V page ({} B)",
+            k_bytes.len(),
+            v_bytes.len()
+        );
+        let page_bytes = k_bytes.len();
+        let path = self.page_path(layer_idx, key_hash);
+        let tmp = self.root.join(format!(".page_{layer_idx}_{key_hash:016x}.bin.tmp-{}", std::process::id()));
+        let write = || -> Result<()> {
+            use std::io::Write;
+            let mut f = std::fs::File::create(&tmp)?;
+            f.write_all(k_bytes)?;
+            f.write_all(v_bytes)?;
+            f.flush()?;
+            Ok(())
+        };
+        if let Err(e) = write() {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(e.into());
+        }
+        if let Err(e) = std::fs::rename(&tmp, &path) {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(e.into());
+        }
+        Ok(2 * page_bytes)
+    }
+
+    /// Pure-CPU primitive: read the page file back, splitting into the K and V halves.
+    /// Returns `Ok(None)` when the key is absent and `Err` on a wrong-length file.
+    pub fn restore_bytes(
+        &self,
+        layer_idx: usize,
+        key_hash: u64,
+        expected_page_bytes: usize,
+    ) -> Result<Option<(Vec<u8>, Vec<u8>)>> {
+        let path = self.page_path(layer_idx, key_hash);
+        if !path.exists() {
+            return Ok(None);
+        }
+        let bytes = std::fs::read(&path)?;
+        ensure!(
+            bytes.len() == 2 * expected_page_bytes,
+            "paged_kv cold tier: {} has {} bytes, expected {}",
+            path.display(),
+            bytes.len(),
+            2 * expected_page_bytes
+        );
+        Ok(Some((bytes[..expected_page_bytes].to_vec(), bytes[expected_page_bytes..].to_vec())))
+    }
+
+    /// Spill the physical page `phys_page` of `layer` (raw BF16 bytes) to disk under
+    /// `key_hash`. Returns the total bytes written (`2 * page_bytes`).
+    pub fn spill_page(&self, layer: &PagedKvLayer, layer_idx: usize, phys_page: PageId, key_hash: u64) -> Result<usize> {
+        let page_bytes = PAGE_TOKENS * layer.kv_heads * layer.head_dim * 2;
+        let k_all = layer.k_pages.as_bytes();
+        let v_all = layer.v_pages.as_bytes();
+        let start = phys_page as usize * page_bytes;
+        ensure!(
+            start + page_bytes <= k_all.len() && start + page_bytes <= v_all.len(),
+            "paged_kv cold tier: physical page {phys_page} out of range (layer {layer_idx})"
+        );
+        self.spill_bytes(layer_idx, key_hash, &k_all[start..start + page_bytes], &v_all[start..start + page_bytes])
+    }
+
+    /// Restore the page stored under `key_hash` into physical page `dst_phys_page` of
+    /// `layer`, byte-identical. Returns `Ok(false)` when the key is absent on disk.
+    pub fn restore_page(&self, layer: &mut PagedKvLayer, layer_idx: usize, dst_phys_page: PageId, key_hash: u64) -> Result<bool> {
+        let page_bytes = PAGE_TOKENS * layer.kv_heads * layer.head_dim * 2;
+        let Some((k, v)) = self.restore_bytes(layer_idx, key_hash, page_bytes)? else {
+            return Ok(false);
+        };
+        let start = dst_phys_page as usize * page_bytes;
+        ensure!(
+            start + page_bytes <= layer.k_pages.len_bytes() && start + page_bytes <= layer.v_pages.len_bytes(),
+            "paged_kv cold tier: dst physical page {dst_phys_page} out of range (layer {layer_idx})"
+        );
+        layer.k_pages.as_bytes_mut()[start..start + page_bytes].copy_from_slice(&k);
+        layer.v_pages.as_bytes_mut()[start..start + page_bytes].copy_from_slice(&v);
+        Ok(true)
+    }
+
+    /// Delete the page file for `(layer_idx, key_hash)`; returns `false` when absent.
+    pub fn remove_page(&self, layer_idx: usize, key_hash: u64) -> Result<bool> {
+        match std::fs::remove_file(self.page_path(layer_idx, key_hash)) {
+            Ok(()) => Ok(true),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+            Err(e) => Err(e.into()),
+        }
+    }
+}
+
 /// Physical page identifier inside a [`PagedKvPool`].
 pub type PageId = u32;
 
@@ -629,6 +758,51 @@ mod tests {
         seq_b.release_all(&mut alloc);
         assert_eq!(alloc.used_pages(), 0);
         assert_eq!(alloc.free_pages(), 8);
+    }
+
+    #[test]
+    fn cold_tier_spills_and_restores_page_bytes() {
+        // Pure CPU test: uses the spill_bytes/restore_bytes primitives so it needs no Metal device.
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("llmh_paged_kv_cold_tier_test_{}_{nanos:x}", std::process::id()));
+        let tier = PagedKvColdTier::new(&root).unwrap();
+        assert_eq!(tier.root(), root.as_path());
+
+        // Tiny page geometry mirroring kv_heads=2, head_dim=16: 64 tokens * 2 * 16 * 2 B = 4096 B.
+        let page_bytes = PAGE_TOKENS * 2 * 16 * 2;
+        let k: Vec<u8> = (0..page_bytes).map(|i| (i % 251) as u8).collect();
+        let v: Vec<u8> = (0..page_bytes).map(|i| (i.wrapping_mul(7) % 199) as u8).collect();
+        let key = 0xdead_beef_cafe_f00du64;
+
+        // Roundtrip is byte-exact, file layout is [k_page_bytes, v_page_bytes].
+        let written = tier.spill_bytes(0, key, &k, &v).unwrap();
+        assert_eq!(written, 2 * page_bytes);
+        let path = root.join(format!("page_0_{key:016x}.bin"));
+        assert!(path.exists());
+        assert_eq!(std::fs::read(&path).unwrap(), [k.as_slice(), v.as_slice()].concat());
+        let (k2, v2) = tier.restore_bytes(0, key, page_bytes).unwrap().unwrap();
+        assert_eq!(k2, k);
+        assert_eq!(v2, v);
+
+        // Missing key returns Ok(None).
+        assert!(tier.restore_bytes(0, 0, page_bytes).unwrap().is_none());
+
+        // Wrong-length file returns Err.
+        let bad = root.join("page_1_0000000000000001.bin");
+        std::fs::write(&bad, &k[..page_bytes - 1]).unwrap();
+        assert!(tier.restore_bytes(1, 1, page_bytes).is_err());
+
+        // remove_page deletes cleanly; second removal reports absent.
+        assert!(tier.remove_page(0, key).unwrap());
+        assert!(!path.exists());
+        assert!(!tier.remove_page(0, key).unwrap());
+        assert!(tier.remove_page(1, 1).unwrap());
+        assert!(!bad.exists());
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
