@@ -267,9 +267,9 @@ pub enum PrefillPathStrategy { TokenByToken, Batched }
 impl PrefillPathStrategy {
     pub fn from_env() -> Self {
         match std::env::var("LLMH_PREFILL_PATH").as_deref().map(str::trim) {
-            Ok("batched") | Ok("batch") | Ok("1") => Self::Batched,
             Ok("token") | Ok("token_by_token") | Ok("0") => Self::TokenByToken,
-            _ => Self::TokenByToken, // default conserva paridade/compat
+            Ok("batched") | Ok("batch") | Ok("1") => Self::Batched,
+            _ => Self::Batched, // default: batched (menor TTFT); 0/token força legado
         }
     }
     pub fn as_str(self) -> &'static str { match self { Self::TokenByToken => "token", Self::Batched => "batched" } }
