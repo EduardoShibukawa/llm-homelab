@@ -112,6 +112,15 @@ pub struct BatchSlotPool {
     pub ple_histories: Vec<[i64; PLE_CONTEXT_LEN]>,
     pub positions: Vec<u32>,
     pub memory_bytes: usize,
+    /// Paged-KV scaffold (audit #2.1 / paged_kv wiring): allocator+tables per
+    /// (slot,qsa_layer) when `LLMH_PAGED_KV=1`. Not yet used by attention kernels.
+    pub(crate) paged_kv: Option<PagedKvPoolState>,
+}
+
+#[derive(Debug)]
+pub(crate) struct PagedKvPoolState {
+    pub allocator: crate::paged_kv::PageAllocator,
+    pub tables: Vec<Vec<crate::paged_kv::SequencePageTable>>, // [slot][qsa_layer]
 }
 
 impl BatchSlotPool {
@@ -173,6 +182,25 @@ impl BatchSlotPool {
             None
         };
 
+        let paged_kv = if crate::paged_kv::paged_kv_enabled() {
+            let pages_per = cap_tokens.div_ceil(crate::paged_kv::PAGE_TOKENS);
+            let total_pages = num_slots * qsa_layers.len() * pages_per;
+            let allocator = crate::paged_kv::PageAllocator::new(total_pages.max(1));
+            let tables = (0..num_slots)
+                .map(|_| (0..qsa_layers.len()).map(|_| crate::paged_kv::SequencePageTable::new()).collect())
+                .collect();
+            eprintln!(
+                "batch_slot_pool: paged_kv scaffold enabled slots={} qsa_layers={} pages_per={} total_pages={}",
+                num_slots,
+                qsa_layers.len(),
+                pages_per,
+                total_pages
+            );
+            Some(PagedKvPoolState { allocator, tables })
+        } else {
+            None
+        };
+
         Ok(Self {
             _arena: arena,
             num_slots,
@@ -189,6 +217,7 @@ impl BatchSlotPool {
             ple_histories: vec![[-1i64; PLE_CONTEXT_LEN]; num_slots],
             positions: vec![0u32; num_slots],
             memory_bytes: mem,
+            paged_kv,
         })
     }
 
