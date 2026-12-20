@@ -156,6 +156,12 @@ pub trait ChatCodec: Send + Sync {
         bail!("this chat codec does not support tool-call parsing")
     }
 
+    /// Optional end offset (exclusive) of a leading `system` prompt block inside
+    /// `prompt_ids`, used to checkpoint shared multi-agent prefixes automatically.
+    fn system_prefix_end(&self, _request: &ChatCompletionRequest, _prompt_ids: &[u32]) -> Option<usize> {
+        None
+    }
+
     /// Decode a complete ID span, joining split UTF-8 bytes before validation.
     fn decode_tokens(&self, ids: &[u32]) -> Result<String> {
         let mut bytes = Vec::new();
@@ -241,6 +247,38 @@ impl ChatCodec for HfChatEncoder {
             .map_err(|e| anyhow::anyhow!("{e}"))?;
         Ok(enc.get_ids().to_vec())
     }
+    fn system_prefix_end(&self, request: &ChatCompletionRequest, prompt_ids: &[u32]) -> Option<usize> {
+        detect_system_prefix_end(request, prompt_ids, self.eos?)
+    }
+}
+
+/// Returns the exclusive token index right after the leading `<|im_end|>` token
+/// of the first non-trivial `system` block when followed by more messages.
+fn detect_system_prefix_end(
+    request: &ChatCompletionRequest,
+    prompt_ids: &[u32],
+    im_end_id: u32,
+) -> Option<usize> {
+    if request.messages.len() < 2 || request.messages[0].role != "system" {
+        return None;
+    }
+    let mut ends = prompt_ids
+        .iter()
+        .enumerate()
+        .filter(|&(_, &id)| id == im_end_id)
+        .map(|(pos, _)| pos + 1);
+    let first = ends.next()?;
+    let end = if first < 64 {
+        // Qwen4 chat template may prepend a short control/thinking preamble block.
+        ends.next().unwrap_or(first)
+    } else {
+        first
+    };
+    if end < prompt_ids.len() {
+        Some(end)
+    } else {
+        None
+    }
 }
 
 pub fn chat_codec_from_pack(pack_dir: &Path, manifest_path: &Path) -> Result<std::sync::Arc<dyn ChatCodec>> {
@@ -276,6 +314,10 @@ impl ChatCodec for Qwen4ChatEncoder {
             );
         }
         Ok(ids)
+    }
+
+    fn system_prefix_end(&self, request: &ChatCompletionRequest, prompt_ids: &[u32]) -> Option<usize> {
+        detect_system_prefix_end(request, prompt_ids, 248_046)
     }
 
     fn decode_token(&self, token: u32) -> Result<Vec<u8>> {
@@ -715,6 +757,11 @@ async fn chat_completions(
     let reasoning_content_enabled = policy.enabled;
     let mut splitter = ThinkingSplitter::new(&policy, &prompt_ids);
     let registration = state.thinking.register(prompt_ids.clone(), &policy);
+    let prefix_checkpoint_len = if vision_input.is_none() {
+        state.codec.system_prefix_end(&request, &prompt_ids)
+    } else {
+        None
+    };
     let mut receiver = match state.engine.try_generate(GenerationRequest {
         prompt_ids,
         max_tokens: {
@@ -727,6 +774,7 @@ async fn chat_completions(
         stop_token_ids: state.stop_token_ids.clone(),
         codec: Arc::clone(&state.codec),
         vision: vision_input,
+        prefix_checkpoint_len,
     }) {
         Ok(receiver) => receiver,
         Err(error) => {

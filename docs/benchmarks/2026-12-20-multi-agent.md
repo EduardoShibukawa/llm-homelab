@@ -78,6 +78,20 @@ Added multi-agent concurrent serving on top of the tuned single-user Metal engin
 
 *(Prime wave of 8 cold 835-token prompts with `max_tokens=32`: `9.90 s`, `0` 429s, `256` tokens.)*
 
+#### C. Turn-1 Shared System-Prompt Checkpointing (`store_system` + `extend_hit`, `n = 8` brand-new agents)
+
+Eight **distinct** first-turn requests sharing an `810`-token `system` prompt (`delta = 28` unique user tokens per agent, `max_tokens = 64`, `temperature = 0.0`, `enable_thinking = false`):
+
+| Mode | OK | 429 | Wall | Total Tokens | Agg Tok/s | Latency p50 | Latency p95 | Swap Delta |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `LLMH_PREFIX_CACHE=off` | 8 | 0 | `11.33–11.59 s` | 381 | `32.9–33.6` | `6,864–7,299 ms` | `11,318–11,590 ms` | `0.0 MB` |
+| `LLMH_PREFIX_CACHE=exact` (`store_system`) | 8 | 0 | **`9.47–9.54 s`** | 382 | **`40.1–40.3`** | **`6,260–6,363 ms`** | **`9,470–9,536 ms`** | **`0.0 MB`** |
+
+- Agent 0 checkpoints the leading `system` block (`prefix_tokens=810`, `78.9 MB`, skipping the 12-token Qwen4 control preamble via `detect_system_prefix_end`).
+- Agents 1–7 all hit `extend_hit` (`delta_tokens=28`, `prefill_ms = 452–480 ms` vs `~774 ms` cold).
+- **Speedup**: **`1.20–1.21×` faster end-to-end** on an `810`-token system prompt (savings scale linearly with system/repo prompt length).
+- Note on text parity: `OFF` vs `ON` are both coherent and semantically equivalent, with minor wording differences because `delta=28 < MIN_BATCH_ROWS (128)` runs serial `prefill_continue` (different GEMM rounding order than batched `prefill(838)`).
+
 ---
 
 ## Analysis & Next Steps (True Continuous Batching)

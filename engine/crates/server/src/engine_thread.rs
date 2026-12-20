@@ -316,6 +316,7 @@ pub struct GenerationRequest {
     pub stop_token_ids: BTreeSet<u32>,
     pub codec: Arc<dyn ChatCodec>,
     pub vision: Option<VisionInput>,
+    pub prefix_checkpoint_len: Option<usize>,
 }
 
 #[derive(Debug, Error)]
@@ -770,9 +771,12 @@ fn capture_spec_snapshot(
     Some((snap, bytes, has_kv))
 }
 
+const MIN_SYSTEM_CHECKPOINT_TOKENS: usize = 64;
+
 fn prefill_with_cache<E: LmEngine + ?Sized>(
     engine: &mut E,
     prompt_ids: &[u32],
+    prefix_checkpoint_len: Option<usize>,
     cache: &mut PrefixCache,
 ) -> Result<Vec<f32>> {
     let policy = PrefixCachePolicy::from_env();
@@ -825,7 +829,33 @@ fn prefill_with_cache<E: LmEngine + ?Sized>(
     }
     engine.reset();
     let prefill_started = std::time::Instant::now();
-    let logits = engine.prefill(prompt_ids)?;
+    let logits = if policy == PrefixCachePolicy::Exact
+        && cache.use_full_snapshots()
+        && let Some(cp_len) = prefix_checkpoint_len
+        && (MIN_SYSTEM_CHECKPOINT_TOKENS..prompt_ids.len()).contains(&cp_len)
+    {
+        let sys_logits = engine.prefill(&prompt_ids[..cp_len])?;
+        if let Some((snapshot, byte_size, has_kv)) = capture_lm_snapshot(engine, cache)
+            && has_kv
+        {
+            cache.store_after_reset(PrefixCacheSlot {
+                prompt_ids: prompt_ids[..cp_len].to_vec(),
+                logits: sys_logits,
+                snapshot,
+                byte_size,
+                has_kv,
+                last_used: 0,
+            });
+            eprintln!(
+                "ttft_prof: prefix_cache=store_system prefix_tokens={cp_len} slots={} cache_mb={:.1}",
+                cache.slots.len(),
+                cache.total_bytes as f64 / (1024.0 * 1024.0)
+            );
+        }
+        engine.prefill_continue(&prompt_ids[cp_len..])?
+    } else {
+        engine.prefill(prompt_ids)?
+    };
     eprintln!("ttft_prof: prefill_ms={:.2} prompt_tokens={}", prefill_started.elapsed().as_secs_f64()*1000.0, prompt_ids.len());
     if policy == PrefixCachePolicy::Exact {
         if let Some((snapshot, byte_size, has_kv)) = capture_lm_snapshot(engine, cache) {
@@ -873,7 +903,7 @@ fn generate(
         );
         l
     } else {
-        prefill_with_cache(engine, &request.prompt_ids, prefix_cache)?
+        prefill_with_cache(engine, &request.prompt_ids, request.prefix_checkpoint_len, prefix_cache)?
     };
     let prompt_tokens: Vec<usize> = request
         .prompt_ids
@@ -986,10 +1016,11 @@ fn generate_spec(
     let request_started = std::time::Instant::now();
     let policy_cache = PrefixCachePolicy::from_env();
     eprintln!(
-        "ttft_prof: prefix_cache_policy={:?} slots={} cache_mb={:.1}",
+        "ttft_prof: prefix_cache_policy={:?} slots={} cache_mb={:.1} cp_len={:?}",
         policy_cache,
         prefix_cache.slots.len(),
-        prefix_cache.total_bytes as f64 / (1024.0 * 1024.0)
+        prefix_cache.total_bytes as f64 / (1024.0 * 1024.0),
+        request.prefix_checkpoint_len
     );
 
     let logits = match try_spec_prefix_cache_hit(engine, &request.prompt_ids, prefix_cache, policy_cache)? {
@@ -997,7 +1028,33 @@ fn generate_spec(
         None => {
             engine.reset();
             let prefill_started = std::time::Instant::now();
-            let l = engine.prefill(&request.prompt_ids)?;
+            let l = if policy_cache == PrefixCachePolicy::Exact
+                && prefix_cache.use_full_snapshots()
+                && let Some(cp_len) = request.prefix_checkpoint_len
+                && (MIN_SYSTEM_CHECKPOINT_TOKENS..request.prompt_ids.len()).contains(&cp_len)
+            {
+                let sys_logits = engine.prefill(&request.prompt_ids[..cp_len])?;
+                if let Some((snapshot, byte_size, has_kv)) = capture_spec_snapshot(engine, prefix_cache)
+                    && has_kv
+                {
+                    prefix_cache.store_after_reset(PrefixCacheSlot {
+                        prompt_ids: request.prompt_ids[..cp_len].to_vec(),
+                        logits: sys_logits,
+                        snapshot,
+                        byte_size,
+                        has_kv,
+                        last_used: 0,
+                    });
+                    eprintln!(
+                        "ttft_prof: prefix_cache=store_system prefix_tokens={cp_len} slots={} cache_mb={:.1}",
+                        prefix_cache.slots.len(),
+                        prefix_cache.total_bytes as f64 / (1024.0 * 1024.0)
+                    );
+                }
+                engine.spec_prefill_continue(&request.prompt_ids[cp_len..])?
+            } else {
+                engine.prefill(&request.prompt_ids)?
+            };
             eprintln!("ttft_prof: prefill_ms={:.2} prompt_tokens={}", prefill_started.elapsed().as_secs_f64()*1000.0, request.prompt_ids.len());
             if policy_cache == PrefixCachePolicy::Exact {
                 if let Some((snapshot, byte_size, has_kv)) = capture_spec_snapshot(engine, prefix_cache) {
@@ -1236,6 +1293,7 @@ mod context_cap_tests {
                 stop_token_ids: std::collections::BTreeSet::new(),
                 codec: std::sync::Arc::clone(&codec),
                 vision: None,
+                prefix_checkpoint_len: None,
             };
             let rx = handle.try_generate(req).expect("queued request should be accepted");
             rxs.push((i, rx));
