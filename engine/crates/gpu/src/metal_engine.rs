@@ -363,7 +363,12 @@ impl MetalEngine {
                     Attention::Qsa({
                         let mut block = BlkQsa::open(&ctx, &gpu_pack, layer, qsa_cap)
                             .with_context(|| format!("open layer {layer} QSA"))?;
-                        if qsa_indexer_enabled() && !is_hf_qwen35 {
+                        let has_indexer = gpu_pack
+                            .tensor(&format!(
+                                "language_model.model.layers.{layer}.self_attn.indexer.index_qk_proj.weight"
+                            ))
+                            .is_some();
+                        if qsa_indexer_enabled() && has_indexer {
                             let top_k = model::qsa_indexer::IndexerConfig::default().block_topk();
                             if legacy_indexer_prefill {
                                 block.attach_indexer(
@@ -3218,13 +3223,11 @@ mod tests {
     #[test]
     fn detects_hf_qwen4_moe_profile() {
         let mut cfg = model::config::ModelConfig::default();
-        assert!(!is_hf_qwen4_moe(&cfg));
+        assert!(!is_hf_qwen35_moe(&cfg));
         cfg.model_type = Some("qwen4_moe".to_string());
-        assert!(is_hf_qwen4_moe(&cfg));
-        assert!(is_hf_qwen35_moe(&cfg)); // generic HF moe detector also accepts qwen4_moe
+        assert!(is_hf_qwen35_moe(&cfg));
         let mut cfg2 = model::config::ModelConfig::default();
         cfg2.architectures = Some(vec!["Qwen4MoeForCausalLM".to_string()]);
-        assert!(is_hf_qwen4_moe(&cfg2));
         assert!(is_hf_qwen35_moe(&cfg2));
     }
 
