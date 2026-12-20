@@ -122,6 +122,8 @@ def main() -> None:
             'per_run': results,
         }
         print('SUMMARY ' + json.dumps(summary), flush=True)
+        with open(f'/tmp/ab_ttft_{args.label}.summary.json','w') as sf:
+            json.dump(summary, sf, indent=2)
     finally:
         if proc is not None and proc.poll() is None:
             try:
