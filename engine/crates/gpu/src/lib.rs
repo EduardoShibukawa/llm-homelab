@@ -74,6 +74,7 @@ pub mod prefill;
 pub mod spec;
 pub mod batch_engine;
 pub mod batch_slots;
+pub mod batch_spec;
 pub mod paged_kv;
 pub mod kv_quant;
 pub mod verify;
