@@ -124,6 +124,25 @@ pub(crate) struct PagedKvPoolState {
     pub tables: Vec<Vec<crate::paged_kv::SequencePageTable>>, // [slot][qsa_layer]
     pub page_table_bufs: Vec<Vec<BufView>>, // [slot][qsa_layer], u32 page ids
     pub layers: Vec<crate::paged_kv::PagedKvLayer>, // [qsa_layer]
+    /// int8 paged-KV storage per qsa_layer (audit #5), populated when
+    /// `LLMH_KV_DTYPE=int8`; empty for the default bf16 path, in which case
+    /// `layers` is populated instead.
+    pub int8_layers: Vec<crate::paged_kv::PagedKvInt8Layer>, // [qsa_layer]
+}
+
+/// Decode little-endian BF16 bytes into f32 (exact: shift the 16-bit pattern
+/// into the top half of the f32 word).
+fn bf16_bytes_to_f32(bytes: &[u8]) -> Vec<f32> {
+    bytes
+        .chunks_exact(2)
+        .map(|b| f32::from_bits((u16::from_le_bytes([b[0], b[1]]) as u32) << 16))
+        .collect()
+}
+
+/// Reinterpret `i8` quants as raw bytes for opaque GPU storage
+/// (`-128..=127` ↔ `0..=255`, two's complement, matching the Metal kernels).
+fn i8_as_bytes(data: &[i8]) -> Vec<u8> {
+    data.iter().map(|&x| x as u8).collect()
 }
 
 impl PagedKvPoolState {
@@ -216,23 +235,37 @@ impl BatchSlotPool {
                 }
                 page_table_bufs.push(bufs);
             }
-            let mut layers = Vec::with_capacity(qsa_layers.len());
-            for _ in 0..qsa_layers.len() {
-                layers.push(crate::paged_kv::PagedKvLayer::new(
-                    &mut arena,
-                    total_pages.max(1),
-                    QSA_KV_HEADS,
-                    QSA_HEAD_DIM,
-                )?);
+            let use_int8 = crate::config::kv_dtype() == crate::config::KvDtype::Int8;
+            let mut layers = Vec::new();
+            let mut int8_layers = Vec::new();
+            if use_int8 {
+                for _ in 0..qsa_layers.len() {
+                    int8_layers.push(crate::paged_kv::PagedKvInt8Layer::new(
+                        &mut arena,
+                        total_pages.max(1),
+                        QSA_KV_HEADS,
+                        QSA_HEAD_DIM,
+                    )?);
+                }
+            } else {
+                for _ in 0..qsa_layers.len() {
+                    layers.push(crate::paged_kv::PagedKvLayer::new(
+                        &mut arena,
+                        total_pages.max(1),
+                        QSA_KV_HEADS,
+                        QSA_HEAD_DIM,
+                    )?);
+                }
             }
             eprintln!(
-                "batch_slot_pool: paged_kv scaffold enabled slots={} qsa_layers={} pages_per={} total_pages={}",
+                "batch_slot_pool: paged_kv scaffold enabled slots={} qsa_layers={} pages_per={} total_pages={} dtype={}",
                 num_slots,
                 qsa_layers.len(),
                 pages_per,
-                total_pages
+                total_pages,
+                if use_int8 { "int8" } else { "bf16" }
             );
-            Some(PagedKvPoolState { allocator, tables, page_table_bufs, layers })
+            Some(PagedKvPoolState { allocator, tables, page_table_bufs, layers, int8_layers })
         } else {
             None
         };
@@ -334,8 +367,11 @@ impl BatchSlotPool {
         // paged read (`LLMH_PAGED_KV_READ=1`) sees the same tokens as the
         // contiguous cache. Only active when `LLMH_PAGED_KV=1` populated the pool.
         if let Some(paged) = self.paged_kv.as_mut() {
-            let row_bytes = QSA_KV_HEADS * QSA_HEAD_DIM * 2;
-            let page_bytes = crate::paged_kv::PAGE_TOKENS * row_bytes;
+            let row_elems = QSA_KV_HEADS * QSA_HEAD_DIM;
+            let row_bytes = row_elems * 2;
+            let page_tokens = crate::paged_kv::PAGE_TOKENS;
+            let groups_per_row = row_elems / crate::kv_quant::KV_INT8_GROUP;
+            let int8_mode = !paged.int8_layers.is_empty();
             for (layer, kv_bytes) in &snap.qsa_kv {
                 if let Some(&idx) = self.qsa_index.get(layer) {
                     let len = snap
@@ -354,21 +390,53 @@ impl BatchSlotPool {
                     );
                     let half = len * row_bytes;
                     let tbl = &paged.tables[slot][idx];
-                    let layer_buf = &mut paged.layers[idx];
-                    let n_pages = len.div_ceil(crate::paged_kv::PAGE_TOKENS);
+                    let n_pages = len.div_ceil(page_tokens);
                     for lp in 0..n_pages {
                         let Some(phys) = tbl.physical_page(lp) else {
                             anyhow::bail!("import_snapshot: missing physical page {lp} for slot {slot} layer {layer}");
                         };
-                        let tok_start = lp * crate::paged_kv::PAGE_TOKENS;
-                        let tok_end = (tok_start + crate::paged_kv::PAGE_TOKENS).min(len);
-                        let copy_bytes = (tok_end - tok_start) * row_bytes;
-                        let dst_base = phys as usize * page_bytes;
-                        let src_base = tok_start * row_bytes;
-                        layer_buf.k_pages.as_bytes_mut()[dst_base..dst_base + copy_bytes]
-                            .copy_from_slice(&kv_bytes[src_base..src_base + copy_bytes]);
-                        layer_buf.v_pages.as_bytes_mut()[dst_base..dst_base + copy_bytes]
-                            .copy_from_slice(&kv_bytes[half + src_base..half + src_base + copy_bytes]);
+                        let tok_start = lp * page_tokens;
+                        let tok_end = (tok_start + page_tokens).min(len);
+                        let tok_count = tok_end - tok_start;
+                        if int8_mode {
+                            // Mirror the BF16 snapshot bytes into the int8 paged
+                            // storage: decode each page's K/V row to f32, quantize
+                            // per group of 32 (same math as the runtime append
+                            // kernel) and store the quants + exp2 scales.
+                            let int8_layer = &mut paged.int8_layers[idx];
+                            let page_elems = page_tokens * row_elems;
+                            let page_groups = page_tokens * groups_per_row;
+                            let copy_elems = tok_count * row_elems;
+                            let k_src = tok_start * row_bytes;
+                            for (src_off, pages, scales) in [
+                                (k_src, &mut int8_layer.k_pages, &mut int8_layer.k_scales),
+                                (
+                                    half + k_src,
+                                    &mut int8_layer.v_pages,
+                                    &mut int8_layer.v_scales,
+                                ),
+                            ] {
+                                let f32s =
+                                    bf16_bytes_to_f32(&kv_bytes[src_off..src_off + copy_elems * 2]);
+                                let (quants, exp2) = crate::kv_quant::quantize_i8_group32(&f32s);
+                                let dst = phys as usize * page_elems + tok_start * row_elems;
+                                pages.as_bytes_mut()[dst..dst + copy_elems]
+                                    .copy_from_slice(&i8_as_bytes(&quants));
+                                let s_elems = tok_count * groups_per_row;
+                                let sdst = phys as usize * page_groups + tok_start * groups_per_row;
+                                scales.as_bytes_mut()[sdst..sdst + s_elems]
+                                    .copy_from_slice(&i8_as_bytes(&exp2));
+                            }
+                        } else {
+                            let copy_bytes = tok_count * row_bytes;
+                            let dst_base = phys as usize * page_tokens * row_bytes;
+                            let src_base = tok_start * row_bytes;
+                            let layer_buf = &mut paged.layers[idx];
+                            layer_buf.k_pages.as_bytes_mut()[dst_base..dst_base + copy_bytes]
+                                .copy_from_slice(&kv_bytes[src_base..src_base + copy_bytes]);
+                            layer_buf.v_pages.as_bytes_mut()[dst_base..dst_base + copy_bytes]
+                                .copy_from_slice(&kv_bytes[half + src_base..half + src_base + copy_bytes]);
+                        }
                     }
                 }
             }
@@ -614,6 +682,7 @@ impl BatchEngine {
             blk_gdn::REC_KERNEL_SOURCE,
             batch_slots::KERNEL_SOURCE,
             crate::paged_kv::PAGED_KV_KERNEL_SOURCE,
+            crate::paged_kv::PAGED_KV_I8_KERNEL_SOURCE,
         ] {
             let body = src
                 .replace("#include <metal_stdlib>", "")
@@ -965,14 +1034,25 @@ impl BatchEngine {
                         k_row.rebind(qsa_kpost_v.offset() + row * kv_elems * 4, kv_elems, 4);
                         let mut v_row = qsa_v_v.clone();
                         v_row.rebind(qsa_v_v.offset() + row * kv_elems * 4, kv_elems, 4);
-                        paged.layers[qidx].append(
-                            &mut rec,
-                            &k_row,
-                            &v_row,
-                            &paged.page_table_bufs[slot][qidx],
-                            pos,
-                            1,
-                        )?;
+                        if !paged.int8_layers.is_empty() {
+                            paged.int8_layers[qidx].append(
+                                &mut rec,
+                                &k_row,
+                                &v_row,
+                                &paged.page_table_bufs[slot][qidx],
+                                pos,
+                                1,
+                            )?;
+                        } else {
+                            paged.layers[qidx].append(
+                                &mut rec,
+                                &k_row,
+                                &v_row,
+                                &paged.page_table_bufs[slot][qidx],
+                                pos,
+                                1,
+                            )?;
+                        }
                     }
                 }
                 // Attention read path: paged (`LLMH_PAGED_KV_READ=1`, requires
@@ -989,15 +1069,27 @@ impl BatchEngine {
                         q_row.rebind(qsa_qpost_v.offset() + row * q_elems * 4, q_elems, 4);
                         let mut att_row = qsa_att_v.clone();
                         att_row.rebind(qsa_att_v.offset() + row * q_elems * 4, q_elems, 4);
-                        paged.layers[qidx].sdpa_vector(
-                            &mut rec,
-                            &q_row,
-                            &att_row,
-                            &paged.page_table_bufs[slot][qidx],
-                            QSA_HEADS,
-                            kv_len,
-                            qsa_scale,
-                        )?;
+                        if !paged.int8_layers.is_empty() {
+                            paged.int8_layers[qidx].sdpa_vector(
+                                &mut rec,
+                                &q_row,
+                                &att_row,
+                                &paged.page_table_bufs[slot][qidx],
+                                QSA_HEADS,
+                                kv_len,
+                                qsa_scale,
+                            )?;
+                        } else {
+                            paged.layers[qidx].sdpa_vector(
+                                &mut rec,
+                                &q_row,
+                                &att_row,
+                                &paged.page_table_bufs[slot][qidx],
+                                QSA_HEADS,
+                                kv_len,
+                                qsa_scale,
+                            )?;
+                        }
                     }
                 } else {
                     batch_slots::sdpa_vector(
