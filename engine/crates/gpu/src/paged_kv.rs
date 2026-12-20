@@ -63,6 +63,20 @@ pub fn paged_kv_enabled() -> bool {
     std::env::var("LLMH_PAGED_KV").is_ok_and(|v| v == "1" || v.eq_ignore_ascii_case("true"))
 }
 
+/// Pure parser for the `LLMH_PAGED_KV_READ` toggle: accepts `1`, `true`, `on`
+/// (case-insensitive, whitespace-trimmed); everything else is off.
+pub fn parse_paged_kv_read(raw: Option<&str>) -> bool {
+    matches!(
+        raw.map(|s| s.trim().to_ascii_lowercase()).as_deref(),
+        Some("1") | Some("true") | Some("on")
+    )
+}
+
+/// Read `LLMH_PAGED_KV_READ=1` feature flag (default off).
+pub fn paged_kv_read_enabled() -> bool {
+    parse_paged_kv_read(std::env::var("LLMH_PAGED_KV_READ").ok().as_deref())
+}
+
 /// Physical page identifier inside a [`PagedKvPool`].
 pub type PageId = u32;
 
@@ -384,6 +398,20 @@ pub fn compile_source_into(ctx: &MetalContext) -> Result<backend::PipelineCache>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parse_paged_kv_read_toggle() {
+        assert!(!parse_paged_kv_read(None));
+        assert!(!parse_paged_kv_read(Some("")));
+        assert!(!parse_paged_kv_read(Some("0")));
+        assert!(parse_paged_kv_read(Some("1")));
+        assert!(parse_paged_kv_read(Some("true")));
+        assert!(parse_paged_kv_read(Some("on")));
+        assert!(!parse_paged_kv_read(Some(" off ")));
+        // Case-insensitive and whitespace-trimmed.
+        assert!(parse_paged_kv_read(Some("TRUE")));
+        assert!(parse_paged_kv_read(Some(" On ")));
+    }
 
     #[test]
     fn effective_cap_respects_budget_and_model_max() {

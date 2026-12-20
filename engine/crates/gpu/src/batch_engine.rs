@@ -112,9 +112,10 @@ pub struct BatchSlotPool {
     pub ple_histories: Vec<[i64; PLE_CONTEXT_LEN]>,
     pub positions: Vec<u32>,
     pub memory_bytes: usize,
-    /// Paged-KV scaffold (audit #2.1 / paged_kv wiring): allocator+tables per
+    /// Paged-KV pool (audit #2.1 / paged_kv wiring): allocator+tables per
     /// (slot,qsa_layer) when `LLMH_PAGED_KV=1`. Dual-written every decode step;
-    /// attention kernels still read the contiguous caches (source of truth).
+    /// attention reads the contiguous cache by default, or the physical pages
+    /// when `LLMH_PAGED_KV_READ=1` (see `paged_kv::paged_kv_read_enabled`).
     pub(crate) paged_kv: Option<PagedKvPoolState>,
 }
 
@@ -329,6 +330,49 @@ impl BatchSlotPool {
         self.paged_release_slot(slot);
         self.positions[slot] = snap.prompt_len as u32;
         self.paged_sync_len(slot, snap.prompt_len)?;
+        // Mirror imported QSA K/V bytes into the slot's physical pages so a
+        // paged read (`LLMH_PAGED_KV_READ=1`) sees the same tokens as the
+        // contiguous cache. Only active when `LLMH_PAGED_KV=1` populated the pool.
+        if let Some(paged) = self.paged_kv.as_mut() {
+            let row_bytes = QSA_KV_HEADS * QSA_HEAD_DIM * 2;
+            let page_bytes = crate::paged_kv::PAGE_TOKENS * row_bytes;
+            for (layer, kv_bytes) in &snap.qsa_kv {
+                if let Some(&idx) = self.qsa_index.get(layer) {
+                    let len = snap
+                        .qsa_lens
+                        .iter()
+                        .find(|(l, _)| l == layer)
+                        .map(|(_, l)| *l)
+                        .unwrap_or(0);
+                    if len == 0 {
+                        continue;
+                    }
+                    ensure!(
+                        len <= snap.prompt_len,
+                        "import_snapshot: qsa layer {layer} len {len} > prompt_len {}",
+                        snap.prompt_len
+                    );
+                    let half = len * row_bytes;
+                    let tbl = &paged.tables[slot][idx];
+                    let layer_buf = &mut paged.layers[idx];
+                    let n_pages = len.div_ceil(crate::paged_kv::PAGE_TOKENS);
+                    for lp in 0..n_pages {
+                        let Some(phys) = tbl.physical_page(lp) else {
+                            anyhow::bail!("import_snapshot: missing physical page {lp} for slot {slot} layer {layer}");
+                        };
+                        let tok_start = lp * crate::paged_kv::PAGE_TOKENS;
+                        let tok_end = (tok_start + crate::paged_kv::PAGE_TOKENS).min(len);
+                        let copy_bytes = (tok_end - tok_start) * row_bytes;
+                        let dst_base = phys as usize * page_bytes;
+                        let src_base = tok_start * row_bytes;
+                        layer_buf.k_pages.as_bytes_mut()[dst_base..dst_base + copy_bytes]
+                            .copy_from_slice(&kv_bytes[src_base..src_base + copy_bytes]);
+                        layer_buf.v_pages.as_bytes_mut()[dst_base..dst_base + copy_bytes]
+                            .copy_from_slice(&kv_bytes[half + src_base..half + src_base + copy_bytes]);
+                    }
+                }
+            }
+        }
         Ok(())
     }
 
@@ -931,20 +975,46 @@ impl BatchEngine {
                         )?;
                     }
                 }
-                batch_slots::sdpa_vector(
-                    &mut rec,
-                    &qsa_qpost_v,
-                    &pool.qsa_kcache[qidx],
-                    &pool.qsa_vcache[qidx],
-                    &qsa_att_v,
-                    &slots_v,
-                    &pos_v,
-                    QSA_HEADS,
-                    QSA_KV_HEADS,
-                    pool.cap_tokens,
-                    qsa_scale,
-                    rows,
-                )?;
+                // Attention read path: paged (`LLMH_PAGED_KV_READ=1`, requires
+                // `LLMH_PAGED_KV=1` so the pool exists) or the default
+                // contiguous-cache read. Both read the dual-written K/V.
+                if crate::paged_kv::paged_kv_read_enabled()
+                    && let Some(paged) = pool.paged_kv.as_ref()
+                {
+                    let q_elems = QSA_HEADS * QSA_HEAD_DIM;
+                    for (row, &s) in slot_ids.iter().enumerate() {
+                        let slot = s as usize;
+                        let kv_len = pool.positions[slot] as usize + 1;
+                        let mut q_row = qsa_qpost_v.clone();
+                        q_row.rebind(qsa_qpost_v.offset() + row * q_elems * 4, q_elems, 4);
+                        let mut att_row = qsa_att_v.clone();
+                        att_row.rebind(qsa_att_v.offset() + row * q_elems * 4, q_elems, 4);
+                        paged.layers[qidx].sdpa_vector(
+                            &mut rec,
+                            &q_row,
+                            &att_row,
+                            &paged.page_table_bufs[slot][qidx],
+                            QSA_HEADS,
+                            kv_len,
+                            qsa_scale,
+                        )?;
+                    }
+                } else {
+                    batch_slots::sdpa_vector(
+                        &mut rec,
+                        &qsa_qpost_v,
+                        &pool.qsa_kcache[qidx],
+                        &pool.qsa_vcache[qidx],
+                        &qsa_att_v,
+                        &slots_v,
+                        &pos_v,
+                        QSA_HEADS,
+                        QSA_KV_HEADS,
+                        pool.cap_tokens,
+                        qsa_scale,
+                        rows,
+                    )?;
+                }
                 k_attn::qsa_output_gate(&mut rec, &qsa_att_v, &qsa_gate_v, &qsa_att_v)?;
                 dispatch_qmv_wide(&mut rec, &qw.o_proj, &qsa_att_v, &block_out_v, rows)?;
             }
