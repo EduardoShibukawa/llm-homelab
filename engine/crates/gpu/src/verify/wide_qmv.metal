@@ -78,52 +78,114 @@ METAL_FUNC void v14_qmv_wide_q4_impl(
     }
 
     for (uint k = 0u; k < in_vec_size; k += BLOCK) {
-        bfloat4 x_bf[VECS][4];
-        float x_sum[VECS];
-        #pragma unroll
-        for (uint v = 0u; v < VECS; ++v) {
-            device const float4* xv4 = reinterpret_cast<device const float4*>(
-                x + size_t(v) * in_vec_size + k + sl * VPT);
-            float sum = 0.0f;
+        if constexpr (VECS <= 4u) {
+            bfloat4 x_bf[VECS][4];
+            float x_sum[VECS];
             #pragma unroll
-            for (uint q = 0u; q < 4u; ++q) {
-                const float4 f = xv4[q];
-                const float a0 = v14_qmv_round_bf16(f.x);
-                const float a1 = v14_qmv_round_bf16(f.y);
-                const float a2 = v14_qmv_round_bf16(f.z);
-                const float a3 = v14_qmv_round_bf16(f.w);
-                const float partial = v14_qmv_round_bf16_barrier(v14_qmv_round_bf16_barrier(v14_qmv_round_bf16_barrier(
-                    a0 + a1) + a2) + a3);
-                sum += partial;
-                x_bf[v][q] = bfloat4(
-                    bfloat(a0),
-                    bfloat(a1 / 16.0f),
-                    bfloat(a2 / 256.0f),
-                    bfloat(a3 / 4096.0f));
-            }
-            x_sum[v] = sum;
-        }
-
-        #pragma unroll
-        for (uint r = 0u; r < ROWS_PER_SG; ++r) {
-            const uint row_n = out_row + r;
-            if (row_n < out_vec_size) {
-                const uint2 wp = *reinterpret_cast<const device uint2*>(wl + size_t(r) * words_per_row);
-                const size_t sb_idx = sb_base + size_t(r) * groups_per_row;
-                const float sc = v14_qmv_bf16_at(scales, sb_idx);
-                const float bi = v14_qmv_bf16_at(biases, sb_idx);
-                const uint h[4] = {
-                    wp.x & 0xFFFFu,
-                    wp.x >> 16u,
-                    wp.y & 0xFFFFu,
-                    wp.y >> 16u,
-                };
+            for (uint v = 0u; v < VECS; ++v) {
+                device const float4* xv4 = reinterpret_cast<device const float4*>(
+                    x + size_t(v) * in_vec_size + k + sl * VPT);
+                float sum = 0.0f;
                 #pragma unroll
-                for (uint v = 0u; v < VECS; ++v) {
+                for (uint q = 0u; q < 4u; ++q) {
+                    const float4 f = xv4[q];
+                    const float a0 = v14_qmv_round_bf16(f.x);
+                    const float a1 = v14_qmv_round_bf16(f.y);
+                    const float a2 = v14_qmv_round_bf16(f.z);
+                    const float a3 = v14_qmv_round_bf16(f.w);
+                    const float partial = v14_qmv_round_bf16_barrier(v14_qmv_round_bf16_barrier(v14_qmv_round_bf16_barrier(
+                        a0 + a1) + a2) + a3);
+                    sum += partial;
+                    x_bf[v][q] = bfloat4(
+                        bfloat(a0),
+                        bfloat(a1 / 16.0f),
+                        bfloat(a2 / 256.0f),
+                        bfloat(a3 / 4096.0f));
+                }
+                x_sum[v] = sum;
+            }
+
+            #pragma unroll
+            for (uint r = 0u; r < ROWS_PER_SG; ++r) {
+                const uint row_n = out_row + r;
+                if (row_n < out_vec_size) {
+                    const uint2 wp = *reinterpret_cast<const device uint2*>(wl + size_t(r) * words_per_row);
+                    const size_t sb_idx = sb_base + size_t(r) * groups_per_row;
+                    const float sc = v14_qmv_bf16_at(scales, sb_idx);
+                    const float bi = v14_qmv_bf16_at(biases, sb_idx);
+                    const uint h[4] = {
+                        wp.x & 0xFFFFu,
+                        wp.x >> 16u,
+                        wp.y & 0xFFFFu,
+                        wp.y >> 16u,
+                    };
+                    #pragma unroll
+                    for (uint v = 0u; v < VECS; ++v) {
+                        float accum = 0.0f;
+                        #pragma unroll
+                        for (uint g = 0u; g < 4u; ++g) {
+                            const bfloat4 xv = x_bf[v][g];
+                            const uint packed = h[g];
+                            const float p = float(xv.x) * float(packed & 0x000Fu)
+                                          + float(xv.y) * float(packed & 0x00F0u)
+                                          + float(xv.z) * float(packed & 0x0F00u)
+                                          + float(xv.w) * float(packed & 0xF000u);
+                            accum += p;
+                        }
+                        result[r][v] += fma(sc, accum, x_sum[v] * bi);
+                    }
+                }
+            }
+        } else {
+            uint2 wp_r[ROWS_PER_SG];
+            float sc_r[ROWS_PER_SG];
+            float bi_r[ROWS_PER_SG];
+            #pragma unroll
+            for (uint r = 0u; r < ROWS_PER_SG; ++r) {
+                if (out_row + r < out_vec_size) {
+                    wp_r[r] = *reinterpret_cast<const device uint2*>(wl + size_t(r) * words_per_row);
+                    const size_t sb_idx = sb_base + size_t(r) * groups_per_row;
+                    sc_r[r] = v14_qmv_bf16_at(scales, sb_idx);
+                    bi_r[r] = v14_qmv_bf16_at(biases, sb_idx);
+                } else {
+                    wp_r[r] = uint2(0u, 0u);
+                    sc_r[r] = 0.0f;
+                    bi_r[r] = 0.0f;
+                }
+            }
+            for (uint v = 0u; v < VECS; ++v) {
+                device const float4* xv4 = reinterpret_cast<device const float4*>(
+                    x + size_t(v) * in_vec_size + k + sl * VPT);
+                bfloat4 x_bf[4];
+                float x_sum = 0.0f;
+                #pragma unroll
+                for (uint q = 0u; q < 4u; ++q) {
+                    const float4 f = xv4[q];
+                    const float a0 = v14_qmv_round_bf16(f.x);
+                    const float a1 = v14_qmv_round_bf16(f.y);
+                    const float a2 = v14_qmv_round_bf16(f.z);
+                    const float a3 = v14_qmv_round_bf16(f.w);
+                    x_sum += v14_qmv_round_bf16_barrier(v14_qmv_round_bf16_barrier(v14_qmv_round_bf16_barrier(
+                        a0 + a1) + a2) + a3);
+                    x_bf[q] = bfloat4(
+                        bfloat(a0),
+                        bfloat(a1 / 16.0f),
+                        bfloat(a2 / 256.0f),
+                        bfloat(a3 / 4096.0f));
+                }
+                #pragma unroll
+                for (uint r = 0u; r < ROWS_PER_SG; ++r) {
+                    const uint2 wp = wp_r[r];
+                    const uint h[4] = {
+                        wp.x & 0xFFFFu,
+                        wp.x >> 16u,
+                        wp.y & 0xFFFFu,
+                        wp.y >> 16u,
+                    };
                     float accum = 0.0f;
                     #pragma unroll
                     for (uint g = 0u; g < 4u; ++g) {
-                        const bfloat4 xv = x_bf[v][g];
+                        const bfloat4 xv = x_bf[g];
                         const uint packed = h[g];
                         const float p = float(xv.x) * float(packed & 0x000Fu)
                                       + float(xv.y) * float(packed & 0x00F0u)
@@ -131,7 +193,7 @@ METAL_FUNC void v14_qmv_wide_q4_impl(
                                       + float(xv.w) * float(packed & 0xF000u);
                         accum += p;
                     }
-                    result[r][v] += fma(sc, accum, x_sum[v] * bi);
+                    result[r][v] += fma(sc_r[r], accum, x_sum * bi_r[r]);
                 }
             }
         }
@@ -194,47 +256,88 @@ METAL_FUNC void v14_qmv_wide_q8_impl(
     }
 
     for (uint k = 0u; k < in_vec_size; k += BLOCK) {
-        bfloat4 x_bf[VECS][2];
-        float x_sum[VECS];
-        #pragma unroll
-        for (uint v = 0u; v < VECS; ++v) {
-            device const float4* xv4 = reinterpret_cast<device const float4*>(
-                x + size_t(v) * in_vec_size + k + sl * VPT);
-            const float4 f0 = xv4[0];
-            const float4 f1 = xv4[1];
-            const float x0 = v14_qmv_round_bf16(f0.x);
-            const float x1 = v14_qmv_round_bf16(f0.y);
-            const float x2 = v14_qmv_round_bf16(f0.z);
-            const float x3 = v14_qmv_round_bf16(f0.w);
-            const float x4 = v14_qmv_round_bf16(f1.x);
-            const float x5 = v14_qmv_round_bf16(f1.y);
-            const float x6 = v14_qmv_round_bf16(f1.z);
-            const float x7 = v14_qmv_round_bf16(f1.w);
-            float sum = 0.0f;
-            sum += x0; sum += x1; sum += x2; sum += x3;
-            sum += x4; sum += x5; sum += x6; sum += x7;
-            x_sum[v] = sum;
-            x_bf[v][0] = bfloat4(bfloat(x0), bfloat(x1), bfloat(x2), bfloat(x3));
-            x_bf[v][1] = bfloat4(bfloat(x4), bfloat(x5), bfloat(x6), bfloat(x7));
-        }
+        if constexpr (VECS <= 4u) {
+            bfloat4 x_bf[VECS][2];
+            float x_sum[VECS];
+            #pragma unroll
+            for (uint v = 0u; v < VECS; ++v) {
+                device const float4* xv4 = reinterpret_cast<device const float4*>(
+                    x + size_t(v) * in_vec_size + k + sl * VPT);
+                const float4 f0 = xv4[0];
+                const float4 f1 = xv4[1];
+                const float x0 = v14_qmv_round_bf16(f0.x);
+                const float x1 = v14_qmv_round_bf16(f0.y);
+                const float x2 = v14_qmv_round_bf16(f0.z);
+                const float x3 = v14_qmv_round_bf16(f0.w);
+                const float x4 = v14_qmv_round_bf16(f1.x);
+                const float x5 = v14_qmv_round_bf16(f1.y);
+                const float x6 = v14_qmv_round_bf16(f1.z);
+                const float x7 = v14_qmv_round_bf16(f1.w);
+                float sum = 0.0f;
+                sum += x0; sum += x1; sum += x2; sum += x3;
+                sum += x4; sum += x5; sum += x6; sum += x7;
+                x_sum[v] = sum;
+                x_bf[v][0] = bfloat4(bfloat(x0), bfloat(x1), bfloat(x2), bfloat(x3));
+                x_bf[v][1] = bfloat4(bfloat(x4), bfloat(x5), bfloat(x6), bfloat(x7));
+            }
 
-        #pragma unroll
-        for (uint r = 0u; r < ROWS_PER_SG; ++r) {
-            const uint row_n = out_row + r;
-            if (row_n < out_vec_size) {
-                const uint2 wp = *reinterpret_cast<const device uint2*>(wl + size_t(r) * words_per_row);
-                const size_t sb_idx = sb_base + size_t(r) * groups_per_row;
-                const float sc = v14_qmv_bf16_at(scales, sb_idx);
-                const float bi = v14_qmv_bf16_at(biases, sb_idx);
+            #pragma unroll
+            for (uint r = 0u; r < ROWS_PER_SG; ++r) {
+                const uint row_n = out_row + r;
+                if (row_n < out_vec_size) {
+                    const uint2 wp = *reinterpret_cast<const device uint2*>(wl + size_t(r) * words_per_row);
+                    const size_t sb_idx = sb_base + size_t(r) * groups_per_row;
+                    const float sc = v14_qmv_bf16_at(scales, sb_idx);
+                    const float bi = v14_qmv_bf16_at(biases, sb_idx);
+                    #pragma unroll
+                    for (uint v = 0u; v < VECS; ++v) {
+                        const bfloat4 b0 = x_bf[v][0];
+                        const bfloat4 b1 = x_bf[v][1];
+                        const float x_arr[8] = {
+                            float(b0.x), float(b0.y), float(b0.z), float(b0.w),
+                            float(b1.x), float(b1.y), float(b1.z), float(b1.w),
+                        };
+                        result[r][v] += v14_qmv_qdot_q8(wp.x, wp.y, x_arr, sc, bi, x_sum[v]);
+                    }
+                }
+            }
+        } else {
+            uint2 wp_r[ROWS_PER_SG];
+            float sc_r[ROWS_PER_SG];
+            float bi_r[ROWS_PER_SG];
+            #pragma unroll
+            for (uint r = 0u; r < ROWS_PER_SG; ++r) {
+                if (out_row + r < out_vec_size) {
+                    wp_r[r] = *reinterpret_cast<const device uint2*>(wl + size_t(r) * words_per_row);
+                    const size_t sb_idx = sb_base + size_t(r) * groups_per_row;
+                    sc_r[r] = v14_qmv_bf16_at(scales, sb_idx);
+                    bi_r[r] = v14_qmv_bf16_at(biases, sb_idx);
+                } else {
+                    wp_r[r] = uint2(0u, 0u);
+                    sc_r[r] = 0.0f;
+                    bi_r[r] = 0.0f;
+                }
+            }
+            for (uint v = 0u; v < VECS; ++v) {
+                device const float4* xv4 = reinterpret_cast<device const float4*>(
+                    x + size_t(v) * in_vec_size + k + sl * VPT);
+                const float4 f0 = xv4[0];
+                const float4 f1 = xv4[1];
+                const float x0 = v14_qmv_round_bf16(f0.x);
+                const float x1 = v14_qmv_round_bf16(f0.y);
+                const float x2 = v14_qmv_round_bf16(f0.z);
+                const float x3 = v14_qmv_round_bf16(f0.w);
+                const float x4 = v14_qmv_round_bf16(f1.x);
+                const float x5 = v14_qmv_round_bf16(f1.y);
+                const float x6 = v14_qmv_round_bf16(f1.z);
+                const float x7 = v14_qmv_round_bf16(f1.w);
+                float sum = 0.0f;
+                sum += x0; sum += x1; sum += x2; sum += x3;
+                sum += x4; sum += x5; sum += x6; sum += x7;
+                const float x_arr[8] = { x0, x1, x2, x3, x4, x5, x6, x7 };
                 #pragma unroll
-                for (uint v = 0u; v < VECS; ++v) {
-                    const bfloat4 b0 = x_bf[v][0];
-                    const bfloat4 b1 = x_bf[v][1];
-                    const float x_arr[8] = {
-                        float(b0.x), float(b0.y), float(b0.z), float(b0.w),
-                        float(b1.x), float(b1.y), float(b1.z), float(b1.w),
-                    };
-                    result[r][v] += v14_qmv_qdot_q8(wp.x, wp.y, x_arr, sc, bi, x_sum[v]);
+                for (uint r = 0u; r < ROWS_PER_SG; ++r) {
+                    result[r][v] += v14_qmv_qdot_q8(wp_r[r].x, wp_r[r].y, x_arr, sc_r[r], bi_r[r], sum);
                 }
             }
         }

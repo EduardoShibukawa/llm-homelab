@@ -83,10 +83,32 @@ Identical prompt workload (`"Explain concisely how Metal unified memory reduces 
 
 - **Takeaway (`B=4` vs `B=8`)**: `B=8` runs cleanly with zero `NaN` and zero swap in `824.8 MB`, but on high-collision prompts `B=4` (`105.4 agg tok/s`, `p95=9.71s`) outperforms `B=8` (`93.3 agg tok/s`, `p95=21.95s`) because tiling `n_active > 4` into two chunks re-reads expert weights twice, and `m8` `qmv_wide` has higher register pressure than `m4`. A register-light single-pass `v14_moe_down_n<5..8>` kernel (fewer `ROWS_PER_SG`) is the clear next step for `B=8` peak throughput.
 
+### Optimization: Eliminating the `B=5..8` Register-Spill Cliff (`lowreg` MoE + Streaming `wide_qmv`)
+1. **`v14_moe_gate_up_lowreg` & `v14_moe_down_lowreg`** ([verify.metal](file:///Users/shibuka/Projetos/llm-homelab/engine/crates/gpu/src/verify/verify.metal)): replaced the `2×` weight-reread outer tiling for `n_active ∈ {5..=8}` with a **single-pass** kernel that loads `wp, sc, bi` once per `k`-block and streams `x` one active entry at a time.
+2. **Zero-spill `wide_qmv` for `VECS > 4`** ([wide_qmv.metal](file:///Users/shibuka/Projetos/llm-homelab/engine/crates/gpu/src/verify/wide_qmv.metal)): specialized `if constexpr (VECS <= 4u)` vs `else` in both `v14_qmv_wide_q4_impl` and `v14_qmv_wide_q8_impl` so `VECS ∈ {5..=8}` loads `wp, sc, bi` once and streams `v` one-by-one (eliminating `x_bf[VECS][4]` thread-local DRAM spill; confirmed by `LLMH_VERIFY_QMV_RPS={1,2,4,8}` sweep where `rps=1` had jumped to `136.9 ms/step` before the fix and dropped to `52.0 ms/step` after). `VECS <= 4` stays 100% untouched.
+
+### Jitter-Free Pure Decode Scaling (`batch_engine_b8_scaling`, `8×512 = 584.8 MB`, 40 steps, `PLE ON`)
+
+| Workload | `B` | Before (`bd22b5f` tiled) | After (`lowreg` + zero-spill `wide_qmv`) | Speedup |
+|---|---:|---:|---:|---:|
+| `divergent` | 2 | `18.21 ms` (`109.8 agg`) | `18.02 ms` (`111.0 agg`) | `+1.1%` |
+| `divergent` | 3 | `21.05 ms` (`142.5 agg`) | `21.25 ms` (`141.2 agg`) | `—` |
+| `divergent` | 4 | `25.41 ms` (`157.4 agg`) | `25.20 ms` (`158.7 agg`) | `+0.8%` |
+| `divergent` | **6** | `53.86 ms` (`111.4 agg`) | **`36.70 ms` (`163.5 agg`)** | **`+46.8%`** |
+| `divergent` | **8** | `57.54 ms` (`139.0 agg`) | **`47.01 ms` (`170.2 agg`)** | **`+22.4%`** |
+| `same_prompt` | 2 | `16.98 ms` (`117.8 agg`) | `16.93 ms` (`118.1 agg`) | `+0.3%` |
+| `same_prompt` | 3 | `19.90 ms` (`150.8 agg`) | `19.83 ms` (`151.3 agg`) | `+0.3%` |
+| `same_prompt` | 4 | `24.81 ms` (`161.2 agg`) | `24.90 ms` (`160.6 agg`) | `—` |
+| `same_prompt` | **6** | `49.34 ms` (`121.6 agg`) | **`35.47 ms` (`169.2 agg`)** | **`+39.1%`** |
+| `same_prompt` | **8** | `55.95 ms` (`143.0 agg`) | **`45.91 ms` (`174.3 agg`)** | **`+21.9%`** |
+
+- Scaling is now **strictly monotonic from `B=1` (`65.8 tok/s` AR) → `B=8` (`174.3 agg tok/s`, `2.65×` vs AR)**!
+- `batch_engine_parity_and_throughput` still passes `4/4` top-1 exact (`220/220/16/13350`), and HTTP E2E `sample[0]` / `sample[7]` are 100% coherent with `swap_delta = 0.0 MB`.
+
 ---
 
 ## Remaining Work for Future Passes
 
-1. **Single-pass register-light `v14_moe_*_n<5..8>`** to eliminate the double weight-read when `> 4` agents collide on one expert in `B=8`.
+1. **Batched speculative decoding (MTP `depth=1..2` on top of `BatchEngine`)** — combines `B`-slot batching with speculative acceptance for `200–300+ agg tok/s`.
 2. **Sparse indexer slot-indexing** for `> 2048` ctx per slot (`k_batch_index_*` + `k_batch_attn_sparse_2pass`).
 3. **Overlap / reduce prefill cost** when admitting new agents into a running batch wave.

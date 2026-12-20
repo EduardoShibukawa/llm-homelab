@@ -168,3 +168,74 @@ fn batch_engine_parity_and_throughput() {
         );
     }
 }
+
+#[test]
+#[ignore]
+fn batch_engine_b8_scaling() {
+    let pack_dir = std::env::var("SMOKE_PACK")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| {
+            let home = std::env::var("HOME").expect("HOME");
+            PathBuf::from(home).join(".cache/llm-homelab/qwen4-hf-q4pack")
+        });
+    assert!(pack_dir.exists(), "pack dir not found: {}", pack_dir.display());
+
+    let mut engine = MetalEngine::open(&pack_dir).expect("MetalEngine::open");
+    let (mut batch, mut pool) = engine.open_batch_engine(8, 512).expect("open_batch_engine");
+    println!(
+        "BatchSlotPool(B=8): slots={} cap={} mem={:.1} MB",
+        pool.num_slots,
+        pool.cap_tokens,
+        pool.memory_bytes() as f64 / (1024.0 * 1024.0),
+    );
+
+    let div_prompts: [&[u32]; 8] = [
+        &[151644, 872, 198, 3838, 374, 279, 6722, 315, 9625, 30],
+        &[151644, 872, 198, 3838, 374, 279, 6722, 315, 6235, 30],
+        &[151644, 872, 198, 9707, 11, 1246, 525, 498, 30],
+        &[151644, 872, 198, 1234, 498, 2244, 448, 264, 151645],
+        &[151644, 872, 198, 13048, 374, 279, 4438, 315, 3308, 30],
+        &[151644, 872, 198, 3923, 374, 220, 17, 10, 17, 30],
+        &[151644, 872, 198, 16533, 279, 1030, 315, 4581, 13],
+        &[151644, 872, 198, 1995, 264, 2805, 1992, 304, 13027, 13],
+    ];
+    let mut div_snaps = Vec::new();
+    let mut div_first = Vec::new();
+    for p in div_prompts {
+        engine.reset();
+        let logits = engine.prefill(p).expect("prefill");
+        div_snaps.push(engine.prefix_snapshot_full());
+        div_first.push(argmax(&logits));
+    }
+    let slots8: Vec<u32> = (0..8).collect();
+    for (label, use_same) in [("divergent", false), ("same_prompt_max_collision", true)] {
+        println!("--- {label} ---");
+        for b in [2usize, 3, 4, 6, 8] {
+            for i in 0..b {
+                let src = if use_same { 0 } else { i };
+                pool.import_snapshot(i, &div_snaps[src]).expect("import");
+            }
+            let active = &slots8[..b];
+            let mut toks: Vec<u32> = (0..b).map(|i| div_first[if use_same { 0 } else { i }]).collect();
+            for _ in 0..2 {
+                let hists: Vec<_> = active.iter().map(|&s| pool.ple_histories[s as usize]).collect();
+                let ple = engine.gather_ple_for_batch(&toks, &hists).expect("ple");
+                toks = batch.step_argmax(&mut pool, active, &toks, ple.as_deref()).expect("warmup");
+            }
+            let n_steps = 40usize;
+            let t0 = Instant::now();
+            for _ in 0..n_steps {
+                let hists: Vec<_> = active.iter().map(|&s| pool.ple_histories[s as usize]).collect();
+                let ple = engine.gather_ple_for_batch(&toks, &hists).expect("ple");
+                toks = batch.step_argmax(&mut pool, active, &toks, ple.as_deref()).expect("step");
+            }
+            let ms = t0.elapsed().as_secs_f64() * 1000.0;
+            println!(
+                "  batch_B{b}: {n_steps} steps wall={ms:.1}ms ({:.2} ms/step, {:.1} agg tok/s, {:.1} tok/s/agent)",
+                ms / n_steps as f64,
+                (n_steps * b) as f64 / (ms / 1000.0),
+                n_steps as f64 / (ms / 1000.0),
+            );
+        }
+    }
+}
