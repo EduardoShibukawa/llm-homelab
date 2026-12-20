@@ -123,6 +123,21 @@ pub(crate) struct PagedKvPoolState {
     pub layers: Vec<crate::paged_kv::PagedKvLayer>, // [qsa_layer]
 }
 
+impl PagedKvPoolState {
+    pub fn sync_slot_len(&mut self, slot: usize, tokens: usize) -> Result<()> {
+        for tbl in &mut self.tables[slot] {
+            tbl.ensure_tokens(&mut self.allocator, tokens)?;
+        }
+        Ok(())
+    }
+
+    pub fn release_slot(&mut self, slot: usize) {
+        for tbl in &mut self.tables[slot] {
+            tbl.release_all(&mut self.allocator);
+        }
+    }
+}
+
 impl BatchSlotPool {
     pub fn new(
         ctx: &MetalContext,
@@ -242,18 +257,13 @@ impl BatchSlotPool {
     pub(crate) fn paged_sync_len(&mut self, slot: usize, tokens: usize) -> Result<()> {
         let Some(paged) = self.paged_kv.as_mut() else { return Ok(()); };
         ensure!(slot < self.num_slots, "paged_sync_len: slot out of range");
-        for tbl in &mut paged.tables[slot] {
-            tbl.ensure_tokens(&mut paged.allocator, tokens)?;
-        }
-        Ok(())
+        paged.sync_slot_len(slot, tokens)
     }
 
     pub(crate) fn paged_release_slot(&mut self, slot: usize) {
         let Some(paged) = self.paged_kv.as_mut() else { return; };
         if slot >= self.num_slots { return; }
-        for tbl in &mut paged.tables[slot] {
-            tbl.release_all(&mut paged.allocator);
-        }
+        paged.release_slot(slot);
     }
 
     /// Copy a full portable `PrefixSnapshot` (with QSA KV bytes) into `slot`.
