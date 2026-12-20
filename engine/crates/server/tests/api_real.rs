@@ -367,6 +367,7 @@ async fn real_server_matches_s5b_greedy_stream_and_non_stream() -> Result<()> {
         ServerConfig {
             model: DEFAULT_MODEL_ID.to_string(),
             stop_token_ids: production_stops,
+            vision: None,
         },
     )?;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;

@@ -130,9 +130,6 @@ pub const PREFILL_DENSE_MAX_KEYS: usize = 2048;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PrefillPipeStrategy { On, Off }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MoeLaneStrategy { Bf16, F32 }
-impl MoeLaneStrategy { pub fn from_env() -> Self { if crate::config::env_bool_default_on("LLMH_IDXR_MOE_BF16") { Self::Bf16 } else { Self::F32 } } }
 impl PrefillPipeStrategy {
     pub fn from_env() -> Self { if crate::config::idxp_prefill_pipe_default() { Self::On } else { Self::Off } }
     pub fn enabled(self) -> bool { matches!(self, Self::On) }
@@ -155,17 +152,59 @@ impl PrefillChunkStrategy {
     }
 }
 
+/// Lane de ativações do MoE no prefill batched.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MoeLaneStrategy { Bf16, F32 }
+
+impl MoeLaneStrategy {
+    pub fn from_env() -> Self {
+        // Toggle A/B explícito: LLMH_PREFILL_MOE_LANE=bf16|f32 (vence o legado).
+        if let Ok(v) = std::env::var("LLMH_PREFILL_MOE_LANE") {
+            return match v.trim().to_ascii_lowercase().as_str() {
+                "f32" | "0" | "off" => Self::F32,
+                _ => Self::Bf16,
+            };
+        }
+        if crate::config::env_bool_default_on("LLMH_IDXR_MOE_BF16") { Self::Bf16 } else { Self::F32 }
+    }
+    pub fn uses_bf16(self) -> bool { matches!(self, Self::Bf16) }
+    pub fn as_str(self) -> &'static str { match self { Self::Bf16 => "bf16", Self::F32 => "f32" } }
+}
+
+/// Caminho de prefill (A/B): token-a-token (legado) vs batched (V12).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PrefillPathStrategy { TokenByToken, Batched }
+
+impl PrefillPathStrategy {
+    pub fn from_env() -> Self {
+        match std::env::var("LLMH_PREFILL_PATH").as_deref().map(str::trim) {
+            Ok("batched") | Ok("batch") | Ok("1") => Self::Batched,
+            Ok("token") | Ok("token_by_token") | Ok("0") => Self::TokenByToken,
+            _ => Self::TokenByToken, // default conserva paridade/compat
+        }
+    }
+    pub fn as_str(self) -> &'static str { match self { Self::TokenByToken => "token", Self::Batched => "batched" } }
+}
+
 /// Config injetável da slice de prefill (sem env no hot path).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PrefillConfig {
     pub chunk: PrefillChunkStrategy,
     pub pipe: PrefillPipeStrategy,
     pub gdn_scan: idxr::GdnScanStrategy,
+    pub moe: MoeLaneStrategy,
+    pub path: PrefillPathStrategy,
 }
 
 impl PrefillConfig {
     pub fn from_env() -> Self {
-        Self { chunk: PrefillChunkStrategy::from_env(), pipe: PrefillPipeStrategy::from_env(), gdn_scan: idxr::GdnScanStrategy::from_env() }
+        Self {
+            chunk: PrefillChunkStrategy::from_env(),
+            pipe: PrefillPipeStrategy::from_env(),
+            gdn_scan: idxr::GdnScanStrategy::from_env(),
+            moe: MoeLaneStrategy::from_env(),
+            path: PrefillPathStrategy::from_env(),
+        }
     }
 }
 
@@ -227,6 +266,7 @@ pub mod idxr {
     pub const GDN_SCAN: u32 = 1 << 1;
     const UNSET: u32 = u32::MAX;
     static FLAGS: AtomicU32 = AtomicU32::new(UNSET);
+    static CONFIGURED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     /// Lanes por coluna do scan (`LLMH_IDXR_GDN_SCAN` = padrão/`l16`, `l8`, `l4`).
     /// Perfil 8K (GPU, soma das 30 camadas × 8 chunks): base 451–460 ms,
     /// l16 336–349 ms, l4 442 ms, l8 659–740 ms.
@@ -243,6 +283,7 @@ pub mod idxr {
                 Some("0") => Self::Off, Some("l8") => Self::L8, Some("l4") => Self::L4, _ => Self::L16,
             }
         }
+        pub fn as_str(self) -> &'static str { match self { Self::Off=>"off", Self::L4=>"l4", Self::L8=>"l8", Self::L16=>"l16" } }
     }
 
     /// Padrão ligado; só `0` desliga (IDXr2).
@@ -250,8 +291,30 @@ pub mod idxr {
         crate::config::env_bool_default_on(name)
     }
 
+    /// Aplica config injetada (sem ler env). Chamado na abertura do engine.
+    pub fn apply_config(cfg: &super::PrefillConfig) {
+        let mut flags = 0;
+        if cfg.moe.uses_bf16() {
+            flags |= MOE_BF16;
+        }
+        if let Some(lpc) = cfg.gdn_scan.lpc() {
+            flags |= GDN_SCAN;
+            SCAN_LPC.store(lpc, Ordering::Relaxed);
+        }
+        let tg = crate::config::idxr_gdn_tg()
+            .and_then(|v| v.trim().parse::<u32>().ok())
+            .filter(|v| [1, 2, 4, 8].contains(v))
+            .unwrap_or(4);
+        SCAN_TG.store(tg, Ordering::Relaxed);
+        FLAGS.store(flags, Ordering::Relaxed);
+        CONFIGURED.store(true, Ordering::Relaxed);
+    }
+
     /// Relê `LLMH_IDXR_MOE_BF16` e `LLMH_IDXR_GDN_SCAN`.
     pub fn refresh_flags() -> u32 {
+        if CONFIGURED.load(Ordering::Relaxed) {
+            return FLAGS.load(Ordering::Relaxed);
+        }
         let mut flags = 0;
         if on_env("LLMH_IDXR_MOE_BF16") {
             flags |= MOE_BF16;
@@ -349,6 +412,7 @@ pub mod idxn {
     const UNSET: u32 = u32::MAX;
 
     static FLAGS: AtomicU32 = AtomicU32::new(UNSET);
+    static CONFIGURED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     static CHUNK_GPU: Mutex<Vec<f64>> = Mutex::new(Vec::new());
 
     fn parse(raw: Option<&str>) -> u32 {
@@ -372,9 +436,19 @@ pub mod idxn {
         })
     }
 
+    /// Aplica flags IDXN uma vez (sem ler env no hot path). Chamado na abertura do engine.
+    pub fn apply_config() {
+        let flags = parse(crate::config::idxn_kernels().as_deref());
+        FLAGS.store(flags, Ordering::Relaxed);
+        CONFIGURED.store(true, Ordering::Relaxed);
+    }
+
     /// Relê `LLMH_IDXN_KERNELS` (e as flags `LLMH_IDXR_*`, ver
     /// [`super::idxr`]) e devolve os bits ativos.
     pub fn refresh_flags() -> u32 {
+        if CONFIGURED.load(Ordering::Relaxed) {
+            return FLAGS.load(Ordering::Relaxed);
+        }
         let flags = parse(crate::config::idxn_kernels().as_deref());
         FLAGS.store(flags, Ordering::Relaxed);
         super::idxr::refresh_flags();
@@ -794,21 +868,23 @@ impl MoeWeights {
                 &format!("{prefix}.shared_expert_gate"),
                 GROUP_SIZE,
             )?,
-            expert_gate: GatherMat::open(
-                pack,
-                &format!("{prefix}.switch_mlp.gate_proj"),
-                GROUP_SIZE,
-            )?,
-            expert_up: GatherMat::open(
-                pack,
-                &format!("{prefix}.switch_mlp.up_proj"),
-                GROUP_SIZE,
-            )?,
-            expert_down: GatherMat::open(
-                pack,
-                &format!("{prefix}.switch_mlp.down_proj"),
-                GROUP_SIZE,
-            )?,
+            expert_gate: if pack.tensor(&format!("{prefix}.switch_mlp.gate_proj.weight")).is_some() {
+                GatherMat::open(pack, &format!("{prefix}.switch_mlp.gate_proj"), GROUP_SIZE)?
+            } else {
+                let fused = GatherMat::open(pack, &format!("{prefix}.experts.gate_up_proj"), GROUP_SIZE)?;
+                fused.split_gate_up()?.0
+            },
+            expert_up: if pack.tensor(&format!("{prefix}.switch_mlp.up_proj.weight")).is_some() {
+                GatherMat::open(pack, &format!("{prefix}.switch_mlp.up_proj"), GROUP_SIZE)?
+            } else {
+                let fused = GatherMat::open(pack, &format!("{prefix}.experts.gate_up_proj"), GROUP_SIZE)?;
+                fused.split_gate_up()?.1
+            },
+            expert_down: if pack.tensor(&format!("{prefix}.switch_mlp.down_proj.weight")).is_some() {
+                GatherMat::open(pack, &format!("{prefix}.switch_mlp.down_proj"), GROUP_SIZE)?
+            } else {
+                GatherMat::open(pack, &format!("{prefix}.experts.down_proj"), GROUP_SIZE)?
+            },
         })
     }
 }
@@ -820,6 +896,7 @@ fn tensor(pack: &GpuPack, name: &str) -> Result<GpuTensor> {
 }
 
 /// Pesos de uma hiper-conexão usados pelo prefill em lote.
+#[derive(Clone)]
 pub struct HcWeights {
     norm: GpuTensor,
     down: GpuTensor,
@@ -829,18 +906,27 @@ pub struct HcWeights {
 
 impl HcWeights {
     pub fn open(pack: &GpuPack, layer: usize, attention: bool) -> Result<Self> {
+        Self::try_open(pack, layer, attention)?
+            .with_context(|| format!("prefill: HC weights missing for layer {layer}"))
+    }
+
+    pub fn try_open(pack: &GpuPack, layer: usize, attention: bool) -> Result<Option<Self>> {
         let layer_base = format!("language_model.model.layers.{layer}");
         let base = if attention {
             format!("{layer_base}.attn_hyper_connection")
         } else {
             format!("{layer_base}.mlp_hyper_connection")
         };
-        Ok(Self {
-            norm: tensor(pack, &format!("{base}.hc_norm.weight"))?,
+        let norm_name = format!("{base}.hc_norm.weight");
+        if pack.tensor(&norm_name).is_none() {
+            return Ok(None);
+        }
+        Ok(Some(Self {
+            norm: tensor(pack, &norm_name)?,
             down: tensor(pack, &format!("{base}.input_mix_weight_down.weight"))?,
             up: tensor(pack, &format!("{base}.input_mix_weight_up.weight"))?,
             inject: tensor(pack, &format!("{base}.block_inject_weight.weight"))?,
-        })
+        }))
     }
 }
 
@@ -2596,8 +2682,8 @@ fn teacher_forced_layer_e7_impl(
     let is_qsa = gpu_pack
         .tensor(&format!("language_model.model.layers.{layer_index}.self_attn.q_proj.weight"))
         .is_some();
-    let attn_hc = HcWeights::open(gpu_pack, layer_index, true)?;
-    let mlp_hc = HcWeights::open(gpu_pack, layer_index, false)?;
+    let attn_hc = HcWeights::try_open(gpu_pack, layer_index, true)?;
+    let mlp_hc = HcWeights::try_open(gpu_pack, layer_index, false)?;
     let moe_w = MoeWeights::open(gpu_pack, layer_index)?;
 
     let mut rec = Recorder::new(ctx, pipelines);
@@ -2615,7 +2701,12 @@ fn teacher_forced_layer_e7_impl(
         )?;
         k_elem::add_rp(&mut rec, &hyper, &ple_out, &hyper)?;
     }
-    hc_read(&mut rec, &attn_hc, &hyper, &ws.hc_workspace, &hc_outputs, rows)?;
+    let attn_in = if let Some(attn_hc) = attn_hc.as_ref() {
+        hc_read(&mut rec, attn_hc, &hyper, &ws.hc_workspace, &hc_outputs, rows)?;
+        hc_outputs.mixed.clone()
+    } else {
+        hyper.clone()
+    };
     if is_qsa && sparse {
         let weights = QsaWeights::open(gpu_pack, layer_index)?;
         let mut block = crate::blk_qsa::BlkQsa::open(ctx, gpu_pack, layer_index, rows)?;
@@ -2625,7 +2716,7 @@ fn teacher_forced_layer_e7_impl(
             &mut rec,
             &weights,
             &mut block,
-            &hc_outputs.mixed,
+            &attn_in,
             &block_out,
             &ws.qsa_workspace,
             indexer_ws,
@@ -2639,7 +2730,7 @@ fn teacher_forced_layer_e7_impl(
             &mut rec,
             &weights,
             &mut cache,
-            &hc_outputs.mixed,
+            &attn_in,
             &block_out,
             &ws.qsa_workspace,
             &ws.qmm_partials,
@@ -2651,7 +2742,7 @@ fn teacher_forced_layer_e7_impl(
         gdn_layer(
             &mut rec,
             &weights,
-            &hc_outputs.mixed,
+            &attn_in,
             &block_out,
             &state,
             &ws.gdn_workspace,
@@ -2659,7 +2750,11 @@ fn teacher_forced_layer_e7_impl(
             rows,
         )?;
     }
-    hc_write(&mut rec, &hyper, &block_out, &hc_outputs.inject, &hyper, FLAT, HIDDEN_SIZE, 4)?;
+    if attn_hc.is_some() {
+        hc_write(&mut rec, &hyper, &block_out, &hc_outputs.inject, &hyper, FLAT, HIDDEN_SIZE, 4)?;
+    } else {
+        k_elem::add_rp(&mut rec, &hyper, &block_out, &hyper)?;
+    }
     rec.commit_and_wait()?;
     scratch_arena.reset();
     let post_attn_hyper = hyper.as_f32().to_vec();
@@ -2667,17 +2762,26 @@ fn teacher_forced_layer_e7_impl(
     // Caminho 1: roteamento próprio da GPU.
     let mut rec = Recorder::new(ctx, pipelines);
     rec.begin_step()?;
-    hc_read(&mut rec, &mlp_hc, &hyper, &ws.hc_workspace, &hc_outputs, rows)?;
+    let mlp_in = if let Some(mlp_hc) = mlp_hc.as_ref() {
+        hc_read(&mut rec, mlp_hc, &hyper, &ws.hc_workspace, &hc_outputs, rows)?;
+        hc_outputs.mixed.clone()
+    } else {
+        hyper.clone()
+    };
     moe_layer(
         &mut rec,
         &moe_w,
-        &hc_outputs.mixed,
+        &mlp_in,
         &block_out,
         &ws.moe_workspace,
         &ws.qmm_partials,
         rows,
     )?;
-    hc_write(&mut rec, &hyper, &block_out, &hc_outputs.inject, &hyper, FLAT, HIDDEN_SIZE, 4)?;
+    if mlp_hc.is_some() {
+        hc_write(&mut rec, &hyper, &block_out, &hc_outputs.inject, &hyper, FLAT, HIDDEN_SIZE, 4)?;
+    } else {
+        k_elem::add_rp(&mut rec, &hyper, &block_out, &hyper)?;
+    }
     rec.commit_and_wait()?;
     let output_own = hyper.as_f32().to_vec();
     let gpu_idx_asc: Vec<u32> = ws.moe_workspace.idx_asc.as_bytes()[..rows * TOP_K * 4]
@@ -2690,18 +2794,27 @@ fn teacher_forced_layer_e7_impl(
         hyper.fill_f32(&post_attn_hyper);
         let mut rec = Recorder::new(ctx, pipelines);
         rec.begin_step()?;
-        hc_read(&mut rec, &mlp_hc, &hyper, &ws.hc_workspace, &hc_outputs, rows)?;
+        let mlp_in = if let Some(mlp_hc) = mlp_hc.as_ref() {
+            hc_read(&mut rec, mlp_hc, &hyper, &ws.hc_workspace, &hc_outputs, rows)?;
+            hc_outputs.mixed.clone()
+        } else {
+            hyper.clone()
+        };
         moe_layer_with_forced_indices(
             &mut rec,
             &moe_w,
-            &hc_outputs.mixed,
+            &mlp_in,
             &block_out,
             &ws.moe_workspace,
             &ws.qmm_partials,
             rows,
             Some(forced),
         )?;
-        hc_write(&mut rec, &hyper, &block_out, &hc_outputs.inject, &hyper, FLAT, HIDDEN_SIZE, 4)?;
+        if mlp_hc.is_some() {
+            hc_write(&mut rec, &hyper, &block_out, &hc_outputs.inject, &hyper, FLAT, HIDDEN_SIZE, 4)?;
+        } else {
+            k_elem::add_rp(&mut rec, &hyper, &block_out, &hyper)?;
+        }
         rec.commit_and_wait()?;
         Some(hyper.as_f32().to_vec())
     } else {
@@ -2748,8 +2861,8 @@ pub fn idxr_layer_chunked(
     let is_qsa = gpu_pack
         .tensor(&format!("language_model.model.layers.{layer_index}.self_attn.q_proj.weight"))
         .is_some();
-    let attn_hc = HcWeights::open(gpu_pack, layer_index, true)?;
-    let mlp_hc = HcWeights::open(gpu_pack, layer_index, false)?;
+    let attn_hc = HcWeights::try_open(gpu_pack, layer_index, true)?;
+    let mlp_hc = HcWeights::try_open(gpu_pack, layer_index, false)?;
     let moe_w = MoeWeights::open(gpu_pack, layer_index)?;
     let qsa_w = if is_qsa { Some(QsaWeights::open(gpu_pack, layer_index)?) } else { None };
     let gdn_w = if is_qsa { None } else { Some(GdnWeights::open(gpu_pack, layer_index)?) };
@@ -2790,13 +2903,18 @@ pub fn idxr_layer_chunked(
             )?;
             k_elem::add_rp(&mut rec, &hyper, &ple_out, &hyper)?;
         }
-        hc_read(&mut rec, &attn_hc, &hyper, &ws.hc_workspace, &hc_outputs, rows)?;
+        let attn_in = if let Some(attn_hc) = attn_hc.as_ref() {
+            hc_read(&mut rec, attn_hc, &hyper, &ws.hc_workspace, &hc_outputs, rows)?;
+            hc_outputs.mixed.clone()
+        } else {
+            hyper.clone()
+        };
         if let (Some(w), Some(cache)) = (qsa_w.as_ref(), cache.as_mut()) {
             qsa_layer(
                 &mut rec,
                 w,
                 cache,
-                &hc_outputs.mixed,
+                &attn_in,
                 &block_out,
                 &ws.qsa_workspace,
                 &ws.qmm_partials,
@@ -2806,7 +2924,7 @@ pub fn idxr_layer_chunked(
             gdn_layer(
                 &mut rec,
                 w,
-                &hc_outputs.mixed,
+                &attn_in,
                 &block_out,
                 &state,
                 &ws.gdn_workspace,
@@ -2814,18 +2932,31 @@ pub fn idxr_layer_chunked(
                 rows,
             )?;
         }
-        hc_write(&mut rec, &hyper, &block_out, &hc_outputs.inject, &hyper, FLAT, HIDDEN_SIZE, 4)?;
-        hc_read(&mut rec, &mlp_hc, &hyper, &ws.hc_workspace, &hc_outputs, rows)?;
+        if attn_hc.is_some() {
+            hc_write(&mut rec, &hyper, &block_out, &hc_outputs.inject, &hyper, FLAT, HIDDEN_SIZE, 4)?;
+        } else {
+            k_elem::add_rp(&mut rec, &hyper, &block_out, &hyper)?;
+        }
+        let mlp_in = if let Some(mlp_hc) = mlp_hc.as_ref() {
+            hc_read(&mut rec, mlp_hc, &hyper, &ws.hc_workspace, &hc_outputs, rows)?;
+            hc_outputs.mixed.clone()
+        } else {
+            hyper.clone()
+        };
         moe_layer(
             &mut rec,
             &moe_w,
-            &hc_outputs.mixed,
+            &mlp_in,
             &block_out,
             &ws.moe_workspace,
             &ws.qmm_partials,
             rows,
         )?;
-        hc_write(&mut rec, &hyper, &block_out, &hc_outputs.inject, &hyper, FLAT, HIDDEN_SIZE, 4)?;
+        if mlp_hc.is_some() {
+            hc_write(&mut rec, &hyper, &block_out, &hc_outputs.inject, &hyper, FLAT, HIDDEN_SIZE, 4)?;
+        } else {
+            k_elem::add_rp(&mut rec, &hyper, &block_out, &hyper)?;
+        }
         rec.commit_and_wait()?;
         scratch_arena.reset();
         out.extend_from_slice(&hyper.as_f32()[..rows * FLAT]);
@@ -2869,8 +3000,8 @@ pub fn prefill_batched_all_logits(
     }
     struct LayerEntry {
         has_ple: bool,
-        attn_hc: HcWeights,
-        mlp_hc: HcWeights,
+        attn_hc: Option<HcWeights>,
+        mlp_hc: Option<HcWeights>,
         attn: LayerAttn,
         moe: MoeWeights,
     }
@@ -2895,8 +3026,8 @@ pub fn prefill_batched_all_logits(
         };
         layers.push(LayerEntry {
             has_ple,
-            attn_hc: HcWeights::open(gpu_pack, layer, true)?,
-            mlp_hc: HcWeights::open(gpu_pack, layer, false)?,
+            attn_hc: HcWeights::try_open(gpu_pack, layer, true)?,
+            mlp_hc: HcWeights::try_open(gpu_pack, layer, false)?,
             attn,
             moe: MoeWeights::open(gpu_pack, layer)?,
         });
@@ -2930,20 +3061,25 @@ pub fn prefill_batched_all_logits(
             )?;
             k_elem::add_rp(&mut rec, &hyper, &ple_out, &hyper)?;
         }
-        hc_read(
-            &mut rec,
-            &layer.attn_hc,
-            &hyper,
-            &workspace.hc_workspace,
-            &hc_outputs,
-            rows,
-        )?;
+        let attn_in = if let Some(attn_hc) = layer.attn_hc.as_ref() {
+            hc_read(
+                &mut rec,
+                attn_hc,
+                &hyper,
+                &workspace.hc_workspace,
+                &hc_outputs,
+                rows,
+            )?;
+            hc_outputs.mixed.clone()
+        } else {
+            hyper.clone()
+        };
         match &mut layer.attn {
             LayerAttn::Gdn { weights, state } => {
                 gdn_layer(
                     &mut rec,
                     weights,
-                    &hc_outputs.mixed,
+                    &attn_in,
                     &block_out,
                     state,
                     &workspace.gdn_workspace,
@@ -2956,7 +3092,7 @@ pub fn prefill_batched_all_logits(
                     &mut rec,
                     weights,
                     cache,
-                    &hc_outputs.mixed,
+                    &attn_in,
                     &block_out,
                     &workspace.qsa_workspace,
                     &workspace.qmm_partials,
@@ -2964,25 +3100,38 @@ pub fn prefill_batched_all_logits(
                 )?;
             }
         }
-        hc_write(&mut rec, &hyper, &block_out, &hc_outputs.inject, &hyper, FLAT, HIDDEN_SIZE, 4)?;
-        hc_read(
-            &mut rec,
-            &layer.mlp_hc,
-            &hyper,
-            &workspace.hc_workspace,
-            &hc_outputs,
-            rows,
-        )?;
+        if layer.attn_hc.is_some() {
+            hc_write(&mut rec, &hyper, &block_out, &hc_outputs.inject, &hyper, FLAT, HIDDEN_SIZE, 4)?;
+        } else {
+            k_elem::add_rp(&mut rec, &hyper, &block_out, &hyper)?;
+        }
+        let mlp_in = if let Some(mlp_hc) = layer.mlp_hc.as_ref() {
+            hc_read(
+                &mut rec,
+                mlp_hc,
+                &hyper,
+                &workspace.hc_workspace,
+                &hc_outputs,
+                rows,
+            )?;
+            hc_outputs.mixed.clone()
+        } else {
+            hyper.clone()
+        };
         moe_layer(
             &mut rec,
             &layer.moe,
-            &hc_outputs.mixed,
+            &mlp_in,
             &block_out,
             &workspace.moe_workspace,
             &workspace.qmm_partials,
             rows,
         )?;
-        hc_write(&mut rec, &hyper, &block_out, &hc_outputs.inject, &hyper, FLAT, HIDDEN_SIZE, 4)?;
+        if layer.mlp_hc.is_some() {
+            hc_write(&mut rec, &hyper, &block_out, &hc_outputs.inject, &hyper, FLAT, HIDDEN_SIZE, 4)?;
+        } else {
+            k_elem::add_rp(&mut rec, &hyper, &block_out, &hyper)?;
+        }
     }
 
     // Mixer final sobre todas as `rows` posições.

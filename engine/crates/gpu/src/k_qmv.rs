@@ -15,7 +15,7 @@
 //! - determinismo bit-exato entre execuções (sem atomics, cada linha de saída
 //!   tem um único lane escritor).
 
-use anyhow::{Context, Result, anyhow, ensure};
+use anyhow::{Context, Result, anyhow, bail, ensure};
 use backend::{DispatchShape, MetalContext, PipelineCache, PipelineKey, Recorder};
 use objc2_metal::MTLSize;
 
@@ -73,21 +73,107 @@ pub struct Qmat {
 
 impl Qmat {
     /// Abre `base.{weight,scales,biases}` do pack (no-copy).
+    /// Se não houver scales/biases e o peso for BF16/F16/F32, quantiza on-the-fly
+    /// (q8, group_size fornecido) para suportar modelos HF não-quantizados.
     pub fn open(pack: &GpuPack, base: &str, group_size: usize) -> Result<Self> {
         let weight = pack
             .tensor(&format!("{base}.weight"))
+            .or_else(|| pack.tensor(base))
             .cloned()
             .ok_or_else(|| anyhow!("tensor {base}.weight ausente no pack"))?;
-        let scales = pack
-            .tensor(&format!("{base}.scales"))
-            .cloned()
-            .ok_or_else(|| anyhow!("tensor {base}.scales ausente no pack"))?;
-        let biases = pack
-            .tensor(&format!("{base}.biases"))
-            .cloned()
-            .ok_or_else(|| anyhow!("tensor {base}.biases ausente no pack"))?;
-        Self::from_tensors(weight, scales, biases, group_size)
-            .with_context(|| format!("{base}: matriz quantizada inválida"))
+        let scales = pack.tensor(&format!("{base}.scales")).cloned();
+        let biases = pack.tensor(&format!("{base}.biases")).cloned();
+        match (scales, biases) {
+            (Some(s), Some(b)) => Self::from_tensors(weight, s, b, group_size)
+                .with_context(|| format!("{base}: matriz quantizada inválida")),
+            _ => Self::from_dense_weight(weight, group_size)
+                .with_context(|| format!("{base}: fallback BF16/F16 sem scales/biases")),
+        }
+    }
+
+    /// Constrói uma Qmat quantizada (q8) a partir de um peso denso BF16/F16/F32.
+    fn from_dense_weight(weight: GpuTensor, group_size: usize) -> Result<Self> {
+        use loader::DType;
+        use objc2_metal::{MTLBuffer as _, MTLDevice as _, MTLResource as _, MTLResourceOptions};
+        ensure!(weight.shape.len() == 2, "{}: peso denso deve ser 2D", weight.name);
+        let out = weight.shape[0];
+        let input = weight.shape[1];
+        ensure!(input % group_size == 0, "{}: input {input} não múltiplo de group_size {group_size}", weight.name);
+        let groups = input / group_size;
+        // read to f32
+        let mut data = vec![0f32; out * input];
+        match weight.dtype {
+            DType::BF16 => {
+                let src = weight.as_bf16_u16();
+                for (i, &b) in src.iter().enumerate() { data[i] = f32::from_bits((b as u32) << 16); }
+            }
+            DType::F16 => {
+                let ptr = weight.buffer().contents().as_ptr() as *const u16;
+                let src = unsafe { std::slice::from_raw_parts(ptr.add(weight.offset / 2), weight.elements()) };
+                for (i, &h) in src.iter().enumerate() { data[i] = half::f16::from_bits(h).to_f32(); }
+            }
+            DType::F32 => {
+                let ptr = weight.buffer().contents().as_ptr() as *const f32;
+                let src = unsafe { std::slice::from_raw_parts(ptr.add(weight.offset / 4), weight.elements()) };
+                data.copy_from_slice(src);
+            }
+            other => bail!("{}: dtype {:?} não suportado para load denso", weight.name, other),
+        }
+        // quantize to q8 (8-bit affine per group): 4 values per u32
+        let bits: u8 = 8;
+        let vals_per_word = 32 / bits as usize; // 4
+        let kpacked = input / vals_per_word;
+        let mut w_u32 = vec![0u32; out * kpacked];
+        let mut scales_bf16 = vec![0u16; out * groups];
+        let mut biases_bf16 = vec![0u16; out * groups];
+        for r in 0..out {
+            for g in 0..groups {
+                let base = r * input + g * group_size;
+                let mut minv = f32::INFINITY;
+                let mut maxv = f32::NEG_INFINITY;
+                for i in 0..group_size { let v=data[base+i]; if v<minv{minv=v;} if v>maxv{maxv=v;} }
+                let mut scale = (maxv - minv) / 255.0;
+                if scale == 0.0 { scale = 1.0; }
+                let bias = minv;
+                let s_bits = ((scale.to_bits() + 0x7fff + ((scale.to_bits() >> 16) & 1)) >> 16) as u16;
+                let b_bits = ((bias.to_bits()  + 0x7fff + ((bias.to_bits()  >> 16) & 1)) >> 16) as u16;
+                scales_bf16[r*groups+g] = s_bits;
+                biases_bf16[r*groups+g] = b_bits;
+                let s = f32::from_bits((s_bits as u32) << 16);
+                let b = f32::from_bits((b_bits as u32) << 16);
+                let inv = if s == 0.0 { 0.0 } else { 1.0 / s };
+                for i in 0..group_size {
+                    let q = ((data[base+i] - b) * inv).round().clamp(0.0, 255.0) as u32;
+                    let col = g * group_size + i;
+                    let word_index = r * kpacked + col / vals_per_word;
+                    let shift = (col % vals_per_word) * bits as usize;
+                    w_u32[word_index] |= (q & 0xFF) << shift;
+                }
+            }
+        }
+        let device = weight.buffer().device();
+        let mk = |bytes: &[u8], label: &str| -> Result<GpuTensor> {
+            let buf = unsafe {
+                device.newBufferWithBytes_length_options(
+                    std::ptr::NonNull::new(bytes.as_ptr() as *mut std::ffi::c_void).unwrap(),
+                    bytes.len(),
+                    MTLResourceOptions::StorageModeShared,
+                )
+            }.ok_or_else(|| anyhow!("alloc {label}"))?;
+            Ok(GpuTensor::detached(label.to_string(), "synthetic".to_string(), buf, 0, vec![], DType::U32))
+        };
+        let w_bytes: &[u8] = unsafe { std::slice::from_raw_parts(w_u32.as_ptr() as *const u8, w_u32.len()*4) };
+        let s_bytes: &[u8] = unsafe { std::slice::from_raw_parts(scales_bf16.as_ptr() as *const u8, scales_bf16.len()*2) };
+        let b_bytes: &[u8] = unsafe { std::slice::from_raw_parts(biases_bf16.as_ptr() as *const u8, biases_bf16.len()*2) };
+        let w_name = weight.name.clone();
+        let wt = mk(w_bytes, &w_name)?;
+        let st = mk(s_bytes, &format!("{w_name}.scales"))?;
+        let bt = mk(b_bytes, &format!("{w_name}.biases"))?;
+        // fix shapes/dtypes
+        let wt = GpuTensor { shape: vec![out, kpacked], dtype: DType::U32, ..wt };
+        let st = GpuTensor { shape: vec![out, groups], dtype: DType::BF16, ..st };
+        let bt = GpuTensor { shape: vec![out, groups], dtype: DType::BF16, ..bt };
+        Self::from_tensors(wt, st, bt, group_size)
     }
 
     /// Constrói a partir dos três tensores (pack no-copy ou arena sintética).

@@ -37,6 +37,22 @@ pub trait SpecLmEngine: LmEngine {
     /// Advance the engine starting from the most recently emitted (unfed) token
     /// `last`, returning `1..=depth+1` newly emitted tokens.
     fn spec_step(&mut self, last: u32, policy: &mut dyn TokenPolicy) -> Result<Vec<u32>>;
+
+    fn as_any(&self) -> &dyn std::any::Any;
+    fn as_any_mut(&mut self) -> &mut dyn std::any::Any;
+
+    /// Prefix-cache snapshot (delegates to LmEngine by default).
+    fn spec_take_prefix_snapshot(&self) -> Option<Box<dyn std::any::Any + Send>> { self.take_prefix_snapshot() }
+    fn spec_restore_prefix_snapshot(&mut self, snap: &dyn std::any::Any) -> Result<()> { self.restore_prefix_snapshot(snap) }
+    fn spec_prefill_continue(&mut self, ids: &[u32]) -> Result<Vec<f32>> { LmEngine::prefill_continue(self, ids) }
+    fn spec_prefill_vision(
+        &mut self,
+        ids: &[u32],
+        image_token_id: u32,
+        image_embeds: &[f32],
+    ) -> Result<Vec<f32>> {
+        LmEngine::prefill_vision(self, ids, image_token_id, image_embeds)
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -607,5 +623,54 @@ impl LmEngine for SpecMetalEngine {
 
     fn max_context(&self) -> usize {
         self.trunk.max_context()
+    }
+
+    fn take_prefix_snapshot(&self) -> Option<Box<dyn std::any::Any + Send>> {
+        self.trunk.take_prefix_snapshot()
+    }
+
+    fn restore_prefix_snapshot(&mut self, snap: &dyn std::any::Any) -> Result<()> {
+        <crate::metal_engine::MetalEngine as model::engine_api::LmEngine>::restore_prefix_snapshot(&mut self.trunk, snap)?;
+        // align spec-side state to a post-prefill trunk snapshot
+        let _ = self.drain_next_draft();
+        self.mtp.reset();
+        self.pending_mtp_hiddens.clear();
+        self.pending_mtp_tokens.clear();
+        self.last_trunk_hidden.clear();
+        self.last_trunk_hidden.extend_from_slice(self.trunk.last_pre_mixer_hidden());
+        Ok(())
+    }
+
+    fn prefill_continue(&mut self, ids: &[u32]) -> Result<Vec<f32>> {
+        // keep MTP pending aligned: continuation means extending same prompt prefix
+        self.flush_pending_mtp_history()?;
+        let logits = self.trunk.prefill_continue(ids)?;
+        self.last_trunk_hidden.clear();
+        self.last_trunk_hidden.extend_from_slice(self.trunk.last_pre_mixer_hidden());
+        // Rebuild MTP seed for the full (prefix+delta) prompt context by re-seeding from trunk state:
+        // easiest safe approach: reset mtp and reseed from last trunk hidden only.
+        // For now, reset MTP window to avoid stale seed.
+        if self.history_policy == MtpHistoryPolicy::Committed && self.depth > 0 {
+            self.mtp.reset();
+            self.pending_mtp_hiddens.clear();
+            self.pending_mtp_tokens.clear();
+        }
+        Ok(logits)
+    }
+
+    fn prefill_vision(
+        &mut self,
+        ids: &[u32],
+        image_token_id: u32,
+        image_embeds: &[f32],
+    ) -> Result<Vec<f32>> {
+        self.log_stats_if_enabled();
+        self.drain_next_draft()?;
+        self.mtp.reset();
+        self.pending_mtp_hiddens.clear();
+        self.pending_mtp_tokens.clear();
+        self.last_trunk_hidden.clear();
+        self.stats = SpecStats::default();
+        self.trunk.prefill_vision(ids, image_token_id, image_embeds)
     }
 }

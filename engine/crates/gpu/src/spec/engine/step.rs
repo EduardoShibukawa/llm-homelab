@@ -10,6 +10,30 @@
 use super::*;
 
 impl SpecLmEngine for SpecMetalEngine {
+    fn as_any(&self) -> &dyn std::any::Any { self }
+    fn as_any_mut(&mut self) -> &mut dyn std::any::Any { self }
+
+    fn spec_take_prefix_snapshot(&self) -> Option<Box<dyn std::any::Any + Send>> {
+        <Self as LmEngine>::take_prefix_snapshot(self)
+    }
+
+    fn spec_restore_prefix_snapshot(&mut self, snap: &dyn std::any::Any) -> Result<()> {
+        <Self as LmEngine>::restore_prefix_snapshot(self, snap)
+    }
+
+    fn spec_prefill_continue(&mut self, ids: &[u32]) -> Result<Vec<f32>> {
+        <Self as LmEngine>::prefill_continue(self, ids)
+    }
+
+    fn spec_prefill_vision(
+        &mut self,
+        ids: &[u32],
+        image_token_id: u32,
+        image_embeds: &[f32],
+    ) -> Result<Vec<f32>> {
+        <Self as LmEngine>::prefill_vision(self, ids, image_token_id, image_embeds)
+    }
+
     fn spec_step(&mut self, last: u32, policy: &mut dyn TokenPolicy) -> Result<Vec<u32>> {
         if policy.max_new_tokens() == Some(0) {
             return Ok(Vec::new());

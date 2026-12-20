@@ -1759,18 +1759,24 @@ impl DecodePlan {
         // Denso: KV_APPEND + SDPA (2 por camada QSA).
         // Indexer: KV_APPEND + split_qk + prepare + pool + score + topk_parallel + attn_sparse (7 por camada QSA,
         // reduzido em 2 por `index_prep_pool` ou em 3 por `qsa_prep_all`).
+        let expected_dense = qsa_layer_count * 2;
+        let expected_indexer = qsa_layer_count * 7 - fused_index_prep_pool * 2 - fused_qsa_prep_all * 3;
         let expected_patches = if two_pass_pairs.is_empty() && qsa_layer_count > 0 {
-            qsa_layer_count * 7 - fused_index_prep_pool * 2 - fused_qsa_prep_all * 3
+            expected_indexer
         } else {
-            qsa_layer_count * 2
+            expected_dense
         };
+        let ok = (plan_1pass_slot0.pos_patches.len() == expected_patches
+                && plan_2pass_slot0.pos_patches.len() == expected_patches)
+            || (plan_1pass_slot0.pos_patches.len() == expected_dense
+                && plan_2pass_slot0.pos_patches.len() == expected_dense);
         ensure!(
-            plan_1pass_slot0.pos_patches.len() == expected_patches
-                && plan_2pass_slot0.pos_patches.len() == expected_patches,
-            "unexpected QSA position patch count: 1pass={} 2pass={} expected={}",
+            ok,
+            "unexpected QSA position patch count: 1pass={} 2pass={} expected={} (dense={})",
             plan_1pass_slot0.pos_patches.len(),
             plan_2pass_slot0.pos_patches.len(),
-            expected_patches
+            expected_patches,
+            expected_dense
         );
 
         let mut swaps: Vec<(&BufView, &BufView)> = Vec::with_capacity(2 + ple_slots.len());

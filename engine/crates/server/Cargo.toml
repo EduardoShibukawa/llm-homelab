@@ -15,6 +15,7 @@ async-stream = "0.3"
 gpu = { path = "../gpu" }
 model = { path = "../model" }
 tokenizer = { path = "../tokenizer" }
+tokenizers = "0.21"
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }

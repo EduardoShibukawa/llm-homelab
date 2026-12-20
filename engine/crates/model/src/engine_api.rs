@@ -8,6 +8,28 @@ pub trait LmEngine: Send {
     fn decode(&mut self, id: u32) -> Result<Vec<f32>>;
     fn vocab(&self) -> usize;
     fn max_context(&self) -> usize;
+
+    /// Snapshot opaco para prefix cache (default: não suportado).
+    fn take_prefix_snapshot(&self) -> Option<Box<dyn std::any::Any + Send>> { None }
+    /// Restaura snapshot opaco de prefix cache.
+    fn restore_prefix_snapshot(&mut self, _snap: &dyn std::any::Any) -> Result<()> {
+        bail!("prefix cache snapshot not supported by this engine")
+    }
+    /// Prefill continuando estado atual (sem reset). Default: reset+prefill.
+    fn prefill_continue(&mut self, ids: &[u32]) -> Result<Vec<f32>> {
+        self.reset();
+        self.prefill(ids)
+    }
+    /// Prefill a sequence with vision embeddings injected at every `image_token_id`
+    /// position (default: unsupported).
+    fn prefill_vision(
+        &mut self,
+        _ids: &[u32],
+        _image_token_id: u32,
+        _image_embeds: &[f32],
+    ) -> Result<Vec<f32>> {
+        bail!("vision prefill not supported by this engine")
+    }
 }
 
 impl LmEngine for crate::model40::Qwen4Model {

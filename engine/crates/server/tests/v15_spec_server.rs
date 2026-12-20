@@ -136,6 +136,9 @@ impl LmEngine for ScriptedSpecEngine {
 }
 
 impl SpecLmEngine for ScriptedSpecEngine {
+    fn as_any(&self) -> &dyn std::any::Any { self }
+    fn as_any_mut(&mut self) -> &mut dyn std::any::Any { self }
+
     fn spec_step(&mut self, last: u32, policy: &mut dyn TokenPolicy) -> Result<Vec<u32>> {
         self.spec_calls.fetch_add(1, Ordering::Relaxed);
         self.trace.lock().expect("trace lock").spec_steps += 1;
@@ -269,6 +272,7 @@ fn build_app(
     let config = ServerConfig {
         model: "mock-qwen4-v15".to_string(),
         stop_token_ids: stops,
+        vision: None,
     };
     let boxed: Box<dyn LmEngine> = if spec_enabled {
         into_lm_engine(Box::new(engine))

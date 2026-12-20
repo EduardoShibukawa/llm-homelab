@@ -129,6 +129,7 @@ fn mock_app(engine: ScriptedEngine, prompt_ids: Vec<u32>) -> MockApp {
     let config = ServerConfig {
         model: "mock-qwen4".to_string(),
         stop_token_ids: BTreeSet::new(),
+        vision: None,
     };
     let app = app_with_config(Box::new(engine), codec, config).expect("start mock engine");
     MockApp {

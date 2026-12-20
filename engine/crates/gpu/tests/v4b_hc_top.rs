@@ -798,7 +798,7 @@ fn top_parity(
     let top = TopHead::open(gpu_pack)?;
     println!(
         "topo: mixer {} + lm_head [{} x {}] q{}/g{} (vocab {})",
-        top.mixer().base(),
+        top.mixer().map(|m| m.base()).unwrap_or("none"),
         top.lm_head().out,
         top.lm_head().input,
         top.lm_head().bits,

@@ -140,6 +140,19 @@ pub struct Pack {
     pub files: BTreeMap<String, SafeTensorsFile>,
 }
 
+fn hf_name_alternatives_owned(name: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    if let Some(rest) = name.strip_prefix("language_model.model.") {
+        out.push(format!("model.language_model.{}", rest)); // HF VL
+        out.push(format!("model.{}", rest)); // HF classic
+    } else if let Some(rest) = name.strip_prefix("language_model.lm_head.") {
+        out.push(format!("lm_head.{}", rest));
+    } else if let Some(rest) = name.strip_prefix("language_model.mtp.") {
+        out.push(format!("mtp.{}", rest));
+    }
+    out
+}
+
 impl Pack {
     pub fn open(root: impl AsRef<Path>) -> Result<Self> {
         let root = root.as_ref().to_path_buf();
@@ -166,8 +179,24 @@ impl Pack {
             }
         }
 
+        // Check config.json so we skip mmapping the 12.8 GB ngram sidecar when PLE is explicitly disabled.
+        let ple_disabled = std::fs::read_to_string(root.join("config.json"))
+            .ok()
+            .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
+            .and_then(|v| {
+                v.get("text_config")
+                    .and_then(|tc| tc.get("ple_layer_ids"))
+                    .or_else(|| v.get("ple_layer_ids"))
+                    .and_then(|ids| ids.as_array())
+                    .map(|ids| ids.is_empty())
+            })
+            .unwrap_or(false);
+
         // extra tensors outside index
         for name in ["mtp.safetensors", "ngram-table.safetensors"] {
+            if name == "ngram-table.safetensors" && ple_disabled {
+                continue;
+            }
             let p = root.join(name);
             if p.exists() && !files.contains_key(name) {
                 files.insert(name.to_string(), SafeTensorsFile::open(&p)?);
@@ -189,6 +218,14 @@ impl Pack {
         for f in self.files.values() {
             if let Some(meta) = f.tensor(name) {
                 return Some((f, meta));
+            }
+        }
+        // Fallback: aceitar nomes HF (VL e clássico) além do layout do pack.
+        for alt in hf_name_alternatives_owned(name) {
+            for f in self.files.values() {
+                if let Some(meta) = f.tensor(&alt) {
+                    return Some((f, meta));
+                }
             }
         }
         None

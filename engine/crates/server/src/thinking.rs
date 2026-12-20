@@ -466,9 +466,65 @@ impl LmEngine for ThinkingSpecCore {
     fn max_context(&self) -> usize {
         self.inner.max_context()
     }
+
+    fn prefill_vision(
+        &mut self,
+        ids: &[u32],
+        image_token_id: u32,
+        image_embeds: &[f32],
+    ) -> Result<Vec<f32>> {
+        let plan = self.registry.take(ids).unwrap_or(GenerationPlan {
+            enabled: false,
+            budget_tokens: None,
+        });
+        self.budget = BudgetState::new(plan, ids);
+        let mut logits = self
+            .inner
+            .prefill_vision(ids, image_token_id, image_embeds)?;
+        if let Some(budget) = &self.budget {
+            budget.apply(&mut logits)?;
+        }
+        Ok(logits)
+    }
 }
 
 impl SpecLmEngine for ThinkingSpecCore {
+    fn as_any(&self) -> &dyn std::any::Any { self }
+    fn as_any_mut(&mut self) -> &mut dyn std::any::Any { self }
+
+    fn spec_take_prefix_snapshot(&self) -> Option<Box<dyn std::any::Any + Send>> {
+        self.inner.spec_take_prefix_snapshot()
+    }
+    fn spec_restore_prefix_snapshot(&mut self, snap: &dyn std::any::Any) -> Result<()> {
+        self.inner.spec_restore_prefix_snapshot(snap)
+    }
+    fn spec_prefill_continue(&mut self, ids: &[u32]) -> Result<Vec<f32>> {
+        let plan = self.registry.take(ids).unwrap_or(GenerationPlan { enabled: false, budget_tokens: None });
+        self.budget = BudgetState::new(plan, ids);
+        let mut logits = self.inner.spec_prefill_continue(ids)?;
+        if let Some(budget) = &self.budget { budget.apply(&mut logits)?; }
+        Ok(logits)
+    }
+    fn spec_prefill_vision(
+        &mut self,
+        ids: &[u32],
+        image_token_id: u32,
+        image_embeds: &[f32],
+    ) -> Result<Vec<f32>> {
+        let plan = self.registry.take(ids).unwrap_or(GenerationPlan {
+            enabled: false,
+            budget_tokens: None,
+        });
+        self.budget = BudgetState::new(plan, ids);
+        let mut logits = self
+            .inner
+            .spec_prefill_vision(ids, image_token_id, image_embeds)?;
+        if let Some(budget) = &self.budget {
+            budget.apply(&mut logits)?;
+        }
+        Ok(logits)
+    }
+
     fn spec_step(&mut self, last: u32, policy: &mut dyn TokenPolicy) -> Result<Vec<u32>> {
         let mut processor = self.logit_processor();
         processor.observe(last);
@@ -659,6 +715,91 @@ impl LmEngine for ThinkingEngine {
         match &self.backend {
             ThinkingBackend::Plain { inner, .. } => inner.max_context(),
             ThinkingBackend::Spec { max_context, .. } => *max_context,
+        }
+    }
+
+    fn take_prefix_snapshot(&self) -> Option<Box<dyn std::any::Any + Send>> {
+        match &self.backend {
+            ThinkingBackend::Plain { inner, .. } => inner.take_prefix_snapshot(),
+            ThinkingBackend::Spec { slot, .. } => slot
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .as_ref()
+                .and_then(|engine| engine.spec_take_prefix_snapshot()),
+        }
+    }
+
+    fn restore_prefix_snapshot(&mut self, snap: &dyn std::any::Any) -> Result<()> {
+        match &mut self.backend {
+            ThinkingBackend::Plain { inner, .. } => inner.restore_prefix_snapshot(snap),
+            ThinkingBackend::Spec { slot, .. } => {
+                let mut guard = slot.lock().unwrap_or_else(|e| e.into_inner());
+                let engine = guard
+                    .as_mut()
+                    .ok_or_else(|| anyhow::anyhow!("spec engine moved to worker thread"))?;
+                engine.spec_restore_prefix_snapshot(snap)
+            }
+        }
+    }
+
+    fn prefill_continue(&mut self, ids: &[u32]) -> Result<Vec<f32>> {
+        match &mut self.backend {
+            ThinkingBackend::Plain {
+                inner,
+                registry,
+                budget,
+            } => {
+                let plan = registry.take(ids).unwrap_or(GenerationPlan {
+                    enabled: false,
+                    budget_tokens: None,
+                });
+                *budget = BudgetState::new(plan, ids);
+                let mut logits = inner.prefill_continue(ids)?;
+                if let Some(b) = budget {
+                    b.apply(&mut logits)?;
+                }
+                Ok(logits)
+            }
+            ThinkingBackend::Spec { slot, .. } => {
+                let mut guard = slot.lock().unwrap_or_else(|e| e.into_inner());
+                let engine = guard
+                    .as_mut()
+                    .ok_or_else(|| anyhow::anyhow!("spec engine moved to worker thread"))?;
+                engine.spec_prefill_continue(ids)
+            }
+        }
+    }
+
+    fn prefill_vision(
+        &mut self,
+        ids: &[u32],
+        image_token_id: u32,
+        image_embeds: &[f32],
+    ) -> Result<Vec<f32>> {
+        match &mut self.backend {
+            ThinkingBackend::Plain {
+                inner,
+                registry,
+                budget,
+            } => {
+                let plan = registry.take(ids).unwrap_or(GenerationPlan {
+                    enabled: false,
+                    budget_tokens: None,
+                });
+                *budget = BudgetState::new(plan, ids);
+                let mut logits = inner.prefill_vision(ids, image_token_id, image_embeds)?;
+                if let Some(b) = budget {
+                    b.apply(&mut logits)?;
+                }
+                Ok(logits)
+            }
+            ThinkingBackend::Spec { slot, .. } => {
+                let mut guard = slot.lock().unwrap_or_else(|e| e.into_inner());
+                let engine = guard
+                    .as_mut()
+                    .ok_or_else(|| anyhow::anyhow!("spec engine moved to worker thread"))?;
+                engine.spec_prefill_vision(ids, image_token_id, image_embeds)
+            }
         }
     }
 }

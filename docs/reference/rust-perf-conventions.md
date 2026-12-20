@@ -91,3 +91,9 @@ O [guia do Google](https://google.github.io/styleguide/rustguide.html) mira legi
 - [Google Rust Style Guide](https://google.github.io/styleguide/rustguide.html) (estilo e estrutura de build; quase nada de desempenho)
 - [Cargo: Profiles](https://doc.rust-lang.org/cargo/reference/profiles.html)
 - [Rust performance optimization guide 2026 (Reintech)](https://reintech.io/blog/rust-performance-optimization-complete-guide-2026) (Rayon e tamanho mínimo de tarefa)
+
+## Controle de fluxo / design patterns (2026-12-18)
+- Preferir guard clauses + early return a `if` aninhado; extrair helpers com nomes claros.
+- Preferir Strategy/Policy/enum dispatch a cadeias de if por tipo.
+- Loops aninhados: aceitar só quando justificado por performance/localidade (hot path) e documentar o motivo + tradeoff.
+- Exceção de performance deve ser explícita no código/comentário e na doc (`tradeoff: legibilidade vs X ms/tok`).

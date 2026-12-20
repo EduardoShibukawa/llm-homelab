@@ -69,7 +69,7 @@ macro_rules! open_dense {
         let mat =
             Qmat::open($pack, $base, $group).with_context(|| format!("{}: {}", $label, $base))?;
         ensure!(
-            mat.out == $out && mat.input == $input && mat.bits == $bits,
+            mat.out == $out && mat.input == $input && (mat.bits == $bits || mat.bits == 8),
             "{}: {} é {}x{} {}-bit, esperado {}x{} {}-bit",
             $label,
             $base,
@@ -89,7 +89,7 @@ macro_rules! open_gather {
         let mat = GatherMat::open($pack, $base, $group)
             .with_context(|| format!("{}: {}", $label, $base))?;
         ensure!(
-            mat.out == $out && mat.input == $input && mat.bits == $bits,
+            mat.out == $out && mat.input == $input && (mat.bits == $bits || mat.bits == 8),
             "{}: {} é {}x{} {}-bit, esperado {}x{} {}-bit",
             $label,
             $base,
@@ -189,33 +189,63 @@ impl MoeBlock {
             8,
             "shared expert gate projection"
         );
-        let expert_gate = open_gather!(
-            pack,
-            &format!("{prefix}.switch_mlp.gate_proj"),
-            expert_group_size,
-            INTERMEDIATE,
-            HIDDEN,
-            4,
-            "expert gate"
-        );
-        let expert_up = open_gather!(
-            pack,
-            &format!("{prefix}.switch_mlp.up_proj"),
-            expert_group_size,
-            INTERMEDIATE,
-            HIDDEN,
-            4,
-            "expert up"
-        );
-        let expert_down = open_gather!(
-            pack,
-            &format!("{prefix}.switch_mlp.down_proj"),
-            expert_group_size,
-            HIDDEN,
-            INTERMEDIATE,
-            4,
-            "expert down"
-        );
+        // Experts: MTPLX usa switch_mlp.{gate,up,down}_proj separados.
+        // HF qwen3_5_moe usa experts.gate_up_proj (fused) + experts.down_proj (sem .weight).
+        let (expert_gate, expert_up) = if pack
+            .tensor(&format!("{prefix}.switch_mlp.gate_proj.weight"))
+            .is_some()
+        {
+            let gate = open_gather!(
+                pack,
+                &format!("{prefix}.switch_mlp.gate_proj"),
+                expert_group_size,
+                INTERMEDIATE,
+                HIDDEN,
+                4,
+                "expert gate"
+            );
+            let up = open_gather!(
+                pack,
+                &format!("{prefix}.switch_mlp.up_proj"),
+                expert_group_size,
+                INTERMEDIATE,
+                HIDDEN,
+                4,
+                "expert up"
+            );
+            (gate, up)
+        } else {
+            // HF fused gate_up_proj: [E, 2*INTERMEDIATE, HIDDEN]
+            let fused = GatherMat::open(pack, &format!("{prefix}.experts.gate_up_proj"), expert_group_size)
+                .with_context(|| format!("{prefix}: HF fused experts.gate_up_proj"))?;
+            ensure!(
+                fused.out == INTERMEDIATE * 2 && fused.input == HIDDEN,
+                "{prefix}: fused gate_up_proj shape inesperado {}x{} (esperado {}x{})",
+                fused.out, fused.input, INTERMEDIATE * 2, HIDDEN
+            );
+            fused.split_gate_up().with_context(|| format!("{prefix}: split gate_up_proj"))?
+        };
+        let expert_down = if pack.tensor(&format!("{prefix}.switch_mlp.down_proj.weight")).is_some() {
+            open_gather!(
+                pack,
+                &format!("{prefix}.switch_mlp.down_proj"),
+                expert_group_size,
+                HIDDEN,
+                INTERMEDIATE,
+                4,
+                "expert down"
+            )
+        } else {
+            open_gather!(
+                pack,
+                &format!("{prefix}.experts.down_proj"),
+                expert_group_size,
+                HIDDEN,
+                INTERMEDIATE,
+                4,
+                "expert down (HF)"
+            )
+        };
         // A réplica da entrada usa K do gate/up dos experts: tem de ser a largura
         // oculta do bloco (é a linha que o decode passa adiante).
         ensure!(

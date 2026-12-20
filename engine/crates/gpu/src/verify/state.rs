@@ -916,10 +916,12 @@ impl VerifyState {
                 let gate = (ple_embedding.buffer(), ple_embedding.offset());
                 let g1 = plan::schedule_concurrent_gated(captured_1pass.clone(), gate);
                 let g2 = plan::schedule_concurrent_gated(captured_2pass.clone(), gate);
-                ensure!(
-                    g1.1 < g1.0.dispatches.len() && g2.1 < g2.0.dispatches.len(),
-                    "IDXo: verify r={rows} has no PLE-gated dispatch"
-                );
+                if has_ple {
+                    ensure!(
+                        g1.1 < g1.0.dispatches.len() && g2.1 < g2.0.dispatches.len(),
+                        "IDXo: verify r={rows} has no PLE-gated dispatch"
+                    );
+                }
                 gated_1pass.push(g1);
                 gated_2pass.push(g2);
             }

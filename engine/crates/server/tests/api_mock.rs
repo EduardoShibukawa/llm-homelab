@@ -81,6 +81,7 @@ fn config(stop_token_ids: &[u32]) -> ServerConfig {
     ServerConfig {
         model: "mock-qwen4".to_string(),
         stop_token_ids: stop_token_ids.iter().copied().collect(),
+        vision: None,
     }
 }
 
@@ -254,20 +255,26 @@ async fn stream_preserves_split_utf8_usage_finish_and_done_sentinel() {
 }
 
 #[tokio::test]
-async fn prompt_plus_max_tokens_over_2048_is_a_400() {
+async fn prompt_plus_max_tokens_over_2048_clamps_to_available_context() {
     let app = mock_app(&[], MockCodec::default());
     let mut request = completion_request(false, 3);
     request["messages"][0]["content"] = Value::String("prompt_len:2046".to_string());
     let (status, response) = post(app, request).await;
+    assert_eq!(status, StatusCode::OK);
+    let body = json_body(response).await;
+    assert_eq!(body["usage"]["prompt_tokens"], 2046);
+    assert_eq!(body["usage"]["completion_tokens"], 2);
+}
+
+#[tokio::test]
+async fn prompt_at_or_over_2048_is_a_400() {
+    let app = mock_app(&[], MockCodec::default());
+    let mut request = completion_request(false, 1);
+    request["messages"][0]["content"] = Value::String("prompt_len:2048".to_string());
+    let (status, response) = post(app, request).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     let body = json_body(response).await;
     assert_eq!(body["error"]["type"], "invalid_request_error");
-    assert!(
-        body["error"]["message"]
-            .as_str()
-            .expect("message")
-            .contains("2046")
-    );
     assert!(
         body["error"]["message"]
             .as_str()

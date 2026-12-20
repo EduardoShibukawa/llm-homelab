@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 use std::convert::Infallible;
-use std::path::Path;
-use std::sync::Arc;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -13,13 +13,17 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use model::engine_api::LmEngine;
 use model::sampler::SamplerConfig;
+use model::vision::{
+    DEFAULT_LONGEST_EDGE, DEFAULT_SHORTEST_EDGE, VisionConfig, VisionEncoder, decode_image_url,
+    preprocess_rgb8,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokenizer::Tokenizer;
 use tokenizer::chat::encode_messages;
 
 use crate::engine_thread::{
-    EngineEvent, EngineHandle, GenerationOutput, GenerationRequest, SubmitError,
+    EngineEvent, EngineHandle, GenerationOutput, GenerationRequest, SubmitError, VisionInput,
 };
 use crate::thinking::{
     ThinkingEngine, ThinkingPolicy, ThinkingRegistry, ThinkingSplitter, TokenChannel,
@@ -39,6 +43,81 @@ pub const DEFAULT_MAX_TOKENS: usize = 256;
 /// `<|endoftext|>` and `<|im_end|>`; generation_config lists both EOS ids.
 pub const DEFAULT_STOP_TOKEN_IDS: &[u32] = &[248_044, 248_046];
 
+/// Lazy-loaded vision tower metadata and encoder cache.
+pub struct VisionState {
+    pub hf_dir: PathBuf,
+    pub cfg: VisionConfig,
+    pub image_token_id: u32,
+    pub vision_start_token_id: u32,
+    pub vision_end_token_id: u32,
+    pub min_pixels: usize,
+    pub max_pixels: usize,
+    encoder: Mutex<Option<VisionEncoder>>,
+}
+
+impl std::fmt::Debug for VisionState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("VisionState")
+            .field("hf_dir", &self.hf_dir)
+            .field("image_token_id", &self.image_token_id)
+            .field("loaded", &self.encoder.lock().ok().is_some_and(|g| g.is_some()))
+            .finish()
+    }
+}
+
+impl VisionState {
+    pub fn new(
+        hf_dir: PathBuf,
+        cfg: VisionConfig,
+        image_token_id: u32,
+        vision_start_token_id: u32,
+        vision_end_token_id: u32,
+    ) -> Self {
+        Self {
+            hf_dir,
+            cfg,
+            image_token_id,
+            vision_start_token_id,
+            vision_end_token_id,
+            min_pixels: DEFAULT_SHORTEST_EDGE,
+            max_pixels: DEFAULT_LONGEST_EDGE,
+            encoder: Mutex::new(None),
+        }
+    }
+
+    pub fn encode_urls(&self, urls: &[String]) -> Result<Vec<(Vec<f32>, usize)>> {
+        let mut prepared = Vec::with_capacity(urls.len());
+        for url in urls {
+            let (rgb, h, w) = decode_image_url(url)?;
+            let prep = preprocess_rgb8(&rgb, h, w, &self.cfg, self.min_pixels, self.max_pixels)?;
+            prepared.push(prep);
+        }
+        let mut guard = self
+            .encoder
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if guard.is_none() {
+            eprintln!(
+                "vision: lazy-loading encoder from {}",
+                self.hf_dir.display()
+            );
+            let t0 = std::time::Instant::now();
+            *guard = Some(VisionEncoder::load(&self.hf_dir, &self.cfg)?);
+            eprintln!(
+                "vision: encoder loaded in {:.3}s",
+                t0.elapsed().as_secs_f64()
+            );
+        }
+        let enc = guard.as_ref().expect("vision encoder initialized");
+        let mut outs = Vec::with_capacity(prepared.len());
+        for prep in &prepared {
+            let encoded = enc.encode_preprocessed(prep)?;
+            outs.push((encoded.embeds, encoded.merged_tokens));
+        }
+        Ok(outs)
+    }
+}
+
 #[derive(Clone)]
 struct AppState {
     engine: EngineHandle,
@@ -46,12 +125,14 @@ struct AppState {
     model: String,
     stop_token_ids: BTreeSet<u32>,
     thinking: ThinkingRegistry,
+    vision: Option<Arc<VisionState>>,
 }
 
 #[derive(Debug, Clone)]
 pub struct ServerConfig {
     pub model: String,
     pub stop_token_ids: BTreeSet<u32>,
+    pub vision: Option<Arc<VisionState>>,
 }
 
 impl Default for ServerConfig {
@@ -59,6 +140,7 @@ impl Default for ServerConfig {
         Self {
             model: DEFAULT_MODEL_ID.to_string(),
             stop_token_ids: DEFAULT_STOP_TOKEN_IDS.iter().copied().collect(),
+            vision: None,
         }
     }
 }
@@ -100,6 +182,73 @@ impl Qwen4ChatEncoder {
             manifest_path,
         )?))
     }
+}
+
+/// HF tokenizer.json adapter (Qwen3/4 chat template minimal).
+pub struct HfChatEncoder {
+    tok: tokenizers::Tokenizer,
+    eos: Option<u32>,
+}
+
+impl HfChatEncoder {
+    pub fn from_pack(pack_dir: &Path) -> Result<Self> {
+        let path = pack_dir.join("tokenizer.json");
+        let tok = tokenizers::Tokenizer::from_file(&path).map_err(|e| anyhow::anyhow!("{e}"))?;
+        let eos = tok.token_to_id("<|im_end|>").or_else(|| tok.token_to_id("<|endoftext|>"));
+        Ok(Self { tok, eos })
+    }
+}
+
+impl ChatCodec for HfChatEncoder {
+    fn encode_chat(&self, request: &ChatCompletionRequest) -> Result<Vec<u32>> {
+        let mut prompt = String::new();
+        for msg in &request.messages {
+            let role = msg.role.as_str();
+            let content = match &msg.content {
+                serde_json::Value::String(s) => s.clone(),
+                serde_json::Value::Array(parts) => {
+                    let mut out = String::new();
+                    for part in parts {
+                        if part.get("type").and_then(Value::as_str) == Some("text")
+                            && let Some(t) = part.get("text").and_then(Value::as_str)
+                        {
+                            out.push_str(t);
+                        }
+                    }
+                    out
+                }
+                serde_json::Value::Null => String::new(),
+                other => other.to_string(),
+            };
+            prompt.push_str("<|im_start|>");
+            prompt.push_str(role);
+            prompt.push('\n');
+            prompt.push_str(&content);
+            prompt.push_str("<|im_end|>\n");
+        }
+        prompt.push_str("<|im_start|>assistant\n");
+        let enc = self.tok.encode(prompt, true).map_err(|e| anyhow::anyhow!("{e}"))?;
+        Ok(enc.get_ids().to_vec())
+    }
+    fn decode_token(&self, id: u32) -> Result<Vec<u8>> {
+        let s = self.tok.decode(&[id], true).map_err(|e| anyhow::anyhow!("{e}"))?;
+        Ok(s.into_bytes())
+    }
+    fn tokenize_segment(&self, text: &str, allow_special: bool) -> Result<Vec<u32>> {
+        let enc = self
+            .tok
+            .encode(text, allow_special)
+            .map_err(|e| anyhow::anyhow!("{e}"))?;
+        Ok(enc.get_ids().to_vec())
+    }
+}
+
+pub fn chat_codec_from_pack(pack_dir: &Path, manifest_path: &Path) -> Result<std::sync::Arc<dyn ChatCodec>> {
+    let hf = pack_dir.join("tokenizer.json");
+    if hf.exists() {
+        return Ok(std::sync::Arc::new(HfChatEncoder::from_pack(pack_dir)?));
+    }
+    Ok(std::sync::Arc::new(Qwen4ChatEncoder::from_manifest(pack_dir, manifest_path)?))
 }
 
 impl ChatCodec for Qwen4ChatEncoder {
@@ -173,9 +322,18 @@ async fn health(State(state): State<AppState>) -> Json<HealthResponse> {
 }
 
 async fn models(State(state): State<AppState>) -> Json<Value> {
+    let supports_vision = state.vision.is_some();
     Json(json!({
         "object": "list",
-        "data": [{"id": state.model, "object": "model"}]
+        "data": [{
+            "id": state.model,
+            "object": "model",
+            "supports_vision": supports_vision,
+            "modalities": {
+                "input": if supports_vision { json!(["text", "image"]) } else { json!(["text"]) },
+                "output": ["text"],
+            }
+        }]
     }))
 }
 
@@ -374,10 +532,114 @@ fn usage_reasoning_tokens(requested: bool, reasoning_tokens: usize) -> Option<us
     (requested || reasoning_tokens > 0).then_some(reasoning_tokens)
 }
 
+/// Extract `image_url` parts from OpenAI multimodal `messages[].content` arrays
+/// and replace them with sentinel text markers so we can splice exact
+/// `[vision_start, image_pad * N, vision_end]` token spans after tokenization.
+fn extract_image_urls(request: &mut ChatCompletionRequest) -> Vec<String> {
+    let mut urls = Vec::new();
+    for msg in &mut request.messages {
+        if let Value::Array(parts) = &mut msg.content {
+            let mut text_out = String::new();
+            let mut saw_image = false;
+            for part in parts.iter() {
+                match part.get("type").and_then(Value::as_str) {
+                    Some("text") => {
+                        if let Some(t) = part.get("text").and_then(Value::as_str) {
+                            text_out.push_str(t);
+                        }
+                    }
+                    Some("image_url") => {
+                        let url = part
+                            .get("image_url")
+                            .and_then(|u| match u {
+                                Value::String(s) => Some(s.as_str()),
+                                Value::Object(obj) => obj.get("url").and_then(Value::as_str),
+                                _ => None,
+                            });
+                        if let Some(u) = url {
+                            let idx = urls.len();
+                            urls.push(u.to_string());
+                            text_out.push_str(&format!("\n<<<LLMH_IMG_{idx}>>>\n"));
+                            saw_image = true;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            if saw_image {
+                msg.content = Value::String(text_out);
+            }
+        }
+    }
+    urls
+}
+
+/// Expand each `<<<LLMH_IMG_i>>>` sentinel token sequence into
+/// `[vision_start_id, image_token_id * counts[i], vision_end_id]`.
+fn expand_vision_placeholders(
+    mut ids: Vec<u32>,
+    codec: &dyn ChatCodec,
+    image_token_id: u32,
+    vision_start_id: u32,
+    vision_end_id: u32,
+    counts: &[usize],
+) -> Result<Vec<u32>> {
+    for (img_idx, &count) in counts.iter().enumerate() {
+        let marker = format!("<<<LLMH_IMG_{img_idx}>>>");
+        let pattern = codec.tokenize_segment(&marker, false)?;
+        if pattern.is_empty() {
+            bail!("vision placeholder marker tokenized to empty sequence");
+        }
+        let pos = ids
+            .windows(pattern.len())
+            .position(|w| w == pattern.as_slice())
+            .with_context(|| format!("vision placeholder {marker} not found in encoded prompt"))?;
+        let mut expanded = Vec::with_capacity(ids.len() + count + 2);
+        expanded.extend_from_slice(&ids[..pos]);
+        expanded.push(vision_start_id);
+        expanded.extend(std::iter::repeat_n(image_token_id, count));
+        expanded.push(vision_end_id);
+        expanded.extend_from_slice(&ids[pos + pattern.len()..]);
+        ids = expanded;
+    }
+    Ok(ids)
+}
+
 async fn chat_completions(
     State(state): State<AppState>,
     Json(mut request): Json<ChatCompletionRequest>,
 ) -> Response {
+    let image_urls = extract_image_urls(&mut request);
+    let mut vision_input: Option<VisionInput> = None;
+    let mut vision_counts: Vec<usize> = Vec::new();
+    if !image_urls.is_empty() {
+        let Some(vision_state) = state.vision.as_ref() else {
+            return error_response(
+                axum::http::StatusCode::BAD_REQUEST,
+                "this server instance does not have vision enabled".to_string(),
+                "invalid_request_error",
+            );
+        };
+        let encoded = match vision_state.encode_urls(&image_urls) {
+            Ok(v) => v,
+            Err(error) => {
+                return error_response(
+                    axum::http::StatusCode::BAD_REQUEST,
+                    format!("failed to process image input: {error}"),
+                    "invalid_request_error",
+                );
+            }
+        };
+        let mut flat_embeds = Vec::new();
+        for (embeds, count) in encoded {
+            flat_embeds.extend_from_slice(&embeds);
+            vision_counts.push(count);
+        }
+        vision_input = Some(VisionInput {
+            image_token_id: vision_state.image_token_id,
+            embeds: flat_embeds,
+        });
+    }
     let tools_active = prepare_tool_request(&mut request);
     let policy = match ThinkingPolicy::from_request(&request) {
         Ok(policy) => policy,
@@ -389,7 +651,7 @@ async fn chat_completions(
             );
         }
     };
-    let prompt_ids = match state.codec.encode_chat(&request) {
+    let mut prompt_ids = match state.codec.encode_chat(&request) {
         Ok(ids) => ids,
         Err(error) => {
             return error_response(
@@ -399,6 +661,26 @@ async fn chat_completions(
             );
         }
     };
+    if !vision_counts.is_empty() {
+        let vs = state.vision.as_ref().expect("checked above");
+        prompt_ids = match expand_vision_placeholders(
+            prompt_ids,
+            state.codec.as_ref(),
+            vs.image_token_id,
+            vs.vision_start_token_id,
+            vs.vision_end_token_id,
+            &vision_counts,
+        ) {
+            Ok(ids) => ids,
+            Err(error) => {
+                return error_response(
+                    axum::http::StatusCode::BAD_REQUEST,
+                    format!("failed to expand vision placeholders: {error}"),
+                    "invalid_request_error",
+                );
+            }
+        };
+    }
     let mut sampler = SamplerConfig::default();
     if let Some(value) = request.temperature {
         sampler.temperature = value;
@@ -444,6 +726,7 @@ async fn chat_completions(
         sampler,
         stop_token_ids: state.stop_token_ids.clone(),
         codec: Arc::clone(&state.codec),
+        vision: vision_input,
     }) {
         Ok(receiver) => receiver,
         Err(error) => {
@@ -636,6 +919,7 @@ pub fn app_with_config(
         model: config.model,
         stop_token_ids: config.stop_token_ids,
         thinking,
+        vision: config.vision,
     };
     Ok(Router::new()
         .route("/health", get(health))
@@ -672,4 +956,51 @@ fn add_eos_id(ids: &mut BTreeSet<u32>, value: &Value) -> Result<()> {
         .context("generation config eos_token_id contains an invalid token id")?;
     ids.insert(id as u32);
     Ok(())
+}
+
+#[cfg(test)]
+mod vision_http_tests {
+    use super::*;
+
+    #[test]
+    fn extract_and_expand_multimodal_placeholders() {
+        struct StubCodec;
+        impl ChatCodec for StubCodec {
+            fn encode_chat(&self, _request: &ChatCompletionRequest) -> Result<Vec<u32>> {
+                Ok(vec![])
+            }
+            fn decode_token(&self, _token: u32) -> Result<Vec<u8>> {
+                Ok(vec![])
+            }
+            fn tokenize_segment(&self, text: &str, _allow_special: bool) -> Result<Vec<u32>> {
+                assert_eq!(text, "<<<LLMH_IMG_0>>>");
+                Ok(vec![777, 778])
+            }
+        }
+        let mut req: ChatCompletionRequest = serde_json::from_value(json!({
+            "messages": [{
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": "Describe: "},
+                    {"type": "image_url", "image_url": {"url": "data:image/png;base64,AAAA"}},
+                    {"type": "text", "text": " briefly."}
+                ]
+            }]
+        }))
+        .unwrap();
+        let urls = extract_image_urls(&mut req);
+        assert_eq!(urls, vec!["data:image/png;base64,AAAA"]);
+        let text = req.messages[0].content.as_str().unwrap();
+        assert!(text.contains("Describe: "));
+        assert!(text.contains("<<<LLMH_IMG_0>>>"));
+        assert!(text.contains(" briefly."));
+
+        let ids = vec![10, 777, 778, 11];
+        let expanded =
+            expand_vision_placeholders(ids, &StubCodec, 248056, 248053, 248054, &[4]).unwrap();
+        assert_eq!(
+            expanded,
+            vec![10, 248053, 248056, 248056, 248056, 248056, 248054, 11]
+        );
+    }
 }

@@ -113,6 +113,16 @@ pub struct V12StateSnapshot {
     pub tensors: Vec<Vec<f32>>,
 }
 
+/// Snapshot mínimo para prefix cache 1-slot.
+#[derive(Debug, Clone)]
+pub struct PrefixSnapshot {
+    pub prompt_len: usize,
+    pub history: Vec<u32>,
+    pub gdn: Vec<(usize, Vec<f32>, Vec<f32>)>,
+    pub qsa_lens: Vec<(usize, usize)>,
+    pub ple: Vec<(usize, Vec<f32>, [i64; model::ple::PLE_CONTEXT_LEN])>,
+}
+
 /// One decoder layer and its persistent attention/PLE state.
 enum Attention {
     Gdn { block: BlkGdn, state: GdnStateGpu },
@@ -120,10 +130,10 @@ enum Attention {
 }
 
 struct MetalLayer<'a> {
-    attn_hc: HcBlock,
+    attn_hc: Option<HcBlock>,
     attention: Attention,
     ple: Option<PleBlock<'a>>,
-    mlp_hc: HcBlock,
+    mlp_hc: Option<HcBlock>,
     moe: MoeBlock,
 }
 
@@ -225,6 +235,8 @@ pub struct MetalEngine {
     idxo_chain_active: bool,
     /// IDXp: pipelined batched prefill on/off (`LLMH_IDXP_PREFILL_PIPE`, runtime switch).
     idxp_prefill_pipe: bool,
+    /// Config de prefill injetada na abertura (sem from_env no hot path).
+    prefill_cfg: crate::prefill::PrefillConfig,
     /// IDXk: GDN rollback command buffer committed by `commit_deferred` and
     /// not yet waited on. Every entry point that touches trunk state settles
     /// it first (GPU work is ordered on the single queue; host reads are not).
@@ -234,6 +246,8 @@ pub struct MetalEngine {
     /// indexer pelo caminho pré-IDXm (`BlkQsa::forward_rows`, scratch do
     /// indexer de 1024 linhas por camada). Só para A/B.
     legacy_indexer_prefill: bool,
+    /// Vision: when set, next legacy forward uses this embedding instead of embed_rows.
+    vision_embed_next: Option<Vec<f32>>,
 }
 
 impl MetalEngine {
@@ -250,7 +264,7 @@ impl MetalEngine {
     /// `MetalContext::new` followed by this call.
     pub fn open_with_context(ctx: MetalContext, pack: impl AsRef<Path>) -> Result<Self> {
         let pack_path = pack.as_ref().to_path_buf();
-        let legacy_indexer_prefill = idxm_legacy_qsa_prefill();
+        let mut legacy_indexer_prefill = idxm_legacy_qsa_prefill();
         let gpu_pack = GpuPack::open(&ctx, &pack_path)
             .with_context(|| format!("open aligned GPU pack {}", pack_path.display()))?;
         let cpu_pack = Arc::new(
@@ -260,10 +274,15 @@ impl MetalEngine {
         let config_path = cpu_pack.root.join("config.json");
         let config = ModelConfig::from_file(&config_path)
             .with_context(|| format!("read model config {}", config_path.display()))?;
+        let is_hf_qwen35 = is_hf_qwen35_moe(&config);
         let text = config
-            .text_config()
-            .context("model config is missing text_config")?;
-        validate_config(text)?;
+            .resolved_text_config()
+            .with_context(|| format!("resolve text config from {}", config_path.display()))?;
+        validate_config(&text)?;
+        if is_hf_qwen35 {
+            // HF snapshot has no MTPLX indexer tensors.
+            legacy_indexer_prefill = false;
+        }
 
         // SAFETY: the Arc allocation is stable. `Drop` clears `plan` and
         // `layers` before the Arc is released, and no method exposes this
@@ -286,12 +305,17 @@ impl MetalEngine {
         let qsa_cap = qsa_context_cap();
 
         let mut layers = Vec::with_capacity(NUM_LAYERS);
+        let has_hc = text.has_hyper_connections();
         for layer in 0..NUM_LAYERS {
             let base = format!("language_model.model.layers.{layer}");
-            let attn_hc = HcBlock::open(&gpu_pack, &format!("{base}.attn_hyper_connection"), true)
-                .with_context(|| format!("open layer {layer} attention HC"))?;
-            let mlp_hc = HcBlock::open(&gpu_pack, &format!("{base}.mlp_hyper_connection"), true)
-                .with_context(|| format!("open layer {layer} MLP HC"))?;
+            let attn_hc = if has_hc {
+                Some(HcBlock::open(&gpu_pack, &format!("{base}.attn_hyper_connection"), true)
+                    .with_context(|| format!("open layer {layer} attention HC"))?)
+            } else { None };
+            let mlp_hc = if has_hc {
+                Some(HcBlock::open(&gpu_pack, &format!("{base}.mlp_hyper_connection"), true)
+                    .with_context(|| format!("open layer {layer} MLP HC"))?)
+            } else { None };
             let moe = MoeBlock::open(&gpu_pack, layer, TRUNK_GROUP_SIZE)
                 .with_context(|| format!("open layer {layer} MoE"))?;
             let has_ple = text.ple_layer_ids.contains(&(layer + 1));
@@ -306,7 +330,7 @@ impl MetalEngine {
                     Attention::Qsa({
                         let mut block = BlkQsa::open(&ctx, &gpu_pack, layer, qsa_cap)
                             .with_context(|| format!("open layer {layer} QSA"))?;
-                        if qsa_indexer_enabled() {
+                        if qsa_indexer_enabled() && !is_hf_qwen35 {
                             let top_k = model::qsa_indexer::IndexerConfig::default().block_topk();
                             if legacy_indexer_prefill {
                                 block.attach_indexer(
@@ -362,13 +386,17 @@ impl MetalEngine {
         );
         let top_outputs = TopOutputs::new(&mut arena, 1, GDN_HIDDEN, top.vocab())?;
         let argmax = ArgmaxScratch::new(&mut arena, 1, top.vocab())?;
-        let embed_weight = tensor(&gpu_pack, &format!("{EMBED_BASE}.weight"))?;
-        let embed_scales = tensor(&gpu_pack, &format!("{EMBED_BASE}.scales"))?;
-        let embed_biases = tensor(&gpu_pack, &format!("{EMBED_BASE}.biases"))?;
+        let embed = crate::k_qmv::Qmat::open(&gpu_pack, EMBED_BASE, 64)
+            .context("open embed_tokens (quantized or dense BF16 fallback)")?;
         ensure!(
-            embed_weight.shape.first().copied() == Some(text.vocab_size),
-            "embedding vocabulary differs from config"
+            embed.out == text.vocab_size,
+            "embedding vocabulary {} differs from config {}",
+            embed.out,
+            text.vocab_size
         );
+        let embed_weight = embed.weight.clone();
+        let embed_scales = embed.scales.clone();
+        let embed_biases = embed.biases.clone();
         let pipelines = pipeline_cache(&ctx).context("compile combined MetalEngine library")?;
         let fused_chunks = k_fused::lm_head_fused_chunks(top.vocab());
         let fusion_scratch = FusionScratch {
@@ -408,6 +436,10 @@ impl MetalEngine {
             .context("build pre-resolved DecodePlan")?,
         );
 
+        let prefill_cfg = crate::prefill::PrefillConfig::from_env();
+        crate::prefill::idxr::apply_config(&prefill_cfg);
+        crate::prefill::idxn::apply_config();
+
         Ok(Self {
             plan,
             layers,
@@ -433,7 +465,11 @@ impl MetalEngine {
             top,
             top_outputs,
             argmax,
-            encode_mode: EncodeMode::PlanConcurrent,
+            encode_mode: if llmh_debug_enabled() {
+                EncodeMode::LegacySerial
+            } else {
+                EncodeMode::PlanConcurrent
+            },
             vocab_size: text.vocab_size,
             history: Vec::new(),
             last_stats: RecorderStats::default(),
@@ -446,9 +482,11 @@ impl MetalEngine {
             idxo_chain: crate::verify::idxo_chain_enabled(),
             idxo_chain_active: true,
             idxp_prefill_pipe: idxp_prefill_pipe_default(),
+            prefill_cfg: crate::prefill::PrefillConfig::from_env(),
             pending_restore: std::sync::Mutex::new(None),
             pending_verify: None,
             legacy_indexer_prefill,
+            vision_embed_next: None,
         })
     }
 
@@ -548,6 +586,33 @@ impl MetalEngine {
     /// sidecar gather) for the latest token.
     pub fn last_host_prep_ns(&self) -> u128 {
         self.last_host_prep_ns
+    }
+
+    /// Prefill with vision embeddings injected at image_token_id positions.
+    /// Uses legacy serial path for correctness/simplicity.
+    pub fn prefill_vision(&mut self, ids: &[u32], image_token_id: u32, image_embeds: &[f32]) -> Result<Vec<f32>> {
+        self.settle_restore()?;
+        validate_prefill_ids(ids, self.vocab_size)?;
+        self.reset();
+        let saved_mode = self.encode_mode;
+        self.encode_mode = EncodeMode::LegacySerial;
+        let mut img_offset = 0usize;
+        let mut result = Vec::new();
+        for &id in ids {
+            if id == image_token_id {
+                let end = img_offset + GDN_HIDDEN;
+                ensure!(end <= image_embeds.len(), "vision embeddings too short: need {} have {}", end, image_embeds.len());
+                self.vision_embed_next = Some(image_embeds[img_offset..end].to_vec());
+                img_offset = end;
+            }
+            let logits = self.forward_token(id)?;
+            result = logits;
+            self.history.push(id);
+        }
+        self.encode_mode = saved_mode;
+        self.sync_qsa_cache_lengths();
+        ensure!(img_offset == image_embeds.len(), "unused vision embeddings: used {} of {}", img_offset, image_embeds.len());
+        Ok(result)
     }
 
     /// Inherent prefill retaining logits for every position, used by E2E
@@ -658,7 +723,7 @@ impl MetalEngine {
         if remaining <= capacity {
             return remaining;
         }
-        crate::prefill::PrefillConfig::from_env().chunk.pick(remaining, capacity)
+        self.prefill_cfg.chunk.pick(remaining, capacity)
     }
 
     /// Snapshot somente-leitura do stream final para diagnóstico da V12.
@@ -747,7 +812,7 @@ impl MetalEngine {
             Vec::with_capacity(ids.len().saturating_sub(hidden_from) * DECODER_FLAT_HIDDEN);
         let mut offset = 0usize;
         let mut logits = Vec::new();
-        let prefill_cfg = crate::prefill::PrefillConfig::from_env();
+        let prefill_cfg = self.prefill_cfg;
         let pipelined = prefill_cfg.pipe.enabled()
             && self.idxp_prefill_pipe
             && !self.legacy_indexer_prefill
@@ -855,6 +920,69 @@ impl MetalEngine {
         snapshots
     }
 
+    /// Snapshot mínimo para prefix cache 1-slot (GDN+QSA len+PLE+history).
+    pub fn prefix_snapshot(&self) -> PrefixSnapshot {
+        self.settle_restore().expect("pending GDN rollback failed");
+        let mut gdn = Vec::new();
+        let mut qsa_lens = Vec::new();
+        let mut ple = Vec::new();
+        for (layer, item) in self.layers.iter().enumerate() {
+            match &item.attention {
+                Attention::Gdn { state, .. } => {
+                    gdn.push((layer, state.conv.as_f32().to_vec(), state.rec.as_f32().to_vec()));
+                }
+                Attention::Qsa(block) => {
+                    qsa_lens.push((layer, block.cache().len()));
+                }
+            }
+            if let Some(p) = &item.ple {
+                ple.push((layer, p.conv_state().as_f32().to_vec(), p.history()));
+            }
+        }
+        PrefixSnapshot {
+            prompt_len: self.history.len(),
+            history: self.history.clone(),
+            gdn,
+            qsa_lens,
+            ple,
+        }
+    }
+
+    /// Restaura snapshot de prefixo (assume KV prefixo QSA intacto; só ajusta len).
+    pub fn restore_prefix_snapshot(&mut self, snap: &PrefixSnapshot) -> Result<()> {
+        self.settle_restore()?;
+        for (layer, conv, rec) in &snap.gdn {
+            let item = self.layers.get_mut(*layer).context("gdn layer")?;
+            if let Attention::Gdn { state, .. } = &mut item.attention {
+                state.conv.fill_f32(conv);
+                state.rec.fill_f32(rec);
+            }
+        }
+        for (layer, len) in &snap.qsa_lens {
+            let item = self.layers.get_mut(*layer).context("qsa layer")?;
+            if let Attention::Qsa(block) = &mut item.attention {
+                let _ = block.cache_mut().set_len(*len);
+                block.sync_indexer(*len);
+            }
+        }
+        for (layer, conv, hist) in &snap.ple {
+            let item = self.layers.get_mut(*layer).context("ple layer")?;
+            if let Some(p) = item.ple.as_mut() {
+                p.conv_state_mut().as_f32_mut().copy_from_slice(conv);
+                p.set_history(*hist);
+            }
+        }
+        self.history.clear();
+        self.history.extend_from_slice(&snap.history);
+        if let Some(plan) = self.plan.as_mut() {
+            // sync plan PLE history from the last PLE layer snapshot if any
+            if let Some((_, _, hist)) = snap.ple.last() {
+                plan.set_ple_history(*hist);
+            }
+        }
+        Ok(())
+    }
+
     /// Executa uma camada isolada no regime de prefill em lote.
     ///
     /// Auxiliar de diagnóstico da V12: usa as mesmas larguras e kernels do
@@ -886,8 +1014,17 @@ impl MetalEngine {
         )?;
         hyper.fill_f32(input);
         let block_out = crate::prefill::slice_f32(&workspace.block_out, 0, rows * GDN_HIDDEN)?;
-        let attn_hc_weights = crate::prefill::HcWeights::open(&self.gpu_pack, layer_index, true)?;
-        let mlp_hc_weights = crate::prefill::HcWeights::open(&self.gpu_pack, layer_index, false)?;
+        let has_hc = layer_has_hc(&self.gpu_pack, layer_index);
+        let attn_hc_weights = if has_hc {
+            Some(crate::prefill::HcWeights::open(&self.gpu_pack, layer_index, true)?)
+        } else {
+            None
+        };
+        let mlp_hc_weights = if has_hc {
+            Some(crate::prefill::HcWeights::open(&self.gpu_pack, layer_index, false)?)
+        } else {
+            None
+        };
         let mut rec = Recorder::new(&self.ctx, &self.pipelines);
         rec.begin_step()?;
         let layer = self.layers.get_mut(layer_index).context("camada V12 inválida")?;
@@ -912,23 +1049,26 @@ impl MetalEngine {
             )?,
             inject: crate::prefill::slice_f32(&workspace.hc_outputs.inject, 0, rows * 4)?,
         };
-        crate::prefill::hc_read(
-            &mut rec,
-            &attn_hc_weights,
-            &hyper,
-            &workspace.hc_workspace,
-            &hc_outputs,
-            rows,
-        )?;
-        let mixed = hc_outputs.mixed.clone();
-        let inject = hc_outputs.inject.clone();
+        let attn_in = if let Some(attn_hc_weights) = attn_hc_weights.as_ref() {
+            crate::prefill::hc_read(
+                &mut rec,
+                attn_hc_weights,
+                &hyper,
+                &workspace.hc_workspace,
+                &hc_outputs,
+                rows,
+            )?;
+            hc_outputs.mixed.clone()
+        } else {
+            hyper.clone()
+        };
         match &mut layer.attention {
             Attention::Gdn { block: _, state } => {
                 let weights = crate::prefill::GdnWeights::open(&self.gpu_pack, layer_index)?;
                 crate::prefill::gdn_layer(
                     &mut rec,
                     &weights,
-                    &mixed,
+                    &attn_in,
                     &block_out,
                     state,
                     &workspace.gdn_workspace,
@@ -942,7 +1082,7 @@ impl MetalEngine {
                     &mut rec,
                     &weights,
                     block.cache_mut(),
-                    &mixed,
+                    &attn_in,
                     &block_out,
                     &workspace.qsa_workspace,
                     &workspace.qmm_partials,
@@ -950,42 +1090,53 @@ impl MetalEngine {
                 )?;
             }
         }
-        layer.attn_hc.write(
-            &mut rec,
-            &hyper,
-            &block_out,
-            &inject,
-            &hyper,
-            rows,
-        )?;
-        crate::prefill::hc_read(
-            &mut rec,
-            &mlp_hc_weights,
-            &hyper,
-            &workspace.hc_workspace,
-            &hc_outputs,
-            rows,
-        )?;
-        let mixed = hc_outputs.mixed.clone();
-        let inject = hc_outputs.inject.clone();
+        if let Some(attn_hc) = layer.attn_hc.as_ref() {
+            attn_hc.write(
+                &mut rec,
+                &hyper,
+                &block_out,
+                &hc_outputs.inject,
+                &hyper,
+                rows,
+            )?;
+        } else {
+            k_elem::add_rp(&mut rec, &hyper, &block_out, &hyper)?;
+        }
+        let mlp_in = if let Some(mlp_hc_weights) = mlp_hc_weights.as_ref() {
+            crate::prefill::hc_read(
+                &mut rec,
+                mlp_hc_weights,
+                &hyper,
+                &workspace.hc_workspace,
+                &hc_outputs,
+                rows,
+            )?;
+            hc_outputs.mixed.clone()
+        } else {
+            hyper.clone()
+        };
         let weights = crate::prefill::MoeWeights::open(&self.gpu_pack, layer_index)?;
         crate::prefill::moe_layer(
             &mut rec,
             &weights,
-            &mixed,
+            &mlp_in,
             &block_out,
             &workspace.moe_workspace,
             &workspace.qmm_partials,
             rows,
         )?;
-        layer.mlp_hc.write(
-            &mut rec,
-            &hyper,
-            &block_out,
-            &inject,
-            &hyper,
-            rows,
-        )?;
+        if let Some(mlp_hc) = layer.mlp_hc.as_ref() {
+            mlp_hc.write(
+                &mut rec,
+                &hyper,
+                &block_out,
+                &hc_outputs.inject,
+                &hyper,
+                rows,
+            )?;
+        } else {
+            k_elem::add_rp(&mut rec, &hyper, &block_out, &hyper)?;
+        }
         rec.commit_and_wait()?;
         Ok(hyper.as_f32().to_vec())
     }
@@ -1180,14 +1331,19 @@ impl MetalEngine {
             .unwrap_or(self.layers.len());
         let profile_layers = crate::config::v12_profile_layers();
         let legacy_indexer_prefill = self.legacy_indexer_prefill;
-        let hc_weights: Vec<(crate::prefill::HcWeights, crate::prefill::HcWeights)> = (0..self.layers.len())
-            .map(|layer| {
-                Ok((
-                    crate::prefill::HcWeights::open(&self.gpu_pack, layer, true)?,
-                    crate::prefill::HcWeights::open(&self.gpu_pack, layer, false)?,
-                ))
-            })
-            .collect::<Result<_>>()?;
+        let has_hc = self.layers.first().map(|l| l.attn_hc.is_some()).unwrap_or(false);
+        let hc_weights: Vec<Option<(crate::prefill::HcWeights, crate::prefill::HcWeights)>> = if has_hc {
+            (0..self.layers.len())
+                .map(|layer| {
+                    Ok(Some((
+                        crate::prefill::HcWeights::open(&self.gpu_pack, layer, true)?,
+                        crate::prefill::HcWeights::open(&self.gpu_pack, layer, false)?,
+                    )))
+                })
+                .collect::<Result<_>>()?
+        } else {
+            vec![None; self.layers.len()]
+        };
         for (layer_index, layer) in self.layers.iter_mut().enumerate().take(debug_layers) {
             let stage_started = std::time::Instant::now();
             if layer.ple.is_some() {
@@ -1217,24 +1373,27 @@ impl MetalEngine {
                     rows * 4,
                 )?,
             };
-            crate::prefill::hc_read(
-                &mut rec,
-                &hc_weights[layer_index].0,
-                &hyper,
-                &workspace.hc_workspace,
-                &hc_outputs,
-                rows,
-            )?;
-            crate::blk_qsa::idxm_stage(&mut rec, layer_index, rows, "hc_read")?;
-            let mixed = hc_outputs.mixed.clone();
-            let inject = hc_outputs.inject.clone();
+            let attn_in = if let Some(hc) = hc_weights[layer_index].as_ref() {
+                crate::prefill::hc_read(
+                    &mut rec,
+                    &hc.0,
+                    &hyper,
+                    &workspace.hc_workspace,
+                    &hc_outputs,
+                    rows,
+                )?;
+                crate::blk_qsa::idxm_stage(&mut rec, layer_index, rows, "hc_read")?;
+                hc_outputs.mixed.clone()
+            } else {
+                hyper.clone()
+            };
             match &mut layer.attention {
                 Attention::Gdn { block: _, state } => {
                     let weights = crate::prefill::GdnWeights::open(&self.gpu_pack, layer_index)?;
                     crate::prefill::gdn_layer(
                         &mut rec,
                         &weights,
-                        &mixed,
+                        &attn_in,
                         &block_out,
                         state,
                         &workspace.gdn_workspace,
@@ -1256,7 +1415,7 @@ impl MetalEngine {
                             &mut rec,
                             &weights,
                             block,
-                            &mixed,
+                            &attn_in,
                             &block_out,
                             &workspace.qsa_workspace,
                             indexer_ws,
@@ -1268,7 +1427,7 @@ impl MetalEngine {
                         // `BlkQsa::forward_rows` com as projeções do MLX.
                         block.forward_rows(
                             &mut rec,
-                            &mixed,
+                            &attn_in,
                             &block_out,
                             &workspace.qsa_workspace,
                             rows,
@@ -1281,7 +1440,7 @@ impl MetalEngine {
                             &mut rec,
                             &weights,
                             block.cache_mut(),
-                            &mixed,
+                            &attn_in,
                             &block_out,
                             &workspace.qsa_workspace,
                             &workspace.qmm_partials,
@@ -1290,15 +1449,19 @@ impl MetalEngine {
                     }
                 }
             }
-            layer.attn_hc.write(
-                &mut rec,
-                &hyper,
-                &block_out,
-                &inject,
-                &hyper,
-                rows,
-            )?;
-            crate::blk_qsa::idxm_stage(&mut rec, layer_index, rows, "hc_write")?;
+            if let Some(attn_hc) = layer.attn_hc.as_ref() {
+                attn_hc.write(
+                    &mut rec,
+                    &hyper,
+                    &block_out,
+                    &hc_outputs.inject,
+                    &hyper,
+                    rows,
+                )?;
+                crate::blk_qsa::idxm_stage(&mut rec, layer_index, rows, "hc_write")?;
+            } else {
+                k_elem::add_rp(&mut rec, &hyper, &block_out, &hyper)?;
+            }
             if profile_layers {
                 rec.commit_and_wait()?;
                 eprintln!("V12 layer {layer_index} attn: {:.3}s", stage_started.elapsed().as_secs_f64());
@@ -1306,36 +1469,43 @@ impl MetalEngine {
                 rec.begin_step()?;
             }
 
-            crate::prefill::hc_read(
-                &mut rec,
-                &hc_weights[layer_index].1,
-                &hyper,
-                &workspace.hc_workspace,
-                &hc_outputs,
-                rows,
-            )?;
-            crate::blk_qsa::idxm_stage(&mut rec, layer_index, rows, "hc_read")?;
-            let mixed = hc_outputs.mixed.clone();
-            let inject = hc_outputs.inject.clone();
+            let mlp_in = if let Some(hc) = hc_weights[layer_index].as_ref() {
+                crate::prefill::hc_read(
+                    &mut rec,
+                    &hc.1,
+                    &hyper,
+                    &workspace.hc_workspace,
+                    &hc_outputs,
+                    rows,
+                )?;
+                crate::blk_qsa::idxm_stage(&mut rec, layer_index, rows, "hc_read")?;
+                hc_outputs.mixed.clone()
+            } else {
+                hyper.clone()
+            };
             let weights = crate::prefill::MoeWeights::open(&self.gpu_pack, layer_index)?;
             crate::prefill::moe_layer(
                 &mut rec,
                 &weights,
-                &mixed,
+                &mlp_in,
                 &block_out,
                 &workspace.moe_workspace,
                 &workspace.qmm_partials,
                 rows,
             )?;
-            layer.mlp_hc.write(
-                &mut rec,
-                &hyper,
-                &block_out,
-                &inject,
-                &hyper,
-                rows,
-            )?;
-            crate::blk_qsa::idxm_stage(&mut rec, layer_index, rows, "hc_write")?;
+            if let Some(mlp_hc) = layer.mlp_hc.as_ref() {
+                mlp_hc.write(
+                    &mut rec,
+                    &hyper,
+                    &block_out,
+                    &hc_outputs.inject,
+                    &hyper,
+                    rows,
+                )?;
+                crate::blk_qsa::idxm_stage(&mut rec, layer_index, rows, "hc_write")?;
+            } else {
+                k_elem::add_rp(&mut rec, &hyper, &block_out, &hyper)?;
+            }
             if profile_layers {
                 rec.commit_and_wait()?;
                 eprintln!("V12 layer {layer_index} moe: {:.3}s", stage_started.elapsed().as_secs_f64());
@@ -1501,6 +1671,14 @@ impl MetalEngine {
         self.settle_restore()?;
         validate_prefill_ids(ids, self.vocab_size)?;
         self.reset();
+        // A/B: batched prefill (V12) por config/env; default conserva token-a-token.
+        if !all_logits
+            && ids.len() >= crate::prefill::MIN_BATCH_ROWS
+            && self.prefill_cfg.path == crate::prefill::PrefillPathStrategy::Batched
+        {
+            let (logits, _hiddens) = self.prefill_batched_with_hidden_from(ids, usize::MAX)?;
+            return Ok(logits);
+        }
         if !all_logits && ids.len() > 1 && self.encode_mode == EncodeMode::PlanConcurrent {
             return self.prefill_double_buffered(ids);
         }
@@ -1633,17 +1811,110 @@ impl MetalEngine {
         autoreleasepool(|_| {
             self.scratch_arena.reset();
             self.token.as_bytes_mut()[..4].copy_from_slice(&id.to_le_bytes());
+            let debug = llmh_debug_enabled() && self.history.is_empty();
+            if debug {
+                eprintln!(
+                    "[LLMH_DEBUG] === forward_token_legacy token_id={} pos0={} ===",
+                    id,
+                    self.history.len()
+                );
+            }
             let mut rec = Recorder::new(&self.ctx, &self.pipelines);
             rec.begin_step()?;
-            k_elem::embed_rows(
-                &mut rec,
-                &self.embed_weight,
-                &self.embed_scales,
-                &self.embed_biases,
-                &self.token,
-                &self.embedded,
-                GDN_HIDDEN,
-            )?;
+            if let Some(emb) = self.vision_embed_next.take() {
+                ensure!(emb.len() == GDN_HIDDEN, "vision embed len {} != {GDN_HIDDEN}", emb.len());
+                self.embedded.as_f32_mut()[..GDN_HIDDEN].copy_from_slice(&emb);
+            } else {
+                k_elem::embed_rows(
+                    &mut rec,
+                    &self.embed_weight,
+                    &self.embed_scales,
+                    &self.embed_biases,
+                    &self.token,
+                    &self.embedded,
+                    GDN_HIDDEN,
+                )?;
+            }
+            if debug {
+                k_elem::tile_embed(&mut rec, &self.embedded, &self.hyper, GDN_HIDDEN, 4)?;
+                rec.commit_and_wait()?;
+                dump_f32_stats("embedding (embedded)", self.embedded.as_f32());
+                let hyper0 = self.hyper.as_f32();
+                let n = GDN_HIDDEN.min(hyper0.len());
+                dump_f32_stats("embedding_tiled (hyper first block)", &hyper0[..n]);
+
+                let mut rec2 = Recorder::new(&self.ctx, &self.pipelines);
+                rec2.begin_step()?;
+                let n_layers = self.layers.len();
+                for li in 0..n_layers {
+                    let layer = &mut self.layers[li];
+                    encode_layer(
+                        layer,
+                        &mut rec2,
+                        &mut self.scratch_arena,
+                        &self.hyper,
+                        &self.block_out,
+                        &self.hc_workspace,
+                        &self.hc_outputs,
+                        &self.gdn_workspace,
+                        &self.qsa_workspace,
+                        &mut self.moe_workspace,
+                        id,
+                    )?;
+                    if li <= 3 {
+                        rec2.commit_and_wait()?;
+                        let h = self.hyper.as_f32();
+                        let hn = GDN_HIDDEN.min(h.len());
+                        dump_f32_stats(&format!("after layer {li} hyper[0..{hn}]"), &h[..hn]);
+                        let kind = match &self.layers[li].attention {
+                            Attention::Gdn { .. } => "gdn",
+                            Attention::Qsa(_) => "qsa",
+                        };
+                        eprintln!("[LLMH_DEBUG] layer {li} kind={kind}");
+                        dump_f32_stats(&format!("layer {li} hc_mixed_in"), self.hc_outputs.mixed.as_f32());
+                        dump_f32_stats(&format!("layer {li} hc_inject"), self.hc_outputs.inject.as_f32());
+                        if matches!(self.layers[li].attention, Attention::Gdn { .. }) {
+                            dump_f32_stats(&format!("layer {li} gdn.q"), self.gdn_workspace.q.as_f32());
+                            dump_f32_stats(&format!("layer {li} gdn.k"), self.gdn_workspace.k.as_f32());
+                            dump_f32_stats(&format!("layer {li} gdn.v"), self.gdn_workspace.v.as_f32());
+                            dump_f32_stats(&format!("layer {li} gdn.z"), self.gdn_workspace.z.as_f32());
+                            dump_f32_stats(&format!("layer {li} gdn.a"), self.gdn_workspace.a.as_f32());
+                            dump_f32_stats(&format!("layer {li} gdn.b"), self.gdn_workspace.b.as_f32());
+                            dump_f32_stats(&format!("layer {li} gdn.g"), self.gdn_workspace.g.as_f32());
+                            dump_f32_stats(&format!("layer {li} gdn.y"), self.gdn_workspace.y.as_f32());
+                            dump_f32_stats(&format!("layer {li} gdn.normed"), self.gdn_workspace.normed.as_f32());
+                            dump_f32_stats(&format!("layer {li} gdn.gated"), self.gdn_workspace.gated.as_f32());
+                        } else {
+                            dump_f32_stats(&format!("layer {li} qsa.q_post"), self.qsa_workspace.q_post.as_f32());
+                            dump_f32_stats(&format!("layer {li} qsa.k_post"), self.qsa_workspace.k_post.as_f32());
+                            dump_f32_stats(&format!("layer {li} qsa.v"), self.qsa_workspace.v.as_f32());
+                            dump_f32_stats(&format!("layer {li} qsa.q_raw"), self.qsa_workspace.q_raw.as_f32());
+                            dump_f32_stats(&format!("layer {li} qsa.k_raw"), self.qsa_workspace.k_raw.as_f32());
+                            dump_f32_stats(&format!("layer {li} qsa.attended"), self.qsa_workspace.attended.as_f32());
+                            dump_f32_stats(&format!("layer {li} qsa.gate"), self.qsa_workspace.gate.as_f32());
+                        }
+                        dump_f32_stats(&format!("layer {li} block_out"), self.block_out.as_f32());
+                        rec2 = Recorder::new(&self.ctx, &self.pipelines);
+                        rec2.begin_step()?;
+                    }
+                }
+                self.top.step(
+                    &mut rec2,
+                    &self.hyper,
+                    &self.hc_workspace,
+                    &self.top_outputs,
+                    &self.argmax,
+                    1,
+                )?;
+                rec2.commit_and_wait()?;
+                self.last_stats = RecorderStats::default();
+                self.last_gpu_seconds = None;
+                self.last_host_prep_ns = 0;
+                let logits = self.top_outputs.logits.as_f32().to_vec();
+                dump_f32_stats("logits", &logits);
+                return Ok(logits);
+            }
+
             k_elem::tile_embed(&mut rec, &self.embedded, &self.hyper, GDN_HIDDEN, 4)?;
 
             for layer in &mut self.layers {
@@ -1842,10 +2113,26 @@ impl MetalEngine {
     /// IDXp (A/B in one process): pipelined batched prefill on/off.
     pub fn set_prefill_pipeline(&mut self, on: bool) {
         self.idxp_prefill_pipe = on;
+        self.prefill_cfg.pipe = if on {
+            crate::prefill::PrefillPipeStrategy::On
+        } else {
+            crate::prefill::PrefillPipeStrategy::Off
+        };
     }
 
     pub fn prefill_pipeline(&self) -> bool {
-        self.idxp_prefill_pipe
+        self.idxp_prefill_pipe && self.prefill_cfg.pipe.enabled()
+    }
+
+    /// Config de prefill efetiva (selecionada na abertura; sem env no hot path).
+    pub fn prefill_config(&self) -> crate::prefill::PrefillConfig {
+        self.prefill_cfg
+    }
+
+    /// A/B em processo: troca a config de prefill (chunk/pipe/gdn/moe).
+    pub fn set_prefill_config(&mut self, cfg: crate::prefill::PrefillConfig) {
+        self.prefill_cfg = cfg;
+        self.idxp_prefill_pipe = cfg.pipe.enabled();
     }
 
     /// IDXo: whether the chained verify is on.
@@ -2290,6 +2577,41 @@ impl LmEngine for MetalEngine {
     fn max_context(&self) -> usize {
         self.max_context()
     }
+
+    fn take_prefix_snapshot(&self) -> Option<Box<dyn std::any::Any + Send>> {
+        Some(Box::new(self.prefix_snapshot()))
+    }
+
+    fn restore_prefix_snapshot(&mut self, snap: &dyn std::any::Any) -> Result<()> {
+        let snap = snap
+            .downcast_ref::<PrefixSnapshot>()
+            .context("prefix snapshot type mismatch")?;
+        self.restore_prefix_snapshot(snap)
+    }
+
+    fn prefill_continue(&mut self, ids: &[u32]) -> Result<Vec<f32>> {
+        self.settle_restore()?;
+        validate_prefill_ids(ids, self.vocab_size)?;
+        if ids.is_empty() {
+            return Err(EngineError::EmptyPrefill.into());
+        }
+        let mut result = Vec::new();
+        for &id in ids {
+            result = self.forward_token(id)?;
+            self.history.push(id);
+        }
+        self.sync_qsa_cache_lengths();
+        Ok(result)
+    }
+
+    fn prefill_vision(
+        &mut self,
+        ids: &[u32],
+        image_token_id: u32,
+        image_embeds: &[f32],
+    ) -> Result<Vec<f32>> {
+        MetalEngine::prefill_vision(self, ids, image_token_id, image_embeds)
+    }
 }
 
 impl Drop for MetalEngine {
@@ -2361,12 +2683,15 @@ fn build_decode_plan(
                 slot1_emb,
             )?);
         }
-        layer
-            .attn_hc
-            .read(&mut cap, hyper, hc_workspace, hc_outputs, 1)?;
+        let attn_in = if let Some(attn_hc) = layer.attn_hc.as_ref() {
+            attn_hc.read(&mut cap, hyper, hc_workspace, hc_outputs, 1)?;
+            hc_outputs.mixed.clone()
+        } else {
+            hyper.clone()
+        };
         match &mut layer.attention {
             Attention::Gdn { block, state } => {
-                block.decode(&mut cap, &hc_outputs.mixed, block_out, state, gdn_workspace)?;
+                block.decode(&mut cap, &attn_in, block_out, state, gdn_workspace)?;
             }
             Attention::Qsa(block) => {
                 qsa_layer_count += 1;
@@ -2381,21 +2706,28 @@ fn build_decode_plan(
                         &values,
                     )?);
                 }
-                block.forward(&mut cap, &hc_outputs.mixed, block_out, qsa_workspace, 1)?;
+                block.forward(&mut cap, &attn_in, block_out, qsa_workspace, 1)?;
             }
         }
-        layer
-            .attn_hc
-            .write(&mut cap, hyper, block_out, &hc_outputs.inject, hyper, 1)?;
-        layer
-            .mlp_hc
-            .read(&mut cap, hyper, hc_workspace, hc_outputs, 1)?;
+        if let Some(attn_hc) = layer.attn_hc.as_ref() {
+            attn_hc.write(&mut cap, hyper, block_out, &hc_outputs.inject, hyper, 1)?;
+        } else {
+            k_elem::add_rp(&mut cap, hyper, block_out, hyper)?;
+        }
+        let mlp_in = if let Some(mlp_hc) = layer.mlp_hc.as_ref() {
+            mlp_hc.read(&mut cap, hyper, hc_workspace, hc_outputs, 1)?;
+            hc_outputs.mixed.clone()
+        } else {
+            hyper.clone()
+        };
         layer
             .moe
-            .decode(&mut cap, moe_workspace, &hc_outputs.mixed, block_out)?;
-        layer
-            .mlp_hc
-            .write(&mut cap, hyper, block_out, &hc_outputs.inject, hyper, 1)?;
+            .decode(&mut cap, moe_workspace, &mlp_in, block_out)?;
+        if let Some(mlp_hc) = layer.mlp_hc.as_ref() {
+            mlp_hc.write(&mut cap, hyper, block_out, &hc_outputs.inject, hyper, 1)?;
+        } else {
+            k_elem::add_rp(&mut cap, hyper, block_out, hyper)?;
+        }
     }
     top.step(&mut cap, hyper, hc_workspace, top_outputs, argmax, 1)?;
 
@@ -2421,6 +2753,48 @@ fn build_decode_plan(
 }
 
 #[allow(clippy::too_many_arguments)]
+fn llmh_debug_enabled() -> bool {
+    std::env::var_os("LLMH_DEBUG").is_some_and(|v| v == "1")
+}
+
+fn dump_f32_stats(label: &str, data: &[f32]) {
+    if data.is_empty() {
+        eprintln!("[LLMH_DEBUG] {label}: empty");
+        return;
+    }
+    let mut nan = 0usize;
+    let mut inf = 0usize;
+    let mut sum = 0.0f64;
+    let mut sumsq = 0.0f64;
+    let mut maxabs = 0.0f32;
+    let mut maxabs_idx = 0usize;
+    for (i, &v) in data.iter().enumerate() {
+        if v.is_nan() {
+            nan += 1;
+            continue;
+        }
+        if v.is_infinite() {
+            inf += 1;
+            continue;
+        }
+        let a = v.abs();
+        if a > maxabs {
+            maxabs = a;
+            maxabs_idx = i;
+        }
+        sum += v as f64;
+        sumsq += (v as f64) * (v as f64);
+    }
+    let n = (data.len() - nan - inf) as f64;
+    let mean = if n > 0.0 { sum / n } else { f64::NAN };
+    let rms = if n > 0.0 { (sumsq / n).sqrt() } else { f64::NAN };
+    let first8: Vec<f32> = data.iter().copied().take(8).collect();
+    eprintln!(
+        "[LLMH_DEBUG] {label}: n={} nan={} inf={} mean={:.6} rms={:.6} maxabs={:.6}@{} first8={:?}",
+        data.len(), nan, inf, mean, rms, maxabs, maxabs_idx, first8
+    );
+}
+
 fn encode_layer(
     layer: &mut MetalLayer<'_>,
     rec: &mut Recorder<'_>,
@@ -2438,27 +2812,39 @@ fn encode_layer(
         let ple_output = ple.forward(rec, scratch_arena, hyper, &[id])?;
         k_elem::add_rp(rec, hyper, &ple_output.output, hyper)?;
     }
-    layer
-        .attn_hc
-        .read(rec, hyper, hc_workspace, hc_outputs, 1)?;
+    let attn_in = if let Some(attn_hc) = layer.attn_hc.as_ref() {
+        attn_hc.read(rec, hyper, hc_workspace, hc_outputs, 1)?;
+        hc_outputs.mixed.clone()
+    } else {
+        hyper.clone()
+    };
     match &mut layer.attention {
         Attention::Gdn { block, state } => {
-            block.decode(rec, &hc_outputs.mixed, block_out, state, gdn_workspace)?;
+            block.decode(rec, &attn_in, block_out, state, gdn_workspace)?;
         }
         Attention::Qsa(block) => {
-            block.forward(rec, &hc_outputs.mixed, block_out, qsa_workspace, 1)?;
+            block.forward(rec, &attn_in, block_out, qsa_workspace, 1)?;
         }
     }
-    layer
-        .attn_hc
-        .write(rec, hyper, block_out, &hc_outputs.inject, hyper, 1)?;
-    layer.mlp_hc.read(rec, hyper, hc_workspace, hc_outputs, 1)?;
+    if let Some(attn_hc) = layer.attn_hc.as_ref() {
+        attn_hc.write(rec, hyper, block_out, &hc_outputs.inject, hyper, 1)?;
+    } else {
+        k_elem::add_rp(rec, hyper, block_out, hyper)?;
+    }
+    let mlp_in = if let Some(mlp_hc) = layer.mlp_hc.as_ref() {
+        mlp_hc.read(rec, hyper, hc_workspace, hc_outputs, 1)?;
+        hc_outputs.mixed.clone()
+    } else {
+        hyper.clone()
+    };
     layer
         .moe
-        .decode(rec, moe_workspace, &hc_outputs.mixed, block_out)?;
-    layer
-        .mlp_hc
-        .write(rec, hyper, block_out, &hc_outputs.inject, hyper, 1)?;
+        .decode(rec, moe_workspace, &mlp_in, block_out)?;
+    if let Some(mlp_hc) = layer.mlp_hc.as_ref() {
+        mlp_hc.write(rec, hyper, block_out, &hc_outputs.inject, hyper, 1)?;
+    } else {
+        k_elem::add_rp(rec, hyper, block_out, hyper)?;
+    }
     Ok(())
 }
 
@@ -2468,24 +2854,53 @@ fn tensor(pack: &GpuPack, name: &str) -> Result<GpuTensor> {
         .with_context(|| format!("missing tensor {name}"))
 }
 
+fn layer_has_hc(pack: &GpuPack, layer: usize) -> bool {
+    pack.tensor(&format!(
+        "language_model.model.layers.{layer}.attn_hyper_connection.hc_norm.weight"
+    ))
+    .is_some()
+}
+
+fn is_hf_qwen35_moe(config: &model::config::ModelConfig) -> bool {
+    if matches!(config.model_type.as_deref(), Some("qwen3_5_moe" | "qwen4_moe")) {
+        return true;
+    }
+    config.architectures.as_ref().is_some_and(|archs| {
+        archs.iter().any(|a| {
+            matches!(
+                a.as_str(),
+                "Qwen3_5MoeForConditionalGeneration" | "Qwen4MoeForCausalLM" | "Qwen3MoeForCausalLM"
+            )
+        })
+    })
+}
+
+fn is_hf_qwen4_moe(config: &model::config::ModelConfig) -> bool {
+    if matches!(config.model_type.as_deref(), Some("qwen4_moe")) {
+        return true;
+    }
+    config.architectures.as_ref().is_some_and(|archs| {
+        archs.iter().any(|a| a == "Qwen4MoeForCausalLM")
+    })
+}
+
 fn validate_config(text: &model::config::TextConfig) -> Result<()> {
-    ensure!(
-        text.num_hidden_layers == NUM_LAYERS,
-        "expected {NUM_LAYERS} layers"
-    );
-    ensure!(
-        text.hidden_size == GDN_HIDDEN,
-        "expected hidden size {GDN_HIDDEN}"
-    );
-    ensure!(
-        text.layer_types.len() == NUM_LAYERS,
-        "layer_types length mismatch"
-    );
-    ensure!(text.hc_count == 4, "MetalEngine requires four HC streams");
-    ensure!(
-        text.hc_lowrank == 256,
-        "MetalEngine requires HC low-rank 256"
-    );
+    // MTPLX keeps strict invariants; non-MTPLX models are allowed through so
+    // tolerant loading can reach model-specific blockers (top/head/etc.).
+    let mtplx = text.num_hidden_layers == NUM_LAYERS && text.hidden_size == GDN_HIDDEN;
+    if mtplx {
+        ensure!(
+            text.layer_types.len() == NUM_LAYERS,
+            "layer_types length mismatch"
+        );
+        if text.has_hyper_connections() {
+            ensure!(text.hc_count == 4, "MetalEngine requires four HC streams");
+            ensure!(text.hc_lowrank == 256, "MetalEngine requires HC low-rank 256");
+        }
+    } else {
+        ensure!(text.num_hidden_layers > 0, "model must have at least one layer");
+        ensure!(text.hidden_size > 0, "hidden_size must be non-empty");
+    }
     ensure!(text.vocab_size > 0, "vocabulary must be non-empty");
     Ok(())
 }
@@ -2545,6 +2960,30 @@ pub fn pipeline_cache(ctx: &MetalContext) -> Result<PipelineCache> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn detects_hf_qwen35_moe_profile() {
+        let mut cfg = model::config::ModelConfig::default();
+        assert!(!is_hf_qwen35_moe(&cfg));
+        cfg.model_type = Some("qwen3_5_moe".to_string());
+        assert!(is_hf_qwen35_moe(&cfg));
+        let mut cfg2 = model::config::ModelConfig::default();
+        cfg2.architectures = Some(vec!["Qwen3_5MoeForConditionalGeneration".to_string()]);
+        assert!(is_hf_qwen35_moe(&cfg2));
+    }
+
+    #[test]
+    fn detects_hf_qwen4_moe_profile() {
+        let mut cfg = model::config::ModelConfig::default();
+        assert!(!is_hf_qwen4_moe(&cfg));
+        cfg.model_type = Some("qwen4_moe".to_string());
+        assert!(is_hf_qwen4_moe(&cfg));
+        assert!(is_hf_qwen35_moe(&cfg)); // generic HF moe detector also accepts qwen4_moe
+        let mut cfg2 = model::config::ModelConfig::default();
+        cfg2.architectures = Some(vec!["Qwen4MoeForCausalLM".to_string()]);
+        assert!(is_hf_qwen4_moe(&cfg2));
+        assert!(is_hf_qwen35_moe(&cfg2));
+    }
 
     #[test]
     fn validation_rejects_bad_sequences_without_gpu() {

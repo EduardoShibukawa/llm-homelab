@@ -299,12 +299,15 @@ impl VerifyState {
                 DispatchShape::linear(1, 32),
             )?;
             rec.memory_barrier()?;
+            let needs_ple_wait = split < plan.dispatches.len();
             rec.replay_resolved(&plan.dispatches[..split])?;
-            rec.encode_wait_event(event, value)?;
-            rec.replay_resolved(&plan.dispatches[split..])?;
-            // From here on the command buffer is on the GPU and waits for
-            // `value`: every exit path must signal it.
-            let guard = SignalOnDrop(event, value);
+            if needs_ple_wait {
+                rec.encode_wait_event(event, value)?;
+                rec.replay_resolved(&plan.dispatches[split..])?;
+            }
+            // When `needs_ple_wait` is true, the command buffer is on the GPU
+            // waiting for `value`: every exit path must signal it.
+            let guard = needs_ple_wait.then_some(SignalOnDrop(event, value));
             rec.commit()?;
             host_prof::add_since(host_prof::VF_ENCODE, encode_started);
 
@@ -327,19 +330,21 @@ impl VerifyState {
                 }
             };
             let inputs_started = Instant::now();
-            if let Some(emb) = ple_embedding_values.as_deref() {
-                if emb.len() != rows * PLE_EMBED_DIM {
-                    drop(guard);
-                    let _ = rec.wait_committed();
-                    anyhow::bail!(
-                        "verify PLE embedding has {} values, expected {} (chained verify aborted; engine state needs reset)",
-                        emb.len(),
-                        rows * PLE_EMBED_DIM
-                    );
+            if needs_ple_wait {
+                if let Some(emb) = ple_embedding_values.as_deref() {
+                    if emb.len() != rows * PLE_EMBED_DIM {
+                        drop(guard);
+                        let _ = rec.wait_committed();
+                        anyhow::bail!(
+                            "verify PLE embedding has {} values, expected {} (chained verify aborted; engine state needs reset)",
+                            emb.len(),
+                            rows * PLE_EMBED_DIM
+                        );
+                    }
+                    ple_buf.as_f32_mut()[..emb.len()].copy_from_slice(emb);
                 }
-                ple_buf.as_f32_mut()[..emb.len()].copy_from_slice(emb);
+                event.signal(value);
             }
-            event.signal(value);
             drop(guard);
             host_prof::add_since(host_prof::VF_INPUTS, inputs_started);
 

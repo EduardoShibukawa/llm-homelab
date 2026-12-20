@@ -197,37 +197,59 @@ pub fn argmax(
     )
 }
 
-/// Cabeça do topo: mixer + `lm_head` q8 (+ argmax pelo mesmo buffer).
+/// Cabeça do topo: mixer (opcional, HC) + `lm_head` (+ argmax).
 #[derive(Debug, Clone)]
 pub struct TopHead {
-    mixer: HcBlock,
+    mixer: Option<HcBlock>,
     lm_head: Qmat,
+    hidden: usize,
 }
 
 impl TopHead {
     /// Abre o mixer final e o `lm_head` compartilhado do tronco.
+    /// Tolerante a modelos sem hyper_connection_mixer (HF) e com lm_head denso.
     pub fn open(pack: &GpuPack) -> Result<Self> {
-        let mixer = HcBlock::open(pack, MIXER_BASE, false)
-            .with_context(|| format!("{MIXER_BASE}: mixer do topo"))?;
+        let mixer = if pack
+            .tensor(&format!("{MIXER_BASE}.hc_norm.weight"))
+            .is_some()
+        {
+            Some(
+                HcBlock::open(pack, MIXER_BASE, false)
+                    .with_context(|| format!("{MIXER_BASE}: mixer do topo"))?,
+            )
+        } else {
+            None
+        };
         let lm_head = Qmat::open(pack, LM_HEAD_BASE, LM_HEAD_GROUP_SIZE)
-            .with_context(|| format!("{LM_HEAD_BASE}: matriz quantizada inválida"))?;
-        ensure!(
-            lm_head.bits == LM_HEAD_BITS
-                && lm_head.group_size == LM_HEAD_GROUP_SIZE
-                && lm_head.input == mixer.hidden(),
-            "{LM_HEAD_BASE}: bits={} gs={} in={}; esperado {LM_HEAD_BITS}, \
-             {LM_HEAD_GROUP_SIZE}, {} (saída do mixer)",
-            lm_head.bits,
-            lm_head.group_size,
-            lm_head.input,
-            mixer.hidden()
-        );
-        Ok(Self { mixer, lm_head })
+            .with_context(|| format!("{LM_HEAD_BASE}: matriz quantizada/densa inválida"))?;
+        let hidden = mixer.as_ref().map(|m| m.hidden()).unwrap_or(lm_head.input);
+        if let Some(mixer) = mixer.as_ref() {
+            ensure!(
+                lm_head.input == mixer.hidden(),
+                "{LM_HEAD_BASE}: lm_head input {} difere da saída do mixer {}",
+                lm_head.input,
+                mixer.hidden()
+            );
+        }
+        // Mantém o caminho MTPLX estritamente validado.
+        if mixer.is_some() {
+            ensure!(
+                lm_head.bits == LM_HEAD_BITS && lm_head.group_size == LM_HEAD_GROUP_SIZE,
+                "{LM_HEAD_BASE}: bits={} gs={}; esperado {LM_HEAD_BITS}, {LM_HEAD_GROUP_SIZE}",
+                lm_head.bits,
+                lm_head.group_size
+            );
+        }
+        Ok(Self {
+            mixer,
+            lm_head,
+            hidden,
+        })
     }
 
     /// Mixer final (acesso direto, para testes e para o motor).
-    pub fn mixer(&self) -> &HcBlock {
-        &self.mixer
+    pub fn mixer(&self) -> Option<&HcBlock> {
+        self.mixer.as_ref()
     }
 
     /// `lm_head` q8 do tronco (acesso direto).
@@ -240,7 +262,7 @@ impl TopHead {
         self.lm_head.out
     }
 
-    /// `top_mixer`: `[rows, 8192] -> [rows, 2048]`.
+    /// `top_mixer`: `[rows, 8192] -> [rows, 2048]` (ou no-op quando sem HC).
     pub fn top_mixer(
         &self,
         rec: &mut Recorder<'_>,
@@ -249,7 +271,21 @@ impl TopHead {
         mixed: &BufView,
         rows: usize,
     ) -> Result<()> {
-        self.mixer.read_mixed_only(rec, hyper, ws, mixed, rows)
+        if let Some(mixer) = self.mixer.as_ref() {
+            mixer.read_mixed_only(rec, hyper, ws, mixed, rows)
+        } else {
+            ensure!(
+                hyper.elements() == rows * self.hidden && mixed.elements() == rows * self.hidden,
+                "top_mixer(no-hc): hyper/mixed shape mismatch (hyper={}, mixed={}, rows={}, hidden={})",
+                hyper.elements(),
+                mixed.elements(),
+                rows,
+                self.hidden
+            );
+            // No HC mixer: caller should pass hyper as logits input; copy not available here.
+            // Use hyper directly by requiring same buffer/offset in step().
+            Ok(())
+        }
     }
 
     /// `lm_head` no despacho do MLX por número de linhas: `qmv` (M = 1),
@@ -320,8 +356,14 @@ impl TopHead {
         scratch: &ArgmaxScratch,
         rows: usize,
     ) -> Result<()> {
-        self.top_mixer(rec, hyper, ws, &out.mixed, rows)?;
-        self.logits(rec, &out.mixed, &out.logits, rows)?;
+        let mixed_in = if self.mixer.is_some() {
+            self.top_mixer(rec, hyper, ws, &out.mixed, rows)?;
+            &out.mixed
+        } else {
+            // No HC mixer: assume hyper already holds [rows, hidden] logits input.
+            hyper
+        };
+        self.logits(rec, mixed_in, &out.logits, rows)?;
         self.argmax(rec, &out.logits, scratch, &out.tokens, &out.max_val, rows)
     }
 }

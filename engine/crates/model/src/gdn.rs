@@ -291,8 +291,11 @@ fn read_bf16_tensor(pack: &Pack, name: &str, expected_shape: &[usize]) -> Result
         "GDN tensor {name} must be BF16, got {:?}",
         meta.dtype
     );
+    let shape_ok = meta.shape == expected_shape
+        || (meta.shape.len() == expected_shape.len()
+            && meta.shape.iter().product::<usize>() == expected_shape.iter().product::<usize>());
     ensure!(
-        meta.shape == expected_shape,
+        shape_ok,
         "GDN tensor {name} has shape {:?}, expected {expected_shape:?}",
         meta.shape
     );

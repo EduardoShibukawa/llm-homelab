@@ -179,18 +179,43 @@ impl GpuPack {
         }
 
         let mut regions = BTreeMap::new();
+        let mut copied: BTreeMap<String, BufferHandle> = BTreeMap::new();
+        let mut per_tensor_files: BTreeMap<String, Vec<(String,DType,Vec<usize>,usize,usize)>> = BTreeMap::new();
         let mut skipped_files = Vec::new();
         for name in &files {
             let path = root.join(name);
             if !path.exists() {
                 bail!("pack shard {} is listed but missing", path.display());
             }
-            // Obrigatório: qualquer falha aqui é fatal (nada de skip silencioso).
-            let region = NoCopyRegion::open_with_residency(ctx, &path, residency)
-                .with_context(|| format!("cannot map pack shard {}", path.display()))?;
-            regions.insert(name.clone(), region);
+            // Fast path: V0a-aligned no-copy mapping (MTPLX).
+            // Fallback: per-tensor buffers (streamed) para shards grandes/não-no-copy (HF).
+            match NoCopyRegion::open_with_residency(ctx, &path, residency) {
+                Ok(region) => {
+                    regions.insert(name.clone(), region);
+                }
+                Err(err) => {
+                    eprintln!("gpu pack: per-tensor load for {} ({err})", path.display());
+                    let entries = read_header(&path)?;
+                    per_tensor_files.insert(name.clone(), entries);
+                }
+            }
         }
+        let ple_disabled = std::fs::read_to_string(root.join("config.json"))
+            .ok()
+            .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
+            .and_then(|v| {
+                v.get("text_config")
+                    .and_then(|tc| tc.get("ple_layer_ids"))
+                    .or_else(|| v.get("ple_layer_ids"))
+                    .and_then(|ids| ids.as_array())
+                    .map(|ids| ids.is_empty())
+            })
+            .unwrap_or(false);
         for name in CPU_ONLY_FILES {
+            if name == "ngram-table.safetensors" && ple_disabled {
+                skipped_files.push(name.to_string());
+                continue;
+            }
             let path = root.join(name);
             if !path.exists() {
                 continue;
@@ -210,9 +235,9 @@ impl GpuPack {
                 }
             }
         }
-        if regions.is_empty() {
+        if regions.is_empty() && copied.is_empty() && per_tensor_files.is_empty() {
             bail!(
-                "no shard of {} could be mapped no-copy; is the pack aligned (V0a)?",
+                "no shard of {} could be mapped or copied; is the pack readable?",
                 root.display()
             );
         }
@@ -242,6 +267,48 @@ impl GpuPack {
                     },
                 );
             }
+        }
+        for (file, handle) in &copied {
+            let path = root.join(file);
+            let total_len = handle.length();
+            for (name, dtype, shape, offset, len) in read_header(&path)? {
+                if offset + len > total_len {
+                    bail!(
+                        "tensor {name} in {} exceeds copied buffer ({} + {} > {})",
+                        path.display(),
+                        offset,
+                        len,
+                        total_len
+                    );
+                }
+                tensors.insert(
+                    name.clone(),
+                    GpuTensor {
+                        name,
+                        file: file.clone(),
+                        buffer: handle.clone(),
+                        offset,
+                        shape,
+                        dtype,
+                    },
+                );
+            }
+        }
+        for (file, entries) in &per_tensor_files {
+            let path = root.join(file);
+            let mut f = std::fs::File::open(&path).with_context(|| format!("open {}", path.display()))?;
+            use std::io::{Read, Seek, SeekFrom};
+            for (name, dtype, shape, offset, len) in entries {
+                let mut buf = vec![0u8; *len];
+                f.seek(SeekFrom::Start(*offset as u64))?;
+                f.read_exact(&mut buf)?;
+                let handle = ctx.buffer_from_bytes(&buf).with_context(|| format!("create Metal buffer for tensor {name}"))?;
+                tensors.insert(
+                    name.clone(),
+                    GpuTensor { name: name.clone(), file: file.clone(), buffer: BufferHandle::detached(handle), offset: 0, shape: shape.clone(), dtype: dtype.clone() },
+                );
+            }
+            eprintln!("gpu pack: per-tensor loaded {} tensors from {}", entries.len(), path.display());
         }
 
         Ok(Self {
@@ -291,7 +358,29 @@ impl GpuPack {
     }
 
     pub fn tensor(&self, name: &str) -> Option<&GpuTensor> {
-        self.tensors.get(name)
+        if let Some(t) = self.tensors.get(name) {
+            return Some(t);
+        }
+        // HF name fallback (mirrors loader::Pack)
+        let mut alts: Vec<String> = Vec::new();
+        if let Some(rest) = name.strip_prefix("language_model.model.") {
+            alts.push(format!("model.language_model.{}", rest));
+            alts.push(format!("model.{}", rest));
+        } else if let Some(rest) = name.strip_prefix("language_model.lm_head.") {
+            alts.push(format!("lm_head.{}", rest));
+        } else if let Some(rest) = name.strip_prefix("language_model.mtp.") {
+            alts.push(format!("mtp.{}", rest));
+        }
+        // common HF name diffs
+        if name.ends_with(".ple.conv_weight") {
+            alts.push(name.replace(".ple.conv_weight", ".ple.conv1d.weight"));
+        }
+        for alt in alts {
+            if let Some(t) = self.tensors.get(&alt) {
+                return Some(t);
+            }
+        }
+        None
     }
 
     pub fn tensor_names(&self) -> Vec<String> {
@@ -506,10 +595,10 @@ mod tests {
         .unwrap();
         let error = GpuPack::open(&ctx, &dir)
             .err()
-            .expect("shard obrigatório desalinhado não pode ser silenciosamente omitido");
+            .expect("shard obrigatório corrompido/desalinhado não pode ser silenciosamente omitido");
         let message = format!("{error:#}");
         assert!(
-            message.contains("cannot map pack shard"),
+            message.contains("cannot map pack shard") || message.contains("parse header of"),
             "erro inesperado: {message}"
         );
         let _ = std::fs::remove_dir_all(&dir);

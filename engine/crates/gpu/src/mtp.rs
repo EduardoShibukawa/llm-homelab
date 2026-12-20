@@ -847,9 +847,9 @@ impl MtpQsa {
 }
 
 struct MtpLayerGpu {
-    attn_hc: HcBlock,
+    attn_hc: Option<HcBlock>,
     qsa: MtpQsa,
-    mlp_hc: HcBlock,
+    mlp_hc: Option<HcBlock>,
     moe: MoeBlock,
 }
 
@@ -865,16 +865,30 @@ impl MtpLayerGpu {
         qsa_workspace: &QsaWorkspace,
         moe_workspace: &mut MoeWorkspace,
     ) -> Result<()> {
-        self.attn_hc.read(rec, hyper, hc_workspace, hc_outputs, 1)?;
-        self.qsa
-            .forward(rec, &hc_outputs.mixed, block_out, qsa_workspace)?;
-        self.attn_hc
-            .write(rec, hyper, block_out, &hc_outputs.inject, hyper, 1)?;
-        self.mlp_hc.read(rec, hyper, hc_workspace, hc_outputs, 1)?;
-        self.moe
-            .decode(rec, moe_workspace, &hc_outputs.mixed, block_out)?;
-        self.mlp_hc
-            .write(rec, hyper, block_out, &hc_outputs.inject, hyper, 1)?;
+        let attn_in = if let Some(attn_hc) = self.attn_hc.as_ref() {
+            attn_hc.read(rec, hyper, hc_workspace, hc_outputs, 1)?;
+            hc_outputs.mixed.clone()
+        } else {
+            hyper.clone()
+        };
+        self.qsa.forward(rec, &attn_in, block_out, qsa_workspace)?;
+        if let Some(attn_hc) = self.attn_hc.as_ref() {
+            attn_hc.write(rec, hyper, block_out, &hc_outputs.inject, hyper, 1)?;
+        } else {
+            k_elem::add_rp(rec, hyper, block_out, hyper)?;
+        }
+        let mlp_in = if let Some(mlp_hc) = self.mlp_hc.as_ref() {
+            mlp_hc.read(rec, hyper, hc_workspace, hc_outputs, 1)?;
+            hc_outputs.mixed.clone()
+        } else {
+            hyper.clone()
+        };
+        self.moe.decode(rec, moe_workspace, &mlp_in, block_out)?;
+        if let Some(mlp_hc) = self.mlp_hc.as_ref() {
+            mlp_hc.write(rec, hyper, block_out, &hc_outputs.inject, hyper, 1)?;
+        } else {
+            k_elem::add_rp(rec, hyper, block_out, hyper)?;
+        }
         Ok(())
     }
 }
@@ -930,7 +944,7 @@ pub struct MtpHead {
     embed_biases: GpuTensor,
 
     layer: MtpLayerGpu,
-    mixer: HcBlock,
+    mixer: Option<HcBlock>,
     lm_head: Qmat,
     vocab: usize,
     last_stats: RecorderStats,
@@ -961,16 +975,18 @@ impl MtpHead {
         let qsa_workspace = QsaWorkspace::new(&mut arena, 1)?;
 
         let qsa = MtpQsa::open(&ctx, &gpu_pack, DEFAULT_KV_CAP).context("open MTP QSA")?;
-        let attn_hc = HcBlock::open(
-            &gpu_pack,
-            &format!("{MTP_LAYER_PREFIX}.attn_hyper_connection"),
-            true,
-        )?;
-        let mlp_hc = HcBlock::open(
-            &gpu_pack,
-            &format!("{MTP_LAYER_PREFIX}.mlp_hyper_connection"),
-            true,
-        )?;
+        let attn_base = format!("{MTP_LAYER_PREFIX}.attn_hyper_connection");
+        let attn_hc = if gpu_pack.tensor(&format!("{attn_base}.hc_norm.weight")).is_some() {
+            Some(HcBlock::open(&gpu_pack, &attn_base, true)?)
+        } else {
+            None
+        };
+        let mlp_base = format!("{MTP_LAYER_PREFIX}.mlp_hyper_connection");
+        let mlp_hc = if gpu_pack.tensor(&format!("{mlp_base}.hc_norm.weight")).is_some() {
+            Some(HcBlock::open(&gpu_pack, &mlp_base, true)?)
+        } else {
+            None
+        };
         let moe = MoeBlock::open_with_prefix(
             &gpu_pack,
             MTP_MLP_PREFIX,
@@ -978,7 +994,11 @@ impl MtpHead {
             MTP_DENSE_GROUP_SIZE,
         )?;
         let moe_workspace = moe.workspace(&mut arena, TOP_K)?;
-        let mixer = HcBlock::open(&gpu_pack, MTP_MIXER_PREFIX, false)?;
+        let mixer = if gpu_pack.tensor(&format!("{MTP_MIXER_PREFIX}.hc_norm.weight")).is_some() {
+            Some(HcBlock::open(&gpu_pack, MTP_MIXER_PREFIX, false)?)
+        } else {
+            None
+        };
         let lm_head = Qmat::open(&gpu_pack, LM_HEAD_BASE, LM_HEAD_GROUP_SIZE)?;
         ensure!(
             lm_head.bits == LM_HEAD_BITS && lm_head.input == MTP_HIDDEN,
@@ -1182,17 +1202,22 @@ impl MtpHead {
             &self.qsa_workspace,
             &mut self.moe_workspace,
         )?;
-        self.mixer.read_mixed_only(
-            &mut rec,
-            &self.hyper,
-            &self.hc_workspace,
-            &self.hc_outputs.mixed,
-            1,
-        )?;
+        let lm_in = if let Some(mixer) = self.mixer.as_ref() {
+            mixer.read_mixed_only(
+                &mut rec,
+                &self.hyper,
+                &self.hc_workspace,
+                &self.hc_outputs.mixed,
+                1,
+            )?;
+            &self.hc_outputs.mixed
+        } else {
+            &self.hyper
+        };
         mtp_qmv_q8(
             &mut rec,
             &self.lm_head,
-            &self.hc_outputs.mixed,
+            lm_in,
             &self.logits,
         )?;
         let (stats, gpu_seconds) = finish_recorder(rec)?;

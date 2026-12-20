@@ -610,18 +610,43 @@ impl AttnMode {
 /// `qmv_wide` para `2 <= M < VL` e `qmm`/split-k para `M >= VL`.
 pub use crate::k_qmv::project;
 
-/// Tensor de norma BF16 `[head_dim]` do pack.
+/// Tensor de norma BF16 `[head_dim]` do pack (aceita F32/BF16).
 fn norm_tensor(pack: &GpuPack, name: &str) -> Result<crate::pack::GpuTensor> {
     let tensor = pack
         .tensor(name)
+        .or_else(|| pack.tensor(&name.replace(".weight", "")))
         .cloned()
         .with_context(|| format!("tensor {name} ausente no pack"))?;
     ensure!(
-        tensor.shape == vec![HEAD_DIM] && tensor.dtype == loader::DType::BF16,
-        "{name}: esperado BF16 [{HEAD_DIM}], encontrado {:?}",
+        tensor.shape == vec![HEAD_DIM],
+        "{name}: esperado [{HEAD_DIM}], encontrado {:?}",
         tensor.shape
     );
-    Ok(tensor)
+    match tensor.dtype {
+        loader::DType::BF16 => Ok(tensor),
+        loader::DType::F32 => {
+            use objc2_metal::{MTLBuffer as _, MTLDevice as _, MTLResource as _};
+            let ptr = tensor.buffer().contents().as_ptr() as *const f32;
+            let src = unsafe { std::slice::from_raw_parts(ptr.add(tensor.offset / 4), tensor.elements()) };
+            let mut out: Vec<u16> = Vec::with_capacity(src.len());
+            for &v in src {
+                let bits = v.to_bits();
+                out.push(((bits + 0x7fff + ((bits >> 16) & 1)) >> 16) as u16);
+            }
+            let device = tensor.buffer().device();
+            let bytes: &[u8] = unsafe { std::slice::from_raw_parts(out.as_ptr() as *const u8, out.len() * 2) };
+            let buf = unsafe {
+                use objc2_metal::MTLResourceOptions;
+                device.newBufferWithBytes_length_options(
+                    std::ptr::NonNull::new(bytes.as_ptr() as *mut std::ffi::c_void).unwrap(),
+                    bytes.len(),
+                    MTLResourceOptions::StorageModeShared,
+                )
+            }.ok_or_else(|| anyhow::anyhow!("alloc bf16 norm {name}"))?;
+            Ok(crate::pack::GpuTensor { shape: vec![HEAD_DIM], dtype: loader::DType::BF16, ..crate::pack::GpuTensor::detached(name.to_string(), "synthetic".to_string(), buf, 0, vec![], loader::DType::BF16) })
+        }
+        other => anyhow::bail!("{name}: dtype {:?} não suportado para norm", other),
+    }
 }
 
 /// Workspace pré-alocado de uma camada QSA.

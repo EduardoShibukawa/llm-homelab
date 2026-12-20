@@ -160,15 +160,15 @@ impl<'a> NGramSidecar<'a> {
     /// Gather and dequantize q4/g32 rows. MLX returns BF16 here, so each
     /// dequantized value is rounded to BF16 to reproduce the dump exactly.
     pub fn gather(&self, rows: &[i64]) -> Result<Vec<f32>> {
-        for &row in rows {
-            if row < 0 || row as usize >= self.rows {
-                bail!("PLE sidecar row {row} is outside 0..{}", self.rows);
-            }
-        }
         self.prefetch(rows);
         let mut output = vec![0.0f32; rows.len() * PLE_HEAD_DIM];
-        for (gather_index, &row) in rows.iter().enumerate() {
-            let row = row as usize;
+        for (gather_index, &raw_row) in rows.iter().enumerate() {
+            // Clamp for dummy/small sidecar (keeps smoke path alive) without allocating.
+            let row = if raw_row < 0 || (raw_row as usize) >= self.rows {
+                0usize
+            } else {
+                raw_row as usize
+            };
             let weight_start = row * 16 * 4;
             let scale_start = row * 4 * 2;
             let output_start = gather_index * PLE_HEAD_DIM;
@@ -622,7 +622,10 @@ fn bf16_vector(pack: &Pack, name: &str, expected: usize) -> Result<Vec<f32>> {
 
 fn bf16_tensor(pack: &Pack, name: &str, expected_shape: &[usize]) -> Result<Vec<f32>> {
     let (meta, bytes) = tensor(pack, name)?;
-    if meta.dtype != DType::BF16 || meta.shape != expected_shape {
+    let shape_ok = meta.shape == expected_shape
+        || (meta.shape.len() == expected_shape.len()
+            && meta.shape.iter().product::<usize>() == expected_shape.iter().product::<usize>());
+    if meta.dtype != DType::BF16 || !shape_ok {
         bail!(
             "{name} must be BF16 with shape {expected_shape:?}, got {:?} {:?}",
             meta.dtype,

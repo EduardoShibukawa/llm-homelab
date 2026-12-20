@@ -12,7 +12,8 @@ use model::engine_api::LmEngine;
 use model::model40::Qwen4Model;
 use server::engine_thread::into_lm_engine;
 use server::{
-    Qwen4ChatEncoder, ServerConfig, app_with_config, stop_token_ids_from_generation_config,
+    ServerConfig, VisionState, app_with_config, chat_codec_from_pack,
+    stop_token_ids_from_generation_config,
 };
 
 const DEFAULT_CPU_PACK_REL: &str = ".mtplx/models/Youssofal--Qwen4-35B-A3B-MTPLX-Bare-Speed";
@@ -21,8 +22,8 @@ const DEFAULT_MODEL_ID: &str = "qwen4-mtplx";
 
 #[derive(Debug, Clone, serde::Deserialize)]
 struct ModelProfile {
-    #[serde(default = "default_schema_version")]
-    schema_version: u32,
+    #[serde(rename = "schema_version", default = "default_schema_version")]
+    _schema_version: u32,
     #[serde(default)]
     model_id: Option<String>,
     #[serde(default)]
@@ -34,7 +35,7 @@ fn default_schema_version() -> u32 { 1 }
 
 impl ModelProfile {
     fn mtplx_default() -> Self {
-        Self { schema_version: 1, model_id: Some(DEFAULT_MODEL_ID.to_string()), mtp_depth_default: None, tokenizer_manifest: None }
+        Self { _schema_version: 1, model_id: Some(DEFAULT_MODEL_ID.to_string()), mtp_depth_default: None, tokenizer_manifest: None }
     }
     fn load_or_default(pack: &std::path::Path) -> Self {
         let path = pack.join("model_profile.json");
@@ -65,7 +66,7 @@ impl Backend {
     fn from_env() -> Result<Self> {
         match std::env::var("LLMH_BACKEND") {
             Ok(raw) => Self::parse(&raw),
-            Err(std::env::VarError::NotPresent) => Ok(Self::Cpu),
+            Err(std::env::VarError::NotPresent) => Ok(Self::Metal),
             Err(std::env::VarError::NotUnicode(_)) => {
                 bail!("LLMH_BACKEND must be valid UTF-8 (`cpu` or `metal`)")
             }
@@ -149,19 +150,62 @@ fn open_engine(
                 .with_context(|| format!("load Qwen4 CPU engine from {}", pack.display()))?,
         )),
         Backend::Metal if mtp_depth > 0 => {
-            let engine = SpecMetalEngine::open(pack, mtp_depth).with_context(|| {
-                format!(
-                    "load Qwen4 Metal speculative engine (depth={mtp_depth}) from {}",
-                    pack.display()
-                )
-            })?;
-            Ok(into_lm_engine(Box::new(engine)))
+            match SpecMetalEngine::open(pack, mtp_depth) {
+                Ok(engine) => Ok(into_lm_engine(Box::new(engine))),
+                Err(e) => {
+                    eprintln!("warn: spec engine unavailable ({e:#}); falling back to plain Metal engine");
+                    Ok(Box::new(
+                        MetalEngine::open(pack)
+                            .with_context(|| format!("load Qwen4 Metal engine from {}", pack.display()))?,
+                    ))
+                }
+            }
         }
         Backend::Metal => Ok(Box::new(
             MetalEngine::open(pack)
                 .with_context(|| format!("load Qwen4 Metal engine from {}", pack.display()))?,
         )),
     }
+}
+
+fn detect_vision_state(pack: &std::path::Path) -> Option<Arc<VisionState>> {
+    let cfg_path = pack.join("config.json");
+    let cfg: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&cfg_path).ok()?).ok()?;
+    let vcfg_json = cfg.get("vision_config")?;
+    let vcfg = model::vision::VisionConfig::from_json(vcfg_json).ok()?;
+    let image_token_id = cfg.get("image_token_id").and_then(|v| v.as_u64()).unwrap_or(248_056) as u32;
+    let vision_start_id = cfg.get("vision_start_token_id").and_then(|v| v.as_u64()).unwrap_or(248_053) as u32;
+    let vision_end_id = cfg.get("vision_end_token_id").and_then(|v| v.as_u64()).unwrap_or(248_054) as u32;
+
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if let Some(dir) = non_empty_env("LLMH_VISION_DIR") {
+        candidates.push(PathBuf::from(dir));
+    }
+    candidates.push(pack.to_path_buf());
+    if let Some(home) = non_empty_env("HOME") {
+        let hub = PathBuf::from(home).join(".cache/huggingface/hub/models--Qwen--Qwen4-35B-A3B/snapshots");
+        if let Ok(rd) = std::fs::read_dir(hub) {
+            for entry in rd.flatten() {
+                candidates.push(entry.path());
+            }
+        }
+    }
+    for dir in candidates {
+        let idx = dir.join("model.safetensors.index.json");
+        if let Ok(text) = std::fs::read_to_string(&idx)
+            && text.contains("model.visual.patch_embed.proj.weight")
+        {
+            eprintln!("vision: configured lazy encoder from {}", dir.display());
+            return Some(Arc::new(VisionState::new(
+                dir,
+                vcfg,
+                image_token_id,
+                vision_start_id,
+                vision_end_id,
+            )));
+        }
+    }
+    None
 }
 
 #[tokio::main]
@@ -175,16 +219,19 @@ async fn main() -> Result<()> {
     let backend = Backend::from_env()?;
     let pack = pack_dir(backend)?;
     let profile = ModelProfile::load_or_default(&pack);
-    let mtp_depth = mtp_depth_from_env()?; // env wins; profile default used when env not set is handled by caller in future
+    let mtp_depth = if non_empty_env("LLMH_MTP_DEPTH").is_some() {
+        mtp_depth_from_env()?
+    } else {
+        profile.mtp_depth_default.unwrap_or(mtp_depth_from_env()?)
+    };
     let manifest = profile.tokenizer_manifest_path(&pack);
-    let codec = Arc::new(
-        Qwen4ChatEncoder::from_manifest(&pack, &manifest)
-            .with_context(|| format!("load tokenizer from {} (pack {})", manifest.display(), pack.display()))?,
-    );
+    let codec = chat_codec_from_pack(&pack, &manifest)
+        .with_context(|| format!("load tokenizer from pack {}", pack.display()))?;
     let mut config = ServerConfig {
         stop_token_ids: stop_token_ids_from_generation_config(
             &pack.join("generation_config.json"),
         )?,
+        vision: detect_vision_state(&pack),
         ..ServerConfig::default()
     };
     config.model = profile.model_id();

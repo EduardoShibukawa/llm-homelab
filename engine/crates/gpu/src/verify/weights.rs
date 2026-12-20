@@ -149,15 +149,36 @@ pub(super) struct VerifyMoeWeights {
 impl VerifyMoeWeights {
     pub(super) fn open(pack: &GpuPack, layer: usize) -> Result<Self> {
         let prefix = format!("language_model.model.layers.{layer}.mlp");
+        let (expert_gate, expert_up) = if pack
+            .tensor(&format!("{prefix}.switch_mlp.gate_proj.weight"))
+            .is_some()
+        {
+            (
+                GatherMat::open(pack, &format!("{prefix}.switch_mlp.gate_proj"), MOE_GROUP_SIZE)?,
+                GatherMat::open(pack, &format!("{prefix}.switch_mlp.up_proj"), MOE_GROUP_SIZE)?,
+            )
+        } else {
+            let fused = GatherMat::open(pack, &format!("{prefix}.experts.gate_up_proj"), MOE_GROUP_SIZE)
+                .with_context(|| format!("{prefix}: HF fused experts.gate_up_proj"))?;
+            fused.split_gate_up().with_context(|| format!("{prefix}: split gate_up_proj"))?
+        };
+        let expert_down = if pack
+            .tensor(&format!("{prefix}.switch_mlp.down_proj.weight"))
+            .is_some()
+        {
+            GatherMat::open(pack, &format!("{prefix}.switch_mlp.down_proj"), MOE_GROUP_SIZE)?
+        } else {
+            GatherMat::open(pack, &format!("{prefix}.experts.down_proj"), MOE_GROUP_SIZE)?
+        };
         Ok(Self {
             router: Qmat::open(pack, &format!("{prefix}.gate"), MOE_GROUP_SIZE)?,
             shared_gate: Qmat::open(pack, &format!("{prefix}.shared_expert.gate_proj"), MOE_GROUP_SIZE)?,
             shared_up: Qmat::open(pack, &format!("{prefix}.shared_expert.up_proj"), MOE_GROUP_SIZE)?,
             shared_down: Qmat::open(pack, &format!("{prefix}.shared_expert.down_proj"), MOE_GROUP_SIZE)?,
             shared_switch: Qmat::open(pack, &format!("{prefix}.shared_expert_gate"), MOE_GROUP_SIZE)?,
-            expert_gate: GatherMat::open(pack, &format!("{prefix}.switch_mlp.gate_proj"), MOE_GROUP_SIZE)?,
-            expert_up: GatherMat::open(pack, &format!("{prefix}.switch_mlp.up_proj"), MOE_GROUP_SIZE)?,
-            expert_down: GatherMat::open(pack, &format!("{prefix}.switch_mlp.down_proj"), MOE_GROUP_SIZE)?,
+            expert_gate,
+            expert_up,
+            expert_down,
         })
     }
 }

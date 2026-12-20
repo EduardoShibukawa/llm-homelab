@@ -26,6 +26,7 @@ pub mod real_forward;
 pub mod rope;
 pub mod sampler;
 pub mod top_head;
+pub mod vision;
 
 pub use config::{
     LayerType, ModelConfig, MtpConfig, QuantizationConfig, QuantizationOverride, RopeParameters,

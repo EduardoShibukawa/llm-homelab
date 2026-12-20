@@ -27,9 +27,9 @@
 //! dentro de um passo de decode ou buffer de peso copiado: os pesos vêm do
 //! pack no-copy via [`crate::pack::GpuPack`].
 
-use anyhow::{Result, anyhow, ensure};
+use anyhow::{Context, Result, anyhow, bail, ensure};
 use backend::{DispatchShape, MetalContext, PipelineCache, PipelineKey, Recorder};
-use objc2_metal::MTLSize;
+use objc2_metal::{MTLBuffer, MTLDevice, MTLResource, MTLResourceOptions, MTLSize};
 
 use crate::arena::{BufView, ElementType};
 use crate::k_qmv::selects_fast;
@@ -281,19 +281,26 @@ pub struct GatherMat {
 
 impl GatherMat {
     /// Abre `base.{weight,scales,biases}` 3-D do pack (no-copy).
+    /// Suporta também pesos densos BF16/F16 3-D sem scales/biases (HF), quantizando
+    /// on-the-fly para q8.
     pub fn open(pack: &GpuPack, base: &str, group_size: usize) -> Result<Self> {
         let weight = pack
             .tensor(&format!("{base}.weight"))
+            .or_else(|| pack.tensor(base))
             .cloned()
             .ok_or_else(|| anyhow!("tensor {base}.weight ausente no pack"))?;
-        let scales = pack
-            .tensor(&format!("{base}.scales"))
-            .cloned()
-            .ok_or_else(|| anyhow!("tensor {base}.scales ausente no pack"))?;
-        let biases = pack
-            .tensor(&format!("{base}.biases"))
-            .cloned()
-            .ok_or_else(|| anyhow!("tensor {base}.biases ausente no pack"))?;
+        let scales = pack.tensor(&format!("{base}.scales")).cloned();
+        let biases = pack.tensor(&format!("{base}.biases")).cloned();
+        match (scales, biases) {
+            (Some(s), Some(b)) => Self::from_quantized(weight, s, b, group_size)
+                .with_context(|| format!("{base}: matriz quantizada inválida")),
+            _ => Self::from_dense_3d(weight, group_size)
+                .with_context(|| format!("{base}: fallback BF16/F16 3D sem scales/biases")),
+        }
+    }
+
+    fn from_quantized(weight: GpuTensor, scales: GpuTensor, biases: GpuTensor, group_size: usize) -> Result<Self> {
+        let base = weight.name.clone();
         ensure!(group_size > 0, "{base}: group_size deve ser positivo");
         ensure!(
             weight.shape.len() == 3,
@@ -323,10 +330,7 @@ impl GatherMat {
             scales.shape,
             weight.shape
         );
-        ensure!(
-            groups > 0 && out > 0 && experts > 0,
-            "{base}: shape degenerada"
-        );
+        ensure!(groups > 0 && out > 0 && experts > 0, "{base}: shape degenerada");
         let input = groups
             .checked_mul(group_size)
             .ok_or_else(|| anyhow!("{base}: K estoura"))?;
@@ -339,16 +343,91 @@ impl GatherMat {
                 "{base}: kpacked={kpacked}, groups={groups}, group_size={group_size} não fecham 4 nem 8 bits"
             ));
         };
-        Ok(Self {
-            weight,
-            scales,
-            biases,
-            experts,
-            out,
-            input,
-            group_size,
-            bits,
-        })
+        Ok(Self { weight, scales, biases, experts, out, input, group_size, bits })
+    }
+
+    /// Quantiza um peso denso 3-D [E, out, in] (BF16/F16/F32) para q8 por grupo.
+    fn from_dense_3d(weight: GpuTensor, group_size: usize) -> Result<Self> {
+        use loader::DType;
+        use objc2_metal::{MTLDevice as _, MTLResourceOptions};
+        ensure!(weight.shape.len() == 3, "{}: peso denso 3D esperado, shape {:?}", weight.name, weight.shape);
+        let experts = weight.shape[0];
+        let out = weight.shape[1];
+        let input = weight.shape[2];
+        ensure!(input % group_size == 0, "{}: input {input} não múltiplo de group_size {group_size}", weight.name);
+        let groups = input / group_size;
+        // read to f32
+        let mut data = vec![0f32; experts * out * input];
+        match weight.dtype {
+            DType::BF16 => {
+                let src = weight.as_bf16_u16();
+                for (i, &b) in src.iter().enumerate() { data[i] = f32::from_bits((b as u32) << 16); }
+            }
+            DType::F16 => {
+                let ptr = weight.buffer().contents().as_ptr() as *const u16;
+                let src = unsafe { std::slice::from_raw_parts(ptr.add(weight.offset / 2), weight.elements()) };
+                for (i, &h) in src.iter().enumerate() { data[i] = half::f16::from_bits(h).to_f32(); }
+            }
+            DType::F32 => {
+                let ptr = weight.buffer().contents().as_ptr() as *const f32;
+                let src = unsafe { std::slice::from_raw_parts(ptr.add(weight.offset / 4), weight.elements()) };
+                data.copy_from_slice(src);
+            }
+            other => bail!("{}: dtype {:?} não suportado para load denso 3D", weight.name, other),
+        }
+        let bits: u8 = 8;
+        let vals_per_word = 32 / bits as usize; // 4
+        let kpacked = input / vals_per_word;
+        let mut w_u32 = vec![0u32; experts * out * kpacked];
+        let mut scales_bf16 = vec![0u16; experts * out * groups];
+        let mut biases_bf16 = vec![0u16; experts * out * groups];
+        for e in 0..experts {
+            for r in 0..out {
+                for g in 0..groups {
+                    let base_idx = ((e * out + r) * input) + g * group_size;
+                    let mut minv = f32::INFINITY;
+                    let mut maxv = f32::NEG_INFINITY;
+                    for i in 0..group_size { let v=data[base_idx+i]; if v<minv{minv=v;} if v>maxv{maxv=v;} }
+                    let mut scale = (maxv - minv) / 255.0;
+                    if scale == 0.0 { scale = 1.0; }
+                    let bias = minv;
+                    let s_bits = ((scale.to_bits() + 0x7fff + ((scale.to_bits() >> 16) & 1)) >> 16) as u16;
+                    let b_bits = ((bias.to_bits()  + 0x7fff + ((bias.to_bits()  >> 16) & 1)) >> 16) as u16;
+                    let sg_idx = (e * out + r) * groups + g;
+                    scales_bf16[sg_idx] = s_bits;
+                    biases_bf16[sg_idx] = b_bits;
+                    let s = f32::from_bits((s_bits as u32) << 16);
+                    let b = f32::from_bits((b_bits as u32) << 16);
+                    let inv = if s == 0.0 { 0.0 } else { 1.0 / s };
+                    for i in 0..group_size {
+                        let q = ((data[base_idx+i] - b) * inv).round().clamp(0.0, 255.0) as u32;
+                        let col = g * group_size + i;
+                        let word_index = ((e * out + r) * kpacked) + col / vals_per_word;
+                        let shift = (col % vals_per_word) * bits as usize;
+                        w_u32[word_index] |= (q & 0xFF) << shift;
+                    }
+                }
+            }
+        }
+        let device = weight.buffer().device();
+        let mk = |bytes: &[u8], label: &str, shape: Vec<usize>, dtype: DType| -> Result<GpuTensor> {
+            let buf = unsafe {
+                device.newBufferWithBytes_length_options(
+                    std::ptr::NonNull::new(bytes.as_ptr() as *mut std::ffi::c_void).unwrap(),
+                    bytes.len(),
+                    MTLResourceOptions::StorageModeShared,
+                )
+            }.ok_or_else(|| anyhow!("alloc {label}"))?;
+            Ok(GpuTensor { shape, dtype, ..GpuTensor::detached(label.to_string(), "synthetic".to_string(), buf, 0, vec![], DType::U32) })
+        };
+        let w_bytes: &[u8] = unsafe { std::slice::from_raw_parts(w_u32.as_ptr() as *const u8, w_u32.len()*4) };
+        let s_bytes: &[u8] = unsafe { std::slice::from_raw_parts(scales_bf16.as_ptr() as *const u8, scales_bf16.len()*2) };
+        let b_bytes: &[u8] = unsafe { std::slice::from_raw_parts(biases_bf16.as_ptr() as *const u8, biases_bf16.len()*2) };
+        let w_name = weight.name.clone();
+        let wt = mk(w_bytes, &w_name, vec![experts, out, kpacked], DType::U32)?;
+        let st = mk(s_bytes, &format!("{w_name}.scales"), vec![experts, out, groups], DType::BF16)?;
+        let bt = mk(b_bytes, &format!("{w_name}.biases"), vec![experts, out, groups], DType::BF16)?;
+        Ok(Self { weight: wt, scales: st, biases: bt, experts, out, input, group_size, bits })
     }
 
     /// Caminho que o despachador do MLX escolheria para esta matriz (o mesmo
@@ -366,6 +445,71 @@ impl GatherMat {
             (false, 8) => KERNEL_GATHER_SLOW_Q8,
             _ => "<bits não suportado>",
         }
+    }
+
+    /// Split a fused gate+up GatherMat [E, 2*I, K] into (gate, up) each [E, I, K].
+    /// Used for HF qwen3_5_moe fused `experts.gate_up_proj`.
+    pub fn split_gate_up(self) -> Result<(Self, Self)> {
+        ensure!(self.out % 2 == 0, "{}: gate_up out {} not even", self.weight.name, self.out);
+        let half = self.out / 2;
+        let e = self.experts;
+        let kpacked = self.input / (32 / self.bits as usize);
+        let groups = self.input / self.group_size;
+        let mk = |name: &str, w: Vec<u32>, s: Vec<u16>, b: Vec<u16>| -> Result<Self> {
+            use loader::DType;
+            use objc2_metal::{MTLDevice as _, MTLResourceOptions};
+            let device = self.weight.buffer().device();
+            let make = |bytes: &[u8], label: &str, shape: Vec<usize>, dtype: DType| -> Result<GpuTensor> {
+                let buf = unsafe {
+                    device.newBufferWithBytes_length_options(
+                        std::ptr::NonNull::new(bytes.as_ptr() as *mut std::ffi::c_void).unwrap(),
+                        bytes.len(),
+                        MTLResourceOptions::StorageModeShared,
+                    )
+                }.ok_or_else(|| anyhow!("alloc {label}"))?;
+                Ok(GpuTensor { shape, dtype, ..GpuTensor::detached(label.to_string(), "synthetic".to_string(), buf, 0, vec![], DType::U32) })
+            };
+            let w_bytes: &[u8] = unsafe { std::slice::from_raw_parts(w.as_ptr() as *const u8, w.len()*4) };
+            let s_bytes: &[u8] = unsafe { std::slice::from_raw_parts(s.as_ptr() as *const u8, s.len()*2) };
+            let b_bytes: &[u8] = unsafe { std::slice::from_raw_parts(b.as_ptr() as *const u8, b.len()*2) };
+            let wt = make(w_bytes, &format!("{name}.weight"), vec![e, half, kpacked], DType::U32)?;
+            let st = make(s_bytes, &format!("{name}.scales"), vec![e, half, groups], DType::BF16)?;
+            let bt = make(b_bytes, &format!("{name}.biases"), vec![e, half, groups], DType::BF16)?;
+            Ok(Self { weight: wt, scales: st, biases: bt, experts: e, out: half, input: self.input, group_size: self.group_size, bits: self.bits })
+        };
+        // read quantized data back from buffers (they are in shared memory)
+        let read_u32 = |t: &GpuTensor| -> Vec<u32> {
+            let ptr = t.buffer().contents().as_ptr() as *const u32;
+            unsafe { std::slice::from_raw_parts(ptr.add(t.offset / 4), t.elements()) }.to_vec()
+        };
+        let read_u16 = |t: &GpuTensor| -> Vec<u16> {
+            let ptr = t.buffer().contents().as_ptr() as *const u16;
+            unsafe { std::slice::from_raw_parts(ptr.add(t.offset / 2), t.elements()) }.to_vec()
+        };
+        let w_all = read_u32(&self.weight);
+        let s_all = read_u16(&self.scales);
+        let b_all = read_u16(&self.biases);
+        let mut w_gate = Vec::with_capacity(e * half * kpacked);
+        let mut w_up   = Vec::with_capacity(e * half * kpacked);
+        let mut s_gate = Vec::with_capacity(e * half * groups);
+        let mut s_up   = Vec::with_capacity(e * half * groups);
+        let mut b_gate = Vec::with_capacity(e * half * groups);
+        let mut b_up   = Vec::with_capacity(e * half * groups);
+        for ex in 0..e {
+            let w_base = ex * self.out * kpacked;
+            let s_base = ex * self.out * groups;
+            w_gate.extend_from_slice(&w_all[w_base .. w_base + half * kpacked]);
+            w_up.extend_from_slice(&w_all[w_base + half * kpacked .. w_base + self.out * kpacked]);
+            s_gate.extend_from_slice(&s_all[s_base .. s_base + half * groups]);
+            s_up.extend_from_slice(&s_all[s_base + half * groups .. s_base + self.out * groups]);
+            b_gate.extend_from_slice(&b_all[s_base .. s_base + half * groups]);
+            b_up.extend_from_slice(&b_all[s_base + half * groups .. s_base + self.out * groups]);
+        }
+        let base_name = self.weight.name.trim_end_matches(".weight").trim_end_matches(".gate_up_proj");
+        // HF Qwen4 gate_up_proj is [gate, up] (gate first, up second).
+        let gate = mk(&format!("{base_name}.gate_proj"), w_gate, s_gate, b_gate)?;
+        let up   = mk(&format!("{base_name}.up_proj"),   w_up,   s_up,   b_up)?;
+        Ok((gate, up))
     }
 
     /// Bytes de um expert (peso + escalas + viés), sem a ativação.

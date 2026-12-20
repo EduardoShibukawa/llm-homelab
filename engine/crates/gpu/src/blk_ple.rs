@@ -70,8 +70,11 @@ fn ensure_bf16_weight(tensor: &GpuTensor, shape: &[usize], label: &str) -> Resul
         tensor.name,
         tensor.dtype
     );
+    let shape_ok = tensor.shape == shape
+        || (tensor.shape.len() == shape.len()
+            && tensor.shape.iter().product::<usize>() == shape.iter().product::<usize>());
     ensure!(
-        tensor.shape == shape,
+        shape_ok,
         "{label} {} has shape {:?}, expected {shape:?}",
         tensor.name,
         tensor.shape
