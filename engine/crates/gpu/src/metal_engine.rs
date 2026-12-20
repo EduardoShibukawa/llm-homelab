@@ -785,10 +785,19 @@ impl MetalEngine {
             use objc2_metal::MTLDevice as _;
             let allocated = self.ctx.device.currentAllocatedSize() as u64;
             let recommended = self.ctx.device.recommendedMaxWorkingSetSize() as u64;
-            return self
+            let rows = self
                 .prefill_cfg
                 .chunk
                 .pick_with_headroom(remaining, capacity, allocated, recommended);
+            eprintln!(
+                "prefill_chunk_adaptive: rows={} remaining={} cap={} alloc_mb={:.0} rec_mb={:.0}",
+                rows,
+                remaining,
+                capacity,
+                allocated as f64 / (1024.0 * 1024.0),
+                recommended as f64 / (1024.0 * 1024.0),
+            );
+            return rows;
         }
         self.prefill_cfg.chunk.pick(remaining, capacity)
     }
