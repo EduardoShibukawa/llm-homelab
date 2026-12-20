@@ -43,8 +43,27 @@ Implemented and GPU-verified a **full 40-layer, zero-copy row-batched decode eng
 
 ---
 
-## Remaining Work for Full Server Integration
+## Real HTTP E2E A/B (`serve`, `LLMH_BATCH_DECODE=0` vs `1`)
 
-1. **Extend `batch_slots` to `B = 5..8`** (add `k_verify_qmv_wide_*_m{5..8}` / `k_verify_hc_read_*_m{5..8}` or fall back to two `B = 4` micro-batches).
+Cold divergent prompts (`max_tokens = 64`, `temperature = 0.0`, `enable_thinking = false`, `BatchSlotPool: 4×2048 = 412.4 MB`, `swap_delta = 0.0 MB`, `0` 429s):
+
+| Workload | Mode | OK | Wall | Total Tok | Agg Tok/s | p50 | p95 |
+|---|---|---:|---:|---:|---:|---:|---:|
+| `n=2` | `queued` (`0`) | 2 | `3.01 s` | 128 | `42.6` | `1,667 ms` | `3,004 ms` |
+| `n=2` | `batched` (`1`) | 2 | `3.13 s` | 128 | `40.8` | `3,134 ms` | `3,135 ms` |
+| `n=4` | `queued` (`0`) | 4 | `5.35 s` | 256 | `47.9` | `4,008 ms` | `5,347 ms` |
+| `n=4` | **`batched` (`1`)** | 4 | **`4.36 s`** | 256 | **`58.7`** | `4,357 ms` | **`4,357 ms`** (`-990 ms`) |
+| `n=8` | `queued` (`0`) | 8 | `10.66 s` | 512 | `48.0` | `6,634 ms` | `10,660 ms` |
+| `n=8` | **`batched` (`1`)** | 8 | **`9.20 s`** | 512 | **`55.7`** | **`5,795 ms`** (`-839 ms`) | **`9,195 ms`** (`-1,465 ms`) |
+
+- Single-request traffic (`active == 1`) continues to use `SpecMetalEngine` (`MTP3 + SamLookup`, `137–151 tok/s`) with zero overhead.
+- At `n=4` cold `max_tokens=64`, prefill (`4 × ~0.7 s ≈ 2.8 s`) dominates wall time; the 63 decode steps (`252` tokens) run at **`~162 agg tok/s`**. Longer generations (`max_tokens >= 256`) amortize prefill even further.
+- Enabled via `LLMH_BATCH_DECODE=1` (or `make serve-batch`).
+
+---
+
+## Remaining Work for Future Passes
+
+1. **Extend `batch_slots` to `B = 5..8`** (add `k_verify_qmv_wide_*_m{5..8}` / `k_verify_hc_read_*_m{5..8}`).
 2. **Sparse indexer slot-indexing** for `> 2048` ctx per slot (`k_batch_index_*` + `k_batch_attn_sparse_2pass`).
-3. **Wire `BatchEngine` into `engine_thread.rs`** as an opt-in continuous batching scheduler (`LLMH_BATCH_DECODE=1`) while keeping `SpecMetalEngine` (`MTP3 + SamLookup`, `137–151 tok/s`) for single-user requests (`B == 1`).
+3. **Overlap / reduce prefill cost** when admitting new agents into a running batch wave.

@@ -77,6 +77,7 @@ LLMH_PREFIX_CACHE ?= exact
 LLMH_PREFIX_CACHE_SLOTS ?= 16
 LLMH_PREFIX_CACHE_MAX_MB ?= 2048
 LLMH_MAX_QUEUE ?= 32
+LLMH_BATCH_DECODE ?= 0
 LLMH_QSA_INDEXER ?= 1
 LLMH_PREFILL_PATH ?= batched
 PACK_LOCK ?= /tmp/llmh-pack.lock
@@ -92,9 +93,10 @@ SERVE_ENV = \
 	LLMH_PREFIX_CACHE_SLOTS=$(LLMH_PREFIX_CACHE_SLOTS) \
 	LLMH_PREFIX_CACHE_MAX_MB=$(LLMH_PREFIX_CACHE_MAX_MB) \
 	LLMH_MAX_QUEUE=$(LLMH_MAX_QUEUE) \
+	LLMH_BATCH_DECODE=$(LLMH_BATCH_DECODE) \
 	LLMH_PREFILL_PATH=$(LLMH_PREFILL_PATH)
 
-.PHONY: serve serve-fast serve-mtplx
+.PHONY: serve serve-fast serve-batch serve-mtplx
 
 serve:
 	@test -x engine/target/release/serve || $(MAKE) build-serve
@@ -103,6 +105,9 @@ serve:
 serve-fast:
 	@test -x engine/target/release/serve || $(MAKE) build-serve
 	@cd engine && $(SERVE_ENV) LLMH_NO_WARMUP=1 lockf -k "$(PACK_LOCK)" ./target/release/serve --model "$(MODEL)"
+
+serve-batch:
+	@$(MAKE) serve-fast LLMH_BATCH_DECODE=1
 
 serve-mtplx:
 	@$(MAKE) serve MODEL="$(HOME)/.cache/llm-homelab/pack-aligned"

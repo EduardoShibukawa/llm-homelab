@@ -280,6 +280,7 @@ pub struct MetalEngine {
     legacy_indexer_prefill: bool,
     /// Vision: when set, next legacy forward uses this embedding instead of embed_rows.
     vision_embed_next: Option<Vec<f32>>,
+    batch_rt: Option<(crate::batch_engine::BatchEngine, crate::batch_engine::BatchSlotPool)>,
 }
 
 impl MetalEngine {
@@ -519,6 +520,7 @@ impl MetalEngine {
             pending_verify: None,
             legacy_indexer_prefill,
             vision_embed_next: None,
+            batch_rt: None,
         })
     }
 
@@ -2727,6 +2729,65 @@ impl LmEngine for MetalEngine {
         snap.downcast_ref::<PrefixSnapshot>()
             .map(PrefixSnapshot::has_full_kv)
             .unwrap_or(false)
+    }
+
+    fn ensure_batch_pool(&mut self, num_slots: usize, cap_tokens: usize) -> Result<bool> {
+        if self.batch_rt.is_some() {
+            return Ok(true);
+        }
+        let (be, pool) = self.open_batch_engine(num_slots, cap_tokens)?;
+        eprintln!(
+            "batch_rt: initialized BatchSlotPool slots={num_slots} cap={cap_tokens} mem={:.1}MB",
+            pool.memory_bytes() as f64 / (1024.0 * 1024.0)
+        );
+        self.batch_rt = Some((be, pool));
+        Ok(true)
+    }
+
+    fn batch_import_snapshot(&mut self, slot: usize, snap: &dyn std::any::Any) -> Result<()> {
+        let snap = snap
+            .downcast_ref::<PrefixSnapshot>()
+            .context("batch_import_snapshot: invalid snapshot type")?;
+        let (_, pool) = self
+            .batch_rt
+            .as_mut()
+            .context("batch_import_snapshot: batch pool not initialized")?;
+        pool.import_snapshot(slot, snap)
+    }
+
+    fn batch_export_snapshot(&self, slot: usize) -> Option<Box<dyn std::any::Any + Send>> {
+        let (_, pool) = self.batch_rt.as_ref()?;
+        pool.export_snapshot(slot)
+            .ok()
+            .map(|s| Box::new(s) as Box<dyn std::any::Any + Send>)
+    }
+
+    fn batch_step_logits(&mut self, slot_ids: &[u32], token_ids: &[u32]) -> Result<Vec<Vec<f32>>> {
+        let Some((mut be, mut pool)) = self.batch_rt.take() else {
+            anyhow::bail!("batch_step_logits: batch pool not initialized");
+        };
+        let hists: Vec<_> = slot_ids
+            .iter()
+            .map(|&s| pool.ple_histories[s as usize])
+            .collect();
+        let ple = self.gather_ple_for_batch(token_ids, &hists);
+        let res = ple.and_then(|p| be.step(&mut pool, slot_ids, token_ids, p.as_deref()));
+        self.batch_rt = Some((be, pool));
+        res
+    }
+
+    fn batch_step_argmax(&mut self, slot_ids: &[u32], token_ids: &[u32]) -> Result<Vec<u32>> {
+        let Some((mut be, mut pool)) = self.batch_rt.take() else {
+            anyhow::bail!("batch_step_argmax: batch pool not initialized");
+        };
+        let hists: Vec<_> = slot_ids
+            .iter()
+            .map(|&s| pool.ple_histories[s as usize])
+            .collect();
+        let ple = self.gather_ple_for_batch(token_ids, &hists);
+        let res = ple.and_then(|p| be.step_argmax(&mut pool, slot_ids, token_ids, p.as_deref()));
+        self.batch_rt = Some((be, pool));
+        res
     }
 
     fn restore_prefix_snapshot(&mut self, snap: &dyn std::any::Any) -> Result<()> {

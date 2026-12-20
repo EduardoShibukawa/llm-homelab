@@ -504,6 +504,21 @@ impl SpecLmEngine for ThinkingSpecCore {
     fn spec_prefix_snapshot_has_kv(&self, snap: &dyn std::any::Any) -> bool {
         self.inner.spec_prefix_snapshot_has_kv(snap)
     }
+    fn spec_ensure_batch_pool(&mut self, num_slots: usize, cap_tokens: usize) -> Result<bool> {
+        self.inner.spec_ensure_batch_pool(num_slots, cap_tokens)
+    }
+    fn spec_batch_import_snapshot(&mut self, slot: usize, snap: &dyn std::any::Any) -> Result<()> {
+        self.inner.spec_batch_import_snapshot(slot, snap)
+    }
+    fn spec_batch_export_snapshot(&self, slot: usize) -> Option<Box<dyn std::any::Any + Send>> {
+        self.inner.spec_batch_export_snapshot(slot)
+    }
+    fn spec_batch_step_logits(&mut self, slot_ids: &[u32], token_ids: &[u32]) -> Result<Vec<Vec<f32>>> {
+        self.inner.spec_batch_step_logits(slot_ids, token_ids)
+    }
+    fn spec_batch_step_argmax(&mut self, slot_ids: &[u32], token_ids: &[u32]) -> Result<Vec<u32>> {
+        self.inner.spec_batch_step_argmax(slot_ids, token_ids)
+    }
     fn spec_restore_prefix_snapshot(&mut self, snap: &dyn std::any::Any) -> Result<()> {
         self.inner.spec_restore_prefix_snapshot(snap)
     }
@@ -770,6 +785,65 @@ impl LmEngine for ThinkingEngine {
                 .as_ref()
                 .map(|engine| engine.spec_prefix_snapshot_has_kv(snap))
                 .unwrap_or(false),
+        }
+    }
+
+    fn ensure_batch_pool(&mut self, num_slots: usize, cap_tokens: usize) -> Result<bool> {
+        match &mut self.backend {
+            ThinkingBackend::Plain { inner, .. } => inner.ensure_batch_pool(num_slots, cap_tokens),
+            ThinkingBackend::Spec { slot, .. } => slot
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .as_mut()
+                .map(|engine| engine.spec_ensure_batch_pool(num_slots, cap_tokens))
+                .unwrap_or(Ok(false)),
+        }
+    }
+
+    fn batch_import_snapshot(&mut self, s: usize, snap: &dyn std::any::Any) -> Result<()> {
+        match &mut self.backend {
+            ThinkingBackend::Plain { inner, .. } => inner.batch_import_snapshot(s, snap),
+            ThinkingBackend::Spec { slot, .. } => slot
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .as_mut()
+                .ok_or_else(|| anyhow::anyhow!("spec engine moved to worker thread"))?
+                .spec_batch_import_snapshot(s, snap),
+        }
+    }
+
+    fn batch_export_snapshot(&self, s: usize) -> Option<Box<dyn std::any::Any + Send>> {
+        match &self.backend {
+            ThinkingBackend::Plain { inner, .. } => inner.batch_export_snapshot(s),
+            ThinkingBackend::Spec { slot, .. } => slot
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .as_ref()
+                .and_then(|engine| engine.spec_batch_export_snapshot(s)),
+        }
+    }
+
+    fn batch_step_logits(&mut self, slot_ids: &[u32], token_ids: &[u32]) -> Result<Vec<Vec<f32>>> {
+        match &mut self.backend {
+            ThinkingBackend::Plain { inner, .. } => inner.batch_step_logits(slot_ids, token_ids),
+            ThinkingBackend::Spec { slot, .. } => slot
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .as_mut()
+                .ok_or_else(|| anyhow::anyhow!("spec engine moved to worker thread"))?
+                .spec_batch_step_logits(slot_ids, token_ids),
+        }
+    }
+
+    fn batch_step_argmax(&mut self, slot_ids: &[u32], token_ids: &[u32]) -> Result<Vec<u32>> {
+        match &mut self.backend {
+            ThinkingBackend::Plain { inner, .. } => inner.batch_step_argmax(slot_ids, token_ids),
+            ThinkingBackend::Spec { slot, .. } => slot
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .as_mut()
+                .ok_or_else(|| anyhow::anyhow!("spec engine moved to worker thread"))?
+                .spec_batch_step_argmax(slot_ids, token_ids),
         }
     }
 

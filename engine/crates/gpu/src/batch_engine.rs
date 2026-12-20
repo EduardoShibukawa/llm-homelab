@@ -253,6 +253,55 @@ impl BatchSlotPool {
         Ok(())
     }
 
+    /// Export `slot` back to a full portable `PrefixSnapshot` (used when draining the final active slot).
+    pub fn export_snapshot(&self, slot: usize) -> Result<PrefixSnapshot> {
+        ensure!(slot < self.num_slots, "export_snapshot: slot {slot} out of range");
+        let len = self.positions[slot] as usize;
+        let mut gdn = Vec::with_capacity(self.gdn_layers.len());
+        for (idx, &layer) in self.gdn_layers.iter().enumerate() {
+            let conv = self.gdn_conv[idx].as_f32()
+                [slot * GDN_CONV_STATE_LEN..(slot + 1) * GDN_CONV_STATE_LEN]
+                .to_vec();
+            let rec = self.gdn_rec[idx].as_f32()
+                [slot * GDN_REC_STATE_LEN..(slot + 1) * GDN_REC_STATE_LEN]
+                .to_vec();
+            gdn.push((layer, conv, rec));
+        }
+        let kv_per_slot_bytes = self.cap_tokens * QSA_KV_HEADS * QSA_HEAD_DIM * 2;
+        let half = len * QSA_KV_HEADS * QSA_HEAD_DIM * 2;
+        let mut qsa_lens = Vec::with_capacity(self.qsa_layers.len());
+        let mut qsa_kv = Vec::with_capacity(self.qsa_layers.len());
+        for (idx, &layer) in self.qsa_layers.iter().enumerate() {
+            qsa_lens.push((layer, len));
+            let base = slot * kv_per_slot_bytes;
+            let mut bytes = vec![0u8; half * 2];
+            if half > 0 {
+                bytes[..half]
+                    .copy_from_slice(&self.qsa_kcache[idx].as_bytes()[base..base + half]);
+                bytes[half..]
+                    .copy_from_slice(&self.qsa_vcache[idx].as_bytes()[base..base + half]);
+            }
+            qsa_kv.push((layer, bytes));
+        }
+        let mut ple = Vec::new();
+        if let Some((ple_lid, ple_buf)) = self.ple_layer.as_ref() {
+            let conv = ple_buf.as_f32()
+                [slot * PLE_CONV_BUFFER_LEN..(slot + 1) * PLE_CONV_BUFFER_LEN]
+                .to_vec();
+            ple.push((*ple_lid, conv, self.ple_histories[slot]));
+        }
+        Ok(PrefixSnapshot {
+            prompt_len: len,
+            history: vec![0u32; len],
+            last_hidden: Vec::new(),
+            gdn,
+            qsa_lens,
+            qsa_kv,
+            qsa_indexer: Vec::new(),
+            ple,
+        })
+    }
+
     pub fn num_gdn_layers(&self) -> usize {
         self.gdn_layers.len()
     }

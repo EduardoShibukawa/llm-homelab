@@ -47,6 +47,11 @@ pub trait SpecLmEngine: LmEngine {
     fn spec_take_full_prefix_snapshot(&self) -> Option<Box<dyn std::any::Any + Send>> { self.take_full_prefix_snapshot() }
     fn spec_prefix_snapshot_bytes(&self, snap: &dyn std::any::Any) -> usize { self.prefix_snapshot_bytes(snap) }
     fn spec_prefix_snapshot_has_kv(&self, snap: &dyn std::any::Any) -> bool { self.prefix_snapshot_has_kv(snap) }
+    fn spec_ensure_batch_pool(&mut self, num_slots: usize, cap_tokens: usize) -> Result<bool> { self.ensure_batch_pool(num_slots, cap_tokens) }
+    fn spec_batch_import_snapshot(&mut self, slot: usize, snap: &dyn std::any::Any) -> Result<()> { self.batch_import_snapshot(slot, snap) }
+    fn spec_batch_export_snapshot(&self, slot: usize) -> Option<Box<dyn std::any::Any + Send>> { self.batch_export_snapshot(slot) }
+    fn spec_batch_step_logits(&mut self, slot_ids: &[u32], token_ids: &[u32]) -> Result<Vec<Vec<f32>>> { self.batch_step_logits(slot_ids, token_ids) }
+    fn spec_batch_step_argmax(&mut self, slot_ids: &[u32], token_ids: &[u32]) -> Result<Vec<u32>> { self.batch_step_argmax(slot_ids, token_ids) }
     fn spec_restore_prefix_snapshot(&mut self, snap: &dyn std::any::Any) -> Result<()> { self.restore_prefix_snapshot(snap) }
     fn spec_prefill_continue(&mut self, ids: &[u32]) -> Result<Vec<f32>> { LmEngine::prefill_continue(self, ids) }
     fn spec_prefill_vision(
@@ -651,6 +656,26 @@ impl LmEngine for SpecMetalEngine {
 
     fn prefix_snapshot_has_kv(&self, snap: &dyn std::any::Any) -> bool {
         self.trunk.prefix_snapshot_has_kv(snap)
+    }
+
+    fn ensure_batch_pool(&mut self, num_slots: usize, cap_tokens: usize) -> Result<bool> {
+        self.trunk.ensure_batch_pool(num_slots, cap_tokens)
+    }
+
+    fn batch_import_snapshot(&mut self, slot: usize, snap: &dyn std::any::Any) -> Result<()> {
+        self.trunk.batch_import_snapshot(slot, snap)
+    }
+
+    fn batch_export_snapshot(&self, slot: usize) -> Option<Box<dyn std::any::Any + Send>> {
+        self.trunk.batch_export_snapshot(slot)
+    }
+
+    fn batch_step_logits(&mut self, slot_ids: &[u32], token_ids: &[u32]) -> Result<Vec<Vec<f32>>> {
+        self.trunk.batch_step_logits(slot_ids, token_ids)
+    }
+
+    fn batch_step_argmax(&mut self, slot_ids: &[u32], token_ids: &[u32]) -> Result<Vec<u32>> {
+        self.trunk.batch_step_argmax(slot_ids, token_ids)
     }
 
     fn restore_prefix_snapshot(&mut self, snap: &dyn std::any::Any) -> Result<()> {

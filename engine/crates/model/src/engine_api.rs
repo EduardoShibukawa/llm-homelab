@@ -37,6 +37,27 @@ pub trait LmEngine: Send {
     ) -> Result<Vec<f32>> {
         bail!("vision prefill not supported by this engine")
     }
+    /// Lazily initialize a row-batched continuous batching pool (`B = 2..=4`).
+    /// Returns `Ok(true)` if supported and ready, `Ok(false)` otherwise.
+    fn ensure_batch_pool(&mut self, _num_slots: usize, _cap_tokens: usize) -> Result<bool> {
+        Ok(false)
+    }
+    /// Import a portable `PrefixSnapshot` into a batch pool slot.
+    fn batch_import_snapshot(&mut self, _slot: usize, _snap: &dyn std::any::Any) -> Result<()> {
+        bail!("batch decode not supported by this engine")
+    }
+    /// Export a batch pool slot back to a portable `PrefixSnapshot`.
+    fn batch_export_snapshot(&self, _slot: usize) -> Option<Box<dyn std::any::Any + Send>> {
+        None
+    }
+    /// Advance `slot_ids` (`2..=4` active slots) by one token, returning `[rows][vocab]` logits.
+    fn batch_step_logits(&mut self, _slot_ids: &[u32], _token_ids: &[u32]) -> Result<Vec<Vec<f32>>> {
+        bail!("batch decode not supported by this engine")
+    }
+    /// Advance `slot_ids` (`2..=4` active slots) by one token, returning greedy argmax token IDs.
+    fn batch_step_argmax(&mut self, _slot_ids: &[u32], _token_ids: &[u32]) -> Result<Vec<u32>> {
+        bail!("batch decode not supported by this engine")
+    }
 }
 
 impl LmEngine for crate::model40::Qwen4Model {
