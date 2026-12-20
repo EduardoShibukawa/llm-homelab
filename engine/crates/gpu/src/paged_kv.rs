@@ -28,6 +28,17 @@ pub const fn qwen4_kv_bytes_per_token(num_qsa_layers: usize, kv_heads: usize, he
     num_qsa_layers * (kv_bf16 + idx_raw + idx_pooled)
 }
 
+/// Exact per-token bytes for Qwen4-35B-A3B QSA layers com KV em int8 por grupo de 32
+/// (`LLMH_KV_DTYPE=int8`): K+V em `int8` (1 B/valor) + 1 expoente por grupo de 32.
+/// O indexer QSA permanece como no caminho BF16 (F32 raw + BF16 pooled).
+pub const fn qwen4_kv_int8_bytes_per_token(num_qsa_layers: usize, kv_heads: usize, head_dim: usize, idx_dim: usize, idx_ratio: usize) -> usize {
+    let kv_groups = head_dim / crate::kv_quant::KV_INT8_GROUP;
+    let kv_i8 = 2 * kv_heads * head_dim + 2 * kv_heads * kv_groups; // K + V int8 + expoentes
+    let idx_raw = idx_dim * 4; // F32 raw key
+    let idx_pooled = (idx_dim * (4 + 2)) / idx_ratio; // F32 + BF16 pooled key per ratio tokens
+    num_qsa_layers * (kv_i8 + idx_raw + idx_pooled)
+}
+
 /// Derive the effective context limit at runtime from the model's declared
 /// `max_position_embeddings`, the memory budget, and an optional user override.
 ///
@@ -395,6 +406,155 @@ pub fn compile_source_into(ctx: &MetalContext) -> Result<backend::PipelineCache>
     backend::PipelineCache::new(ctx, PAGED_KV_KERNEL_SOURCE)
 }
 
+/// Fonte MSL dos kernels int8 (`kernels/paged_kv_i8.metal`).
+pub const PAGED_KV_I8_KERNEL_SOURCE: &str = include_str!("../kernels/paged_kv_i8.metal");
+
+pub const KERNEL_PAGED_KV_APPEND_I8: &str = "k_paged_kv_append_i8";
+pub const KERNEL_PAGED_SDPA_VECTOR_I8: &str = "k_paged_sdpa_vector_i8";
+
+/// Fonte combinada (BF16 + int8) para compilar as duas trilhas num único pipeline cache.
+pub fn compile_i8_source_into(ctx: &MetalContext) -> Result<backend::PipelineCache> {
+    let source = format!("{PAGED_KV_KERNEL_SOURCE}\n{PAGED_KV_I8_KERNEL_SOURCE}");
+    backend::PipelineCache::new(ctx, &source)
+}
+
+/// Reserva `bytes` bytes no arena como uma view opaca de bytes. O Metal não diferencia o
+/// tipo do elemento (`device int8_t*` aponta para o mesmo storage que a view F32), então a
+/// arena continua sendo a única fonte de buffers; só usamos os primeiros `bytes`.
+fn alloc_byte_view(arena: &mut Arena, bytes: usize) -> Result<BufView> {
+    let words = bytes.div_ceil(4);
+    if words == 0 {
+        return Ok(arena.alloc_f32(0)?);
+    }
+    arena.alloc_f32(words)
+}
+
+/// KV paginado em int8 por grupo de 32 ([`crate::kv_quant`]), ativado por `LLMH_KV_DTYPE=int8`.
+///
+/// Layout por buffer: `k_pages`/`v_pages` em `int8` com shape
+/// `[max_pages, PAGE_TOKENS, kv_heads, head_dim]`, e `k_scales`/`v_scales` em `int8` com
+/// shape `[max_pages, PAGE_TOKENS, kv_heads, head_dim / 32]` guardando o expoente assinado
+/// `e` (`scale = exp2((float)e)`). Custo: `1 + 1/32` byte por valor contra `2` do BF16.
+pub struct PagedKvInt8Layer {
+    pub max_pages: usize,
+    pub kv_heads: usize,
+    pub head_dim: usize,
+    /// Grupos de 32 por vetor (`head_dim / KV_INT8_GROUP`).
+    pub groups: usize,
+    pub k_pages: BufView,
+    pub v_pages: BufView,
+    pub k_scales: BufView,
+    pub v_scales: BufView,
+}
+
+impl PagedKvInt8Layer {
+    pub fn new(arena: &mut Arena, max_pages: usize, kv_heads: usize, head_dim: usize) -> Result<Self> {
+        ensure!(max_pages > 0 && kv_heads > 0 && head_dim > 0, "paged_kv: invalid int8 geometry");
+        ensure!(
+            head_dim % crate::kv_quant::KV_INT8_GROUP == 0,
+            "paged_kv: int8 head_dim={head_dim} deve ser múltiplo de {}",
+            crate::kv_quant::KV_INT8_GROUP
+        );
+        let groups = head_dim / crate::kv_quant::KV_INT8_GROUP;
+        let page_elems = max_pages * PAGE_TOKENS * kv_heads;
+        Ok(Self {
+            max_pages,
+            kv_heads,
+            head_dim,
+            groups,
+            k_pages: alloc_byte_view(arena, page_elems * head_dim)?,
+            v_pages: alloc_byte_view(arena, page_elems * head_dim)?,
+            k_scales: alloc_byte_view(arena, page_elems * groups)?,
+            v_scales: alloc_byte_view(arena, page_elems * groups)?,
+        })
+    }
+
+    /// Bytes vivos de K+V + expoentes (sem o padding da arena): `1 + 1/32` B por valor.
+    pub fn byte_size(&self) -> usize {
+        let elems = self.max_pages * PAGE_TOKENS * self.kv_heads * self.head_dim;
+        2 * elems + 2 * (elems / crate::kv_quant::KV_INT8_GROUP)
+    }
+
+    /// Bytes por token desta camada (só KV, sem o indexer QSA).
+    pub fn bytes_per_token(&self) -> usize {
+        2 * self.kv_heads * self.head_dim + 2 * self.kv_heads * (self.head_dim / crate::kv_quant::KV_INT8_GROUP)
+    }
+
+    /// Anexa `rows` novos K/V (F32) quantizando cada grupo de 32 elementos.
+    pub fn append(
+        &self,
+        rec: &mut Recorder<'_>,
+        k_in: &BufView,
+        v_in: &BufView,
+        page_table: &BufView,
+        pos0: usize,
+        rows: usize,
+    ) -> Result<()> {
+        let total = rows * self.kv_heads * self.groups;
+        let threadgroups = total.div_ceil(256);
+        rec.dispatch(
+            &PipelineKey::new(KERNEL_PAGED_KV_APPEND_I8),
+            &[
+                (k_in.buffer(), k_in.offset()),
+                (v_in.buffer(), v_in.offset()),
+                (self.k_pages.buffer(), self.k_pages.offset()),
+                (self.v_pages.buffer(), self.v_pages.offset()),
+                (self.k_scales.buffer(), self.k_scales.offset()),
+                (self.v_scales.buffer(), self.v_scales.offset()),
+                (page_table.buffer(), page_table.offset()),
+            ],
+            &[
+                pos0 as u32,
+                rows as u32,
+                self.kv_heads as u32,
+                self.head_dim as u32,
+                self.groups as u32,
+                PAGE_TOKENS as u32,
+            ],
+            7,
+            DispatchShape::linear(threadgroups, 256),
+        )
+    }
+
+    /// SDPA paginado int8 de token único (`head_dim = 256`, `gqa = heads / kv_heads`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn sdpa_vector(
+        &self,
+        rec: &mut Recorder<'_>,
+        q: &BufView,
+        out: &BufView,
+        page_table: &BufView,
+        heads: usize,
+        kv_len: usize,
+        scale: f32,
+    ) -> Result<()> {
+        ensure!(self.head_dim == QSA_HEAD_DIM, "paged_kv: sdpa_vector requires head_dim={QSA_HEAD_DIM}");
+        rec.dispatch(
+            &PipelineKey::new(KERNEL_PAGED_SDPA_VECTOR_I8),
+            &[
+                (q.buffer(), q.offset()),
+                (self.k_pages.buffer(), self.k_pages.offset()),
+                (self.v_pages.buffer(), self.v_pages.offset()),
+                (self.k_scales.buffer(), self.k_scales.offset()),
+                (self.v_scales.buffer(), self.v_scales.offset()),
+                (page_table.buffer(), page_table.offset()),
+                (out.buffer(), out.offset()),
+            ],
+            &[
+                heads as u32,
+                self.kv_heads as u32,
+                kv_len as u32,
+                PAGE_TOKENS as u32,
+                self.head_dim as u32,
+                self.groups as u32,
+                scale.to_bits(),
+            ],
+            7,
+            DispatchShape::linear(heads, 32),
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -469,6 +629,114 @@ mod tests {
         seq_b.release_all(&mut alloc);
         assert_eq!(alloc.used_pages(), 0);
         assert_eq!(alloc.free_pages(), 8);
+    }
+
+    #[test]
+    fn int8_kv_bytes_near_half_of_bf16() {
+        // Aritmética pura primeiro: 1 B por valor + 1 expoente por grupo de 32.
+        let bpt_bf16 = qwen4_kv_bytes_per_token(10, 2, 256, 128, 4);
+        let bpt_i8 = qwen4_kv_int8_bytes_per_token(10, 2, 256, 128, 4);
+        // Só a parte KV muda: 2048 B de KV BF16 contra 1056 B de KV int8
+        // (2*2*256 = 1024 valores + 2*2*8 = 32 expoentes).
+        assert_eq!(bpt_bf16 - bpt_i8, 10 * (2048 - 1056));
+        assert!(bpt_i8 < bpt_bf16);
+
+        let ctx = match MetalContext::new() {
+            Ok(ctx) => ctx,
+            Err(error) => {
+                eprintln!("skip: no Metal device ({error})");
+                return;
+            }
+        };
+        let device = ctx.device.clone();
+        let mut arena = Arena::new(&device);
+        let (max_pages, kv_heads, head_dim) = (4usize, 2usize, QSA_HEAD_DIM);
+        let bf16 = PagedKvLayer::new(&mut arena, max_pages, kv_heads, head_dim).unwrap();
+        let i8 = PagedKvInt8Layer::new(&mut arena, max_pages, kv_heads, head_dim).unwrap();
+
+        let elems = 2 * max_pages * PAGE_TOKENS * kv_heads * head_dim; // K + V
+        assert_eq!(bf16.byte_size(), elems * 2);
+        assert_eq!(i8.byte_size(), elems + elems / crate::kv_quant::KV_INT8_GROUP);
+        assert_eq!(i8.bytes_per_token(), 2 * kv_heads * head_dim + 2 * kv_heads * (head_dim / 32));
+
+        let ratio = i8.byte_size() as f64 / bf16.byte_size() as f64;
+        assert!(ratio < 0.55, "int8/bf16 = {ratio}");
+        assert!((ratio - (1.0 + 1.0 / 32.0) / 2.0).abs() < 1e-9, "ratio={ratio}");
+    }
+
+    #[test]
+    #[ignore = "GPU parity test; run under lockf when GPU is idle"]
+    fn gpu_paged_kv_i8_matches_bf16() {
+        let ctx = MetalContext::new().expect("metal context");
+        let pipelines = compile_i8_source_into(&ctx).expect("compile paged_kv_i8.metal");
+
+        let heads = 16usize;
+        let kv_heads = 2usize;
+        let head_dim = QSA_HEAD_DIM;
+        let n_tokens = 128usize; // 2 páginas lógicas
+        let scale = 1.0f32 / (head_dim as f32).sqrt();
+
+        let mut arena = Arena::new(&ctx.device);
+        let mut alloc = PageAllocator::new(8);
+        // Páginas físicas não contíguas: um filler intercalado entre as alocações espalha a
+        // tabela da sequência ([1, 3] em vez de [0, 1]).
+        let mut filler = SequencePageTable::new();
+        filler.ensure_tokens(&mut alloc, 64).unwrap();
+        let mut table = SequencePageTable::new();
+        table.ensure_tokens(&mut alloc, 64).unwrap();
+        filler.ensure_tokens(&mut alloc, 128).unwrap();
+        table.ensure_tokens(&mut alloc, n_tokens).unwrap();
+        assert_ne!(
+            table.physical_page(0).unwrap(),
+            table.physical_page(1).unwrap(),
+            "o teste exige páginas físicas não contíguas"
+        );
+
+        let bf16 = PagedKvLayer::new(&mut arena, 8, kv_heads, head_dim).unwrap();
+        let i8 = PagedKvInt8Layer::new(&mut arena, 8, kv_heads, head_dim).unwrap();
+        let mut pt_buf = arena.alloc_f32(16).unwrap();
+        PagedKvLayer::upload_page_table(&mut pt_buf, &table).unwrap();
+
+        let mut k_data = vec![0.0f32; n_tokens * kv_heads * head_dim];
+        let mut v_data = vec![0.0f32; n_tokens * kv_heads * head_dim];
+        let mut q_data = vec![0.0f32; heads * head_dim];
+        for (i, x) in k_data.iter_mut().enumerate() {
+            *x = (((i * 37 + 13) % 97) as f32 - 48.0) * 0.02;
+        }
+        for (i, x) in v_data.iter_mut().enumerate() {
+            *x = (((i * 53 + 7) % 89) as f32 - 44.0) * 0.02;
+        }
+        for (i, x) in q_data.iter_mut().enumerate() {
+            *x = (((i * 29 + 5) % 83) as f32 - 41.0) * 0.02;
+        }
+
+        let mut k_in = arena.alloc_f32(k_data.len()).unwrap();
+        let mut v_in = arena.alloc_f32(v_data.len()).unwrap();
+        let mut q_in = arena.alloc_f32(q_data.len()).unwrap();
+        let out_bf16 = arena.alloc_f32(heads * head_dim).unwrap();
+        let out_i8 = arena.alloc_f32(heads * head_dim).unwrap();
+        k_in.fill_f32(&k_data);
+        v_in.fill_f32(&v_data);
+        q_in.fill_f32(&q_data);
+
+        {
+            let mut rec = Recorder::new(&ctx, &pipelines);
+            rec.begin_step().unwrap();
+            bf16.append(&mut rec, &k_in, &v_in, &pt_buf, 0, n_tokens).unwrap();
+            bf16.sdpa_vector(&mut rec, &q_in, &out_bf16, &pt_buf, heads, n_tokens, scale).unwrap();
+            rec.commit_and_wait().unwrap();
+        }
+        {
+            let mut rec = Recorder::new(&ctx, &pipelines);
+            rec.begin_step().unwrap();
+            i8.append(&mut rec, &k_in, &v_in, &pt_buf, 0, n_tokens).unwrap();
+            i8.sdpa_vector(&mut rec, &q_in, &out_i8, &pt_buf, heads, n_tokens, scale).unwrap();
+            rec.commit_and_wait().unwrap();
+        }
+
+        let (max_abs, rel_l2) = crate::kv_quant::max_abs_and_rel_l2(&out_bf16.as_f32(), &out_i8.as_f32());
+        println!("gpu_paged_kv_i8_matches_bf16: max_abs={max_abs} rel_l2={rel_l2}");
+        assert!(rel_l2 < 0.03, "int8 KV sai longe do BF16: max_abs={max_abs} rel_l2={rel_l2}");
     }
 
     #[test]
