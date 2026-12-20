@@ -117,10 +117,10 @@ pub struct BatchSlotPool {
     pub(crate) paged_kv: Option<PagedKvPoolState>,
 }
 
-#[derive(Debug)]
 pub(crate) struct PagedKvPoolState {
     pub allocator: crate::paged_kv::PageAllocator,
     pub tables: Vec<Vec<crate::paged_kv::SequencePageTable>>, // [slot][qsa_layer]
+    pub layers: Vec<crate::paged_kv::PagedKvLayer>, // [qsa_layer]
 }
 
 impl BatchSlotPool {
@@ -189,6 +189,15 @@ impl BatchSlotPool {
             let tables = (0..num_slots)
                 .map(|_| (0..qsa_layers.len()).map(|_| crate::paged_kv::SequencePageTable::new()).collect())
                 .collect();
+            let mut layers = Vec::with_capacity(qsa_layers.len());
+            for _ in 0..qsa_layers.len() {
+                layers.push(crate::paged_kv::PagedKvLayer::new(
+                    &mut arena,
+                    total_pages.max(1),
+                    QSA_KV_HEADS,
+                    QSA_HEAD_DIM,
+                )?);
+            }
             eprintln!(
                 "batch_slot_pool: paged_kv scaffold enabled slots={} qsa_layers={} pages_per={} total_pages={}",
                 num_slots,
@@ -196,7 +205,7 @@ impl BatchSlotPool {
                 pages_per,
                 total_pages
             );
-            Some(PagedKvPoolState { allocator, tables })
+            Some(PagedKvPoolState { allocator, tables, layers })
         } else {
             None
         };
