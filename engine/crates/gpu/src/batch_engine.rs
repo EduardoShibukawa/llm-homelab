@@ -1026,7 +1026,10 @@ impl BatchEngine {
         rec.commit_and_wait()?;
 
         for &s in slot_ids {
-            pool.positions[s as usize] += 1;
+            let slot = s as usize;
+            pool.positions[slot] += 1;
+            let pos = pool.positions[slot] as usize;
+            pool.paged_sync_len(slot, pos)?;
         }
         Ok(())
     }
