@@ -145,7 +145,7 @@ Análise de 10 sessões reais usando `llmh` (8 no `pi`, 2 no `opencode`):
 | [ ] | **S4c** | `BatchEngine`: avaliar `MAX_BATCH_DECODE_ROWS` `16 → 24/32` | — | — |
 | [ ] | **S5** | Fusão MoE stage3 (verify) — validar ROI | — | — |
 | [ ] | **S6** | Profile PLE prefill → lookahead/prefetch se stall > `5%` | — | — |
-| [ ] | **S7** | Documentação final (`docs/architecture/llm-homelab-engine-guide.md`) + comparativo M3 Max | — | — |
+| [x] | **S7** | Documentação final (`docs/architecture/llm-homelab-engine-guide.md`) + comparativo M3 Max | *pending* | `llm-homelab-engine-guide.md` (225 l.) + `CONTRIBUTING.md` (102 l.); 18 hashes verificados |
 
 ---
 

@@ -48,6 +48,7 @@ Thumbs.db
 !/.gitignore
 !/README.md
 !/HANDOFF.md
+!/CONTRIBUTING.md
 !/engine/
 !/docs/
 /engine/target/
