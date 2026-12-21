@@ -234,6 +234,20 @@ Measured against live `serve` (`--no-start`, `LLMH_PREFIX_CACHE_MAX_MB=6144`, `L
 - `greenfield_visual.py --max-rounds 2 --temperature 0.0`: generation ran at `91.8 tok/s` (r1) / `65.6 tok/s` (r2), but both rounds exhausted `8192` tokens inside `reasoning_tokens` (leaving empty HTML); vision critique ran in **`17.76s` (r1) / `20.8s` (r2)** and correctly scored `1/10` with blank/empty-screen issues.
 - Artifacts: `/tmp/bench_coding_agent_post_s10.json`, `/tmp/bench_coding_agent_post_s10_32k.json`, `/tmp/greenfield_pomodoro.meta.json`.
 
+### 5.7 Extensible engine refactor (R1–R6) & `response_format` JSON (2026-12-21)
+
+- **Structured JSON output (`b56b2a7`):** `serve` now supports OpenAI `response_format` (`json_object` and `json_schema`), unblocking local `$0` `agentsview recall extract` (`probe: ok`, `470 prompt + 67 completion tokens`) and Analyze-then-Judge scoring (`scripts/bench_greenfield_suite.py`).
+- **Modularization & OCP foundation (`d7fa2a3`, `347ce0f`, `4c3290c`, `22b661c`, `d8ef575`, `eb3caad`):**
+  - `server/src/engine_thread.rs` (`2,096 → 1,163`) + `prefix_cache.rs` (`576`) + `batch_rt.rs` (`416`).
+  - `backend/src/caps.rs` (`DeviceFamily`, `PreferredKvDtype`, `DeviceCaps`), exposed on `MetalContext::caps()` and `MetalEngine::caps()`.
+  - `gpu/src/metal_engine/` (5 submodules), `gpu/src/prefill/` (6 submodules), `gpu/src/plan/` (5 submodules), `gpu/src/batch_engine/` (3 submodules).
+  - Workspace gates: `cargo check --release --workspace --tests` (**0 warnings / 0 errors**), **282/282** lib tests PASS, `arq3_arch_layers` **4/4 PASS**.
+- **Post-refactor regression (`:8011`, AC Power, `--no-start`):**
+  - `quality`: **`5/5 PASS`**.
+  - `8K` warm TTFT med **`1.354s`** (`1.223–1.575s`), cache hit `91.8–94.0%`, decode med `78.3 tok/s` (`spec_prof:` `verify_ms/step=22.9ms`, `accept_host_ms=0.07–0.21ms`; delta vs `post_s10` driven by `accept_rate=0.59–0.64` after prompt-file split).
+  - `32K` cold T1 **`48.339s`** (`93.2 tok/s`), warm TTFT med **`1.704s`**, cache hit `97.6–97.8%`, decode med `80.8 tok/s`.
+- **Greenfield multi-domain suite V1 (`87350b0`, `cad27e8`, `61583f9`, `ad711ea`):** 5 domains (`web_kanban` 7/10, `d2c_pomodoro` 9/10 vs `ref_pomodoro.png`, `svg_landscape` 7/10, `game_snake` 6/10, `spec_lru` 9/10 with `text_judge` + unit tests).
+
 ---
 
 ## 6. Index for the refactoring tab
@@ -242,6 +256,7 @@ Measured against live `serve` (`--no-start`, `LLMH_PREFIX_CACHE_MAX_MB=6144`, `L
 - **Where the time goes / how to measure:** `docs/reference/rust-perf-conventions.md`.
 - **Kernel families & parity tiers (T0/T1/T2):** `docs/reference/kernel-conventions.md`, `engine/crates/gpu/src/harness.rs`.
 - **Numeric tolerances / f32 vs BF16 / determinism:** `docs/reference/numeric-conventions.md`.
+- **Extensible engine refactor spec (R1–R6, completed):** `docs/specs/2026-12-21-extensible-engine-refactor-spec.md`.
 - **Optimization plan & slice checklist (S0–S7):** `docs/specs/2026-12-21-coding-agent-optimization-plan.md`.
 - **Reference-engine audit:** `docs/reference/2026-12-20-ref-engines-optimization-audit.md`.
 - **BatchEngine architecture:** `docs/architecture/row-batched-continuous-batching.md`.

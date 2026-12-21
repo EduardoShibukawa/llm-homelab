@@ -2,7 +2,7 @@
 id: SPEC-EXTENSIBLE-ENGINE-REFACTOR
 title: "Refatoração Extensível do Engine — Modularização, OCP Multi-Hardware & Design Patterns"
 type: spec
-status: approved
+status: completed
 layer: "5. Technical Specifications (Specs)"
 updated: 2026-12-21
 ---
@@ -73,7 +73,7 @@ Conforme [`docs/reference/architecture-vertical-slices.md`](../reference/archite
 
 > **Regra de ouro:** fatias estruturais (**R1, R3, R4, R5**) são **movimentos mecânicos**, sem mudança de algoritmo, kernel ou número. Qualquer mudança de comportamento (ex.: reserva de `thinking_budget`) vai em fatia própria.
 
-### `R1` — Modularizar `engine/crates/server/src/engine_thread.rs` (`2.096` linhas)
+### `R1` — Modularizar `engine/crates/server/src/engine_thread.rs` (`2.096` linhas) — ✅ `d7fa2a3`
 - Extrair `engine/crates/server/src/prefix_cache.rs`:
   - `PrefixCache`, `PrefixCacheSlot`, `PrefixCacheConfig`, `capture_lm_snapshot`, `capture_spec_snapshot`, `align_prefix_checkpoint`, `choose_checkpoint_len`, `prefill_with_cache`, `try_spec_prefix_cache_hit` e os respectivos testes unitários.
 - Extrair `engine/crates/server/src/batch_rt.rs`:
@@ -82,25 +82,25 @@ Conforme [`docs/reference/architecture-vertical-slices.md`](../reference/archite
 - Adicionar doc de módulo `//!` no topo de `prefix_cache.rs` e `batch_rt.rs` (camada, dependências permitidas, testes).
 - **Aceite:** `engine_thread.rs` significativamente menor (~900–1.100 linhas), `cargo check --release --workspace --tests` com **0 warnings / 0 erros**, `cargo test --release -p server --lib -- --skip ignored` **100% PASS**, nenhuma mudança de comportamento ou API pública do crate `server`.
 
-### `R2` — `DeviceCaps` & `KernelRegistry` (base OCP, sem mudar kernel)
+### `R2` — `DeviceCaps` & `KernelRegistry` (base OCP, sem mudar kernel) — ✅ `347ce0f` (`DeviceCaps` + `MetalContext::caps()`), `MetalEngine::caps()` em `4c3290c`
 - Adicionar `engine/crates/backend/src/caps.rs` (`DeviceCaps`, `DeviceFamily::AppleM3`, detecção única na abertura).
 - Expor `caps(&self) -> &DeviceCaps` no `MetalContext` / `MetalEngine`.
 - Nenhuma mudança de comportamento; prepara o terreno para variantes `AppleM4`/`AppleM5`/`Cuda`.
 
-### `R3` — Modularizar `engine/crates/gpu/src/metal_engine.rs` (`3.704` linhas)
+### `R3` — Modularizar `engine/crates/gpu/src/metal_engine.rs` (`3.704` linhas) — ✅ `4c3290c`
 - Dividir mecanicamente em `metal_engine/{mod,snapshot,prefill_api,forward}.rs` mantendo a API pública intacta.
 - Auditar `legacy_indexer_prefill` e `EncodeMode::LegacySerial` (documentar o que ainda é usado por visão/testes).
 - **Gate:** `idxj_verify_identity` bit-exato + A/B 1K/8K.
 
-### `R4` — Modularizar `engine/crates/gpu/src/prefill.rs` (`3.454` linhas)
+### `R4` — Modularizar `engine/crates/gpu/src/prefill.rs` (`3.454` linhas) — ✅ `22b661c`
 - Dividir em `prefill/{mod,weights,pipeline,vision}.rs`.
 - **Gate:** `v11b_fused`, `idxc_plan`, `idxj_verify_identity`.
 
-### `R5` — Modularizar `plan.rs` (`2.785`), `k_attn.rs` (`2.262`), `batch_engine.rs` (`2.093`)
+### `R5` — Modularizar `plan.rs` (`2.785`), `k_attn.rs` (`2.262`), `batch_engine.rs` (`2.093`) — ✅ `plan.rs` (`d8ef575`), `batch_engine.rs` (`eb3caad`), `blk_top.rs:19` typo (`d8ef575`) *(split de `k_attn.rs` opcional)*
 - Mesmo critério: ~800 linhas por arquivo, `//!` no topo, bit-identidade garantida.
 - Corrigir typo `依赖` → `dependência` em `engine/crates/gpu/src/blk_top.rs:19`.
 
-### `R6` — Lints de arquitetura + Typestate/Newtype oportunistas
+### `R6` — Lints de arquitetura + Typestate/Newtype oportunistas — ✅ `arq3_arch_layers` **4/4 PASS** (atualizado para `src/plan/` em `d8ef575`; `PendingVerify` typestate e `Newtype`s mantidos oportunistas per ADR-006)
 - Teste de arquitetura leve verificando a regra de camadas (ex.: nenhum `k_*.rs` importa `metal_engine`/`blk_*`/`verify`/`prefill`/`spec`/`plan`).
 - `PendingVerify` typestate e `Newtype`s onde surgirem novas alterações.
 
