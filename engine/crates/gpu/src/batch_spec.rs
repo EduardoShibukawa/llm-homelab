@@ -34,6 +34,21 @@ pub fn batch_spec_enabled() -> bool {
     parse_batch_spec(std::env::var("LLMH_BATCH_SPEC").ok().as_deref())
 }
 
+/// Parse the `LLMH_BATCH_SPEC_PACKED` toggle: same accepted values as
+/// [`parse_batch_spec`] (`1`, `true`, `on`, case-insensitive, trimmed). When
+/// enabled, `BatchEngine::step_spec_verify` may verify a whole wave in ONE
+/// `step_packed_argmax` forward pass instead of `1 + max_draft` serial passes.
+pub fn parse_batch_spec_packed(raw: Option<&str>) -> bool {
+    parse_batch_spec(raw)
+}
+
+/// Whether `LLMH_BATCH_SPEC_PACKED` enables the single-pass packed
+/// speculative verify path in
+/// [`crate::batch_engine::BatchEngine::step_spec_verify`]. Default off.
+pub fn batch_spec_packed_enabled() -> bool {
+    parse_batch_spec(std::env::var("LLMH_BATCH_SPEC_PACKED").ok().as_deref())
+}
+
 /// Aggregate counters for the batched speculative loop.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct BatchSpecStats {
@@ -198,6 +213,17 @@ mod tests {
         assert!(parse_batch_spec(Some("true")));
         assert!(parse_batch_spec(Some("on")));
         assert!(!parse_batch_spec(Some(" off ")));
+    }
+
+    #[test]
+    fn parse_batch_spec_packed_toggle() {
+        assert!(!parse_batch_spec_packed(None));
+        assert!(!parse_batch_spec_packed(Some("")));
+        assert!(!parse_batch_spec_packed(Some("0")));
+        assert!(parse_batch_spec_packed(Some("1")));
+        assert!(parse_batch_spec_packed(Some("true")));
+        assert!(parse_batch_spec_packed(Some("on")));
+        assert!(!parse_batch_spec_packed(Some(" OFF ")));
     }
 
     #[test]
