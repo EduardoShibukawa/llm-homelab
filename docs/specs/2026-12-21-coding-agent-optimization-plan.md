@@ -131,8 +131,8 @@ Análise de 10 sessões reais usando `llmh` (8 no `pi`, 2 no `opencode`):
 
 | Status | Fatia | Descrição | Commit | Antes → Depois (resumo) |
 |---|---|---|---|---|
-| [ ] | **S0a** | Emitir `prompt_tokens_details.cached_tokens` no `serve` | — | `agentsview`: `0` → hit real |
-| [ ] | **S0b** | Criar `scripts/bench_coding_agent.py` e rodar **baseline real** | — | T1 frio / Δin quente / decode / B=2,4 / qualidade |
+| [x] | **S0a** | Emitir `prompt_tokens_details.cached_tokens` no `serve` | `6f0b8ad` | `server --lib` 16/16 PASS; omite quando `0`, emite quando `> 0` |
+| [x] | **S0b** | Criar `scripts/bench_coding_agent.py` e rodar **baseline real** | `eee3ba9` | `8K→17K`: T1 `9.97s/103.2`, quente `1.03–1.27s/91.6–108.0` (hit `91.9–94.4%`); `32K→44K`: T1 `42.93s/84.4`, quente `1.42–1.82s/80.3–86.5` (hit `97.7%`, swap `0.0MB`) |
 | [ ] | **S1** | Fusão GDN `norm + gate + out_proj` (verify & batch) | — | — |
 | [ ] | **S2** | Fusão Q/K `RMSNorm + partial RoPE` (verify & batch QSA) | — | — |
 | [ ] | **S3** | Overhaul KV quant (`u8` assimétrico `GROUP=16`, sem dual-write, meta `kl_mean <= 0.005`) | — | — |
