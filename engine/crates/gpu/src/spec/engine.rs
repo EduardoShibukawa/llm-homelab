@@ -711,7 +711,7 @@ impl LmEngine for SpecMetalEngine {
     }
 
     fn restore_prefix_snapshot(&mut self, snap: &dyn std::any::Any) -> Result<()> {
-        <crate::metal_engine::MetalEngine as model::engine_api::LmEngine>::restore_prefix_snapshot(&mut self.trunk, snap)?;
+        model::engine_api::LmEngine::restore_prefix_snapshot(&mut self.trunk, snap)?;
         // align spec-side state to a post-prefill trunk snapshot
         let _ = self.drain_next_draft();
         self.mtp.reset();

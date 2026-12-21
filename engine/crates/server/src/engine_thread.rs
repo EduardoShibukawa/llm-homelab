@@ -1921,8 +1921,11 @@ mod context_cap_tests {
         assert!(cap.indexer);
         assert_eq!(cap.effective_limit(65_536), 8192);
         // Acima do teto do kernel: o efetivo fica preso a LONG_CONTEXT.
+        let over_cap = (KERNEL_CONTEXT_LIMIT * 2).to_string();
         assert_eq!(
-            ContextCap::parse(Some("65536"), Some("1")).unwrap().effective_limit(65_536),
+            ContextCap::parse(Some(&over_cap), Some("1"))
+                .unwrap()
+                .effective_limit(KERNEL_CONTEXT_LIMIT * 2),
             KERNEL_CONTEXT_LIMIT
         );
         assert_eq!(ContextCap::parse(Some("1024"), Some("1")).unwrap().effective_limit(65_536), 1024);

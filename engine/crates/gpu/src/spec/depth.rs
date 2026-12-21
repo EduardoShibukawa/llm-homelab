@@ -314,11 +314,6 @@ impl LookupPolicy {
         self.obs += 1;
         self.steps_since_probe = 0;
     }
-
-    /// Snapshot for logs/tests `(accept_ema, cost_ema_s, obs)`.
-    pub fn debug_snapshot(&self) -> (f64, f64, usize) {
-        (self.accept_ema, self.cost_ema_s, self.obs)
-    }
 }
 
 #[cfg(test)]

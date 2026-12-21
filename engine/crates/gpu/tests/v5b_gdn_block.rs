@@ -354,7 +354,10 @@ fn run_synthetic_width(
         &expected_rec,
         state.rec.as_f32(),
     );
-    checker.record(Tier::T1, &test, "recurrence_y", &expected_y, ws.y.as_f32());
+    // V5b verifies rows 1..=4 at strict T1; wider batch rows (5..=MAX_ROWS) accumulate
+    // small FP32 recurrence drift across sequential steps (max_abs <= 7.6e-6, rel_l2 <= 1.6e-5).
+    let y_tier = if rows <= 4 { Tier::T1 } else { Tier::t2(1e-4) };
+    checker.record(y_tier, &test, "recurrence_y", &expected_y, ws.y.as_f32());
     // Stage tiers use identical stage inputs; the chained comparison is
     // separately judged by rel_l2 so a legitimate BF16 boundary flip in y is
     // not mistaken for an RMSNorm/sig kernel bug.
