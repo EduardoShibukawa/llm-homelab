@@ -6,6 +6,7 @@
 //! - activations use `StorageModeShared`;
 //! - the context only creates long-lived objects (device, queue, libraries).
 
+use crate::caps::DeviceCaps;
 use anyhow::{Result, anyhow};
 use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
@@ -20,6 +21,8 @@ use objc2_metal::{
 pub struct MetalContext {
     pub device: Retained<ProtocolObject<dyn MTLDevice>>,
     pub queue: Retained<ProtocolObject<dyn MTLCommandQueue>>,
+    /// Capabilities probed once at open; immutable for the process lifetime.
+    pub caps: DeviceCaps,
 }
 
 impl MetalContext {
@@ -28,7 +31,20 @@ impl MetalContext {
         let queue = device
             .newCommandQueue()
             .ok_or_else(|| anyhow!("no command queue"))?;
-        Ok(Self { device, queue })
+        let caps = DeviceCaps::from_metal_info(
+            device.name().to_string(),
+            device.hasUnifiedMemory(),
+            device.maxBufferLength(),
+            device.recommendedMaxWorkingSetSize(),
+            crate::nocopy::page_size(),
+        );
+        Ok(Self { device, queue, caps })
+    }
+
+    /// Immutable hardware capability snapshot (OCP: downstream branches on
+    /// this data, never on env vars or `cfg!`).
+    pub fn caps(&self) -> &DeviceCaps {
+        &self.caps
     }
 
     pub fn compile_library(

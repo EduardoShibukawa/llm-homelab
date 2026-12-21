@@ -241,6 +241,7 @@ impl SpecMetalEngine {
         let idxp_ctx = MetalContext {
             device: trunk.metal_context().device.clone(),
             queue: trunk.metal_context().queue.clone(),
+            caps: trunk.metal_context().caps().clone(),
         };
         Ok(Self {
             trunk,
