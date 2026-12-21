@@ -153,7 +153,7 @@ Análise de 10 sessões reais usando `llmh` (8 no `pi`, 2 no `opencode`):
 | [x] | **S8e-2** | Fundir `pending_mtp_history` + `draft_0` + `topk_rows` em 1 CB (`T>0`) | `10ac70d` | Worker local **`ctx_408f8ae17c8e` (`pi/llmh`, ~4.5m)**; `T=0.2`: **`97.96`**, `T=0.6`: **`99.97 tok/s`** (`accept_host_ms` `0.54–0.59ms`) |
 | [x] | **S9** | Fusão GDN `recurrence → norm+gate` (opt-in `LLMH_VERIFY_GDN_FUSE=1`) | `bfd1ac8`, `4e7cc47` | Worker local **`ctx_ef4d28491ca1` (`pi/llmh`)**; paridade GPU **`max_abs==0.0` (`0.07s`)**; **`OUTPUT_BIT_IDENTICAL=True`**; A/B 3/3: **`+1.4%..+1.9%` (`121.2→123.1`, `114.2→116.2`, `113.1→114.7 tok/s`), `verify_ms -52..-92ms`** |
 | [x] | **S10a** | Acelerar `VisionEncoder::attn` com Accelerate `cblas_sgemm` (`vision.rs`) | `b6c742b` | Worker local **`ctx_fdf4eb7a4276` (`pi/llmh`, ~3.5m)**; `model --lib vision` **7/7**; `1280×800` encode **`51–65s → ~5.1s` (`~10×`!)** (lazy load `1.26s`) |
-| [ ] | **S10b** | Otimizar `prefill_vision` (`21.0s` p/ `1,043` tok vs `0.8s` texto!) | — | Usar prefill em lote (hoje `vision_prefill_ms=21,025ms` domina o wall-time `27.7s`!) |
+| [x] | **S10b** | Otimizar `prefill_vision` via `prefill_batched_chunk` (`metal_engine.rs`) | `beedb65` | Worker local **`ctx_813864ae8acb` (`pi/llmh`, ~3.5m)**; **`vision_prefill_ms`: `21,025 → 1,350 ms` (`15.6×`!)**; E2E `1280×800` quente **`6.27s`** (frio **`7.59s`**) |
 | [x] | **S3-q** | `quality_gate.py` teacher-forced `kl_mean` no `u8 group-16` (`LLMH_KV_DTYPE=int8`) | *measured* | `top1_exact=97.78%` (`441/451`), `nll_delta=+0.00067`, `kl_median=8.7e-5`, **`kl_mean=0.0135` (`>0.005`, FAIL)** → manter **`bf16` default**, `u8` opt-in p/ capacidade |
 
 ---
