@@ -1,0 +1,133 @@
+[
+  {
+    "id": "web_kanban",
+    "domain": "web",
+    "prompt": "Crie uma aplicação web Kanban completa e funcional em UM único arquivo HTML self-contained (HTML+CSS+JS inline, zero dependências externas, funciona via file://). UI em português do Brasil, tema escuro moderno e responsivo. Funcionalidades: três colunas (A Fazer, Em Progresso, Concluído); cartões com título e texto; criar cartão por formulário; mover cartão entre colunas com botões ← e →; excluir cartão; contador de cartões por coluna; persistência em localStorage; arrastar e soltar (drag and drop) entre colunas. Comece a resposta com <!DOCTYPE html> e termine com </html>, sem markdown nem explicações.",
+    "required_markers": [
+      "board",
+      "col-todo",
+      "col-doing",
+      "col-done",
+      "new-card-form",
+      "card-title",
+      "card-count"
+    ],
+    "reference_image": null,
+    "rubric": [
+      {
+        "name": "layout_kanban",
+        "fail_if": "As três colunas não são visíveis lado a lado ou o layout quebra em 1280px"
+      },
+      {
+        "name": "controls_usable",
+        "fail_if": "Formulário de novo cartão, botões de mover/excluir ou contador estão ausentes ou ilegíveis"
+      },
+      {
+        "name": "visual_quality",
+        "fail_if": "Contraste texto/fundo ruim, overflow de texto ou elementos cortados"
+      }
+    ],
+    "test_code": null
+  },
+  {
+    "id": "d2c_pomodoro",
+    "domain": "design2code",
+    "prompt": "Reproduza a interface da imagem de referência (Image 1) como uma aplicação Pomodoro funcional em UM único arquivo HTML self-contained (HTML+CSS+JS inline, zero dependências externas, funciona via file://). Mantenha o layout, a paleta de cores e a hierarquia visual o mais fiel possível à referência, mas com textos e UI em português do Brasil. Funcionalidade obrigatória: timer MM:SS grande, modos Foco/Pausa curta/Pausa longa, botões Iniciar/Pausar, Reiniciar e Pular, contador de ciclos, painel de configurações com durações ajustáveis, beep via Web Audio API ao concluir, persistência em localStorage. Comece a resposta com <!DOCTYPE html> e termine com </html>, sem markdown nem explicações.",
+    "required_markers": [
+      "time-display",
+      "btn-start",
+      "btn-reset",
+      "btn-skip",
+      "btn-settings",
+      "cycle-count",
+      "mode-label",
+      "settings-panel",
+      "status-msg"
+    ],
+    "reference_image": "bench/greenfield/ref_pomodoro.png",
+    "rubric": [
+      {
+        "name": "fidelity_to_reference",
+        "fail_if": "Layout, paleta de cores ou hierarquia visual divergem muito da imagem de referência"
+      },
+      {
+        "name": "functional_controls",
+        "fail_if": "Timer MM:SS, botões de controle, contador de ciclos ou painel de configurações ausentes/ilegíveis"
+      },
+      {
+        "name": "visual_quality",
+        "fail_if": "Contraste ruim, overflow, elementos cortados ou desalinhados em 1280x800"
+      }
+    ],
+    "test_code": null
+  },
+  {
+    "id": "svg_landscape",
+    "domain": "svg",
+    "prompt": "Crie uma ilustração vetorial SVG de paisagem (montanhas, sol/lua, céu com gradiente, água com reflexo e pelo menos 3 elementos de primeiro plano como árvores ou pedras) usando apenas formas SVG nativas (<svg>, <defs>, <linearGradient>, <path>, <circle>, <rect>, <polygon>, <g>, <use>). Paleta harmônica coesa, composição equilibrada, sem texto. O SVG deve ter viewBox e largura/altura explícitos. Responda SOMENTE com o bloco <svg>...</svg>, sem markdown, sem explicações, sem <!DOCTYPE html>.",
+    "required_markers": [
+      "<svg",
+      "viewBox",
+      "<linearGradient",
+      "</svg>"
+    ],
+    "reference_image": null,
+    "rubric": [
+      {
+        "name": "composition",
+        "fail_if": "Elementos sobrepostos sem hierarquia, céu/água/terra ausentes ou composição desequilibrada"
+      },
+      {
+        "name": "color_harmony",
+        "fail_if": "Paleta dissonante, cores saturadas conflitantes ou fundo ilegível"
+      },
+      {
+        "name": "vector_quality",
+        "fail_if": "Formas mal construídas (paths quebrados, gradientes sem uso, artefatos de render)"
+      }
+    ],
+    "test_code": null
+  },
+  {
+    "id": "game_snake",
+    "domain": "game",
+    "prompt": "Crie o jogo Snake completo em UM único arquivo HTML self-contained (HTML+CSS+JS inline, zero dependências externas, funciona via file://). Use <canvas> para renderizar. Funcionalidades: cobra que cresce ao comer, comida spawn aleatória, colisões com parede e com o próprio corpo causam game over, tela de game over com pontuação e botão reiniciar, pontuação visível durante o jogo, velocidade aumenta a cada N comidas, controles por setas e WASD, pausa com Espaço. UI escura moderna. Comece a resposta com <!DOCTYPE html> e termine com </html>, sem markdown nem explicações.",
+    "required_markers": [
+      "<canvas",
+      "score",
+      "game-over",
+      "btn-restart",
+      "canvas-game"
+    ],
+    "reference_image": null,
+    "rubric": [
+      {
+        "name": "game_renders",
+        "fail_if": "Canvas vazio, cobra/comida não visíveis ou grid quebrado em 1280x800"
+      },
+      {
+        "name": "hud_present",
+        "fail_if": "Pontuação, tela de game over ou botão de reiniciar ausentes ou ilegíveis"
+      },
+      {
+        "name": "visual_quality",
+        "fail_if": "Contraste ruim, elementos cortados ou layout desorganizado"
+      }
+    ],
+    "test_code": null
+  },
+  {
+    "id": "spec_lru",
+    "domain": "spec_code",
+    "prompt": "Escreva em Python (stdlib apenas, sem dependências externas) uma classe LRUCache em um arquivo lru_cache.py. Assinatura: LRUCache(capacity: int) onde capacity >= 1. Métodos: get(key) -> int | None retorna o valor ou None se ausente; put(key, value) -> None insere/atualiza. Semântica LRU: ao atingir a capacidade, evictar a chave menos recentemente usada; get e put atualizam a recência (access refreshes recency); put em chave existente atualiza o valor e a recência sem crescer. Responda SOMENTE com o código Python do arquivo lru_cache.py, sem markdown, sem explicações, sem testes.",
+    "required_markers": [
+      "class LRUCache",
+      "def get",
+      "def put",
+      "capacity"
+    ],
+    "reference_image": null,
+    "rubric": [],
+    "test_code": "import importlib.util\nfrom pathlib import Path\n\nspec = importlib.util.spec_from_file_location('lru_cache', Path(__file__).parent / 'lru_cache.py')\nmod = importlib.util.module_from_spec(spec)\nspec.loader.exec_module(mod)\nLRUCache = mod.LRUCache\n\n# capacity=1: eviction of the only entry\nc = LRUCache(1)\nc.put('a', 1)\nassert c.get('a') == 1, 'capacity=1 get'\nc.put('b', 2)\nassert c.get('a') is None, 'capacity=1 evicts oldest'\nassert c.get('b') == 2, 'capacity=1 new key'\n\n# missing key returns None\nc2 = LRUCache(2)\nassert c2.get('nope') is None, 'missing key returns None'\n\n# eviction order: least recently used evicted first\nc3 = LRUCache(2)\nc3.put('x', 1)\nc3.put('y', 2)\nc3.get('x')          # x now most recent\nc3.put('z', 3)       # evicts y (least recent)\nassert c3.get('y') is None, 'LRU evicts least recently used'\nassert c3.get('x') == 1, 'x kept after get refresh'\nassert c3.get('z') == 3, 'z inserted'\n\n# update existing key refreshes recency and does not grow\nc4 = LRUCache(2)\nc4.put('a', 1)\nc4.put('b', 2)\nc4.put('a', 10)      # update, not insert\nc4.put('c', 3)       # evicts b (a was refreshed)\nassert c4.get('a') == 10, 'update value'\nassert c4.get('b') is None, 'update refreshes recency -> b evicted'\nassert c4.get('c') == 3, 'c inserted'\n\nprint('ALL TESTS PASSED')\n"
+  }
+]
