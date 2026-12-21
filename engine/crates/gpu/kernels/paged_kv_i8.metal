@@ -2,10 +2,9 @@
 //
 // Layout físico (idêntico ao BF16, só que 1 byte por valor):
 //   k_pages / v_pages  : int8_t [max_pages, PAGE_TOKENS, kv_heads, head_dim]
-//   k_scales / v_scales: int8_t [max_pages, PAGE_TOKENS, kv_heads, head_dim / 32]
-// A escala é um expoente com sinal `e` guardado em `int8`; o valor real é
-// `q * exp2((float)e)`. Potência de dois mantém CPU e GPU reproduzindo o mesmo
-// valor sem depender da biblioteca math de cada lado.
+//   k_scales / v_scales: half   [max_pages, PAGE_TOKENS, kv_heads, head_dim / 32]
+// A escala é `half` (`f16`) exata: `max_abs / 127.0`, evitando o desperdício
+// de até 1 bit do arredondamento potência-de-dois (`ceil(log2(...))`).
 //
 // Page lookup: `phys_page = page_table[pos / page_tokens]`, `in_page = pos % page_tokens`.
 
@@ -27,26 +26,24 @@ inline float pkvi8_round_bf16(float value) {
     return as_type<float>(rounded);
 }
 
-/// Quantiza um grupo de 32 floats: grava 32 `int8` em `dst` e o expoente em `scale_out`.
+/// Quantiza um grupo de 32 floats: grava 32 `int8` em `dst` e a escala `f16` em `scale_out`.
 ///
-/// Espelha `gpu::kv_quant::quantize_i8_group32`: escala `2^ceil(log2(max_abs / 127))`,
-/// limitada a `-126..=126`, e `0` (escala unitária) quando `max_abs <= 0` ou é NaN.
-inline void pkvi8_quantize_group(device const float* src, device int8_t* dst, device int8_t* scale_out) {
+/// Espelha `gpu::kv_quant::quantize_i8_group32_f16`: escala exata `max_abs / 127.0`
+/// em `half`, e `0` (quants zerados) quando `max_abs <= 0` ou é não-finito.
+inline void pkvi8_quantize_group(device const float* src, device int8_t* dst, device half* scale_out) {
     float max_abs = 0.0f;
     #pragma unroll
     for (uint j = 0u; j < PKVI8_GROUP; ++j) {
         max_abs = fmax(max_abs, fabs(src[j]));
     }
 
-    int exponent = 0;
+    half scale_h = half(0.0f);
     if (max_abs > 0.0f && max_abs < INFINITY) {
-        // NaN falha na comparação acima e também cai em escala unitária.
-        const int e = (int)ceil(log2(max_abs / 127.0f));
-        exponent = clamp(e, -126, 126);
+        scale_h = half(max_abs / 127.0f);
     }
-
-    const float inv_scale = exp2((float)(-exponent));
-    *scale_out = (int8_t)exponent;
+    const float scale = (float)scale_h;
+    const float inv_scale = (scale > 0.0f && isfinite(scale)) ? (1.0f / scale) : 0.0f;
+    *scale_out = scale_h;
 
     #pragma unroll
     for (uint j = 0u; j < PKVI8_GROUP; ++j) {
@@ -57,15 +54,15 @@ inline void pkvi8_quantize_group(device const float* src, device int8_t* dst, de
 
 /// Anexa `rows` novos vetores K/V (F32) no armazenamento paginado int8 a partir de `pos0`.
 ///
-/// 1 thread por `(row, kv_head, group_idx)`: lê 32 floats, calcula `max_abs`, grava o
-/// expoente do grupo e os 32 valores quantizados.
+/// 1 thread por `(row, kv_head, group_idx)`: lê 32 floats, calcula `max_abs`, grava a
+/// escala `f16` do grupo e os 32 valores quantizados.
 kernel void k_paged_kv_append_i8(
     device const float*   k_in        [[buffer(0)]],
     device const float*   v_in        [[buffer(1)]],
     device int8_t*        k_pages     [[buffer(2)]],
     device int8_t*        v_pages     [[buffer(3)]],
-    device int8_t*        k_scales    [[buffer(4)]],
-    device int8_t*        v_scales    [[buffer(5)]],
+    device half*          k_scales    [[buffer(4)]],
+    device half*          v_scales    [[buffer(5)]],
     device const uint32_t* page_table [[buffer(6)]],
     constant uint32_t&    pos0        [[buffer(7)]],
     constant uint32_t&    rows        [[buffer(8)]],
@@ -113,8 +110,8 @@ kernel void k_paged_sdpa_vector_i8(
     device const float*   q           [[buffer(0)]],
     device const int8_t*  k_pages     [[buffer(1)]],
     device const int8_t*  v_pages     [[buffer(2)]],
-    device const int8_t*  k_scales    [[buffer(3)]],
-    device const int8_t*  v_scales    [[buffer(4)]],
+    device const half*    k_scales    [[buffer(3)]],
+    device const half*    v_scales    [[buffer(4)]],
     device const uint32_t* page_table [[buffer(5)]],
     device float*         out         [[buffer(6)]],
     constant uint32_t&    heads       [[buffer(7)]],
@@ -162,7 +159,7 @@ kernel void k_paged_sdpa_vector_i8(
             const size_t addr = page_base + size_t(t) * kv_stride;
             const size_t scale_addr = scale_page_base + size_t(t) * scale_stride;
 
-            const float k_scale = exp2((float)k_scales[scale_addr]);
+            const float k_scale = (float)k_scales[scale_addr];
             const char4 k0 = *reinterpret_cast<device const char4*>(k_pages + addr);
             const char4 k1 = *reinterpret_cast<device const char4*>(k_pages + addr + 4u);
             float p = 0.0f;
@@ -191,7 +188,7 @@ kernel void k_paged_sdpa_vector_i8(
             }
             running_sum += weight;
 
-            const float v_scale = exp2((float)v_scales[scale_addr]);
+            const float v_scale = (float)v_scales[scale_addr];
             const char4 v0 = *reinterpret_cast<device const char4*>(v_pages + addr);
             const char4 v1 = *reinterpret_cast<device const char4*>(v_pages + addr + 4u);
             acc[0] += weight * ((float)v0.x * v_scale);

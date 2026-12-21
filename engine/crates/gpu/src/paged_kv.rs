@@ -593,20 +593,21 @@ impl PagedKvInt8Layer {
             groups,
             k_pages: alloc_byte_view(arena, page_elems * head_dim)?,
             v_pages: alloc_byte_view(arena, page_elems * head_dim)?,
-            k_scales: alloc_byte_view(arena, page_elems * groups)?,
-            v_scales: alloc_byte_view(arena, page_elems * groups)?,
+            k_scales: alloc_byte_view(arena, page_elems * groups * 2)?,
+            v_scales: alloc_byte_view(arena, page_elems * groups * 2)?,
         })
     }
 
-    /// Bytes vivos de K+V + expoentes (sem o padding da arena): `1 + 1/32` B por valor.
+    /// Bytes vivos de K+V + escalas `f16` (sem o padding da arena): `1 + 2/32 = 1.0625` B por valor.
     pub fn byte_size(&self) -> usize {
         let elems = self.max_pages * PAGE_TOKENS * self.kv_heads * self.head_dim;
-        2 * elems + 2 * (elems / crate::kv_quant::KV_INT8_GROUP)
+        2 * elems + 2 * (elems / crate::kv_quant::KV_INT8_GROUP) * 2
     }
 
     /// Bytes por token desta camada (só KV, sem o indexer QSA).
     pub fn bytes_per_token(&self) -> usize {
-        2 * self.kv_heads * self.head_dim + 2 * self.kv_heads * (self.head_dim / crate::kv_quant::KV_INT8_GROUP)
+        2 * self.kv_heads * self.head_dim
+            + 2 * self.kv_heads * (self.head_dim / crate::kv_quant::KV_INT8_GROUP) * 2
     }
 
     /// Anexa `rows` novos K/V (F32) quantizando cada grupo de 32 elementos.
@@ -830,12 +831,12 @@ mod tests {
 
         let elems = 2 * max_pages * PAGE_TOKENS * kv_heads * head_dim; // K + V
         assert_eq!(bf16.byte_size(), elems * 2);
-        assert_eq!(i8.byte_size(), elems + elems / crate::kv_quant::KV_INT8_GROUP);
-        assert_eq!(i8.bytes_per_token(), 2 * kv_heads * head_dim + 2 * kv_heads * (head_dim / 32));
+        assert_eq!(i8.byte_size(), elems + (elems / crate::kv_quant::KV_INT8_GROUP) * 2);
+        assert_eq!(i8.bytes_per_token(), 2 * kv_heads * head_dim + 2 * kv_heads * (head_dim / 32) * 2);
 
         let ratio = i8.byte_size() as f64 / bf16.byte_size() as f64;
         assert!(ratio < 0.55, "int8/bf16 = {ratio}");
-        assert!((ratio - (1.0 + 1.0 / 32.0) / 2.0).abs() < 1e-9, "ratio={ratio}");
+        assert!((ratio - (1.0 + 2.0 / 32.0) / 2.0).abs() < 1e-9, "ratio={ratio}");
     }
 
     #[test]

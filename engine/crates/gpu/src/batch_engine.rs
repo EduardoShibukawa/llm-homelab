@@ -519,14 +519,18 @@ impl BatchSlotPool {
                             ] {
                                 let f32s =
                                     bf16_bytes_to_f32(&kv_bytes[src_off..src_off + copy_elems * 2]);
-                                let (quants, exp2) = crate::kv_quant::quantize_i8_group32(&f32s);
+                                let (quants, scales_f16) = crate::kv_quant::quantize_i8_group32_f16(&f32s);
                                 let dst = phys as usize * page_elems + tok_start * row_elems;
                                 pages.as_bytes_mut()[dst..dst + copy_elems]
                                     .copy_from_slice(&i8_as_bytes(&quants));
-                                let s_elems = tok_count * groups_per_row;
-                                let sdst = phys as usize * page_groups + tok_start * groups_per_row;
-                                scales.as_bytes_mut()[sdst..sdst + s_elems]
-                                    .copy_from_slice(&i8_as_bytes(&exp2));
+                                let s_bytes = tok_count * groups_per_row * 2;
+                                let sdst = (phys as usize * page_groups + tok_start * groups_per_row) * 2;
+                                let scale_bytes: Vec<u8> = scales_f16
+                                    .iter()
+                                    .flat_map(|bits| bits.to_le_bytes())
+                                    .collect();
+                                scales.as_bytes_mut()[sdst..sdst + s_bytes]
+                                    .copy_from_slice(&scale_bytes);
                             }
                         } else {
                             let copy_bytes = tok_count * row_bytes;

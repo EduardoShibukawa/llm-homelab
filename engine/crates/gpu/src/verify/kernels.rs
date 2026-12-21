@@ -301,8 +301,11 @@ pub(crate) fn dispatch_qmv_wide(
 ) -> Result<()> {
     ensure!(mat.is_fast(), "verify qmv_wide requires fast matrix {}", mat.weight.name);
     // Split rows > 8 into proven 2..=8 slices (e.g. 9 -> 7+2, 12 -> 8+4, 16 -> 8+8).
-    // This keeps register pressure low, unlocks AMX k_verify_qmv_q8_sgm_m8 on
-    // lm_head for both halves of B=16, and avoids the m9..m16 wide-qmv anomaly.
+    // Root cause (verified synthetically): Apple Metal miscompiles
+    // `v14_qmv_wide_q4_impl<VECS, ROWS_PER_SG=1>` for `VECS >= 9`
+    // (m9_r1 max_abs=25.06, m12_r1=15.25, m16_r1=14.08), whereas `m8_r1`,
+    // `m9_r4`, and `m16_r4` are 0.000000 bit-exact. Splitting also unlocks
+    // AMX `k_verify_qmv_q8_sgm_m8` on lm_head for both halves of B=16.
     if rows > 8 {
         let first = if rows == 9 { 7 } else { 8 };
         let second = rows - first;
@@ -524,6 +527,73 @@ mod tests {
             KERNEL_MOE_COMBINE,
         ] {
             cache.get(&PipelineKey::new(name))?;
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn probe_qmv_wide_m9_r1_vs_m4_r1() -> Result<()> {
+        let ctx = match MetalContext::new() {
+            Ok(ctx) => ctx,
+            Err(_) => return Ok(()),
+        };
+        let cache = pipeline_cache(&ctx)?;
+        let (k, out, gs) = (2048usize, 32usize, 64usize);
+        let words_per_row = k / 8;
+        let groups_per_row = k / gs;
+        let mut a = crate::arena::Arena::new(&ctx.device);
+        let mut x = a.alloc_f32(16 * k)?;
+        for (i, v) in x.as_f32_mut().iter_mut().enumerate() {
+            *v = (((i % 251) as f32) - 125.0) * 0.01;
+        }
+        let mut w = a.alloc(out * words_per_row, crate::arena::ElementType::U32)?;
+        for (i, b) in w.as_bytes_mut().chunks_exact_mut(4).enumerate() {
+            b.copy_from_slice(&((i as u32).wrapping_mul(0x9E37_79B9) & 0xFFFF_FFFF).to_le_bytes());
+        }
+        let one_bf16 = half::bf16::from_f32(0.05).to_bits();
+        let zero_bf16 = half::bf16::from_f32(-0.02).to_bits();
+        let mut sc = a.alloc(out * groups_per_row / 2, crate::arena::ElementType::U32)?;
+        for b in sc.as_bytes_mut().chunks_exact_mut(4) {
+            let word = (one_bf16 as u32) | ((one_bf16 as u32) << 16);
+            b.copy_from_slice(&word.to_le_bytes());
+        }
+        let mut bi = a.alloc(out * groups_per_row / 2, crate::arena::ElementType::U32)?;
+        for b in bi.as_bytes_mut().chunks_exact_mut(4) {
+            let word = (zero_bf16 as u32) | ((zero_bf16 as u32) << 16);
+            b.copy_from_slice(&word.to_le_bytes());
+        }
+        let mut run = |name: &str, rps: usize| -> Result<Vec<f32>> {
+            let y = a.alloc_f32(16 * out)?;
+            let mut rec = Recorder::new(&ctx, &cache);
+            rec.begin_step()?;
+            rec.dispatch(
+                &PipelineKey::new(name),
+                &[
+                    (x.buffer(), x.offset()),
+                    (w.buffer(), w.offset()),
+                    (sc.buffer(), sc.offset()),
+                    (bi.buffer(), bi.offset()),
+                    (y.buffer(), y.offset()),
+                ],
+                &[k as u32, out as u32, gs as u32],
+                5,
+                DispatchShape {
+                    threadgroups: MTLSize { width: 1, height: out.div_ceil(2 * rps), depth: 1 },
+                    threads_per_threadgroup: MTLSize { width: 64, height: 1, depth: 1 },
+                },
+            )?;
+            rec.commit_and_wait()?;
+            Ok(y.as_f32()[..out].to_vec())
+        };
+        let ref_y = run("k_verify_qmv_wide_q4_m4_r1", 1)?;
+        for (name, rps) in [
+            ("k_verify_qmv_wide_q4_m8_r1", 1),
+            ("k_verify_qmv_wide_q4_m9", 4),
+            ("k_verify_qmv_wide_q4_m16", 4),
+        ] {
+            let got = run(name, rps)?;
+            let max_d = ref_y.iter().zip(got.iter()).map(|(u, v)| (u - v).abs()).fold(0.0f32, f32::max);
+            assert_eq!(max_d, 0.0, "{name} diverged from m4_r1 by {max_d}");
         }
         Ok(())
     }
