@@ -11,8 +11,9 @@ use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
 use objc2_foundation::NSString;
 use objc2_metal::{
-    MTLBuffer, MTLCommandBuffer, MTLCommandQueue, MTLComputePipelineState, MTLCreateSystemDefaultDevice,
-    MTLDevice, MTLLibrary, MTLResidencySet, MTLResourceOptions, MTLSize,
+    MTLBlitCommandEncoder, MTLBuffer, MTLCommandBuffer, MTLCommandBufferStatus, MTLCommandEncoder,
+    MTLCommandQueue, MTLComputePipelineState, MTLCreateSystemDefaultDevice, MTLDevice, MTLLibrary,
+    MTLResidencySet, MTLResourceOptions, MTLSize,
 };
 
 /// Device plus a single command queue. One per process.
@@ -114,6 +115,64 @@ impl MetalContext {
         self.device
             .newBufferWithLength_options(len, MTLResourceOptions::StorageModePrivate)
             .ok_or_else(|| anyhow!("newBufferWithLength failed"))
+    }
+
+    /// GPU-side buffer-to-buffer copies in ONE command buffer with a single
+    /// `MTLBlitCommandEncoder`. `copies` are
+    /// `(source, source_offset, destination, destination_offset, size_bytes)`;
+    /// each maps to `copyFromBuffer:toBuffer:` and runs at GPU memory
+    /// bandwidth without touching the CPU cache hierarchy.
+    ///
+    /// When `wait` is set the command buffer is committed and awaited
+    /// (synchronous). When `wait` is false it is committed only; because Metal
+    /// executes command buffers on this queue in commit order, the copies still
+    /// complete before any later command buffer enqueued on `self.queue`.
+    pub fn copy_buffers(
+        &self,
+        copies: &[(
+            &ProtocolObject<dyn MTLBuffer>,
+            usize,
+            &ProtocolObject<dyn MTLBuffer>,
+            usize,
+            usize,
+        )],
+        wait: bool,
+    ) -> Result<()> {
+        if copies.is_empty() {
+            return Ok(());
+        }
+        let command_buffer = self.command_buffer()?;
+        let encoder = command_buffer
+            .blitCommandEncoder()
+            .ok_or_else(|| anyhow!("no blit command encoder"))?;
+        for &(source, source_offset, destination, destination_offset, size) in copies {
+            // SAFETY: callers pass live `MTLBuffer`s whose `[offset, offset +
+            // size)` sub-ranges are valid (backed by the fixed `BatchSlotPool`
+            // layout); Metal does not bounds-check these arguments.
+            unsafe {
+                encoder.copyFromBuffer_sourceOffset_toBuffer_destinationOffset_size(
+                    source,
+                    source_offset,
+                    destination,
+                    destination_offset,
+                    size,
+                );
+            }
+        }
+        encoder.endEncoding();
+        command_buffer.commit();
+        if wait {
+            command_buffer.waitUntilCompleted();
+            if command_buffer.status() == MTLCommandBufferStatus::Error {
+                let detail = command_buffer
+                    .error()
+                    .as_ref()
+                    .map(|error| error.to_string())
+                    .unwrap_or_else(|| "unknown Metal error".to_string());
+                return Err(anyhow!("copy_buffers command buffer failed: {detail}"));
+            }
+        }
+        Ok(())
     }
 }
 

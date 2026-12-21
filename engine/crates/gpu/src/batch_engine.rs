@@ -23,7 +23,9 @@ use model::moe_block::{
 };
 use model::ple::{PLE_CONTEXT_LEN, PLE_EMBED_DIM, PLE_FLAT, PLE_HIDDEN, PLE_STREAMS};
 use model::qsa::{HEAD_DIM as QSA_HEAD_DIM, NUM_HEADS as QSA_HEADS, NUM_KV_HEADS as QSA_KV_HEADS};
-use objc2_metal::MTLSize;
+use objc2::rc::Retained;
+use objc2::runtime::ProtocolObject;
+use objc2_metal::{MTLBuffer, MTLSize};
 
 use crate::arena::{Arena, BufView};
 use crate::batch_slots::{self, PLE_CONV_BUFFER_LEN};
@@ -51,6 +53,15 @@ pub const MAX_BATCH_DECODE_ROWS: usize = 16;
 const DECODER_FLAT_HIDDEN: usize = HC_STREAMS * GDN_HIDDEN;
 const RMS_NORM_EPS: f32 = 1e-6;
 const ROPE_THETA: f32 = 1e7;
+
+/// One GPU blit copy: `(source, source_offset, destination, destination_offset, size_bytes)`.
+type BlitCopy<'a> = (
+    &'a ProtocolObject<dyn MTLBuffer>,
+    usize,
+    &'a ProtocolObject<dyn MTLBuffer>,
+    usize,
+    usize,
+);
 
 fn slice_f32(view: &BufView, start: usize, elements: usize) -> Result<BufView> {
     ensure!(
@@ -117,6 +128,11 @@ pub struct BatchSlotPool {
     /// attention reads the contiguous cache by default, or the physical pages
     /// when `LLMH_PAGED_KV_READ=1` (see `paged_kv::paged_kv_read_enabled`).
     pub(crate) paged_kv: Option<PagedKvPoolState>,
+    /// GPU-side backup of `gdn_conv`/`gdn_rec`/`ple_conv` for the packed
+    /// speculative-verify path. Allocated lazily (and only when
+    /// `LLMH_BATCH_SPEC_PACKED=1` runs with a non-empty draft), so the
+    /// non-spec memory footprint is unchanged.
+    pub(crate) spec_backup: Option<SpecBackup>,
 }
 
 pub(crate) struct PagedKvPoolState {
@@ -128,6 +144,21 @@ pub(crate) struct PagedKvPoolState {
     /// `LLMH_KV_DTYPE=int8`; empty for the default bf16 path, in which case
     /// `layers` is populated instead.
     pub int8_layers: Vec<crate::paged_kv::PagedKvInt8Layer>, // [qsa_layer]
+}
+
+/// GPU-side backup buffers for `gdn_rec`/`gdn_conv`/`ple_conv`, used by the
+/// packed speculative-verify path ([`BatchEngine::step_spec_verify_packed`])
+/// to snapshot/restore whole slots with an `MTLBlitCommandEncoder` instead of
+/// the CPU `memcpy` the serial path uses. Backing storage is
+/// `StorageModePrivate`, so the GPU copies at memory bandwidth without
+/// touching the CPU cache hierarchy.
+pub(crate) struct SpecBackup {
+    /// `[gdn_layer]`, `num_slots * GDN_CONV_STATE_LEN * 4` bytes each.
+    pub gdn_conv: Vec<Retained<ProtocolObject<dyn MTLBuffer>>>,
+    /// `[gdn_layer]`, `num_slots * GDN_REC_STATE_LEN * 4` bytes each.
+    pub gdn_rec: Vec<Retained<ProtocolObject<dyn MTLBuffer>>>,
+    /// `num_slots * PLE_CONV_BUFFER_LEN * 4` bytes, when a PLE layer exists.
+    pub ple_conv: Option<Retained<ProtocolObject<dyn MTLBuffer>>>,
 }
 
 /// Pre-step CPU-side state of one `BatchSlotPool` slot, used by
@@ -348,6 +379,7 @@ impl BatchSlotPool {
             positions: vec![0u32; num_slots],
             memory_bytes: mem,
             paged_kv,
+            spec_backup: None,
         })
     }
 
@@ -460,6 +492,51 @@ impl BatchSlotPool {
         // snapshot position instead of leaving a stale (grown) length.
         if let Some(paged) = self.paged_kv.as_mut() {
             paged.truncate_slot(slot, snap.position as usize)?;
+        }
+        Ok(())
+    }
+
+    /// Lazily allocate the GPU-side spec backup buffers (private storage) the
+    /// first time a packed spec wave runs with a non-empty draft; later calls
+    /// are no-ops so the steady-state per-wave cost is zero allocation.
+    pub(crate) fn ensure_spec_backup(&mut self, ctx: &MetalContext) -> Result<()> {
+        if self.spec_backup.is_some() {
+            return Ok(());
+        }
+        let num_slots = self.num_slots;
+        let gdn_conv_len = self.gdn_conv.len();
+        let gdn_rec_len = self.gdn_rec.len();
+        let has_ple = self.ple_layer.is_some();
+        let gdn_conv = (0..gdn_conv_len)
+            .map(|_| ctx.buffer_zeros_private(num_slots * GDN_CONV_STATE_LEN * 4))
+            .collect::<Result<Vec<_>>>()?;
+        let gdn_rec = (0..gdn_rec_len)
+            .map(|_| ctx.buffer_zeros_private(num_slots * GDN_REC_STATE_LEN * 4))
+            .collect::<Result<Vec<_>>>()?;
+        let ple_conv = if has_ple {
+            Some(ctx.buffer_zeros_private(num_slots * PLE_CONV_BUFFER_LEN * 4)?)
+        } else {
+            None
+        };
+        self.spec_backup = Some(SpecBackup { gdn_conv, gdn_rec, ple_conv });
+        Ok(())
+    }
+
+    /// Restore only the tiny scalar state (`position` + `ple_history`) and the
+    /// paged-KV length of `slot`, after the GPU blit has already moved the
+    /// bulk GDN/PLE conv/rec buffers back. Mirrors the scalar + paged-KV tail
+    /// of [`Self::restore_slot_state`] for the packed spec path.
+    pub(crate) fn restore_slot_scalars(
+        &mut self,
+        slot: usize,
+        position: u32,
+        ple_history: [i64; PLE_CONTEXT_LEN],
+    ) -> Result<()> {
+        ensure!(slot < self.num_slots, "restore_slot_scalars: slot {slot} out of range {}", self.num_slots);
+        self.ple_histories[slot] = ple_history;
+        self.positions[slot] = position;
+        if let Some(paged) = self.paged_kv.as_mut() {
+            paged.truncate_slot(slot, position as usize)?;
         }
         Ok(())
     }
@@ -1260,24 +1337,53 @@ impl BatchEngine {
         // no dummy tokens are ever run, so only a slot with a rejected draft
         // (rollback > 0) — which requires a non-empty draft — can corrupt its
         // GDN/PLE state and need an exact rollback to the pre-wave position.
-        // Empty-draft slots keep `None` (zero wasted ~66 MB/slot snapshots).
-        // Reuse the engine's preallocated snapshot buffers across waves: after
-        // the first wave `snapshot_slot_state_into` copies in place (zero heap
-        // allocation) instead of re-malloc'ing the per-slot Vec<f32> buffers.
-        if self.spec_snap_pool.len() < rows {
-            self.spec_snap_pool.resize_with(rows, SlotStateSnapshot::empty);
-        }
-        let mut saved: Vec<Option<usize>> = Vec::with_capacity(rows);
-        let mut snap_idx = 0usize;
+        // The bulk GDN/PLE conv/rec state is snapshotted with ONE
+        // `MTLBlitCommandEncoder` (live → private backup) instead of the CPU
+        // `memcpy` of ~66 MB/slot that dominates B=4/B=8 packed waves; only
+        // the tiny scalar state (position + ple_history) is captured on CPU.
+        pool.ensure_spec_backup(&self.ctx)?;
+        let backup = pool.spec_backup.as_ref().expect("spec backup ensured");
+        let mut draft_scalars: Vec<Option<(u32, [i64; PLE_CONTEXT_LEN])>> = Vec::with_capacity(rows);
+        let mut snapshot_copies: Vec<BlitCopy<'_>> = Vec::new();
         for i in 0..rows {
             if drafts[i].is_empty() {
-                saved.push(None);
-            } else {
-                pool.snapshot_slot_state_into(slot_ids[i] as usize, &mut self.spec_snap_pool[snap_idx])?;
-                saved.push(Some(snap_idx));
-                snap_idx += 1;
+                draft_scalars.push(None);
+                continue;
+            }
+            let slot = slot_ids[i] as usize;
+            draft_scalars.push(Some((pool.positions[slot], pool.ple_histories[slot])));
+            for (idx, view) in pool.gdn_conv.iter().enumerate() {
+                snapshot_copies.push((
+                    view.buffer(),
+                    view.offset() + slot * GDN_CONV_STATE_LEN * 4,
+                    &*backup.gdn_conv[idx],
+                    slot * GDN_CONV_STATE_LEN * 4,
+                    GDN_CONV_STATE_LEN * 4,
+                ));
+            }
+            for (idx, view) in pool.gdn_rec.iter().enumerate() {
+                snapshot_copies.push((
+                    view.buffer(),
+                    view.offset() + slot * GDN_REC_STATE_LEN * 4,
+                    &*backup.gdn_rec[idx],
+                    slot * GDN_REC_STATE_LEN * 4,
+                    GDN_REC_STATE_LEN * 4,
+                ));
+            }
+            if let (Some((_, view)), Some(backup_ple)) = (pool.ple_layer.as_ref(), backup.ple_conv.as_ref()) {
+                snapshot_copies.push((
+                    view.buffer(),
+                    view.offset() + slot * PLE_CONV_BUFFER_LEN * 4,
+                    &**backup_ple,
+                    slot * PLE_CONV_BUFFER_LEN * 4,
+                    PLE_CONV_BUFFER_LEN * 4,
+                ));
             }
         }
+        // Commit the snapshot blit without waiting: Metal executes command
+        // buffers on this queue in commit order, so the backup is complete
+        // before the verify pass below touches the live buffers.
+        self.ctx.copy_buffers(&snapshot_copies, false)?;
 
         // Packed layout: slot `i` owns rows `[offset, offset + 1 + draft_len)`
         // — its pending `last` token followed by its draft tokens. No dummy
@@ -1312,16 +1418,55 @@ impl BatchEngine {
         let outcomes = crate::batch_spec::verify_greedy_batch(slot_ids, &drafts, &target_rows);
 
         // Packed mode ran ZERO dummy tokens: only slots with a rejected draft
-        // (rollback > 0) are restored to their pre-wave snapshot. Slots with
-        // `rollback == 0` advanced exactly `row_len` rows in place and keep
-        // their evolved state — including empty-draft slots (which carry no
-        // snapshot at all, so rollback there is a no-op by construction).
+        // (rollback > 0) are restored to their pre-wave snapshot. The bulk
+        // GDN/PLE conv/rec state is blitted back from the private backup in
+        // ONE command buffer (awaited, so the live buffers are exact on
+        // return); the tiny scalar state (position + ple_history + paged-KV
+        // length) is put back on the CPU. Slots with `rollback == 0` advanced
+        // exactly `row_len` rows in place and keep their evolved state —
+        // including empty-draft slots (which carry no backup copy at all, so
+        // rollback there is a no-op by construction).
+        let backup = pool.spec_backup.as_ref().expect("spec backup ensured");
+        let mut restore_copies: Vec<BlitCopy<'_>> = Vec::new();
+        let mut restore_scalars: Vec<(usize, u32, [i64; PLE_CONTEXT_LEN])> = Vec::new();
         for (i, outcome) in outcomes.iter().enumerate() {
             if outcome.rollback > 0
-                && let Some(idx) = saved[i]
+                && let Some((position, ple_history)) = draft_scalars[i]
             {
-                pool.restore_slot_state(&self.spec_snap_pool[idx])?;
+                let slot = slot_ids[i] as usize;
+                for (idx, view) in pool.gdn_conv.iter().enumerate() {
+                    restore_copies.push((
+                        &*backup.gdn_conv[idx],
+                        slot * GDN_CONV_STATE_LEN * 4,
+                        view.buffer(),
+                        view.offset() + slot * GDN_CONV_STATE_LEN * 4,
+                        GDN_CONV_STATE_LEN * 4,
+                    ));
+                }
+                for (idx, view) in pool.gdn_rec.iter().enumerate() {
+                    restore_copies.push((
+                        &*backup.gdn_rec[idx],
+                        slot * GDN_REC_STATE_LEN * 4,
+                        view.buffer(),
+                        view.offset() + slot * GDN_REC_STATE_LEN * 4,
+                        GDN_REC_STATE_LEN * 4,
+                    ));
+                }
+                if let (Some((_, view)), Some(backup_ple)) = (pool.ple_layer.as_ref(), backup.ple_conv.as_ref()) {
+                    restore_copies.push((
+                        &**backup_ple,
+                        slot * PLE_CONV_BUFFER_LEN * 4,
+                        view.buffer(),
+                        view.offset() + slot * PLE_CONV_BUFFER_LEN * 4,
+                        PLE_CONV_BUFFER_LEN * 4,
+                    ));
+                }
+                restore_scalars.push((slot, position, ple_history));
             }
+        }
+        self.ctx.copy_buffers(&restore_copies, true)?;
+        for (slot, position, ple_history) in restore_scalars {
+            pool.restore_slot_scalars(slot, position, ple_history)?;
         }
 
         spec_state.commit_outcomes(&outcomes);

@@ -142,7 +142,7 @@ Análise de 10 sessões reais usando `llmh` (8 no `pi`, 2 no `opencode`):
 | [ ] | **S3** | Overhaul KV quant (`u8` assimétrico `GROUP=16`, sem dual-write, meta `kl_mean <= 0.005`) | — | — |
 | [x] | **S4a** | `BatchEngine`: política adaptativa por slot + budget `<= MAX_BATCH_DECODE_ROWS` | `fe2c0d8` | `batch_engine_smoke` **5/5 PASS**; `B=8` quente `~134 → ~145.5` (**supera `nospec` `~143`!**); `B=4` quente `~116 → 136.8` (falta S4b) |
 | [x] | **S4b** | `BatchEngine`: reusar buffers `SlotStateSnapshot` (`63.09 MiB/slot`) | `3b71564` | `batch_engine_smoke` **5/5 PASS**; `B=4` `113.4/109.3`, `B=8` `134.9/139.0` (alloc não era o gargalo — resta `memcpy` físico / GPU blit) |
-| [ ] | **S4c** | `BatchEngine`: avaliar `MAX_BATCH_DECODE_ROWS` `16 → 24/32` | — | — |
+| [x] | **S4-blit** | `BatchEngine`: snapshot/restore via `MTLBlitCommandEncoder::copyFromBuffer` (`StorageModePrivate`) | *pending* | `copy_buffers` blit helper em `backend/src/metal.rs`; `batch_spec` 11/11 PASS; aguardando A/B GPU |
 | [ ] | **S5** | Fusão MoE stage3 (verify) — validar ROI | — | — |
 | [ ] | **S6** | Profile PLE prefill → lookahead/prefetch se stall > `5%` | — | — |
 | [x] | **S7** | Documentação final (`docs/architecture/llm-homelab-engine-guide.md`) + comparativo M3 Max | *pending* | `llm-homelab-engine-guide.md` (225 l.) + `CONTRIBUTING.md` (102 l.); 18 hashes verificados |
