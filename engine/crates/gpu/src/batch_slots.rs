@@ -62,6 +62,18 @@ pub fn sdpa_vector_key() -> PipelineKey {
     key("k_batch_sdpa_vector")
 }
 
+pub fn gdn_conv1d_packed_key() -> PipelineKey {
+    key("k_batch_gdn_conv1d_packed")
+}
+
+pub fn gdn_recurrence_packed_key() -> PipelineKey {
+    key("k_batch_gdn_recurrence_packed")
+}
+
+pub fn ple_conv1d_packed_key() -> PipelineKey {
+    key("k_batch_ple_conv1d_packed")
+}
+
 fn shape_2d(tg_x: usize, tg_y: usize, tpg_x: usize) -> DispatchShape {
     DispatchShape {
         threadgroups: MTLSize {
@@ -169,6 +181,132 @@ pub fn ple_conv1d(
         &[],
         0,
         shape_2d(PLE_FLAT.div_ceil(ELEM_THREADS), rows, ELEM_THREADS),
+    )
+}
+
+/// Packed multi-token GDN causal conv1d: each active slot's consecutive rows
+/// `[row_starts[s], row_starts[s] + row_lens[s])` are processed sequentially
+/// inside one dispatch, so the conv state evolves in exact token order.
+/// Grid height is `num_active_slots`; `gid.y` is the active slot index.
+pub fn gdn_conv1d_packed(
+    rec: &mut Recorder<'_>,
+    qkv: &BufView,
+    weight_bf16: &BufView,
+    states: &BufView,
+    out: &BufView,
+    slot_ids_u32: &BufView,
+    row_starts_u32: &BufView,
+    row_lens_u32: &BufView,
+    num_active_slots: usize,
+    total_rows: usize,
+) -> Result<()> {
+    ensure!(num_active_slots > 0, "batch gdn_conv1d_packed: num_active_slots must be > 0");
+    ensure!(qkv.elements() == total_rows * GDN_CONV_DIM, "batch gdn_conv1d_packed: qkv shape mismatch");
+    ensure!(out.elements() == total_rows * GDN_CONV_DIM, "batch gdn_conv1d_packed: out shape mismatch");
+    ensure!(slot_ids_u32.elements() >= num_active_slots, "batch gdn_conv1d_packed: slot_ids too short");
+    ensure!(row_starts_u32.elements() >= num_active_slots, "batch gdn_conv1d_packed: row_starts too short");
+    ensure!(row_lens_u32.elements() >= num_active_slots, "batch gdn_conv1d_packed: row_lens too short");
+    rec.dispatch(
+        &gdn_conv1d_packed_key(),
+        &[
+            (qkv.buffer(), qkv.offset()),
+            (weight_bf16.buffer(), weight_bf16.offset()),
+            (states.buffer(), states.offset()),
+            (out.buffer(), out.offset()),
+            (slot_ids_u32.buffer(), slot_ids_u32.offset()),
+            (row_starts_u32.buffer(), row_starts_u32.offset()),
+            (row_lens_u32.buffer(), row_lens_u32.offset()),
+        ],
+        &[],
+        0,
+        shape_2d(GDN_CONV_DIM.div_ceil(ELEM_THREADS), num_active_slots, ELEM_THREADS),
+    )
+}
+
+/// Packed multi-token GDN delta-rule recurrence: each active slot's consecutive
+/// rows are stepped sequentially inside one dispatch (`tgid.y` is the active
+/// slot index), matching sequential 1-token dispatches bit-for-bit.
+pub fn gdn_recurrence_packed(
+    rec: &mut Recorder<'_>,
+    q: &BufView,
+    k: &BufView,
+    v: &BufView,
+    g: &BufView,
+    beta: &BufView,
+    states: &BufView,
+    y: &BufView,
+    slot_ids_u32: &BufView,
+    row_starts_u32: &BufView,
+    row_lens_u32: &BufView,
+    num_active_slots: usize,
+    total_rows: usize,
+) -> Result<()> {
+    ensure!(num_active_slots > 0, "batch gdn_recurrence_packed: num_active_slots must be > 0");
+    ensure!(q.elements() == total_rows * GDN_KEY_DIM, "batch gdn_recurrence_packed: q shape mismatch");
+    ensure!(k.elements() == total_rows * GDN_KEY_DIM, "batch gdn_recurrence_packed: k shape mismatch");
+    ensure!(v.elements() == total_rows * GDN_VALUE_DIM, "batch gdn_recurrence_packed: v shape mismatch");
+    ensure!(y.elements() == total_rows * GDN_VALUE_DIM, "batch gdn_recurrence_packed: y shape mismatch");
+    ensure!(slot_ids_u32.elements() >= num_active_slots, "batch gdn_recurrence_packed: slot_ids too short");
+    ensure!(row_starts_u32.elements() >= num_active_slots, "batch gdn_recurrence_packed: row_starts too short");
+    ensure!(row_lens_u32.elements() >= num_active_slots, "batch gdn_recurrence_packed: row_lens too short");
+    rec.dispatch(
+        &gdn_recurrence_packed_key(),
+        &[
+            (q.buffer(), q.offset()),
+            (k.buffer(), k.offset()),
+            (v.buffer(), v.offset()),
+            (g.buffer(), g.offset()),
+            (beta.buffer(), beta.offset()),
+            (states.buffer(), states.offset()),
+            (y.buffer(), y.offset()),
+            (slot_ids_u32.buffer(), slot_ids_u32.offset()),
+            (row_starts_u32.buffer(), row_starts_u32.offset()),
+            (row_lens_u32.buffer(), row_lens_u32.offset()),
+        ],
+        &[],
+        0,
+        shape_2d(GDN_VALUE_HEADS * GDN_HEAD_DIM, num_active_slots, SIMD_THREADS),
+    )
+}
+
+/// Packed multi-token PLE dilated depthwise conv1d: each active slot's
+/// consecutive rows are processed sequentially inside one dispatch
+/// (`gid.y` is the active slot index).
+pub fn ple_conv1d_packed(
+    rec: &mut Recorder<'_>,
+    normed: &BufView,
+    weight_bf16: &BufView,
+    states: &BufView,
+    convolution: &BufView,
+    slot_ids_u32: &BufView,
+    row_starts_u32: &BufView,
+    row_lens_u32: &BufView,
+    num_active_slots: usize,
+    total_rows: usize,
+) -> Result<()> {
+    ensure!(num_active_slots > 0, "batch ple_conv1d_packed: num_active_slots must be > 0");
+    ensure!(normed.elements() == total_rows * PLE_FLAT, "batch ple_conv1d_packed: normed shape mismatch");
+    ensure!(
+        convolution.elements() == total_rows * PLE_FLAT,
+        "batch ple_conv1d_packed: convolution shape mismatch"
+    );
+    ensure!(slot_ids_u32.elements() >= num_active_slots, "batch ple_conv1d_packed: slot_ids too short");
+    ensure!(row_starts_u32.elements() >= num_active_slots, "batch ple_conv1d_packed: row_starts too short");
+    ensure!(row_lens_u32.elements() >= num_active_slots, "batch ple_conv1d_packed: row_lens too short");
+    rec.dispatch(
+        &ple_conv1d_packed_key(),
+        &[
+            (normed.buffer(), normed.offset()),
+            (weight_bf16.buffer(), weight_bf16.offset()),
+            (states.buffer(), states.offset()),
+            (convolution.buffer(), convolution.offset()),
+            (slot_ids_u32.buffer(), slot_ids_u32.offset()),
+            (row_starts_u32.buffer(), row_starts_u32.offset()),
+            (row_lens_u32.buffer(), row_lens_u32.offset()),
+        ],
+        &[],
+        0,
+        shape_2d(PLE_FLAT.div_ceil(ELEM_THREADS), num_active_slots, ELEM_THREADS),
     )
 }
 
@@ -384,6 +522,207 @@ mod tests {
         let row1_out = &out.as_f32()[heads * QSA_HEAD_DIM..2 * heads * QSA_HEAD_DIM];
         for (i, &got) in row1_out.iter().enumerate() {
             assert_eq!(got, 0.5, "slot 0 pos 0 output mismatch at {i}: got {got}");
+        }
+    }
+
+    /// Packed multi-token dispatches must match sequential 1-token dispatches
+    /// bit-for-bit on outputs AND on mutated slot states, including untouched
+    /// inactive slots. Slot 3 carries 3 packed tokens, slot 0 carries 2
+    /// (total_rows = 5); slots 1 and 2 stay inactive.
+    #[test]
+    #[ignore]
+    fn batch_packed_stateful_matches_sequential_1tok() {
+        let ctx = MetalContext::new().expect("MetalContext");
+        let mut arena = Arena::new(&ctx.device);
+        let num_slots = 4usize;
+        let active_slots = [3u32, 0u32];
+        let row_starts = [0u32, 3u32];
+        let row_lens = [3u32, 2u32];
+        let total_rows = 5usize;
+        let num_active = active_slots.len();
+
+        // --- Shared inputs; every row is distinct so row order matters ---
+        let mut gdn_qkv = arena.alloc_f32(total_rows * GDN_CONV_DIM).expect("qkv");
+        let mut ple_normed = arena.alloc_f32(total_rows * PLE_FLAT).expect("normed");
+        for r in 0..total_rows {
+            for ch in 0..GDN_CONV_DIM {
+                gdn_qkv.as_f32_mut()[r * GDN_CONV_DIM + ch] =
+                    round_bf16(((r * 31 + ch) % 17) as f32 * 0.1 - 0.8);
+            }
+            for ch in 0..PLE_FLAT {
+                ple_normed.as_f32_mut()[r * PLE_FLAT + ch] =
+                    round_bf16(((r * 13 + ch) % 23) as f32 * 0.05 - 0.5);
+            }
+        }
+
+        let mut gdn_w_f32 = vec![0.0f32; GDN_CONV_DIM * GDN_CONV_KERNEL];
+        for (i, w) in gdn_w_f32.iter_mut().enumerate() {
+            *w = round_bf16(((i % 11) as f32 - 5.0) * 0.07);
+        }
+        let mut gdn_w = arena.alloc_bf16(GDN_CONV_DIM * GDN_CONV_KERNEL).expect("gw");
+        gdn_w.as_bytes_mut().copy_from_slice(
+            &gdn_w_f32
+                .iter()
+                .flat_map(|&v| f32_to_bf16_bits(v).to_le_bytes())
+                .collect::<Vec<_>>(),
+        );
+
+        let mut ple_w_f32 = vec![0.0f32; PLE_FLAT * PLE_CONV_KERNEL];
+        for (i, w) in ple_w_f32.iter_mut().enumerate() {
+            *w = round_bf16(((i % 7) as f32 - 3.0) * 0.09);
+        }
+        let mut ple_w = arena.alloc_bf16(PLE_FLAT * PLE_CONV_KERNEL).expect("pw");
+        ple_w.as_bytes_mut().copy_from_slice(
+            &ple_w_f32
+                .iter()
+                .flat_map(|&v| f32_to_bf16_bits(v).to_le_bytes())
+                .collect::<Vec<_>>(),
+        );
+
+        let gdn_states_init: Vec<f32> = (0..num_slots * GDN_CONV_STATE_LEN)
+            .map(|i| round_bf16(((i * 7) % 19) as f32 * 0.03 - 0.25))
+            .collect();
+        let ple_states_init: Vec<f32> = (0..num_slots * PLE_CONV_BUFFER_LEN)
+            .map(|i| round_bf16(((i * 5) % 29) as f32 * 0.02 - 0.15))
+            .collect();
+
+        let mut slot_buf = arena.alloc_f32(num_active).expect("slots");
+        let mut starts_buf = arena.alloc_f32(num_active).expect("starts");
+        let mut lens_buf = arena.alloc_f32(num_active).expect("lens");
+        write_u32_slice(&mut slot_buf, &active_slots);
+        write_u32_slice(&mut starts_buf, &row_starts);
+        write_u32_slice(&mut lens_buf, &row_lens);
+
+        let cache = PipelineCache::new(&ctx, KERNEL_SOURCE).expect("cache");
+
+        // --- One packed dispatch over all 5 rows ---
+        let mut gdn_states_packed = arena.alloc_f32(num_slots * GDN_CONV_STATE_LEN).expect("gsp");
+        gdn_states_packed.as_f32_mut().copy_from_slice(&gdn_states_init);
+        let mut ple_states_packed = arena.alloc_f32(num_slots * PLE_CONV_BUFFER_LEN).expect("psp");
+        ple_states_packed.as_f32_mut().copy_from_slice(&ple_states_init);
+        let gdn_out = arena.alloc_f32(total_rows * GDN_CONV_DIM).expect("gout");
+        let ple_conv = arena.alloc_f32(total_rows * PLE_FLAT).expect("pconv");
+
+        let mut rec_packed = Recorder::new(&ctx, &cache);
+        rec_packed.begin_step().expect("begin packed");
+        gdn_conv1d_packed(
+            &mut rec_packed,
+            &gdn_qkv,
+            &gdn_w,
+            &gdn_states_packed,
+            &gdn_out,
+            &slot_buf,
+            &starts_buf,
+            &lens_buf,
+            num_active,
+            total_rows,
+        )
+        .expect("packed gdn_conv1d");
+        ple_conv1d_packed(
+            &mut rec_packed,
+            &ple_normed,
+            &ple_w,
+            &ple_states_packed,
+            &ple_conv,
+            &slot_buf,
+            &starts_buf,
+            &lens_buf,
+            num_active,
+            total_rows,
+        )
+        .expect("packed ple_conv1d");
+        rec_packed.commit_and_wait().expect("wait packed");
+
+        // --- Sequential 1-token dispatches: slot 3 rows 0..3, then slot 0 rows 3..5 ---
+        let mut gdn_states_seq = arena.alloc_f32(num_slots * GDN_CONV_STATE_LEN).expect("gss");
+        gdn_states_seq.as_f32_mut().copy_from_slice(&gdn_states_init);
+        let mut ple_states_seq = arena.alloc_f32(num_slots * PLE_CONV_BUFFER_LEN).expect("pss");
+        ple_states_seq.as_f32_mut().copy_from_slice(&ple_states_init);
+
+        let mut rec_seq = Recorder::new(&ctx, &cache);
+        rec_seq.begin_step().expect("begin seq");
+        let mut gdn_rows: Vec<crate::arena::BufView> = Vec::new();
+        let mut ple_rows: Vec<crate::arena::BufView> = Vec::new();
+        for (s, &slot) in active_slots.iter().enumerate() {
+            for k in 0..row_lens[s] {
+                let row = row_starts[s] as usize + k as usize;
+                let mut qkv_row = arena.alloc_f32(GDN_CONV_DIM).expect("qrow");
+                qkv_row.as_f32_mut().copy_from_slice(
+                    &gdn_qkv.as_f32()[row * GDN_CONV_DIM..(row + 1) * GDN_CONV_DIM],
+                );
+                let mut normed_row = arena.alloc_f32(PLE_FLAT).expect("nrow");
+                normed_row.as_f32_mut().copy_from_slice(
+                    &ple_normed.as_f32()[row * PLE_FLAT..(row + 1) * PLE_FLAT],
+                );
+                let out_row = arena.alloc_f32(GDN_CONV_DIM).expect("orow");
+                let conv_row = arena.alloc_f32(PLE_FLAT).expect("crow");
+                let mut slot1 = arena.alloc_f32(1).expect("slot1");
+                write_u32_slice(&mut slot1, &[slot]);
+
+                gdn_conv1d(&mut rec_seq, &qkv_row, &gdn_w, &gdn_states_seq, &out_row, &slot1, 1)
+                    .expect("seq gdn_conv1d");
+                ple_conv1d(&mut rec_seq, &normed_row, &ple_w, &ple_states_seq, &conv_row, &slot1, 1)
+                    .expect("seq ple_conv1d");
+                gdn_rows.push(out_row);
+                ple_rows.push(conv_row);
+            }
+        }
+        rec_seq.commit_and_wait().expect("wait seq");
+
+        // --- Bit-exact parity on outputs ---
+        assert_eq!(gdn_rows.len(), total_rows);
+        assert_eq!(ple_rows.len(), total_rows);
+        for row in 0..total_rows {
+            for ch in 0..GDN_CONV_DIM {
+                assert_eq!(
+                    gdn_out.as_f32()[row * GDN_CONV_DIM + ch],
+                    gdn_rows[row].as_f32()[ch],
+                    "gdn_conv1d packed vs sequential output mismatch at row={row} ch={ch}"
+                );
+            }
+            for ch in 0..PLE_FLAT {
+                assert_eq!(
+                    ple_conv.as_f32()[row * PLE_FLAT + ch],
+                    ple_rows[row].as_f32()[ch],
+                    "ple_conv1d packed vs sequential output mismatch at row={row} ch={ch}"
+                );
+            }
+        }
+
+        // --- Bit-exact parity on mutated slot states (and progress is real) ---
+        let gdn_p = gdn_states_packed.as_f32();
+        let gdn_s = gdn_states_seq.as_f32();
+        let ple_p = ple_states_packed.as_f32();
+        let ple_s = ple_states_seq.as_f32();
+        fn gdn_range<'a>(v: &'a [f32], s: usize) -> &'a [f32] {
+            &v[s * GDN_CONV_STATE_LEN..(s + 1) * GDN_CONV_STATE_LEN]
+        }
+        fn ple_range<'a>(v: &'a [f32], s: usize) -> &'a [f32] {
+            &v[s * PLE_CONV_BUFFER_LEN..(s + 1) * PLE_CONV_BUFFER_LEN]
+        }
+        for &slot in &active_slots {
+            let s = slot as usize;
+            assert_eq!(gdn_range(gdn_p, s), gdn_range(gdn_s, s), "gdn state mismatch at slot={slot}");
+            assert_ne!(
+                gdn_range(gdn_p, s),
+                gdn_range(&gdn_states_init, s),
+                "gdn slot {slot} state should have advanced"
+            );
+            assert_eq!(ple_range(ple_p, s), ple_range(ple_s, s), "ple state mismatch at slot={slot}");
+            assert_ne!(
+                ple_range(ple_p, s),
+                ple_range(&ple_states_init, s),
+                "ple slot {slot} state should have advanced"
+            );
+        }
+
+        // --- Inactive slots 1 and 2 completely untouched in both runs ---
+        for &slot in &[1u32, 2u32] {
+            let s = slot as usize;
+            assert_eq!(gdn_range(gdn_p, s), gdn_range(&gdn_states_init, s), "gdn inactive slot {slot} mutated (packed)");
+            assert_eq!(gdn_range(gdn_s, s), gdn_range(&gdn_states_init, s), "gdn inactive slot {slot} mutated (sequential)");
+            assert_eq!(ple_range(ple_p, s), ple_range(&ple_states_init, s), "ple inactive slot {slot} mutated (packed)");
+            assert_eq!(ple_range(ple_s, s), ple_range(&ple_states_init, s), "ple inactive slot {slot} mutated (sequential)");
         }
     }
 }

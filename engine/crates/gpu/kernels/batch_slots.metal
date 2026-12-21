@@ -309,3 +309,167 @@ kernel void k_batch_sdpa_vector(
     }
     out[q_base + tid] = bs_round_bf16(out_acc);
 }
+
+// ---------------------------------------------------------------------------
+// Packed variants: K consecutive tokens of one slot share a single dispatch.
+//
+// `gid.y` / `tgid.y` is the active slot index `s` in `0..num_active_slots`.
+// Each thread loops sequentially over that slot's packed row range
+// `[row_starts[s], row_starts[s] + row_lens[s])`, so the recurrent state
+// evolves in exact token order with no cross-row races. The per-row formula,
+// accumulation order, and BF16 rounding are identical to the 1-token kernels
+// above, so a packed dispatch matches sequential 1-token dispatches
+// bit-for-bit on outputs and on mutated slot states.
+// ---------------------------------------------------------------------------
+
+/// Packed multi-token GDN causal conv1d.
+/// Grid: `(BS_GDN_CONV_DIM, num_active_slots, 1)`.
+kernel void k_batch_gdn_conv1d_packed(
+    device const float*    qkv        [[buffer(0)]],
+    device const uint32_t* weight     [[buffer(1)]],
+    device float*          states     [[buffer(2)]],
+    device float*          out        [[buffer(3)]],
+    device const uint32_t* slot_ids   [[buffer(4)]],
+    device const uint32_t* row_starts [[buffer(5)]],
+    device const uint32_t* row_lens   [[buffer(6)]],
+    uint2 gid [[thread_position_in_grid]])
+{
+    const uint channel = gid.x;
+    const uint s = gid.y;
+    if (channel >= BS_GDN_CONV_DIM) return;
+
+    const uint slot = slot_ids[s];
+    device float* state = states + slot * BS_GDN_CONV_STATE_LEN;
+    const uint row_start = row_starts[s];
+    const uint row_len = row_lens[s];
+
+    for (uint k = 0u; k < row_len; ++k) {
+        const uint row = row_start + k;
+        const float qkv_val = qkv[row * BS_GDN_CONV_DIM + channel];
+
+        float acc = 0.0f;
+        #pragma unroll
+        for (uint tap = 0u; tap < BS_GDN_CONV_KERNEL; ++tap) {
+            const float input = tap < BS_GDN_CONV_KERNEL - 1u
+                ? state[tap * BS_GDN_CONV_DIM + channel]
+                : qkv_val;
+            const float w = bs_bf16_element(weight, channel * BS_GDN_CONV_KERNEL + tap);
+            acc += input * w;
+        }
+        out[row * BS_GDN_CONV_DIM + channel] = bs_round_bf16(acc);
+
+        // Slide the 3-row conv tail by 1 token.
+        #pragma unroll
+        for (uint target = 0u; target < BS_GDN_CONV_KERNEL - 2u; ++target) {
+            state[target * BS_GDN_CONV_DIM + channel] =
+                state[(target + 1u) * BS_GDN_CONV_DIM + channel];
+        }
+        state[(BS_GDN_CONV_KERNEL - 2u) * BS_GDN_CONV_DIM + channel] = qkv_val;
+    }
+}
+
+/// Packed multi-token GDN delta-rule recurrence.
+/// Threadgroups: `(BS_GDN_VALUE_HEADS * BS_GDN_HEAD_DIM, num_active_slots, 1)`,
+/// 32 threads/tg. All lanes of a threadgroup share `tgid.y`, so the sequential
+/// loop bound is uniform and every `simd_sum` stays coherent.
+kernel void k_batch_gdn_recurrence_packed(
+    device const float*    q          [[buffer(0)]],
+    device const float*    k          [[buffer(1)]],
+    device const float*    v          [[buffer(2)]],
+    device const float*    g          [[buffer(3)]],
+    device const float*    beta       [[buffer(4)]],
+    device float*          states     [[buffer(5)]],
+    device float*          y          [[buffer(6)]],
+    device const uint32_t* slot_ids   [[buffer(7)]],
+    device const uint32_t* row_starts [[buffer(8)]],
+    device const uint32_t* row_lens   [[buffer(9)]],
+    uint2 tgid [[threadgroup_position_in_grid]],
+    uint  lane [[thread_index_in_simdgroup]])
+{
+    const uint head = tgid.x / BS_GDN_HEAD_DIM;
+    const uint dv = tgid.x % BS_GDN_HEAD_DIM;
+    const uint s = tgid.y;
+    const uint slot = slot_ids[s];
+    const uint qk_head = head / 2u;
+    const uint start = lane * 4u;
+
+    device float* state = states + slot * BS_GDN_REC_STATE_LEN;
+    const uint state_base = (head * BS_GDN_HEAD_DIM + dv) * BS_GDN_HEAD_DIM + start;
+    const uint row_start = row_starts[s];
+    const uint row_len = row_lens[s];
+
+    for (uint step = 0u; step < row_len; ++step) {
+        const uint row = row_start + step;
+        const uint qk_base = row * BS_GDN_KEY_DIM + qk_head * BS_GDN_HEAD_DIM + start;
+        const float decay = g[row * BS_GDN_VALUE_HEADS + head];
+        const float b = beta[row * BS_GDN_VALUE_HEADS + head];
+
+        float kv = 0.0f;
+        #pragma unroll
+        for (uint i = 0u; i < 4u; ++i) {
+            const uint index = state_base + i;
+            const float decayed = state[index] * decay;
+            state[index] = decayed;
+            kv = fma(decayed, k[qk_base + i], kv);
+        }
+        const float kv_sum = simd_sum(kv);
+        const uint value_index = row * BS_GDN_VALUE_DIM + head * BS_GDN_HEAD_DIM + dv;
+        const float delta = (v[value_index] - kv_sum) * b;
+
+        float out = 0.0f;
+        #pragma unroll
+        for (uint i = 0u; i < 4u; ++i) {
+            const uint index = state_base + i;
+            const float updated = fma(k[qk_base + i], delta, state[index]);
+            state[index] = updated;
+            out = fma(updated, q[qk_base + i], out);
+        }
+        y[value_index] = bs_round_bf16(simd_sum(out));
+    }
+}
+
+/// Packed multi-token PLE dilated depthwise conv1d.
+/// Grid: `(BS_PLE_FLAT, num_active_slots, 1)`.
+kernel void k_batch_ple_conv1d_packed(
+    device const float*    normed      [[buffer(0)]],
+    device const uint32_t* weight      [[buffer(1)]],
+    device float*          states      [[buffer(2)]],
+    device float*          convolution [[buffer(3)]],
+    device const uint32_t* slot_ids    [[buffer(4)]],
+    device const uint32_t* row_starts  [[buffer(5)]],
+    device const uint32_t* row_lens    [[buffer(6)]],
+    uint2 gid [[thread_position_in_grid]])
+{
+    const uint channel = gid.x;
+    const uint s = gid.y;
+    if (channel >= BS_PLE_FLAT) return;
+
+    const uint slot = slot_ids[s];
+    device float* state = states + slot * BS_PLE_CONV_BUFFER_LEN;
+    const uint row_start = row_starts[s];
+    const uint row_len = row_lens[s];
+
+    for (uint k = 0u; k < row_len; ++k) {
+        const uint row = row_start + k;
+        const float x = normed[row * BS_PLE_FLAT + channel];
+
+        float acc = 0.0f;
+        #pragma unroll
+        for (uint tap = 0u; tap < BS_PLE_CONV_KERNEL; ++tap) {
+            const uint source = tap * BS_PLE_CONV_DILATION;
+            const float input = source < BS_PLE_CONV_STATE_LEN
+                ? state[source * BS_PLE_FLAT + channel]
+                : x;
+            const float w = bs_bf16_element(weight, channel * BS_PLE_CONV_KERNEL + tap);
+            acc += input * w;
+        }
+        convolution[row * BS_PLE_FLAT + channel] = bs_round_bf16(acc);
+
+        #pragma unroll
+        for (uint target = 0u; target < BS_PLE_CONV_STATE_LEN - 1u; ++target) {
+            state[target * BS_PLE_FLAT + channel] =
+                state[(target + 1u) * BS_PLE_FLAT + channel];
+        }
+        state[(BS_PLE_CONV_STATE_LEN - 1u) * BS_PLE_FLAT + channel] = x;
+    }
+}
