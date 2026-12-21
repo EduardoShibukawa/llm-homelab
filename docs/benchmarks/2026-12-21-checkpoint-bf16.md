@@ -15,3 +15,9 @@ Notes:
 - 8K TTFT improved from the audit baseline (`~7.38 s`) down to **`5.46 s` mean** (**-26%**).
 - Decode remains flat between 1K (`111.7 tok/s`) and 8K (`108.7 tok/s`, -2.7%).
 - Serve preset restored on `127.0.0.1:8011` with `LLMH_PREFIX_CACHE=exact` (`/health` ok).
+
+
+## 32K (controlado, PREFIX_CACHE=off, 3 runs, 32 tok)
+- TTFT mean **21.471s** (med 21.609s; runs 20.251/21.609/22.554s)
+- decode mean **78.3 tok/s** (77.5/81.0/76.2)
+- Sem OOM. Serve default bf16 (M3 Max 48GB).
