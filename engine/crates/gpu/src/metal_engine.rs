@@ -200,6 +200,50 @@ struct EncodedChunk {
     encode_s: f64,
 }
 
+/// Pesos de prefill de todas as camadas, abertos uma vez e reutilizados em
+/// todos os chunks do prefill em lote (audit #2/#6). A abertura só clona
+/// handles `GpuTensor`/`Qmat` (sem trabalho de GPU), então é seguro cachear;
+/// o cache evita `format!` + B-tree por camada a cada chunk do TTFT frio.
+struct PrefillLayerWeights {
+    /// (atenção, MLP) por camada; `None` quando o modelo não tem hiper-conexões.
+    hc: Vec<Option<(crate::prefill::HcWeights, crate::prefill::HcWeights)>>,
+    gdn: Vec<Option<crate::prefill::GdnWeights>>,
+    qsa: Vec<Option<crate::prefill::QsaWeights>>,
+    moe: Vec<crate::prefill::MoeWeights>,
+}
+
+impl PrefillLayerWeights {
+    fn open(gpu_pack: &GpuPack, layers: &[MetalLayer<'_>]) -> Result<Self> {
+        let has_hc = layers.first().map(|l| l.attn_hc.is_some()).unwrap_or(false);
+        let mut hc = Vec::with_capacity(layers.len());
+        let mut gdn = Vec::with_capacity(layers.len());
+        let mut qsa = Vec::with_capacity(layers.len());
+        let mut moe = Vec::with_capacity(layers.len());
+        for (layer, l) in layers.iter().enumerate() {
+            hc.push(if has_hc {
+                Some((
+                    crate::prefill::HcWeights::open(gpu_pack, layer, true)?,
+                    crate::prefill::HcWeights::open(gpu_pack, layer, false)?,
+                ))
+            } else {
+                None
+            });
+            match &l.attention {
+                Attention::Gdn { .. } => {
+                    gdn.push(Some(crate::prefill::GdnWeights::open(gpu_pack, layer)?));
+                    qsa.push(None);
+                }
+                Attention::Qsa(_) => {
+                    gdn.push(None);
+                    qsa.push(Some(crate::prefill::QsaWeights::open(gpu_pack, layer)?));
+                }
+            }
+            moe.push(crate::prefill::MoeWeights::open(gpu_pack, layer)?);
+        }
+        Ok(Self { hc, gdn, qsa, moe })
+    }
+}
+
 /// IDXp: pipelined batched prefill, bit-identical to the serial one: chunk
 /// `i + 1` is encoded, and committed, while chunk `i` runs on the GPU.
 /// Default on since IDXv (server A/B in the same window, N=5 alternated:
@@ -285,6 +329,9 @@ pub struct MetalEngine {
     /// (per-slot draft histories, suffix automata, stats). Only used by
     /// `batch_step_spec_verify`.
     batch_spec_state: Option<crate::batch_spec::BatchSpecState>,
+    /// Audit #2/#6: pesos de prefill por camada, abertos preguiçosamente no
+    /// primeiro prefill em lote e reutilizados em todos os chunks.
+    prefill_layer_weights: Option<PrefillLayerWeights>,
 }
 
 impl MetalEngine {
@@ -552,6 +599,7 @@ impl MetalEngine {
             vision_embed_next: None,
             batch_rt: None,
             batch_spec_state: None,
+            prefill_layer_weights: None,
         })
     }
 
@@ -1535,25 +1583,19 @@ impl MetalEngine {
         )?;
         k_elem::tile_embed(&mut rec, &embedded, &hyper, GDN_HIDDEN, 4)?;
 
-        let debug_layers = std::env::var("LLMH_V12_DEBUG_LAYERS")
-            .ok()
+        let debug_layers = crate::config::v12_debug_layers()
             .and_then(|value| value.parse::<usize>().ok())
             .unwrap_or(self.layers.len());
         let profile_layers = crate::config::v12_profile_layers();
         let legacy_indexer_prefill = self.legacy_indexer_prefill;
-        let has_hc = self.layers.first().map(|l| l.attn_hc.is_some()).unwrap_or(false);
-        let hc_weights: Vec<Option<(crate::prefill::HcWeights, crate::prefill::HcWeights)>> = if has_hc {
-            (0..self.layers.len())
-                .map(|layer| {
-                    Ok(Some((
-                        crate::prefill::HcWeights::open(&self.gpu_pack, layer, true)?,
-                        crate::prefill::HcWeights::open(&self.gpu_pack, layer, false)?,
-                    )))
-                })
-                .collect::<Result<_>>()?
-        } else {
-            vec![None; self.layers.len()]
-        };
+        if self.prefill_layer_weights.is_none() {
+            self.prefill_layer_weights =
+                Some(PrefillLayerWeights::open(&self.gpu_pack, &self.layers)?);
+        }
+        let prefill_weights = self
+            .prefill_layer_weights
+            .as_ref()
+            .expect("prefill layer weights just initialized");
         for (layer_index, layer) in self.layers.iter_mut().enumerate().take(debug_layers) {
             let stage_started = std::time::Instant::now();
             if layer.ple.is_some() {
@@ -1583,7 +1625,7 @@ impl MetalEngine {
                     rows * 4,
                 )?,
             };
-            let attn_in = if let Some(hc) = hc_weights[layer_index].as_ref() {
+            let attn_in = if let Some(hc) = prefill_weights.hc[layer_index].as_ref() {
                 crate::prefill::hc_read(
                     &mut rec,
                     &hc.0,
@@ -1599,10 +1641,12 @@ impl MetalEngine {
             };
             match &mut layer.attention {
                 Attention::Gdn { block: _, state } => {
-                    let weights = crate::prefill::GdnWeights::open(&self.gpu_pack, layer_index)?;
+                    let weights = prefill_weights.gdn[layer_index]
+                        .as_ref()
+                        .expect("prefill: gdn weights ausente");
                     crate::prefill::gdn_layer(
                         &mut rec,
-                        &weights,
+                        weights,
                         &attn_in,
                         &block_out,
                         state,
@@ -1615,15 +1659,16 @@ impl MetalEngine {
                     if block.indexer_enabled() && !legacy_indexer_prefill {
                         // IDXm: projeções `qmm` da V12 + indexer + atenção
                         // esparsa (blocos escolhidos e cauda incompleta).
-                        let weights =
-                            crate::prefill::QsaWeights::open(&self.gpu_pack, layer_index)?;
+                        let weights = prefill_weights.qsa[layer_index]
+                            .as_ref()
+                            .expect("prefill: qsa weights ausente");
                         let indexer_ws = workspace
                             .indexer
                             .as_ref()
                             .context("prefill em lote: workspace sem scratch do indexer")?;
                         crate::prefill::qsa_layer_sparse(
                             &mut rec,
-                            &weights,
+                            weights,
                             block,
                             &attn_in,
                             &block_out,
@@ -1644,11 +1689,12 @@ impl MetalEngine {
                             crate::blk_qsa::AttnMode::Unfused,
                         )?;
                     } else {
-                        let weights =
-                            crate::prefill::QsaWeights::open(&self.gpu_pack, layer_index)?;
+                        let weights = prefill_weights.qsa[layer_index]
+                            .as_ref()
+                            .expect("prefill: qsa weights ausente");
                         crate::prefill::qsa_layer(
                             &mut rec,
-                            &weights,
+                            weights,
                             block.cache_mut(),
                             &attn_in,
                             &block_out,
@@ -1679,7 +1725,7 @@ impl MetalEngine {
                 rec.begin_step()?;
             }
 
-            let mlp_in = if let Some(hc) = hc_weights[layer_index].as_ref() {
+            let mlp_in = if let Some(hc) = prefill_weights.hc[layer_index].as_ref() {
                 crate::prefill::hc_read(
                     &mut rec,
                     &hc.1,
@@ -1693,10 +1739,10 @@ impl MetalEngine {
             } else {
                 hyper.clone()
             };
-            let weights = crate::prefill::MoeWeights::open(&self.gpu_pack, layer_index)?;
+            let weights = &prefill_weights.moe[layer_index];
             crate::prefill::moe_layer(
                 &mut rec,
-                &weights,
+                weights,
                 &mlp_in,
                 &block_out,
                 &workspace.moe_workspace,
