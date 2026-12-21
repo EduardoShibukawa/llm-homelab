@@ -534,6 +534,12 @@ impl SpecLmEngine for ThinkingSpecCore {
     fn spec_batch_reset_spec_slot(&mut self, slot: usize, prompt_tokens: &[u32]) {
         self.inner.spec_batch_reset_spec_slot(slot, prompt_tokens)
     }
+    fn spec_reset_stats(&mut self) {
+        self.inner.spec_reset_stats();
+    }
+    fn spec_stats(&self) -> Option<gpu::spec::SpecStats> {
+        self.inner.spec_stats()
+    }
     fn spec_restore_prefix_snapshot(&mut self, snap: &dyn std::any::Any) -> Result<()> {
         self.inner.spec_restore_prefix_snapshot(snap)
     }
