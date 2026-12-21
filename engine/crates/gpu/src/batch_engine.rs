@@ -152,6 +152,34 @@ pub struct SlotStateSnapshot {
     pub ple_history: [i64; PLE_CONTEXT_LEN],
 }
 
+impl SlotStateSnapshot {
+    /// Empty placeholder snapshot; its inner buffers are populated in place by
+    /// [`BatchSlotPool::snapshot_slot_state_into`] and reused across waves.
+    fn empty() -> Self {
+        Self {
+            slot: 0,
+            position: 0,
+            gdn_conv: Vec::new(),
+            gdn_rec: Vec::new(),
+            ple_conv: None,
+            ple_history: [-1i64; PLE_CONTEXT_LEN],
+        }
+    }
+}
+
+/// Copy `src` into `dst`, reusing `dst`'s existing allocation when it is
+/// already the exact right length (the steady-state path), and growing it in
+/// place otherwise. This keeps per-wave snapshot copies heap-allocation-free
+/// after the first wave.
+fn copy_f32_into(dst: &mut Vec<f32>, src: &[f32]) {
+    if dst.len() == src.len() {
+        dst.copy_from_slice(src);
+    } else {
+        dst.clear();
+        dst.extend_from_slice(src);
+    }
+}
+
 /// Decode little-endian BF16 bytes into f32 (exact: shift the 16-bit pattern
 /// into the top half of the f32 word).
 fn bf16_bytes_to_f32(bytes: &[u8]) -> Vec<f32> {
@@ -349,28 +377,52 @@ impl BatchSlotPool {
     /// [`Self::restore_slot_state`]. Does not copy QSA KV (draft-era rows past
     /// `position` are overwritten before they can be read).
     pub fn snapshot_slot_state(&self, slot: usize) -> Result<SlotStateSnapshot> {
+        let mut snap = SlotStateSnapshot::empty();
+        self.snapshot_slot_state_into(slot, &mut snap)?;
+        Ok(snap)
+    }
+
+    /// Fill `dst` with the exact CPU-side state of `slot` (GDN conv/rec
+    /// slices, PLE conv slice + history, and position), reusing `dst`'s inner
+    /// `Vec` buffers in place. After the first wave every inner buffer is
+    /// already the exact right length, so the copy is a `copy_from_slice` with
+    /// zero heap allocation — eliminating the constant per-wave
+    /// `malloc`/`free` and page-fault churn of the previous `to_vec` path.
+    /// The QSA KV cache is still deliberately excluded (see
+    /// [`Self::snapshot_slot_state`]).
+    pub fn snapshot_slot_state_into(&self, slot: usize, dst: &mut SlotStateSnapshot) -> Result<()> {
         ensure!(slot < self.num_slots, "snapshot_slot_state: slot {slot} out of range {}", self.num_slots);
-        let gdn_conv = self
-            .gdn_conv
-            .iter()
-            .map(|v| v.as_f32()[slot * GDN_CONV_STATE_LEN..(slot + 1) * GDN_CONV_STATE_LEN].to_vec())
-            .collect();
-        let gdn_rec = self
-            .gdn_rec
-            .iter()
-            .map(|v| v.as_f32()[slot * GDN_REC_STATE_LEN..(slot + 1) * GDN_REC_STATE_LEN].to_vec())
-            .collect();
-        let ple_conv = self.ple_layer.as_ref().map(|(_, buf)| {
-            buf.as_f32()[slot * PLE_CONV_BUFFER_LEN..(slot + 1) * PLE_CONV_BUFFER_LEN].to_vec()
-        });
-        Ok(SlotStateSnapshot {
-            slot,
-            position: self.positions[slot],
-            gdn_conv,
-            gdn_rec,
-            ple_conv,
-            ple_history: self.ple_histories[slot],
-        })
+        dst.slot = slot;
+        dst.position = self.positions[slot];
+        dst.ple_history = self.ple_histories[slot];
+
+        dst.gdn_conv.resize(self.gdn_conv.len(), Vec::new());
+        for (idx, v) in self.gdn_conv.iter().enumerate() {
+            let src = &v.as_f32()[slot * GDN_CONV_STATE_LEN..(slot + 1) * GDN_CONV_STATE_LEN];
+            copy_f32_into(&mut dst.gdn_conv[idx], src);
+        }
+
+        dst.gdn_rec.resize(self.gdn_rec.len(), Vec::new());
+        for (idx, v) in self.gdn_rec.iter().enumerate() {
+            let src = &v.as_f32()[slot * GDN_REC_STATE_LEN..(slot + 1) * GDN_REC_STATE_LEN];
+            copy_f32_into(&mut dst.gdn_rec[idx], src);
+        }
+
+        match (&self.ple_layer, &mut dst.ple_conv) {
+            (Some((_, buf)), Some(dst_v)) => {
+                let src = &buf.as_f32()[slot * PLE_CONV_BUFFER_LEN..(slot + 1) * PLE_CONV_BUFFER_LEN];
+                copy_f32_into(dst_v, src);
+            }
+            (Some((_, buf)), None) => {
+                let src = &buf.as_f32()[slot * PLE_CONV_BUFFER_LEN..(slot + 1) * PLE_CONV_BUFFER_LEN];
+                dst.ple_conv = Some(src.to_vec());
+            }
+            (None, _) => {
+                dst.ple_conv = None;
+            }
+        }
+
+        Ok(())
     }
 
     /// Restore `slot` to a [`SlotStateSnapshot`] taken before a speculative
@@ -772,6 +824,11 @@ pub struct BatchEngine {
     lm_head: Qmat,
     vocab: usize,
     ws: BatchWorkspace,
+    /// Reusable `SlotStateSnapshot` buffers for `step_spec_verify` waves:
+    /// after the first wave each snapshot's inner `Vec`s are reused in place
+    /// (`copy_from_slice`), so the per-wave ~66 MB/slot snapshot copy stops
+    /// allocating on the heap entirely.
+    spec_snap_pool: Vec<SlotStateSnapshot>,
 }
 
 impl BatchEngine {
@@ -853,6 +910,7 @@ impl BatchEngine {
             lm_head,
             vocab,
             ws,
+            spec_snap_pool: Vec::new(),
         })
     }
 
@@ -1077,11 +1135,19 @@ impl BatchEngine {
         // reject a draft, so rollback is exact for mixed batches: whenever
         // `max_draft > 0` every slot is snapshotted (an empty-draft slot runs
         // dummy steps next to drafting peers and must be restored identically),
-        // and when `max_draft == 0` no snapshot is taken at all.
-        let mut saved: Vec<Option<SlotStateSnapshot>> = Vec::with_capacity(rows);
+        // and when `max_draft == 0` no snapshot is taken at all. Reuse the
+        // engine's preallocated snapshot buffers across waves (zero heap
+        // allocation after the first wave).
+        if self.spec_snap_pool.len() < rows {
+            self.spec_snap_pool.resize_with(rows, SlotStateSnapshot::empty);
+        }
+        let mut saved: Vec<Option<usize>> = Vec::with_capacity(rows);
+        let mut snap_idx = 0usize;
         for i in 0..rows {
             if drafts[i].len() < max_draft || !drafts[i].is_empty() {
-                saved.push(Some(pool.snapshot_slot_state(slot_ids[i] as usize)?));
+                pool.snapshot_slot_state_into(slot_ids[i] as usize, &mut self.spec_snap_pool[snap_idx])?;
+                saved.push(Some(snap_idx));
+                snap_idx += 1;
             } else {
                 saved.push(None);
             }
@@ -1113,8 +1179,8 @@ impl BatchEngine {
         // fully accepted full-length draft with rollback == 0 stays advanced.
         for (i, outcome) in outcomes.iter().enumerate() {
             let ran_dummy = drafts[i].len() < max_draft;
-            if (ran_dummy || outcome.rollback > 0) && let Some(snap) = saved[i].as_ref() {
-                pool.restore_slot_state(snap)?;
+            if (ran_dummy || outcome.rollback > 0) && let Some(idx) = saved[i] {
+                pool.restore_slot_state(&self.spec_snap_pool[idx])?;
             }
         }
 
@@ -1195,12 +1261,21 @@ impl BatchEngine {
         // (rollback > 0) — which requires a non-empty draft — can corrupt its
         // GDN/PLE state and need an exact rollback to the pre-wave position.
         // Empty-draft slots keep `None` (zero wasted ~66 MB/slot snapshots).
-        let mut saved: Vec<Option<SlotStateSnapshot>> = Vec::with_capacity(rows);
+        // Reuse the engine's preallocated snapshot buffers across waves: after
+        // the first wave `snapshot_slot_state_into` copies in place (zero heap
+        // allocation) instead of re-malloc'ing the per-slot Vec<f32> buffers.
+        if self.spec_snap_pool.len() < rows {
+            self.spec_snap_pool.resize_with(rows, SlotStateSnapshot::empty);
+        }
+        let mut saved: Vec<Option<usize>> = Vec::with_capacity(rows);
+        let mut snap_idx = 0usize;
         for i in 0..rows {
             if drafts[i].is_empty() {
                 saved.push(None);
             } else {
-                saved.push(Some(pool.snapshot_slot_state(slot_ids[i] as usize)?));
+                pool.snapshot_slot_state_into(slot_ids[i] as usize, &mut self.spec_snap_pool[snap_idx])?;
+                saved.push(Some(snap_idx));
+                snap_idx += 1;
             }
         }
 
@@ -1243,9 +1318,9 @@ impl BatchEngine {
         // snapshot at all, so rollback there is a no-op by construction).
         for (i, outcome) in outcomes.iter().enumerate() {
             if outcome.rollback > 0
-                && let Some(snap) = saved[i].as_ref()
+                && let Some(idx) = saved[i]
             {
-                pool.restore_slot_state(snap)?;
+                pool.restore_slot_state(&self.spec_snap_pool[idx])?;
             }
         }
 
