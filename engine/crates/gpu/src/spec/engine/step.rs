@@ -338,7 +338,9 @@ impl SpecLmEngine for SpecMetalEngine {
             verify_tokens.push(last);
             verify_tokens.extend_from_slice(&draft_tokens);
             self.trunk.skip_slot0_checkpoint_once();
-            let vr = if need_logits {
+            let vr = if let Some(topk_k) = policy.topk_verify_k() {
+                self.trunk.verify_tokens_topk(&verify_tokens, topk_k)?
+            } else if need_logits {
                 self.trunk.verify_tokens(&verify_tokens)?
             } else {
                 self.trunk.verify_tokens_greedy(&verify_tokens)?
@@ -359,18 +361,26 @@ impl SpecLmEngine for SpecMetalEngine {
         let mut n_acc = 0usize;
         let mut n_judged = 0usize;
         for i in 0..k {
-            let row_logits = if vr.logits.is_empty() {
-                &mut empty_logits[..]
+            let outcome = if !vr.topk.is_empty() {
+                policy.verify_draft_topk(
+                    &vr.topk[i],
+                    draft_tokens[i],
+                    draft_probs[i].as_deref(),
+                )?
             } else {
-                &mut vr.logits[i * vocab..(i + 1) * vocab]
+                let row_logits = if vr.logits.is_empty() {
+                    &mut empty_logits[..]
+                } else {
+                    &mut vr.logits[i * vocab..(i + 1) * vocab]
+                };
+                let gpu_argmax = policy.can_use_raw_argmax().then_some(vr.argmax_tokens[i]);
+                policy.verify_draft(
+                    row_logits,
+                    gpu_argmax,
+                    draft_tokens[i],
+                    draft_probs[i].as_deref(),
+                )?
             };
-            let gpu_argmax = policy.can_use_raw_argmax().then_some(vr.argmax_tokens[i]);
-            let outcome = policy.verify_draft(
-                row_logits,
-                gpu_argmax,
-                draft_tokens[i],
-                draft_probs[i].as_deref(),
-            )?;
             emitted.push(outcome.token);
             n_judged += 1;
             if outcome.accepted {
@@ -394,13 +404,17 @@ impl SpecLmEngine for SpecMetalEngine {
             }
         }
         if !stopped_or_rejected {
-            let row_logits = if vr.logits.is_empty() {
-                &mut empty_logits[..]
+            let bonus = if !vr.topk.is_empty() {
+                policy.sample_bonus_topk(&vr.topk[k])?
             } else {
-                &mut vr.logits[k * vocab..(k + 1) * vocab]
+                let row_logits = if vr.logits.is_empty() {
+                    &mut empty_logits[..]
+                } else {
+                    &mut vr.logits[k * vocab..(k + 1) * vocab]
+                };
+                let gpu_argmax = policy.can_use_raw_argmax().then_some(vr.argmax_tokens[k]);
+                policy.sample_bonus(row_logits, gpu_argmax)?
             };
-            let gpu_argmax = policy.can_use_raw_argmax().then_some(vr.argmax_tokens[k]);
-            let bonus = policy.sample_bonus(row_logits, gpu_argmax)?;
             emitted.push(bonus);
         }
         self.stats.accept_host_s += accept_started.elapsed().as_secs_f64();

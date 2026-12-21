@@ -101,9 +101,35 @@ impl VerifyState {
         }
         self.last_keep_slot0 = keep_slot0.keep();
         let plan = &*plan;
+        let topk_k = copy_logits.topk();
+        if let Some(k) = topk_k {
+            ensure!(
+                (1..=crate::blk_top::MAX_TOPK).contains(&k),
+                "verify top-k requires k in 1..={}, got {k}",
+                crate::blk_top::MAX_TOPK
+            );
+            let need_alloc = self
+                .topk_scratch
+                .as_ref()
+                .is_none_or(|(cached_k, _, _, _)| *cached_k != k);
+            if need_alloc {
+                let scratch = crate::blk_top::TopkScratch::new(
+                    &mut self.arena,
+                    MAX_VERIFY_ROWS,
+                    self.vocab_size,
+                    k,
+                )?;
+                let out_vals = self.arena.alloc_f32(MAX_VERIFY_ROWS * k)?;
+                let out_idxs = self.arena.alloc(MAX_VERIFY_ROWS * k, ElementType::U32)?;
+                self.topk_scratch = Some((k, scratch, out_vals, out_idxs));
+            }
+        }
         let tokens_buf = &mut self.tokens;
         let rope_buf = &mut self.rope_tables;
         let ple_buf = &mut self.ple_embedding;
+        let top_logits_buf = &self.top_logits;
+        let topk_scratch_ref = self.topk_scratch.as_ref();
+        let vocab_size = self.vocab_size;
         let pipelines = &self.pipelines;
 
         let (stats, gpu_seconds, tokens) = autoreleasepool(|_| -> Result<_> {
@@ -112,6 +138,23 @@ impl VerifyState {
             rec.set_unretained_references(true);
             rec.begin_step()?;
             rec.replay_resolved(&plan.dispatches)?;
+            if let (Some(k), Some((_, scratch, out_vals, out_idxs))) = (topk_k, topk_scratch_ref) {
+                let top_logits_v = sub_f32(top_logits_buf, rows * vocab_size)?;
+                let out_vals_v = sub_f32(out_vals, rows * k)?;
+                let mut out_idxs_v = out_idxs.clone();
+                out_idxs_v.rebind(out_idxs.offset(), rows * k, 4);
+                rec.memory_barrier()?;
+                crate::blk_top::topk_rows(
+                    &mut rec,
+                    &top_logits_v,
+                    scratch,
+                    &out_vals_v,
+                    &out_idxs_v,
+                    vocab_size,
+                    rows,
+                    k,
+                )?;
+            }
             host_prof::add_since(host_prof::VF_ENCODE, encode_started);
 
             let (tokens, ple_embedding_values) = inputs()?;
@@ -168,6 +211,31 @@ impl VerifyState {
         } else {
             Vec::new()
         };
+        let topk = if let (Some(k), Some((_, _, out_vals, out_idxs))) =
+            (topk_k, self.topk_scratch.as_ref())
+        {
+            let vals = out_vals.as_f32();
+            let idxs_bytes = out_idxs.as_bytes();
+            let mut rows_out = Vec::with_capacity(rows);
+            for r in 0..rows {
+                let base = r * k;
+                let mut row_cands = Vec::with_capacity(k);
+                for j in 0..k {
+                    let off = (base + j) * 4;
+                    let id = u32::from_le_bytes([
+                        idxs_bytes[off],
+                        idxs_bytes[off + 1],
+                        idxs_bytes[off + 2],
+                        idxs_bytes[off + 3],
+                    ]);
+                    row_cands.push((id, vals[base + j]));
+                }
+                rows_out.push(row_cands);
+            }
+            rows_out
+        } else {
+            Vec::new()
+        };
         let argmax_tokens: Vec<u32> = self.top_tokens.as_bytes()[..rows * 4]
             .as_chunks::<4>().0.iter()
             .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
@@ -179,6 +247,7 @@ impl VerifyState {
         Ok((
             VerifyResult {
                 logits,
+                topk,
                 argmax_tokens,
                 argmax_vals,
                 pre_mixer_hidden,
@@ -384,6 +453,7 @@ impl VerifyState {
         Ok((
             VerifyResult {
                 logits: Vec::new(),
+                topk: Vec::new(),
                 argmax_tokens,
                 argmax_vals,
                 pre_mixer_hidden,

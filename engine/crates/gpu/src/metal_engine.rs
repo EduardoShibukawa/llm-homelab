@@ -2383,6 +2383,17 @@ impl MetalEngine {
         self.verify_tokens_impl(tokens, crate::verify::CopyLogits::No)
     }
 
+    /// Non-greedy speculative trunk verification returning only the GPU top-`k`
+    /// `(token_id, logit)` candidates per row (`160 B/row` for `k = 20`),
+    /// skipping the `[r * vocab]` host logits copy (S8c).
+    pub fn verify_tokens_topk(
+        &mut self,
+        tokens: &[u32],
+        k: usize,
+    ) -> Result<crate::verify::VerifyResult> {
+        self.verify_tokens_impl(tokens, crate::verify::CopyLogits::TopK(k))
+    }
+
     fn verify_tokens_impl(
         &mut self,
         tokens: &[u32],

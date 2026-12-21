@@ -328,6 +328,9 @@ pub fn topk_rows(
             },
         },
     )?;
+    if rec.dispatch_type() == objc2_metal::MTLDispatchType::Concurrent {
+        rec.memory_barrier()?;
+    }
     // Passagem 2: um threadgroup por linha reduz `chunks * k` candidatos.
     let cand_count = chunks * k;
     rec.dispatch(

@@ -286,6 +286,88 @@ pub fn shaped_distribution_sparse(
     Ok(entries)
 }
 
+/// Fast exact top-k shaped distribution from pre-sorted GPU `(token_id, logit)`
+/// candidates (descending by logit, ties by smaller token id).
+///
+/// Mirrors [`shaped_distribution_sparse`] when `temperature > 0`, `top_k > 0`,
+/// and penalties are inactive, without scanning the full vocabulary on CPU.
+/// When `top_p` is in `(0, 1)`, nucleus mass is accumulated over the top-k
+/// softmax denominator (exact up to the negligible tail outside top-k).
+pub fn shaped_distribution_from_topk(
+    candidates: &[(u32, f32)],
+    config: &SamplerConfig,
+) -> Result<Vec<(usize, f64)>, SamplerError> {
+    validate_config(config)?;
+    if candidates.is_empty() {
+        return Err(SamplerError::EmptyLogits);
+    }
+    let temperature = f64::from(config.temperature);
+    let k = if config.top_k == 0 {
+        candidates.len()
+    } else {
+        config.top_k.min(candidates.len())
+    };
+    let mut top: Vec<(f64, usize)> = Vec::with_capacity(k);
+    for &(id, raw) in candidates.iter().take(k) {
+        if !raw.is_finite() {
+            return Err(SamplerError::NonFiniteLogit {
+                index: id as usize,
+                value: raw,
+            });
+        }
+        top.push((f64::from(raw) / temperature, id as usize));
+    }
+    top.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+    let global_max = top[0].0;
+
+    let mut entries: Vec<(usize, f64)> = Vec::with_capacity(k);
+    if config.top_p > 0.0 && config.top_p < 1.0 {
+        let mut sum_exp = 0.0f64;
+        for &(s, _) in &top {
+            sum_exp += (s - global_max).exp();
+        }
+        let inv_sum = 1.0 / sum_exp;
+        let top_p = f64::from(config.top_p);
+        let mut cumulative = 0.0f64;
+        for &(s, idx) in &top {
+            if cumulative >= top_p {
+                break;
+            }
+            let p_orig = (s - global_max).exp() * inv_sum;
+            entries.push((idx, p_orig));
+            cumulative += p_orig;
+        }
+    } else {
+        for &(s, idx) in &top {
+            entries.push((idx, (s - global_max).exp()));
+        }
+    }
+
+    let sum: f64 = entries.iter().map(|&(_, p)| p).sum();
+    if !sum.is_finite() || sum <= 0.0 {
+        return Err(SamplerError::NoProbabilityMass);
+    }
+    let inv = 1.0 / sum;
+    for (_, p) in &mut entries {
+        *p *= inv;
+    }
+
+    if config.min_p > 0.0 {
+        let max_p = entries.iter().map(|&(_, p)| p).fold(0.0f64, f64::max);
+        let threshold = f64::from(config.min_p) * max_p;
+        entries.retain(|&(_, p)| p >= threshold);
+        let sum2: f64 = entries.iter().map(|&(_, p)| p).sum();
+        if !sum2.is_finite() || sum2 <= 0.0 {
+            return Err(SamplerError::NoProbabilityMass);
+        }
+        let inv2 = 1.0 / sum2;
+        for (_, p) in &mut entries {
+            *p *= inv2;
+        }
+    }
+    Ok(entries)
+}
+
 pub fn shaped_distribution(
     logits: &[f32],
     config: &SamplerConfig,
@@ -763,3 +845,44 @@ mod arq7_greedy;
 mod arq7_nonfinite;
 #[cfg(test)]
 mod arq7_tie;
+
+#[cfg(test)]
+mod topk_candidates_tests {
+    use super::*;
+
+    #[test]
+    fn shaped_distribution_from_topk_matches_sparse_without_penalties() {
+        let mut logits = vec![-12.0f32; 32];
+        for i in 0..8 {
+            logits[i] = (8 - i) as f32;
+        }
+        let config = SamplerConfig {
+            temperature: 0.8,
+            top_k: 8,
+            top_p: 0.9,
+            min_p: 0.0,
+            repetition_penalty: 1.0,
+            presence_penalty: 0.0,
+            frequency_penalty: 0.0,
+            seed: Some(7),
+        };
+        let sparse = shaped_distribution_sparse(&logits, &config, &[], &[]).unwrap();
+        let mut sorted: Vec<(u32, f32)> = logits
+            .iter()
+            .enumerate()
+            .map(|(i, &v)| (i as u32, v))
+            .collect();
+        sorted.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        sorted.truncate(8);
+        let from_topk = shaped_distribution_from_topk(&sorted, &config).unwrap();
+
+        assert_eq!(from_topk.len(), sparse.len());
+        for (&(ti, tp), &(si, sp)) in from_topk.iter().zip(sparse.iter()) {
+            assert_eq!(ti, si);
+            assert!(
+                (tp - sp).abs() < 1e-6,
+                "token {ti}: from_topk={tp} vs sparse={sp}"
+            );
+        }
+    }
+}

@@ -20,8 +20,11 @@ pub const MAX_VERIFY_ROWS: usize = 4;
 /// Output of one speculative verification pass `verify(tokens)`.
 #[derive(Debug, Clone)]
 pub struct VerifyResult {
-    /// Row-major logits `[rows, vocab]`.
+    /// Row-major logits `[rows, vocab]`. Empty when `CopyLogits::No` or `CopyLogits::TopK`.
     pub logits: Vec<f32>,
+    /// Per-row GPU top-k `(token_id, logit)` pairs sorted descending when
+    /// `CopyLogits::TopK(k)` was requested; empty otherwise.
+    pub topk: Vec<Vec<(u32, f32)>>,
     /// Greedy argmax token per verified row `[rows]`.
     pub argmax_tokens: Vec<u32>,
     /// Greedy argmax logit value per verified row `[rows]`.

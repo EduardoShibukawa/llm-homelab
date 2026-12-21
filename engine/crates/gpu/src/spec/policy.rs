@@ -112,6 +112,27 @@ pub trait TokenPolicy {
         !self.can_use_raw_argmax()
     }
 
+    /// When `Some(k)`, speculative verification can run GPU top-`k` instead of
+    /// copying `[r * vocab]` logits to the host (S8c).
+    fn topk_verify_k(&self) -> Option<usize> {
+        None
+    }
+
+    /// Verify `draft_token` against GPU top-`k` `(token_id, logit)` candidates.
+    fn verify_draft_topk(
+        &mut self,
+        _topk: &[(u32, f32)],
+        _draft_token: u32,
+        _draft_probs: Option<&[f64]>,
+    ) -> Result<VerifyStepOutcome> {
+        anyhow::bail!("verify_draft_topk not supported by this TokenPolicy")
+    }
+
+    /// Sample the bonus token from GPU top-`k` `(token_id, logit)` candidates.
+    fn sample_bonus_topk(&mut self, _topk: &[(u32, f32)]) -> Result<u32> {
+        anyhow::bail!("sample_bonus_topk not supported by this TokenPolicy")
+    }
+
     /// Maximum number of new tokens allowed from this `spec_step` (`None` = unbounded).
     fn max_new_tokens(&self) -> Option<usize> {
         None
@@ -302,6 +323,109 @@ impl TokenPolicy for SamplerTokenPolicy {
 
     fn needs_target_logits(&self, _positions: usize) -> bool {
         self.logprobs_out.is_some() || !self.can_use_raw_argmax()
+    }
+
+    fn topk_verify_k(&self) -> Option<usize> {
+        let eligible = self.config.temperature > 0.0
+            && (1..=crate::blk_top::MAX_TOPK).contains(&self.config.top_k)
+            && !self.has_penalties()
+            && self.logprobs_out.is_none();
+        eligible.then_some(self.config.top_k)
+    }
+
+    fn verify_draft_topk(
+        &mut self,
+        topk: &[(u32, f32)],
+        draft_token: u32,
+        draft_probs: Option<&[f64]>,
+    ) -> Result<VerifyStepOutcome> {
+        let p_entries = model::sampler::shaped_distribution_from_topk(topk, &self.config)?;
+        let q_at = |tok: usize| -> f64 {
+            match draft_probs {
+                Some(q) => q.get(tok).copied().unwrap_or(0.0),
+                None => {
+                    if tok == draft_token as usize {
+                        1.0
+                    } else {
+                        0.0
+                    }
+                }
+            }
+        };
+        let draft_id = draft_token as usize;
+        let p_d = p_entries
+            .iter()
+            .find_map(|&(id, p)| (id == draft_id).then_some(p))
+            .unwrap_or(0.0);
+        let q_d = q_at(draft_id);
+        let accept_prob = if q_d <= 0.0 {
+            if p_d > 0.0 { 1.0 } else { 0.0 }
+        } else {
+            (p_d / q_d).clamp(0.0, 1.0)
+        };
+        let accepted = self.rng.next_f64() < accept_prob;
+        let token = if accepted {
+            draft_token
+        } else {
+            let residual: Vec<(usize, f64)> = p_entries
+                .iter()
+                .filter_map(|&(id, p)| {
+                    let r = (p - q_at(id)).max(0.0);
+                    (r > 0.0).then_some((id, r))
+                })
+                .collect();
+            let sum: f64 = residual.iter().map(|&(_, r)| r).sum();
+            let sampled = if sum > 0.0 && sum.is_finite() {
+                let u = self.rng.next_f64() * sum;
+                let mut acc = 0.0f64;
+                let mut pick = residual[residual.len() - 1].0;
+                for &(id, r) in &residual {
+                    acc += r;
+                    if u < acc {
+                        pick = id;
+                        break;
+                    }
+                }
+                pick
+            } else {
+                // Fallback to sampling directly from p_entries.
+                let u = self.rng.next_f64();
+                let mut acc = 0.0f64;
+                let mut pick = p_entries[p_entries.len() - 1].0;
+                for &(id, p) in &p_entries {
+                    acc += p;
+                    if u < acc {
+                        pick = id;
+                        break;
+                    }
+                }
+                pick
+            };
+            sampled as u32
+        };
+        self.completion_tokens.push(token as usize);
+        Ok(VerifyStepOutcome {
+            accepted,
+            token,
+            accept_probability: accept_prob,
+        })
+    }
+
+    fn sample_bonus_topk(&mut self, topk: &[(u32, f32)]) -> Result<u32> {
+        let p_entries = model::sampler::shaped_distribution_from_topk(topk, &self.config)?;
+        let u = self.rng.next_f64();
+        let mut acc = 0.0f64;
+        let mut pick = p_entries[p_entries.len() - 1].0;
+        for &(id, p) in &p_entries {
+            acc += p;
+            if u < acc {
+                pick = id;
+                break;
+            }
+        }
+        let token = pick as u32;
+        self.completion_tokens.push(token as usize);
+        Ok(token)
     }
 
     fn max_new_tokens(&self) -> Option<usize> {

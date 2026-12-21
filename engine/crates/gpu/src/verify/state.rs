@@ -72,6 +72,8 @@ pub struct VerifyState {
     /// `plans_1pass`/`plans_2pass`; built only when chaining is on.
     gated_1pass: Vec<(ScheduledPlan, usize)>,
     gated_2pass: Vec<(ScheduledPlan, usize)>,
+    /// S8c: lazily allocated GPU top-k scratch `(k, scratch, out_vals, out_idxs)`.
+    topk_scratch: Option<(usize, crate::blk_top::TopkScratch, BufView, BufView)>,
     vocab_size: usize,
     last_rows: usize,
     last_rollback_ms: Option<f64>,
@@ -959,6 +961,7 @@ impl VerifyState {
             plans_2pass: [p2_2, p2_3, p2_4],
             gated_1pass,
             gated_2pass,
+            topk_scratch: None,
             vocab_size,
             last_rows: 0,
             last_rollback_ms: None,

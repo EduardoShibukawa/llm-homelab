@@ -40,10 +40,18 @@
 //! mudaram com a divisão). Paridade: `tests/v14_verify.rs`,
 //! `tests/idxj_verify_identity.rs` (hash), `tests/idxc_plan.rs`.
 
-/// Whether to copy logits to host.
+/// Whether to copy logits (or only GPU top-k candidates) to host.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CopyLogits { No, Yes }
-impl CopyLogits { pub fn yes(self) -> bool { matches!(self, Self::Yes) } }
+pub enum CopyLogits { No, Yes, TopK(usize) }
+impl CopyLogits {
+    pub fn yes(self) -> bool { matches!(self, Self::Yes) }
+    pub fn topk(self) -> Option<usize> {
+        match self {
+            Self::TopK(k) => Some(k),
+            _ => None,
+        }
+    }
+}
 impl From<bool> for CopyLogits { fn from(v: bool) -> Self { if v { Self::Yes } else { Self::No } } }
 
 /// Whether to keep the slot-0 GDN checkpoint.
