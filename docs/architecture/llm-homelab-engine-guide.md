@@ -208,8 +208,17 @@ LLMH_MAX_QUEUE=32 LLMH_PREFILL_PATH=batched LLMH_KV_DTYPE=bf16
 ### 5.4 Antipatterns to avoid
 
 - Running the CPU backend by accident: always `LLMH_BACKEND=metal` (a restart without it falls back to CPU and saturates the host).
+- Setting `LLMH_PREFIX_CACHE_MAX_MB=2048` for long coding-agent sessions: on M3 Max 48 GB, sessions above `73,727` tokens (`1,998.4 MB`) hit a cache eviction cliff and re-prefill every turn (`TTFT` spiked to `111.9s`); use `4096` or `6144`.
 - Benchmarking cold TTFT on random-word prompts and treating it as representative — use `scripts/bench_coding_agent.py` instead.
 - Comparing against yesterday's numbers across sessions (Nibbler: ~10% clock drift); use A/B in the same session.
+
+### 5.5 Non-greedy speculative sampling (S8b–S8d)
+
+- `k_topk_block` + `k_topk_reduce` (`K<=64`, `f20a291`, `synthetic_topk_matches_the_cpu_full_sort` PASS `0.80s`) and zero-copy verify `CopyLogits::TopK(k)` (`a7ae647`) are wired with automatic fallback for `top_k==0`, `top_k>64`, active penalties, or `logprobs`.
+- `bench/run_llmh.py` (20 code tasks, `top_p=0.95, top_k=20`):
+  - `T=0.2`: `74.12 → 74.70 tok/s` (`+0.8%`, `18/20`, `avg_out=630`)
+  - `T=0.6`: `69.39 → 73.17 tok/s` (`+5.4%`, `18/20`, `avg_out=508`)
+- Remaining non-greedy bottleneck (**S8e**): the draft side (`spec/engine/step.rs:301-322`) still runs `flush_pending_mtp_history()` synchronously plus `3×` `draft_one_logits` (`~3 MB/step` GPU→CPU + `O(V log V)` CPU `shaped_distribution` + `Vec<f64>` allocations).
 
 ---
 

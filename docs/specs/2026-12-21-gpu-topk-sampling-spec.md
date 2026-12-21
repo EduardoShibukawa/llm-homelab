@@ -46,7 +46,25 @@
 | [ ] | **S8a** | Instrumentar breakdown `T=0.0` vs `T=0.2` vs `T=0.6` (copy/sample ms vs accept rate) | Saber exato `%` de ganho esperado do GPU `top-k` |
 | [x] | **S8b** | Implementar `k_topk_block` + `k_topk_reduce` (`K <= 64`) em `blk_top.metal` + wrapper em `blk_top.rs` + `rw` masks em `plan.rs` | `gpu --lib` **154/154 PASS**; `synthetic_topk_matches_the_cpu_full_sort` pronto para GPU |
 | [x] | **S8c** | Plugar `verify_tokens_topk` em `metal_engine.rs` + `spec/engine.rs` + `sampler.rs` (com fallback limpo para penalidade/`logprobs`/`top_k == 0`) | `gpu --lib` + `server --lib` PASS; `bench_coding_agent.py` `quality` `5/5` |
-| [ ] | **S8d** | Rodar A/B em `bench/run_llmh.py` (`T=0.2`, `T=0.6`, `top_k=20`, `top_p=0.95`) + atualizar guia | Meta: **`T=0.2` >= `88 tok/s`**, **`T=0.6` >= `82 tok/s`** |
+| [x] | **S8d** | Rodar A/B em `bench/run_llmh.py` (`T=0.2`, `T=0.6`, `top_k=20`, `top_p=0.95`) + atualizar guia | **`T=0.2`: `74.12 → 74.70 tok/s` (`+0.8%`, `18/20`, `avg_out=630`)**; **`T=0.6`: `69.39 → 73.17 tok/s` (`+5.4%`, `18/20`, `avg_out=508`)** |
+
+---
+
+## 3.1. Resultado S8d e Gargalo Remanescente (S8e)
+
+A paridade GPU de S8b (`synthetic_topk_matches_the_cpu_full_sort`) passou em `0.80s` (após corrigir o oráculo da linha toda `NaN` para `0..k-1`, commit `f20a291`), e o wiring zero-copy de verify S8c (`a7ae647`) já elimina a cópia de `~4 MB/step` no trunk.
+
+Por que o ganho ficou em `+0.8%` (`T=0.2`) / `+5.4%` (`T=0.6`) em vez de `>= 88 / 82 tok/s`?
+Porque o **lado do draft** em `engine/crates/gpu/src/spec/engine/step.rs:301-322` ainda está 100% não-otimizado quando `!policy.is_greedy()`:
+1. `flush_pending_mtp_history()` síncrono em todo step (não funde com o draft).
+2. `3×` `self.mtp.draft_one_logits(...)` seriais copiando `248,320` floats (`~3 MB/step`) GPU→CPU.
+3. `3×` `policy.sample_draft(&logits)` chamando `shaped_distribution` (ordenação `O(V log V)` + alocações de `~2 MB` `Vec<f64>` por token de draft na CPU!).
+4. Sem overlap `IDXo`/`IDXp` no caminho não-greedy.
+
+**Próxima fatia sugerida (S8e — delegar para worker local `pi/llmh` com spec detalhada):**
+- Usar `blk_top::topk_rows` (já validado na GPU!) também em `draft_one_logits` → retornar apenas `K` candidatos `(id, logit)`.
+- Trocar `draft_probs: Option<Vec<f64>>` (248K floats) por esparso `Option<Vec<(usize, f64)>>` (`K` pares) e usar `shaped_distribution_from_topk` em `sample_draft`.
+- **Operacional:** subir `LLMH_PREFIX_CACHE_MAX_MB` de `2048` para `4096` ou `6144` no `serve` (em M3 Max 48 GB) para eliminar o cliff de re-prefill em `73,727` tokens (`1,998.4 MB`, TTFT `111.9s`).
 
 ---
 
