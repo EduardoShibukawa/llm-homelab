@@ -180,6 +180,75 @@ def compare(ref, cand, min_top1: float, max_kl: float | None = None):
     return report
 
 
+def compare_teacher_forced(ref: list[dict], cand: list[dict],
+                           min_top1: float, max_kl: float | None = None) -> dict:
+    """Compare aligned positions where the conditioning prefix is identical.
+
+    At position 0 the prompt is identical by construction. Position t > 0 is
+    included only while all preceding emitted token ids match (exact teacher
+    forcing with zero trajectory drift).
+    """
+    by_prompt = {r['prompt']: r for r in ref}
+    pairs = []
+    for c in cand:
+        r = by_prompt.get(c['prompt'])
+        if r is not None:
+            pairs.append((r, c))
+    if not pairs:
+        raise SystemExit('no matching prompts')
+
+    tf_positions = 0
+    top1_matches = 0
+    ref_nll, cand_nll, kls = [], [], []
+    for r, c in pairs:
+        rlp = r.get('logprobs') or []
+        clp = c.get('logprobs') or []
+        for rt, ct in zip(rlp, clp):
+            rid = rt.get('id')
+            cid = ct.get('id')
+            tf_positions += 1
+            if rid == cid:
+                top1_matches += 1
+            if isinstance(rt.get('logprob'), (int, float)):
+                ref_nll.append(-float(rt['logprob']))
+            if isinstance(ct.get('logprob'), (int, float)):
+                cand_nll.append(-float(ct['logprob']))
+            rtop = rt.get('top_logprobs') or []
+            ctop = ct.get('top_logprobs') or []
+            if rtop and ctop:
+                kls.append(_kl_from_top_logprobs(rtop, ctop))
+            # Stop advancing this prompt once the greedy token diverges so
+            # subsequent positions are never contaminated by trajectory drift.
+            if rid != cid:
+                break
+
+    top1_rate = (top1_matches / tf_positions) if tf_positions else 0.0
+    kl_mean = statistics.mean(kls) if kls else 0.0
+    passed = top1_rate >= min_top1
+    if max_kl is not None:
+        passed = passed and (kl_mean <= max_kl)
+    report = {
+        'mode': 'teacher_forced',
+        'prompts': len(pairs),
+        'tf_positions': tf_positions,
+        'top1_matches': top1_matches,
+        'top1_exact': round(top1_rate, 6),
+        'min_top1': min_top1,
+        'ref_nll_mean': round(statistics.mean(ref_nll), 6) if ref_nll else None,
+        'cand_nll_mean': round(statistics.mean(cand_nll), 6) if cand_nll else None,
+        'nll_delta': round(statistics.mean(cand_nll) - statistics.mean(ref_nll), 6) if (ref_nll and cand_nll) else None,
+        'kl_mean': round(kl_mean, 6),
+        'kl_median': round(statistics.median(kls), 6) if kls else 0.0,
+        'kl_p95': round(_percentile(kls, 0.95), 6) if kls else 0.0,
+        'kl_p99': round(_percentile(kls, 0.99), 6) if kls else 0.0,
+        'kl_max': round(max(kls), 6) if kls else 0.0,
+        'pass': passed,
+    }
+    if max_kl is not None:
+        report['max_kl'] = max_kl
+    return report
+
+
 def main():
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest='cmd', required=True)
@@ -207,7 +276,21 @@ def main():
     cmp.add_argument('--top-logprobs', type=int, default=0)
     cmp.add_argument('--out')
 
+    tf = sub.add_parser('teacher-force')
+    tf.add_argument('--ref', required=True)
+    tf.add_argument('--cand', required=True)
+    tf.add_argument('--min-top1', type=float, default=0.95)
+    tf.add_argument('--max-kl', type=float, default=0.01)
+
     args = ap.parse_args()
+    if args.cmd == 'teacher-force':
+        ref = load_jsonl(args.ref)
+        cand = load_jsonl(args.cand)
+        report = compare_teacher_forced(ref, cand, args.min_top1, max_kl=args.max_kl)
+        print('REPORT ' + json.dumps(report, indent=2))
+        if not report['pass']:
+            sys.exit(1)
+        return
     base = f"http://{args.host}:{args.port}/v1"
     if args.cmd == 'capture':
         prompts = load_prompts(args.prompts)
