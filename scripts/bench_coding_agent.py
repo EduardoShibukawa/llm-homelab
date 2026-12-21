@@ -727,7 +727,8 @@ def run_quality(base: str, args) -> dict:
             "passed": False,
         }
         try:
-            raw = stream_chat(base, args.model, messages, args.max_tokens)
+            quality_max_tokens = max(args.max_tokens, 2048)
+            raw = stream_chat(base, args.model, messages, quality_max_tokens)
             text = raw["text"]
             rec.update(public_metrics(raw))
             rec["response_text"] = text
