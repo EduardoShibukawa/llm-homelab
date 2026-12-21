@@ -2,12 +2,19 @@
 id: SPEC-003
 title: "SPEC-003: Contexto Longo (32K) e Performance para Alcançar Velocidade do MTPLX"
 type: spec
-status: draft
+status: superseded
 layer: "5. Technical Specifications (Specs)"
-updated: 2026-12-14
+updated: 2026-12-21
 ---
 
 # SPEC-003: Contexto Longo (32K) e Performance para Alcançar Velocidade do MTPLX
+
+> **Status: SUPERADA (2026-12-21)** — este spec é histórico; o corpo abaixo é preservado apenas como contexto.
+> A verdade atual está em [`docs/architecture/llm-homelab-engine-guide.md`](../architecture/llm-homelab-engine-guide.md):
+> teto de contexto **256K** com QSA indexer, `LLMH_PREFIX_CACHE_MAX_MB=6144`, warm `8K→17K` decode med
+> `95.5 tok/s`, warm `32K→46K` decode med `95.8 tok/s` / TTFT med `1.586s`, não-greedy `T=0.2`: `97.96 tok/s`,
+> `T=0.6`: `99.97 tok/s`. O plano de otimização correspondente está fechado em
+> [`docs/specs/2026-12-21-coding-agent-optimization-plan.md`](2026-12-21-coding-agent-optimization-plan.md).
 
 ## Estado atual (14/12/2026)
 
@@ -58,4 +65,3 @@ updated: 2026-12-14
 - Decode >= 95 tok/s (paridade MTPLX) em 1K/8K
 - Prefill 32K sem NaN, texto coerente
 - phys_footprint_peak dentro do orçamento
-EOF

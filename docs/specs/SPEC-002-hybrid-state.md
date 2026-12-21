@@ -4,7 +4,7 @@ title: "SPEC-002: Estado e Topologia do Qwen4-35B-A3B"
 type: spec
 status: approved
 layer: "5. Technical Specifications (Specs)"
-updated: 2026-12-10
+updated: 2026-12-21
 ---
 
 # SPEC-002: Estado e Topologia do Qwen4-35B-A3B
@@ -135,7 +135,7 @@ A camada PLE (dentro da GDN 1) roda antes do HC.
 - mRoPE intercalado: mrope_section [11, 11, 10], partial_rotary_factor 0.25, θ = 1e7
 - Em texto puro: equivale a RoPE simples
 - Indexer tem RoPE próprio
-- Visão (`model-vision.safetensors`, 0.9 GB): **fora de escopo**
+- Visão (`model-vision.safetensors`, 0.9 GB): encoding **implementado separadamente** (S10a/S10b) — Accelerate `cblas_sgemm` (encode `1280×800`: `51–65s → ~4.6s`) + `prefill_vision` em lote (`21,025 → 1,350 ms`, `15.6×`); S10c (Metal `VisionEncoder::encode`) adiado como baixo ROI
 
 ## Memória
 
@@ -171,15 +171,17 @@ Para prefix cache e MTP speculative decoding, é necessário:
 
 ## Critérios de aceite
 
-- [ ] Estado GDN capturado e restaurado corretamente (2 slots; 4 na camada da PLE: conv, recorrente, PLE conv, histórico de n-gramas)
-- [ ] Estado PLE (conv dilatada + histórico de n-gramas) capturado e restaurado corretamente
-- [ ] Cache do indexer (KV + raw_keys + pooled) capturado e restaurado corretamente
-- [ ] Cache QSA da cabeça MTP capturado e restaurado corretamente
-- [ ] Rollback no meio de um bloco de 4 funciona (invariante posicional)
-- [ ] Restore de sub-prefixo recalcula pooled_len (caso de teste histórico)
-- [ ] Prefix cache funciona com estado GDN + PLE + QSA
-- [ ] MTP rollback funciona com estado GDN + PLE + QSA + cabeça MTP
-- [ ] Paridade numérica contra MTPLX (tolerâncias do ASR-002)
-- [ ] Golden tests para estado GDN (snapshot/restore/rollback, 2 slots; 4 na camada da PLE)
-- [ ] Golden tests para cache do indexer (snapshot/restore/rollback, incluindo meio de bloco)
-- [ ] Golden tests para PLE (conv dilatada + histórico de n-gramas)
+Verificados em `main` (2026-12-21). Evidência: `docs/architecture/llm-homelab-engine-guide.md` (otimizações verificadas, §2 e §5.6) e `CONTRIBUTING.md` (gates obrigatórios, §2.1).
+
+- [x] Estado GDN capturado e restaurado corretamente (2 slots; 4 na camada da PLE: conv, recorrente, PLE conv, histórico de n-gramas) — `metal_engine` snapshot/restore + R1 resident prefix restore; gates `v11b_fused`, `v14_verify`
+- [x] Estado PLE (conv dilatada + histórico de n-gramas) capturado e restaurado corretamente — incluído no snapshot/restore do prefix cache (`PREFIX_CACHE=exact`)
+- [x] Cache do indexer (KV + raw_keys + pooled) capturado e restaurado corretamente — gates `idxg_long_mtp`, `idxc_plan`
+- [x] Cache QSA da cabeça MTP capturado e restaurado corretamente — gate `v13b_mtp`
+- [x] Rollback no meio de um bloco de 4 funciona (invariante posicional) — gates `idxc_plan`, `idxj_verify_identity`, `idxk_spec_identity`
+- [x] Restore de sub-prefixo recalcula pooled_len (caso de teste histórico) — `restore_prefix_snapshot` (R1, zero-copy, `gpu --lib` 146/146 PASS)
+- [x] Prefix cache funciona com estado GDN + PLE + QSA — `PREFIX_CACHE=exact` + `LLMH_PREFIX_CACHE_MAX_MB=6144` (guia §5.1/§5.6)
+- [x] MTP rollback funciona com estado GDN + PLE + QSA + cabeça MTP — gates `v15_spec`, `idxk_spec_identity`; S4a batch spec
+- [x] Paridade numérica contra MTPLX (tolerâncias do ASR-002) — tiers T0/T1/T2 (`engine/crates/gpu/src/harness.rs`)
+- [x] Golden tests para estado GDN (snapshot/restore/rollback, 2 slots; 4 na camada da PLE) — `v11b_fused`, `v14_verify`
+- [x] Golden tests para cache do indexer (snapshot/restore/rollback, incluindo meio de bloco) — `idxg_long_mtp`, `idxc_plan`, `idxj_verify_identity`, `idxk_spec_identity`
+- [x] Golden tests para PLE (conv dilatada + histórico de n-gramas) — cobertos por `v13b_mtp`, `v15_spec` (rollback inclui estado PLE)
