@@ -1760,6 +1760,7 @@ fn generate_spec(
             emit_token(first_token, request, &mut detok, events, first_logprob)?;
             let mut last = first_token;
 
+            engine.spec_reset_stats();
             'outer: while generated_ids.len() < request.max_tokens {
                 let remaining = request.max_tokens - generated_ids.len();
                 policy.set_max_new_tokens(Some(remaining));
@@ -1797,6 +1798,27 @@ fn generate_spec(
 
     detok.finish()?;
     report_host_prof("spec", generated_ids.len(), decode_started);
+    if let Some(st) = engine.spec_stats()
+        && st.steps > 0
+    {
+        eprintln!(
+            "spec_prof: steps={} emitted={} drafted={} accepted={} accept_rate={:.3} tok_per_step={:.3} draft_ms={:.2} verify_ms={:.2} accept_host_ms={:.2} commit_ms={:.2} total_step_ms={:.2} decode_tok_s={:.2} rollbacks={} fallback_ar={}",
+            st.steps,
+            st.emitted_tokens,
+            st.drafted,
+            st.accepted_drafts,
+            st.acceptance_rate(),
+            st.tokens_per_step(),
+            st.draft_s * 1000.0,
+            st.verify_s * 1000.0,
+            st.accept_host_s * 1000.0,
+            st.commit_rollback_s * 1000.0,
+            st.total_step_s * 1000.0,
+            st.decode_tok_s(),
+            st.rollbacks,
+            st.fallback_ar_steps,
+        );
+    }
     let output = GenerationOutput {
         prompt_tokens: request.prompt_ids.len(),
         completion_tokens: generated_ids.len(),

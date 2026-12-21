@@ -69,6 +69,11 @@ pub trait SpecLmEngine: LmEngine {
     ) -> Result<Vec<f32>> {
         LmEngine::prefill_vision(self, ids, image_token_id, image_embeds)
     }
+
+    /// Reset cumulative speculative stats before a request (no-op if unsupported).
+    fn spec_reset_stats(&mut self) {}
+    /// Snapshot cumulative speculative stats for telemetry (`None` if unsupported).
+    fn spec_stats(&self) -> Option<SpecStats> { None }
 }
 
 // ---------------------------------------------------------------------------

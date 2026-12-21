@@ -490,4 +490,12 @@ impl SpecLmEngine for SpecMetalEngine {
         self.stats.total_step_s += step_s;
         Ok(emitted)
     }
+
+    fn spec_reset_stats(&mut self) {
+        self.reset_stats();
+    }
+
+    fn spec_stats(&self) -> Option<SpecStats> {
+        Some(self.stats().clone())
+    }
 }
