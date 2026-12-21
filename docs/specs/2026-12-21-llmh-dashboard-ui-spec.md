@@ -9,21 +9,29 @@ updated: 2026-12-21
 
 # Spec — `llm-homelab` Local Inference Dashboard UI
 
-## 1. Princípios & Stack
-- **Desacoplado do engine Rust:** roda em processo leve separado (`:8012`), zero risco de regressão ou rebuild no `serve` (`:8011`).
-- **Stack leve e moderna:** **Bun** (`mise` já fixa `bun = "1.4.4"`) servindo API REST + SSE + SPA dark-mode (HTML/CSS/JS moderno com sparklines SVG nativas — zero frameworks pesados, zero `node_modules` inchado).
-- **Boas práticas:** módulos pequenos por responsabilidade, parser puro com `bun test`, estado ao vivo via SSE (sem polling agressivo), erro/offline tratados gracefully.
+## 1. Princípios & Decisão de Stack *(revisada por Judge independente)*
+- **Desacoplado do engine Rust:** roda em processo leve separado em **`127.0.0.1:8012`**, zero risco de regressão ou rebuild no `serve` (`:8011`, que já usa **Axum**).
+- **Stack escolhida:** **`Bun + Hono` (API/SSE/static) + `Vite + React 19` (SPA leve, sem Next.js/SSR/shadcn) + CSS custom properties (tokens) + `<svg>` inline no MVP**.
+  - *Por que `React 19` em vez de `Preact`:* economizar ~40 KB em `127.0.0.1` vale `<1 ms`, mas `preact/compat` gera atritos sutis (`class`/`className`, `onInput`/`onChange`, `jsxImportSource`). `Vite + React 19` tem a **maior taxa de acerto para agentes locais e remotos** e HMR sólido.
+  - *Por que não `Svelte 5` / `Solid` / `Vue` / `HTMX`:* Svelte 5 mistura sintaxe 4/5 em LLMs; Solid tem corpus menor; Vue divide Options/Composition; HTMX briga com streaming token-a-token e (em Axum) acopla UX ao reload de 21 GB no GPU.
+  - *Por que não `Next.js` / `Encore`:* Next.js é peso excessivo para localhost; Encore resolve infra cloud (Postgres/PubSub/filas).
+  - *Adiado para V2 (sem over-engineering no MVP):* `uPlot` (só para milhares de pontos), `marked` + `highlight.js` (só quando o Playground entrar), router/store global (3–4 abas cabem em `useState`).
+- **Segurança & estabilidade:** bind estrito em `127.0.0.1`; allowlist fechada para controle (`start`/`stop`/`restart` via `scripts/serve.ts`, sem shell livre); ring buffer limitado + throttle no tail SSE (tratando ausência/rotação de `/tmp/llmh_serve.log`).
 
 ## 2. Layout (`ui/`)
 ```text
 ui/
-  server.ts        # HTTP + SSE server (:8012), controle via scripts/serve.ts
-  metrics.ts       # Parser puro de logs ttft_prof:/spec_prof: (+ alertas de cache cliff)
-  metrics.test.ts  # Testes unitários (bun test)
-  public/
-    index.html     # SPA dark-mode responsiva
-    styles.css     # Tokens de design, cards, badges, sparklines
-    app.js         # SSE client, sparklines SVG, abas, filtros
+  package.json       # scripts: dev, build, start, test
+  vite.config.ts     # proxy /api -> http://127.0.0.1:8012
+  server/
+    index.ts         # Bun + Hono (REST + SSE + static dist/, bind 127.0.0.1:8012)
+    metrics.ts       # Parser puro de logs ttft_prof:/spec_prof: (+ alerta cache cliff)
+    metrics.test.ts  # Testes unitários (bun test)
+  src/
+    main.tsx         # React 19 entry
+    styles.css       # CSS custom properties (tokens dark mode, sem tailwind.config.js)
+    App.tsx          # Abas, estado local (useState), client SSE
+    Sparkline.tsx    # <svg> inline (~20 linhas, nítido em Retina)
 ```
 
 ---
