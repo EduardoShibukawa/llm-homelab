@@ -550,9 +550,13 @@ def cache_ratio(raw: dict):
     return None
 
 
+MIXED_OUTPUT_SCHEDULE = (256, 256, 512, 256, 1024, 256, 512, 1024)
+
+
 def run_session(base: str, args, sources) -> dict:
     print(f"session: turns={args.turns} base_tokens={args.base_tokens} "
-          f"delta_tokens={args.delta_tokens} max_tokens={args.max_tokens}", flush=True)
+          f"delta_tokens={args.delta_tokens} max_tokens={args.max_tokens} "
+          f"mixed={args.mixed}", flush=True)
     messages = [
         {"role": "system", "content": build_system_prompt()},
         {"role": "user", "content": build_t1_user_prompt(sources, args.base_tokens)},
@@ -566,11 +570,15 @@ def run_session(base: str, args, sources) -> dict:
                 sources, turn, args.delta_tokens)
             messages.append({"role": "assistant", "content": appended_assistant})
             messages.append({"role": "user", "content": appended_user})
-        raw = stream_chat(base, args.model, messages, args.max_tokens)
+        turn_max_tokens = (
+            MIXED_OUTPUT_SCHEDULE[(turn - 1) % len(MIXED_OUTPUT_SCHEDULE)]
+            if args.mixed else args.max_tokens
+        )
+        raw = stream_chat(base, args.model, messages, turn_max_tokens)
         rec = {
             "turn": turn,
             "warm": turn > 1,
-            "max_tokens": args.max_tokens,
+            "max_tokens": turn_max_tokens,
             **public_metrics(raw),
             "cache_hit_ratio": cache_ratio(raw),
             "output_chars": len(raw["text"]),
@@ -794,7 +802,9 @@ def parse_args(argv=None):
     ap.add_argument("--delta-tokens", type=int, default=800,
                     help="approximate tokens appended per warm turn")
     ap.add_argument("--max-tokens", type=int, default=256,
-                    help="completion budget per session/quality turn")
+                    help="completion budget per session turn (ignored when --mixed is set)")
+    ap.add_argument("--mixed", action="store_true",
+                    help="use realistic per-turn output budget schedule matching agentsview pi usage")
     ap.add_argument("--concurrency", type=int, default=4,
                     help="parallel requests for batch mode")
     return ap.parse_args(argv)
