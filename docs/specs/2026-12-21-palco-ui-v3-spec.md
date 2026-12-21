@@ -53,10 +53,11 @@ Agrupadas, cada card = valor + sparkline + "o que significa / quando preocupar /
 - `LogTail` (SSE, filtro, autoscroll).
 
 ## Fatias
-- **V3.0**: shell de navegação novo + Overview (KPIs+controles com estado+logs SSE realtime) + remoção aba AgentsView. Reuso de `LogTail`.
-- **V3.1**: aba Métricas agrupada + textos educativos + Config ativa read-only.
-- **V3.2**: Sessões drill-down + `ChatTranscript` + artefatos (depende M2 para métricas por sessão).
-- **V3.3**: Benchmarks runner + replay + visual integrado (respeita lockf/fila drenada).
+- **V3.0**: shell de navegação novo + Overview (KPIs+controles com estado real confirmado via `/health`, Start desabilitado se rodando) + `LogTail` SSE realtime (onopen/onerror, pausa/autoscroll, filtro texto/nível). Consolidar polling numa store. Remover rótulo "AgentsView" (fonte de dados segue).
+- **V3.1**: aba Métricas agrupada + textos educativos (o que é / quando preocupar / o que fazer) + Config ativa read-only (diff+confirmar+restart só em fatia explícita).
+- **V3.2**: Sessões drill-down + `ChatTranscript` compartilhado + artefatos (depende M2 para métricas/log por sessão; agentsview como fonte transitória do transcript).
+- **V3.3**: Benchmarks runner unificado + replay + visual integrado (fail-closed: lockf, GPU livre, fila drenada, 1 run, cancel/timeout).
+- **V3.4**: aba **Insights** — análise determinística (regras advisor M3) + explicação pelo modelo local (`:8011`) com prompt bounded, só com fila drenada, rótulo "sugestão (pode errar)", nunca auto-aplicar.
 
 ## Gates
 - `cd ui && bun test && bunx tsc --noEmit && bun run build` verde.
