@@ -43,7 +43,7 @@
 
 | Status | Tarefa | Escopo | Critério de aceitação |
 |---|---|---|---|
-| [ ] | **S8a** | Instrumentar breakdown `T=0.0` vs `T=0.2` vs `T=0.6` (copy/sample ms vs accept rate) | Saber exato `%` de ganho esperado do GPU `top-k` |
+| [x] | **S8a** | Instrumentar breakdown `T=0.0` vs `T=0.2` vs `T=0.6` (copy/sample ms vs accept rate) | Concluído via **`spec_prof:` (S8e-0, `85b5446` + `c4d066e`)** |
 | [x] | **S8b** | Implementar `k_topk_block` + `k_topk_reduce` (`K <= 64`) em `blk_top.metal` + wrapper em `blk_top.rs` + `rw` masks em `plan.rs` | `gpu --lib` **154/154 PASS**; `synthetic_topk_matches_the_cpu_full_sort` pronto para GPU |
 | [x] | **S8c** | Plugar `verify_tokens_topk` em `metal_engine.rs` + `spec/engine.rs` + `sampler.rs` (com fallback limpo para penalidade/`logprobs`/`top_k == 0`) | `gpu --lib` + `server --lib` PASS; `bench_coding_agent.py` `quality` `5/5` |
 | [x] | **S8d** | Rodar A/B em `bench/run_llmh.py` (`T=0.2`, `T=0.6`, `top_k=20`, `top_p=0.95`) + atualizar guia | **Com fix `ThinkingTokenPolicy` (`3dacd00`): `T=0.2`: `74.12 → 84.14 tok/s` (`+13.5%`, `19/20`)**; **`T=0.6`: `69.39 → 81.45 tok/s` (`+17.4%`, `19/20`)** |
