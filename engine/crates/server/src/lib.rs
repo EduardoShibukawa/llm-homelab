@@ -36,6 +36,7 @@ use crate::toolcalls::{
 pub(crate) mod batch_rt;
 pub mod detok;
 pub mod engine_thread;
+pub mod metrics;
 pub(crate) mod prefix_cache;
 pub mod radix_cache;
 pub mod thinking;
@@ -364,6 +365,10 @@ async fn health(State(state): State<AppState>) -> Json<HealthResponse> {
             None
         },
     })
+}
+
+async fn metrics_handler() -> Json<metrics::MetricsSnapshot> {
+    Json(metrics::MetricsRegistry::global().snapshot())
 }
 
 async fn models(State(state): State<AppState>) -> Json<Value> {
@@ -764,23 +769,29 @@ async fn chat_completions(
     State(state): State<AppState>,
     Json(mut request): Json<ChatCompletionRequest>,
 ) -> Response {
+    let metrics = metrics::MetricsRegistry::global();
+    metrics.record_request();
     let image_urls = extract_image_urls(&mut request);
     let mut vision_input: Option<VisionInput> = None;
     let mut vision_counts: Vec<usize> = Vec::new();
     if !image_urls.is_empty() {
         let Some(vision_state) = state.vision.as_ref() else {
+            let msg = "this server instance does not have vision enabled";
+            metrics.record_err(msg);
             return error_response(
                 axum::http::StatusCode::BAD_REQUEST,
-                "this server instance does not have vision enabled".to_string(),
+                msg.to_string(),
                 "invalid_request_error",
             );
         };
         let encoded = match vision_state.encode_urls(&image_urls) {
             Ok(v) => v,
             Err(error) => {
+                let msg = format!("failed to process image input: {error}");
+                metrics.record_err(&msg);
                 return error_response(
                     axum::http::StatusCode::BAD_REQUEST,
-                    format!("failed to process image input: {error}"),
+                    msg,
                     "invalid_request_error",
                 );
             }
@@ -800,9 +811,11 @@ async fn chat_completions(
     let policy = match ThinkingPolicy::from_request(&request) {
         Ok(policy) => policy,
         Err(error) => {
+            let msg = error.to_string();
+            metrics.record_err(&msg);
             return error_response(
                 axum::http::StatusCode::BAD_REQUEST,
-                error.to_string(),
+                msg,
                 "invalid_request_error",
             );
         }
@@ -810,9 +823,11 @@ async fn chat_completions(
     let mut prompt_ids = match state.codec.encode_chat(&request) {
         Ok(ids) => ids,
         Err(error) => {
+            let msg = format!("failed to encode chat messages: {error}");
+            metrics.record_err(&msg);
             return error_response(
                 axum::http::StatusCode::BAD_REQUEST,
-                format!("failed to encode chat messages: {error}"),
+                msg,
                 "invalid_request_error",
             );
         }
@@ -829,9 +844,11 @@ async fn chat_completions(
         ) {
             Ok(ids) => ids,
             Err(error) => {
+                let msg = format!("failed to expand vision placeholders: {error}");
+                metrics.record_err(&msg);
                 return error_response(
                     axum::http::StatusCode::BAD_REQUEST,
-                    format!("failed to expand vision placeholders: {error}"),
+                    msg,
                     "invalid_request_error",
                 );
             }
@@ -911,7 +928,9 @@ async fn chat_completions(
                     (axum::http::StatusCode::BAD_REQUEST, "invalid_request_error")
                 }
             };
-            return error_response(status, error.to_string(), error_type);
+            let msg = error.to_string();
+            metrics.record_err(&msg);
+            return error_response(status, msg, error_type);
         }
     };
 
@@ -941,9 +960,11 @@ async fn chat_completions(
                         match non_stream_response(state.codec.as_ref(), &meta.id, &content_ids) {
                             Ok((content, calls)) => (content.unwrap_or_default(), calls),
                             Err(error) => {
+                                let msg = format!("failed to parse assistant tool calls: {error}");
+                                metrics.record_err(&msg);
                                 return error_response(
                                     axum::http::StatusCode::INTERNAL_SERVER_ERROR,
-                                    format!("failed to parse assistant tool calls: {error}"),
+                                    msg,
                                     "server_error",
                                 );
                             }
@@ -960,6 +981,7 @@ async fn chat_completions(
                         usage_details_requested,
                         splitter.reasoning_tokens(),
                     );
+                    metrics.record_ok();
                     return Json(non_stream_chunk(
                         &meta,
                         content,
@@ -972,6 +994,7 @@ async fn chat_completions(
                     .into_response();
                 }
                 EngineEvent::Error(message) => {
+                    metrics.record_err(&message);
                     return error_response(
                         axum::http::StatusCode::INTERNAL_SERVER_ERROR,
                         message,
@@ -980,9 +1003,11 @@ async fn chat_completions(
                 }
             }
         }
+        let msg = "engine thread ended without a completion response";
+        metrics.record_err(msg);
         return error_response(
             axum::http::StatusCode::INTERNAL_SERVER_ERROR,
-            "engine thread ended without a completion response",
+            msg,
             "server_error",
         );
     }
@@ -991,9 +1016,11 @@ async fn chat_completions(
         match StreamingToolCalls::new(Arc::clone(&state.codec), &meta.id, tools_active) {
             Ok(stream) => stream,
             Err(error) => {
+                let msg = format!("failed to initialize tool-call streaming: {error}");
+                metrics.record_err(&msg);
                 return error_response(
                     axum::http::StatusCode::INTERNAL_SERVER_ERROR,
-                    format!("failed to initialize tool-call streaming: {error}"),
+                    msg,
                     "server_error",
                 );
             }
@@ -1021,8 +1048,10 @@ async fn chat_completions(
                             Ok(Some(StreamItem::ToolCall(call))) => json!({"tool_calls": [call]}),
                             Ok(None) => continue,
                             Err(error) => {
+                                let msg = error.to_string();
+                                metrics.record_err(&msg);
                                 yield Ok(Event::default().data(json!({
-                                    "error": {"message": error.to_string(), "type": "server_error"}
+                                    "error": {"message": msg, "type": "server_error"}
                                 }).to_string()));
                                 yield Ok(Event::default().data("[DONE]"));
                                 terminated = true;
@@ -1043,8 +1072,10 @@ async fn chat_completions(
                     let emitted = match tool_call_stream.finish() {
                         Ok(emitted) => emitted,
                         Err(error) => {
+                            let msg = error.to_string();
+                            metrics.record_err(&msg);
                             yield Ok(Event::default().data(json!({
-                                "error": {"message": error.to_string(), "type": "server_error"}
+                                "error": {"message": msg, "type": "server_error"}
                             }).to_string()));
                             yield Ok(Event::default().data("[DONE]"));
                             terminated = true;
@@ -1069,10 +1100,12 @@ async fn chat_completions(
                         ));
                     }
                     yield Ok(Event::default().data("[DONE]"));
+                    metrics.record_ok();
                     terminated = true;
                     break;
                 }
                 EngineEvent::Error(message) => {
+                    metrics.record_err(&message);
                     yield Ok(Event::default().data(json!({
                         "error": {"message": message, "type": "server_error"}
                     }).to_string()));
@@ -1083,9 +1116,11 @@ async fn chat_completions(
             }
         }
         if !terminated {
+            let msg = "engine thread ended without a completion response";
+            metrics.record_err(msg);
             yield Ok(Event::default().data(json!({
                 "error": {
-                    "message": "engine thread ended without a completion response",
+                    "message": msg,
                     "type": "server_error"
                 }
             }).to_string()));
@@ -1116,6 +1151,7 @@ pub fn app_with_config(
     };
     Ok(Router::new()
         .route("/health", get(health))
+        .route("/metrics", get(metrics_handler))
         .route("/v1/models", get(models))
         .route("/v1/chat/completions", post(chat_completions))
         .with_state(state))
