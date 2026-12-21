@@ -1033,6 +1033,19 @@ impl BatchEngine {
         let drafts = spec_state.propose_drafts(slot_ids, last_tokens, max_depth);
         let max_draft = drafts.iter().map(|d| d.len()).max().unwrap_or(0);
 
+        // Fast path (hypothesis slice): no drafts anywhere in the wave — run
+        // ONE plain argmax step directly, with ZERO slot snapshots and no
+        // serial verify loop. Semantics match the serial path at
+        // `max_draft == 0`: every slot advances by its greedy token and
+        // `verify_greedy_batch` returns `rollback == 0` outcomes.
+        if max_draft == 0 {
+            let argmax = self.step_argmax(pool, slot_ids, last_tokens, None)?;
+            let target_rows: Vec<Vec<u32>> = argmax.into_iter().map(|t| vec![t]).collect();
+            let outcomes = crate::batch_spec::verify_greedy_batch(slot_ids, &drafts, &target_rows);
+            spec_state.commit_outcomes(&outcomes);
+            return Ok(outcomes);
+        }
+
         // Packed single-pass branch (audit #2, LLMH_BATCH_SPEC_PACKED=1,
         // default off): when every slot's rows fit in ONE forward pass
         // (MIN_BATCH_DECODE_ROWS <= sum(1 + draft_len) <= MAX_BATCH_DECODE_ROWS),
@@ -1158,11 +1171,30 @@ impl BatchEngine {
             "step_spec_verify_packed: total_packed_rows {total_packed_rows} must be in {MIN_BATCH_DECODE_ROWS}..={MAX_BATCH_DECODE_ROWS}"
         );
 
-        // Snapshot every slot up front: a rejected draft (rollback > 0) must
-        // roll its slot back to its exact pre-wave position.
-        let mut saved: Vec<SlotStateSnapshot> = Vec::with_capacity(rows);
+        // Fast path (hypothesis slice): no drafts in ANY slot — one plain
+        // argmax step, zero snapshots and zero row_starts/row_lens/
+        // packed_tokens allocations. Packed mode runs no dummy tokens, so an
+        // empty-draft slot advances by 1 cleanly in place with rollback == 0.
+        if drafts.iter().all(|d| d.is_empty()) {
+            let argmax = self.step_argmax(pool, slot_ids, last_tokens, None)?;
+            let target_rows: Vec<Vec<u32>> = argmax.into_iter().map(|t| vec![t]).collect();
+            let outcomes = crate::batch_spec::verify_greedy_batch(slot_ids, &drafts, &target_rows);
+            spec_state.commit_outcomes(&outcomes);
+            return Ok(outcomes);
+        }
+
+        // Snapshot only slots that own draft tokens up front: in packed mode
+        // no dummy tokens are ever run, so only a slot with a rejected draft
+        // (rollback > 0) — which requires a non-empty draft — can corrupt its
+        // GDN/PLE state and need an exact rollback to the pre-wave position.
+        // Empty-draft slots keep `None` (zero wasted ~66 MB/slot snapshots).
+        let mut saved: Vec<Option<SlotStateSnapshot>> = Vec::with_capacity(rows);
         for i in 0..rows {
-            saved.push(pool.snapshot_slot_state(slot_ids[i] as usize)?);
+            if drafts[i].is_empty() {
+                saved.push(None);
+            } else {
+                saved.push(Some(pool.snapshot_slot_state(slot_ids[i] as usize)?));
+            }
         }
 
         // Packed layout: slot `i` owns rows `[offset, offset + 1 + draft_len)`
@@ -1200,10 +1232,13 @@ impl BatchEngine {
         // Packed mode ran ZERO dummy tokens: only slots with a rejected draft
         // (rollback > 0) are restored to their pre-wave snapshot. Slots with
         // `rollback == 0` advanced exactly `row_len` rows in place and keep
-        // their evolved state — including empty-draft slots.
+        // their evolved state — including empty-draft slots (which carry no
+        // snapshot at all, so rollback there is a no-op by construction).
         for (i, outcome) in outcomes.iter().enumerate() {
-            if outcome.rollback > 0 {
-                pool.restore_slot_state(&saved[i])?;
+            if outcome.rollback > 0
+                && let Some(snap) = saved[i].as_ref()
+            {
+                pool.restore_slot_state(snap)?;
             }
         }
 
