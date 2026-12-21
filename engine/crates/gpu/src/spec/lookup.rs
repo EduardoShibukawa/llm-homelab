@@ -156,7 +156,77 @@ impl SuffixAutomaton {
     }
 
     /// Propose up to `k` draft tokens following an earlier match of the suffix
+    /// formed by `self.tokens` followed by the unfed token `last_token`,
+    /// without mutating the automaton.
+    ///
+    /// Callers that already keep `self` synchronized with their committed
+    /// history (such as `BatchSpecState`) should call this directly to avoid
+    /// both `starts_with` checks and rebuilds on every wave.
+    pub fn propose_after_synced(&self, last_token: u32, k: usize) -> Option<(Vec<u32>, usize)> {
+        let hlen = self.tokens.len();
+        if k == 0 || hlen + 1 < self.min_match {
+            return None;
+        }
+        // Fast O(min_match) negative check: a suffix automaton recognizes all
+        // substrings of `self.tokens`, so if the shortest required suffix
+        // ending with `last_token` has no path from root, no longer suffix can
+        // exist either.
+        let min_prefix = self.min_match - 1;
+        let mut st = 0usize;
+        for &tok in &self.tokens[hlen - min_prefix..] {
+            st = *self.states[st].next.get(&tok)?;
+        }
+        st = *self.states[st].next.get(&last_token)?;
+        let mut best: (usize, usize) = (self.min_match, self.states[st].end_pos);
+
+        // Only scan longer suffixes when the minimum match actually exists.
+        let max_len = (hlen + 1).min(MAX_MATCH_SCAN);
+        for len in (self.min_match + 1..=max_len).rev() {
+            let prefix_start = hlen - (len - 1);
+            let mut cur = 0usize;
+            let mut ok = true;
+            for &tok in &self.tokens[prefix_start..] {
+                match self.states[cur].next.get(&tok) {
+                    Some(&nxt) => cur = nxt,
+                    None => {
+                        ok = false;
+                        break;
+                    }
+                }
+            }
+            if ok {
+                if let Some(&nxt) = self.states[cur].next.get(&last_token) {
+                    best = (len, self.states[nxt].end_pos);
+                    break;
+                }
+            }
+        }
+
+        let (match_len, end_pos) = best;
+        let mut drafts = Vec::with_capacity(k);
+        for offset in 1..=k {
+            let idx = end_pos + offset;
+            if idx < hlen {
+                drafts.push(self.tokens[idx]);
+            } else if idx == hlen {
+                drafts.push(last_token);
+            } else {
+                break;
+            }
+        }
+        if drafts.is_empty() {
+            None
+        } else {
+            Some((drafts, match_len))
+        }
+    }
+
+    /// Propose up to `k` draft tokens following an earlier match of the suffix
     /// formed by `history` followed by the unfed token `last_token`.
+    ///
+    /// Does not append `last_token` to the automaton, so repeated calls against
+    /// a growing `history` stay O(1)-amortized instead of rebuilding on the
+    /// next `sync_to`.
     pub fn propose_after(
         &mut self,
         history: &[u32],
@@ -167,73 +237,7 @@ impl SuffixAutomaton {
             return None;
         }
         self.sync_to(history);
-        self.push(last_token);
-        let cur_end = self.tokens.len() - 1;
-        let max_len = self.tokens.len().min(MAX_MATCH_SCAN);
-        let mut best: Option<(usize, usize)> = None;
-
-        for len in (self.min_match..=max_len).rev() {
-            let start = self.tokens.len() - len;
-            let mut st = 0usize;
-            let mut ok = true;
-            for &tok in &self.tokens[start..] {
-                match self.states[st].next.get(&tok) {
-                    Some(&nxt) => st = nxt,
-                    None => {
-                        ok = false;
-                        break;
-                    }
-                }
-            }
-            if !ok {
-                continue;
-            }
-            let end_pos = self.states[st].end_pos;
-            if end_pos < cur_end && end_pos + 1 < self.tokens.len() {
-                best = Some((len, end_pos));
-                break;
-            }
-        }
-
-        let (match_len, end_pos) = match best {
-            Some(pair) => pair,
-            None => {
-                let needle_len = self.min_match;
-                let needle = &self.tokens[self.tokens.len() - needle_len..];
-                let limit = self.tokens.len() - needle_len;
-                let mut found = None;
-                for pos in (0..limit).rev() {
-                    if self.tokens[pos..pos + needle_len] == *needle {
-                        // Extend backwards to measure true suffix match length.
-                        let mut full_len = needle_len;
-                        while full_len < max_len
-                            && pos >= full_len - needle_len + 1
-                            && self.tokens[pos - (full_len - needle_len + 1)]
-                                == self.tokens[self.tokens.len() - full_len - 1]
-                        {
-                            full_len += 1;
-                        }
-                        found = Some((full_len, pos + needle_len - 1));
-                        break;
-                    }
-                }
-                found?
-            }
-        };
-
-        let mut drafts = Vec::with_capacity(k);
-        for offset in 1..=k {
-            let idx = end_pos + offset;
-            if idx >= self.tokens.len() {
-                break;
-            }
-            drafts.push(self.tokens[idx]);
-        }
-        if drafts.is_empty() {
-            None
-        } else {
-            Some((drafts, match_len))
-        }
+        self.propose_after_synced(last_token, k)
     }
 
     /// Propose up to `k` draft tokens following the longest earlier match of
@@ -366,5 +370,19 @@ mod tests {
         let (drafts, match_len) = sam.propose_after(&history, 6, 1).expect("should match 2..6");
         assert!(match_len >= 5, "expected match_len >= 5, got {match_len}");
         assert_eq!(drafts, vec![7]);
+        assert_eq!(sam.len(), history.len());
+    }
+
+    #[test]
+    fn propose_after_does_not_mutate_and_continues_into_last_token() {
+        let mut sam = SuffixAutomaton::new(4);
+        let history = vec![1, 2, 3, 4, 1, 2, 3];
+        sam.sync_to(&history);
+        let (drafts, match_len) = sam.propose_after_synced(4, 4).expect("should match 1..4");
+        assert_eq!(match_len, 4);
+        assert_eq!(drafts, vec![1, 2, 3, 4]);
+        assert_eq!(sam.len(), history.len());
+        assert!(sam.propose_after_synced(99, 4).is_none());
+        assert_eq!(sam.len(), history.len());
     }
 }

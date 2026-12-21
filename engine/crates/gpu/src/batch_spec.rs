@@ -171,8 +171,7 @@ impl BatchSpecState {
                 if slot >= self.histories.len() {
                     return Vec::new();
                 }
-                self.lookups[slot].sync_to(&self.histories[slot]);
-                match self.lookups[slot].propose_after(&self.histories[slot], *last, max_depth) {
+                match self.lookups[slot].propose_after_synced(*last, max_depth) {
                     Some((toks, match_len)) if match_len >= BATCH_SPEC_MIN_MATCH => toks,
                     _ => Vec::new(),
                 }
@@ -181,8 +180,8 @@ impl BatchSpecState {
     }
 
     /// Commit verification results: append each outcome's emitted tokens to its
-    /// slot's history, re-sync that slot's automaton, and fold the outcome's
-    /// accounting into the stats (one step per outcome).
+    /// slot's history, incrementally extend that slot's automaton, and fold the
+    /// outcome's accounting into the stats (one step per outcome).
     pub fn commit_outcomes(&mut self, outcomes: &[BatchSpecOutcome]) {
         for outcome in outcomes {
             let slot = outcome.slot as usize;
@@ -190,7 +189,7 @@ impl BatchSpecState {
                 continue;
             }
             self.histories[slot].extend_from_slice(&outcome.emitted);
-            self.lookups[slot].sync_to(&self.histories[slot]);
+            self.lookups[slot].extend(&outcome.emitted);
             self.stats.steps += 1;
             self.stats.drafted += outcome.drafted;
             self.stats.accepted += outcome.accepted;
