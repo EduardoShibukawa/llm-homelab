@@ -95,26 +95,38 @@ fn blocks_do_not_import_upper_layers() {
 
 #[test]
 fn plan_does_not_import_runtime_or_strategies() {
-    // plan.rs é camada de planos: não consulta runtime nem estratégias.
-    // (Imports em testes de integração ficam fora de src/plan.rs.)
-    let text = src("plan.rs");
-    // Ignora o módulo de testes interno (ele pode usar runtime para smoke tests).
-    let prod = text.split("#[cfg(test)]").next().unwrap_or(&text);
-    for (i, line) in prod.lines().enumerate() {
-        let t = line.trim();
-        if t.starts_with("//") { continue; }
-        for f in [
-            "crate::metal_engine",
-            "crate::verify",
-            "crate::spec::",
-            "crate::prefill",
-            "crate::mtp",
-        ] {
-            assert!(
-                !t.contains(f),
-                "plan.rs:{}: import de camada superior proibido `{f}`: {t}",
-                i + 1
-            );
+    // plan/ é camada de planos: não consulta runtime nem estratégias.
+    let plan_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/plan");
+    let mut files: Vec<String> = fs::read_dir(&plan_dir)
+        .expect("ler src/plan/")
+        .filter_map(|e| e.ok())
+        .filter_map(|e| {
+            let name = e.file_name().to_string_lossy().into_owned();
+            name.ends_with(".rs").then(|| format!("plan/{name}"))
+        })
+        .collect();
+    files.sort();
+    assert!(!files.is_empty(), "nenhum plan/*.rs encontrado");
+    for rel in files {
+        let text = src(&rel);
+        // Ignora o módulo de testes interno (ele pode usar runtime para smoke tests).
+        let prod = text.split("#[cfg(test)]").next().unwrap_or(&text);
+        for (i, line) in prod.lines().enumerate() {
+            let t = line.trim();
+            if t.starts_with("//") { continue; }
+            for f in [
+                "crate::metal_engine",
+                "crate::verify",
+                "crate::spec::",
+                "crate::prefill",
+                "crate::mtp",
+            ] {
+                assert!(
+                    !t.contains(f),
+                    "{rel}:{}: import de camada superior proibido `{f}`: {t}",
+                    i + 1
+                );
+            }
         }
     }
 }

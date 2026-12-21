@@ -16,7 +16,7 @@
 //! `language_model.model.hyper_connection_mixer`.
 //!
 //! Dependência: `blk_top` importa `HcBlock`/`HcWorkspace` da camada inferior
-//! `blk_hc` para o caminho do mixer (sem inject). Esta é uma依赖 de baixo para
+//! `blk_hc` para o caminho do mixer (sem inject). Esta é uma dependência de baixo para
 //! cima: bloco não importa da estratégia de topo.
 //!
 //! O `lm_head` segue o despacho do `quantized_matmul` do MLX 0.32.2
