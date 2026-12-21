@@ -183,7 +183,7 @@ The dominant bottleneck is warm decode in `16K–74K` with `PREFIX_CACHE=exact` 
 ```
 LLMH_BACKEND=metal LLMH_QSA_INDEXER=1
 LLMH_MTP_DEPTH=3 LLMH_MTP_ADAPTIVE=1 LLMH_LOOKUP_DRAFT=1
-LLMH_PREFIX_CACHE=exact LLMH_PREFIX_CACHE_SLOTS=16 LLMH_PREFIX_CACHE_MAX_MB=2048
+LLMH_PREFIX_CACHE=exact LLMH_PREFIX_CACHE_SLOTS=16 LLMH_PREFIX_CACHE_MAX_MB=6144
 LLMH_MAX_QUEUE=32 LLMH_PREFILL_PATH=batched LLMH_KV_DTYPE=bf16
 ```
 
@@ -218,7 +218,21 @@ LLMH_MAX_QUEUE=32 LLMH_PREFILL_PATH=batched LLMH_KV_DTYPE=bf16
 - `bench/run_llmh.py` (20 code tasks, `top_p=0.95, top_k=20`):
   - `T=0.2`: `74.12 → 74.70 tok/s` (`+0.8%`, `18/20`, `avg_out=630`)
   - `T=0.6`: `69.39 → 73.17 tok/s` (`+5.4%`, `18/20`, `avg_out=508`)
-- Remaining non-greedy bottleneck (**S8e**): the draft side (`spec/engine/step.rs:301-322`) still runs `flush_pending_mtp_history()` synchronously plus `3×` `draft_one_logits` (`~3 MB/step` GPU→CPU + `O(V log V)` CPU `shaped_distribution` + `Vec<f64>` allocations).
+- Draft-side fusion (**S8e-1/S8e-2**, `7381c8b`, `10ac70d`): `FastMtp::draft_one_topk` with sparse `draft_probs` (`160 B/draft`) and fused `pending_mtp_history` + `draft_0` in 1 CB raised non-greedy decode to `T=0.2`: **`97.96 tok/s`**, `T=0.6`: **`99.97 tok/s`**.
+- GDN `recurrence → norm+gate` fusion (**S9**, `4d66289`): bit-exact (`max_abs == 0.0`), promoted **default ON** (`LLMH_VERIFY_GDN_FUSE=1`), A/B 3/3 `+1.4%..+1.9%`.
+- Vision acceleration (**S10a/S10b**, `b6c742b`, `f7f512c`): Accelerate `cblas_sgemm` (`1280×800` encode `51–65s → ~4.6s`) + batched `prefill_vision` (`21,025 → 1,350 ms`, `15.6×`). **S10c** (Metal `VisionEncoder::encode`) deferred as low ROI for now.
+
+### 5.6 Post-S8/S9/S10 validation (2026-12-21, AC Power, `:8011`)
+
+Measured against live `serve` (`--no-start`, `LLMH_PREFIX_CACHE_MAX_MB=6144`, `LLMH_VERIFY_GDN_FUSE=1`, `MTP_DEPTH=3`, `BF16` KV):
+
+| Run | Turn 1 | Warm TTFT (med, range) | Warm decode (med, range) | Cache hit | Swap Δ |
+|---|---|---|---|---|---|
+| `post_s10` (`8K→17K`, mixed) | `1.161s / 101.2 tok/s` (warm cache hit `1.0`) | **`2.028s`** (`1.266–2.498s`) | **`95.5 tok/s`** (`91.2–104.2`) | `91.5–94.4%` | `-2,613.1 MB` |
+| `post_s10_32k` (`32K→46K`, mixed) | `55.504s / 98.3 tok/s` (cold, `cached=704`) | **`1.586s`** (`1.479–3.055s`) | **`95.8 tok/s`** (`84.4–108.3`) | `97.5–97.9%` | `+669.8 MB` |
+
+- `greenfield_visual.py --max-rounds 2 --temperature 0.0`: generation ran at `91.8 tok/s` (r1) / `65.6 tok/s` (r2), but both rounds exhausted `8192` tokens inside `reasoning_tokens` (leaving empty HTML); vision critique ran in **`17.76s` (r1) / `20.8s` (r2)** and correctly scored `1/10` with blank/empty-screen issues.
+- Artifacts: `/tmp/bench_coding_agent_post_s10.json`, `/tmp/bench_coding_agent_post_s10_32k.json`, `/tmp/greenfield_pomodoro.meta.json`.
 
 ---
 
