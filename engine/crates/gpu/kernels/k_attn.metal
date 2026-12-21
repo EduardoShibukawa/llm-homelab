@@ -1490,3 +1490,188 @@ kernel void k_qsa_output_gate(
         attn_round_to_bf16(a.w * attn_sigmoid_bf16(g.w))
     );
 }
+
+// ------------------------------------------------------- KV int8 (audit #5)
+//
+// Fatia isolada do cache KV int8 (`LLMH_KV_DTYPE=int8`): apenso contíguo e
+// SDPA densa de token único sobre `int8_t` com expoentes `exp2` por grupo de
+// 32. A aritmética de quantização espelha `gpu::kv_quant` (escala
+// `2^ceil(log2(max_abs / 127))`, limitada a `-126..=126`, unitária quando
+// `max_abs <= 0` ou NaN) e o caminho de leitura espelha
+// `kernels/paged_kv_i8.metal`. Helpers têm prefixo `kvi8_` e os kernels nomes
+// próprios: nada colide com `attn_*` daqui nem com `pkvi8_*`/`k_paged_*_i8`
+// da biblioteca combinada.
+//
+// Layout dos buffers (contíguo, sem paginação):
+//   k_cache / v_cache  : int8_t [cap, kv_heads, head_dim]
+//   k_scales / v_scales: int8_t [cap, kv_heads, head_dim / 32]  (expoente `e`;
+//   o valor real é `q * exp2((float)e)`)
+
+constant constexpr uint KVI8_GROUP = 32u;
+constant constexpr uint KVI8_HEAD_DIM = QSA_HEAD_DIM;
+constant constexpr uint KVI8_DIMS_PER_LANE = 8u;
+
+/// Quantiza um grupo de 32 floats: grava os 32 `int8` em `dst` e o expoente
+/// assinado do grupo em `scale_out`. Espelho de `gpu::kv_quant` e de
+/// `pkvi8_quantize_group` — a mesma escala potência de dois dos dois lados.
+inline void kvi8_quantize_group(device const float* src, device int8_t* dst, device int8_t* scale_out) {
+    float max_abs = 0.0f;
+    #pragma unroll
+    for (uint j = 0u; j < KVI8_GROUP; ++j) {
+        max_abs = fmax(max_abs, fabs(src[j]));
+    }
+
+    int exponent = 0;
+    if (max_abs > 0.0f && max_abs < INFINITY) {
+        // NaN falha na comparação acima e também cai em escala unitária.
+        const int e = (int)ceil(log2(max_abs / 127.0f));
+        exponent = clamp(e, -126, 126);
+    }
+
+    const float inv_scale = exp2((float)(-exponent));
+    *scale_out = (int8_t)exponent;
+
+    #pragma unroll
+    for (uint j = 0u; j < KVI8_GROUP; ++j) {
+        const float scaled = round(src[j] * inv_scale);
+        dst[j] = (int8_t)clamp(scaled, -127.0f, 127.0f);
+    }
+}
+
+/// Anexa `rows` tokens de K/V (F32 `[rows, kv_heads, head_dim]`) no cache
+/// contíguo int8 a partir do token `token0`.
+///
+/// 1 thread por `(row, kv_head, group_idx)`: lê 32 floats de K e de V, calcula
+/// `max_abs` de cada grupo, grava o expoente assinado e os 32 valores
+/// quantizados. Mesma aritmética de `k_paged_kv_append_i8` sem paginação.
+kernel void k_kv_append_i8(
+    device const float*  k_in     [[buffer(0)]],
+    device const float*  v_in     [[buffer(1)]],
+    device int8_t*       k_cache  [[buffer(2)]],
+    device int8_t*       v_cache  [[buffer(3)]],
+    device int8_t*       k_scales [[buffer(4)]],
+    device int8_t*       v_scales [[buffer(5)]],
+    constant uint32_t&   kv_heads [[buffer(6)]],
+    constant uint32_t&   token0   [[buffer(7)]],
+    constant uint32_t&   rows     [[buffer(8)]],
+    constant uint32_t&   groups   [[buffer(9)]],
+    uint gid [[thread_position_in_grid]]) {
+    const uint width_groups = kv_heads * groups;
+    const uint total = rows * width_groups;
+    if (gid >= total) return;
+
+    const uint row = gid / width_groups;
+    const uint rem = gid - row * width_groups;
+    const uint kv_head = rem / groups;
+    const uint group_idx = rem - kv_head * groups;
+
+    const size_t src = size_t(row) * (kv_heads * KVI8_HEAD_DIM)
+                     + size_t(kv_head) * KVI8_HEAD_DIM
+                     + size_t(group_idx) * KVI8_GROUP;
+    const size_t dst = (size_t(token0) + size_t(row)) * (kv_heads * KVI8_HEAD_DIM)
+                     + size_t(kv_head) * KVI8_HEAD_DIM
+                     + size_t(group_idx) * KVI8_GROUP;
+    const size_t scale_dst = ((size_t(token0) + size_t(row)) * kv_heads + kv_head) * groups
+                           + group_idx;
+
+    kvi8_quantize_group(k_in + src, k_cache + dst, k_scales + scale_dst);
+    kvi8_quantize_group(v_in + src, v_cache + dst, v_scales + scale_dst);
+}
+
+/// SDPA densa int8 de token único (`head_dim = 256`, 1 simdgroup / 32 lanes por
+/// cabeça de query). Cada lane cobre 8 dims (`head_dim / 32 = 8` grupos, logo
+/// 4 lanes por grupo de 32): lê seus 8 `int8` de K, multiplica por
+/// `exp2((float)k_scales[...])`, faz o dot com `q_lane` via `simd_sum`, aplica
+/// softmax online e acumula os 8 `int8` de V com `exp2((float)v_scales[...])`.
+/// A saída é F32 arredondado para BF16, como `k_sdpa_vector`. Mesma estrutura
+/// de `k_paged_sdpa_vector_i8` sobre o cache contíguo (sem `page_table`).
+kernel void k_sdpa_vector_i8(
+    device const float*   q        [[buffer(0)]],
+    device const int8_t*  k_cache  [[buffer(1)]],
+    device const int8_t*  v_cache  [[buffer(2)]],
+    device const int8_t*  k_scales [[buffer(3)]],
+    device const int8_t*  v_scales [[buffer(4)]],
+    device float*         out      [[buffer(5)]],
+    constant uint32_t&    heads    [[buffer(6)]],
+    constant uint32_t&    kv_heads [[buffer(7)]],
+    constant uint32_t&    kv_len   [[buffer(8)]],
+    constant float&       scale    [[buffer(9)]],
+    uint tgid [[threadgroup_position_in_grid]],
+    uint lane [[thread_index_in_simdgroup]]) {
+    if (tgid >= heads) return;
+    const uint gqa = heads / kv_heads;
+    const uint kv_head = tgid / gqa;
+    const uint dim0 = lane * KVI8_DIMS_PER_LANE;
+    // 8 dims por lane caem dentro de um único grupo de 32: uma escala por lane por token.
+    const uint groups = KVI8_HEAD_DIM / KVI8_GROUP;
+    const uint group_idx = dim0 / KVI8_GROUP;
+    const uint q_base = tgid * KVI8_HEAD_DIM;
+    const uint kv_offset = kv_head * KVI8_HEAD_DIM + dim0;
+    const uint kv_stride = kv_heads * KVI8_HEAD_DIM;
+    const uint scale_offset = kv_head * groups + group_idx;
+    const uint scale_stride = kv_heads * groups;
+
+    const float4 q0 = *reinterpret_cast<device const float4*>(q + q_base + dim0);
+    const float4 q1 = *reinterpret_cast<device const float4*>(q + q_base + dim0 + 4u);
+    const float q_lane[KVI8_DIMS_PER_LANE] = {
+        scale * q0.x, scale * q0.y, scale * q0.z, scale * q0.w,
+        scale * q1.x, scale * q1.y, scale * q1.z, scale * q1.w,
+    };
+
+    float acc[KVI8_DIMS_PER_LANE] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+    float running_max = -INFINITY;
+    float running_sum = 0.0f;
+
+    for (uint t = 0u; t < kv_len; ++t) {
+        const size_t addr = size_t(t) * kv_stride + kv_offset;
+        const size_t scale_addr = size_t(t) * scale_stride + scale_offset;
+
+        const float k_scale = exp2((float)k_scales[scale_addr]);
+        const char4 k0 = *reinterpret_cast<device const char4*>(k_cache + addr);
+        const char4 k1 = *reinterpret_cast<device const char4*>(k_cache + addr + 4u);
+        float p = 0.0f;
+        p += q_lane[0] * ((float)k0.x * k_scale);
+        p += q_lane[1] * ((float)k0.y * k_scale);
+        p += q_lane[2] * ((float)k0.z * k_scale);
+        p += q_lane[3] * ((float)k0.w * k_scale);
+        p += q_lane[4] * ((float)k1.x * k_scale);
+        p += q_lane[5] * ((float)k1.y * k_scale);
+        p += q_lane[6] * ((float)k1.z * k_scale);
+        p += q_lane[7] * ((float)k1.w * k_scale);
+        const float score = simd_sum(p);
+
+        float weight;
+        if (score > running_max) {
+            const float factor = (running_max > -INFINITY)
+                ? metal::precise::exp(running_max - score)
+                : 0.0f;
+            running_sum *= factor;
+            #pragma unroll
+            for (uint j = 0u; j < KVI8_DIMS_PER_LANE; ++j) acc[j] *= factor;
+            running_max = score;
+            weight = 1.0f;
+        } else {
+            weight = metal::precise::exp(score - running_max);
+        }
+        running_sum += weight;
+
+        const float v_scale = exp2((float)v_scales[scale_addr]);
+        const char4 v0 = *reinterpret_cast<device const char4*>(v_cache + addr);
+        const char4 v1 = *reinterpret_cast<device const char4*>(v_cache + addr + 4u);
+        acc[0] += weight * ((float)v0.x * v_scale);
+        acc[1] += weight * ((float)v0.y * v_scale);
+        acc[2] += weight * ((float)v0.z * v_scale);
+        acc[3] += weight * ((float)v0.w * v_scale);
+        acc[4] += weight * ((float)v1.x * v_scale);
+        acc[5] += weight * ((float)v1.y * v_scale);
+        acc[6] += weight * ((float)v1.z * v_scale);
+        acc[7] += weight * ((float)v1.w * v_scale);
+    }
+
+    const float inv_sum = (running_sum > 0.0f) ? (1.0f / running_sum) : 0.0f;
+    device float* dst = out + q_base + dim0;
+    #pragma unroll
+    for (uint j = 0u; j < KVI8_DIMS_PER_LANE; ++j) {
+        dst[j] = attn_round_to_bf16(acc[j] * inv_sum);
+    }
+}

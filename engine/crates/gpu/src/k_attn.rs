@@ -51,6 +51,10 @@ pub const KERNEL_SPLIT_Q_GATE: &str = "k_split_q_gate";
 pub const KERNEL_ROPE_PARTIAL: &str = "k_rope_partial";
 pub const KERNEL_KV_APPEND: &str = "k_kv_append";
 pub const KERNEL_SDPA_VECTOR: &str = "k_sdpa_vector";
+/// int8 KV (audit #5): apenso contíguo e SDPA densa de token único sobre
+/// `int8_t` + expoentes `exp2` por grupo de 32 (ver [`KvCacheInt8`]).
+pub const KERNEL_KV_APPEND_I8: &str = "k_kv_append_i8";
+pub const KERNEL_SDPA_VECTOR_I8: &str = "k_sdpa_vector_i8";
 pub const KERNEL_SDPA_2PASS: &str = "k_sdpa_vector_2pass_1";
 pub const KERNEL_SDPA_2PASS_COMBINE: &str = "k_sdpa_vector_2pass_2";
 pub const KERNEL_SDPA_UNFUSED: &str = "k_sdpa_unfused";
@@ -163,6 +167,14 @@ fn rope_key() -> PipelineKey {
 
 fn kv_append_key() -> PipelineKey {
     PipelineKey::new(KERNEL_KV_APPEND)
+}
+
+fn kv_append_i8_key() -> PipelineKey {
+    PipelineKey::new(KERNEL_KV_APPEND_I8)
+}
+
+fn sdpa_vector_i8_key() -> PipelineKey {
+    PipelineKey::new(KERNEL_SDPA_VECTOR_I8)
 }
 
 fn sdpa_key(two_pass: bool) -> PipelineKey {
@@ -984,6 +996,251 @@ fn bf16_words_to_f32(words: &[u16]) -> Vec<f32> {
     words.iter().map(|&bits| crate::harness::bf16_to_f32(bits)).collect()
 }
 
+/// Bytes vivos do cache KV int8 (K+V + expoentes por grupo): `1 + 1/32`
+/// byte por valor contra `2` do BF16. Helper `const` para o teste de geometria
+/// rodar sem dispositivo Metal.
+pub const fn kv_int8_bytes(cap: usize, kv_heads: usize, head_dim: usize) -> usize {
+    let values = cap * kv_heads * head_dim;
+    2 * values + 2 * (values / crate::kv_quant::KV_INT8_GROUP)
+}
+
+/// Cache de KV int8 por grupo de 32 ([`crate::kv_quant`]) de uma camada QSA,
+/// dono dos próprios buffers — o bloco de construção int8 do `LLMH_KV_DTYPE=int8`
+/// (audit #5), isolado do caminho BF16 de [`KvCacheGpu`].
+///
+/// Layout: `keys`/`values` em `int8` `[cap, kv_heads, head_dim]` e
+/// `k_scales`/`v_scales` em `int8` `[cap, kv_heads, groups]` guardando o
+/// expoente assinado `e` (o valor real é `q * exp2((float)e)`). A mesma
+/// aritmética vale em CPU ([`crate::kv_quant`]) e GPU (`k_kv_append_i8` /
+/// `k_sdpa_vector_i8` em `k_attn.metal`).
+#[derive(Debug, Clone)]
+pub struct KvCacheInt8 {
+    keys: GpuTensor,
+    values: GpuTensor,
+    k_scales: GpuTensor,
+    v_scales: GpuTensor,
+    kv_heads: usize,
+    head_dim: usize,
+    cap: usize,
+    len: usize,
+    groups: usize,
+}
+
+impl KvCacheInt8 {
+    /// Aloca o cache com `cap` tokens (`head_dim` múltiplo de 32).
+    pub fn new(
+        ctx: &MetalContext,
+        kv_heads: usize,
+        head_dim: usize,
+        cap: usize,
+    ) -> Result<Self> {
+        ensure!(kv_heads > 0 && head_dim > 0, "KvCacheInt8: geometria degenerada");
+        ensure!(
+            head_dim % crate::kv_quant::KV_INT8_GROUP == 0,
+            "KvCacheInt8: head_dim {head_dim} deve ser múltiplo de {}",
+            crate::kv_quant::KV_INT8_GROUP
+        );
+        ensure!(cap > 0, "KvCacheInt8: cap deve ser > 0");
+        let groups = head_dim / crate::kv_quant::KV_INT8_GROUP;
+        let value_bytes = cap
+            .checked_mul(kv_heads)
+            .and_then(|size| size.checked_mul(head_dim))
+            .context("KvCacheInt8: tamanho estoura")?;
+        let scale_bytes = value_bytes / crate::kv_quant::KV_INT8_GROUP;
+        ctx.ensure_buffer_capacity(value_bytes.max(scale_bytes))?;
+        let keys_buffer = ctx.buffer_zeros(value_bytes)?;
+        let values_buffer = ctx.buffer_zeros(value_bytes)?;
+        let k_scales_buffer = ctx.buffer_zeros(scale_bytes)?;
+        let v_scales_buffer = ctx.buffer_zeros(scale_bytes)?;
+        let value_shape = vec![cap, kv_heads, head_dim];
+        let scale_shape = vec![cap, kv_heads, groups];
+        Ok(Self {
+            keys: GpuTensor::detached(
+                "kvcache_i8.keys",
+                "gpu",
+                keys_buffer,
+                0,
+                value_shape.clone(),
+                loader::DType::U8,
+            ),
+            values: GpuTensor::detached(
+                "kvcache_i8.values",
+                "gpu",
+                values_buffer,
+                0,
+                value_shape,
+                loader::DType::U8,
+            ),
+            k_scales: GpuTensor::detached(
+                "kvcache_i8.k_scales",
+                "gpu",
+                k_scales_buffer,
+                0,
+                scale_shape.clone(),
+                loader::DType::U8,
+            ),
+            v_scales: GpuTensor::detached(
+                "kvcache_i8.v_scales",
+                "gpu",
+                v_scales_buffer,
+                0,
+                scale_shape,
+                loader::DType::U8,
+            ),
+            kv_heads,
+            head_dim,
+            cap,
+            len: 0,
+            groups,
+        })
+    }
+
+    /// Cap configurado na construção.
+    pub fn cap(&self) -> usize {
+        self.cap
+    }
+
+    /// Cabeças KV do cache.
+    pub fn kv_heads(&self) -> usize {
+        self.kv_heads
+    }
+
+    /// Dimensão por cabeça (múltiplo de 32).
+    pub fn head_dim(&self) -> usize {
+        self.head_dim
+    }
+
+    /// Grupos de 32 por vetor (`head_dim / 32`).
+    pub fn groups(&self) -> usize {
+        self.groups
+    }
+
+    /// Tokens válidos no cache.
+    pub fn len(&self) -> usize {
+        self.len
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    /// `KvCache::clear`.
+    pub fn clear(&mut self) {
+        self.len = 0;
+    }
+
+    /// `KvCache::truncate`: O(1) no host — só muda o comprimento lógico.
+    pub fn truncate(&mut self, len: usize) -> Result<()> {
+        ensure!(
+            len <= self.len,
+            "KvCacheInt8::truncate: {len} > {} tokens válidos",
+            self.len
+        );
+        self.len = len;
+        Ok(())
+    }
+
+    /// Bytes vivos do cache (K+V + expoentes; sem padding de arena).
+    pub fn byte_size(&self) -> usize {
+        kv_int8_bytes(self.cap, self.kv_heads, self.head_dim)
+    }
+
+    /// Anexa `rows` linhas `[rows, kv_heads, head_dim]` em f32 no cache int8 a
+    /// partir do token `len`. Erro antes do dispatch se não couber.
+    pub fn append(
+        &mut self,
+        rec: &mut Recorder<'_>,
+        k: &BufView,
+        v: &BufView,
+        rows: usize,
+    ) -> Result<()> {
+        ensure!(rows > 0, "KvCacheInt8::append: rows deve ser > 0");
+        let expected = rows * self.kv_heads * self.head_dim;
+        ensure!(
+            k.elements() == expected && v.elements() == expected,
+            "KvCacheInt8::append: k/v com {}/{} elementos, esperado {}",
+            k.elements(),
+            v.elements(),
+            expected
+        );
+        let new_len = self.len.checked_add(rows).context("KvCacheInt8: overflow de tokens")?;
+        ensure!(
+            new_len <= self.cap,
+            "cache KV int8 cheio: {new_len} > {}",
+            self.cap
+        );
+        let threads = rows * self.kv_heads * self.groups;
+        rec.dispatch(
+            &kv_append_i8_key(),
+            &[
+                (k.buffer(), k.offset()),
+                (v.buffer(), v.offset()),
+                (self.keys.buffer(), self.keys.offset),
+                (self.values.buffer(), self.values.offset),
+                (self.k_scales.buffer(), self.k_scales.offset),
+                (self.v_scales.buffer(), self.v_scales.offset),
+            ],
+            &[
+                self.kv_heads as u32,
+                self.len as u32,
+                rows as u32,
+                self.groups as u32,
+            ],
+            6,
+            DispatchShape::linear(threads.div_ceil(256), 256),
+        )?;
+        self.len = new_len;
+        Ok(())
+    }
+
+    /// SDPA densa int8 de token único (`head_dim = 256`, 1 simdgroup por cabeça
+    /// de query): lê todos os `len` tokens do cache, softmax online com as
+    /// escalas `exp2` por grupo e saída f32 arredondada para BF16.
+    pub fn sdpa_vector(
+        &self,
+        rec: &mut Recorder<'_>,
+        q: &BufView,
+        out: &BufView,
+        heads: usize,
+        scale: f32,
+    ) -> Result<()> {
+        ensure!(
+            self.head_dim == QSA_HEAD_DIM,
+            "KvCacheInt8::sdpa_vector: exige head_dim={QSA_HEAD_DIM} (recebeu {})",
+            self.head_dim
+        );
+        ensure!(heads > 0 && heads.is_multiple_of(self.kv_heads), "KvCacheInt8::sdpa_vector: GQA exige heads {heads} múltiplo de kv_heads {}", self.kv_heads);
+        ensure!(self.len > 0, "KvCacheInt8::sdpa_vector: cache vazio");
+        let elements = heads * self.head_dim;
+        ensure!(
+            q.elements() == elements && out.elements() == elements,
+            "KvCacheInt8::sdpa_vector: q/out com {}/{} elementos, esperado {}",
+            q.elements(),
+            out.elements(),
+            elements
+        );
+        rec.dispatch(
+            &sdpa_vector_i8_key(),
+            &[
+                (q.buffer(), q.offset()),
+                (self.keys.buffer(), self.keys.offset),
+                (self.values.buffer(), self.values.offset),
+                (self.k_scales.buffer(), self.k_scales.offset),
+                (self.v_scales.buffer(), self.v_scales.offset),
+                (out.buffer(), out.offset()),
+            ],
+            &[
+                heads as u32,
+                self.kv_heads as u32,
+                self.len as u32,
+                scale.to_bits(),
+            ],
+            6,
+            DispatchShape::linear(heads, 32),
+        )
+    }
+}
+
 fn to_head_major(values: &[f32], tokens: usize, heads: usize, head_dim: usize) -> Vec<f32> {
     let mut output = vec![0.0f32; tokens * heads * head_dim];
     for head in 0..heads {
@@ -1383,7 +1640,9 @@ mod tests {
             KERNEL_SPLIT_Q_GATE,
             KERNEL_ROPE_PARTIAL,
             KERNEL_KV_APPEND,
+            KERNEL_KV_APPEND_I8,
             KERNEL_SDPA_VECTOR,
+            KERNEL_SDPA_VECTOR_I8,
             KERNEL_SDPA_2PASS,
             KERNEL_SDPA_2PASS_COMBINE,
             KERNEL_SDPA_UNFUSED,
@@ -1466,5 +1725,102 @@ mod tests {
         assert_eq!(SDPA_2PASS_BLOCKS, 256);
         // teto de tokens por bloco do 2-pass: 262144 / 256 = 1024 (o denso só usa até 2048)
         assert_eq!(MAX_KV_CAP / SDPA_2PASS_BLOCKS, 1024);
+    }
+
+    #[test]
+    fn kv_cache_int8_geometry_near_half_bf16() {
+        // Aritmética pura (sem dispositivo Metal): 1 B por valor + 1 expoente
+        // por grupo de 32, K e V — `1 + 1/32` byte por valor contra `2` do BF16.
+        let (cap, kv_heads, head_dim) = (DEFAULT_KV_CAP, 2usize, QSA_HEAD_DIM);
+        let values = cap * kv_heads * head_dim;
+        // K+V: 2 bytes por valor no BF16, 1 byte (+1/32 de expoente) no int8.
+        let bf16_bytes = 4 * values;
+        let i8_bytes = kv_int8_bytes(cap, kv_heads, head_dim);
+        assert_eq!(i8_bytes, bf16_bytes / 2 + bf16_bytes / 64);
+        assert!(i8_bytes < bf16_bytes);
+        let ratio = i8_bytes as f64 / bf16_bytes as f64;
+        assert!(ratio < 0.55, "int8/bf16 = {ratio}");
+        assert!((ratio - (1.0 + 1.0 / 32.0) / 2.0).abs() < 1e-9, "ratio={ratio}");
+        // Geometria de grupos: head_dim/32 expoentes por vetor.
+        assert_eq!(head_dim / crate::kv_quant::KV_INT8_GROUP, 8);
+    }
+
+    #[test]
+    #[ignore = "GPU parity test; run under lockf when GPU is idle"]
+    fn gpu_kv_cache_int8_matches_bf16() {
+        let ctx = MetalContext::new().expect("metal context");
+        let pipelines = pipeline_cache(&ctx).expect("compile k_attn.metal");
+
+        let heads = 16usize;
+        let kv_heads = 2usize;
+        let head_dim = QSA_HEAD_DIM;
+        let n_tokens = 64usize;
+        let scale = QSA_ATTENTION_SCALE;
+
+        let mut arena = Arena::new(&ctx.device);
+        let mut bf16_cache = KvCacheGpu::new(&ctx, kv_heads, head_dim, n_tokens).unwrap();
+        let mut i8_cache = KvCacheInt8::new(&ctx, kv_heads, head_dim, n_tokens).unwrap();
+
+        let mut k_data = vec![0.0f32; n_tokens * kv_heads * head_dim];
+        let mut v_data = vec![0.0f32; n_tokens * kv_heads * head_dim];
+        let mut q_data = vec![0.0f32; heads * head_dim];
+        for (i, x) in k_data.iter_mut().enumerate() {
+            *x = (((i * 37 + 13) % 97) as f32 - 48.0) * 0.02;
+        }
+        for (i, x) in v_data.iter_mut().enumerate() {
+            *x = (((i * 53 + 7) % 89) as f32 - 44.0) * 0.02;
+        }
+        for (i, x) in q_data.iter_mut().enumerate() {
+            *x = (((i * 29 + 5) % 83) as f32 - 41.0) * 0.02;
+        }
+
+        let mut k_in = arena.alloc_f32(k_data.len()).unwrap();
+        let mut v_in = arena.alloc_f32(v_data.len()).unwrap();
+        let mut q_in = arena.alloc_f32(q_data.len()).unwrap();
+        let out_bf16 = arena.alloc_f32(heads * head_dim).unwrap();
+        let out_i8 = arena.alloc_f32(heads * head_dim).unwrap();
+        k_in.fill_f32(&k_data);
+        v_in.fill_f32(&v_data);
+        q_in.fill_f32(&q_data);
+
+        // O 1-pass também carrega o scratch em `SdpaArgs` (não o lê).
+        let scratch = TwoPassScratch::new(&mut arena, 1, heads).unwrap();
+
+        {
+            let mut rec = Recorder::new(&ctx, &pipelines);
+            rec.begin_step().unwrap();
+            bf16_cache.append(&mut rec, &k_in, &v_in, n_tokens).unwrap();
+            let args = SdpaArgs {
+                q: &q_in,
+                keys: bf16_cache.keys(),
+                values: bf16_cache.values(),
+                out: &out_bf16,
+                heads,
+                kv_heads,
+                kv_len: n_tokens,
+                pos0: n_tokens - 1,
+                rows: 1,
+                scratch: &scratch,
+            };
+            sdpa_vector(&mut rec, &args).unwrap();
+            rec.commit_and_wait().unwrap();
+        }
+        {
+            let mut rec = Recorder::new(&ctx, &pipelines);
+            rec.begin_step().unwrap();
+            i8_cache.append(&mut rec, &k_in, &v_in, n_tokens).unwrap();
+            i8_cache
+                .sdpa_vector(&mut rec, &q_in, &out_i8, heads, scale)
+                .unwrap();
+            rec.commit_and_wait().unwrap();
+        }
+
+        let (max_abs, rel_l2) =
+            crate::kv_quant::max_abs_and_rel_l2(&out_bf16.as_f32(), &out_i8.as_f32());
+        println!("gpu_kv_cache_int8_matches_bf16: max_abs={max_abs} rel_l2={rel_l2}");
+        assert!(
+            rel_l2 < 0.03,
+            "int8 KV sai longe do BF16: max_abs={max_abs} rel_l2={rel_l2}"
+        );
     }
 }
