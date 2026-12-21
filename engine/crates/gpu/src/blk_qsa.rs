@@ -44,6 +44,7 @@ use crate::k_attn::{
     QSA_Q_STREAM, TwoPassScratch, UnfusedArgs, split_q_gate, qsa_output_gate,
     rope_partial, sdpa, sdpa_unfused, sub_f32,
 };
+use crate::k_attn::KvCacheInt8;
 use crate::k_elem::{RMS_NORM_EPS as NORM_EPS, rms_norm_row};
 use crate::k_qmv::Qmat;
 use crate::pack::GpuPack;
@@ -68,6 +69,9 @@ pub struct BlkQsa {
     q_norm: crate::pack::GpuTensor,
     k_norm: crate::pack::GpuTensor,
     cache: KvCacheGpu,
+    /// Cache KV int8 dual-write (`LLMH_KV_DTYPE=int8`); `None` no caminho
+    /// BF16 padrão.
+    cache_i8: Option<KvCacheInt8>,
     /// Indexer anexado (trilha T-IDX). Sem ele a atenção é densa.
     indexer: Option<IndexerState>,
 }
@@ -129,6 +133,14 @@ impl BlkQsa {
         let k_norm = norm_tensor(pack, &format!("{prefix}.k_norm.weight"))?;
         let cache = KvCacheGpu::new(ctx, NUM_KV_HEADS, HEAD_DIM, kv_cap)
             .with_context(|| format!("{prefix}: cache KV de {kv_cap} tokens"))?;
+        let cache_i8 = if crate::config::kv_dtype() == crate::config::KvDtype::Int8 {
+            Some(
+                KvCacheInt8::new(ctx, NUM_KV_HEADS, HEAD_DIM, kv_cap)
+                    .with_context(|| format!("{prefix}: cache KV int8 de {kv_cap} tokens"))?,
+            )
+        } else {
+            None
+        };
         Ok(Self {
             layer,
             prefix,
@@ -139,6 +151,7 @@ impl BlkQsa {
             q_norm,
             k_norm,
             cache,
+            cache_i8,
             indexer: None,
         })
     }
@@ -377,15 +390,31 @@ impl BlkQsa {
         &mut self.cache
     }
 
+    /// Cache KV int8 (`LLMH_KV_DTYPE=int8`); `None` no caminho BF16 padrão.
+    pub fn cache_i8(&self) -> Option<&KvCacheInt8> {
+        self.cache_i8.as_ref()
+    }
+
+    /// Cache KV int8 mutável (restauração de snapshot / `set_len`).
+    pub fn cache_i8_mut(&mut self) -> Option<&mut KvCacheInt8> {
+        self.cache_i8.as_mut()
+    }
+
     /// `truncate(len)` do cache (O(1)); usado pelo rollback da V14.
     pub fn truncate(&mut self, len: usize) -> Result<()> {
         self.sync_indexer(len);
+        if let Some(ci8) = self.cache_i8.as_mut() {
+            ci8.truncate(len)?;
+        }
         self.cache.truncate(len)
     }
 
     /// Zera o cache da camada.
     pub fn reset(&mut self) {
         self.cache.clear();
+        if let Some(ci8) = self.cache_i8.as_mut() {
+            ci8.clear();
+        }
         self.sync_indexer(0);
     }
 
@@ -492,8 +521,11 @@ impl BlkQsa {
         rms_norm_row(rec, &k_raw, Some(&self.k_norm), &k_normed, QSA_HEAD_DIM, NORM_EPS)?;
         rope_partial(rec, &k_normed, &k_post, &tables_view, QSA_KV_HEADS)?;
 
-        // 4. cache de KV (append contíguo, BF16).
+        // 4. cache de KV (append contíguo, BF16; dual-write int8 quando ativo).
         self.cache.append(rec, &k_post, &v, rows)?;
+        if let Some(ci8) = self.cache_i8.as_mut() {
+            ci8.append(rec, &k_post, &v, rows)?;
+        }
         idxm_stage(rec, self.layer, rows, "norm_rope_append")?;
 
         // 5. atenção. Os tensores do cache são clonados (barato: Retained +
@@ -538,7 +570,23 @@ impl BlkQsa {
                 ratio: state.dims.ratio,
             };
             if rows == 1 {
-                k_attn::sdpa_sparse_2pass_opt(rec, &args, &ws.two_pass)?;
+                if let Some(ci8) = self.cache_i8.as_ref() {
+                    k_attn::sdpa_sparse_2pass_i8(
+                        rec,
+                        &q_post,
+                        ci8,
+                        &attended,
+                        state.workspace.ids(),
+                        state.workspace.valid(),
+                        &ws.two_pass,
+                        QSA_HEADS,
+                        rows,
+                        top_k,
+                        state.dims.ratio,
+                    )?;
+                } else {
+                    k_attn::sdpa_sparse_2pass_opt(rec, &args, &ws.two_pass)?;
+                }
             } else {
                 k_attn::sdpa_sparse_gqa(rec, &args)?;
             }
@@ -565,7 +613,21 @@ impl BlkQsa {
                     rows,
                     scratch: &ws.two_pass,
                 };
-                sdpa(rec, &args)?;
+                if rows == 1 {
+                    if let Some(ci8) = self.cache_i8.as_ref() {
+                        ci8.sdpa_vector(
+                            rec,
+                            &q_post,
+                            &attended,
+                            QSA_HEADS,
+                            k_attn::QSA_ATTENTION_SCALE,
+                        )?;
+                    } else {
+                        sdpa(rec, &args)?;
+                    }
+                } else {
+                    sdpa(rec, &args)?;
+                }
             }
             AttnMode::Unfused => {
                 // composição não fundida (q_len > 4): o caminho que o MLX usa

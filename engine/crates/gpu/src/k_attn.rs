@@ -1253,6 +1253,92 @@ impl KvCacheInt8 {
         Ok(())
     }
 
+    /// Sincroniza o comprimento lógico após o caminho de decode/verify,
+    /// validando o cap do cache (mesma checagem de [`KvCacheGpu::set_len`]).
+    pub fn set_len(&mut self, len: usize) -> Result<()> {
+        ensure!(
+            len <= self.cap,
+            "KvCacheInt8::set_len: {len} > cap {}",
+            self.cap
+        );
+        self.len = len;
+        Ok(())
+    }
+
+    /// Restaura um snapshot BF16 bruto (`keys || values`, o layout de
+    /// [`KvCacheGpu::snapshot_kv_bytes`]) re-quantizando cada grupo de 32 para
+    /// o layout int8 do cache (`int8_t` + expoentes `exp2`, ver
+    /// [`crate::kv_quant::quantize_i8_group32`]).
+    pub fn restore_from_bf16_bytes(&mut self, len: usize, bytes: &[u8]) -> Result<()> {
+        ensure!(
+            len <= self.cap,
+            "KvCacheInt8::restore_from_bf16_bytes: {len} > cap {}",
+            self.cap
+        );
+        let words = len
+            .checked_mul(self.kv_heads)
+            .and_then(|size| size.checked_mul(self.head_dim))
+            .context("KvCacheInt8::restore_from_bf16_bytes: tamanho estoura")?;
+        let half_bytes = words * std::mem::size_of::<u16>();
+        ensure!(
+            bytes.len() == half_bytes * 2,
+            "KvCacheInt8::restore_from_bf16_bytes: expected {} bytes for len {len}, got {}",
+            half_bytes * 2,
+            bytes.len()
+        );
+        if len == 0 {
+            self.len = 0;
+            return Ok(());
+        }
+        // Metades `keys`/`values` BF16 -> f32 (`bf16 as u32 << 16`).
+        let decode_half = |src: &[u8]| -> Vec<f32> {
+            src.chunks_exact(2)
+                .map(|pair| {
+                    let bits = u16::from_le_bytes([pair[0], pair[1]]);
+                    f32::from_bits((bits as u32) << 16)
+                })
+                .collect()
+        };
+        let k_f32 = decode_half(&bytes[..half_bytes]);
+        let v_f32 = decode_half(&bytes[half_bytes..]);
+        // `head_dim` é múltiplo de 32 e o layout é `[token, kv_head, head_dim]`,
+        // então um único quantize cobre todos os grupos de 32 na ordem exata do
+        // buffer `[cap, kv_heads, groups]`.
+        let (k_quants, k_scales) = crate::kv_quant::quantize_i8_group32(&k_f32);
+        let (v_quants, v_scales) = crate::kv_quant::quantize_i8_group32(&v_f32);
+        let k_ptr = self.keys.buffer.contents().as_ptr() as *mut u8;
+        let v_ptr = self.values.buffer.contents().as_ptr() as *mut u8;
+        let ks_ptr = self.k_scales.buffer.contents().as_ptr() as *mut u8;
+        let vs_ptr = self.v_scales.buffer.contents().as_ptr() as *mut u8;
+        // SAFETY: acesso exclusivo via `&mut self`; os buffers compartilhados
+        // guardam `cap` tokens e `len <= cap`, então os slices `words` /
+        // `words / 32` cabem em cada tensor.
+        unsafe {
+            std::ptr::copy_nonoverlapping(
+                k_quants.as_ptr().cast::<u8>(),
+                k_ptr.add(self.keys.offset),
+                words,
+            );
+            std::ptr::copy_nonoverlapping(
+                v_quants.as_ptr().cast::<u8>(),
+                v_ptr.add(self.values.offset),
+                words,
+            );
+            std::ptr::copy_nonoverlapping(
+                k_scales.as_ptr().cast::<u8>(),
+                ks_ptr.add(self.k_scales.offset),
+                k_scales.len(),
+            );
+            std::ptr::copy_nonoverlapping(
+                v_scales.as_ptr().cast::<u8>(),
+                vs_ptr.add(self.v_scales.offset),
+                v_scales.len(),
+            );
+        }
+        self.len = len;
+        Ok(())
+    }
+
     /// Bytes vivos do cache (K+V + expoentes; sem padding de arena).
     pub fn byte_size(&self) -> usize {
         kv_int8_bytes(self.cap, self.kv_heads, self.head_dim)

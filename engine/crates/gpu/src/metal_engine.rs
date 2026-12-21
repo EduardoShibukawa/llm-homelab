@@ -317,7 +317,7 @@ impl MetalEngine {
         let prefill_cfg = crate::prefill::PrefillConfig::from_env();
         let kv_dtype = crate::config::kv_dtype();
         if kv_dtype == crate::config::KvDtype::Int8 {
-            eprintln!("warn: LLMH_KV_DTYPE=int8 requested but KV int8 kernels are not wired yet; using bf16 (quality gate required before enabling).");
+            eprintln!("info: LLMH_KV_DTYPE=int8 enabled for single-request BlkQsa (KvCacheInt8 + sdpa_sparse_2pass_i8/sdpa_vector; eager decode, DecodePlan bypassed).");
         }
         let is_hf_qwen35 = is_hf_qwen35_moe(&config);
         let text = config
@@ -465,36 +465,40 @@ impl MetalEngine {
             top_cand_idx: arena.alloc(fused_chunks, ElementType::U32)?,
         };
 
-        let plan = Some(
-            build_decode_plan(
-                &ctx,
-                &pipelines,
-                cpu_pack_ref,
-                &mut layers,
-                &mut arena,
-                &mut scratch_arena,
-                &token,
-                &token_slot1,
-                &embedded,
-                &hyper,
-                &block_out,
-                &hc_workspace,
-                &hc_outputs,
-                &gdn_workspace,
-                &qsa_workspace,
-                &rope_slot1,
-                &mut moe_workspace,
-                &embed_weight,
-                &embed_scales,
-                &embed_biases,
-                &top,
-                &top_outputs,
-                &argmax,
-                FusionConfig::all_enabled(),
-                fusion_scratch,
+        let plan = if kv_dtype == crate::config::KvDtype::Int8 {
+            None
+        } else {
+            Some(
+                build_decode_plan(
+                    &ctx,
+                    &pipelines,
+                    cpu_pack_ref,
+                    &mut layers,
+                    &mut arena,
+                    &mut scratch_arena,
+                    &token,
+                    &token_slot1,
+                    &embedded,
+                    &hyper,
+                    &block_out,
+                    &hc_workspace,
+                    &hc_outputs,
+                    &gdn_workspace,
+                    &qsa_workspace,
+                    &rope_slot1,
+                    &mut moe_workspace,
+                    &embed_weight,
+                    &embed_scales,
+                    &embed_biases,
+                    &top,
+                    &top_outputs,
+                    &argmax,
+                    FusionConfig::all_enabled(),
+                    fusion_scratch,
+                )
+                .context("build pre-resolved DecodePlan")?,
             )
-            .context("build pre-resolved DecodePlan")?,
-        );
+        };
 
         crate::prefill::idxr::apply_config(&prefill_cfg);
         crate::prefill::idxn::apply_config();
@@ -524,7 +528,7 @@ impl MetalEngine {
             top,
             top_outputs,
             argmax,
-            encode_mode: if llmh_debug_enabled() {
+            encode_mode: if llmh_debug_enabled() || kv_dtype == crate::config::KvDtype::Int8 {
                 EncodeMode::LegacySerial
             } else {
                 EncodeMode::PlanConcurrent
@@ -1126,6 +1130,9 @@ impl MetalEngine {
                 let item = self.layers.get_mut(*layer).context("qsa layer")?;
                 if let Attention::Qsa(block) = &mut item.attention {
                     block.cache_mut().restore_kv_bytes(len, bytes)?;
+                    if let Some(ci8) = block.cache_i8_mut() {
+                        ci8.restore_from_bf16_bytes(len, bytes)?;
+                    }
                     block.sync_indexer(len);
                 }
             }
@@ -1142,6 +1149,9 @@ impl MetalEngine {
                 let item = self.layers.get_mut(*layer).context("qsa layer")?;
                 if let Attention::Qsa(block) = &mut item.attention {
                     let _ = block.cache_mut().set_len(*len);
+                    if let Some(ci8) = block.cache_i8_mut() {
+                        let _ = ci8.set_len(*len);
+                    }
                     block.sync_indexer(*len);
                 }
             }
@@ -2561,6 +2571,9 @@ impl MetalEngine {
         for layer in &mut self.layers {
             if let Attention::Qsa(block) = &mut layer.attention {
                 block.cache_mut().set_len(base_pos + rows)?;
+                if let Some(ci8) = block.cache_i8_mut() {
+                    ci8.set_len(base_pos + rows)?;
+                }
                 // IDXg: o verify esparso gravou as chaves cruas do indexer
                 // nas linhas `base_pos..base_pos+rows`; o `commit` recua.
                 block.sync_indexer(base_pos + rows);
@@ -2729,6 +2742,13 @@ impl MetalEngine {
         for layer in &mut self.layers {
             if let Attention::Qsa(block) = &mut layer.attention {
                 let _ = block.cache_mut().set_len(len);
+                if block.cache_i8().is_some_and(|ci8| ci8.len() != len) {
+                    if let Ok(bytes) = block.cache().snapshot_kv_bytes(len) {
+                        if let Some(ci8) = block.cache_i8_mut() {
+                            let _ = ci8.restore_from_bf16_bytes(len, &bytes);
+                        }
+                    }
+                }
                 block.sync_indexer(len);
             }
         }
