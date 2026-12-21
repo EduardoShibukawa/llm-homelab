@@ -153,7 +153,7 @@ Análise de 10 sessões reais usando `llmh` (8 no `pi`, 2 no `opencode`):
 | [x] | **S8e-2** | Fundir `pending_mtp_history` + `draft_0` + `topk_rows` em 1 CB (`T>0`) | `10ac70d` | Worker local **`ctx_408f8ae17c8e` (`pi/llmh`, ~4.5m)**; `T=0.2`: **`97.96`**, `T=0.6`: **`99.97 tok/s`** (`accept_host_ms` `0.54–0.59ms`) |
 | [x] | **S9** | Fusão GDN `recurrence → norm+gate` (opt-in `LLMH_VERIFY_GDN_FUSE=1`) | `bfd1ac8`, `4e7cc47` | Worker local **`ctx_ef4d28491ca1` (`pi/llmh`)**; paridade GPU **`max_abs==0.0` (`0.07s`)**; **`OUTPUT_BIT_IDENTICAL=True`**; A/B 3/3: **`+1.4%..+1.9%` (`121.2→123.1`, `114.2→116.2`, `113.1→114.7 tok/s`), `verify_ms -52..-92ms`** |
 | [ ] | **S10** | Portar `vision.rs` (CPU `f32`, `51–65s/img`) para Metal | — | Meta: `<2s/img` em `1280×800` no `greenfield_visual.py` |
-| [ ] | **S3-q** | `quality_gate.py` teacher-forced `kl_mean` no `u8 group-16` (`LLMH_KV_DTYPE=int8`) | — | Meta: `kl_mean <= 0.005` antes de promover para sessões longas |
+| [x] | **S3-q** | `quality_gate.py` teacher-forced `kl_mean` no `u8 group-16` (`LLMH_KV_DTYPE=int8`) | *measured* | `top1_exact=97.78%` (`441/451`), `nll_delta=+0.00067`, `kl_median=8.7e-5`, **`kl_mean=0.0135` (`>0.005`, FAIL)** → manter **`bf16` default**, `u8` opt-in p/ capacidade |
 
 ---
 
