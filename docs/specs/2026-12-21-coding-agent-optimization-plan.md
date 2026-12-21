@@ -152,7 +152,8 @@ Análise de 10 sessões reais usando `llmh` (8 no `pi`, 2 no `opencode`):
 | [x] | **S8e-1** | Draft não-greedy com GPU `topk_rows` + `draft_probs` esparso (`Vec<(usize, f64)>`) + `shaped_distribution_from_topk` | `7381c8b` | Worker local **`ctx_6df2662affd2` (`pi/llmh`)**, 5 arq. `+451/-62`, `gpu --lib` **157/157**, `server --lib` **16/16** |
 | [x] | **S8e-2** | Fundir `pending_mtp_history` + `draft_0` + `topk_rows` em 1 CB (`T>0`) | `10ac70d` | Worker local **`ctx_408f8ae17c8e` (`pi/llmh`, ~4.5m)**; `T=0.2`: **`97.96`**, `T=0.6`: **`99.97 tok/s`** (`accept_host_ms` `0.54–0.59ms`) |
 | [x] | **S9** | Fusão GDN `recurrence → norm+gate` (opt-in `LLMH_VERIFY_GDN_FUSE=1`) | `bfd1ac8`, `4e7cc47` | Worker local **`ctx_ef4d28491ca1` (`pi/llmh`)**; paridade GPU **`max_abs==0.0` (`0.07s`)**; **`OUTPUT_BIT_IDENTICAL=True`**; A/B 3/3: **`+1.4%..+1.9%` (`121.2→123.1`, `114.2→116.2`, `113.1→114.7 tok/s`), `verify_ms -52..-92ms`** |
-| [ ] | **S10** | Portar `vision.rs` (CPU `f32`, `51–65s/img`) para Metal | — | Meta: `<2s/img` em `1280×800` no `greenfield_visual.py` |
+| [x] | **S10a** | Acelerar `VisionEncoder::attn` com Accelerate `cblas_sgemm` (`vision.rs`) | `b6c742b` | Worker local **`ctx_fdf4eb7a4276` (`pi/llmh`, ~3.5m)**; `model --lib vision` **7/7**; `1280×800` encode **`51–65s → ~5.1s` (`~10×`!)** (lazy load `1.26s`) |
+| [ ] | **S10b** | Otimizar `prefill_vision` (`21.0s` p/ `1,043` tok vs `0.8s` texto!) | — | Usar prefill em lote (hoje `vision_prefill_ms=21,025ms` domina o wall-time `27.7s`!) |
 | [x] | **S3-q** | `quality_gate.py` teacher-forced `kl_mean` no `u8 group-16` (`LLMH_KV_DTYPE=int8`) | *measured* | `top1_exact=97.78%` (`441/451`), `nll_delta=+0.00067`, `kl_median=8.7e-5`, **`kl_mean=0.0135` (`>0.005`, FAIL)** → manter **`bf16` default**, `u8` opt-in p/ capacidade |
 
 ---
