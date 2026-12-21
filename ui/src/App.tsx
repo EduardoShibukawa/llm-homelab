@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BenchmarksTab } from "./BenchmarksTab";
+import { ConfigTab } from "./ConfigTab";
 import { fmt, fmtMb } from "./format";
 import { PlaygroundTab } from "./PlaygroundTab";
 import { SessionsTab } from "./SessionsTab";
@@ -13,7 +14,7 @@ const POLL_MS = 3000;
 
 type LogFilter = "all" | "spec_prof" | "ttft_prof" | "aviso" | "erro";
 type ControlAction = "start" | "stop" | "restart";
-type Tab = "overview" | "playground" | "sessions" | "benchmarks" | "visual";
+type Tab = "overview" | "playground" | "sessions" | "benchmarks" | "visual" | "config";
 
 const EMPTY_SNAPSHOT: MetricsSnapshot = {
   spec: [],
@@ -43,6 +44,7 @@ const TABS: { id: Tab; label: string }[] = [
   { id: "sessions", label: "Sessões" },
   { id: "benchmarks", label: "Benchmarks" },
   { id: "visual", label: "Visual" },
+  { id: "config", label: "Config" },
 ];
 
 function matchesFilter(line: string, filter: LogFilter): boolean {
@@ -355,6 +357,7 @@ export default function App() {
       {tab === "sessions" && <SessionsTab />}
       {tab === "benchmarks" && <BenchmarksTab />}
       {tab === "visual" && <VisualTab />}
+      {tab === "config" && <ConfigTab />}
     </div>
   );
 }

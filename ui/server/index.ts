@@ -22,7 +22,9 @@ import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
 import { isWithin, resolveArtifact } from "./artifacts";
 import { summarizeBenchmarkFile, type BenchRow } from "./benchmarks";
+import { parseEngineConfig } from "./config";
 import { parseEngineMetrics } from "./engine";
+import { mapMessages } from "./messages";
 import { MetricsCollector } from "./metrics";
 import {
   buildPlaygroundPayload,
@@ -201,6 +203,51 @@ app.get("/api/sessions", async (c) => {
     });
   } catch {
     return c.json({ ok: false, sessions: [], total: 0, error: "agentsview offline" });
+  }
+});
+
+// Active LLMH_* config flags proxied from the engine (:8011/config).
+app.get("/api/config", async (c) => {
+  try {
+    const res = await fetch(`${ENGINE_BASE}/config`, {
+      signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS),
+    });
+    if (!res.ok) return c.json({ ok: false, config: null });
+    const config = parseEngineConfig(await res.json());
+    return c.json({ ok: config !== null, config });
+  } catch {
+    return c.json({ ok: false, config: null });
+  }
+});
+
+// Transcript for one session, proxied from agentsview (:8080).
+app.get("/api/sessions/:id/messages", async (c) => {
+  const id = c.req.param("id");
+  try {
+    const url = new URL(
+      `${AGENTSVIEW_BASE}/api/v1/sessions/${encodeURIComponent(id)}/messages`,
+    );
+    const res = await fetch(url, {
+      signal: AbortSignal.timeout(AGENTSVIEW_TIMEOUT_MS),
+    });
+    if (!res.ok) {
+      return c.json({
+        ok: false,
+        messages: [],
+        error: `agentsview ${res.status}`,
+      });
+    }
+    const messages = mapMessages(await res.json());
+    if (messages === null) {
+      return c.json({
+        ok: false,
+        messages: [],
+        error: "unexpected agentsview payload",
+      });
+    }
+    return c.json({ ok: true, messages });
+  } catch {
+    return c.json({ ok: false, messages: [], error: "agentsview offline" });
   }
 });
 
