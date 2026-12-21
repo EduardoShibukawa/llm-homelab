@@ -263,6 +263,11 @@ impl LookupPolicy {
     /// Steps between forced lookup probes while the draft is suppressed.
     const PROBE_EVERY: usize = 16;
 
+    /// Snapshot for tests/logs.
+    pub fn debug_snapshot(&self) -> (f64, f64, usize) {
+        (self.accept_ema, self.cost_ema_s, self.obs)
+    }
+
     /// Whether a lookup draft of `lookup_k` tokens may run this step.
     ///
     /// `mtp_rate` is the best warmed-up MTP rate in tokens/second
