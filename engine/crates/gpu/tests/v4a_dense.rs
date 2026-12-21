@@ -335,7 +335,7 @@ fn main_test(repetition: usize) -> Result<RunMeasurement> {
             let x_values = repeat_rows(&source, source_rows, case.k, rows);
             let mut x_view = arena.alloc_f32(rows * case.k)?;
             x_view.fill_f32(&x_values);
-            let mut y_view = arena.alloc_f32(rows * out)?;
+            let y_view = arena.alloc_f32(rows * out)?;
             recorder.begin_step()?;
             let kernel = k_dense::matmul(&mut recorder, &x_view, weight, &y_view, rows)?;
             recorder.commit_and_wait()?;
@@ -459,7 +459,7 @@ fn main_test(repetition: usize) -> Result<RunMeasurement> {
     let source_up = load_source(&dumps, X_WIDENED, 256, 0)?;
     let mut x_up = arena.alloc_f32(up_input)?;
     x_up.fill_f32(&source_up[..up_input]);
-    let mut y_up = arena.alloc_f32(up_out)?;
+    let y_up = arena.alloc_f32(up_out)?;
     // Uma fatia de saída para toda a cadeia: o valor não interessa (o teste
     // cronometra), e todos os dispatches leem pesos distintos.
     let mut chain_out = arena.alloc_f32(up_out)?;

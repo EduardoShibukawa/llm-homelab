@@ -23,7 +23,7 @@ fn hf_config_and_pack_load_smoke() {
     let names = pack.tensor_names();
     assert!(names.len() > 100, "expected many tensors, got {}", names.len());
     // HF name fallback: asking for pack-style name should resolve
-    let (f, m) = pack.tensor("language_model.model.layers.0.linear_attn.in_proj_qkv.weight")
+    let (_f, m) = pack.tensor("language_model.model.layers.0.linear_attn.in_proj_qkv.weight")
         .expect("layer0 in_proj_qkv weight via fallback name");
     eprintln!("tensor found: dtype={:?} shape={:?}", m.dtype, m.shape);
     assert_eq!(m.shape, vec![8192, 2048]);
@@ -38,13 +38,13 @@ fn hf_config_and_pack_load_smoke() {
     // 4) minimal "generate" smoke: pick argmax of a tiny BF16 matvec on CPU (no full model)
     // Read one row of lm_head-like projection: use embed_tokens row for token 0 as a vector,
     // dot with gate weight first row as a toy score -> deterministic "next token" selection.
-    let (ef, em) = pack.tensor("model.language_model.embed_tokens.weight").expect("embed_tokens");
+    let (ef, _em) = pack.tensor("model.language_model.embed_tokens.weight").expect("embed_tokens");
     let emb = ef.view_bytes("model.language_model.embed_tokens.weight").expect("embed bytes");
     // BF16 decode first hidden vector
     let mut v = vec![0f32; 2048];
     for i in 0..2048 { let b = u16::from_le_bytes([emb[i*2], emb[i*2+1]]); v[i] = f32::from_bits((b as u32) << 16); }
     // dot with gate weight rows to produce 256 logits, argmax = "generated token"
-    let (gf, gm) = pack.tensor("model.language_model.layers.0.mlp.gate.weight").unwrap();
+    let (gf, _gm) = pack.tensor("model.language_model.layers.0.mlp.gate.weight").unwrap();
     let gw = gf.view_bytes("model.language_model.layers.0.mlp.gate.weight").unwrap();
     let mut best = (0usize, f32::NEG_INFINITY);
     for r in 0..256usize {

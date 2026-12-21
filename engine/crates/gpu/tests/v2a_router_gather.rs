@@ -874,7 +874,7 @@ fn main_test(
 ) -> Result<RunMeasurement> {
     let started = Instant::now();
     let pack_dir = pack_path()?;
-    let dumps = dumps_path()?;
+    let _dumps = dumps_path()?;
     ensure!(
         pack_dir.exists(),
         "pack não encontrado em {} (LLMH_PACK): rode a V0a primeiro",
@@ -1845,7 +1845,7 @@ fn synthetic_gather_qmv_matches_the_cpu_oracle() {
             x_view.fill_f32(&x);
             let mut idx_view = arena.alloc(indices.len(), ElementType::U32)?;
             fill_indices(&mut idx_view, &indices);
-            let mut y_view = arena.alloc_f32(indices.len() * mat.out)?;
+            let y_view = arena.alloc_f32(indices.len() * mat.out)?;
             let mut recorder = Recorder::new(&ctx, &pipelines);
             recorder.begin_step()?;
             gather_qmv(&mut recorder, &mat, &x_view, &idx_view, &y_view, indices.len())?;
@@ -1878,7 +1878,7 @@ fn synthetic_gather_qmv_matches_the_cpu_oracle() {
             fill_indices(&mut bad_idx, &[spec.experts as u32 + 7]);
             let mut bad_x = arena.alloc_f32(spec.k)?;
             bad_x.fill_f32(&x[..spec.k]);
-            let mut bad_y = arena.alloc_f32(mat.out)?;
+            let bad_y = arena.alloc_f32(mat.out)?;
             recorder.begin_step()?;
             gather_qmv(&mut recorder, &mat, &bad_x, &bad_idx, &bad_y, 1)?;
             recorder.commit_and_wait()?;

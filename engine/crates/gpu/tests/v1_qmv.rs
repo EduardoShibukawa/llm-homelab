@@ -361,7 +361,7 @@ fn main_test(repetition: usize) -> Result<RunMeasurement> {
         );
         let mut x_view = arena.alloc_f32(mat.input)?;
         x_view.fill_f32(&x_row);
-        let mut y_view = arena.alloc_f32(mat.out)?;
+        let y_view = arena.alloc_f32(mat.out)?;
 
         // aquecimento: a primeira chamada de cada kernel paga a compilação do
         // MTLComputePipelineState (e o pack ainda pode estar frio no cache)
@@ -438,8 +438,8 @@ fn main_test(repetition: usize) -> Result<RunMeasurement> {
     let lm_x = dump_row(&dumps.join("P3/global_prefill_final_mixed.npy"), 0, lm.input)?;
     let mut lm_x_view = arena.alloc_f32(lm.input)?;
     lm_x_view.fill_f32(&lm_x);
-    let mut lm_y_a = arena.alloc_f32(lm.out)?;
-    let mut lm_y_b = arena.alloc_f32(lm.out)?;
+    let lm_y_a = arena.alloc_f32(lm.out)?;
+    let lm_y_b = arena.alloc_f32(lm.out)?;
     let lm_bytes = lm.bytes_per_dispatch() as u64;
 
     // determinismo: mesma entrada, buffers de saída distintos

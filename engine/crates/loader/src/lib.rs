@@ -334,28 +334,14 @@ mod manifest_validation_tests {
     #[derive(Debug, Deserialize)]
     struct ManifestEntry {
         name: String,
-        file: String,
         kind: String,
-        role: String,
-        #[serde(default)]
-        layer: Option<usize>,
         dtype: DType,
         shape: Vec<usize>,
         data_offsets: [usize; 2],
-        bits: u8,
-        group_size: usize,
-        #[serde(default)]
-        load_transform: String,
-        source_container: String,
     }
 
     #[derive(Debug, Deserialize)]
     struct Manifest {
-        pack: String,
-        resolved_sha: String,
-        total_tensors: usize,
-        by_kind: HashMap<String, usize>,
-        by_role: HashMap<String, usize>,
         entries: Vec<ManifestEntry>,
     }
 
@@ -413,7 +399,7 @@ mod manifest_validation_tests {
             if entry.kind == "vision" {
                 continue;
             }
-            let (file, meta) = match pack.tensor(&entry.name) {
+            let (_file, meta) = match pack.tensor(&entry.name) {
                 Some(t) => t,
                 None => {
                     missing.push(entry.name.clone());

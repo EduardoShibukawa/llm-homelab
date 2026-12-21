@@ -577,7 +577,7 @@ fn decode_paired() -> Result<()> {
                 tb = forced[0];
             }
             for pos in 0..tokens {
-                let mut step = |side: &mut Side, tok: u32| -> Result<(f64, u32)> {
+                let step = |side: &mut Side, tok: u32| -> Result<(f64, u32)> {
                     let trunk = side.engine.trunk_mut();
                     let logits = trunk.decode(tok)?;
                     Ok((trunk.last_gpu_seconds().unwrap_or(f64::NAN) * 1e3, argmax(&logits)))
@@ -624,7 +624,7 @@ fn decode_paired() -> Result<()> {
         let (mut prod_a, mut prod_b) = (1usize, 1usize);
         let mut pos = 0usize;
         while prod_a < tokens && prod_b < tokens {
-            let mut step = |side: &mut Side, pol: &mut SamplerTokenPolicy, last: u32, prod: usize| -> Result<(f64, usize, Vec<u32>)> {
+            let step = |side: &mut Side, pol: &mut SamplerTokenPolicy, last: u32, prod: usize| -> Result<(f64, usize, Vec<u32>)> {
                 pol.set_max_new_tokens(Some(tokens - prod));
                 let before = side.engine.stats().clone();
                 let toks = side.engine.spec_step(last, pol)?;

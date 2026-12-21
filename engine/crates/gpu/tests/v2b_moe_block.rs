@@ -530,16 +530,6 @@ impl MlxMoe {
     fn execution(&self) -> (Vec<u32>, Vec<f32>) {
         (self.idx_exec.clone(), self.probs_exec.clone())
     }
-
-    /// Ordem pública (descendente por probabilidade, empate pelo maior índice):
-    /// o inverso da ordem de execução, igual a `moe_block::select_topk`.
-    fn public_order(&self) -> Vec<u32> {
-        let mut idx: Vec<u32> = self.idx_exec.iter().rev().copied().collect();
-        // Empate dentro da seleção: na ordem descendente o maior índice vem
-        // primeiro; inverter uma ascensão estável dá exatamente isso.
-        idx.sort_by(|&left, &right| right.cmp(&left));
-        idx
-    }
 }
 
 /// Lê os dumps de decode do MoE de uma camada (`layer_XX_decode_moe_*`).

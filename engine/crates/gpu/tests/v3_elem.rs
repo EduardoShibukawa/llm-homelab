@@ -313,19 +313,6 @@ fn read_rows(path: &Path, width: usize, rows: usize) -> Result<Vec<f32>> {
     Ok(values[..rows * width].to_vec())
 }
 
-/// Preenche um view da arena com `rows` linhas de um `.npy`.
-fn fill_rows(view: &mut BufView, path: &Path, width: usize, rows: usize, label: &str) -> Result<()> {
-    ensure!(
-        view.elements() == rows * width,
-        "{label}: view com {} elementos, esperado {}",
-        view.elements(),
-        rows * width
-    );
-    let values = read_rows(path, width, rows)?;
-    view.fill_f32(&values);
-    Ok(())
-}
-
 /// Copia bytes para um view da arena.
 fn fill_bytes(view: &mut BufView, bytes: &[u8], label: &str) -> Result<()> {
     ensure!(

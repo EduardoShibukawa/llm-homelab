@@ -788,7 +788,7 @@ fn idxn_decode_paired() -> Result<()> {
     let mut csv = fs::File::create(&out)?;
     writeln!(csv, "rep,kind,pos,drafted_a,drafted_b,a_ms,b_ms")?;
     let forced: Vec<u32> = prompt[prompt.len() / 2..prompt.len() / 2 + tokens].to_vec();
-    let mut prefill = |engine: &mut SpecMetalEngine, flags: &str| -> Result<Vec<f32>> {
+    let prefill = |engine: &mut SpecMetalEngine, flags: &str| -> Result<Vec<f32>> {
         set_env("LLMH_IDXN_KERNELS", flags);
         let logits = engine.prefill(&prompt)?;
         set_env("LLMH_IDXN_KERNELS", "all");
@@ -812,7 +812,7 @@ fn idxn_decode_paired() -> Result<()> {
                 tb = forced[0];
             }
             for pos in 0..tokens {
-                let mut step = |e: &mut SpecMetalEngine, tok: u32| -> Result<(f64, u32)> {
+                let step = |e: &mut SpecMetalEngine, tok: u32| -> Result<(f64, u32)> {
                     let trunk = e.trunk_mut();
                     let logits = trunk.decode(tok)?;
                     Ok((trunk.last_gpu_seconds().unwrap_or(f64::NAN) * 1e3, argmax_u32(&logits)))
@@ -858,7 +858,7 @@ fn idxn_decode_paired() -> Result<()> {
         let (mut prod_a, mut prod_b) = (1usize, 1usize);
         let mut pos = 0usize;
         while prod_a < tokens && prod_b < tokens {
-            let mut step = |e: &mut SpecMetalEngine, pol: &mut SamplerTokenPolicy, last: u32, prod: usize| -> Result<(f64, usize, Vec<u32>)> {
+            let step = |e: &mut SpecMetalEngine, pol: &mut SamplerTokenPolicy, last: u32, prod: usize| -> Result<(f64, usize, Vec<u32>)> {
                 pol.set_max_new_tokens(Some(tokens - prod));
                 let before = e.stats().clone();
                 let toks = e.spec_step(last, pol)?;

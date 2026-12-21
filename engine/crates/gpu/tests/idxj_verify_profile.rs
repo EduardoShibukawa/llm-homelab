@@ -559,7 +559,7 @@ fn spec_depth_sweep() -> Result<()> {
     let mut engine = SpecMetalEngine::open(&pack, 2)?;
     for spec in prompts.split(',').filter(|s| !s.is_empty()) {
         let (label, prompt) = load_prompt_path(spec)?;
-        let mut run = |engine: &mut SpecMetalEngine, depth: usize| -> Result<(Vec<u32>, f64, gpu::spec::SpecStats)> {
+        let run = |engine: &mut SpecMetalEngine, depth: usize| -> Result<(Vec<u32>, f64, gpu::spec::SpecStats)> {
             engine.set_depth(depth)?;
             let logits = engine.prefill(&prompt)?;
             engine.reset_stats();

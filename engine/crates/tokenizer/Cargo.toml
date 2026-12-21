@@ -16,3 +16,6 @@ sha2 = "0.10"
 
 [dev-dependencies]
 # tiktoken-rs pode ser adicionado como oráculo diferencial se necessário
+
+[lints]
+workspace = true
