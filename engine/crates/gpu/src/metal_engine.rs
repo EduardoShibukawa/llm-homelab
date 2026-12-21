@@ -317,7 +317,7 @@ impl MetalEngine {
         let prefill_cfg = crate::prefill::PrefillConfig::from_env();
         let kv_dtype = crate::config::kv_dtype();
         if kv_dtype == crate::config::KvDtype::Int8 {
-            eprintln!("info: LLMH_KV_DTYPE=int8 enabled for single-request BlkQsa (KvCacheInt8 + sdpa_sparse_2pass_i8/sdpa_vector; eager decode, DecodePlan bypassed).");
+            eprintln!("info: LLMH_KV_DTYPE=int8 enabled for single-request BlkQsa (KvCacheInt8 + sdpa_sparse_2pass_i8/sdpa_vector; DecodePlan enabled).");
         }
         let is_hf_qwen35 = is_hf_qwen35_moe(&config);
         let text = config
@@ -465,9 +465,9 @@ impl MetalEngine {
             top_cand_idx: arena.alloc(fused_chunks, ElementType::U32)?,
         };
 
-        let plan = if kv_dtype == crate::config::KvDtype::Int8 {
-            None
-        } else {
+        // `LLMH_KV_DTYPE=int8` também passa pelo `DecodePlan`: os kernels int8
+        // têm máscara RW e patch de posição em `plan::kernel_rw_mask`.
+        let plan = {
             Some(
                 build_decode_plan(
                     &ctx,
@@ -528,7 +528,7 @@ impl MetalEngine {
             top,
             top_outputs,
             argmax,
-            encode_mode: if llmh_debug_enabled() || kv_dtype == crate::config::KvDtype::Int8 {
+            encode_mode: if llmh_debug_enabled() {
                 EncodeMode::LegacySerial
             } else {
                 EncodeMode::PlanConcurrent

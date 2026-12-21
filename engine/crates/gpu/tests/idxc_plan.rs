@@ -173,6 +173,9 @@ fn sparse_indexer_plan_patches_positions_and_grid_shapes() -> Result<()> {
             match patch.kind {
                 PosPatchKind::Pos0 => assert_eq!(d.params[patch.param_idx], pos0 as u32),
                 PosPatchKind::Pos0Plus1 => assert_eq!(d.params[patch.param_idx], (pos0 + 1) as u32),
+                PosPatchKind::Pos0Plus1Fixed => {
+                    assert_eq!(d.params[patch.param_idx], (pos0 + 1) as u32)
+                }
                 PosPatchKind::IndexPool => {
                     assert_eq!(d.params[0], exp_pool_n, "pool n_blocks em pos0={pos0}");
                     assert_eq!(d.params[6], exp_pool_off, "pool block_offset em pos0={pos0}");

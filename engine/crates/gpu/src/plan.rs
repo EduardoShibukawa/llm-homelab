@@ -72,7 +72,18 @@ pub enum PosPatchKind {
     /// Set `params[param_idx] = pos0 as u32`.
     Pos0,
     /// Set `params[param_idx] = (pos0 + rows) as u32` (`kv_len` in sparse attention; `rows=1` -> `pos0+1`).
+    ///
+    /// `rows` is read from `params[3]`, so this is only valid for kernels that
+    /// actually carry `rows` there. For those that do not, use
+    /// [`PosPatchKind::Pos0Plus1Fixed`].
     Pos0Plus1,
+    /// Set `params[param_idx] = pos0 + 1` unconditionally.
+    ///
+    /// Same intent as [`PosPatchKind::Pos0Plus1`] for single-row decode, but
+    /// without reading `rows` from `params[3]`. Required for kernels whose
+    /// `params[3]` is something else: `k_sdpa_vector_i8` passes
+    /// `scale.to_bits()` there, which would blow up `kv_len` to ~1e9.
+    Pos0Plus1Fixed,
     /// Update `k_index_pool` for M=1 at `pos0` (`n_blocks` = 0/1, `block_offset`).
     IndexPool,
     /// Update `k_index_score` / `k_index_score_bf16` at `pos0` (`n_blocks`, `pos_start`, and grid width).
@@ -115,6 +126,9 @@ impl ScheduledPlan {
                 PosPatchKind::Pos0Plus1 => {
                     let rows = dispatch.params.get(3).copied().unwrap_or(1).max(1) as usize;
                     dispatch.params[patch.param_idx] = (pos0 + rows) as u32;
+                }
+                PosPatchKind::Pos0Plus1Fixed => {
+                    dispatch.params[patch.param_idx] = (pos0 + 1) as u32;
                 }
                 PosPatchKind::IndexPool => {
                     let ratio = dispatch.params[1] as usize;
@@ -219,13 +233,16 @@ pub fn kernel_rw_mask(kernel_name: &str, num_buffers: usize, params: &[u32]) -> 
         k_attn::KERNEL_SPLIT_Q_GATE => (0b001, 0b110),
         k_attn::KERNEL_ROPE_PARTIAL => (0b101, 0b010), // 0:x, 1:y(W), 2:tables
         k_attn::KERNEL_KV_APPEND => (0b0011, 0b1100),  // 0:k, 1:v, 2:keys(W), 3:values(W)
+        k_attn::KERNEL_KV_APPEND_I8 => (0b00_0011, 0b11_1100), // 0:k, 1:v, 2:keys(W), 3:values(W), 4:k_scales(W), 5:v_scales(W)
         k_attn::KERNEL_SDPA_VECTOR
         | k_attn::KERNEL_SDPA_2PASS_COMBINE
         | k_attn::KERNEL_ATTN_SPARSE_2PASS_2 => (0b0111, 0b1000),
+        k_attn::KERNEL_SDPA_VECTOR_I8 => (0b01_1111, 0b10_0000), // 0:q, 1:k, 2:v, 3:ks, 4:vs, 5:out(W)
         k_attn::KERNEL_ATTN_SPARSE | k_index::KERNEL_ATTN_SPARSE_GQA => (0b110111, 0b01000),
         k_attn::KERNEL_ATTN_SPARSE_2PASS_1 | k_index::KERNEL_ATTN_SPARSE_2PASS_1_OPT => {
             (0b1100_0111, 0b0011_1000)
         }
+        k_attn::KERNEL_ATTN_SPARSE_2PASS_1_I8 => (0b11_0001_1111, 0b00_1110_0000),
         k_index::KERNEL_ATTN_SPARSE_2PASS_2_GATE => (0b01111, 0b10000),
         k_attn::KERNEL_SDPA_2PASS => (0b00_0111, 0b11_1000),
         k_attn::KERNEL_OUTPUT_GATE => (0b011, 0b100),
@@ -332,7 +349,13 @@ pub fn kernel_rw_mask(kernel_name: &str, num_buffers: usize, params: &[u32]) -> 
 fn pos_patch_spec(kernel_name: &str, index_ratio: usize) -> Option<(usize, PosPatchKind)> {
     match kernel_name {
         k_attn::KERNEL_KV_APPEND => Some((1, PosPatchKind::Pos0)),
+        k_attn::KERNEL_KV_APPEND_I8 => Some((1, PosPatchKind::Pos0)),
         k_attn::KERNEL_SDPA_VECTOR | k_attn::KERNEL_SDPA_2PASS => Some((2, PosPatchKind::Pos0)),
+        // `params[3]` is `scale.to_bits()` here, not `rows`: needs Pos0Plus1Fixed.
+        k_attn::KERNEL_SDPA_VECTOR_I8 => Some((2, PosPatchKind::Pos0Plus1Fixed)),
+        // `params` is [heads, kv_heads, kv_len, rows, top_k, ratio, scale], so
+        // Pos0Plus1 reading `rows` from params[3] is correct.
+        k_attn::KERNEL_ATTN_SPARSE_2PASS_1_I8 => Some((2, PosPatchKind::Pos0Plus1)),
         k_attn::KERNEL_ATTN_SPARSE
         | k_attn::KERNEL_ATTN_SPARSE_2PASS_1
         | k_index::KERNEL_ATTN_SPARSE_GQA
@@ -1768,11 +1791,16 @@ impl DecodePlan {
             plan_1pass_slot0.unknown_kernels,
             plan_2pass_slot0.unknown_kernels
         );
-        // Denso: KV_APPEND + SDPA (2 por camada QSA).
+        // Denso: KV_APPEND + SDPA (2 por camada QSA, +1 com KV_APPEND_I8 em int8).
         // Indexer: KV_APPEND + split_qk + prepare + pool + score + topk_parallel + attn_sparse (7 por camada QSA,
-        // reduzido em 2 por `index_prep_pool` ou em 3 por `qsa_prep_all`).
-        let expected_dense = qsa_layer_count * 2;
-        let expected_indexer = qsa_layer_count * 7 - fused_index_prep_pool * 2 - fused_qsa_prep_all * 3;
+        // reduzido em 2 por `index_prep_pool` ou em 3 por `qsa_prep_all`, +1 com KV_APPEND_I8 em int8).
+        let extra_int8 = if crate::config::kv_dtype() == crate::config::KvDtype::Int8 {
+            qsa_layer_count
+        } else {
+            0
+        };
+        let expected_dense = qsa_layer_count * 2 + extra_int8;
+        let expected_indexer = qsa_layer_count * 7 - fused_index_prep_pool * 2 - fused_qsa_prep_all * 3 + extra_int8;
         let expected_patches = if two_pass_pairs.is_empty() && qsa_layer_count > 0 {
             expected_indexer
         } else {
@@ -2614,6 +2642,53 @@ mod tests {
                 "missing RW mask for {name}"
             );
         }
+    }
+
+    /// `LLMH_KV_DTYPE=int8` usa três kernels próprios. Sem máscara RW e sem spec
+    /// de patch de posição o `DecodePlan` trata cada um como desconhecido e
+    /// serializa por completo (fallback eager).
+    #[test]
+    fn int8_kernels_have_rw_masks_and_pos_patch_specs() {
+        // 0:k, 1:v | 2:keys(W), 3:values(W), 4:k_scales(W), 5:v_scales(W)
+        assert_eq!(
+            kernel_rw_mask(k_attn::KERNEL_KV_APPEND_I8, 6, &[]),
+            Some((0b00_0011, 0b11_1100))
+        );
+        // 0:q, 1:k, 2:v, 3:ks, 4:vs | 5:out(W)
+        assert_eq!(
+            kernel_rw_mask(k_attn::KERNEL_SDPA_VECTOR_I8, 6, &[]),
+            Some((0b01_1111, 0b10_0000))
+        );
+        // 0:q, 1..=4:k/v/ks/vs, 5..=7:partials/sums/maxs(W), 8:ids, 9:valid
+        assert_eq!(
+            kernel_rw_mask(k_attn::KERNEL_ATTN_SPARSE_2PASS_1_I8, 10, &[]),
+            Some((0b11_0001_1111, 0b00_1110_0000))
+        );
+
+        assert_eq!(
+            pos_patch_spec(k_attn::KERNEL_KV_APPEND_I8, 4),
+            Some((1, PosPatchKind::Pos0))
+        );
+        // k_sdpa_vector_i8 passes scale.to_bits() in params[3], so Pos0Plus1
+        // would read the scale bits as `rows`. It needs Pos0Plus1Fixed.
+        assert_eq!(
+            pos_patch_spec(k_attn::KERNEL_SDPA_VECTOR_I8, 4),
+            Some((2, PosPatchKind::Pos0Plus1Fixed))
+        );
+        assert_ne!(
+            pos_patch_spec(k_attn::KERNEL_SDPA_VECTOR_I8, 4),
+            Some((2, PosPatchKind::Pos0Plus1))
+        );
+        assert_eq!(
+            pos_patch_spec(k_attn::KERNEL_ATTN_SPARSE_2PASS_1_I8, 4),
+            Some((2, PosPatchKind::Pos0Plus1))
+        );
+
+        // Nenhuma leitura/escrita de um kernel int8 fica fora do seu mask: a
+        // união tem de cobrir todos os bindings reais do dispatch.
+        assert_eq!(0b00_0011 | 0b11_1100, (1u32 << 6) - 1);
+        assert_eq!(0b01_1111 | 0b10_0000, (1u32 << 6) - 1);
+        assert_eq!(0b11_0001_1111 | 0b00_1110_0000, (1u32 << 10) - 1);
     }
 }
 
