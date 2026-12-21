@@ -1119,21 +1119,29 @@ impl MetalEngine {
                 state.rec.fill_f32(rec);
             }
         }
-        if !snap.qsa_kv.is_empty() {
-            for (layer, bytes) in &snap.qsa_kv {
-                let len = snap
-                    .qsa_lens
-                    .iter()
-                    .find(|(l, _)| l == layer)
-                    .map(|(_, len)| *len)
-                    .unwrap_or(0);
+        // Prefixo já residente na GPU: o KV BF16/int8 e o indexer das posições
+        // `< snap.history.len()` são bit a bit os mesmos do snapshot. Nesse caso
+        // a cópia host→GPU (centenas de MB por turno quente) é desperdício: só
+        // acertamos os cursores de comprimento. `sync_indexer(len)` apenas move o
+        // cursor de volta (`IndexerCache::truncate`); o append seguinte reescreve
+        // `>= len` e `pool_span` recompõe o bloco parcial, então é exato mesmo com
+        // `self.history.len() > snap.history.len()`.
+        let resident_prefix_matches = resident_prefix_matches(&self.history, &snap.history);
+        if !snap.qsa_kv.is_empty() && !resident_prefix_matches {
+            // Prompt divergente: restauração completa (KV + indexer) para não
+            // misturar posições de prompts diferentes. `qsa_kv` e `qsa_lens` são
+            // construídos em lockstep por camada, então o zip dispensa o scan O(n²).
+            for ((layer, bytes), (len_layer, len)) in
+                snap.qsa_kv.iter().zip(snap.qsa_lens.iter())
+            {
+                debug_assert_eq!(layer, len_layer);
                 let item = self.layers.get_mut(*layer).context("qsa layer")?;
                 if let Attention::Qsa(block) = &mut item.attention {
-                    block.cache_mut().restore_kv_bytes(len, bytes)?;
+                    block.cache_mut().restore_kv_bytes(*len, bytes)?;
                     if let Some(ci8) = block.cache_i8_mut() {
-                        ci8.restore_from_bf16_bytes(len, bytes)?;
+                        ci8.restore_from_bf16_bytes(*len, bytes)?;
                     }
-                    block.sync_indexer(len);
+                    block.sync_indexer(*len);
                 }
             }
             for (layer, idx_snap) in &snap.qsa_indexer {
@@ -1145,6 +1153,14 @@ impl MetalEngine {
                 }
             }
         } else {
+            // Prefixo residente (ou snapshot sem bytes KV): só ajusta os
+            // comprimentos lógicos — O(1) por camada, sem cópia host→GPU.
+            if resident_prefix_matches && crate::config::v17_trace() {
+                eprintln!(
+                    "V17 restore_prefix_snapshot: skip KV/indexer restore (resident prefix, {} tokens)",
+                    snap.history.len()
+                );
+            }
             for (layer, len) in &snap.qsa_lens {
                 let item = self.layers.get_mut(*layer).context("qsa layer")?;
                 if let Attention::Qsa(block) = &mut item.attention {
@@ -2753,6 +2769,22 @@ impl MetalEngine {
             }
         }
     }
+
+    /// O(1) cursor sync after planned `M=1` decode: `k_kv_append_i8` already
+    /// wrote the new token into the GPU `int8` buffer, so re-quantizing the
+    /// entire prefix from BF16 on every token would be O(n²).
+    fn sync_qsa_cache_lengths_after_decode(&mut self) {
+        let len = self.history.len();
+        for layer in &mut self.layers {
+            if let Attention::Qsa(block) = &mut layer.attention {
+                let _ = block.cache_mut().set_len(len);
+                if let Some(ci8) = block.cache_i8_mut() {
+                    let _ = ci8.set_len(len);
+                }
+                block.sync_indexer(len);
+            }
+        }
+    }
 }
 
 impl LmEngine for MetalEngine {
@@ -2770,7 +2802,11 @@ impl LmEngine for MetalEngine {
         validate_decode_id(id, self.history.len(), self.vocab_size)?;
         let logits = self.forward_token(id)?;
         self.history.push(id);
-        self.sync_qsa_cache_lengths();
+        if self.plan.is_some() {
+            self.sync_qsa_cache_lengths_after_decode();
+        } else {
+            self.sync_qsa_cache_lengths();
+        }
         Ok(logits)
     }
 
@@ -3198,6 +3234,15 @@ fn llmh_debug_enabled() -> bool {
     std::env::var_os("LLMH_DEBUG").is_some_and(|v| v == "1")
 }
 
+/// True when `history` already starts with the exact `snap_history` prefix, i.e.
+/// the KV/indexer state for those tokens is still resident on GPU and a prefix
+/// restore can skip the host→GPU byte copies and only rewind the cursors.
+fn resident_prefix_matches(history: &[u32], snap_history: &[u32]) -> bool {
+    !snap_history.is_empty()
+        && history.len() >= snap_history.len()
+        && history[..snap_history.len()] == snap_history[..]
+}
+
 fn dump_f32_stats(label: &str, data: &[f32]) {
     if data.is_empty() {
         eprintln!("[LLMH_DEBUG] {label}: empty");
@@ -3386,6 +3431,20 @@ pub fn pipeline_cache(ctx: &MetalContext) -> Result<PipelineCache> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn resident_prefix_matches_detects_equal_and_divergent_prefixes() {
+        // Empty snapshot history never matches (nothing resident to trust).
+        assert!(!resident_prefix_matches(&[1, 2, 3], &[]));
+        // Shorter live history can't contain the snapshot prefix.
+        assert!(!resident_prefix_matches(&[1, 2], &[1, 2, 3]));
+        // Divergent prefix does not match.
+        assert!(!resident_prefix_matches(&[1, 2, 9], &[1, 2, 3]));
+        // Exact resident prefix matches.
+        assert!(resident_prefix_matches(&[1, 2, 3], &[1, 2, 3]));
+        // Resident prefix with extra tokens (warm decode beyond the snapshot) matches.
+        assert!(resident_prefix_matches(&[1, 2, 3, 4, 5], &[1, 2, 3]));
+    }
 
     #[test]
     fn detects_hf_qwen35_moe_profile() {
