@@ -32,26 +32,26 @@ updated: 2026-12-21
 - Garantir **zero** segredos, chaves, artefatos pesados ou caminhos pessoais hardcoded no repo novo.
 - Adicionar `.gitignore` normal (sem `/*` allowlist de gambiarra).
 
-### Fase 3 — Estrutura do `README.md` (no padrão dos melhores engines OSS)
-1. **Hero:** banner/arte temática brasileira (`choro`), tagline de 1 linha, badges (Rust, Metal/Apple Silicon, License, CI, Sponsor/Beer).
-2. **Quickstart (3 comandos):** `mise install` → `mise run serve:start` → `mise run ui`.
-3. **Música — Por que `choro`?**
-   - Explicação curta e autêntica (flauta, bandolim, violão 7 cordas, cavaquinho e pandeiro em sincronia virtuosa ↔ MoE + speculative decode + continuous batching + QSA sparse attention).
+### Fase 3 — Estrutura do `README.md` (`~120–150` linhas, landing page)
+Baseada na pesquisa ao vivo em `vLLM` (111L), `llama.cpp` (103L), `SGLang` (122L), `mlx-lm`, `oMLX`, `candle`, `ripgrep`, `ratatui`, `yazi` (87L), `git-cliff` e `wezterm`:
+
+1. **Hero centralizado:** logo light/dark (`<picture>`), tagline de 1 linha, **3–6 badges** (`flat-square`), barra horizontal de navegação (`Quickstart · Benchmarks · Hardware · Docs · Architecture`).
+2. **Motivação + Música — Por que `choro`?**
+   - Blockquote curto e autêntico (flauta, bandolim, violão 7 cordas, cavaquinho e pandeiro em sincronia virtuosa ↔ MoE + speculative decode + continuous batching + QSA sparse attention).
+   - 1 linha de destaque: `💡 Deep dive: Why choro is fast (and what we rejected)` → `docs/architecture/llm-homelab-engine-guide.md`.
    - *(Opcional e leve)* mapa de nomes do ecossistema (`choro`, `palco`, `pandeiro`, `bandolim`).
-4. **Benchmarks reais (M3 Max 48 GB, AC Power):**
-   - Tabela `choro` vs `MTPLX` no mesmo hardware + comando exato de reprodução.
+3. **Quickstart (3 comandos, < 60s):** `mise install` → `mise run serve:start` → `mise run ui`.
+4. **Benchmarks reais (padrão `ripgrep`, M3 Max 48 GB, AC Power):**
+   - Cabeçalho com hardware, SO/AC, modelo/quant e comando de reprodução em 1 linha.
+   - Separar explicitamente **PP/TTFT** (frio vs `prefix_cache` hit), **TG/decode tok/s** e **concorrência/memória**, usando **negrito + multiplicador (`1.00x`)**.
+   - Sub-tabela honesta de *"performance cliffs"* (ex.: TTFT frio em 32K, `batch=1` memory-bound, cache cliff resolvido em 6144 MB).
    - Nota honesta sobre motores em outro hardware (`oMLX`, `Nibbler`, `Strata` = referência de método, zero números inventados).
-5. **Como funciona por dentro (Diagramas Mermaid):**
-   - Arquitetura em camadas (`Axum → PrefixCache → Runtime KV/GDN/PLE → Spec/MTP → DecodePlan → Kernels → DeviceCaps`).
-   - Ciclo `draft → verify → commit/rollback`.
-6. **Seção Educacional (*Learn from this engine*):**
-   - Por que cada otimização funcionou (teoria + antes/depois).
-   - O que testamos e **rejeitamos** (`S1`, `S3-q u8`, `S5`, `S6`).
-   - Precisão numérica & tiers de paridade `T0 / T1 / T2`.
-   - Como adicionar um novo backend (**M4 / M5 / CUDA**).
-7. **Contribuição, Autor & Apoio:**
-   - Link para `CONTRIBUTING.md` + `good first issue` checklist.
-   - Seção **Author:** LinkedIn + nota *"Open to Work"*.
+5. **Hardware & Modelos Suportados (tabela compacta, padrão `SGLang`):** `Apple M3 Max` (verificado), `M4/M5` e `CUDA` (roadmap via `DeviceCaps`).
+6. **Como funciona por dentro (`<details><summary>Architecture</summary>`, padrão `oMLX`):**
+   - Diagrama Mermaid/ASCII colapsável + lista curta de crates (`## Structure`, padrão `candle`).
+7. **Contribuição, Autor & Apoio (padrão `wezterm` / `git-cliff`):**
+   - 3–4 linhas apontando para `CONTRIBUTING.md` (incluindo política de PRs assistidos por IA e gates de regressão).
+   - Bloco curto **Author & Contact:** GitHub + **LinkedIn** (*Open to Work*).
    - **Buy me a beer / Sponsor:** `.github/FUNDING.yml` (`github`, `ko_fi` ou `buy_me_a_coffee`) + Pix opcional no README.
 
 ### Fase 4 — Gates finais no novo repo `choro`
