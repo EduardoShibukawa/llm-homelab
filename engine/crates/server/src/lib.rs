@@ -436,6 +436,9 @@ pub struct ChatCompletionRequest {
     /// Top-k alternatives per token; clamped to 64 server-side.
     #[serde(default)]
     pub top_logprobs: Option<usize>,
+    /// Optional OpenAI response format constraint (`json_object` or `json_schema`).
+    #[serde(default)]
+    pub response_format: Option<Value>,
 }
 
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -670,6 +673,90 @@ fn expand_vision_placeholders(
     Ok(ids)
 }
 
+/// Returns `true` when `rf["type"]` requests JSON output (`json_object` or `json_schema`).
+fn response_format_is_json(rf: Option<&Value>) -> bool {
+    rf.and_then(|rf| rf.get("type"))
+        .and_then(Value::as_str)
+        .is_some_and(|kind| matches!(kind, "json_object" | "json_schema"))
+}
+
+/// Injects a JSON-only instruction into the prompt when `response_format` requests
+/// JSON output. Returns `true` when the instruction was injected.
+fn prepare_response_format(request: &mut ChatCompletionRequest) -> bool {
+    let rf = match request.response_format.as_ref() {
+        Some(rf) if response_format_is_json(Some(rf)) => rf,
+        _ => return false,
+    };
+    let mut instruction = String::from(
+        "Respond ONLY with a single valid JSON object. Do not wrap it in markdown code fences or add any prose before or after the JSON.",
+    );
+    if rf.get("type").and_then(Value::as_str) == Some("json_schema")
+        && let Some(schema) = rf.get("json_schema").and_then(|js| js.get("schema"))
+        && let Ok(compact) = serde_json::to_string(schema)
+    {
+        instruction.push_str("\nRequired JSON Schema:\n");
+        instruction.push_str(&compact);
+    }
+    if let Some(msg) = request
+        .messages
+        .iter_mut()
+        .find(|msg| msg.role == "system")
+        && let Value::String(existing) = &mut msg.content
+    {
+        existing.push('\n');
+        existing.push_str(&instruction);
+        return true;
+    }
+    request.messages.insert(
+        0,
+        ChatMessage {
+            role: "system".to_string(),
+            content: Value::String(instruction),
+            tool_calls: None,
+            tool_call_id: None,
+            name: None,
+            reasoning_content: None,
+        },
+    );
+    true
+}
+
+/// Recovers a JSON payload from raw model output: valid JSON as-is, fenced code
+/// block, or the first `{...}` / `[...]` slice embedded in prose. Returns `None`
+/// when nothing parses, so callers can keep the original content untouched.
+fn extract_json_content(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if serde_json::from_str::<Value>(trimmed).is_ok() {
+        return Some(trimmed.to_string());
+    }
+    if let Some(rest) = trimmed.strip_prefix("```") {
+        let body = match rest.find('\n') {
+            Some(end) => &rest[end + 1..],
+            None => "",
+        };
+        let body = match body.rfind("```") {
+            Some(pos) => &body[..pos],
+            None => body,
+        };
+        let candidate = body.trim();
+        if serde_json::from_str::<Value>(candidate).is_ok() {
+            return Some(candidate.to_string());
+        }
+    }
+    for (open, close) in [('{' , '}'), ('[', ']')] {
+        if let Some(start) = trimmed.find(open)
+            && let Some(end) = trimmed.rfind(close)
+            && end > start
+        {
+            let slice = &trimmed[start..=end];
+            if serde_json::from_str::<Value>(slice).is_ok() {
+                return Some(slice.to_string());
+            }
+        }
+    }
+    None
+}
+
 async fn chat_completions(
     State(state): State<AppState>,
     Json(mut request): Json<ChatCompletionRequest>,
@@ -706,6 +793,7 @@ async fn chat_completions(
         });
     }
     let tools_active = prepare_tool_request(&mut request);
+    let json_response_active = prepare_response_format(&mut request);
     let policy = match ThinkingPolicy::from_request(&request) {
         Ok(policy) => policy,
         Err(error) => {
@@ -859,6 +947,11 @@ async fn chat_completions(
                         }
                     } else {
                         (content, Vec::new())
+                    };
+                    let content = if json_response_active && tool_calls.is_empty() {
+                        extract_json_content(&content).unwrap_or(content)
+                    } else {
+                        content
                     };
                     let reasoning_tokens = usage_reasoning_tokens(
                         usage_details_requested,
@@ -1128,5 +1221,97 @@ mod vision_http_tests {
             expanded,
             vec![10, 248053, 248056, 248056, 248056, 248056, 248054, 11]
         );
+    }
+}
+
+#[cfg(test)]
+mod response_format_tests {
+    use super::*;
+
+    fn request_with_rf(rf: Option<Value>, messages: Value) -> ChatCompletionRequest {
+        let mut value = json!({"messages": messages});
+        if let Some(rf) = rf {
+            value["response_format"] = rf;
+        }
+        serde_json::from_value(value).expect("deserialize request")
+    }
+
+    #[test]
+    fn response_format_absent_or_text_is_noop() {
+        let user = json!([{"role": "user", "content": "hi"}]);
+        let mut req = request_with_rf(None, user.clone());
+        assert!(!prepare_response_format(&mut req));
+        assert_eq!(req.messages.len(), 1);
+        assert_eq!(req.messages[0].content, json!("hi"));
+
+        let mut req = request_with_rf(Some(json!({"type": "text"})), user);
+        assert!(!prepare_response_format(&mut req));
+        assert_eq!(req.messages.len(), 1);
+    }
+
+    #[test]
+    fn response_format_json_object_injects_instruction() {
+        let user = json!([{"role": "user", "content": "hi"}]);
+        let mut req = request_with_rf(Some(json!({"type": "json_object"})), user);
+        assert!(prepare_response_format(&mut req));
+        assert_eq!(req.messages.len(), 2);
+        assert_eq!(req.messages[0].role, "system");
+        let content = req.messages[0].content.as_str().unwrap();
+        assert!(content.starts_with("Respond ONLY with a single valid JSON object."));
+        assert!(content.contains("Do not wrap it in markdown code fences"));
+
+        let messages = json!([
+            {"role": "system", "content": "You are helpful."},
+            {"role": "user", "content": "hi"}
+        ]);
+        let mut req = request_with_rf(Some(json!({"type": "json_object"})), messages);
+        assert!(prepare_response_format(&mut req));
+        assert_eq!(req.messages.len(), 2);
+        let content = req.messages[0].content.as_str().unwrap();
+        assert!(content.starts_with("You are helpful."));
+        assert!(content.contains("Respond ONLY with a single valid JSON object."));
+    }
+
+    #[test]
+    fn response_format_json_schema_includes_schema() {
+        let user = json!([{"role": "user", "content": "hi"}]);
+        let rf = json!({
+            "type": "json_schema",
+            "json_schema": {"schema": {"type": "object", "properties": {"answer": {"type": "string"}}}}
+        });
+        let mut req = request_with_rf(Some(rf), user);
+        assert!(prepare_response_format(&mut req));
+        let content = req.messages[0].content.as_str().unwrap();
+        assert!(content.contains("Respond ONLY with a single valid JSON object."));
+        assert!(content.contains("\nRequired JSON Schema:\n"));
+        assert!(content.contains(r#"{"type":"object","properties":{"answer":{"type":"string"}}"#));
+    }
+
+    #[test]
+    fn extract_json_content_handles_raw_fenced_and_prose() {
+        assert_eq!(
+            extract_json_content(r#"{"a": 1}"#).as_deref(),
+            Some(r#"{"a": 1}"#)
+        );
+        assert_eq!(
+            extract_json_content("```json\n{\"a\": 1}\n```").as_deref(),
+            Some("{\"a\": 1}")
+        );
+        assert_eq!(
+            extract_json_content("Here you go:\n{\"a\": 1}\nHope that helps!").as_deref(),
+            Some("{\"a\": 1}")
+        );
+        assert_eq!(
+            extract_json_content("items: [1, 2, 3] done").as_deref(),
+            Some("[1, 2, 3]")
+        );
+    }
+
+    #[test]
+    fn extract_json_content_returns_none_for_invalid() {
+        assert_eq!(extract_json_content("not json at all"), None);
+        assert_eq!(extract_json_content(""), None);
+        assert_eq!(extract_json_content("{broken"), None);
+        assert_eq!(extract_json_content("```"), None);
     }
 }
