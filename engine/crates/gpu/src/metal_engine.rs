@@ -702,7 +702,12 @@ impl MetalEngine {
     }
 
     /// Prefill with vision embeddings injected at image_token_id positions.
-    /// Uses legacy serial path for correctness/simplicity.
+    ///
+    /// S10b: chunks de até `MIN_BATCH_ROWS` tokens seguem pelo caminho em
+    /// lote (`M=rows`, mesmo workspace de [`Self::prefill_batched`]) com as
+    /// linhas de visão injetadas no buffer de embeddings compartilhado após
+    /// materializar o embedding de texto; a cauda curta (< `MIN_BATCH_ROWS`)
+    /// permanece no decode `M=1` já validado via `vision_embed_next`.
     pub fn prefill_vision(&mut self, ids: &[u32], image_token_id: u32, image_embeds: &[f32]) -> Result<Vec<f32>> {
         self.settle_restore()?;
         validate_prefill_ids(ids, self.vocab_size)?;
@@ -711,7 +716,35 @@ impl MetalEngine {
         self.encode_mode = EncodeMode::LegacySerial;
         let mut img_offset = 0usize;
         let mut result = Vec::new();
-        for &id in ids {
+        let mut offset = 0usize;
+        if ids.len() >= crate::prefill::MIN_BATCH_ROWS {
+            let mut arena = Arena::new(&self.ctx.device);
+            let mut scratch_arena = Arena::new(&self.ctx.device);
+            let mut workspace = self.new_prefill_workspace(&mut arena, ids.len())?;
+            while ids.len() - offset >= crate::prefill::MIN_BATCH_ROWS {
+                let rows = self.next_chunk_rows(ids.len() - offset, workspace.capacity);
+                let chunk = &ids[offset..offset + rows];
+                let mut patches: Vec<(usize, &[f32])> = Vec::new();
+                for (row, &id) in chunk.iter().enumerate() {
+                    if id == image_token_id {
+                        let end = img_offset + GDN_HIDDEN;
+                        ensure!(end <= image_embeds.len(), "vision embeddings too short: need {} have {}", end, image_embeds.len());
+                        patches.push((row, &image_embeds[img_offset..end]));
+                        img_offset = end;
+                    }
+                }
+                result = self.prefill_batched_chunk_vision(
+                    chunk,
+                    &mut workspace,
+                    &mut scratch_arena,
+                    &patches,
+                )?;
+                self.history.extend_from_slice(chunk);
+                offset += rows;
+            }
+        }
+        // Cauda curta no regime M=1 aprovado.
+        for &id in &ids[offset..] {
             if id == image_token_id {
                 let end = img_offset + GDN_HIDDEN;
                 ensure!(end <= image_embeds.len(), "vision embeddings too short: need {} have {}", end, image_embeds.len());
@@ -1405,7 +1438,39 @@ impl MetalEngine {
         workspace: &mut crate::prefill::PrefillWorkspace,
         scratch_arena: &mut Arena,
     ) -> Result<Vec<f32>> {
-        let encoded = self.prefill_batched_chunk_encode(ids, workspace, scratch_arena)?;
+        let encoded = self.prefill_batched_chunk_encode(ids, workspace, scratch_arena, None)?;
+        let in_flight = encoded.buffer.commit();
+        let logits = self.prefill_batched_chunk_finish(
+            ids.len(),
+            workspace,
+            in_flight,
+            encoded.stats,
+            encoded.started,
+            encoded.encode_s,
+            true,
+        )?;
+        scratch_arena.reset();
+        Ok(logits)
+    }
+
+    /// S10b: chunk em lote com injeção de embeddings de visão. Mesmo fluxo de
+    /// [`Self::prefill_batched_chunk`]; os pares `(linha_do_chunk, patch)`
+    /// sobrescrevem as linhas correspondentes no buffer de embeddings após
+    /// o `embed_rows` de texto materializar (lista vazia = caminho de texto
+    /// idêntico, um único command buffer).
+    fn prefill_batched_chunk_vision(
+        &mut self,
+        ids: &[u32],
+        workspace: &mut crate::prefill::PrefillWorkspace,
+        scratch_arena: &mut Arena,
+        vision_patches: &[(usize, &[f32])],
+    ) -> Result<Vec<f32>> {
+        let encoded = self.prefill_batched_chunk_encode(
+            ids,
+            workspace,
+            scratch_arena,
+            Some(vision_patches),
+        )?;
         let in_flight = encoded.buffer.commit();
         let logits = self.prefill_batched_chunk_finish(
             ids.len(),
@@ -1466,7 +1531,7 @@ impl MetalEngine {
                 workspace.tokens = tokens[parity].clone();
                 workspace.qsa_workspace.rope_tables = rope[parity].clone();
                 let scratch = if parity == 0 { &mut *scratch_arena } else { &mut scratch_b };
-                let encoded = self.prefill_batched_chunk_encode(chunk, workspace, scratch)?;
+                let encoded = self.prefill_batched_chunk_encode(chunk, workspace, scratch, None)?;
                 let mut pending = Some(encoded.buffer);
                 if let Some(prev) = running.take() {
                     let prev_last = false;
@@ -1554,6 +1619,7 @@ impl MetalEngine {
         ids: &[u32],
         workspace: &mut crate::prefill::PrefillWorkspace,
         scratch_arena: &mut Arena,
+        vision_patches: Option<&[(usize, &[f32])]>,
     ) -> Result<EncodedChunk> {
         self.settle_restore()?;
         let rows = ids.len();
@@ -1564,7 +1630,7 @@ impl MetalEngine {
 
         let mut tokens = crate::prefill::slice_f32(&workspace.tokens, 0, rows)?;
         crate::prefill::fill_u32(&mut tokens, ids)?;
-        let embedded = crate::prefill::slice_f32(&workspace.embedded, 0, rows * GDN_HIDDEN)?;
+        let mut embedded = crate::prefill::slice_f32(&workspace.embedded, 0, rows * GDN_HIDDEN)?;
         let hyper = crate::prefill::slice_f32(&workspace.hyper, 0, rows * DECODER_FLAT_HIDDEN)?;
         let block_out = crate::prefill::slice_f32(&workspace.block_out, 0, rows * GDN_HIDDEN)?;
 
@@ -1581,6 +1647,24 @@ impl MetalEngine {
             &embedded,
             GDN_HIDDEN,
         )?;
+        // S10b: injeção de visão — materializa o embedding de texto num
+        // commit curto (buffer `StorageModeShared`), sobrescreve as linhas de
+        // imagem no host e continua as 40 camadas num recorder novo. Sem
+        // patches, o fluxo é idêntico ao atual (um único command buffer).
+        if let Some(patches) = vision_patches.filter(|patches| !patches.is_empty()) {
+            rec.commit_and_wait()?;
+            for &(row, patch) in patches {
+                let start = row * GDN_HIDDEN;
+                ensure!(
+                    patch.len() == GDN_HIDDEN && start + GDN_HIDDEN <= embedded.elements(),
+                    "vision patch inválido no chunk (row {row}, patch {} floats)",
+                    patch.len()
+                );
+                embedded.as_f32_mut()[start..start + GDN_HIDDEN].copy_from_slice(patch);
+            }
+            rec = Recorder::new(&self.ctx, &self.pipelines);
+            rec.begin_step()?;
+        }
         k_elem::tile_embed(&mut rec, &embedded, &hyper, GDN_HIDDEN, 4)?;
 
         let debug_layers = crate::config::v12_debug_layers()
