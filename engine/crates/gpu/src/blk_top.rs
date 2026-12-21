@@ -871,9 +871,9 @@ mod tests {
         assert_eq!(&expected_idxs[0..3], &[11, 7_000, 19_999]);
         // Linha 1: todos -1.5 -> índices 0, 1, 2, ... k-1.
         assert_eq!(expected_idxs[k..2 * k], (0..k as u32).collect::<Vec<_>>());
-        // Linha 3: todos NaN -> sentinelas.
+        // Linha 3: todos NaN -> mapeados para -inf, empatados -> índices 0, 1, ..., k-1.
+        assert_eq!(expected_idxs[3 * k..4 * k], (0..k as u32).collect::<Vec<_>>());
         for slot in 0..k {
-            assert_eq!(expected_idxs[3 * k + slot], sentinel_idx);
             assert!(expected_vals[3 * k + slot].is_infinite());
             assert!(expected_vals[3 * k + slot] < 0.0);
         }
