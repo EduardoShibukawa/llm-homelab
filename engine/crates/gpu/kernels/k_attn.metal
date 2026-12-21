@@ -1514,22 +1514,20 @@ constant constexpr uint KVI8_DIMS_PER_LANE = 8u;
 /// Quantiza um grupo de 32 floats: grava os 32 `int8` em `dst` e o expoente
 /// assinado do grupo em `scale_out`. Espelho de `gpu::kv_quant` e de
 /// `pkvi8_quantize_group` — a mesma escala potência de dois dos dois lados.
-inline void kvi8_quantize_group(device const float* src, device int8_t* dst, device int8_t* scale_out) {
+inline void kvi8_quantize_group(device const float* src, device int8_t* dst, device half* scale_out) {
     float max_abs = 0.0f;
     #pragma unroll
     for (uint j = 0u; j < KVI8_GROUP; ++j) {
         max_abs = fmax(max_abs, fabs(src[j]));
     }
 
-    int exponent = 0;
+    half scale_h = half(0.0f);
     if (max_abs > 0.0f && max_abs < INFINITY) {
-        // NaN falha na comparação acima e também cai em escala unitária.
-        const int e = (int)ceil(log2(max_abs / 127.0f));
-        exponent = clamp(e, -126, 126);
+        scale_h = half(max_abs / 127.0f);
     }
-
-    const float inv_scale = exp2((float)(-exponent));
-    *scale_out = (int8_t)exponent;
+    const float scale = (float)scale_h;
+    const float inv_scale = (scale > 0.0f && isfinite(scale)) ? (1.0f / scale) : 0.0f;
+    *scale_out = scale_h;
 
     #pragma unroll
     for (uint j = 0u; j < KVI8_GROUP; ++j) {
@@ -1542,15 +1540,15 @@ inline void kvi8_quantize_group(device const float* src, device int8_t* dst, dev
 /// contíguo int8 a partir do token `token0`.
 ///
 /// 1 thread por `(row, kv_head, group_idx)`: lê 32 floats de K e de V, calcula
-/// `max_abs` de cada grupo, grava o expoente assinado e os 32 valores
-/// quantizados. Mesma aritmética de `k_paged_kv_append_i8` sem paginação.
+/// `max_abs` de cada grupo, grava a escala `f16` exata e os 32 valores
+/// quantizados.
 kernel void k_kv_append_i8(
     device const float*  k_in     [[buffer(0)]],
     device const float*  v_in     [[buffer(1)]],
     device int8_t*       k_cache  [[buffer(2)]],
     device int8_t*       v_cache  [[buffer(3)]],
-    device int8_t*       k_scales [[buffer(4)]],
-    device int8_t*       v_scales [[buffer(5)]],
+    device half*         k_scales [[buffer(4)]],
+    device half*         v_scales [[buffer(5)]],
     constant uint32_t&   kv_heads [[buffer(6)]],
     constant uint32_t&   token0   [[buffer(7)]],
     constant uint32_t&   rows     [[buffer(8)]],
@@ -1589,8 +1587,8 @@ kernel void k_sdpa_vector_i8(
     device const float*   q        [[buffer(0)]],
     device const int8_t*  k_cache  [[buffer(1)]],
     device const int8_t*  v_cache  [[buffer(2)]],
-    device const int8_t*  k_scales [[buffer(3)]],
-    device const int8_t*  v_scales [[buffer(4)]],
+    device const half*    k_scales [[buffer(3)]],
+    device const half*    v_scales [[buffer(4)]],
     device float*         out      [[buffer(5)]],
     constant uint32_t&    heads    [[buffer(6)]],
     constant uint32_t&    kv_heads [[buffer(7)]],
@@ -1626,7 +1624,7 @@ kernel void k_sdpa_vector_i8(
         const size_t addr = size_t(t) * kv_stride + kv_offset;
         const size_t scale_addr = size_t(t) * scale_stride + scale_offset;
 
-        const float k_scale = exp2((float)k_scales[scale_addr]);
+        const float k_scale = (float)k_scales[scale_addr];
         const char4 k0 = *reinterpret_cast<device const char4*>(k_cache + addr);
         const char4 k1 = *reinterpret_cast<device const char4*>(k_cache + addr + 4u);
         float p = 0.0f;
@@ -1655,7 +1653,7 @@ kernel void k_sdpa_vector_i8(
         }
         running_sum += weight;
 
-        const float v_scale = exp2((float)v_scales[scale_addr]);
+        const float v_scale = (float)v_scales[scale_addr];
         const char4 v0 = *reinterpret_cast<device const char4*>(v_cache + addr);
         const char4 v1 = *reinterpret_cast<device const char4*>(v_cache + addr + 4u);
         acc[0] += weight * ((float)v0.x * v_scale);
@@ -1689,8 +1687,8 @@ kernel void k_attn_sparse_2pass_1_i8(
     device const float*  q         [[buffer(0)]],
     device const int8_t* kcache    [[buffer(1)]],
     device const int8_t* vcache    [[buffer(2)]],
-    device const int8_t* k_scales  [[buffer(3)]],
-    device const int8_t* v_scales  [[buffer(4)]],
+    device const half*   k_scales  [[buffer(3)]],
+    device const half*   v_scales  [[buffer(4)]],
     device float*        partials  [[buffer(5)]],
     device float*        sums      [[buffer(6)]],
     device float*        maxs      [[buffer(7)]],
@@ -1754,7 +1752,7 @@ kernel void k_attn_sparse_2pass_1_i8(
             const size_t addr = size_t(t) * kv_stride + kv_offset;
             const size_t scale_addr = size_t(t) * scale_stride + scale_offset;
 
-            const float k_scale = exp2((float)k_scales[scale_addr]);
+            const float k_scale = (float)k_scales[scale_addr];
             const char4 k0 = *reinterpret_cast<device const char4*>(kcache + addr);
             const char4 k1 = *reinterpret_cast<device const char4*>(kcache + addr + 4u);
             float p = 0.0f;
@@ -1784,7 +1782,7 @@ kernel void k_attn_sparse_2pass_1_i8(
             }
             running_sum += weight;
 
-            const float v_scale = exp2((float)v_scales[scale_addr]);
+            const float v_scale = (float)v_scales[scale_addr];
             const char4 v0 = *reinterpret_cast<device const char4*>(vcache + addr);
             const char4 v1 = *reinterpret_cast<device const char4*>(vcache + addr + 4u);
             acc[0] += weight * ((float)v0.x * v_scale);
@@ -1804,7 +1802,7 @@ kernel void k_attn_sparse_2pass_1_i8(
             const size_t addr = size_t(t) * kv_stride + kv_offset;
             const size_t scale_addr = size_t(t) * scale_stride + scale_offset;
 
-            const float k_scale = exp2((float)k_scales[scale_addr]);
+            const float k_scale = (float)k_scales[scale_addr];
             const char4 k0 = *reinterpret_cast<device const char4*>(kcache + addr);
             const char4 k1 = *reinterpret_cast<device const char4*>(kcache + addr + 4u);
             float p = 0.0f;
@@ -1834,7 +1832,7 @@ kernel void k_attn_sparse_2pass_1_i8(
             }
             running_sum += weight;
 
-            const float v_scale = exp2((float)v_scales[scale_addr]);
+            const float v_scale = (float)v_scales[scale_addr];
             const char4 v0 = *reinterpret_cast<device const char4*>(vcache + addr);
             const char4 v1 = *reinterpret_cast<device const char4*>(vcache + addr + 4u);
             acc[0] += weight * ((float)v0.x * v_scale);
