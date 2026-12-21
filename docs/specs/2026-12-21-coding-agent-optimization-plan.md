@@ -146,6 +146,13 @@ Análise de 10 sessões reais usando `llmh` (8 no `pi`, 2 no `opencode`):
 | [ ] | **S5** | Fusão MoE stage3 (verify) — validar ROI | — | — |
 | [ ] | **S6** | Profile PLE prefill → lookahead/prefetch se stall > `5%` | — | — |
 | [x] | **S7** | Documentação final (`docs/architecture/llm-homelab-engine-guide.md`) + comparativo M3 Max | *pending* | `llm-homelab-engine-guide.md` (225 l.) + `CONTRIBUTING.md` (102 l.); 18 hashes verificados |
+| [x] | **S8b–d** | GPU top-k verify (`CopyLogits::TopK(k)`, `blk_top::topk_rows`) + A/B `T=0.2/0.6` | `a7ae647`, `f20a291`, `02f7d2c` | GPU paridade **PASS (`0.80s`)**; `T=0.2`: `74.12→74.70 (+0.8%)`, `T=0.6`: `69.39→73.17 (+5.4%)` |
+| [x] | **OPS-1** | Subir `LLMH_PREFIX_CACHE_MAX_MB` `2048 → 6144` (`Makefile:78`) | *pending* | Elimina cliff de evicção em `73,727` tok (`1,998.4 MB`, TTFT `111.9s`) no M3 Max 48 GB |
+| [ ] | **S8e-0** | Emitir `spec_prof:` (`SpecStats` por request) no `serve` (`engine_thread.rs`) | — | Separa custo de *draft* (`draft_ms/verify_ms/accept_host_ms`) vs `accept_rate` em `T>0` (**worker local `pi/llmh`**) |
+| [ ] | **S8e-1** | Draft não-greedy com GPU `topk_rows` + `draft_probs` esparso (`Vec<(usize, f64)>`) + `shaped_distribution_from_topk` | — | Elimina `~3 MB/step` GPU→CPU + `3×` `O(V log V)` CPU `shaped_distribution` (**worker local `pi/llmh`**) |
+| [ ] | **S9** | Fusão GDN `recurrence → norm+gate` (alternativa viável ao NO-GO S1) | — | `1×` compute, `0×` recompute; remove 30 dispatches + 30 barreiras/step em decode e verify |
+| [ ] | **S10** | Portar `vision.rs` (CPU `f32`, `51–65s/img`) para Metal | — | Meta: `<2s/img` em `1280×800` no `greenfield_visual.py` |
+| [ ] | **S3-q** | `quality_gate.py` teacher-forced `kl_mean` no `u8 group-16` (`LLMH_KV_DTYPE=int8`) | — | Meta: `kl_mean <= 0.005` antes de promover para sessões longas |
 
 ---
 
