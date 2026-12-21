@@ -22,6 +22,44 @@ use crate::prefix_cache::{
 
 pub(crate) const MAX_BATCH_SLOTS: usize = 8;
 
+/// Chunked-prefill admission budget for interleaved multi-agent serving.
+/// `chunk_tokens == 0` preserves the existing single-shot blocking admission.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct PrefillBudget {
+    pub chunk_tokens: usize,
+}
+
+impl PrefillBudget {
+    /// Reads `LLMH_BATCH_PREFILL_CHUNK`; unset, `0` or invalid -> blocking (`0`).
+    pub(crate) fn from_env() -> Self {
+        Self::parse(std::env::var("LLMH_BATCH_PREFILL_CHUNK").ok().as_deref())
+    }
+
+    /// `0` or invalid -> `0` (blocking/legacy); valid non-zero clamped to [64, 2048].
+    pub(crate) fn parse(raw: Option<&str>) -> Self {
+        let chunk = match raw.map(str::trim) {
+            Some(s) if !s.is_empty() => match s.parse::<usize>() {
+                Ok(0) | Err(_) => 0,
+                Ok(n) => n.clamp(64, 2048),
+            },
+            _ => 0,
+        };
+        Self { chunk_tokens: chunk }
+    }
+
+    pub(crate) fn is_interleaved(self) -> bool {
+        self.chunk_tokens > 0
+    }
+
+    pub(crate) fn next_chunk(self, remaining_tokens: usize) -> usize {
+        if self.chunk_tokens == 0 {
+            remaining_tokens
+        } else {
+            remaining_tokens.min(self.chunk_tokens)
+        }
+    }
+}
+
 pub(crate) fn batch_decode_enabled() -> bool {
     matches!(
         std::env::var("LLMH_BATCH_DECODE").as_deref().map(str::trim),
@@ -236,6 +274,15 @@ pub(crate) fn run_batch_wave(
     batch_cap: usize,
     prefix_cache: &mut PrefixCache,
 ) {
+    let budget = PrefillBudget::from_env();
+    if budget.is_interleaved() {
+        eprintln!(
+            "batch_rt: prefill_budget={} interleaved admission enabled (IP1; chunk state machine lands in IP2) probe_chunk_1024={}",
+            budget.chunk_tokens,
+            budget.next_chunk(1024)
+        );
+    }
+
     let mut free_slots: Vec<u32> = (0..MAX_BATCH_SLOTS as u32).rev().collect();
     let mut active: Vec<ActiveBatchSlot> = Vec::with_capacity(MAX_BATCH_SLOTS);
     let wave_started = std::time::Instant::now();
@@ -413,4 +460,40 @@ pub(crate) fn run_batch_wave(
     eprintln!(
         "batch_rt: wave_done steps={total_batch_steps} batch_toks={total_batch_toks} wall_ms={wall_ms:.1}"
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::PrefillBudget;
+
+    #[test]
+    fn prefill_budget_defaults_to_blocking_zero() {
+        assert_eq!(PrefillBudget::parse(None).chunk_tokens, 0);
+        assert_eq!(PrefillBudget::parse(Some("")).chunk_tokens, 0);
+        assert_eq!(PrefillBudget::parse(Some("0")).chunk_tokens, 0);
+        assert_eq!(PrefillBudget::parse(Some("abc")).chunk_tokens, 0);
+        assert_eq!(PrefillBudget::parse(Some("-1")).chunk_tokens, 0);
+        assert!(!PrefillBudget::parse(None).is_interleaved());
+        assert_eq!(PrefillBudget::parse(None).next_chunk(500), 500);
+    }
+
+    #[test]
+    fn prefill_budget_clamps_nonzero_to_safe_range() {
+        assert_eq!(PrefillBudget::parse(Some("32")).chunk_tokens, 64);
+        assert_eq!(PrefillBudget::parse(Some("256")).chunk_tokens, 256);
+        assert_eq!(PrefillBudget::parse(Some("2048")).chunk_tokens, 2048);
+        assert_eq!(PrefillBudget::parse(Some("9999")).chunk_tokens, 2048);
+        assert!(PrefillBudget::parse(Some("256")).is_interleaved());
+    }
+
+    #[test]
+    fn prefill_budget_next_chunk_slices_remaining() {
+        let b = PrefillBudget { chunk_tokens: 256 };
+        assert_eq!(b.next_chunk(1000), 256);
+        assert_eq!(b.next_chunk(256), 256);
+        assert_eq!(b.next_chunk(100), 100);
+        assert_eq!(b.next_chunk(0), 0);
+        let blocking = PrefillBudget { chunk_tokens: 0 };
+        assert_eq!(blocking.next_chunk(1000), 1000);
+    }
 }
