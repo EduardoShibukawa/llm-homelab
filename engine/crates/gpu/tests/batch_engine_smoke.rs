@@ -458,3 +458,199 @@ fn batch_engine_spec_verify_smoke() {
         st.drafted
     );
 }
+
+/// Real-GPU parity + throughput smoke for `BatchEngine::step_packed_argmax` (audit #2).
+///
+/// Verifies that one packed multi-token pass (B*K = 8 packed rows) produces the
+/// exact same greedy argmax tokens as a sequential `step_argmax` AR continuation
+/// fed with identical input tokens, and measures the wall-time speedup from
+/// reading the 21 GB weights once per wave instead of `K` times.
+///
+/// - Case A: `B = 4 x K = 2` (8 packed rows), all 4 slots active.
+/// - Case B: `B = 2 x K = 4` (8 packed rows), only slots 0 and 1 active.
+///
+/// Baseline contract: step 1 feeds `first_toks` (the greedy token from prefill),
+/// step k>1 feeds the argmax output of step k-1 (exact AR continuation). The
+/// packed call feeds the exact same per-slot input tokens at the same causal
+/// positions (`pool.positions[slot] + k`), so its per-row output must equal the
+/// sequential per-step output token-for-token.
+#[test]
+#[ignore]
+fn batch_engine_packed_verify_smoke() {
+    let pack_dir = std::env::var("SMOKE_PACK")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| {
+            let home = std::env::var("HOME").expect("HOME");
+            PathBuf::from(home).join(".cache/llm-homelab/qwen4-hf-q4pack")
+        });
+    assert!(pack_dir.exists(), "pack dir not found: {}", pack_dir.display());
+
+    let mut engine = MetalEngine::open(&pack_dir).expect("MetalEngine::open");
+    let (mut batch, mut pool) = engine.open_batch_engine(4, 512).expect("open_batch_engine");
+
+    // Same 4 distinct short prompts as the parity test above.
+    let prompts: [&[u32]; 4] = [
+        &[151644, 872, 198, 3838, 374, 279, 6722, 315, 9625, 30],
+        &[151644, 872, 198, 3838, 374, 279, 6722, 315, 6235, 30],
+        &[151644, 872, 198, 9707, 11, 1246, 525, 498, 30],
+        &[151644, 872, 198, 1234, 498, 2244, 448, 264, 151645],
+    ];
+
+    // Prefill each prompt on the single-slot engine; keep full snapshots and
+    // the first greedy token.
+    let mut snapshots = Vec::new();
+    let mut first_toks = Vec::new();
+    for p in prompts {
+        engine.reset();
+        let logits = engine.prefill(p).expect("prefill");
+        snapshots.push(engine.prefix_snapshot_full());
+        first_toks.push(argmax(&logits));
+    }
+
+    // ------------------------------------------------------------------
+    // Case A: B = 4 x K = 2 = 8 packed rows (all 4 slots active).
+    // ------------------------------------------------------------------
+    let slots_a: Vec<u32> = (0..4).collect();
+    let starts_a: Vec<u32> = vec![0, 2, 4, 6];
+    let lens_a: Vec<u32> = vec![2, 2, 2, 2];
+
+    // Warmup packed call so shader compile overhead is not counted in pk_ms.
+    // Results are discarded; snapshots are re-imported afterwards.
+    for i in 0..4 {
+        pool.import_snapshot(i, &snapshots[i]).expect("import_snapshot (warmup)");
+    }
+    let warm_a: Vec<u32> = vec![1; 8];
+    batch
+        .step_packed_argmax(&mut pool, &slots_a, &starts_a, &lens_a, &warm_a, None)
+        .expect("warmup step_packed_argmax");
+
+    // Sequential baseline: 2 steps of step_argmax, exact AR continuation
+    // (step 1 feeds first_toks, step 2 feeds the step-1 argmax output).
+    for i in 0..4 {
+        pool.import_snapshot(i, &snapshots[i]).expect("import_snapshot (baseline)");
+    }
+    let mut cur_a = first_toks.clone();
+    let mut seq_out_a: Vec<Vec<u32>> = vec![Vec::new(); 4];
+    let t_seq = Instant::now();
+    for _ in 0..2 {
+        let nexts = batch
+            .step_argmax(&mut pool, &slots_a, &cur_a, None)
+            .expect("baseline step_argmax");
+        for i in 0..4 {
+            seq_out_a[i].push(nexts[i]);
+        }
+        cur_a = nexts;
+    }
+    let seq_ms_a = t_seq.elapsed().as_secs_f64() * 1000.0;
+
+    // Packed single-pass with the exact same input tokens as the baseline:
+    // row 2i   feeds first_toks[i]   (step 1 token),
+    // row 2i+1 feeds seq_out_a[i][0] (argmax output of step 1).
+    for i in 0..4 {
+        pool.import_snapshot(i, &snapshots[i]).expect("import_snapshot (packed)");
+    }
+    let mut toks_packed_a: Vec<u32> = Vec::with_capacity(8);
+    for i in 0..4 {
+        toks_packed_a.push(first_toks[i]);
+        toks_packed_a.push(seq_out_a[i][0]);
+    }
+    let pre_pos_a: Vec<u32> = (0..4).map(|i| pool.position(i)).collect();
+    let t_pk = Instant::now();
+    let packed_a = batch
+        .step_packed_argmax(&mut pool, &slots_a, &starts_a, &lens_a, &toks_packed_a, None)
+        .expect("step_packed_argmax");
+    let pk_ms_a = t_pk.elapsed().as_secs_f64() * 1000.0;
+
+    let mut matches_a = 0usize;
+    for r in 0..8 {
+        if packed_a[r] == seq_out_a[r / 2][r % 2] {
+            matches_a += 1;
+        }
+    }
+    for i in 0..4 {
+        assert_eq!(
+            pool.position(i),
+            pre_pos_a[i] + 2,
+            "Case A: slot {i} position must advance by K=2"
+        );
+    }
+    let seq_agg_a = 8.0 / (seq_ms_a / 1000.0);
+    let pk_agg_a = 8.0 / (pk_ms_a / 1000.0);
+    println!(
+        "packed_B4xK2: seq={seq_ms_a:.1}ms ({seq_agg_a:.1} tok/s) packed={pk_ms_a:.1}ms ({pk_agg_a:.1} tok/s) speedup={:.2}x exact={matches_a}/8",
+        seq_ms_a / pk_ms_a
+    );
+    assert_eq!(matches_a, 8, "Case A (B4xK2): packed must match sequential exactly on all 8 rows");
+
+    // ------------------------------------------------------------------
+    // Case B: B = 2 x K = 4 = 8 packed rows (slots 0 and 1 only).
+    // ------------------------------------------------------------------
+    let slots_b: Vec<u32> = vec![0, 1];
+    let starts_b: Vec<u32> = vec![0, 4];
+    let lens_b: Vec<u32> = vec![4, 4];
+
+    // Warmup packed call for the K=4 layout (discarded; re-import after).
+    for i in 0..4 {
+        pool.import_snapshot(i, &snapshots[i]).expect("import_snapshot (warmup B)");
+    }
+    let warm_b: Vec<u32> = vec![1; 8];
+    batch
+        .step_packed_argmax(&mut pool, &slots_b, &starts_b, &lens_b, &warm_b, None)
+        .expect("warmup step_packed_argmax (B)");
+
+    // Sequential baseline: 4 steps of step_argmax on slots 0 and 1.
+    for i in 0..4 {
+        pool.import_snapshot(i, &snapshots[i]).expect("import_snapshot (baseline B)");
+    }
+    let mut cur_b = vec![first_toks[0], first_toks[1]];
+    let mut seq_out_b: Vec<Vec<u32>> = vec![Vec::new(); 2];
+    let t_seq = Instant::now();
+    for _ in 0..4 {
+        let nexts = batch
+            .step_argmax(&mut pool, &slots_b, &cur_b, None)
+            .expect("baseline step_argmax (B)");
+        for i in 0..2 {
+            seq_out_b[i].push(nexts[i]);
+        }
+        cur_b = nexts;
+    }
+    let seq_ms_b = t_seq.elapsed().as_secs_f64() * 1000.0;
+
+    // Packed single-pass with the exact same input tokens as the baseline:
+    // row 4i+0 feeds first_toks[i], rows 4i+k (k>0) feed seq_out_b[i][k-1].
+    for i in 0..4 {
+        pool.import_snapshot(i, &snapshots[i]).expect("import_snapshot (packed B)");
+    }
+    let mut toks_packed_b: Vec<u32> = Vec::with_capacity(8);
+    for i in 0..2 {
+        toks_packed_b.push(first_toks[i]);
+        toks_packed_b.extend_from_slice(&seq_out_b[i][..3]);
+    }
+    let pre_pos_b: Vec<u32> = (0..2).map(|i| pool.position(i)).collect();
+    let t_pk = Instant::now();
+    let packed_b = batch
+        .step_packed_argmax(&mut pool, &slots_b, &starts_b, &lens_b, &toks_packed_b, None)
+        .expect("step_packed_argmax (B)");
+    let pk_ms_b = t_pk.elapsed().as_secs_f64() * 1000.0;
+
+    let mut matches_b = 0usize;
+    for r in 0..8 {
+        if packed_b[r] == seq_out_b[r / 4][r % 4] {
+            matches_b += 1;
+        }
+    }
+    for i in 0..2 {
+        assert_eq!(
+            pool.position(i),
+            pre_pos_b[i] + 4,
+            "Case B: slot {i} position must advance by K=4"
+        );
+    }
+    let seq_agg_b = 8.0 / (seq_ms_b / 1000.0);
+    let pk_agg_b = 8.0 / (pk_ms_b / 1000.0);
+    println!(
+        "packed_B2xK4: seq={seq_ms_b:.1}ms ({seq_agg_b:.1} tok/s) packed={pk_ms_b:.1}ms ({pk_agg_b:.1} tok/s) speedup={:.2}x exact={matches_b}/8",
+        seq_ms_b / pk_ms_b
+    );
+    assert_eq!(matches_b, 8, "Case B (B2xK4): packed must match sequential exactly on all 8 rows");
+}
