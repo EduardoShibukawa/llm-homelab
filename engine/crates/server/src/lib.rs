@@ -33,8 +33,10 @@ use crate::toolcalls::{
     prepare_tool_request,
 };
 
+pub(crate) mod batch_rt;
 pub mod detok;
 pub mod engine_thread;
+pub(crate) mod prefix_cache;
 pub mod thinking;
 pub mod toolcalls;
 
