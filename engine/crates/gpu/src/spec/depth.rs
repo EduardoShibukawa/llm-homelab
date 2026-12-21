@@ -264,6 +264,7 @@ impl LookupPolicy {
     const PROBE_EVERY: usize = 16;
 
     /// Snapshot for tests/logs.
+    #[cfg(test)]
     pub fn debug_snapshot(&self) -> (f64, f64, usize) {
         (self.accept_ema, self.cost_ema_s, self.obs)
     }
