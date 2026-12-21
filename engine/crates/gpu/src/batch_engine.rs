@@ -999,11 +999,14 @@ impl BatchEngine {
     /// `spec_state`.
     ///
     /// Packed single-pass branch (audit #2): when `LLMH_BATCH_SPEC_PACKED=1`
-    /// (default off) and `sum(1 + draft_len)` over all slots fits in
-    /// `MIN_BATCH_DECODE_ROWS..=MAX_BATCH_DECODE_ROWS`, the whole wave is
-    /// verified in ONE [`Self::step_packed_argmax`] forward pass via
+    /// (default off), the whole wave is verified in ONE
+    /// [`Self::step_packed_argmax`] forward pass via
     /// [`Self::step_spec_verify_packed`] instead of `1 + max_draft` serial
-    /// passes; the serial loop below then never runs for that wave.
+    /// passes. Low-acceptance slots are parked and drafts are trimmed via
+    /// [`crate::batch_spec::trim_drafts_to_row_budget`] so
+    /// `sum(1 + draft_len)` always fits in
+    /// `MIN_BATCH_DECODE_ROWS..=MAX_BATCH_DECODE_ROWS`; the serial loop below
+    /// then never runs for that wave.
     ///
     /// After this call, a slot whose snapshot was restored sits at its exact
     /// pre-step position with pre-step GDN/PLE state: callers must replay
@@ -1030,7 +1033,7 @@ impl BatchEngine {
             last_tokens.len()
         );
 
-        let drafts = spec_state.propose_drafts(slot_ids, last_tokens, max_depth);
+        let mut drafts = spec_state.propose_drafts(slot_ids, last_tokens, max_depth);
         let max_draft = drafts.iter().map(|d| d.len()).max().unwrap_or(0);
 
         // Fast path (hypothesis slice): no drafts anywhere in the wave — run
@@ -1047,16 +1050,20 @@ impl BatchEngine {
         }
 
         // Packed single-pass branch (audit #2, LLMH_BATCH_SPEC_PACKED=1,
-        // default off): when every slot's rows fit in ONE forward pass
-        // (MIN_BATCH_DECODE_ROWS <= sum(1 + draft_len) <= MAX_BATCH_DECODE_ROWS),
-        // verify the whole wave with a single `step_packed_argmax` call via
-        // [`Self::step_spec_verify_packed`] instead of `1 + max_draft` serial
-        // `step_argmax` passes. Otherwise fall through to the serial loop.
-        let total_packed_rows: usize = drafts.iter().map(|d| 1 + d.len()).sum();
-        if crate::batch_spec::batch_spec_packed_enabled()
-            && total_packed_rows <= MAX_BATCH_DECODE_ROWS
-            && total_packed_rows >= MIN_BATCH_DECODE_ROWS
-        {
+        // default off): park low-acceptance slots and trim drafts so EVERY wave
+        // `B=2..=MAX_BATCH_DECODE_ROWS` fits in ONE `step_packed_argmax` forward
+        // pass (`MIN_BATCH_DECODE_ROWS <= sum(1 + draft_len) <=
+        // MAX_BATCH_DECODE_ROWS`) instead of falling back to the `1 + max_draft`
+        // serial loop below. `rows <= MAX_BATCH_DECODE_ROWS` is already enforced
+        // by the ensure above, so trimming always reaches the budget and the
+        // serial loop never runs for a packed wave.
+        if crate::batch_spec::batch_spec_packed_enabled() {
+            let accept_scores = spec_state.accept_scores(slot_ids);
+            crate::batch_spec::trim_drafts_to_row_budget(
+                &mut drafts,
+                &accept_scores,
+                MAX_BATCH_DECODE_ROWS,
+            );
             return self.step_spec_verify_packed_with_drafts(
                 pool,
                 spec_state,
