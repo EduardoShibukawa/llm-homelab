@@ -1675,3 +1675,187 @@ kernel void k_sdpa_vector_i8(
         dst[j] = attn_round_to_bf16(acc[j] * inv_sum);
     }
 }
+
+/// Atenção esparsa 2-pass, passo 1, **KV int8** (audit #5): mesma grade e
+/// mesmo layout de `k_attn_sparse_2pass_1` (`tgid` por linha × cabeça KV ×
+/// partição; `sgid` = cabeça de consulta dentro do grupo GQA), mas lendo
+/// K/V em `int8_t` com expoentes assinados `exp2` por grupo de 32
+/// (`KvCacheInt8`). Cada lane cobre 8 dims (`dim0 = lane * 8`, 4 lanes
+/// compartilham 1 grupo de 32: `group_idx = lane >> 2`); o dot e o softmax
+/// online em f32 seguem a aritmética de `k_sdpa_vector_i8`. As parciais/sumas/
+/// máximos gravados são **os mesmos** consumidos por `k_attn_sparse_2pass_2`,
+/// que é reutilizado sem alteração.
+kernel void k_attn_sparse_2pass_1_i8(
+    device const float*  q         [[buffer(0)]],
+    device const int8_t* kcache    [[buffer(1)]],
+    device const int8_t* vcache    [[buffer(2)]],
+    device const int8_t* k_scales  [[buffer(3)]],
+    device const int8_t* v_scales  [[buffer(4)]],
+    device float*        partials  [[buffer(5)]],
+    device float*        sums      [[buffer(6)]],
+    device float*        maxs      [[buffer(7)]],
+    device const uint*   block_ids    [[buffer(8)]],
+    device const uint*   block_valid   [[buffer(9)]],
+    constant uint& heads    [[buffer(10)]],
+    constant uint& kv_heads [[buffer(11)]],
+    constant uint& kv_len   [[buffer(12)]],
+    constant uint& q_len    [[buffer(13)]],
+    constant uint& top_k    [[buffer(14)]],
+    constant uint& ratio    [[buffer(15)]],
+    constant float& scale   [[buffer(16)]],
+    uint tgid [[threadgroup_position_in_grid]],
+    uint sgid [[simdgroup_index_in_threadgroup]],
+    uint lane [[thread_index_in_simdgroup]])
+{
+    const uint gqa = heads / kv_heads;
+    const uint part = tgid % QSA_SPARSE_2PASS_PARTS;
+    const uint kv_row = tgid / QSA_SPARSE_2PASS_PARTS;
+    const uint row = kv_row / kv_heads;
+    const uint kv_head = kv_row - row * kv_heads;
+    const uint head = kv_head * gqa + sgid;
+    const uint row_head = row * heads + head;
+    const uint dim0 = lane * KVI8_DIMS_PER_LANE;
+    const uint groups = KVI8_HEAD_DIM / KVI8_GROUP;
+    // 8 dims por lane caem dentro de um único grupo de 32 (lane >> 2).
+    const uint group_idx = dim0 / KVI8_GROUP;
+    const uint q_base = row_head * QSA_HEAD_DIM;
+    const uint kv_stride = kv_heads * KVI8_HEAD_DIM;
+    const uint scale_stride = kv_heads * groups;
+    const uint kv_offset = kv_head * KVI8_HEAD_DIM + dim0;
+    const uint scale_offset = kv_head * groups + group_idx;
+
+    const uint visible = kv_len - q_len + row + 1u;
+    const uint complete_blocks = visible / ratio;
+    const uint tail_start = complete_blocks * ratio;
+
+    const float4 q0 = *reinterpret_cast<device const float4*>(q + q_base + dim0);
+    const float4 q1 = *reinterpret_cast<device const float4*>(q + q_base + dim0 + 4u);
+    const float q_lane[QSA_DIMS_PER_LANE] = {
+        scale * q0.x, scale * q0.y, scale * q0.z, scale * q0.w,
+        scale * q1.x, scale * q1.y, scale * q1.z, scale * q1.w,
+    };
+
+    float acc[QSA_DIMS_PER_LANE] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+    float running_max = -INFINITY;
+    float running_sum = 0.0f;
+
+    const device uint* row_ids = block_ids + row * top_k;
+    const device uint* row_valid = block_valid + row * top_k;
+
+    for (uint slot = part; slot < top_k; slot += QSA_SPARSE_2PASS_PARTS) {
+        if (row_valid[slot] == 0u) {
+            break;
+        }
+        const uint blk = row_ids[slot];
+        if (blk >= complete_blocks) {
+            continue;
+        }
+        for (uint t = blk * ratio; t < (blk + 1u) * ratio; ++t) {
+            const size_t addr = size_t(t) * kv_stride + kv_offset;
+            const size_t scale_addr = size_t(t) * scale_stride + scale_offset;
+
+            const float k_scale = exp2((float)k_scales[scale_addr]);
+            const char4 k0 = *reinterpret_cast<device const char4*>(kcache + addr);
+            const char4 k1 = *reinterpret_cast<device const char4*>(kcache + addr + 4u);
+            float p = 0.0f;
+            p += q_lane[0] * ((float)k0.x * k_scale);
+            p += q_lane[1] * ((float)k0.y * k_scale);
+            p += q_lane[2] * ((float)k0.z * k_scale);
+            p += q_lane[3] * ((float)k0.w * k_scale);
+            p += q_lane[4] * ((float)k1.x * k_scale);
+            p += q_lane[5] * ((float)k1.y * k_scale);
+            p += q_lane[6] * ((float)k1.z * k_scale);
+            p += q_lane[7] * ((float)k1.w * k_scale);
+            const float score = simd_sum(p);
+            float weight;
+            if (score > running_max) {
+                const float factor = (running_max > -INFINITY)
+                    ? metal::precise::exp(running_max - score)
+                    : 0.0f;
+                running_sum *= factor;
+                #pragma unroll
+                for (uint j = 0u; j < QSA_DIMS_PER_LANE; ++j) {
+                    acc[j] *= factor;
+                }
+                running_max = score;
+                weight = 1.0f;
+            } else {
+                weight = metal::precise::exp(score - running_max);
+            }
+            running_sum += weight;
+
+            const float v_scale = exp2((float)v_scales[scale_addr]);
+            const char4 v0 = *reinterpret_cast<device const char4*>(vcache + addr);
+            const char4 v1 = *reinterpret_cast<device const char4*>(vcache + addr + 4u);
+            acc[0] += weight * ((float)v0.x * v_scale);
+            acc[1] += weight * ((float)v0.y * v_scale);
+            acc[2] += weight * ((float)v0.z * v_scale);
+            acc[3] += weight * ((float)v0.w * v_scale);
+            acc[4] += weight * ((float)v1.x * v_scale);
+            acc[5] += weight * ((float)v1.y * v_scale);
+            acc[6] += weight * ((float)v1.z * v_scale);
+            acc[7] += weight * ((float)v1.w * v_scale);
+        }
+    }
+
+    // Cauda incompleta: só a partição 0 processa os tokens [tail_start, visible).
+    if (part == 0u) {
+        for (uint t = tail_start; t < visible; ++t) {
+            const size_t addr = size_t(t) * kv_stride + kv_offset;
+            const size_t scale_addr = size_t(t) * scale_stride + scale_offset;
+
+            const float k_scale = exp2((float)k_scales[scale_addr]);
+            const char4 k0 = *reinterpret_cast<device const char4*>(kcache + addr);
+            const char4 k1 = *reinterpret_cast<device const char4*>(kcache + addr + 4u);
+            float p = 0.0f;
+            p += q_lane[0] * ((float)k0.x * k_scale);
+            p += q_lane[1] * ((float)k0.y * k_scale);
+            p += q_lane[2] * ((float)k0.z * k_scale);
+            p += q_lane[3] * ((float)k0.w * k_scale);
+            p += q_lane[4] * ((float)k1.x * k_scale);
+            p += q_lane[5] * ((float)k1.y * k_scale);
+            p += q_lane[6] * ((float)k1.z * k_scale);
+            p += q_lane[7] * ((float)k1.w * k_scale);
+            const float score = simd_sum(p);
+            float weight;
+            if (score > running_max) {
+                const float factor = (running_max > -INFINITY)
+                    ? metal::precise::exp(running_max - score)
+                    : 0.0f;
+                running_sum *= factor;
+                #pragma unroll
+                for (uint j = 0u; j < QSA_DIMS_PER_LANE; ++j) {
+                    acc[j] *= factor;
+                }
+                running_max = score;
+                weight = 1.0f;
+            } else {
+                weight = metal::precise::exp(score - running_max);
+            }
+            running_sum += weight;
+
+            const float v_scale = exp2((float)v_scales[scale_addr]);
+            const char4 v0 = *reinterpret_cast<device const char4*>(vcache + addr);
+            const char4 v1 = *reinterpret_cast<device const char4*>(vcache + addr + 4u);
+            acc[0] += weight * ((float)v0.x * v_scale);
+            acc[1] += weight * ((float)v0.y * v_scale);
+            acc[2] += weight * ((float)v0.z * v_scale);
+            acc[3] += weight * ((float)v0.w * v_scale);
+            acc[4] += weight * ((float)v1.x * v_scale);
+            acc[5] += weight * ((float)v1.y * v_scale);
+            acc[6] += weight * ((float)v1.z * v_scale);
+            acc[7] += weight * ((float)v1.w * v_scale);
+        }
+    }
+
+    // Mesmo layout de parciais do passo 1 BF16: `k_attn_sparse_2pass_2` lê
+    // `sums`/`maxs` por `row_head * PARTS + part` e `partials[pslot][dim]`.
+    const uint pslot = row_head * QSA_SPARSE_2PASS_PARTS + part;
+    if (lane == 0u) {
+        sums[pslot] = running_sum;
+        maxs[pslot] = running_max;
+    }
+    device float4* pout = reinterpret_cast<device float4*>(partials + pslot * QSA_HEAD_DIM + dim0);
+    pout[0] = float4(acc[0], acc[1], acc[2], acc[3]);
+    pout[1] = float4(acc[4], acc[5], acc[6], acc[7]);
+}

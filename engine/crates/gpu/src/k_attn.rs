@@ -63,6 +63,10 @@ pub const KERNEL_ATTN_SPARSE: &str = "k_attn_sparse";
 /// Atenção esparsa 2-pass (M=1 decode, 64 TGs × 8 SGs GQA cooperativo).
 pub const KERNEL_ATTN_SPARSE_2PASS_1: &str = "k_attn_sparse_2pass_1";
 pub const KERNEL_ATTN_SPARSE_2PASS_2: &str = "k_attn_sparse_2pass_2";
+/// Atenção esparsa 2-pass sobre KV int8 (audit #5): mesmo passo 1 do BF16,
+/// lendo `KvCacheInt8` (`int8_t` + expoentes `exp2` por grupo de 32).
+/// O passo 2 é o `k_attn_sparse_2pass_2` BF16 reutilizado sem alteração.
+pub const KERNEL_ATTN_SPARSE_2PASS_1_I8: &str = "k_attn_sparse_2pass_1_i8";
 /// Partições por cabeça do `k_attn_sparse_2pass` (32 partições × 2 KV = 64 TGs).
 pub const SPARSE_2PASS_PARTS: usize = 32;
 pub const KERNEL_OUTPUT_GATE: &str = "k_qsa_output_gate";
@@ -203,6 +207,10 @@ fn attn_sparse_2pass_1_key() -> PipelineKey {
 
 fn attn_sparse_2pass_2_key() -> PipelineKey {
     PipelineKey::new(KERNEL_ATTN_SPARSE_2PASS_2)
+}
+
+fn attn_sparse_2pass_1_i8_key() -> PipelineKey {
+    PipelineKey::new(KERNEL_ATTN_SPARSE_2PASS_1_I8)
 }
 
 /// Argumentos da atenção esparsa.
@@ -363,6 +371,111 @@ pub fn sdpa_sparse_2pass(
         &[args.heads as u32, args.rows as u32],
         4,
         DispatchShape::linear(args.rows * args.heads * 4, SDPA_THREADS * 2),
+    )
+}
+
+/// Atenção esparsa 2-pass sobre KV int8 (audit #5): mesma atenção de
+/// [`sdpa_sparse_2pass`], mas o passo 1 (`k_attn_sparse_2pass_1_i8`) lê o
+/// [`KvCacheInt8`] (`int8_t` + expoentes `exp2` por grupo de 32, aritmética de
+/// `k_sdpa_vector_i8`). As parciais f32 gravadas têm o mesmo layout que o
+/// passo 1 BF16 produz, então o passo 2 é o `k_attn_sparse_2pass_2` existente
+/// reutilizado verbatim — nenhum kernel BF16 é tocado.
+pub fn sdpa_sparse_2pass_i8(
+    rec: &mut Recorder<'_>,
+    q: &BufView,
+    cache: &KvCacheInt8,
+    out: &BufView,
+    block_ids: &BufView,
+    block_valid: &BufView,
+    scratch: &TwoPassScratch,
+    heads: usize,
+    rows: usize,
+    top_k: usize,
+    ratio: usize,
+) -> Result<()> {
+    ensure!(
+        cache.head_dim() == QSA_HEAD_DIM,
+        "sdpa_sparse_2pass_i8: exige head_dim={QSA_HEAD_DIM} (recebeu {})",
+        cache.head_dim()
+    );
+    ensure!(rows > 0 && top_k > 0 && ratio > 0, "sdpa_sparse_2pass_i8: rows/top_k/ratio devem ser positivos");
+    let per_row = head_elements(heads)?;
+    let elements = rows * per_row;
+    ensure!(
+        q.elements() == elements && out.elements() == elements,
+        "sdpa_sparse_2pass_i8: q/out com {}/{} elementos, esperado {elements}",
+        q.elements(),
+        out.elements()
+    );
+    let kv_heads = cache.kv_heads();
+    ensure!(
+        heads.is_multiple_of(kv_heads),
+        "sdpa_sparse_2pass_i8: heads {heads} não é múltiplo de kv_heads {kv_heads}"
+    );
+    let gqa = heads / kv_heads;
+    ensure!(
+        (1..=8).contains(&gqa),
+        "sdpa_sparse_2pass_i8: GQA factor {gqa} fora do limite 1..=8"
+    );
+    ensure!(
+        cache.len() >= rows,
+        "sdpa_sparse_2pass_i8: cache com {} tokens < {} linhas",
+        cache.len(),
+        rows
+    );
+    let slots = rows * top_k;
+    ensure!(
+        block_ids.elements() >= slots && block_valid.elements() >= slots,
+        "sdpa_sparse_2pass_i8: lista de blocos pequena ({} < {slots})",
+        block_ids.elements().min(block_valid.elements())
+    );
+    ensure!(
+        rows <= scratch.capacity_rows,
+        "sdpa_sparse_2pass_i8: rows {rows} acima da capacidade {} do scratch",
+        scratch.capacity_rows
+    );
+    ensure!(
+        scratch.heads == heads,
+        "sdpa_sparse_2pass_i8: scratch para {} cabeças, passo tem {heads}",
+        scratch.heads
+    );
+    rec.dispatch(
+        &attn_sparse_2pass_1_i8_key(),
+        &[
+            (q.buffer(), q.offset()),
+            (cache.keys.buffer(), cache.keys.offset),
+            (cache.values.buffer(), cache.values.offset),
+            (cache.k_scales.buffer(), cache.k_scales.offset),
+            (cache.v_scales.buffer(), cache.v_scales.offset),
+            (scratch.partials.buffer(), scratch.partials.offset()),
+            (scratch.sums.buffer(), scratch.sums.offset()),
+            (scratch.maxs.buffer(), scratch.maxs.offset()),
+            (block_ids.buffer(), block_ids.offset()),
+            (block_valid.buffer(), block_valid.offset()),
+        ],
+        &[
+            heads as u32,
+            kv_heads as u32,
+            cache.len() as u32,
+            rows as u32,
+            top_k as u32,
+            ratio as u32,
+            QSA_ATTENTION_SCALE.to_bits(),
+        ],
+        10,
+        DispatchShape::linear(rows * kv_heads * SPARSE_2PASS_PARTS, gqa * 32),
+    )?;
+    rec.dispatch(
+        &attn_sparse_2pass_2_key(),
+        &[
+            (scratch.partials.buffer(), scratch.partials.offset()),
+            (scratch.sums.buffer(), scratch.sums.offset()),
+            (scratch.maxs.buffer(), scratch.maxs.offset()),
+            (out.buffer(), out.offset()),
+        ],
+        &[heads as u32, rows as u32],
+        4,
+        DispatchShape::linear(rows * heads * 4, SDPA_THREADS * 2),
     )
 }
 
@@ -1649,6 +1762,7 @@ mod tests {
             KERNEL_ATTN_SPARSE,
             KERNEL_ATTN_SPARSE_2PASS_1,
             KERNEL_ATTN_SPARSE_2PASS_2,
+            KERNEL_ATTN_SPARSE_2PASS_1_I8,
             KERNEL_OUTPUT_GATE,
             KERNEL_QSA_QMM,
         ] {
@@ -1821,6 +1935,116 @@ mod tests {
         assert!(
             rel_l2 < 0.03,
             "int8 KV sai longe do BF16: max_abs={max_abs} rel_l2={rel_l2}"
+        );
+    }
+
+    #[test]
+    #[ignore = "GPU parity test; run under lockf when GPU is idle"]
+    fn gpu_sparse_2pass_i8_matches_bf16() {
+        let ctx = MetalContext::new().expect("metal context");
+        let pipelines = pipeline_cache(&ctx).expect("compile k_attn.metal");
+
+        let heads = 16usize;
+        let kv_heads = 2usize;
+        let head_dim = QSA_HEAD_DIM;
+        // kv_len = 130, ratio = 4 -> 32 blocos completos + cauda de 2 tokens
+        // ([128, 130)) exercida pela partição 0.
+        let n_tokens = 130usize;
+        let ratio = 4usize;
+        let top_k = 16usize;
+        let rows = 1usize;
+
+        let mut arena = Arena::new(&ctx.device);
+        let mut bf16_cache = KvCacheGpu::new(&ctx, kv_heads, head_dim, n_tokens).unwrap();
+        let mut i8_cache = KvCacheInt8::new(&ctx, kv_heads, head_dim, n_tokens).unwrap();
+
+        let mut k_data = vec![0.0f32; n_tokens * kv_heads * head_dim];
+        let mut v_data = vec![0.0f32; n_tokens * kv_heads * head_dim];
+        let mut q_data = vec![0.0f32; rows * heads * head_dim];
+        for (i, x) in k_data.iter_mut().enumerate() {
+            *x = (((i * 37 + 13) % 97) as f32 - 48.0) * 0.02;
+        }
+        for (i, x) in v_data.iter_mut().enumerate() {
+            *x = (((i * 53 + 7) % 89) as f32 - 44.0) * 0.02;
+        }
+        for (i, x) in q_data.iter_mut().enumerate() {
+            *x = (((i * 29 + 5) % 83) as f32 - 41.0) * 0.02;
+        }
+
+        let mut k_in = arena.alloc_f32(k_data.len()).unwrap();
+        let mut v_in = arena.alloc_f32(v_data.len()).unwrap();
+        let mut q_in = arena.alloc_f32(q_data.len()).unwrap();
+        let out_bf16 = arena.alloc_f32(rows * heads * head_dim).unwrap();
+        let out_i8 = arena.alloc_f32(rows * heads * head_dim).unwrap();
+        k_in.fill_f32(&k_data);
+        v_in.fill_f32(&v_data);
+        q_in.fill_f32(&q_data);
+
+        // Seleção determinística: blocos pares 0, 2, ..., 30 (16 dos 32),
+        // todos válidos — a mesma lista alimenta os dois caminhos.
+        let mut block_ids = arena.alloc(rows * top_k, crate::arena::ElementType::U32).unwrap();
+        let mut block_valid = arena.alloc(rows * top_k, crate::arena::ElementType::U32).unwrap();
+        let ids: Vec<u32> = (0..top_k as u32).map(|slot| slot * 2).collect();
+        {
+            let bytes = block_ids.as_bytes_mut();
+            for (i, chunk) in bytes.chunks_exact_mut(4).enumerate() {
+                chunk.copy_from_slice(&ids[i].to_ne_bytes());
+            }
+            for chunk in block_valid.as_bytes_mut().chunks_exact_mut(4) {
+                chunk.copy_from_slice(&1u32.to_ne_bytes());
+            }
+        }
+
+        let scratch = TwoPassScratch::new(&mut arena, rows, heads).unwrap();
+
+        {
+            let mut rec = Recorder::new(&ctx, &pipelines);
+            rec.begin_step().unwrap();
+            bf16_cache.append(&mut rec, &k_in, &v_in, n_tokens).unwrap();
+            let args = SparseArgs {
+                q: &q_in,
+                keys: bf16_cache.keys(),
+                values: bf16_cache.values(),
+                out: &out_bf16,
+                block_ids: &block_ids,
+                block_valid: &block_valid,
+                heads,
+                kv_heads,
+                kv_len: n_tokens,
+                rows,
+                top_k,
+                ratio,
+            };
+            sdpa_sparse_2pass(&mut rec, &args, &scratch).unwrap();
+            rec.commit_and_wait().unwrap();
+        }
+        {
+            let mut rec = Recorder::new(&ctx, &pipelines);
+            rec.begin_step().unwrap();
+            i8_cache.append(&mut rec, &k_in, &v_in, n_tokens).unwrap();
+            sdpa_sparse_2pass_i8(
+                &mut rec,
+                &q_in,
+                &i8_cache,
+                &out_i8,
+                &block_ids,
+                &block_valid,
+                &scratch,
+                heads,
+                rows,
+                top_k,
+                ratio,
+            )
+            .unwrap();
+            rec.commit_and_wait().unwrap();
+        }
+
+        let (max_abs, rel_l2) =
+            crate::kv_quant::max_abs_and_rel_l2(&out_bf16.as_f32(), &out_i8.as_f32());
+        println!("gpu_sparse_2pass_i8_matches_bf16: max_abs={max_abs} rel_l2={rel_l2}");
+        assert!(
+            rel_l2 < 0.03,
+            "esparsa int8 2-pass sai longe do BF16: max_abs={max_abs} rel_l2={rel_l2}"
         );
     }
 }
