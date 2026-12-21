@@ -140,7 +140,7 @@ Análise de 10 sessões reais usando `llmh` (8 no `pi`, 2 no `opencode`):
 | [x] | **R3** | Corrigir `sync_qsa_cache_lengths` `int8` O(n²) (`metal_engine.rs:2756-2789`) | *pending* | `8K` `int8` decode: `86.5 → 92.4 tok/s` (pico `96.0`, **`+34.9%`** vs `68.5` inicial!) |
 | [ ] | **R4** | `decode_greedy` sem copiar `248K f32` logits no caminho AR/fallback (`metal_engine.rs:1998,2146`) | — | `~0.1–0.2 ms/tok` em AR/fallback |
 | [ ] | **S3** | Overhaul KV quant (`u8` assimétrico `GROUP=16`, sem dual-write, meta `kl_mean <= 0.005`) | — | — |
-| [x] | **S4a** | `BatchEngine`: política adaptativa por slot + budget `<= MAX_BATCH_DECODE_ROWS` | *pending* | `batch_spec` 11/11 PASS (6 novos); toda wave `B=2..16` fica no path packed single-pass |
+| [x] | **S4a** | `BatchEngine`: política adaptativa por slot + budget `<= MAX_BATCH_DECODE_ROWS` | `fe2c0d8` | `batch_engine_smoke` **5/5 PASS**; `B=8` quente `~134 → ~145.5` (**supera `nospec` `~143`!**); `B=4` quente `~116 → 136.8` (falta S4b) |
 | [ ] | **S4b** | `BatchEngine`: rollback incremental / evitar snapshot desnecessário | — | — |
 | [ ] | **S4c** | `BatchEngine`: avaliar `MAX_BATCH_DECODE_ROWS` `16 → 24/32` | — | — |
 | [ ] | **S5** | Fusão MoE stage3 (verify) — validar ROI | — | — |
