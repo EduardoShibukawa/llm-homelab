@@ -281,6 +281,10 @@ pub struct MetalEngine {
     /// Vision: when set, next legacy forward uses this embedding instead of embed_rows.
     vision_embed_next: Option<Vec<f32>>,
     batch_rt: Option<(crate::batch_engine::BatchEngine, crate::batch_engine::BatchSlotPool)>,
+    /// Audit #2: lazily initialized per-pool batched speculative state
+    /// (per-slot draft histories, suffix automata, stats). Only used by
+    /// `batch_step_spec_verify`.
+    batch_spec_state: Option<crate::batch_spec::BatchSpecState>,
 }
 
 impl MetalEngine {
@@ -543,6 +547,7 @@ impl MetalEngine {
             legacy_indexer_prefill,
             vision_embed_next: None,
             batch_rt: None,
+            batch_spec_state: None,
         })
     }
 
@@ -2834,6 +2839,98 @@ impl LmEngine for MetalEngine {
         let res = ple.and_then(|p| be.step_argmax(&mut pool, slot_ids, token_ids, p.as_deref()));
         self.batch_rt = Some((be, pool));
         res
+    }
+
+    fn batch_step_spec_verify(
+        &mut self,
+        slot_ids: &[u32],
+        last_tokens: &[u32],
+        max_depth: usize,
+    ) -> Result<Vec<Vec<u32>>> {
+        let Some((mut be, mut pool)) = self.batch_rt.take() else {
+            anyhow::bail!("batch_step_spec_verify: batch pool not initialized");
+        };
+
+        // Lazily create the per-pool speculative state (audit #2): per-slot
+        // draft histories, suffix automata and stats. `BatchSpecState` is
+        // structurally slot-isolated; a fresh prompt on a reused slot simply
+        // stops drafting until the slot's own generated tokens repeat a
+        // >= `BATCH_SPEC_MIN_MATCH` suffix (`reset_slot` is a clean follow-up).
+        if self.batch_spec_state.is_none() {
+            self.batch_spec_state =
+                Some(crate::batch_spec::BatchSpecState::new(pool.num_slots));
+        }
+        let pre_pos: Vec<u32> = slot_ids
+            .iter()
+            .map(|&s| pool.position(s as usize))
+            .collect();
+
+        let result: Result<Vec<Vec<u32>>> = (|| {
+            let spec_state = self
+                .batch_spec_state
+                .as_mut()
+                .expect("batch_spec_state initialized above");
+            let outcomes =
+                be.step_spec_verify(&mut pool, spec_state, slot_ids, last_tokens, max_depth)?;
+
+            // A slot the engine rolled back sits at its exact pre-wave
+            // position: replay must re-consume the pre-wave pending token
+            // (`last_tokens[i]`) plus every emitted token except the final
+            // one. Slots with `rollback == 0` advanced in place and need no
+            // replay.
+            let mut need_replay: Vec<Option<Vec<u32>>> = Vec::with_capacity(slot_ids.len());
+            for (i, out) in outcomes.iter().enumerate() {
+                if pool.position(slot_ids[i] as usize) == pre_pos[i] {
+                    let mut queue = Vec::with_capacity(out.emitted.len());
+                    queue.push(last_tokens[i]);
+                    queue.extend_from_slice(&out.emitted[..out.emitted.len() - 1]);
+                    need_replay.push(Some(queue));
+                } else {
+                    need_replay.push(None);
+                }
+            }
+
+            if let Some(max_replay) = need_replay
+                .iter()
+                .filter_map(|q| q.as_ref())
+                .map(|q| q.len())
+                .max()
+            {
+                // Peers whose replay queue is shorter than `max_replay`
+                // receive dummy feeds in the tail rounds: snapshot them so
+                // those dummies never corrupt their evolved state.
+                let rows = slot_ids.len();
+                let mut saves: Vec<Option<crate::batch_engine::SlotStateSnapshot>> =
+                    Vec::with_capacity(rows);
+                for i in 0..rows {
+                    let qlen = need_replay[i].as_ref().map_or(0, |q| q.len());
+                    saves.push(if qlen < max_replay {
+                        Some(pool.snapshot_slot_state(slot_ids[i] as usize)?)
+                    } else {
+                        None
+                    });
+                }
+                for r in 0..max_replay {
+                    let feed: Vec<u32> = (0..rows)
+                        .map(|i| {
+                            need_replay[i]
+                                .as_ref()
+                                .and_then(|q| q.get(r).copied())
+                                .unwrap_or(0)
+                        })
+                        .collect();
+                    be.step_argmax(&mut pool, slot_ids, &feed, None)?;
+                }
+                for snap in saves.iter().flatten() {
+                    pool.restore_slot_state(snap)?;
+                }
+            }
+
+            Ok(outcomes.into_iter().map(|o| o.emitted).collect())
+        })();
+
+        self.batch_rt = Some((be, pool));
+        result
     }
 
     fn restore_prefix_snapshot(&mut self, snap: &dyn std::any::Any) -> Result<()> {

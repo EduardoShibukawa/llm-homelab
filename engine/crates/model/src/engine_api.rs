@@ -58,6 +58,18 @@ pub trait LmEngine: Send {
     fn batch_step_argmax(&mut self, _slot_ids: &[u32], _token_ids: &[u32]) -> Result<Vec<u32>> {
         bail!("batch decode not supported by this engine")
     }
+    /// Optional single-pass packed speculative verify wave for greedy batch
+    /// slots (audit #2, gated by `LLMH_BATCH_SPEC_PACKED=1`). Default falls
+    /// back to `batch_step_argmax` returning 1 token per slot.
+    fn batch_step_spec_verify(
+        &mut self,
+        slot_ids: &[u32],
+        last_tokens: &[u32],
+        _max_depth: usize,
+    ) -> Result<Vec<Vec<u32>>> {
+        let toks = self.batch_step_argmax(slot_ids, last_tokens)?;
+        Ok(toks.into_iter().map(|t| vec![t]).collect())
+    }
 }
 
 impl LmEngine for crate::model40::Qwen4Model {

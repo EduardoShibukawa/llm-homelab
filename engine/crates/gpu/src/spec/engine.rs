@@ -53,6 +53,9 @@ pub trait SpecLmEngine: LmEngine {
     fn spec_batch_export_snapshot(&self, slot: usize) -> Option<Box<dyn std::any::Any + Send>> { self.batch_export_snapshot(slot) }
     fn spec_batch_step_logits(&mut self, slot_ids: &[u32], token_ids: &[u32]) -> Result<Vec<Vec<f32>>> { self.batch_step_logits(slot_ids, token_ids) }
     fn spec_batch_step_argmax(&mut self, slot_ids: &[u32], token_ids: &[u32]) -> Result<Vec<u32>> { self.batch_step_argmax(slot_ids, token_ids) }
+    /// Audit #2: single-pass packed speculative verify wave for greedy batch
+    /// slots (delegates to [`LmEngine::batch_step_spec_verify`]).
+    fn spec_batch_step_spec_verify(&mut self, slot_ids: &[u32], last_tokens: &[u32], max_depth: usize) -> Result<Vec<Vec<u32>>> { self.batch_step_spec_verify(slot_ids, last_tokens, max_depth) }
     fn spec_restore_prefix_snapshot(&mut self, snap: &dyn std::any::Any) -> Result<()> { self.restore_prefix_snapshot(snap) }
     fn spec_prefill_continue(&mut self, ids: &[u32]) -> Result<Vec<f32>> { LmEngine::prefill_continue(self, ids) }
     fn spec_prefill_vision(
@@ -689,6 +692,15 @@ impl LmEngine for SpecMetalEngine {
 
     fn batch_step_argmax(&mut self, slot_ids: &[u32], token_ids: &[u32]) -> Result<Vec<u32>> {
         self.trunk.batch_step_argmax(slot_ids, token_ids)
+    }
+
+    fn batch_step_spec_verify(
+        &mut self,
+        slot_ids: &[u32],
+        last_tokens: &[u32],
+        max_depth: usize,
+    ) -> Result<Vec<Vec<u32>>> {
+        self.trunk.batch_step_spec_verify(slot_ids, last_tokens, max_depth)
     }
 
     fn restore_prefix_snapshot(&mut self, snap: &dyn std::any::Any) -> Result<()> {

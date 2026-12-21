@@ -229,6 +229,19 @@ impl LmEngine for SpecLmBridge {
         engine.spec_batch_step_argmax(slot_ids, token_ids)
     }
 
+    fn batch_step_spec_verify(
+        &mut self,
+        slot_ids: &[u32],
+        last_tokens: &[u32],
+        max_depth: usize,
+    ) -> Result<Vec<Vec<u32>>> {
+        let mut guard = self.slot.lock().unwrap_or_else(|e| e.into_inner());
+        let engine = guard
+            .as_mut()
+            .ok_or_else(|| anyhow!("speculative engine was already moved"))?;
+        engine.spec_batch_step_spec_verify(slot_ids, last_tokens, max_depth)
+    }
+
     fn restore_prefix_snapshot(&mut self, snap: &dyn std::any::Any) -> Result<()> {
         let mut guard = self.slot.lock().unwrap_or_else(|e| e.into_inner());
         let engine = guard
@@ -350,6 +363,18 @@ impl EngineSlot {
         match self {
             Self::Plain(e) => e.batch_step_argmax(slot_ids, token_ids),
             Self::Spec(e) => e.spec_batch_step_argmax(slot_ids, token_ids),
+        }
+    }
+
+    fn batch_step_spec_verify(
+        &mut self,
+        slot_ids: &[u32],
+        last_tokens: &[u32],
+        max_depth: usize,
+    ) -> Result<Vec<Vec<u32>>> {
+        match self {
+            Self::Plain(e) => e.batch_step_spec_verify(slot_ids, last_tokens, max_depth),
+            Self::Spec(e) => e.spec_batch_step_spec_verify(slot_ids, last_tokens, max_depth),
         }
     }
 }
@@ -968,19 +993,32 @@ fn run_batch_wave(
         let token_ids: Vec<u32> = active.iter().map(|s| s.last_token).collect();
         let all_greedy = active.iter().all(|s| s.greedy);
 
-        let next_tokens: Result<Vec<u32>> = if all_greedy {
-            engine.batch_step_argmax(&slot_ids, &token_ids)
+        // Audit #2: when every slot is greedy and `LLMH_BATCH_SPEC_PACKED=1`,
+        // run the single-pass packed speculative verify wave (may emit more
+        // than one token per slot). Default (flag unset or `0`) keeps the
+        // exact existing `batch_step_argmax` / `batch_step_logits` path with
+        // 1 token per slot.
+        let next_waves: Result<Vec<Vec<u32>>> = if all_greedy
+            && gpu::batch_spec::batch_spec_packed_enabled()
+        {
+            engine.batch_step_spec_verify(&slot_ids, &token_ids, 2)
+        } else if all_greedy {
+            engine
+                .batch_step_argmax(&slot_ids, &token_ids)
+                .map(|toks| toks.into_iter().map(|t| vec![t]).collect())
         } else {
-            engine.batch_step_logits(&slot_ids, &token_ids).and_then(|all_logits| {
-                active
-                    .iter_mut()
-                    .zip(all_logits.iter())
-                    .map(|(s, l)| s.sampler.sample(l).map(|t| t as u32).map_err(|e| anyhow!(e)))
-                    .collect()
-            })
+            engine
+                .batch_step_logits(&slot_ids, &token_ids)
+                .and_then(|all_logits| {
+                    active
+                        .iter_mut()
+                        .zip(all_logits.iter())
+                        .map(|(s, l)| s.sampler.sample(l).map(|t| vec![t as u32]).map_err(|e| anyhow!(e)))
+                        .collect()
+                })
         };
 
-        let next_tokens = match next_tokens {
+        let next_waves = match next_waves {
             Ok(t) => t,
             Err(e) => {
                 let msg = e.to_string();
@@ -992,19 +1030,24 @@ fn run_batch_wave(
         };
 
         total_batch_steps += 1;
-        total_batch_toks += next_tokens.len();
+        total_batch_toks += next_waves.iter().map(|w| w.len()).sum::<usize>();
 
         let mut remaining = Vec::with_capacity(active.len());
-        for (mut s, tok) in active.drain(..).zip(next_tokens.into_iter()) {
-            s.last_token = tok;
-            s.generated_ids.push(tok);
-            if s.job.request.stop_token_ids.contains(&tok) {
-                s.finish_reason = FinishReason::Stop;
-                s.done = true;
-            } else if emit_token(tok, &s.job.request, &mut s.detok, &s.job.events, None).is_err()
-                || s.generated_ids.len() >= s.job.request.max_tokens
-            {
-                s.done = true;
+        for (mut s, emitted) in active.drain(..).zip(next_waves.into_iter()) {
+            for tok in emitted {
+                s.last_token = tok;
+                s.generated_ids.push(tok);
+                if s.job.request.stop_token_ids.contains(&tok) {
+                    s.finish_reason = FinishReason::Stop;
+                    s.done = true;
+                } else if emit_token(tok, &s.job.request, &mut s.detok, &s.job.events, None).is_err()
+                    || s.generated_ids.len() >= s.job.request.max_tokens
+                {
+                    s.done = true;
+                }
+                if s.done {
+                    break;
+                }
             }
             if s.done {
                 free_slots.push(s.slot);

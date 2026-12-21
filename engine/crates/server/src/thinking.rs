@@ -519,6 +519,14 @@ impl SpecLmEngine for ThinkingSpecCore {
     fn spec_batch_step_argmax(&mut self, slot_ids: &[u32], token_ids: &[u32]) -> Result<Vec<u32>> {
         self.inner.spec_batch_step_argmax(slot_ids, token_ids)
     }
+    fn spec_batch_step_spec_verify(
+        &mut self,
+        slot_ids: &[u32],
+        last_tokens: &[u32],
+        max_depth: usize,
+    ) -> Result<Vec<Vec<u32>>> {
+        self.inner.spec_batch_step_spec_verify(slot_ids, last_tokens, max_depth)
+    }
     fn spec_restore_prefix_snapshot(&mut self, snap: &dyn std::any::Any) -> Result<()> {
         self.inner.spec_restore_prefix_snapshot(snap)
     }
@@ -844,6 +852,25 @@ impl LmEngine for ThinkingEngine {
                 .as_mut()
                 .ok_or_else(|| anyhow::anyhow!("spec engine moved to worker thread"))?
                 .spec_batch_step_argmax(slot_ids, token_ids),
+        }
+    }
+
+    fn batch_step_spec_verify(
+        &mut self,
+        slot_ids: &[u32],
+        last_tokens: &[u32],
+        max_depth: usize,
+    ) -> Result<Vec<Vec<u32>>> {
+        match &mut self.backend {
+            ThinkingBackend::Plain { inner, .. } => {
+                inner.batch_step_spec_verify(slot_ids, last_tokens, max_depth)
+            }
+            ThinkingBackend::Spec { slot, .. } => slot
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .as_mut()
+                .ok_or_else(|| anyhow::anyhow!("spec engine moved to worker thread"))?
+                .spec_batch_step_spec_verify(slot_ids, last_tokens, max_depth),
         }
     }
 
