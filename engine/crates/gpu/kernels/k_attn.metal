@@ -1504,16 +1504,15 @@ kernel void k_qsa_output_gate(
 //
 // Layout dos buffers (contíguo, sem paginação):
 //   k_cache / v_cache  : int8_t [cap, kv_heads, head_dim]
-//   k_scales / v_scales: int8_t [cap, kv_heads, head_dim / 32]  (expoente `e`;
-//   o valor real é `q * exp2((float)e)`)
+//   k_scales / v_scales: half   [cap, kv_heads, head_dim / 8]  (escala f16 exata
+//   por grupo de 8 — 1 grupo exato por lane de atenção de 8 dims!)
 
-constant constexpr uint KVI8_GROUP = 32u;
+constant constexpr uint KVI8_GROUP = 8u;
 constant constexpr uint KVI8_HEAD_DIM = QSA_HEAD_DIM;
 constant constexpr uint KVI8_DIMS_PER_LANE = 8u;
 
-/// Quantiza um grupo de 32 floats: grava os 32 `int8` em `dst` e o expoente
-/// assinado do grupo em `scale_out`. Espelho de `gpu::kv_quant` e de
-/// `pkvi8_quantize_group` — a mesma escala potência de dois dos dois lados.
+/// Quantiza um grupo de 8 floats: grava os 8 `int8` em `dst` e a escala exata
+/// `f16` do grupo em `scale_out`, com round-to-nearest-even (`rint`).
 inline void kvi8_quantize_group(device const float* src, device int8_t* dst, device half* scale_out) {
     float max_abs = 0.0f;
     #pragma unroll
@@ -1531,7 +1530,7 @@ inline void kvi8_quantize_group(device const float* src, device int8_t* dst, dev
 
     #pragma unroll
     for (uint j = 0u; j < KVI8_GROUP; ++j) {
-        const float scaled = round(src[j] * inv_scale);
+        const float scaled = rint(src[j] * inv_scale);
         dst[j] = (int8_t)clamp(scaled, -127.0f, 127.0f);
     }
 }

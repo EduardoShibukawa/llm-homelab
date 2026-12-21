@@ -122,6 +122,69 @@ pub fn dequantize_i8_group32_f16(quants: &[i8], scales_f16: &[u16]) -> Vec<f32> 
     out
 }
 
+/// Tamanho do grupo fino de quantização para `KvCacheInt8` (1 grupo exato por lane
+/// de atenção de 8 dims em `k_sdpa_vector_i8` / `k_attn_sparse_2pass_1_i8`).
+pub const KV_INT8_G8: usize = 8;
+
+/// Quantiza `input` (múltiplo de [`KV_INT8_G8`]) em `int8` + escalas exatas `f16`
+/// (`scale = max_abs / 127.0`) por grupo de 8 com arredondamento *round-to-nearest-even*
+/// (`round_ties_even` / Metal `rint`), isolando outliers 4× melhor que `GROUP = 32`.
+///
+/// # Panics
+///
+/// Panics se `input.len() % KV_INT8_G8 != 0`.
+pub fn quantize_i8_group8_f16(input: &[f32]) -> (Vec<i8>, Vec<u16>) {
+    assert_eq!(
+        input.len() % KV_INT8_G8,
+        0,
+        "kv_quant: entrada de {} elementos não é múltiplo de {}",
+        input.len(),
+        KV_INT8_G8
+    );
+    let groups = input.len() / KV_INT8_G8;
+    let mut quants = vec![0i8; input.len()];
+    let mut scales_f16 = vec![0u16; groups];
+    for (g, chunk) in input.chunks_exact(KV_INT8_G8).enumerate() {
+        let max_abs = chunk.iter().fold(0.0f32, |acc, x| acc.max(x.abs()));
+        let scale_h = if max_abs > 0.0 && max_abs.is_finite() {
+            half::f16::from_f32(max_abs / 127.0)
+        } else {
+            half::f16::ZERO
+        };
+        let scale = scale_h.to_f32();
+        scales_f16[g] = scale_h.to_bits();
+        let inv_scale = if scale > 0.0 && scale.is_finite() {
+            1.0f32 / scale
+        } else {
+            0.0f32
+        };
+        for (slot, &x) in quants[g * KV_INT8_G8..(g + 1) * KV_INT8_G8]
+            .iter_mut()
+            .zip(chunk.iter())
+        {
+            *slot = (x * inv_scale).round_ties_even().clamp(-127.0, 127.0) as i8;
+        }
+    }
+    (quants, scales_f16)
+}
+
+/// Dequantiza `quants` (múltiplo de [`KV_INT8_G8`]) com escalas `f16` (bits `u16`).
+pub fn dequantize_i8_group8_f16(quants: &[i8], scales_f16: &[u16]) -> Vec<f32> {
+    assert_eq!(
+        quants.len(),
+        scales_f16.len() * KV_INT8_G8,
+        "kv_quant: {} quants não casam com {} grupos",
+        quants.len(),
+        scales_f16.len()
+    );
+    let mut out = Vec::with_capacity(quants.len());
+    for (g, chunk) in quants.chunks_exact(KV_INT8_G8).enumerate() {
+        let scale = half::f16::from_bits(scales_f16[g]).to_f32();
+        out.extend(chunk.iter().map(|&q| q as f32 * scale));
+    }
+    out
+}
+
 /// Dequantiza `quants` (múltiplo de [`KV_INT8_GROUP`]) com os expoentes por grupo.
 ///
 /// # Panics

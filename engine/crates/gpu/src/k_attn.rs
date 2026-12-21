@@ -1109,12 +1109,12 @@ fn bf16_words_to_f32(words: &[u16]) -> Vec<f32> {
     words.iter().map(|&bits| crate::harness::bf16_to_f32(bits)).collect()
 }
 
-/// Bytes vivos do cache KV int8 (K+V + escalas `f16` por grupo de 32):
-/// `1 + 2/32 = 1.0625` byte por valor contra `2` do BF16. Helper `const` para
-/// o teste de geometria rodar sem dispositivo Metal.
+/// Bytes vivos do cache KV int8 (K+V + escalas `f16` por grupo de 8):
+/// `1 + 2/8 = 1.25` byte por valor contra `2` do BF16 (1.60× menor). Helper
+/// `const` para o teste de geometria rodar sem dispositivo Metal.
 pub const fn kv_int8_bytes(cap: usize, kv_heads: usize, head_dim: usize) -> usize {
     let values = cap * kv_heads * head_dim;
-    2 * values + 2 * (values / crate::kv_quant::KV_INT8_GROUP) * 2
+    2 * values + 2 * (values / crate::kv_quant::KV_INT8_G8) * 2
 }
 
 /// Cache de KV int8 por grupo de 32 ([`crate::kv_quant`]) de uma camada QSA,
@@ -1149,17 +1149,17 @@ impl KvCacheInt8 {
     ) -> Result<Self> {
         ensure!(kv_heads > 0 && head_dim > 0, "KvCacheInt8: geometria degenerada");
         ensure!(
-            head_dim % crate::kv_quant::KV_INT8_GROUP == 0,
+            head_dim % crate::kv_quant::KV_INT8_G8 == 0,
             "KvCacheInt8: head_dim {head_dim} deve ser múltiplo de {}",
-            crate::kv_quant::KV_INT8_GROUP
+            crate::kv_quant::KV_INT8_G8
         );
         ensure!(cap > 0, "KvCacheInt8: cap deve ser > 0");
-        let groups = head_dim / crate::kv_quant::KV_INT8_GROUP;
+        let groups = head_dim / crate::kv_quant::KV_INT8_G8;
         let value_bytes = cap
             .checked_mul(kv_heads)
             .and_then(|size| size.checked_mul(head_dim))
             .context("KvCacheInt8: tamanho estoura")?;
-        let scale_bytes = (value_bytes / crate::kv_quant::KV_INT8_GROUP) * 2;
+        let scale_bytes = (value_bytes / crate::kv_quant::KV_INT8_G8) * 2;
         ctx.ensure_buffer_capacity(value_bytes.max(scale_bytes))?;
         let keys_buffer = ctx.buffer_zeros(value_bytes)?;
         let values_buffer = ctx.buffer_zeros(value_bytes)?;
@@ -1304,8 +1304,8 @@ impl KvCacheInt8 {
         // `head_dim` é múltiplo de 32 e o layout é `[token, kv_head, head_dim]`,
         // então um único quantize cobre todos os grupos de 32 na ordem exata do
         // buffer `[cap, kv_heads, groups]`.
-        let (k_quants, k_scales) = crate::kv_quant::quantize_i8_group32_f16(&k_f32);
-        let (v_quants, v_scales) = crate::kv_quant::quantize_i8_group32_f16(&v_f32);
+        let (k_quants, k_scales) = crate::kv_quant::quantize_i8_group8_f16(&k_f32);
+        let (v_quants, v_scales) = crate::kv_quant::quantize_i8_group8_f16(&v_f32);
         let k_ptr = self.keys.buffer.contents().as_ptr() as *mut u8;
         let v_ptr = self.values.buffer.contents().as_ptr() as *mut u8;
         let ks_ptr = self.k_scales.buffer.contents().as_ptr() as *mut u8;
@@ -1929,20 +1929,19 @@ mod tests {
 
     #[test]
     fn kv_cache_int8_geometry_near_half_bf16() {
-        // Aritmética pura (sem dispositivo Metal): 1 B por valor + 1 expoente
-        // por grupo de 32, K e V — `1 + 1/32` byte por valor contra `2` do BF16.
+        // Aritmética pura (sem dispositivo Metal): 1 B por valor + escala f16 (2 B)
+        // por grupo de 8, K e V — `1 + 2/8 = 1.25` byte por valor contra `2` do BF16.
         let (cap, kv_heads, head_dim) = (DEFAULT_KV_CAP, 2usize, QSA_HEAD_DIM);
         let values = cap * kv_heads * head_dim;
-        // K+V: 2 bytes por valor no BF16, 1 byte (+1/32 de expoente) no int8.
         let bf16_bytes = 4 * values;
         let i8_bytes = kv_int8_bytes(cap, kv_heads, head_dim);
-        assert_eq!(i8_bytes, bf16_bytes / 2 + bf16_bytes / 64);
+        assert_eq!(i8_bytes, bf16_bytes / 2 + bf16_bytes / 8);
         assert!(i8_bytes < bf16_bytes);
         let ratio = i8_bytes as f64 / bf16_bytes as f64;
-        assert!(ratio < 0.55, "int8/bf16 = {ratio}");
-        assert!((ratio - (1.0 + 1.0 / 32.0) / 2.0).abs() < 1e-9, "ratio={ratio}");
-        // Geometria de grupos: head_dim/32 expoentes por vetor.
-        assert_eq!(head_dim / crate::kv_quant::KV_INT8_GROUP, 8);
+        assert!(ratio < 0.65, "int8/bf16 = {ratio}");
+        assert!((ratio - (1.0 + 2.0 / 8.0) / 2.0).abs() < 1e-9, "ratio={ratio}");
+        // Geometria de grupos: head_dim/8 escalas f16 por vetor (1 por lane de 8 dims).
+        assert_eq!(head_dim / crate::kv_quant::KV_INT8_G8, 32);
     }
 
     #[test]
