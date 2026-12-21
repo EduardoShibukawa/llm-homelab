@@ -127,7 +127,20 @@
       "capacity"
     ],
     "reference_image": null,
-    "rubric": [],
+    "rubric": [
+      {
+        "name": "complexity_o1",
+        "fail_if": "get or put uses linear O(n) scans/removals instead of O(1) OrderedDict or doubly-linked list + dict"
+      },
+      {
+        "name": "spec_adherence_edge_cases",
+        "fail_if": "Deterministic tests fail, capacity <= 0 is ignored dangerously, or external dependencies are imported"
+      },
+      {
+        "name": "readability_types",
+        "fail_if": "Code is unnecessarily convoluted, obscures LRU semantics, or lacks clear naming/structure"
+      }
+    ],
     "test_code": "import importlib.util\nfrom pathlib import Path\n\nspec = importlib.util.spec_from_file_location('lru_cache', Path(__file__).parent / 'lru_cache.py')\nmod = importlib.util.module_from_spec(spec)\nspec.loader.exec_module(mod)\nLRUCache = mod.LRUCache\n\n# capacity=1: eviction of the only entry\nc = LRUCache(1)\nc.put('a', 1)\nassert c.get('a') == 1, 'capacity=1 get'\nc.put('b', 2)\nassert c.get('a') is None, 'capacity=1 evicts oldest'\nassert c.get('b') == 2, 'capacity=1 new key'\n\n# missing key returns None\nc2 = LRUCache(2)\nassert c2.get('nope') is None, 'missing key returns None'\n\n# eviction order: least recently used evicted first\nc3 = LRUCache(2)\nc3.put('x', 1)\nc3.put('y', 2)\nc3.get('x')          # x now most recent\nc3.put('z', 3)       # evicts y (least recent)\nassert c3.get('y') is None, 'LRU evicts least recently used'\nassert c3.get('x') == 1, 'x kept after get refresh'\nassert c3.get('z') == 3, 'z inserted'\n\n# update existing key refreshes recency and does not grow\nc4 = LRUCache(2)\nc4.put('a', 1)\nc4.put('b', 2)\nc4.put('a', 10)      # update, not insert\nc4.put('c', 3)       # evicts b (a was refreshed)\nassert c4.get('a') == 10, 'update value'\nassert c4.get('b') is None, 'update refreshes recency -> b evicted'\nassert c4.get('c') == 3, 'c inserted'\n\nprint('ALL TESTS PASSED')\n"
   }
 ]

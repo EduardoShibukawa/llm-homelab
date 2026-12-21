@@ -510,11 +510,13 @@ def run_task(task: dict, args, max_tokens: int, tmp_root: Path) -> dict:
     else:
         result["verification"] = {"error": f"unknown domain {domain}"}
 
-    # 3. Analyze-then-Judge VLM scorer (visual domains with a screenshot).
+    # 3. Analyze-then-Judge scorer (VLM for visual domains, text judge for spec_code).
     if domain in VISUAL_DOMAINS and result.get("verification", {}).get("screenshot_ok"):
         result["judge"] = vlm_judge(args.base, args.model, Path(result["screenshot"]), task)
     elif domain in VISUAL_DOMAINS:
         result["judge"] = {"ok": False, "skipped": "no screenshot"}
+    elif domain == "spec_code":
+        result["judge"] = text_judge(args.base, args.model, text, task, result.get("verification", {}))
 
     # 4. Aggregate pass.
     ver = result.get("verification", {})
@@ -526,6 +528,54 @@ def run_task(task: dict, args, max_tokens: int, tmp_root: Path) -> dict:
         "judge": bool(judge.get("parsed", {}).get("pass")) if judge.get("ok") else None,
     }
     return result
+
+
+def text_judge(base: str, model: str, code_text: str, task: dict, det_ver: dict) -> dict:
+    """Analyze-then-Judge code quality scorer for spec_code tasks."""
+    rubric = task.get("rubric") or []
+    rubric_lines = "\n".join(
+        f"- {c['name']}: FAIL if {c['fail_if']}" for c in rubric
+    ) or "- code_quality: FAIL if buggy, non-idiomatic, or violates the spec."
+    prompt = (
+        "You are a senior software engineer acting as a strict code judge.\n"
+        "Follow Analyze-then-Judge:\n"
+        "1. First write a concise `analysis` covering algorithmic complexity, edge cases, and readability.\n"
+        "2. Then score each rubric criterion strictly using the provided evidence.\n"
+        "Respond ONLY with valid JSON:\n"
+        '{"analysis": "...", "criteria": [{"name": "...", "pass": true/false, "reason": "..."}], '
+        '"pass": true/false, "score": 1-10, "issues": ["..."]}\n'
+        "Criteria for pass=true: all rubric criteria pass AND score >= 7.\n\n"
+        f"Deterministic test result: pass={det_ver.get('pass')}, "
+        f"stdout={str(det_ver.get('stdout_tail', '')).strip()!r}, "
+        f"stderr={str(det_ver.get('stderr_tail', '')).strip()!r}\n\n"
+        f"Rubric:\n{rubric_lines}\n\n"
+        f"Task spec:\n{task.get('prompt', '')}\n\n"
+        f"Candidate code:\n{code_text}"
+    )
+    body = {
+        "model": model,
+        "messages": [{"role": "user", "content": prompt}],
+        "max_tokens": 1024,
+        "temperature": 0.0,
+        "enable_thinking": False,
+        "stream": False,
+        "response_format": {"type": "json_object"},
+    }
+    t0 = time.perf_counter()
+    try:
+        obj = _post_json(base, body, timeout=180)
+    except Exception as e:  # noqa: BLE001
+        return {"ok": False, "wall_s": round(time.perf_counter() - t0, 2), "error": str(e)}
+    dt = time.perf_counter() - t0
+    raw = (((obj.get("choices") or [{}])[0].get("message") or {}).get("content")) or ""
+    parsed = _parse_json_obj(raw)
+    ok = isinstance(parsed, dict) and isinstance(parsed.get("pass"), bool)
+    return {
+        "ok": ok,
+        "wall_s": round(dt, 2),
+        "raw": raw[:400],
+        "parsed": parsed,
+    }
 
 
 def print_summary(results: list) -> None:
