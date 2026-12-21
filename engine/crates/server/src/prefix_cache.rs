@@ -5,8 +5,63 @@
 //! Testes: `cargo test --release -p server --lib prefix_cache`.
 
 use anyhow::Result;
+use gpu::metal_engine::PrefixSnapshot;
 use gpu::spec::SpecLmEngine;
 use model::engine_api::LmEngine;
+
+use crate::prefix_disk_tier::{DiskTierConfig, DiskTierStore};
+
+/// FNV-1a 64-bit hash over the prompt ids: the deterministic key used for the
+/// SSD cold tier. Collisions are still verified against the full `prompt_ids`
+/// stored in [`PrefixCache::disk_index`] before a hit is accepted.
+fn fnv1a64(prompt_ids: &[u32]) -> u64 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for &id in prompt_ids {
+        hash ^= u64::from(id);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    hash
+}
+
+/// Serialize an opaque snapshot to bytes. Only the GPU engine's portable
+/// [`PrefixSnapshot`] is supported; anything else returns `None` and is skipped.
+fn serialize_snapshot(snap: &dyn std::any::Any) -> Option<Vec<u8>> {
+    snap.downcast_ref::<PrefixSnapshot>()
+        .map(PrefixSnapshot::to_bytes)
+}
+
+/// Rebuild an opaque snapshot from bytes (`None` on decode failure).
+fn deserialize_snapshot(bytes: &[u8]) -> Option<Box<dyn std::any::Any + Send>> {
+    PrefixSnapshot::from_bytes(bytes)
+        .ok()
+        .map(|snap| Box::new(snap) as Box<dyn std::any::Any + Send>)
+}
+
+/// Disk-tier blob layout: `[u64 logits_len][logits f32 …][PrefixSnapshot bytes]`.
+fn encode_disk_entry(logits: &[f32], snap: &dyn std::any::Any) -> Option<Vec<u8>> {
+    let snap_bytes = serialize_snapshot(snap)?;
+    let mut out = Vec::with_capacity(8 + logits.len() * 4 + snap_bytes.len());
+    out.extend_from_slice(&(logits.len() as u64).to_le_bytes());
+    for &v in logits {
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+    out.extend_from_slice(&snap_bytes);
+    Some(out)
+}
+
+/// Inverse of [`encode_disk_entry`], bounds-checked; `None` on any corruption.
+fn decode_disk_entry(bytes: &[u8]) -> Option<(Vec<f32>, Box<dyn std::any::Any + Send>)> {
+    let logits_len = usize::try_from(u64::from_le_bytes(bytes.get(..8)?.try_into().ok()?)).ok()?;
+    let logits_byte_len = logits_len.checked_mul(4)?;
+    let snap_start = 8usize.checked_add(logits_byte_len)?;
+    let snap_bytes = bytes.get(snap_start..)?;
+    let mut logits = Vec::with_capacity(logits_len);
+    for chunk in bytes[8..snap_start].chunks_exact(4) {
+        logits.push(f32::from_le_bytes(chunk.try_into().ok()?));
+    }
+    let snap = deserialize_snapshot(snap_bytes)?;
+    Some((logits, snap))
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PrefixCachePolicy {
@@ -50,6 +105,11 @@ pub(crate) struct PrefixCache {
     max_bytes: usize,
     pub(crate) total_bytes: usize,
     clock: u64,
+    /// SSD cold tier (present only when `LLMH_PREFIX_DISK_DIR` is configured).
+    disk_tier: Option<DiskTierStore>,
+    /// `(hash, prompt_ids, byte_len)` for every disk-resident snapshot, so exact
+    /// and longest-prefix lookups can be answered without touching the SSD.
+    disk_index: Vec<(u64, Vec<u32>, usize)>,
 }
 
 impl PrefixCache {
@@ -63,12 +123,31 @@ impl PrefixCache {
             .ok()
             .and_then(|s| s.trim().parse::<usize>().ok())
             .unwrap_or(2048);
+        let disk_tier = DiskTierConfig::from_env().and_then(|cfg| match DiskTierStore::open(cfg) {
+            Ok(mut store) => {
+                // The in-memory `disk_index` is rebuilt from spill metadata, so
+                // any files left by a previous process cannot be resolved back to
+                // their prompt ids. Start clean.
+                if let Err(e) = store.clear() {
+                    eprintln!("aviso: prefix disk tier clear failed: {e}");
+                    None
+                } else {
+                    Some(store)
+                }
+            }
+            Err(e) => {
+                eprintln!("aviso: prefix disk tier disabled ({e})");
+                None
+            }
+        });
         Self {
             slots: Vec::with_capacity(max_slots),
             max_slots,
             max_bytes: max_mb.saturating_mul(1024 * 1024),
             total_bytes: 0,
             clock: 0,
+            disk_tier,
+            disk_index: Vec::new(),
         }
     }
 
@@ -140,7 +219,88 @@ impl PrefixCache {
                 .map(|(i, _)| i)
                 .unwrap_or(0);
             let removed = self.slots.remove(evict_idx);
+            // Spill the evicted portable snapshot to the SSD cold tier (no-op
+            // when `LLMH_PREFIX_DISK_DIR` is unset) so a later miss can restore it.
+            self.spill_to_disk(&removed);
             self.total_bytes = self.total_bytes.saturating_sub(removed.byte_size);
+        }
+    }
+
+    /// Current on-disk usage in MiB (0 when the cold tier is disabled).
+    pub(crate) fn disk_tier_mb(&self) -> f64 {
+        self.disk_tier
+            .as_ref()
+            .map(|t| t.used_bytes() as f64 / (1024.0 * 1024.0))
+            .unwrap_or(0.0)
+    }
+
+    /// Serialize an evicted slot and write it under its FNV-1a key. Silently
+    /// skips non-portable snapshots, unsupported types and entries too large
+    /// for the disk budget.
+    fn spill_to_disk(&mut self, slot: &PrefixCacheSlot) {
+        let Some(store) = self.disk_tier.as_mut() else {
+            return;
+        };
+        if !slot.has_kv {
+            return;
+        }
+        let Some(blob) = encode_disk_entry(&slot.logits, slot.snapshot.as_ref()) else {
+            return;
+        };
+        let key = fnv1a64(&slot.prompt_ids);
+        match store.put(key, &blob) {
+            Ok(true) => {
+                self.disk_index.retain(|(k, _, _)| *k != key);
+                self.disk_index
+                    .push((key, slot.prompt_ids.clone(), blob.len()));
+                eprintln!(
+                    "ttft_prof: prefix_cache=disk_spill prefix_tokens={} disk_mb={:.1}",
+                    slot.prompt_ids.len(),
+                    store.used_bytes() as f64 / (1024.0 * 1024.0)
+                );
+            }
+            Ok(false) => {}
+            Err(e) => {
+                eprintln!("ttft_prof: prefix_cache=disk_spill_error err={e}");
+            }
+        }
+    }
+
+    /// Hash key of a disk-resident snapshot whose prompt ids exactly match.
+    fn disk_find_exact_key(&self, prompt_ids: &[u32]) -> Option<u64> {
+        self.disk_index
+            .iter()
+            .find(|(_, ids, _)| ids.as_slice() == prompt_ids)
+            .map(|(key, _, _)| *key)
+    }
+
+    /// `(hash key, prefix_len)` of the longest disk-resident snapshot that is a
+    /// strict prefix of `prompt_ids`.
+    fn disk_find_longest_prefix(&self, prompt_ids: &[u32]) -> Option<(u64, usize)> {
+        self.disk_index
+            .iter()
+            .filter(|(_, ids, _)| {
+                prompt_ids.len() > ids.len() && prompt_ids.starts_with(ids.as_slice())
+            })
+            .max_by_key(|(_, ids, _)| ids.len())
+            .map(|(key, ids, _)| (*key, ids.len()))
+    }
+
+    /// Read and decode a disk entry by key, pruning stale/corrupt index entries.
+    fn disk_read(&mut self, key: u64) -> Option<(Vec<f32>, Box<dyn std::any::Any + Send>)> {
+        let blob = match self.disk_tier.as_mut()?.get(key) {
+            Ok(Some(blob)) => blob,
+            _ => {
+                self.disk_index.retain(|(k, _, _)| *k != key);
+                return None;
+            }
+        };
+        match decode_disk_entry(&blob) {
+            Some(entry) => Some(entry),
+            None => {
+                self.disk_index.retain(|(k, _, _)| *k != key);
+                None
+            }
         }
     }
 
@@ -287,10 +447,11 @@ pub(crate) fn prefill_with_cache<E: LmEngine + ?Sized>(
 ) -> Result<(Vec<f32>, usize)> {
     let policy = PrefixCachePolicy::from_env();
     eprintln!(
-        "ttft_prof: prefix_cache_policy={:?} slots={} cache_mb={:.1}",
+        "ttft_prof: prefix_cache_policy={:?} slots={} cache_mb={:.1} disk_mb={:.1}",
         policy,
         cache.slots.len(),
-        cache.total_bytes as f64 / (1024.0 * 1024.0)
+        cache.total_bytes as f64 / (1024.0 * 1024.0),
+        cache.disk_tier_mb()
     );
     if policy == PrefixCachePolicy::Exact {
         if let Some(idx) = cache.find_exact_idx(prompt_ids) {
@@ -312,6 +473,51 @@ pub(crate) fn prefill_with_cache<E: LmEngine + ?Sized>(
                 prefix_len,
                 delta.len(),
                 prefill_started.elapsed().as_secs_f64() * 1000.0
+            );
+            if let Some((snapshot, byte_size, has_kv)) = capture_lm_snapshot(engine, cache) {
+                cache.store_checkpoint(PrefixCacheSlot {
+                    prompt_ids: prompt_ids.to_vec(),
+                    logits: logits.clone(),
+                    snapshot,
+                    byte_size,
+                    has_kv,
+                    last_used: 0,
+                });
+                eprintln!(
+                    "ttft_prof: prefix_cache=store prefix_tokens={} slots={} has_kv={} cache_mb={:.1}",
+                    prompt_ids.len(),
+                    cache.slots.len(),
+                    has_kv,
+                    cache.total_bytes as f64 / (1024.0 * 1024.0)
+                );
+            }
+            return Ok((logits, prefix_len.min(prompt_ids.len())));
+        }
+        // SSD cold tier: restore an exact or longest-prefix match that was
+        // evicted from RAM without paying a full cold prefill.
+        if let Some(key) = cache.disk_find_exact_key(prompt_ids)
+            && let Some((logits, snap)) = cache.disk_read(key)
+        {
+            engine.restore_prefix_snapshot(snap.as_ref())?;
+            eprintln!(
+                "ttft_prof: prefix_cache=disk_hit prefix_tokens={} disk_mb={:.1}",
+                prompt_ids.len(),
+                cache.disk_tier_mb()
+            );
+            return Ok((logits, prompt_ids.len()));
+        }
+        if let Some((key, prefix_len)) = cache.disk_find_longest_prefix(prompt_ids)
+            && let Some((_logits, snap)) = cache.disk_read(key)
+        {
+            engine.restore_prefix_snapshot(snap.as_ref())?;
+            let delta = &prompt_ids[prefix_len..];
+            let prefill_started = std::time::Instant::now();
+            let logits = engine.prefill_continue(delta)?;
+            eprintln!(
+                "ttft_prof: prefix_cache=disk_hit prefix_tokens={prefix_len} delta_tokens={} prefill_ms={:.2} disk_mb={:.1}",
+                delta.len(),
+                prefill_started.elapsed().as_secs_f64() * 1000.0,
+                cache.disk_tier_mb()
             );
             if let Some((snapshot, byte_size, has_kv)) = capture_lm_snapshot(engine, cache) {
                 cache.store_checkpoint(PrefixCacheSlot {
@@ -403,44 +609,99 @@ pub(crate) fn try_spec_prefix_cache_hit(
         return Ok(Some((s.logits.clone(), s.prompt_ids.len().min(prompt_ids.len()))));
     }
 
-    let Some(idx) = cache.find_longest_prefix_idx(prompt_ids) else {
-        return Ok(None);
-    };
-    cache.touch(idx);
-    let prefix_len = cache.slots[idx].prompt_ids.len();
-    engine.spec_restore_prefix_snapshot(cache.slots[idx].snapshot.as_ref())?;
-    let delta = &prompt_ids[prefix_len..];
-    let t0 = std::time::Instant::now();
-    let logits = engine.spec_prefill_continue(delta)?;
-    eprintln!(
-        "ttft_prof: prefix_cache=extend_hit prefix_tokens={} delta_tokens={} prefill_ms={:.2}",
-        prefix_len,
-        delta.len(),
-        t0.elapsed().as_secs_f64() * 1000.0
-    );
-    if let Some((snapshot, byte_size, has_kv)) = capture_spec_snapshot(engine, cache) {
-        cache.store_checkpoint(PrefixCacheSlot {
-            prompt_ids: prompt_ids.to_vec(),
-            logits: logits.clone(),
-            snapshot,
-            byte_size,
-            has_kv,
-            last_used: 0,
-        });
+    // SSD cold tier exact hit.
+    if let Some(key) = cache.disk_find_exact_key(prompt_ids)
+        && let Some((logits, snap)) = cache.disk_read(key)
+    {
+        engine.spec_restore_prefix_snapshot(snap.as_ref())?;
         eprintln!(
-            "ttft_prof: prefix_cache=store prefix_tokens={} slots={} has_kv={} cache_mb={:.1}",
+            "ttft_prof: prefix_cache=disk_hit prefix_tokens={} disk_mb={:.1}",
             prompt_ids.len(),
-            cache.slots.len(),
-            has_kv,
-            cache.total_bytes as f64 / (1024.0 * 1024.0)
+            cache.disk_tier_mb()
         );
+        return Ok(Some((logits, prompt_ids.len())));
     }
-    Ok(Some((logits, prefix_len.min(prompt_ids.len()))))
+
+    if let Some(idx) = cache.find_longest_prefix_idx(prompt_ids) {
+        cache.touch(idx);
+        let prefix_len = cache.slots[idx].prompt_ids.len();
+        engine.spec_restore_prefix_snapshot(cache.slots[idx].snapshot.as_ref())?;
+        let delta = &prompt_ids[prefix_len..];
+        let t0 = std::time::Instant::now();
+        let logits = engine.spec_prefill_continue(delta)?;
+        eprintln!(
+            "ttft_prof: prefix_cache=extend_hit prefix_tokens={} delta_tokens={} prefill_ms={:.2}",
+            prefix_len,
+            delta.len(),
+            t0.elapsed().as_secs_f64() * 1000.0
+        );
+        if let Some((snapshot, byte_size, has_kv)) = capture_spec_snapshot(engine, cache) {
+            cache.store_checkpoint(PrefixCacheSlot {
+                prompt_ids: prompt_ids.to_vec(),
+                logits: logits.clone(),
+                snapshot,
+                byte_size,
+                has_kv,
+                last_used: 0,
+            });
+            eprintln!(
+                "ttft_prof: prefix_cache=store prefix_tokens={} slots={} has_kv={} cache_mb={:.1}",
+                prompt_ids.len(),
+                cache.slots.len(),
+                has_kv,
+                cache.total_bytes as f64 / (1024.0 * 1024.0)
+            );
+        }
+        return Ok(Some((logits, prefix_len.min(prompt_ids.len()))));
+    }
+
+    // SSD cold tier longest-prefix hit.
+    if let Some((key, prefix_len)) = cache.disk_find_longest_prefix(prompt_ids)
+        && let Some((_logits, snap)) = cache.disk_read(key)
+    {
+        engine.spec_restore_prefix_snapshot(snap.as_ref())?;
+        let delta = &prompt_ids[prefix_len..];
+        let t0 = std::time::Instant::now();
+        let logits = engine.spec_prefill_continue(delta)?;
+        eprintln!(
+            "ttft_prof: prefix_cache=disk_hit prefix_tokens={prefix_len} delta_tokens={} prefill_ms={:.2} disk_mb={:.1}",
+            delta.len(),
+            t0.elapsed().as_secs_f64() * 1000.0,
+            cache.disk_tier_mb()
+        );
+        if let Some((snapshot, byte_size, has_kv)) = capture_spec_snapshot(engine, cache) {
+            cache.store_checkpoint(PrefixCacheSlot {
+                prompt_ids: prompt_ids.to_vec(),
+                logits: logits.clone(),
+                snapshot,
+                byte_size,
+                has_kv,
+                last_used: 0,
+            });
+            eprintln!(
+                "ttft_prof: prefix_cache=store prefix_tokens={} slots={} has_kv={} cache_mb={:.1}",
+                prompt_ids.len(),
+                cache.slots.len(),
+                has_kv,
+                cache.total_bytes as f64 / (1024.0 * 1024.0)
+            );
+        }
+        return Ok(Some((logits, prefix_len.min(prompt_ids.len()))));
+    }
+
+    Ok(None)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{PrefixCache, PrefixCacheSlot, align_prefix_checkpoint, choose_checkpoint_len};
+    use super::{
+        PrefixCache, PrefixCacheSlot, align_prefix_checkpoint, choose_checkpoint_len,
+        decode_disk_entry, encode_disk_entry, fnv1a64,
+    };
+    use crate::prefix_disk_tier::{DiskTierConfig, DiskTierStore};
+    use gpu::metal_engine::PrefixSnapshot;
+    use std::path::PathBuf;
+    use std::time::{SystemTime, UNIX_EPOCH};
 
     #[test]
     fn align_prefix_checkpoint_rounds_down_to_block() {
@@ -471,6 +732,8 @@ mod tests {
             max_bytes: 0,
             total_bytes: 0,
             clock: 0,
+            disk_tier: None,
+            disk_index: Vec::new(),
         }
     }
 
@@ -540,6 +803,8 @@ mod tests {
             max_bytes: 250,
             total_bytes: 0,
             clock: 0,
+            disk_tier: None,
+            disk_index: Vec::new(),
         };
         cache.store_after_reset(dummy_slot(&[1, 2, 3], 100, true));
         cache.store_after_reset(dummy_slot(&[4, 5, 6], 100, true));
@@ -565,6 +830,8 @@ mod tests {
             max_bytes: 0,
             total_bytes: 0,
             clock: 0,
+            disk_tier: None,
+            disk_index: Vec::new(),
         };
         cache.store_after_reset(dummy_slot(&[1, 2], 10, false));
         cache.store_checkpoint(dummy_slot(&[1, 2, 3], 10, false));
@@ -572,5 +839,111 @@ mod tests {
         cache.store_after_reset(dummy_slot(&[9, 9], 10, false));
         assert_eq!(cache.slots.len(), 1);
         assert_eq!(cache.slots[0].prompt_ids, vec![9, 9]);
+    }
+
+    fn temp_dir(name: &str) -> PathBuf {
+        static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let count = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        std::env::temp_dir().join(format!("llmh-prefix-cache-{name}-{nanos}-{count}"))
+    }
+
+    fn sample_prefix_snapshot(history: &[u32]) -> PrefixSnapshot {
+        PrefixSnapshot {
+            prompt_len: history.len(),
+            history: history.to_vec(),
+            last_hidden: vec![0.25],
+            gdn: vec![(0, vec![1.0], vec![2.0])],
+            qsa_lens: Vec::new(),
+            qsa_kv: Vec::new(),
+            qsa_indexer: Vec::new(),
+            ple: Vec::new(),
+        }
+    }
+
+    fn disk_slot(ids: &[u32], snapshot: PrefixSnapshot, logits: Vec<f32>) -> PrefixCacheSlot {
+        PrefixCacheSlot {
+            prompt_ids: ids.to_vec(),
+            logits,
+            snapshot: Box::new(snapshot),
+            byte_size: 100,
+            has_kv: true,
+            last_used: 0,
+        }
+    }
+
+    fn cache_with_disk(dir: PathBuf) -> PrefixCache {
+        let store = DiskTierStore::open(DiskTierConfig {
+            dir,
+            max_bytes: 1024 * 1024,
+        })
+        .unwrap();
+        PrefixCache {
+            slots: Vec::new(),
+            max_slots: 2,
+            max_bytes: 1024 * 1024,
+            total_bytes: 0,
+            clock: 0,
+            disk_tier: Some(store),
+            disk_index: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn fnv1a64_is_deterministic_and_sensitive_to_input() {
+        assert_eq!(fnv1a64(&[1, 2, 3]), fnv1a64(&[1, 2, 3]));
+        assert_ne!(fnv1a64(&[1, 2, 3]), fnv1a64(&[1, 2, 4]));
+        assert_ne!(fnv1a64(&[]), fnv1a64(&[0]));
+    }
+
+    #[test]
+    fn spills_evicted_slot_to_disk_and_restores_on_miss() {
+        let dir = temp_dir("spill-restore");
+        let mut cache = cache_with_disk(dir.clone());
+        cache.store_after_reset(disk_slot(&[1, 2, 3], sample_prefix_snapshot(&[1, 2, 3]), vec![0.5]));
+        cache.store_after_reset(disk_slot(&[4, 5, 6], sample_prefix_snapshot(&[4, 5, 6]), vec![0.6]));
+        cache.store_after_reset(disk_slot(&[7, 8, 9], sample_prefix_snapshot(&[7, 8, 9]), vec![0.7]));
+
+        // max_slots=2 evicted [1,2,3] from RAM; it must now be disk-resident.
+        assert_eq!(cache.slots.len(), 2);
+        assert!(cache.find_exact_idx(&[1, 2, 3]).is_none());
+        let key = cache.disk_find_exact_key(&[1, 2, 3]).expect("disk exact key");
+        let (logits, snap) = cache.disk_read(key).expect("disk read");
+        assert_eq!(logits, vec![0.5]);
+        let restored = snap.downcast_ref::<PrefixSnapshot>().expect("PrefixSnapshot");
+        assert_eq!(restored.history, vec![1, 2, 3]);
+
+        // Longest-prefix lookup resolves the spilled prefix without reading SSD.
+        let (prefix_key, prefix_len) = cache
+            .disk_find_longest_prefix(&[1, 2, 3, 100])
+            .expect("longest prefix");
+        assert_eq!(prefix_key, key);
+        assert_eq!(prefix_len, 3);
+        assert!(cache.disk_find_longest_prefix(&[9, 9, 9]).is_none());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn disk_entry_roundtrip_and_rejects_corruption() {
+        let snap = sample_prefix_snapshot(&[1, 2, 3]);
+        let blob = encode_disk_entry(&[0.5, -1.0], &snap).expect("encode");
+        let (logits, restored) = decode_disk_entry(&blob).expect("decode");
+        assert_eq!(logits, vec![0.5, -1.0]);
+        assert_eq!(
+            restored.downcast_ref::<PrefixSnapshot>().unwrap().history,
+            vec![1, 2, 3]
+        );
+
+        // Truncated and empty blobs are rejected.
+        assert!(decode_disk_entry(&blob[..blob.len() - 1]).is_none());
+        assert!(decode_disk_entry(&[]).is_none());
+        // A corrupt logits-length header must not over-allocate or panic.
+        let mut bad = blob.clone();
+        bad[..8].copy_from_slice(&u64::MAX.to_le_bytes());
+        assert!(decode_disk_entry(&bad).is_none());
     }
 }

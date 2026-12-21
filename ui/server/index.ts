@@ -2,21 +2,28 @@
  * index.ts — Bun + Hono backend for the llm-homelab dashboard (MVP).
  *
  * Strictly bound to 127.0.0.1 (port 8012, or PORT env). A thin, safe layer:
- *   GET  /api/health        -> proxy http://127.0.0.1:8011/health (502 on failure)
- *   GET  /api/metrics       -> proxy http://127.0.0.1:8011/metrics (502 on failure)
- *   POST /api/control       -> allowlisted start|stop|restart via scripts/serve.ts
- *                              (stop/restart require confirm:true)
- *   GET  /api/logs/stream   -> SSE tail of the serve log (new lines as `data: <line>`)
- *   GET  /api/logs/snapshot -> last ~200 lines of the log as { lines: string[] }
- *   GET  /*                 -> static ui/dist with SPA index.html fallback
+ *   GET  /api/health         -> proxy http://127.0.0.1:8011/health (502 on failure)
+ *   GET  /api/metrics        -> parsed spec_prof/ttft_prof snapshot (from serve log)
+ *   GET  /api/engine-metrics -> native http://127.0.0.1:8011/metrics counters
+ *   GET  /api/sessions       -> recent llm_homelab sessions (agentsview :8080)
+ *   GET  /api/benchmarks     -> summary of /tmp/bench_*.json runs
+ *   POST /api/control        -> allowlisted start|stop|restart via scripts/serve.ts
+ *                               (stop/restart require confirm:true)
+ *   GET  /api/logs/stream    -> SSE tail of the serve log (new lines as `data: <line>`)
+ *   GET  /api/logs/snapshot  -> last ~200 lines of the log as { lines: string[] }
+ *   GET  /*                  -> static ui/dist with SPA index.html fallback
  *
  * No shell interpolation anywhere: the control endpoint spawns a fixed argv
  * with an allowlisted action and the repo root as cwd.
  */
-import { existsSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
+import { summarizeBenchmarkFile, type BenchRow } from "./benchmarks";
+import { parseEngineMetrics } from "./engine";
+import { MetricsCollector } from "./metrics";
+import { mapSession, type SessionRow } from "./sessions";
 
 const HOST = "127.0.0.1";
 const PORT = Number.parseInt(process.env.PORT ?? "", 10) || 8012;
@@ -26,6 +33,13 @@ const LOG_PATH = process.env.LLMH_SERVE_LOG ?? "/tmp/llmh_serve.log";
 const REPO_ROOT = resolve(import.meta.dir, "../..");
 const DIST_DIR = join(REPO_ROOT, "ui", "dist");
 const INDEX_HTML = join(DIST_DIR, "index.html");
+
+const AGENTSVIEW_BASE = process.env.LLMH_AGENTSVIEW_URL ?? "http://127.0.0.1:8080";
+const AGENTSVIEW_TIMEOUT_MS = 3000;
+const AGENTSVIEW_PROJECT = "llm_homelab";
+const SESSIONS_LIMIT = 50;
+const BENCH_DIR = process.env.LLMH_BENCH_DIR ?? "/tmp";
+const METRICS_TAIL_LINES = 2000;
 
 const SSE_POLL_MS = 400;
 const SNAPSHOT_LINES = 200;
@@ -92,11 +106,98 @@ async function proxyJson(c: import("hono").Context, path: string) {
   }
 }
 
+/** Scan BENCH_DIR for bench_coding_agent_*.json / greenfield_suite_*.json. */
+function listBenchmarkFiles(dir: string): BenchRow[] {
+  let names: string[];
+  try {
+    names = readdirSync(dir);
+  } catch {
+    return [];
+  }
+  const rows: BenchRow[] = [];
+  for (const name of names) {
+    const coding = name.startsWith("bench_coding_agent_") && name.endsWith(".json");
+    const green = name.startsWith("greenfield_suite_") && name.endsWith(".json");
+    if (!coding && !green) continue;
+    try {
+      const raw = JSON.parse(readFileSync(join(dir, name), "utf8"));
+      const row = summarizeBenchmarkFile(name, raw);
+      if (row) rows.push(row);
+    } catch {
+      // unreadable / corrupt JSON — skip
+    }
+  }
+  return rows.sort(
+    (a, b) =>
+      statSync(join(dir, b.file)).mtimeMs - statSync(join(dir, a.file)).mtimeMs,
+  );
+}
+
 // ---------------------------------------------------------------- API
 
 app.get("/api/health", (c) => proxyJson(c, "/health"));
 
-app.get("/api/metrics", (c) => proxyJson(c, "/metrics"));
+// Parsed spec_prof/ttft_prof snapshot aggregated from the serve log.
+app.get("/api/metrics", async (c) => {
+  const lines = await readTailLines(LOG_PATH, METRICS_TAIL_LINES);
+  const collector = new MetricsCollector();
+  collector.ingestAll(lines);
+  return c.json({ ok: true, ...collector.snapshot() });
+});
+
+// Native engine counters (uptime/swap/requests/oom) from :8011/metrics.
+app.get("/api/engine-metrics", async (c) => {
+  try {
+    const res = await fetch(`${ENGINE_BASE}/metrics`, {
+      signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS),
+    });
+    if (!res.ok) return c.json({ ok: false, metrics: null });
+    const metrics = parseEngineMetrics(await res.json());
+    return c.json({ ok: metrics !== null, metrics });
+  } catch {
+    return c.json({ ok: false, metrics: null });
+  }
+});
+
+// Recent llm_homelab sessions proxied from agentsview on :8080.
+app.get("/api/sessions", async (c) => {
+  try {
+    const url = new URL(`${AGENTSVIEW_BASE}/api/v1/sessions`);
+    url.searchParams.set("project", AGENTSVIEW_PROJECT);
+    url.searchParams.set("sort", "recent");
+    url.searchParams.set("limit", String(SESSIONS_LIMIT));
+    const res = await fetch(url, {
+      signal: AbortSignal.timeout(AGENTSVIEW_TIMEOUT_MS),
+    });
+    if (!res.ok) {
+      return c.json({
+        ok: false,
+        sessions: [],
+        total: 0,
+        error: `agentsview ${res.status}`,
+      });
+    }
+    const data = (await res.json()) as {
+      sessions?: unknown[];
+      total?: number;
+    };
+    const sessions = (data.sessions ?? [])
+      .map(mapSession)
+      .filter((s): s is SessionRow => s !== null);
+    return c.json({
+      ok: true,
+      sessions,
+      total: data.total ?? sessions.length,
+    });
+  } catch {
+    return c.json({ ok: false, sessions: [], total: 0, error: "agentsview offline" });
+  }
+});
+
+// Benchmark summary table from /tmp.
+app.get("/api/benchmarks", (c) =>
+  c.json({ ok: true, rows: listBenchmarkFiles(BENCH_DIR) }),
+);
 
 app.get("/api/logs/snapshot", async (c) =>
   c.json({ lines: await readTailLines(LOG_PATH, SNAPSHOT_LINES) }),
