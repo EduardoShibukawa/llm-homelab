@@ -1,13 +1,18 @@
 //! Lightweight `/metrics` JSON observability registry for `server`.
 //!
-//! Tracks process uptime, memory/swap snapshots (probed on demand, never on the
-//! hot decode path), request outcome counters, and GPU out-of-memory error counts.
+//! Tracks process uptime, CPU time and load average, memory pressure and
+//! memory/swap snapshots (probed on demand, never on the hot decode path),
+//! request outcome counters, GPU busy time, and GPU out-of-memory error
+//! counts. All OS probes use native `libc`/`mach2` syscalls instead of spawning
+//! `ps`/`sysctl`/`pgrep`, which are sandbox-restricted on macOS.
 
-use std::process::Command;
+use std::ffi::CString;
+use std::sync::Mutex;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
+use gpu::host_prof;
 use serde::Serialize;
 
 /// JSON payload returned by `GET /metrics`.
@@ -16,6 +21,26 @@ pub struct MetricsSnapshot {
     pub uptime_s: f64,
     pub pid: u32,
     pub rss_mb: Option<f64>,
+    /// Accumulated CPU seconds (user + system) since process start.
+    pub cpu_time_s: f64,
+    /// CPU utilization between the previous snapshot and this one, in percent.
+    /// `None` on the first snapshot (no baseline yet).
+    pub cpu_percent: Option<f64>,
+    pub load_1m: Option<f64>,
+    pub load_5m: Option<f64>,
+    pub load_15m: Option<f64>,
+    pub ncpu: Option<i32>,
+    /// `kern.memorystatus_vm_pressure_level`: 1=normal, 2=warn, 4=critical.
+    pub memory_pressure_level: Option<i32>,
+    /// Free (free + inactive) pages, in MiB.
+    pub mem_free_mb: Option<f64>,
+    /// Wired pages, in MiB.
+    pub mem_wired_mb: Option<f64>,
+    /// Compressor pages, in MiB.
+    pub mem_compressed_mb: Option<f64>,
+    /// GPU busy time between the previous snapshot and this one, in percent.
+    /// `None` on the first snapshot (no baseline yet).
+    pub gpu_busy_pct: Option<f64>,
     pub swap_total_mb: Option<f64>,
     pub swap_used_mb: Option<f64>,
     pub swap_free_mb: Option<f64>,
@@ -33,6 +58,10 @@ pub struct MetricsRegistry {
     requests_ok: AtomicU64,
     requests_err: AtomicU64,
     gpu_oom_errors: AtomicU64,
+    /// `(wall_instant, cpu_time_s)` of the previous snapshot, for `cpu_percent`.
+    prev_cpu: Mutex<Option<(Instant, f64)>>,
+    /// `(wall_instant, gpu_busy_ns)` of the previous snapshot, for `gpu_busy_pct`.
+    prev_gpu: Mutex<Option<(Instant, u64)>>,
 }
 
 impl Default for MetricsRegistry {
@@ -49,6 +78,8 @@ impl MetricsRegistry {
             requests_ok: AtomicU64::new(0),
             requests_err: AtomicU64::new(0),
             gpu_oom_errors: AtomicU64::new(0),
+            prev_cpu: Mutex::new(None),
+            prev_gpu: Mutex::new(None),
         }
     }
 
@@ -80,12 +111,58 @@ impl MetricsRegistry {
     /// Capture a live metrics snapshot, querying lightweight OS probes on demand.
     /// Any probe failure returns `None` (serialized as JSON `null`).
     pub fn snapshot(&self) -> MetricsSnapshot {
+        let now = Instant::now();
         let pid = std::process::id();
+
+        let cpu_time_s = process_cpu_time_s();
+        let cpu_percent = {
+            let mut prev = self.prev_cpu.lock().unwrap_or_else(|e| e.into_inner());
+            let pct = prev
+                .map(|(wall, cpu)| {
+                    let wall_delta = now.duration_since(wall).as_secs_f64();
+                    let cpu_delta = cpu_time_s - cpu;
+                    (wall_delta > 0.0).then(|| (cpu_delta / wall_delta) * 100.0)
+                })
+                .flatten();
+            *prev = Some((now, cpu_time_s));
+            pct
+        };
+
+        let gpu_busy_ns = host_prof::gpu_busy_ns();
+        let gpu_busy_pct = {
+            let mut prev = self.prev_gpu.lock().unwrap_or_else(|e| e.into_inner());
+            let pct = prev.and_then(|(wall, ns)| {
+                let wall_delta = now.duration_since(wall).as_secs_f64();
+                let ns_delta = gpu_busy_ns.saturating_sub(ns) as f64;
+                (wall_delta > 0.0).then_some((ns_delta / (wall_delta * 1e9)) * 100.0)
+            });
+            *prev = Some((now, gpu_busy_ns));
+            pct
+        };
+
+        let (load_1m, load_5m, load_15m) = probe_loadavg();
+        let ncpu = sysctl_value::<i32>("hw.ncpu");
+        let memory_pressure_level =
+            sysctl_value::<i32>("kern.memorystatus_vm_pressure_level")
+                .and_then(parse_memory_pressure_level);
+        let (mem_free_mb, mem_wired_mb, mem_compressed_mb) = probe_vm_statistics64();
         let (swap_total_mb, swap_used_mb, swap_free_mb) = probe_swap_usage_mb();
+
         MetricsSnapshot {
             uptime_s: self.started_at.elapsed().as_secs_f64(),
             pid,
             rss_mb: probe_rss_mb(pid),
+            cpu_time_s,
+            cpu_percent,
+            load_1m,
+            load_5m,
+            load_15m,
+            ncpu,
+            memory_pressure_level,
+            mem_free_mb,
+            mem_wired_mb,
+            mem_compressed_mb,
+            gpu_busy_pct,
             swap_total_mb,
             swap_used_mb,
             swap_free_mb,
@@ -104,39 +181,169 @@ fn is_gpu_oom_error(message: &str) -> bool {
         || message.contains("command buffer failed")
 }
 
-fn run_cmd_stdout(program: &str, args: &[&str]) -> Option<String> {
-    let candidates: &[&str] = match program {
-        "ps" => &["/bin/ps", "ps"],
-        "pgrep" => &["/usr/bin/pgrep", "pgrep"],
-        "sysctl" => &["/usr/sbin/sysctl", "sysctl"],
-        _ => &[program],
-    };
-    for bin in candidates {
-        let Some(output) = Command::new(bin).args(args).output().ok() else {
-            continue;
-        };
-        if !output.status.success() {
-            continue;
-        }
-        if let Ok(stdout) = String::from_utf8(output.stdout) {
-            return Some(stdout);
-        }
+/// Accumulated CPU time (user + system) of this process, in seconds.
+fn process_cpu_time_s() -> f64 {
+    let mut usage: libc::rusage = unsafe { std::mem::zeroed() };
+    if unsafe { libc::getrusage(libc::RUSAGE_SELF, &mut usage) } != 0 {
+        return 0.0;
     }
-    None
+    timeval_secs(usage.ru_utime) + timeval_secs(usage.ru_stime)
+}
+
+fn timeval_secs(tv: libc::timeval) -> f64 {
+    tv.tv_sec as f64 + tv.tv_usec as f64 / 1_000_000.0
+}
+
+/// Read a fixed-size sysctl by name into `T` (zeroed, then filled by the kernel).
+fn sysctl_value<T>(name: &str) -> Option<T> {
+    let cname = CString::new(name).ok()?;
+    let mut value: T = unsafe { std::mem::zeroed() };
+    let mut size = std::mem::size_of::<T>();
+    let ret = unsafe {
+        libc::sysctlbyname(
+            cname.as_ptr(),
+            &mut value as *mut T as *mut libc::c_void,
+            &mut size,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    if ret != 0 {
+        return None;
+    }
+    Some(value)
+}
+
+/// Read a NUL-terminated string sysctl by name (e.g. `vm.swapusage`).
+fn sysctl_string(name: &str) -> Option<String> {
+    let cname = CString::new(name).ok()?;
+    let mut size: usize = 0;
+    let ret = unsafe {
+        libc::sysctlbyname(
+            cname.as_ptr(),
+            std::ptr::null_mut(),
+            &mut size,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    if ret != 0 || size == 0 {
+        return None;
+    }
+    let mut buf = vec![0u8; size];
+    let ret = unsafe {
+        libc::sysctlbyname(
+            cname.as_ptr(),
+            buf.as_mut_ptr() as *mut libc::c_void,
+            &mut size,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    if ret != 0 {
+        return None;
+    }
+    if buf.last() == Some(&0) {
+        buf.pop();
+    }
+    String::from_utf8(buf).ok()
+}
+
+/// Raw `vm.loadavg` sysctl payload: three fixed-point load averages scaled by
+/// `fscale`, matching `struct loadavg` in the Darwin kernel.
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Loadavg {
+    ldavg: [u32; 3],
+    fscale: i64,
+}
+
+fn probe_loadavg() -> (Option<f64>, Option<f64>, Option<f64>) {
+    let Some(la): Option<Loadavg> = sysctl_value("vm.loadavg") else {
+        return (None, None, None);
+    };
+    parse_loadavg(la.ldavg, la.fscale)
+}
+
+/// Convert fixed-point `vm.loadavg` values into (1m, 5m, 15m) load averages.
+fn parse_loadavg(ldavg: [u32; 3], fscale: i64) -> (Option<f64>, Option<f64>, Option<f64>) {
+    if fscale <= 0 {
+        return (None, None, None);
+    }
+    let scale = fscale as f64;
+    (
+        Some(ldavg[0] as f64 / scale),
+        Some(ldavg[1] as f64 / scale),
+        Some(ldavg[2] as f64 / scale),
+    )
+}
+
+/// Map the `kern.memorystatus_vm_pressure_level` value to a readable integer.
+/// macOS reports 1 (normal), 2 (warn), or 4 (critical); anything outside that
+/// set is treated as unavailable.
+fn parse_memory_pressure_level(raw: i32) -> Option<i32> {
+    matches!(raw, 1 | 2 | 4).then_some(raw)
+}
+
+/// Memory page counts via `host_statistics64` (`free`, `wired`, `compressed`),
+/// returned in MiB. Free memory counts free plus inactive (reclaimable) pages.
+fn probe_vm_statistics64() -> (Option<f64>, Option<f64>, Option<f64>) {
+    let host = unsafe { mach2::mach_init::mach_host_self() };
+    let mut count = libc::HOST_VM_INFO64_COUNT;
+    let mut vm: libc::vm_statistics64 = unsafe { std::mem::zeroed() };
+    let kr = unsafe {
+        libc::host_statistics64(
+            host as libc::host_t,
+            libc::HOST_VM_INFO64,
+            &mut vm as *mut libc::vm_statistics64 as libc::host_info64_t,
+            &mut count,
+        )
+    };
+    if kr != libc::KERN_SUCCESS {
+        return (None, None, None);
+    }
+    let page_size = unsafe { libc::sysconf(libc::_SC_PAGESIZE) } as u64;
+    let pages_to_mb = |pages: u64| pages.saturating_mul(page_size) as f64 / (1024.0 * 1024.0);
+    (
+        Some(pages_to_mb(u64::from(vm.free_count) + u64::from(vm.inactive_count))),
+        Some(pages_to_mb(u64::from(vm.wire_count))),
+        Some(pages_to_mb(u64::from(vm.compressor_page_count))),
+    )
 }
 
 fn probe_rss_mb(pid: u32) -> Option<f64> {
-    let pid_str = pid.to_string();
-    let stdout = run_cmd_stdout("ps", &["-o", "rss=", "-p", &pid_str])?;
-    let rss_kb: f64 = stdout.trim().parse().ok()?;
-    Some(rss_kb / 1024.0)
+    let info = proc_task_info(pid as i32)?;
+    Some(info.pti_resident_size as f64 / (1024.0 * 1024.0))
+}
+
+/// Raw `vm.swapusage` sysctl payload (matches `struct xsw_usage` on macOS).
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct XswUsage {
+    xsu_total: u64,
+    xsu_avail: u64,
+    xsu_used: u64,
+    xsu_pagesize: u32,
+    xsu_encrypted: i32,
 }
 
 fn probe_swap_usage_mb() -> (Option<f64>, Option<f64>, Option<f64>) {
-    let Some(stdout) = run_cmd_stdout("sysctl", &["-n", "vm.swapusage"]) else {
+    if let Some(xsw) = sysctl_value::<XswUsage>("vm.swapusage") {
+        return parse_xsw_usage_mb(xsw);
+    }
+    // Fallback: some environments may expose the formatted string.
+    let Some(stdout) = sysctl_string("vm.swapusage") else {
         return (None, None, None);
     };
     parse_macos_swapusage(&stdout)
+}
+
+fn parse_xsw_usage_mb(xsw: XswUsage) -> (Option<f64>, Option<f64>, Option<f64>) {
+    let to_mb = |bytes: u64| bytes as f64 / (1024.0 * 1024.0);
+    let total = to_mb(xsw.xsu_total);
+    let used = to_mb(xsw.xsu_used);
+    let free = to_mb(xsw.xsu_avail);
+    (Some(total), Some(used), Some(free))
 }
 
 /// Parse macOS `sysctl -n vm.swapusage` output such as:
@@ -189,35 +396,83 @@ fn parse_size_mb(raw: &str) -> Option<f64> {
     Some(value * multiplier)
 }
 
-fn probe_serve_process_count() -> Option<u64> {
-    // Prefer `pgrep -x serve` (exact process name). Fall back to `ps` scan.
-    if let Some(stdout) = run_cmd_stdout("pgrep", &["-x", "serve"]) {
-        let count = stdout.lines().filter(|l| !l.trim().is_empty()).count() as u64;
-        return Some(count);
+/// Fetch `proc_taskinfo` for a pid (used for resident size).
+fn proc_task_info(pid: i32) -> Option<libc::proc_taskinfo> {
+    let mut info: libc::proc_taskinfo = unsafe { std::mem::zeroed() };
+    let size = std::mem::size_of::<libc::proc_taskinfo>() as libc::c_int;
+    let written = unsafe {
+        libc::proc_pidinfo(
+            pid,
+            libc::PROC_PIDTASKINFO,
+            0,
+            &mut info as *mut libc::proc_taskinfo as *mut libc::c_void,
+            size,
+        )
+    };
+    if written <= 0 {
+        return None;
     }
-    if let Some(stdout) = run_cmd_stdout("ps", &["-axo", "args="]) {
-        let current_bin = std::env::current_exe()
-            .ok()
-            .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()));
-        let mut count: u64 = 0;
-        for line in stdout.lines() {
-            let mut parts = line.split_whitespace();
-            let Some(first) = parts.next() else {
-                continue;
-            };
-            let bin = first.rsplit('/').next().unwrap_or(first);
-            if bin == "serve"
-                || ((bin == "llmh" || bin == "cli" || current_bin.as_deref() == Some(bin))
-                    && parts.any(|arg| arg == "serve"))
-            {
-                count += 1;
-            }
+    Some(info)
+}
+
+/// Fetch the process name (`pbi_name`) for a pid, if it is still alive.
+fn proc_bsd_name(pid: i32) -> Option<String> {
+    let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
+    let size = std::mem::size_of::<libc::proc_bsdinfo>() as libc::c_int;
+    let written = unsafe {
+        libc::proc_pidinfo(
+            pid,
+            libc::PROC_PIDTBSDINFO,
+            0,
+            &mut info as *mut libc::proc_bsdinfo as *mut libc::c_void,
+            size,
+        )
+    };
+    if written <= 0 {
+        return None;
+    }
+    let bytes = info
+        .pbi_name
+        .iter()
+        .map(|&b| b as u8)
+        .take_while(|&b| b != 0)
+        .collect::<Vec<u8>>();
+    String::from_utf8(bytes).ok()
+}
+
+/// List every live pid via `proc_listallpids`, growing the buffer on demand.
+fn list_pids() -> Option<Vec<i32>> {
+    let mut byte_capacity = 4096i32;
+    loop {
+        let mut buf: Vec<i32> =
+            vec![0; (byte_capacity as usize) / std::mem::size_of::<i32>()];
+        let written = unsafe {
+            libc::proc_listallpids(buf.as_mut_ptr() as *mut libc::c_void, byte_capacity)
+        };
+        if written <= 0 {
+            return None;
         }
-        return Some(count);
+        if written <= byte_capacity {
+            buf.truncate(written as usize / std::mem::size_of::<i32>());
+            return Some(buf);
+        }
+        // The kernel reported that more room was needed; retry with that size.
+        byte_capacity = written;
     }
-    // Fallback: command spawning may be sandbox-restricted on macOS.
-    // The serve process itself is running, so report at least 1.
-    Some(1)
+}
+
+fn probe_serve_process_count() -> Option<u64> {
+    let Some(pids) = list_pids() else {
+        // `proc_listallpids` may be sandbox-restricted; the serve process is
+        // running, so report at least 1.
+        return Some(1);
+    };
+    let count = pids
+        .into_iter()
+        .filter(|&pid| pid > 0 && proc_bsd_name(pid).as_deref() == Some("serve"))
+        .count() as u64;
+    // The current process is `serve`; never report zero while it is running.
+    Some(count.max(1))
 }
 
 #[cfg(test)]
@@ -267,6 +522,44 @@ mod tests {
     }
 
     #[test]
+    fn parses_xsw_usage_struct_values() {
+        let xsw = XswUsage {
+            xsu_total: 4 * 1024 * 1024 * 1024,
+            xsu_avail: 1024 * 1024 * 1024,
+            xsu_used: 3 * 1024 * 1024 * 1024,
+            xsu_pagesize: 16384,
+            xsu_encrypted: 1,
+        };
+        let (total, used, free) = parse_xsw_usage_mb(xsw);
+        assert_eq!(total, Some(4096.0));
+        assert_eq!(used, Some(3072.0));
+        assert_eq!(free, Some(1024.0));
+    }
+
+    #[test]
+    fn parses_loadavg_fixed_point_values() {
+        // fscale = 256; each raw value is the average multiplied by 256.
+        assert_eq!(
+            parse_loadavg([256, 512, 1024], 256),
+            (Some(1.0), Some(2.0), Some(4.0))
+        );
+
+        // A non-positive scale is invalid.
+        assert_eq!(parse_loadavg([1, 2, 3], 0), (None, None, None));
+        assert_eq!(parse_loadavg([1, 2, 3], -1), (None, None, None));
+    }
+
+    #[test]
+    fn parses_memory_pressure_levels() {
+        assert_eq!(parse_memory_pressure_level(1), Some(1));
+        assert_eq!(parse_memory_pressure_level(2), Some(2));
+        assert_eq!(parse_memory_pressure_level(4), Some(4));
+        assert_eq!(parse_memory_pressure_level(0), None);
+        assert_eq!(parse_memory_pressure_level(3), None);
+        assert_eq!(parse_memory_pressure_level(-1), None);
+    }
+
+    #[test]
     fn snapshot_reports_positive_uptime_and_pid() {
         let registry = MetricsRegistry::new();
         std::thread::sleep(std::time::Duration::from_millis(5));
@@ -274,5 +567,30 @@ mod tests {
         assert!(snap.uptime_s > 0.0);
         assert_eq!(snap.pid, std::process::id());
         assert!(snap.pid > 0);
+    }
+
+    #[test]
+    fn cpu_percent_is_none_on_first_snapshot_then_some() {
+        let registry = MetricsRegistry::new();
+        let first = registry.snapshot();
+        assert_eq!(first.cpu_percent, None);
+        assert_eq!(first.gpu_busy_pct, None);
+
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        let second = registry.snapshot();
+        assert!(second.cpu_percent.is_some(), "cpu_percent baseline must be set");
+    }
+
+    #[test]
+    fn native_probes_return_live_values() {
+        let snap = MetricsRegistry::new().snapshot();
+        eprintln!("metrics probe: ncpu={:?} pressure={:?} free={:?} wired={:?} compressed={:?} load1={:?} swap_used={:?} rss={:?} serve={:?}",
+            snap.ncpu, snap.memory_pressure_level, snap.mem_free_mb, snap.mem_wired_mb,
+            snap.mem_compressed_mb, snap.load_1m, snap.swap_used_mb, snap.rss_mb,
+            snap.serve_process_count);
+        assert!(snap.ncpu.is_some(), "hw.ncpu must be readable");
+        assert!(snap.load_1m.is_some(), "vm.loadavg must be readable");
+        assert!(snap.mem_wired_mb.is_some(), "host_statistics64 must be readable");
+        assert!(snap.swap_used_mb.is_some(), "vm.swapusage must be readable");
     }
 }

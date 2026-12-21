@@ -176,6 +176,52 @@ async fn health_and_models_report_the_configured_model() {
 }
 
 #[tokio::test]
+async fn config_reports_only_whitelisted_llmh_env_vars() {
+    let app = mock_app(&[], MockCodec::default());
+    let response = app
+        .oneshot(
+            Request::builder()
+                .uri("/config")
+                .body(Body::empty())
+                .expect("request"),
+        )
+        .await
+        .expect("config");
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = json_body(response).await;
+    let obj = body.as_object().expect("config must be a JSON object");
+    // No secret leakage: only the whitelisted keys are present.
+    assert_eq!(
+        obj.keys().filter(|key| key.starts_with("LLMH_")).count(),
+        obj.len(),
+        "unexpected non-LLMH keys leaked: {obj:?}"
+    );
+    let expected: &[&str] = &[
+        "LLMH_BACKEND",
+        "LLMH_QSA_INDEXER",
+        "LLMH_PREFIX_CACHE",
+        "LLMH_PREFIX_CACHE_MAX_MB",
+        "LLMH_PREFIX_DISK_DIR",
+        "LLMH_PREFIX_DISK_MAX_MB",
+        "LLMH_BATCH_DECODE",
+        "LLMH_VERIFY_GDN_FUSE",
+        "LLMH_MTP_DEPTH",
+        "LLMH_MTP_ADAPTIVE",
+        "LLMH_LOOKUP_DRAFT",
+        "LLMH_PREFILL_PATH",
+        "LLMH_KV_DTYPE",
+    ];
+    assert_eq!(obj.len(), expected.len());
+    for key in expected {
+        assert!(obj.contains_key(*key), "missing key: {key}");
+        assert!(
+            obj[*key].is_string() || obj[*key].is_null(),
+            "{key} must be a string or null"
+        );
+    }
+}
+
+#[tokio::test]
 async fn non_stream_reaches_length_and_reports_exact_usage() {
     let app = mock_app(&[], MockCodec::default());
     let (status, response) = post(app, completion_request(false, 3)).await;

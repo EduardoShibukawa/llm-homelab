@@ -23,16 +23,28 @@ pub const STAGES: [&str; 14] = [
 static NS: [AtomicU64; 14] = [const { AtomicU64::new(0) }; 14];
 static COUNT: [AtomicU64; 14] = [const { AtomicU64::new(0) }; 14];
 
+/// Always-on cumulative GPU busy nanoseconds (`ar_gpu` + `vf_gpu`), independent
+/// of `LLMH_HOST_PROF=1`. Exposed for the server `/metrics` GPU busy percentage.
+static GPU_BUSY_NS: AtomicU64 = AtomicU64::new(0);
+
 pub fn enabled() -> bool {
     static FLAG: OnceLock<bool> = OnceLock::new();
     *FLAG.get_or_init(|| crate::config::host_prof_enabled())
 }
 
 pub fn add_ns(stage: usize, ns: u64) {
+    if stage == AR_GPU || stage == VF_GPU {
+        GPU_BUSY_NS.fetch_add(ns, Ordering::Relaxed);
+    }
     if enabled() {
         NS[stage].fetch_add(ns, Ordering::Relaxed);
         COUNT[stage].fetch_add(1, Ordering::Relaxed);
     }
+}
+
+/// Peek the cumulative GPU busy nanoseconds without clearing them.
+pub fn gpu_busy_ns() -> u64 {
+    GPU_BUSY_NS.load(Ordering::Relaxed)
 }
 
 pub fn add_since(stage: usize, started: Instant) {

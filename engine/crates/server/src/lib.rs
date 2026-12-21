@@ -372,6 +372,38 @@ async fn metrics_handler() -> Json<metrics::MetricsSnapshot> {
     Json(metrics::MetricsRegistry::global().snapshot())
 }
 
+/// Whitelisted `LLMH_*` environment variables exposed by `GET /config`.
+/// Only these keys are returned; secrets and unrelated env vars are omitted.
+const CONFIG_ENV_KEYS: &[&str] = &[
+    "LLMH_BACKEND",
+    "LLMH_QSA_INDEXER",
+    "LLMH_PREFIX_CACHE",
+    "LLMH_PREFIX_CACHE_MAX_MB",
+    "LLMH_PREFIX_DISK_DIR",
+    "LLMH_PREFIX_DISK_MAX_MB",
+    "LLMH_BATCH_DECODE",
+    "LLMH_VERIFY_GDN_FUSE",
+    "LLMH_MTP_DEPTH",
+    "LLMH_MTP_ADAPTIVE",
+    "LLMH_LOOKUP_DRAFT",
+    "LLMH_PREFILL_PATH",
+    "LLMH_KV_DTYPE",
+];
+
+async fn config_handler() -> Json<Value> {
+    let map = CONFIG_ENV_KEYS
+        .iter()
+        .map(|&key| {
+            let value = std::env::var(key)
+                .ok()
+                .map(Value::String)
+                .unwrap_or(Value::Null);
+            (key.to_string(), value)
+        })
+        .collect::<serde_json::Map<_, _>>();
+    Json(Value::Object(map))
+}
+
 async fn models(State(state): State<AppState>) -> Json<Value> {
     let supports_vision = state.vision.is_some();
     Json(json!({
@@ -1153,6 +1185,7 @@ pub fn app_with_config(
     Ok(Router::new()
         .route("/health", get(health))
         .route("/metrics", get(metrics_handler))
+        .route("/config", get(config_handler))
         .route("/v1/models", get(models))
         .route("/v1/chat/completions", post(chat_completions))
         .with_state(state))
