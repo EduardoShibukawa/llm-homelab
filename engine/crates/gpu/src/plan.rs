@@ -234,16 +234,16 @@ pub fn kernel_rw_mask(kernel_name: &str, num_buffers: usize, params: &[u32]) -> 
         k_attn::KERNEL_ROPE_PARTIAL => (0b101, 0b010), // 0:x, 1:y(W), 2:tables
         k_attn::KERNEL_NORM_ROPE_PARTIAL => (0b1011, 0b0100), // 0:x, 1:weight, 2:y(W), 3:tables
         k_attn::KERNEL_KV_APPEND => (0b0011, 0b1100),  // 0:k, 1:v, 2:keys(W), 3:values(W)
-        k_attn::KERNEL_KV_APPEND_I8 => (0b00_0011, 0b11_1100), // 0:k, 1:v, 2:keys(W), 3:values(W), 4:k_scales(W), 5:v_scales(W)
+        k_attn::KERNEL_KV_APPEND_I8 => (0b00_0011, 0b1111_1100), // 0:k, 1:v, 2:keys(W), 3:values(W), 4:k_scales(W), 5:v_scales(W), 6:k_mins(W), 7:v_mins(W)
         k_attn::KERNEL_SDPA_VECTOR
         | k_attn::KERNEL_SDPA_2PASS_COMBINE
         | k_attn::KERNEL_ATTN_SPARSE_2PASS_2 => (0b0111, 0b1000),
-        k_attn::KERNEL_SDPA_VECTOR_I8 => (0b01_1111, 0b10_0000), // 0:q, 1:k, 2:v, 3:ks, 4:vs, 5:out(W)
+        k_attn::KERNEL_SDPA_VECTOR_I8 => (0b0111_1111, 0b1000_0000), // 0:q, 1:k, 2:v, 3:ks, 4:vs, 5:km, 6:vm, 7:out(W)
         k_attn::KERNEL_ATTN_SPARSE | k_index::KERNEL_ATTN_SPARSE_GQA => (0b110111, 0b01000),
         k_attn::KERNEL_ATTN_SPARSE_2PASS_1 | k_index::KERNEL_ATTN_SPARSE_2PASS_1_OPT => {
             (0b1100_0111, 0b0011_1000)
         }
-        k_attn::KERNEL_ATTN_SPARSE_2PASS_1_I8 => (0b11_0001_1111, 0b00_1110_0000),
+        k_attn::KERNEL_ATTN_SPARSE_2PASS_1_I8 => (0b1100_0111_1111, 0b0011_1000_0000),
         k_index::KERNEL_ATTN_SPARSE_2PASS_2_GATE => (0b01111, 0b10000),
         k_attn::KERNEL_SDPA_2PASS => (0b00_0111, 0b11_1000),
         k_attn::KERNEL_OUTPUT_GATE => (0b011, 0b100),
@@ -2651,20 +2651,20 @@ mod tests {
     /// serializa por completo (fallback eager).
     #[test]
     fn int8_kernels_have_rw_masks_and_pos_patch_specs() {
-        // 0:k, 1:v | 2:keys(W), 3:values(W), 4:k_scales(W), 5:v_scales(W)
+        // 0:k, 1:v | 2:keys(W), 3:values(W), 4:k_scales(W), 5:v_scales(W), 6:k_mins(W), 7:v_mins(W)
         assert_eq!(
-            kernel_rw_mask(k_attn::KERNEL_KV_APPEND_I8, 6, &[]),
-            Some((0b00_0011, 0b11_1100))
+            kernel_rw_mask(k_attn::KERNEL_KV_APPEND_I8, 8, &[]),
+            Some((0b00_0011, 0b1111_1100))
         );
-        // 0:q, 1:k, 2:v, 3:ks, 4:vs | 5:out(W)
+        // 0:q, 1:k, 2:v, 3:ks, 4:vs, 5:km, 6:vm | 7:out(W)
         assert_eq!(
-            kernel_rw_mask(k_attn::KERNEL_SDPA_VECTOR_I8, 6, &[]),
-            Some((0b01_1111, 0b10_0000))
+            kernel_rw_mask(k_attn::KERNEL_SDPA_VECTOR_I8, 8, &[]),
+            Some((0b0111_1111, 0b1000_0000))
         );
-        // 0:q, 1..=4:k/v/ks/vs, 5..=7:partials/sums/maxs(W), 8:ids, 9:valid
+        // 0:q, 1..=6:k/v/ks/vs/km/vm, 7..=9:partials/sums/maxs(W), 10:ids, 11:valid
         assert_eq!(
-            kernel_rw_mask(k_attn::KERNEL_ATTN_SPARSE_2PASS_1_I8, 10, &[]),
-            Some((0b11_0001_1111, 0b00_1110_0000))
+            kernel_rw_mask(k_attn::KERNEL_ATTN_SPARSE_2PASS_1_I8, 12, &[]),
+            Some((0b1100_0111_1111, 0b0011_1000_0000))
         );
 
         assert_eq!(
@@ -2688,9 +2688,9 @@ mod tests {
 
         // Nenhuma leitura/escrita de um kernel int8 fica fora do seu mask: a
         // união tem de cobrir todos os bindings reais do dispatch.
-        assert_eq!(0b00_0011 | 0b11_1100, (1u32 << 6) - 1);
-        assert_eq!(0b01_1111 | 0b10_0000, (1u32 << 6) - 1);
-        assert_eq!(0b11_0001_1111 | 0b00_1110_0000, (1u32 << 10) - 1);
+        assert_eq!(0b00_0011 | 0b1111_1100, (1u32 << 8) - 1);
+        assert_eq!(0b0111_1111 | 0b1000_0000, (1u32 << 8) - 1);
+        assert_eq!(0b1100_0111_1111 | 0b0011_1000_0000, (1u32 << 12) - 1);
     }
 }
 

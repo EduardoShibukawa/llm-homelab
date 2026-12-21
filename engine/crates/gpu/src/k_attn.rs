@@ -455,6 +455,8 @@ pub fn sdpa_sparse_2pass_i8(
             (cache.values.buffer(), cache.values.offset),
             (cache.k_scales.buffer(), cache.k_scales.offset),
             (cache.v_scales.buffer(), cache.v_scales.offset),
+            (cache.k_mins.buffer(), cache.k_mins.offset),
+            (cache.v_mins.buffer(), cache.v_mins.offset),
             (scratch.partials.buffer(), scratch.partials.offset()),
             (scratch.sums.buffer(), scratch.sums.offset()),
             (scratch.maxs.buffer(), scratch.maxs.offset()),
@@ -470,7 +472,7 @@ pub fn sdpa_sparse_2pass_i8(
             ratio as u32,
             QSA_ATTENTION_SCALE.to_bits(),
         ],
-        10,
+        12,
         DispatchShape::linear(rows * kv_heads * SPARSE_2PASS_PARTS, gqa * 32),
     )?;
     rec.dispatch(
@@ -1194,29 +1196,35 @@ fn bf16_words_to_f32(words: &[u16]) -> Vec<f32> {
     words.iter().map(|&bits| crate::harness::bf16_to_f32(bits)).collect()
 }
 
-/// Bytes vivos do cache KV int8 (K+V + escalas `f16` por grupo de 8):
-/// `1 + 2/8 = 1.25` byte por valor contra `2` do BF16 (1.60× menor). Helper
-/// `const` para o teste de geometria rodar sem dispositivo Metal.
+/// Bytes vivos do cache KV int8 assimétrico (K+V `u8` + `scale`/`min` `f16`
+/// por grupo de 16): `1 + 2·(2/16) = 1.25` byte por valor contra `2` do BF16
+/// (1.60× menor). Helper `const` para o teste de geometria rodar sem
+/// dispositivo Metal.
 pub const fn kv_int8_bytes(cap: usize, kv_heads: usize, head_dim: usize) -> usize {
     let values = cap * kv_heads * head_dim;
-    2 * values + 2 * (values / crate::kv_quant::KV_INT8_G8) * 2
+    // K/V `u8` (1 B/elem cada) + 4 buffers `f16` (scales+mins de K e V, 2 B por
+    // grupo de 16): `2*values + 4*(values/16)*2 = 2.5*values` = 1.25 B/elem.
+    2 * values + 4 * (values / crate::kv_quant::KV_INT8_G16) * 2
 }
 
-/// Cache de KV int8 por grupo de 32 ([`crate::kv_quant`]) de uma camada QSA,
-/// dono dos próprios buffers — o bloco de construção int8 do `LLMH_KV_DTYPE=int8`
-/// (audit #5), isolado do caminho BF16 de [`KvCacheGpu`].
+/// Cache de KV int8 assimétrico `u8` por grupo de 16 ([`crate::kv_quant`]) de
+/// uma camada QSA, dono dos próprios buffers — o bloco de construção int8 do
+/// `LLMH_KV_DTYPE=int8` (audit #5), isolado do caminho BF16 de [`KvCacheGpu`].
 ///
-/// Layout: `keys`/`values` em `int8` `[cap, kv_heads, head_dim]` e
-/// `k_scales`/`v_scales` em `int8` `[cap, kv_heads, groups]` guardando o
-/// expoente assinado `e` (o valor real é `q * exp2((float)e)`). A mesma
-/// aritmética vale em CPU ([`crate::kv_quant`]) e GPU (`k_kv_append_i8` /
-/// `k_sdpa_vector_i8` em `k_attn.metal`).
+/// Layout: `keys`/`values` em `u8` `[cap, kv_heads, head_dim]` e
+/// `k_scales`/`v_scales` + `k_mins`/`v_mins` em `f16`
+/// `[cap, kv_heads, groups]` guardando `scale = (vmax - vmin) / 255` e o `min`
+/// por grupo de 16 (o valor reconstruído é `q * scale + min`). A mesma
+/// aritmética vale em CPU ([`crate::kv_quant::quantize_u8_group16_asym`]) e GPU
+/// (`k_kv_append_i8` / `k_sdpa_vector_i8` em `k_attn.metal`).
 #[derive(Debug, Clone)]
 pub struct KvCacheInt8 {
     keys: GpuTensor,
     values: GpuTensor,
     k_scales: GpuTensor,
     v_scales: GpuTensor,
+    k_mins: GpuTensor,
+    v_mins: GpuTensor,
     kv_heads: usize,
     head_dim: usize,
     cap: usize,
@@ -1225,7 +1233,7 @@ pub struct KvCacheInt8 {
 }
 
 impl KvCacheInt8 {
-    /// Aloca o cache com `cap` tokens (`head_dim` múltiplo de 32).
+    /// Aloca o cache com `cap` tokens (`head_dim` múltiplo de 16).
     pub fn new(
         ctx: &MetalContext,
         kv_heads: usize,
@@ -1234,22 +1242,24 @@ impl KvCacheInt8 {
     ) -> Result<Self> {
         ensure!(kv_heads > 0 && head_dim > 0, "KvCacheInt8: geometria degenerada");
         ensure!(
-            head_dim % crate::kv_quant::KV_INT8_G8 == 0,
+            head_dim % crate::kv_quant::KV_INT8_G16 == 0,
             "KvCacheInt8: head_dim {head_dim} deve ser múltiplo de {}",
-            crate::kv_quant::KV_INT8_G8
+            crate::kv_quant::KV_INT8_G16
         );
         ensure!(cap > 0, "KvCacheInt8: cap deve ser > 0");
-        let groups = head_dim / crate::kv_quant::KV_INT8_G8;
+        let groups = head_dim / crate::kv_quant::KV_INT8_G16;
         let value_bytes = cap
             .checked_mul(kv_heads)
             .and_then(|size| size.checked_mul(head_dim))
             .context("KvCacheInt8: tamanho estoura")?;
-        let scale_bytes = (value_bytes / crate::kv_quant::KV_INT8_G8) * 2;
+        let scale_bytes = (value_bytes / crate::kv_quant::KV_INT8_G16) * 2;
         ctx.ensure_buffer_capacity(value_bytes.max(scale_bytes))?;
         let keys_buffer = ctx.buffer_zeros(value_bytes)?;
         let values_buffer = ctx.buffer_zeros(value_bytes)?;
         let k_scales_buffer = ctx.buffer_zeros(scale_bytes)?;
         let v_scales_buffer = ctx.buffer_zeros(scale_bytes)?;
+        let k_mins_buffer = ctx.buffer_zeros(scale_bytes)?;
+        let v_mins_buffer = ctx.buffer_zeros(scale_bytes)?;
         let value_shape = vec![cap, kv_heads, head_dim];
         let scale_shape = vec![cap, kv_heads, groups];
         Ok(Self {
@@ -1282,6 +1292,22 @@ impl KvCacheInt8 {
                 "gpu",
                 v_scales_buffer,
                 0,
+                scale_shape.clone(),
+                loader::DType::F16,
+            ),
+            k_mins: GpuTensor::detached(
+                "kvcache_i8.k_mins",
+                "gpu",
+                k_mins_buffer,
+                0,
+                scale_shape.clone(),
+                loader::DType::F16,
+            ),
+            v_mins: GpuTensor::detached(
+                "kvcache_i8.v_mins",
+                "gpu",
+                v_mins_buffer,
+                0,
                 scale_shape,
                 loader::DType::F16,
             ),
@@ -1303,12 +1329,12 @@ impl KvCacheInt8 {
         self.kv_heads
     }
 
-    /// Dimensão por cabeça (múltiplo de 32).
+    /// Dimensão por cabeça (múltiplo de 16).
     pub fn head_dim(&self) -> usize {
         self.head_dim
     }
 
-    /// Grupos de 32 por vetor (`head_dim / 32`).
+    /// Grupos de 16 por vetor (`head_dim / 16`).
     pub fn groups(&self) -> usize {
         self.groups
     }
@@ -1351,9 +1377,9 @@ impl KvCacheInt8 {
     }
 
     /// Restaura um snapshot BF16 bruto (`keys || values`, o layout de
-    /// [`KvCacheGpu::snapshot_kv_bytes`]) re-quantizando cada grupo de 32 para
-    /// o layout int8 do cache (`int8_t` + expoentes `exp2`, ver
-    /// [`crate::kv_quant::quantize_i8_group32`]).
+    /// [`KvCacheGpu::snapshot_kv_bytes`]) re-quantizando cada grupo de 16 para
+    /// o layout int8 assimétrico do cache (`u8` + `scale`/`min` `f16`, ver
+    /// [`crate::kv_quant::quantize_u8_group16_asym`]).
     pub fn restore_from_bf16_bytes(&mut self, len: usize, bytes: &[u8]) -> Result<()> {
         ensure!(
             len <= self.cap,
@@ -1386,26 +1412,28 @@ impl KvCacheInt8 {
         };
         let k_f32 = decode_half(&bytes[..half_bytes]);
         let v_f32 = decode_half(&bytes[half_bytes..]);
-        // `head_dim` é múltiplo de 32 e o layout é `[token, kv_head, head_dim]`,
-        // então um único quantize cobre todos os grupos de 32 na ordem exata do
+        // `head_dim` é múltiplo de 16 e o layout é `[token, kv_head, head_dim]`,
+        // então um único quantize cobre todos os grupos de 16 na ordem exata do
         // buffer `[cap, kv_heads, groups]`.
-        let (k_quants, k_scales) = crate::kv_quant::quantize_i8_group8_f16(&k_f32);
-        let (v_quants, v_scales) = crate::kv_quant::quantize_i8_group8_f16(&v_f32);
+        let (k_quants, k_scales, k_mins) = crate::kv_quant::quantize_u8_group16_asym(&k_f32);
+        let (v_quants, v_scales, v_mins) = crate::kv_quant::quantize_u8_group16_asym(&v_f32);
         let k_ptr = self.keys.buffer.contents().as_ptr() as *mut u8;
         let v_ptr = self.values.buffer.contents().as_ptr() as *mut u8;
         let ks_ptr = self.k_scales.buffer.contents().as_ptr() as *mut u8;
         let vs_ptr = self.v_scales.buffer.contents().as_ptr() as *mut u8;
+        let km_ptr = self.k_mins.buffer.contents().as_ptr() as *mut u8;
+        let vm_ptr = self.v_mins.buffer.contents().as_ptr() as *mut u8;
         // SAFETY: acesso exclusivo via `&mut self`; os buffers compartilhados
         // guardam `cap` tokens e `len <= cap`, então os slices `words` /
-        // `(words / 32) * 2` cabem em cada tensor.
+        // `(words / 16) * 2` cabem em cada tensor.
         unsafe {
             std::ptr::copy_nonoverlapping(
-                k_quants.as_ptr().cast::<u8>(),
+                k_quants.as_ptr(),
                 k_ptr.add(self.keys.offset),
                 words,
             );
             std::ptr::copy_nonoverlapping(
-                v_quants.as_ptr().cast::<u8>(),
+                v_quants.as_ptr(),
                 v_ptr.add(self.values.offset),
                 words,
             );
@@ -1418,6 +1446,16 @@ impl KvCacheInt8 {
                 v_scales.as_ptr().cast::<u8>(),
                 vs_ptr.add(self.v_scales.offset),
                 v_scales.len() * 2,
+            );
+            std::ptr::copy_nonoverlapping(
+                k_mins.as_ptr().cast::<u8>(),
+                km_ptr.add(self.k_mins.offset),
+                k_mins.len() * 2,
+            );
+            std::ptr::copy_nonoverlapping(
+                v_mins.as_ptr().cast::<u8>(),
+                vm_ptr.add(self.v_mins.offset),
+                v_mins.len() * 2,
             );
         }
         self.len = len;
@@ -1463,6 +1501,8 @@ impl KvCacheInt8 {
                 (self.values.buffer(), self.values.offset),
                 (self.k_scales.buffer(), self.k_scales.offset),
                 (self.v_scales.buffer(), self.v_scales.offset),
+                (self.k_mins.buffer(), self.k_mins.offset),
+                (self.v_mins.buffer(), self.v_mins.offset),
             ],
             &[
                 self.kv_heads as u32,
@@ -1470,7 +1510,7 @@ impl KvCacheInt8 {
                 rows as u32,
                 self.groups as u32,
             ],
-            6,
+            8,
             DispatchShape::linear(threads.div_ceil(256), 256),
         )?;
         self.len = new_len;
@@ -1511,6 +1551,8 @@ impl KvCacheInt8 {
                 (self.values.buffer(), self.values.offset),
                 (self.k_scales.buffer(), self.k_scales.offset),
                 (self.v_scales.buffer(), self.v_scales.offset),
+                (self.k_mins.buffer(), self.k_mins.offset),
+                (self.v_mins.buffer(), self.v_mins.offset),
                 (out.buffer(), out.offset()),
             ],
             &[
@@ -1519,7 +1561,7 @@ impl KvCacheInt8 {
                 self.len as u32,
                 scale.to_bits(),
             ],
-            6,
+            8,
             DispatchShape::linear(heads, 32),
         )
     }
@@ -2026,8 +2068,8 @@ mod tests {
         let ratio = i8_bytes as f64 / bf16_bytes as f64;
         assert!(ratio < 0.65, "int8/bf16 = {ratio}");
         assert!((ratio - (1.0 + 2.0 / 8.0) / 2.0).abs() < 1e-9, "ratio={ratio}");
-        // Geometria de grupos: head_dim/8 escalas f16 por vetor (1 por lane de 8 dims).
-        assert_eq!(head_dim / crate::kv_quant::KV_INT8_G8, 32);
+        // Geometria de grupos: head_dim/16 grupos (scale+min) por vetor (1 por 2 lanes de 8 dims).
+        assert_eq!(head_dim / crate::kv_quant::KV_INT8_G16, 16);
     }
 
     #[test]

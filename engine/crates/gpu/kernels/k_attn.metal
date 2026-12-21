@@ -1562,67 +1562,77 @@ kernel void k_qsa_output_gate(
     );
 }
 
-// ------------------------------------------------------- KV int8 (audit #5)
+// ------------------------------------------------- KV int8 assimétrico (audit #5)
 //
-// Fatia isolada do cache KV int8 (`LLMH_KV_DTYPE=int8`): apenso contíguo e
-// SDPA densa de token único sobre `int8_t` com expoentes `exp2` por grupo de
-// 32. A aritmética de quantização espelha `gpu::kv_quant` (escala
-// `2^ceil(log2(max_abs / 127))`, limitada a `-126..=126`, unitária quando
-// `max_abs <= 0` ou NaN) e o caminho de leitura espelha
-// `kernels/paged_kv_i8.metal`. Helpers têm prefixo `kvi8_` e os kernels nomes
-// próprios: nada colide com `attn_*` daqui nem com `pkvi8_*`/`k_paged_*_i8`
-// da biblioteca combinada.
+// Fatia isolada do cache KV int8 assimétrico `u8` (`LLMH_KV_DTYPE=int8`):
+// apenso contíguo e SDPA densa de token único sobre `uchar` com `min`/`scale`
+// `f16` por grupo de 16. A aritmética espelha
+// `gpu::kv_quant::quantize_u8_group16_asym` (min = f16(vmin),
+// scale = f16((vmax - vmin)/255), q = rint((x - min)/scale) em [0..255]).
+// Helpers têm prefixo `kvi8_` e os kernels nomes próprios: nada colide com
+// `attn_*` daqui nem com `pkvi8_*`/`k_paged_*_i8` da biblioteca combinada.
 //
 // Layout dos buffers (contíguo, sem paginação):
-//   k_cache / v_cache  : int8_t [cap, kv_heads, head_dim]
-//   k_scales / v_scales: half   [cap, kv_heads, head_dim / 8]  (escala f16 exata
-//   por grupo de 8 — 1 grupo exato por lane de atenção de 8 dims!)
+//   k_cache / v_cache  : uchar [cap, kv_heads, head_dim]
+//   k_scales / v_scales: half  [cap, kv_heads, head_dim / 16]  (escala f16 por
+//                        grupo de 16 — 1 grupo por 2 lanes de atenção de 8 dims!)
+//   k_mins   / v_mins  : half  [cap, kv_heads, head_dim / 16]  (min f16 por grupo)
 
-constant constexpr uint KVI8_GROUP = 8u;
+constant constexpr uint KVI8_GROUP = 16u;
 constant constexpr uint KVI8_HEAD_DIM = QSA_HEAD_DIM;
 constant constexpr uint KVI8_DIMS_PER_LANE = 8u;
 
-/// Quantiza um grupo de 8 floats: grava os 8 `int8` em `dst` e a escala exata
-/// `f16` do grupo em `scale_out`, com round-to-nearest-even (`rint`).
-inline void kvi8_quantize_group(device const float* src, device int8_t* dst, device half* scale_out) {
-    float max_abs = 0.0f;
+/// Quantiza um grupo de 16 floats assimétrico: grava os 16 `u8` em `dst`, a
+/// escala `f16` em `scale_out` e o `min` `f16` em `min_out`, com
+/// round-to-nearest-even (`rint`) e o `min` efetivo re-convertido de `f16`.
+inline void kvi8_quantize_group16_asym(
+    device const float* src,
+    device uchar* dst,
+    device half* scale_out,
+    device half* min_out) {
+    float vmin = INFINITY;
+    float vmax = -INFINITY;
     #pragma unroll
     for (uint j = 0u; j < KVI8_GROUP; ++j) {
-        max_abs = fmax(max_abs, fabs(src[j]));
+        vmin = fmin(vmin, src[j]);
+        vmax = fmax(vmax, src[j]);
     }
 
-    half scale_h = half(0.0f);
-    if (max_abs > 0.0f && max_abs < INFINITY) {
-        scale_h = half(max_abs / 127.0f);
-    }
+    half min_h = isfinite(vmin) ? half(vmin) : half(0.0f);
+    const float min = (float)min_h;
+    const float range = vmax - vmin;
+    half scale_h = (range > 0.0f && isfinite(range)) ? half(range / 255.0f) : half(0.0f);
     const float scale = (float)scale_h;
-    const float inv_scale = (scale > 0.0f && isfinite(scale)) ? (1.0f / scale) : 0.0f;
+    const float inv = (scale > 0.0f && isfinite(scale)) ? (1.0f / scale) : 0.0f;
     *scale_out = scale_h;
+    *min_out = min_h;
 
     #pragma unroll
     for (uint j = 0u; j < KVI8_GROUP; ++j) {
-        const float scaled = rint(src[j] * inv_scale);
-        dst[j] = (int8_t)clamp(scaled, -127.0f, 127.0f);
+        const float q = rint((src[j] - min) * inv);
+        dst[j] = (uchar)clamp(q, 0.0f, 255.0f);
     }
 }
 
 /// Anexa `rows` tokens de K/V (F32 `[rows, kv_heads, head_dim]`) no cache
-/// contíguo int8 a partir do token `token0`.
+/// contíguo int8 assimétrico a partir do token `token0`.
 ///
-/// 1 thread por `(row, kv_head, group_idx)`: lê 32 floats de K e de V, calcula
-/// `max_abs` de cada grupo, grava a escala `f16` exata e os 32 valores
-/// quantizados.
+/// 1 thread por `(row, kv_head, group_idx)`: lê 16 floats de K e de V, calcula
+/// `min`/`max` de cada grupo, grava a escala e o min `f16` exatos e os 16
+/// valores `u8` quantizados.
 kernel void k_kv_append_i8(
     device const float*  k_in     [[buffer(0)]],
     device const float*  v_in     [[buffer(1)]],
-    device int8_t*       k_cache  [[buffer(2)]],
-    device int8_t*       v_cache  [[buffer(3)]],
+    device uchar*        k_cache  [[buffer(2)]],
+    device uchar*        v_cache  [[buffer(3)]],
     device half*         k_scales [[buffer(4)]],
     device half*         v_scales [[buffer(5)]],
-    constant uint32_t&   kv_heads [[buffer(6)]],
-    constant uint32_t&   token0   [[buffer(7)]],
-    constant uint32_t&   rows     [[buffer(8)]],
-    constant uint32_t&   groups   [[buffer(9)]],
+    device half*         k_mins   [[buffer(6)]],
+    device half*         v_mins   [[buffer(7)]],
+    constant uint32_t&   kv_heads [[buffer(8)]],
+    constant uint32_t&   token0   [[buffer(9)]],
+    constant uint32_t&   rows     [[buffer(10)]],
+    constant uint32_t&   groups   [[buffer(11)]],
     uint gid [[thread_position_in_grid]]) {
     const uint width_groups = kv_heads * groups;
     const uint total = rows * width_groups;
@@ -1642,35 +1652,35 @@ kernel void k_kv_append_i8(
     const size_t scale_dst = ((size_t(token0) + size_t(row)) * kv_heads + kv_head) * groups
                            + group_idx;
 
-    kvi8_quantize_group(k_in + src, k_cache + dst, k_scales + scale_dst);
-    kvi8_quantize_group(v_in + src, v_cache + dst, v_scales + scale_dst);
+    kvi8_quantize_group16_asym(k_in + src, k_cache + dst, k_scales + scale_dst, k_mins + scale_dst);
+    kvi8_quantize_group16_asym(v_in + src, v_cache + dst, v_scales + scale_dst, v_mins + scale_dst);
 }
 
-/// SDPA densa int8 de token único (`head_dim = 256`, 1 simdgroup / 32 lanes por
-/// cabeça de query). Cada lane cobre 8 dims (`head_dim / 32 = 8` grupos, logo
-/// 4 lanes por grupo de 32): lê seus 8 `int8` de K, multiplica por
-/// `exp2((float)k_scales[...])`, faz o dot com `q_lane` via `simd_sum`, aplica
-/// softmax online e acumula os 8 `int8` de V com `exp2((float)v_scales[...])`.
-/// A saída é F32 arredondado para BF16, como `k_sdpa_vector`. Mesma estrutura
-/// de `k_paged_sdpa_vector_i8` sobre o cache contíguo (sem `page_table`).
+/// SDPA densa int8 assimétrica de token único (`head_dim = 256`, 1 simdgroup /
+/// 32 lanes por cabeça de query). Cada lane cobre 8 dims; um grupo de 16 cobre
+/// 2 lanes (`group_idx = lane >> 1`). O dot é `q·(u8·scale + min)` com o termo
+/// `min` acumulado via `q_sum` por lane, e a acumulação de V usa um `min_acc`
+/// escalar. A saída é F32 arredondado para BF16, como `k_sdpa_vector`.
 kernel void k_sdpa_vector_i8(
     device const float*   q        [[buffer(0)]],
-    device const int8_t*  k_cache  [[buffer(1)]],
-    device const int8_t*  v_cache  [[buffer(2)]],
+    device const uchar*   k_cache  [[buffer(1)]],
+    device const uchar*   v_cache  [[buffer(2)]],
     device const half*    k_scales [[buffer(3)]],
     device const half*    v_scales [[buffer(4)]],
-    device float*         out      [[buffer(5)]],
-    constant uint32_t&    heads    [[buffer(6)]],
-    constant uint32_t&    kv_heads [[buffer(7)]],
-    constant uint32_t&    kv_len   [[buffer(8)]],
-    constant float&       scale    [[buffer(9)]],
+    device const half*    k_mins   [[buffer(5)]],
+    device const half*    v_mins   [[buffer(6)]],
+    device float*         out      [[buffer(7)]],
+    constant uint32_t&    heads    [[buffer(8)]],
+    constant uint32_t&    kv_heads [[buffer(9)]],
+    constant uint32_t&    kv_len   [[buffer(10)]],
+    constant float&       scale    [[buffer(11)]],
     uint tgid [[threadgroup_position_in_grid]],
     uint lane [[thread_index_in_simdgroup]]) {
     if (tgid >= heads) return;
     const uint gqa = heads / kv_heads;
     const uint kv_head = tgid / gqa;
     const uint dim0 = lane * KVI8_DIMS_PER_LANE;
-    // 8 dims por lane caem dentro de um único grupo de 32: uma escala por lane por token.
+    // 8 dims por lane caem dentro de um único grupo de 16 (2 lanes por grupo).
     const uint groups = KVI8_HEAD_DIM / KVI8_GROUP;
     const uint group_idx = dim0 / KVI8_GROUP;
     const uint q_base = tgid * KVI8_HEAD_DIM;
@@ -1685,8 +1695,12 @@ kernel void k_sdpa_vector_i8(
         scale * q0.x, scale * q0.y, scale * q0.z, scale * q0.w,
         scale * q1.x, scale * q1.y, scale * q1.z, scale * q1.w,
     };
+    // Soma dos 8 q por lane, constante ao longo dos tokens (grupo de 16).
+    const float q_sum = q_lane[0] + q_lane[1] + q_lane[2] + q_lane[3]
+                      + q_lane[4] + q_lane[5] + q_lane[6] + q_lane[7];
 
     float acc[KVI8_DIMS_PER_LANE] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+    float min_acc = 0.0f;
     float running_max = -INFINITY;
     float running_sum = 0.0f;
 
@@ -1695,17 +1709,19 @@ kernel void k_sdpa_vector_i8(
         const size_t scale_addr = size_t(t) * scale_stride + scale_offset;
 
         const float k_scale = (float)k_scales[scale_addr];
-        const char4 k0 = *reinterpret_cast<device const char4*>(k_cache + addr);
-        const char4 k1 = *reinterpret_cast<device const char4*>(k_cache + addr + 4u);
+        const float k_min = (float)k_mins[scale_addr];
+        const uchar4 k0 = *reinterpret_cast<device const uchar4*>(k_cache + addr);
+        const uchar4 k1 = *reinterpret_cast<device const uchar4*>(k_cache + addr + 4u);
         float p = 0.0f;
-        p += q_lane[0] * ((float)k0.x * k_scale);
-        p += q_lane[1] * ((float)k0.y * k_scale);
-        p += q_lane[2] * ((float)k0.z * k_scale);
-        p += q_lane[3] * ((float)k0.w * k_scale);
-        p += q_lane[4] * ((float)k1.x * k_scale);
-        p += q_lane[5] * ((float)k1.y * k_scale);
-        p += q_lane[6] * ((float)k1.z * k_scale);
-        p += q_lane[7] * ((float)k1.w * k_scale);
+        p += q_lane[0] * (float)k0.x;
+        p += q_lane[1] * (float)k0.y;
+        p += q_lane[2] * (float)k0.z;
+        p += q_lane[3] * (float)k0.w;
+        p += q_lane[4] * (float)k1.x;
+        p += q_lane[5] * (float)k1.y;
+        p += q_lane[6] * (float)k1.z;
+        p += q_lane[7] * (float)k1.w;
+        p = p * k_scale + k_min * q_sum;
         const float score = simd_sum(p);
 
         float weight;
@@ -1716,6 +1732,7 @@ kernel void k_sdpa_vector_i8(
             running_sum *= factor;
             #pragma unroll
             for (uint j = 0u; j < KVI8_DIMS_PER_LANE; ++j) acc[j] *= factor;
+            min_acc *= factor;
             running_max = score;
             weight = 1.0f;
         } else {
@@ -1724,35 +1741,38 @@ kernel void k_sdpa_vector_i8(
         running_sum += weight;
 
         const float v_scale = (float)v_scales[scale_addr];
-        const char4 v0 = *reinterpret_cast<device const char4*>(v_cache + addr);
-        const char4 v1 = *reinterpret_cast<device const char4*>(v_cache + addr + 4u);
-        acc[0] += weight * ((float)v0.x * v_scale);
-        acc[1] += weight * ((float)v0.y * v_scale);
-        acc[2] += weight * ((float)v0.z * v_scale);
-        acc[3] += weight * ((float)v0.w * v_scale);
-        acc[4] += weight * ((float)v1.x * v_scale);
-        acc[5] += weight * ((float)v1.y * v_scale);
-        acc[6] += weight * ((float)v1.z * v_scale);
-        acc[7] += weight * ((float)v1.w * v_scale);
+        const float v_min = (float)v_mins[scale_addr];
+        const uchar4 v0 = *reinterpret_cast<device const uchar4*>(v_cache + addr);
+        const uchar4 v1 = *reinterpret_cast<device const uchar4*>(v_cache + addr + 4u);
+        const float wv = weight * v_scale;
+        acc[0] = fma(wv, (float)v0.x, acc[0]);
+        acc[1] = fma(wv, (float)v0.y, acc[1]);
+        acc[2] = fma(wv, (float)v0.z, acc[2]);
+        acc[3] = fma(wv, (float)v0.w, acc[3]);
+        acc[4] = fma(wv, (float)v1.x, acc[4]);
+        acc[5] = fma(wv, (float)v1.y, acc[5]);
+        acc[6] = fma(wv, (float)v1.z, acc[6]);
+        acc[7] = fma(wv, (float)v1.w, acc[7]);
+        min_acc = fma(weight, v_min, min_acc);
     }
 
     const float inv_sum = (running_sum > 0.0f) ? (1.0f / running_sum) : 0.0f;
     device float* dst = out + q_base + dim0;
     #pragma unroll
     for (uint j = 0u; j < KVI8_DIMS_PER_LANE; ++j) {
-        dst[j] = attn_round_to_bf16(acc[j] * inv_sum);
+        dst[j] = attn_round_to_bf16((acc[j] + min_acc) * inv_sum);
     }
 }
 
-/// Atenção esparsa 2-pass, passo 1, **KV int8** (audit #5): mesma grade e
-/// mesmo layout de `k_attn_sparse_2pass_1` (`tgid` por linha × cabeça KV ×
-/// partição; `sgid` = cabeça de consulta dentro do grupo GQA), mas lendo
-/// K/V em `int8_t` com expoentes assinados `exp2` por grupo de 32
-/// (`KvCacheInt8`). Cada lane cobre 8 dims (`dim0 = lane * 8`, 4 lanes
-/// compartilham 1 grupo de 32: `group_idx = lane >> 2`); o dot e o softmax
-/// online em f32 seguem a aritmética de `k_sdpa_vector_i8`. As parciais/sumas/
-/// máximos gravados são **os mesmos** consumidos por `k_attn_sparse_2pass_2`,
-/// que é reutilizado sem alteração.
+/// Atenção esparsa 2-pass, passo 1, **KV int8 assimétrico** (audit #5): mesma
+/// grade e mesmo layout de `k_attn_sparse_2pass_1` (`tgid` por linha × cabeça
+/// KV × partição; `sgid` = cabeça de consulta dentro do grupo GQA), mas lendo
+/// K/V em `uchar` com `scale`/`min` `f16` por grupo de 16 (`KvCacheInt8`).
+/// Cada lane cobre 8 dims (`dim0 = lane * 8`, 2 lanes compartilham 1 grupo de
+/// 16: `group_idx = lane >> 1`); o dot e o softmax online em f32 seguem a
+/// aritmética de `k_sdpa_vector_i8`. As parciais/somas/máximos gravados são
+/// **os mesmos** consumidos por `k_attn_sparse_2pass_2`, que é reutilizado sem
+/// alteração (`min_acc` é somado a cada `acc[j]` antes de gravar `partials`).
 /// Busca binária de `n_valid` no array monotônico `row_valid[0..top_k]` (`1..1, 0..0`).
 inline uint kvi8_count_valid_blocks(device const uint* row_valid, uint top_k) {
     if (top_k == 0u || row_valid[0] == 0u) return 0u;
@@ -1770,9 +1790,9 @@ inline uint kvi8_count_valid_blocks(device const uint* row_valid, uint top_k) {
     return lo;
 }
 
-inline float kvi8_dot_lane(const thread float* q_lane, uint2 kw, float k_scale) {
-    const char4 k0 = as_type<char4>(kw.x);
-    const char4 k1 = as_type<char4>(kw.y);
+inline float kvi8_dot_lane(const thread float* q_lane, float q_sum, uint2 kw, float k_scale, float k_min) {
+    const uchar4 k0 = as_type<uchar4>(kw.x);
+    const uchar4 k1 = as_type<uchar4>(kw.y);
     float p = q_lane[0] * float(k0.x);
     p = fma(q_lane[1], float(k0.y), p);
     p = fma(q_lane[2], float(k0.z), p);
@@ -1781,12 +1801,12 @@ inline float kvi8_dot_lane(const thread float* q_lane, uint2 kw, float k_scale) 
     p = fma(q_lane[5], float(k1.y), p);
     p = fma(q_lane[6], float(k1.z), p);
     p = fma(q_lane[7], float(k1.w), p);
-    return p * k_scale;
+    return fma(p, k_scale, k_min * q_sum);
 }
 
-inline void kvi8_acc_v_lane(thread float* acc, uint2 vw, float ws) {
-    const char4 v0 = as_type<char4>(vw.x);
-    const char4 v1 = as_type<char4>(vw.y);
+inline void kvi8_acc_v_lane(thread float* acc, thread float* min_acc, uint2 vw, float ws, float weight, float v_min) {
+    const uchar4 v0 = as_type<uchar4>(vw.x);
+    const uchar4 v1 = as_type<uchar4>(vw.y);
     acc[0] = fma(ws, float(v0.x), acc[0]);
     acc[1] = fma(ws, float(v0.y), acc[1]);
     acc[2] = fma(ws, float(v0.z), acc[2]);
@@ -1795,26 +1815,29 @@ inline void kvi8_acc_v_lane(thread float* acc, uint2 vw, float ws) {
     acc[5] = fma(ws, float(v1.y), acc[5]);
     acc[6] = fma(ws, float(v1.z), acc[6]);
     acc[7] = fma(ws, float(v1.w), acc[7]);
+    *min_acc = fma(weight, v_min, *min_acc);
 }
 
 kernel void k_attn_sparse_2pass_1_i8(
     device const float*  q         [[buffer(0)]],
-    device const int8_t* kcache    [[buffer(1)]],
-    device const int8_t* vcache    [[buffer(2)]],
+    device const uchar*  kcache    [[buffer(1)]],
+    device const uchar*  vcache    [[buffer(2)]],
     device const half*   k_scales  [[buffer(3)]],
     device const half*   v_scales  [[buffer(4)]],
-    device float*        partials  [[buffer(5)]],
-    device float*        sums      [[buffer(6)]],
-    device float*        maxs      [[buffer(7)]],
-    device const uint*   block_ids    [[buffer(8)]],
-    device const uint*   block_valid   [[buffer(9)]],
-    constant uint& heads    [[buffer(10)]],
-    constant uint& kv_heads [[buffer(11)]],
-    constant uint& kv_len   [[buffer(12)]],
-    constant uint& q_len    [[buffer(13)]],
-    constant uint& top_k    [[buffer(14)]],
-    constant uint& ratio    [[buffer(15)]],
-    constant float& scale   [[buffer(16)]],
+    device const half*   k_mins    [[buffer(5)]],
+    device const half*   v_mins    [[buffer(6)]],
+    device float*        partials  [[buffer(7)]],
+    device float*        sums      [[buffer(8)]],
+    device float*        maxs      [[buffer(9)]],
+    device const uint*   block_ids    [[buffer(10)]],
+    device const uint*   block_valid   [[buffer(11)]],
+    constant uint& heads    [[buffer(12)]],
+    constant uint& kv_heads [[buffer(13)]],
+    constant uint& kv_len   [[buffer(14)]],
+    constant uint& q_len    [[buffer(15)]],
+    constant uint& top_k    [[buffer(16)]],
+    constant uint& ratio    [[buffer(17)]],
+    constant float& scale   [[buffer(18)]],
     uint tgid [[threadgroup_position_in_grid]],
     uint sgid [[simdgroup_index_in_threadgroup]],
     uint lane [[thread_index_in_simdgroup]])
@@ -1871,8 +1894,12 @@ kernel void k_attn_sparse_2pass_1_i8(
         scale * q0.x, scale * q0.y, scale * q0.z, scale * q0.w,
         scale * q1.x, scale * q1.y, scale * q1.z, scale * q1.w,
     };
+    // Soma dos 8 q por lane, constante ao longo dos tokens (grupo de 16).
+    const float q_sum = q_lane[0] + q_lane[1] + q_lane[2] + q_lane[3]
+                      + q_lane[4] + q_lane[5] + q_lane[6] + q_lane[7];
 
     float acc[QSA_DIMS_PER_LANE] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+    float min_acc = 0.0f;
     float running_max = -INFINITY;
     float running_sum = 0.0f;
 
@@ -1881,6 +1908,8 @@ kernel void k_attn_sparse_2pass_1_i8(
     threadgroup uint2 v_sh[8][32];
     threadgroup half  ks_sh[8][32];
     threadgroup half  vs_sh[8][32];
+    threadgroup half  km_sh[8][32];
+    threadgroup half  vm_sh[8][32];
 
     if (ratio == 4u && gqa == 8u) {
         uint slot = slot_start;
@@ -1901,6 +1930,8 @@ kernel void k_attn_sparse_2pass_1_i8(
                 v_sh[sgid][lane] = *reinterpret_cast<device const uint2*>(vcache + addr);
                 ks_sh[sgid][lane] = k_scales[saddr];
                 vs_sh[sgid][lane] = v_scales[saddr];
+                km_sh[sgid][lane] = k_mins[saddr];
+                vm_sh[sgid][lane] = v_mins[saddr];
             }
             threadgroup_barrier(mem_flags::mem_threadgroup);
 
@@ -1908,7 +1939,7 @@ kernel void k_attn_sparse_2pass_1_i8(
             #pragma unroll
             for (uint b = 0u; b < 8u; ++b) {
                 if ((b < 4u) ? ok0 : ok1) {
-                    const float p = kvi8_dot_lane(q_lane, k_sh[b][lane], float(ks_sh[b][lane]));
+                    const float p = kvi8_dot_lane(q_lane, q_sum, k_sh[b][lane], float(ks_sh[b][lane]), float(km_sh[b][lane]));
                     s[b] = simd_sum(p);
                 } else {
                     s[b] = -INFINITY;
@@ -1924,6 +1955,7 @@ kernel void k_attn_sparse_2pass_1_i8(
                 running_sum *= factor;
                 #pragma unroll
                 for (uint j = 0u; j < QSA_DIMS_PER_LANE; ++j) acc[j] *= factor;
+                min_acc *= factor;
                 running_max = bmax;
             }
             float my_w = 0.0f;
@@ -1935,15 +1967,15 @@ kernel void k_attn_sparse_2pass_1_i8(
             if (ok0 && ok1) {
                 #pragma unroll
                 for (uint b = 0u; b < 8u; ++b) {
-                    const float ws = simd_broadcast(my_w, b) * float(vs_sh[b][lane]);
-                    kvi8_acc_v_lane(acc, v_sh[b][lane], ws);
+                    const float w = simd_broadcast(my_w, b);
+                    kvi8_acc_v_lane(acc, &min_acc, v_sh[b][lane], w * float(vs_sh[b][lane]), w, float(vm_sh[b][lane]));
                 }
             } else {
                 #pragma unroll
                 for (uint b = 0u; b < 8u; ++b) {
                     if ((b < 4u) ? ok0 : ok1) {
-                        const float ws = simd_broadcast(my_w, b) * float(vs_sh[b][lane]);
-                        kvi8_acc_v_lane(acc, v_sh[b][lane], ws);
+                        const float w = simd_broadcast(my_w, b);
+                        kvi8_acc_v_lane(acc, &min_acc, v_sh[b][lane], w * float(vs_sh[b][lane]), w, float(vm_sh[b][lane]));
                     }
                 }
             }
@@ -1960,12 +1992,14 @@ kernel void k_attn_sparse_2pass_1_i8(
                     v_sh[sgid][lane] = *reinterpret_cast<device const uint2*>(vcache + addr);
                     ks_sh[sgid][lane] = k_scales[saddr];
                     vs_sh[sgid][lane] = v_scales[saddr];
+                    km_sh[sgid][lane] = k_mins[saddr];
+                    vm_sh[sgid][lane] = v_mins[saddr];
                 }
                 threadgroup_barrier(mem_flags::mem_threadgroup);
                 float s[4];
                 #pragma unroll
                 for (uint b = 0u; b < 4u; ++b) {
-                    const float p = kvi8_dot_lane(q_lane, k_sh[b][lane], float(ks_sh[b][lane]));
+                    const float p = kvi8_dot_lane(q_lane, q_sum, k_sh[b][lane], float(ks_sh[b][lane]), float(km_sh[b][lane]));
                     s[b] = simd_sum(p);
                 }
                 const float bmax = max(max(s[0], s[1]), max(s[2], s[3]));
@@ -1976,6 +2010,7 @@ kernel void k_attn_sparse_2pass_1_i8(
                     running_sum *= factor;
                     #pragma unroll
                     for (uint j = 0u; j < QSA_DIMS_PER_LANE; ++j) acc[j] *= factor;
+                    min_acc *= factor;
                     running_max = bmax;
                 }
                 float my_w = 0.0f;
@@ -1985,8 +2020,8 @@ kernel void k_attn_sparse_2pass_1_i8(
                 running_sum += simd_sum(my_w);
                 #pragma unroll
                 for (uint b = 0u; b < 4u; ++b) {
-                    const float ws = simd_broadcast(my_w, b) * float(vs_sh[b][lane]);
-                    kvi8_acc_v_lane(acc, v_sh[b][lane], ws);
+                    const float w = simd_broadcast(my_w, b);
+                    kvi8_acc_v_lane(acc, &min_acc, v_sh[b][lane], w * float(vs_sh[b][lane]), w, float(vm_sh[b][lane]));
                 }
                 threadgroup_barrier(mem_flags::mem_threadgroup);
             }
@@ -1999,7 +2034,7 @@ kernel void k_attn_sparse_2pass_1_i8(
                 const size_t addr = size_t(t) * kv_stride + kv_offset;
                 const size_t saddr = size_t(t) * scale_stride + scale_offset;
                 const uint2 kw = *reinterpret_cast<device const uint2*>(kcache + addr);
-                const float score = simd_sum(kvi8_dot_lane(q_lane, kw, float(k_scales[saddr])));
+                const float score = simd_sum(kvi8_dot_lane(q_lane, q_sum, kw, float(k_scales[saddr]), float(k_mins[saddr])));
                 float weight;
                 if (score > running_max) {
                     const float factor = (running_max > -INFINITY)
@@ -2008,6 +2043,7 @@ kernel void k_attn_sparse_2pass_1_i8(
                     running_sum *= factor;
                     #pragma unroll
                     for (uint j = 0u; j < QSA_DIMS_PER_LANE; ++j) acc[j] *= factor;
+                    min_acc *= factor;
                     running_max = score;
                     weight = 1.0f;
                 } else {
@@ -2015,7 +2051,7 @@ kernel void k_attn_sparse_2pass_1_i8(
                 }
                 running_sum += weight;
                 const uint2 vw = *reinterpret_cast<device const uint2*>(vcache + addr);
-                kvi8_acc_v_lane(acc, vw, weight * float(v_scales[saddr]));
+                kvi8_acc_v_lane(acc, &min_acc, vw, weight * float(v_scales[saddr]), weight, float(v_mins[saddr]));
             }
         }
     }
@@ -2026,7 +2062,7 @@ kernel void k_attn_sparse_2pass_1_i8(
             const size_t addr = size_t(t) * kv_stride + kv_offset;
             const size_t saddr = size_t(t) * scale_stride + scale_offset;
             const uint2 kw = *reinterpret_cast<device const uint2*>(kcache + addr);
-            const float score = simd_sum(kvi8_dot_lane(q_lane, kw, float(k_scales[saddr])));
+            const float score = simd_sum(kvi8_dot_lane(q_lane, q_sum, kw, float(k_scales[saddr]), float(k_mins[saddr])));
             float weight;
             if (score > running_max) {
                 const float factor = (running_max > -INFINITY)
@@ -2035,6 +2071,7 @@ kernel void k_attn_sparse_2pass_1_i8(
                 running_sum *= factor;
                 #pragma unroll
                 for (uint j = 0u; j < QSA_DIMS_PER_LANE; ++j) acc[j] *= factor;
+                min_acc *= factor;
                 running_max = score;
                 weight = 1.0f;
             } else {
@@ -2042,7 +2079,7 @@ kernel void k_attn_sparse_2pass_1_i8(
             }
             running_sum += weight;
             const uint2 vw = *reinterpret_cast<device const uint2*>(vcache + addr);
-            kvi8_acc_v_lane(acc, vw, weight * float(v_scales[saddr]));
+            kvi8_acc_v_lane(acc, &min_acc, vw, weight * float(v_scales[saddr]), weight, float(v_mins[saddr]));
         }
     }
 
@@ -2052,6 +2089,6 @@ kernel void k_attn_sparse_2pass_1_i8(
         maxs[pslot] = running_max;
     }
     device float4* pout = reinterpret_cast<device float4*>(partials + pslot * QSA_HEAD_DIM + dim0);
-    pout[0] = float4(acc[0], acc[1], acc[2], acc[3]);
-    pout[1] = float4(acc[4], acc[5], acc[6], acc[7]);
+    pout[0] = float4(acc[0] + min_acc, acc[1] + min_acc, acc[2] + min_acc, acc[3] + min_acc);
+    pout[1] = float4(acc[4] + min_acc, acc[5] + min_acc, acc[6] + min_acc, acc[7] + min_acc);
 }
