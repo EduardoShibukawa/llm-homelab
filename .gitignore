@@ -51,7 +51,9 @@ Thumbs.db
 !/CONTRIBUTING.md
 !/engine/
 !/docs/
+!/ui/
 /engine/target/
+/ui/dist/
 **/target/
 # logs brutos dos workers/juízes (MBs, regeneráveis); relatórios ficam versionados
 /docs/tasks/_logs/

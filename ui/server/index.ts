@@ -20,19 +20,29 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
+import { isWithin, resolveArtifact } from "./artifacts";
 import { summarizeBenchmarkFile, type BenchRow } from "./benchmarks";
 import { parseEngineMetrics } from "./engine";
 import { MetricsCollector } from "./metrics";
+import {
+  buildPlaygroundPayload,
+  normalizePlaygroundRequest,
+  parsePlaygroundResult,
+} from "./playground";
 import { mapSession, type SessionRow } from "./sessions";
 
 const HOST = "127.0.0.1";
 const PORT = Number.parseInt(process.env.PORT ?? "", 10) || 8012;
 const ENGINE_BASE = process.env.LLMH_ENGINE_URL ?? "http://127.0.0.1:8011";
 const HEALTH_TIMEOUT_MS = 1500;
+const PLAYGROUND_TIMEOUT_MS = 300_000;
 const LOG_PATH = process.env.LLMH_SERVE_LOG ?? "/tmp/llmh_serve.log";
 const REPO_ROOT = resolve(import.meta.dir, "../..");
 const DIST_DIR = join(REPO_ROOT, "ui", "dist");
 const INDEX_HTML = join(DIST_DIR, "index.html");
+const ARTIFACT_DIR =
+  process.env.LLMH_ARTIFACT_DIR ?? "/tmp/greenfield_suite_direct_low_artifacts";
+const REF_DIR = join(REPO_ROOT, "bench", "greenfield");
 
 const AGENTSVIEW_BASE = process.env.LLMH_AGENTSVIEW_URL ?? "http://127.0.0.1:8080";
 const AGENTSVIEW_TIMEOUT_MS = 3000;
@@ -227,6 +237,81 @@ app.get("/api/logs/stream", (c) =>
 );
 
 const CONTROL_ACTIONS = new Set(["start", "stop", "restart"]);
+
+// ---------------------------------------------------------------- playground
+
+app.post("/api/playground", async (c) => {
+  let body: unknown;
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ ok: false, error: "body must be JSON" }, 400);
+  }
+  const req = normalizePlaygroundRequest(body);
+  if (!req) return c.json({ ok: false, error: "prompt is required" }, 400);
+
+  const payload = buildPlaygroundPayload(req);
+  const started = performance.now();
+  try {
+    const res = await fetch(`${ENGINE_BASE}/v1/chat/completions`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(PLAYGROUND_TIMEOUT_MS),
+    });
+    const raw: unknown = await res.json().catch(() => null);
+    const wallMs = performance.now() - started;
+    const result = parsePlaygroundResult(raw, wallMs);
+    if (!res.ok && result.error === null) result.error = `engine ${res.status}`;
+    return c.json(result, res.ok ? 200 : 502);
+  } catch (err) {
+    const result = parsePlaygroundResult(null, performance.now() - started);
+    result.error = err instanceof Error ? err.message : String(err);
+    return c.json(result, 502);
+  }
+});
+
+// ---------------------------------------------------------------- artifacts
+
+app.get("/api/artifacts", (c) => {
+  const reference: string[] = [];
+  try {
+    for (const name of readdirSync(REF_DIR)) {
+      const r = resolveArtifact(name, REF_DIR, ARTIFACT_DIR);
+      if (r?.kind === "reference" && existsSync(r.path)) reference.push(name);
+    }
+  } catch {
+    // reference dir missing — return what we have
+  }
+  const candidates: string[] = [];
+  try {
+    for (const suite of readdirSync(ARTIFACT_DIR)) {
+      const name = `${suite}/screenshot.png`;
+      const r = resolveArtifact(name, REF_DIR, ARTIFACT_DIR);
+      if (r?.kind === "candidate" && existsSync(r.path)) candidates.push(name);
+    }
+  } catch {
+    // artifact dir missing
+  }
+  reference.sort();
+  candidates.sort();
+  return c.json({ ok: true, reference, candidates });
+});
+
+app.get("/api/artifact/:name", async (c) => {
+  const r = resolveArtifact(c.req.param("name"), REF_DIR, ARTIFACT_DIR);
+  if (!r) return c.json({ error: "not allowlisted" }, 404);
+  const base = r.kind === "reference" ? REF_DIR : ARTIFACT_DIR;
+  if (!isWithin(r.path, base)) return c.json({ error: "forbidden" }, 403);
+  const file = Bun.file(r.path);
+  if (!(await file.exists())) return c.json({ error: "not found" }, 404);
+  return new Response(file, {
+    headers: {
+      "content-type": file.type ?? "application/octet-stream",
+      "cache-control": "no-store",
+    },
+  });
+});
 
 app.post("/api/control", async (c) => {
   let body: { action?: unknown; confirm?: unknown };

@@ -20,6 +20,12 @@ const TTFT_PREFILL =
 const TTFT_CACHE =
   "ttft_prof: prefix_cache=store prefix_tokens=11763 slots=11 has_kv=true cache_mb=5728.2";
 const TTFT_PLAIN = "ttft_prof: prefill_ms=8798.99 prompt_tokens=7724";
+const TTFT_DISK_SPILL =
+  "ttft_prof: prefix_cache=disk_spill prefix_tokens=69168 disk_mb=1879.7";
+const TTFT_DISK_HIT =
+  "ttft_prof: prefix_cache=disk_hit prefix_tokens=21543 disk_mb=1879.7";
+const TTFT_POLICY_WITH_DISK =
+  "ttft_prof: prefix_cache_policy=Exact slots=3 cache_mb=1209.7 disk_mb=1879.7";
 
 describe("parseSpecProf", () => {
   test("parses a valid spec_prof line", () => {
@@ -60,6 +66,28 @@ describe("parseTtftProf", () => {
     expect(parseTtftProf("ttft_prof:")).toBeNull();
     expect(parseTtftProf("ttft_prof: nothing_recognized_here=1")).toBeNull();
     expect(parseSpecProf(TTFT_QUEUE)).toBeNull();
+  });
+
+  test("parses disk spill / hit / mb fields", () => {
+    const spill = parseTtftProf(TTFT_DISK_SPILL);
+    expect(spill?.diskSpill).toBe(true);
+    expect(spill?.diskHit).toBe(false);
+    expect(spill?.diskMb).toBe(1879.7);
+    expect(spill?.prefixCache).toBe("disk_spill");
+
+    const hit = parseTtftProf(TTFT_DISK_HIT);
+    expect(hit?.diskHit).toBe(true);
+    expect(hit?.diskSpill).toBe(false);
+    expect(hit?.diskMb).toBe(1879.7);
+
+    // disk_mb is also reported on the policy line, without a hit/spill flag.
+    const policy = parseTtftProf(TTFT_POLICY_WITH_DISK);
+    expect(policy?.diskMb).toBe(1879.7);
+    expect(policy?.diskHit).toBe(false);
+    expect(policy?.diskSpill).toBe(false);
+
+    // Lines without disk_mb leave the tier size untouched (null).
+    expect(parseTtftProf(TTFT_PREFILL)?.diskMb).toBeNull();
   });
 });
 
@@ -103,6 +131,27 @@ describe("MetricsCollector", () => {
     expect(snap.latestCacheMb).toBe(5728.2);
     // 5728.2 / 6144 = 93.2% >= 80% threshold, so cliff alert is active.
     expect(snap.cacheCliff).toBe(true);
+  });
+
+  test("tracks SSD cold-tier disk_mb / disk_hit / disk_spill", () => {
+    const c = new MetricsCollector();
+    const empty = c.snapshot();
+    expect(empty.latestDiskMb).toBeNull();
+    expect(empty.diskActive).toBe(false);
+    expect(empty.diskHits).toBe(0);
+    expect(empty.diskSpills).toBe(0);
+
+    c.ingest(TTFT_POLICY_WITH_DISK);
+    expect(c.snapshot().latestDiskMb).toBe(1879.7);
+    expect(c.snapshot().diskActive).toBe(true);
+
+    c.ingest(TTFT_DISK_SPILL);
+    c.ingest(TTFT_DISK_HIT);
+    c.ingest(TTFT_DISK_HIT);
+    const snap = c.snapshot();
+    expect(snap.diskSpills).toBe(1);
+    expect(snap.diskHits).toBe(2);
+    expect(snap.latestDiskMb).toBe(1879.7);
   });
 
   test("cache cliff alert fires at >= 80% of max_mb (default 6144)", () => {

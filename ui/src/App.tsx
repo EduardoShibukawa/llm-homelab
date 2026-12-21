@@ -1,21 +1,33 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BenchmarksTab } from "./BenchmarksTab";
-import { fmt } from "./format";
+import { fmt, fmtMb } from "./format";
+import { PlaygroundTab } from "./PlaygroundTab";
 import { SessionsTab } from "./SessionsTab";
 import { Sparkline } from "./Sparkline";
 import { SystemHealth } from "./SystemHealth";
-import {
-  MetricsCollector,
-  type MetricsSnapshot,
-  type SpecProfEntry,
-} from "./metrics";
+import { VisualTab } from "./VisualTab";
+import type { MetricsSnapshot, SpecProfEntry } from "./metrics";
 
 const MAX_LOG_LINES = 500;
-const HEALTH_POLL_MS = 3000;
+const POLL_MS = 3000;
 
 type LogFilter = "all" | "spec_prof" | "ttft_prof" | "aviso" | "erro";
 type ControlAction = "start" | "stop" | "restart";
-type Tab = "overview" | "sessions" | "benchmarks";
+type Tab = "overview" | "playground" | "sessions" | "benchmarks" | "visual";
+
+const EMPTY_SNAPSHOT: MetricsSnapshot = {
+  spec: [],
+  latestCacheMb: null,
+  latestPrefillMs: null,
+  latestQueueWaitMs: null,
+  cacheCliff: false,
+  cachePct: 0,
+  maxMb: 6144,
+  latestDiskMb: null,
+  diskHits: 0,
+  diskSpills: 0,
+  diskActive: false,
+};
 
 const LOG_FILTERS: { id: LogFilter; label: string }[] = [
   { id: "all", label: "all" },
@@ -27,8 +39,10 @@ const LOG_FILTERS: { id: LogFilter; label: string }[] = [
 
 const TABS: { id: Tab; label: string }[] = [
   { id: "overview", label: "Overview" },
+  { id: "playground", label: "Playground" },
   { id: "sessions", label: "Sessões" },
   { id: "benchmarks", label: "Benchmarks" },
+  { id: "visual", label: "Visual" },
 ];
 
 function matchesFilter(line: string, filter: LogFilter): boolean {
@@ -45,8 +59,7 @@ function lineClass(line: string): string {
 }
 
 export default function App() {
-  const [collector] = useState(() => new MetricsCollector());
-  const [snap, setSnap] = useState<MetricsSnapshot>(() => collector.snapshot());
+  const [snap, setSnap] = useState<MetricsSnapshot>(EMPTY_SNAPSHOT);
   const [logs, setLogs] = useState<string[]>([]);
   const [filter, setFilter] = useState<LogFilter>("all");
   const [online, setOnline] = useState<boolean | null>(null);
@@ -55,19 +68,15 @@ export default function App() {
   const [tab, setTab] = useState<Tab>("overview");
   const logViewRef = useRef<HTMLDivElement | null>(null);
 
-  const ingest = useCallback(
-    (line: string) => {
-      if (!line) return;
-      collector.ingest(line);
-      setSnap(collector.snapshot());
-      setLogs((prev) => {
-        const next = [...prev, line];
-        return next.length > MAX_LOG_LINES ? next.slice(next.length - MAX_LOG_LINES) : next;
-      });
-    },
-    [collector],
-  );
+  const appendLog = useCallback((line: string) => {
+    if (!line) return;
+    setLogs((prev) => {
+      const next = [...prev, line];
+      return next.length > MAX_LOG_LINES ? next.slice(next.length - MAX_LOG_LINES) : next;
+    });
+  }, []);
 
+  // Log view: one-time snapshot then a live SSE tail.
   useEffect(() => {
     let cancelled = false;
     let es: EventSource | null = null;
@@ -79,7 +88,7 @@ export default function App() {
           const data = (await res.json()) as { lines?: string[] };
           for (const line of data.lines ?? []) {
             if (cancelled) return;
-            ingest(line);
+            appendLog(line);
           }
         }
       } catch {
@@ -87,26 +96,48 @@ export default function App() {
       }
       if (cancelled) return;
       es = new EventSource("/api/logs/stream");
-      es.onmessage = (ev) => ingest(String(ev.data));
+      es.onmessage = (ev) => appendLog(String(ev.data));
     })();
-
-    const pollHealth = async () => {
-      try {
-        const res = await fetch("/api/health");
-        setOnline(res.ok);
-      } catch {
-        setOnline(false);
-      }
-    };
-    void pollHealth();
-    const hTimer = setInterval(pollHealth, HEALTH_POLL_MS);
 
     return () => {
       cancelled = true;
       es?.close();
-      clearInterval(hTimer);
     };
-  }, [ingest]);
+  }, [appendLog]);
+
+  // KPI snapshot + health: poll /api/metrics and /api/health on a fixed cadence
+  // so metrics refresh even if the SSE tail stalls or the engine restarts.
+  useEffect(() => {
+    let cancelled = false;
+    const poll = async () => {
+      try {
+        const res = await fetch("/api/metrics");
+        if (res.ok) {
+          const data = (await res.json()) as Partial<MetricsSnapshot>;
+          if (cancelled) return;
+          setSnap((prev) => ({
+            ...prev,
+            ...data,
+            spec: Array.isArray(data.spec) ? (data.spec as SpecProfEntry[]) : prev.spec,
+          }));
+        }
+      } catch {
+        // keep last known snapshot
+      }
+      try {
+        const hres = await fetch("/api/health");
+        if (!cancelled) setOnline(hres.ok);
+      } catch {
+        if (!cancelled) setOnline(false);
+      }
+    };
+    void poll();
+    const timer = setInterval(poll, POLL_MS);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, []);
 
   useEffect(() => {
     const el = logViewRef.current;
@@ -151,6 +182,7 @@ export default function App() {
   const filteredLogs = logs.filter((l) => matchesFilter(l, filter));
   const cachePct = Math.min(100, snap.cachePct);
   const cacheLevel = cachePct >= 95 ? "critical" : cachePct >= 80 ? "alert" : "";
+  const hasSpec = snap.spec.length > 0;
 
   return (
     <div className="app">
@@ -202,7 +234,9 @@ export default function App() {
             <div className="panel kpis">
               <div className="kpi">
                 <span className="kpi-label">decode_tok_s</span>
-                <span className="kpi-value">{fmt(latest?.decodeTokS)}</span>
+                <span className="kpi-value">
+                  {hasSpec ? fmt(latest?.decodeTokS) : "—"}
+                </span>
                 <Sparkline data={spark} />
               </div>
               <div className="kpi">
@@ -218,6 +252,13 @@ export default function App() {
             </div>
           </section>
 
+          {!hasSpec && (
+            <div className="panel empty-state dim">
+              No <code>spec_prof</code> line yet — KPIs populate once the engine
+              finishes a decode step. Waiting on the live tail…
+            </div>
+          )}
+
           <section className="grid">
             <div className="panel">
               <h2>Latency breakdown <span className="dim">(last spec_prof)</span></h2>
@@ -228,6 +269,7 @@ export default function App() {
                     ["verify", latest?.verifyMs],
                     ["accept_host", latest?.acceptHostMs],
                     ["commit", latest?.commitMs],
+                    ["total_step", latest?.totalStepMs],
                   ] as const
                 ).map(([label, val]) => (
                   <div key={label} className="latency-item">
@@ -236,6 +278,11 @@ export default function App() {
                   </div>
                 ))}
               </div>
+              {snap.latestQueueWaitMs !== null && (
+                <div className="cache-meta dim" style={{ marginTop: 10 }}>
+                  last queue wait: {fmt(snap.latestQueueWaitMs, 1)} ms
+                </div>
+              )}
             </div>
 
             <div className="panel">
@@ -259,6 +306,16 @@ export default function App() {
                   last prefill: {fmt(snap.latestPrefillMs, 1)} ms
                 </div>
               )}
+              <div className="cache-meta">
+                <span className="dim">SSD cold tier</span>
+                {snap.diskActive ? (
+                  <span className="badge info">
+                    {fmtMb(snap.latestDiskMb)} · {snap.diskHits} hit · {snap.diskSpills} spill
+                  </span>
+                ) : (
+                  <span className="badge dim-badge">inactive</span>
+                )}
+              </div>
             </div>
           </section>
 
@@ -294,8 +351,10 @@ export default function App() {
         </>
       )}
 
+      {tab === "playground" && <PlaygroundTab />}
       {tab === "sessions" && <SessionsTab />}
       {tab === "benchmarks" && <BenchmarksTab />}
+      {tab === "visual" && <VisualTab />}
     </div>
   );
 }

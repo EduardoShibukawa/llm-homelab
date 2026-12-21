@@ -45,6 +45,12 @@ export interface TtftProfEntry {
   promptTokens: number | null;
   engineSlot: string | null;
   cachePolicy: string | null;
+  /** Current SSD cold-tier size in MB (`disk_mb=…` on prefix_cache_policy/disk_hit/disk_spill lines). */
+  diskMb: number | null;
+  /** True when this line reports a disk-tier hit (`prefix_cache=disk_hit`). */
+  diskHit: boolean;
+  /** True when this line reports a RAM→disk spill (`prefix_cache=disk_spill`). */
+  diskSpill: boolean;
 }
 
 export type ParsedLine =
@@ -105,13 +111,14 @@ export function parseTtftProf(line: string): TtftProfEntry | null {
   const known = [
     "queue_wait_ms", "queue_depth", "prefix_cache", "prefix_tokens",
     "delta_tokens", "prefill_ms", "cache_mb", "prompt_tokens",
-    "engine_slot", "prefix_cache_policy",
+    "engine_slot", "prefix_cache_policy", "disk_mb",
   ];
   if (!known.some((k) => k in kvs)) return null;
+  const prefixCache = kvs["prefix_cache"] ?? null;
   return {
     queueWaitMs: num(kvs, "queue_wait_ms"),
     queueDepth: num(kvs, "queue_depth"),
-    prefixCache: kvs["prefix_cache"] ?? null,
+    prefixCache,
     prefixTokens: num(kvs, "prefix_tokens"),
     deltaTokens: num(kvs, "delta_tokens"),
     prefillMs: num(kvs, "prefill_ms"),
@@ -119,6 +126,9 @@ export function parseTtftProf(line: string): TtftProfEntry | null {
     promptTokens: num(kvs, "prompt_tokens"),
     engineSlot: kvs["engine_slot"] ?? null,
     cachePolicy: kvs["prefix_cache_policy"] ?? null,
+    diskMb: num(kvs, "disk_mb"),
+    diskHit: prefixCache === "disk_hit",
+    diskSpill: prefixCache === "disk_spill",
   };
 }
 
@@ -146,6 +156,14 @@ export interface MetricsSnapshot {
   cacheCliff: boolean;
   cachePct: number;
   maxMb: number;
+  /** Current SSD cold-tier size in MB (null until a disk_mb line is seen). */
+  latestDiskMb: number | null;
+  /** Cumulative disk_hit events seen in the ingested window. */
+  diskHits: number;
+  /** Cumulative disk_spill events seen in the ingested window. */
+  diskSpills: number;
+  /** True once the SSD cold tier has reported any disk_mb value. */
+  diskActive: boolean;
 }
 
 /**
@@ -157,6 +175,9 @@ export class MetricsCollector {
   private latestCacheMb: number | null = null;
   private latestPrefillMs: number | null = null;
   private latestQueueWaitMs: number | null = null;
+  private latestDiskMb: number | null = null;
+  private diskHits = 0;
+  private diskSpills = 0;
   private cacheCliff = false;
   readonly maxMb: number;
   readonly cap: number;
@@ -191,6 +212,18 @@ export class MetricsCollector {
         this.latestQueueWaitMs = d.queueWaitMs;
         changed = true;
       }
+      if (d.diskMb !== null) {
+        this.latestDiskMb = d.diskMb;
+        changed = true;
+      }
+      if (d.diskHit) {
+        this.diskHits++;
+        changed = true;
+      }
+      if (d.diskSpill) {
+        this.diskSpills++;
+        changed = true;
+      }
       return changed;
     }
     return false;
@@ -212,6 +245,10 @@ export class MetricsCollector {
       cacheCliff: this.cacheCliff,
       cachePct,
       maxMb: this.maxMb,
+      latestDiskMb: this.latestDiskMb,
+      diskHits: this.diskHits,
+      diskSpills: this.diskSpills,
+      diskActive: this.latestDiskMb !== null,
     };
   }
 }
