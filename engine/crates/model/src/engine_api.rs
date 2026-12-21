@@ -70,6 +70,9 @@ pub trait LmEngine: Send {
         let toks = self.batch_step_argmax(slot_ids, last_tokens)?;
         Ok(toks.into_iter().map(|t| vec![t]).collect())
     }
+    /// Reset per-slot speculative lookup state when a new request is admitted
+    /// into `slot`. Default is a no-op.
+    fn batch_reset_spec_slot(&mut self, _slot: usize, _prompt_tokens: &[u32]) {}
 }
 
 impl LmEngine for crate::model40::Qwen4Model {

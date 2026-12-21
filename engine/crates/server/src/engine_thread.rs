@@ -208,6 +208,12 @@ impl LmEngine for SpecLmBridge {
         engine.spec_batch_import_snapshot(slot, snap)
     }
 
+    fn batch_reset_spec_slot(&mut self, slot: usize, prompt_tokens: &[u32]) {
+        if let Some(engine) = self.slot.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+            engine.spec_batch_reset_spec_slot(slot, prompt_tokens)
+        }
+    }
+
     fn batch_export_snapshot(&self, slot: usize) -> Option<Box<dyn std::any::Any + Send>> {
         let guard = self.slot.lock().unwrap_or_else(|e| e.into_inner());
         guard.as_ref()?.spec_batch_export_snapshot(slot)
@@ -342,6 +348,13 @@ impl EngineSlot {
         match self {
             Self::Plain(e) => e.batch_import_snapshot(slot, snap),
             Self::Spec(e) => e.spec_batch_import_snapshot(slot, snap),
+        }
+    }
+
+    fn batch_reset_spec_slot(&mut self, slot: usize, prompt_tokens: &[u32]) {
+        match self {
+            Self::Plain(e) => e.batch_reset_spec_slot(slot, prompt_tokens),
+            Self::Spec(e) => e.spec_batch_reset_spec_slot(slot, prompt_tokens),
         }
     }
 
@@ -835,6 +848,10 @@ fn admit_batch_slot(
         let _ = job.events.blocking_send(EngineEvent::Error(e.to_string()));
         return None;
     }
+    // Audit #2: re-seed the slot's speculative lookup state from the new
+    // request's prompt so stale draft histories never carry over into the
+    // first batch wave on a reused slot (no-op when the packed flag is off).
+    engine.batch_reset_spec_slot(slot as usize, &job.request.prompt_ids);
 
     let prompt_usize: Vec<usize> = job.request.prompt_ids.iter().map(|&id| id as usize).collect();
     let mut sampler = match Sampler::new(job.request.sampler.clone(), &prompt_usize) {

@@ -2806,6 +2806,26 @@ impl LmEngine for MetalEngine {
         pool.import_snapshot(slot, snap)
     }
 
+    fn batch_reset_spec_slot(&mut self, slot: usize, prompt_tokens: &[u32]) {
+        // Audit #2: re-seed the slot's suffix-automaton drafter from the new
+        // request's prompt so stale lookup histories never carry over across
+        // reused slots. Guarded by the packed flag so a disabled feature adds
+        // no per-admission CPU work.
+        if !crate::batch_spec::batch_spec_packed_enabled() {
+            return;
+        }
+        let Some((_, pool)) = self.batch_rt.as_ref() else {
+            return;
+        };
+        if slot >= pool.num_slots {
+            return;
+        }
+        let spec_state = self
+            .batch_spec_state
+            .get_or_insert_with(|| crate::batch_spec::BatchSpecState::new(pool.num_slots));
+        spec_state.reset_slot(slot, prompt_tokens);
+    }
+
     fn batch_export_snapshot(&self, slot: usize) -> Option<Box<dyn std::any::Any + Send>> {
         let (_, pool) = self.batch_rt.as_ref()?;
         pool.export_snapshot(slot)

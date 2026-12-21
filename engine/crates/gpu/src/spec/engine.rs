@@ -56,6 +56,9 @@ pub trait SpecLmEngine: LmEngine {
     /// Audit #2: single-pass packed speculative verify wave for greedy batch
     /// slots (delegates to [`LmEngine::batch_step_spec_verify`]).
     fn spec_batch_step_spec_verify(&mut self, slot_ids: &[u32], last_tokens: &[u32], max_depth: usize) -> Result<Vec<Vec<u32>>> { self.batch_step_spec_verify(slot_ids, last_tokens, max_depth) }
+    /// Audit #2: reset per-slot speculative lookup state on batch admission
+    /// (delegates to [`LmEngine::batch_reset_spec_slot`] by default).
+    fn spec_batch_reset_spec_slot(&mut self, slot: usize, prompt_tokens: &[u32]) { self.batch_reset_spec_slot(slot, prompt_tokens) }
     fn spec_restore_prefix_snapshot(&mut self, snap: &dyn std::any::Any) -> Result<()> { self.restore_prefix_snapshot(snap) }
     fn spec_prefill_continue(&mut self, ids: &[u32]) -> Result<Vec<f32>> { LmEngine::prefill_continue(self, ids) }
     fn spec_prefill_vision(
@@ -701,6 +704,10 @@ impl LmEngine for SpecMetalEngine {
         max_depth: usize,
     ) -> Result<Vec<Vec<u32>>> {
         self.trunk.batch_step_spec_verify(slot_ids, last_tokens, max_depth)
+    }
+
+    fn batch_reset_spec_slot(&mut self, slot: usize, prompt_tokens: &[u32]) {
+        self.trunk.batch_reset_spec_slot(slot, prompt_tokens)
     }
 
     fn restore_prefix_snapshot(&mut self, snap: &dyn std::any::Any) -> Result<()> {

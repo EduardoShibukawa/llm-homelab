@@ -486,6 +486,10 @@ impl LmEngine for ThinkingSpecCore {
         }
         Ok(logits)
     }
+
+    fn batch_reset_spec_slot(&mut self, slot: usize, prompt_tokens: &[u32]) {
+        self.inner.batch_reset_spec_slot(slot, prompt_tokens);
+    }
 }
 
 impl SpecLmEngine for ThinkingSpecCore {
@@ -526,6 +530,9 @@ impl SpecLmEngine for ThinkingSpecCore {
         max_depth: usize,
     ) -> Result<Vec<Vec<u32>>> {
         self.inner.spec_batch_step_spec_verify(slot_ids, last_tokens, max_depth)
+    }
+    fn spec_batch_reset_spec_slot(&mut self, slot: usize, prompt_tokens: &[u32]) {
+        self.inner.spec_batch_reset_spec_slot(slot, prompt_tokens)
     }
     fn spec_restore_prefix_snapshot(&mut self, snap: &dyn std::any::Any) -> Result<()> {
         self.inner.spec_restore_prefix_snapshot(snap)
@@ -817,6 +824,17 @@ impl LmEngine for ThinkingEngine {
                 .as_mut()
                 .ok_or_else(|| anyhow::anyhow!("spec engine moved to worker thread"))?
                 .spec_batch_import_snapshot(s, snap),
+        }
+    }
+
+    fn batch_reset_spec_slot(&mut self, s: usize, prompt_tokens: &[u32]) {
+        match &mut self.backend {
+            ThinkingBackend::Plain { inner, .. } => inner.batch_reset_spec_slot(s, prompt_tokens),
+            ThinkingBackend::Spec { slot, .. } => {
+                if let Some(engine) = slot.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+                    engine.spec_batch_reset_spec_slot(s, prompt_tokens)
+                }
+            }
         }
     }
 
