@@ -888,7 +888,8 @@ impl BatchEngine {
     /// target's greedy argmax rows, verifies every slot with
     /// [`crate::batch_spec::verify_greedy_batch`], restores
     /// [`SlotStateSnapshot`] for every slot that ran dummy tokens past its
-    /// draft or had a draft rejection, then commits the outcomes to
+    /// draft (including an empty-draft slot next to drafting peers in a
+    /// mixed wave) or had a draft rejection, then commits the outcomes to
     /// `spec_state`.
     ///
     /// After this call, a slot whose snapshot was restored sits at its exact
@@ -919,13 +920,17 @@ impl BatchEngine {
         let drafts = spec_state.propose_drafts(slot_ids, last_tokens, max_depth);
         let max_draft = drafts.iter().map(|d| d.len()).max().unwrap_or(0);
 
-        // Snapshot every drafted slot so rollback is exact.
+        // Snapshot every slot that can run dummy tokens past its draft or
+        // reject a draft, so rollback is exact for mixed batches: whenever
+        // `max_draft > 0` every slot is snapshotted (an empty-draft slot runs
+        // dummy steps next to drafting peers and must be restored identically),
+        // and when `max_draft == 0` no snapshot is taken at all.
         let mut saved: Vec<Option<SlotStateSnapshot>> = Vec::with_capacity(rows);
         for i in 0..rows {
-            if drafts[i].is_empty() {
-                saved.push(None);
-            } else {
+            if drafts[i].len() < max_draft || !drafts[i].is_empty() {
                 saved.push(Some(pool.snapshot_slot_state(slot_ids[i] as usize)?));
+            } else {
+                saved.push(None);
             }
         }
 

@@ -253,11 +253,12 @@ fn batch_engine_b8_scaling() {
 ///   one: replay queue = `[last] ++ emitted[..emitted.len() - 1]`. Replaying
 ///   only `emitted[..len - 1]` would leave `last` unconsumed and desync the
 ///   slot's KV/GDN/PLE state from the AR baseline.
-/// - `step_spec_verify` snapshots only slots that actually drafted, so a slot
-///   with an *empty* draft that ran dummy tokens alongside drafting peers has
-///   no internal rollback (its position advances with dummy inputs). This test
-///   snapshots every slot before each wave so those slots can be restored to
-///   their exact pre-wave state as well.
+/// - `step_spec_verify` snapshots and restores every slot that ran dummy
+///   tokens past its draft or rejected a draft — including an *empty*-draft
+///   slot next to drafting peers in a mixed wave — so a rolled-back slot
+///   always sits at its exact pre-wave position (`pool.position(i) ==
+///   pre_pos[i]`). The caller only needs to replay those slots; it takes no
+///   pre-wave snapshots of its own.
 #[test]
 #[ignore]
 fn batch_engine_spec_verify_smoke() {
@@ -272,12 +273,16 @@ fn batch_engine_spec_verify_smoke() {
     let mut engine = MetalEngine::open(&pack_dir).expect("MetalEngine::open");
     let (mut batch, mut pool) = engine.open_batch_engine(4, 512).expect("open_batch_engine");
 
-    // 4 short prompts; slots 0-1 carry repeated subsequences (>= 4 tokens) so
-    // the SuffixAutomaton (BATCH_SPEC_MIN_MATCH = 4) drafts, while slots 2-3
-    // are deliberately divergent to exercise the no-draft path next to
-    // drafting peers.
+    // 4 short prompts. Slot 0 carries an exact repeated >=6-token pattern:
+    // "\n" + " the"x8 + "." + " the"x8 again (279 = " the", 13 = ".",
+    // 198 = "\n"), so the SuffixAutomaton (BATCH_SPEC_MIN_MATCH = 4) finds a
+    // >=4-token suffix match and drafts whenever the greedy continuation
+    // repeats the attractor — repetitive contexts strongly induce " the"/"."
+    // continuations. Slots 1-3 are deliberately divergent (no >=4-token repeat
+    // for any plausible continuation), exercising the empty-draft path next to
+    // the drafting peer in the same wave.
     let prompts: [&[u32]; 4] = [
-        &[151644, 872, 198, 16, 13, 220, 17, 13, 220, 18, 13],
+        &[198, 279, 279, 279, 279, 279, 279, 279, 279, 13, 279, 279, 279, 279, 279, 279, 279, 279],
         &[151644, 872, 198, 13, 220, 17, 13, 220, 18, 13, 220],
         &[151644, 872, 198, 3838, 374, 279, 6722, 315, 9625, 30],
         &[151644, 872, 198, 1234, 498, 2244, 448, 264, 151645],
@@ -337,12 +342,6 @@ fn batch_engine_spec_verify_smoke() {
     while got_seqs.iter().any(|s| s.len() < target_len) && waves < 24 {
         waves += 1;
         let pre_pos: Vec<u32> = (0..4).map(|i| pool.position(i)).collect();
-        // Snapshot every slot before the wave (see doc comment above): only
-        // drafting slots get an internal rollback inside step_spec_verify.
-        let mut pre_snaps = Vec::with_capacity(4);
-        for i in 0..4 {
-            pre_snaps.push(pool.snapshot_slot_state(i).expect("snapshot_slot_state"));
-        }
         let outcomes = batch
             .step_spec_verify(&mut pool, &mut spec, &slots, &cur_toks, 2)
             .expect("step_spec_verify");
@@ -351,24 +350,17 @@ fn batch_engine_spec_verify_smoke() {
         for (i, out) in outcomes.iter().enumerate() {
             got_seqs[i].extend_from_slice(&out.emitted);
             let last = *out.emitted.last().expect("emitted must not be empty");
-            let pos = pool.position(i);
-            if pos == pre_pos[i] || pos != pre_pos[i] + out.drafted as u32 + 1 {
-                // pos == pre_pos: the engine restored a drafted slot (rollback
-                // > 0, or dummy tokens ran past its draft). pos != pre_pos +
-                // drafted + 1: the slot ran dummy tokens past an empty draft
-                // and was never snapshotted internally, so restore the
-                // caller-side pre-wave snapshot. Both end at the pre-wave
-                // state and need the same replay: [last] ++ emitted[..len-1].
-                if pos != pre_pos[i] {
-                    pool.restore_slot_state(&pre_snaps[i])
-                        .expect("restore dummy-corrupted slot");
-                }
+            if pool.position(i) == pre_pos[i] {
+                // The engine restored this slot to its exact pre-wave state
+                // Replay must re-consume the pre-wave pending token (`cur_toks[i]`)
+                // plus every emitted token except the final one.
                 let mut queue = Vec::with_capacity(out.emitted.len());
-                queue.push(last);
+                queue.push(cur_toks[i]);
                 queue.extend_from_slice(&out.emitted[..out.emitted.len() - 1]);
                 need_replay.push(Some(queue));
             } else {
                 // Full-length draft with zero rollback: advanced in place.
+                assert_eq!(out.rollback, 0, "slot {i} advanced in place but reported a rollback");
                 need_replay.push(None);
             }
             cur_toks[i] = last;
@@ -455,5 +447,14 @@ fn batch_engine_spec_verify_smoke() {
         matches,
         4,
         "step_spec_verify must match baseline step_argmax exactly on all 4 slots (got {matches}/4)"
+    );
+    // The repeated-pattern prompt must actually exercise the drafting path:
+    // at least one wave had to propose real draft tokens, otherwise the
+    // mixed drafting/empty-draft wave this test targets never ran.
+    assert!(
+        st.drafted > 0,
+        "expected the SuffixAutomaton to draft at least once (drafted = {}); \
+         the repeated-pattern prompt is not exercising the spec path",
+        st.drafted
     );
 }
