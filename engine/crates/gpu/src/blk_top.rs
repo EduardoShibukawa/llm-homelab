@@ -48,6 +48,10 @@ pub const KERNEL_SOURCE: &str = include_str!("../kernels/blk_top.metal");
 
 pub const KERNEL_ARGMAX_BLOCK: &str = "k_argmax_block";
 pub const KERNEL_ARGMAX_REDUCE: &str = "k_argmax_reduce";
+pub const KERNEL_TOPK_BLOCK: &str = "k_topk_block";
+pub const KERNEL_TOPK_REDUCE: &str = "k_topk_reduce";
+/// Máximo de `K` suportado pelos kernels de top-k desta fatia.
+pub const MAX_TOPK: usize = 64;
 
 /// Base do mixer final no pack.
 pub const MIXER_BASE: &str = "language_model.model.hyper_connection_mixer";
@@ -82,6 +86,12 @@ pub fn argmax_block_key() -> PipelineKey {
 }
 pub fn argmax_reduce_key() -> PipelineKey {
     PipelineKey::new(KERNEL_ARGMAX_REDUCE)
+}
+pub fn topk_block_key() -> PipelineKey {
+    PipelineKey::new(KERNEL_TOPK_BLOCK)
+}
+pub fn topk_reduce_key() -> PipelineKey {
+    PipelineKey::new(KERNEL_TOPK_REDUCE)
 }
 
 /// Scratch do argmax: `chunks` candidatos (valor f32 + índice u32) por linha.
@@ -192,6 +202,143 @@ pub fn argmax(
             (max_val.buffer(), max_val.offset()),
         ],
         &[chunks as u32],
+        4,
+        DispatchShape::linear(rows, ARGMAX_THREADS),
+    )
+}
+
+/// Scratch do top-k: `chunks * k` candidatos (valor f32 + índice u32) por linha.
+#[derive(Debug, Clone)]
+pub struct TopkScratch {
+    capacity: usize,
+    chunks: usize,
+    vocab: usize,
+    k: usize,
+    cand_val: BufView,
+    cand_idx: BufView,
+}
+
+impl TopkScratch {
+    /// Aloca o scratch para `capacity` linhas de `vocab` logits, com `k`
+    /// candidatos por pedaço.
+    pub fn new(arena: &mut Arena, capacity: usize, vocab: usize, k: usize) -> Result<Self> {
+        ensure!(capacity >= 1, "TopkScratch: capacity deve ser >= 1");
+        ensure!(
+            (1..=MAX_TOPK).contains(&k),
+            "TopkScratch: k={k} fora de 1..={MAX_TOPK}"
+        );
+        let chunks = argmax_chunks(vocab);
+        ensure!(
+            chunks <= ARGMAX_MAX_CHUNKS,
+            "TopkScratch: vocab {vocab} exige {chunks} candidatos, acima do \
+             limite {ARGMAX_MAX_CHUNKS} do kernel"
+        );
+        Ok(Self {
+            capacity,
+            chunks,
+            vocab,
+            k,
+            cand_val: arena.alloc_f32(capacity * chunks * k)?,
+            cand_idx: arena.alloc(capacity * chunks * k, crate::arena::ElementType::U32)?,
+        })
+    }
+
+    pub fn capacity(&self) -> usize {
+        self.capacity
+    }
+    pub fn chunks(&self) -> usize {
+        self.chunks
+    }
+    pub fn vocab(&self) -> usize {
+        self.vocab
+    }
+    pub fn k(&self) -> usize {
+        self.k
+    }
+}
+
+/// Top-K determinístico em duas passagens sobre `logits` `[rows, vocab]`.
+///
+/// Escreve `out_vals[row, k]` (f32) e `out_idxs[row, k]` (u32), ordenados de
+/// forma decrescente (valor maior vence; no empate, índice menor vence). NaN é
+/// tratado como `-INFINITY`. Posições além de `vocab` (quando `k > vocab`)
+/// recebem o sentinela `(-INFINITY, 0xFFFFFFFF)`. `scratch` tem de ter sido
+/// alocado para o mesmo `vocab` e `k`.
+pub fn topk_rows(
+    rec: &mut Recorder<'_>,
+    logits: &BufView,
+    scratch: &TopkScratch,
+    out_vals: &BufView,
+    out_idxs: &BufView,
+    vocab: usize,
+    rows: usize,
+    k: usize,
+) -> Result<()> {
+    ensure!(rows >= 1, "topk: rows deve ser >= 1");
+    ensure!((1..=MAX_TOPK).contains(&k), "topk: k={k} fora de 1..={MAX_TOPK}");
+    let chunks = argmax_chunks(vocab);
+    ensure!(
+        scratch.chunks() == chunks && scratch.vocab() == vocab && scratch.k() == k,
+        "topk: scratch com chunks={}/vocab={}/k={}, esperado {}/{}/{}",
+        scratch.chunks(),
+        scratch.vocab(),
+        scratch.k(),
+        chunks,
+        vocab,
+        k
+    );
+    ensure!(
+        rows <= scratch.capacity(),
+        "topk: rows={rows} acima da capacity={}",
+        scratch.capacity()
+    );
+    ensure!(
+        logits.elements() == rows * vocab,
+        "topk: logits com {} elementos, esperado {} x {vocab}",
+        logits.elements(),
+        rows
+    );
+    ensure!(
+        out_vals.elements() == rows * k && out_idxs.elements() == rows * k,
+        "topk: out_vals/out_idxs com {}/{} elementos, esperado {} x {k}",
+        out_vals.elements(),
+        out_idxs.elements(),
+        rows
+    );
+    // Passagem 1: um threadgroup por (linha, pedaço), K iterações de argmax.
+    rec.dispatch(
+        &topk_block_key(),
+        &[
+            (logits.buffer(), logits.offset()),
+            (scratch.cand_val.buffer(), scratch.cand_val.offset()),
+            (scratch.cand_idx.buffer(), scratch.cand_idx.offset()),
+        ],
+        &[vocab as u32, chunks as u32, k as u32],
+        3,
+        DispatchShape {
+            threadgroups: MTLSize {
+                width: chunks,
+                height: rows,
+                depth: 1,
+            },
+            threads_per_threadgroup: MTLSize {
+                width: ARGMAX_THREADS,
+                height: 1,
+                depth: 1,
+            },
+        },
+    )?;
+    // Passagem 2: um threadgroup por linha reduz `chunks * k` candidatos.
+    let cand_count = chunks * k;
+    rec.dispatch(
+        &topk_reduce_key(),
+        &[
+            (scratch.cand_val.buffer(), scratch.cand_val.offset()),
+            (scratch.cand_idx.buffer(), scratch.cand_idx.offset()),
+            (out_vals.buffer(), out_vals.offset()),
+            (out_idxs.buffer(), out_idxs.offset()),
+        ],
+        &[cand_count as u32, k as u32],
         4,
         DispatchShape::linear(rows, ARGMAX_THREADS),
     )
@@ -447,7 +594,12 @@ mod tests {
 
     #[test]
     fn kernel_sources_are_embedded() {
-        for kernel in [KERNEL_ARGMAX_BLOCK, KERNEL_ARGMAX_REDUCE] {
+        for kernel in [
+            KERNEL_ARGMAX_BLOCK,
+            KERNEL_ARGMAX_REDUCE,
+            KERNEL_TOPK_BLOCK,
+            KERNEL_TOPK_REDUCE,
+        ] {
             assert!(KERNEL_SOURCE.contains(kernel), "kernel {kernel} ausente");
         }
         assert!(KERNEL_SOURCE.contains("fp contract(off)"));
@@ -463,6 +615,8 @@ mod tests {
         for kernel in [
             KERNEL_ARGMAX_BLOCK,
             KERNEL_ARGMAX_REDUCE,
+            KERNEL_TOPK_BLOCK,
+            KERNEL_TOPK_REDUCE,
             crate::blk_hc::KERNEL_WRITE,
             crate::blk_hc::KERNEL_DOWN_SILU,
             crate::blk_hc::KERNEL_SIGMOID,
@@ -631,6 +785,166 @@ mod tests {
         recorder.commit_and_wait().expect("commit 2");
         assert_eq!(tokens_b.as_u32(), tokens.as_u32());
         for (a, b) in max_val_b.as_f32().iter().zip(max_val.as_f32()) {
+            assert_eq!(a.to_bits(), b.to_bits());
+        }
+    }
+
+    /// Top-k sintético (sem pack): empates, NaN, negativos, pedaço parcial e o
+    /// sentinela, contra um sort completo na CPU (NaN tratado como -inf).
+    /// Paridade exata T0 em índices e valores, incluindo o desempate pelo menor
+    /// índice. Precisa de GPU; fica `#[ignore]` para não pesar no gate CPU-only.
+    #[test]
+    #[ignore]
+    fn synthetic_topk_matches_the_cpu_full_sort() {
+        use crate::harness::{Tier, compare};
+        use backend::MetalContext;
+
+        let ctx = match MetalContext::new() {
+            Ok(ctx) => ctx,
+            Err(error) => {
+                eprintln!("skip: no Metal device ({error})");
+                return;
+            }
+        };
+
+        let vocab = 20_001usize; // 3 pedaços, último parcial
+        let rows = 4usize;
+        let k = 20usize;
+        let sentinel_idx = 0xFFFF_FFFFu32;
+        let mut state = 0x0bad_f00du32;
+        let mut next = || {
+            state = state.wrapping_mul(1664525).wrapping_add(1013904223);
+            state
+        };
+        let mut logits: Vec<f32> = Vec::with_capacity(rows * vocab);
+        for _ in 0..rows * vocab {
+            logits.push((next() as i32 as f32) / 2147483648.0 / 128.0);
+        }
+        // Linha 0: máximos empatados em três posições (vence o menor índice) e
+        // um NaN no meio (tratado como -inf, nunca entra no top-k).
+        for index in [11usize, 7_000, 19_999] {
+            logits[index] = 4.0;
+        }
+        logits[5_000] = f32::NAN;
+        // Linha 1: todos iguais (empate global -> índices 0..k).
+        for value in logits[vocab..2 * vocab].iter_mut() {
+            *value = -1.5;
+        }
+        // Linha 2: os k maiores concentrados na cauda do vocabulário.
+        for slot in 0..k {
+            logits[2 * vocab + vocab - 1 - slot] = 9.0 - slot as f32 * 0.1;
+        }
+        // Linha 3: todos NaN -> top-k fica preenchido pelo sentinela.
+        for value in logits[3 * vocab..4 * vocab].iter_mut() {
+            *value = f32::NAN;
+        }
+
+        // Oráculo: sort completo por (valor desc, índice asc), NaN -> -inf.
+        let mut expected_idxs: Vec<u32> = Vec::with_capacity(rows * k);
+        let mut expected_vals: Vec<f32> = Vec::with_capacity(rows * k);
+        for row in 0..rows {
+            let values = &logits[row * vocab..(row + 1) * vocab];
+            let mut pairs: Vec<(f32, u32)> = values
+                .iter()
+                .enumerate()
+                .map(|(i, &v)| (if v.is_nan() { f32::NEG_INFINITY } else { v }, i as u32))
+                .collect();
+            pairs.sort_by(|a, b| {
+                b.0.partial_cmp(&a.0)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+                    .then(a.1.cmp(&b.1))
+            });
+            for slot in 0..k {
+                if slot < pairs.len() {
+                    expected_vals.push(pairs[slot].0);
+                    expected_idxs.push(pairs[slot].1);
+                } else {
+                    expected_vals.push(f32::NEG_INFINITY);
+                    expected_idxs.push(sentinel_idx);
+                }
+            }
+        }
+        // Linha 0: [11, 7000, 19999] empatados em 4.0 -> índices 11, 7000, 19999.
+        assert_eq!(&expected_idxs[0..3], &[11, 7_000, 19_999]);
+        // Linha 1: todos -1.5 -> índices 0, 1, 2, ... k-1.
+        assert_eq!(expected_idxs[k..2 * k], (0..k as u32).collect::<Vec<_>>());
+        // Linha 3: todos NaN -> sentinelas.
+        for slot in 0..k {
+            assert_eq!(expected_idxs[3 * k + slot], sentinel_idx);
+            assert!(expected_vals[3 * k + slot].is_infinite());
+            assert!(expected_vals[3 * k + slot] < 0.0);
+        }
+
+        let device = ctx.device.clone();
+        let mut arena = Arena::new(&device);
+        let mut logits_view = arena.alloc_f32(rows * vocab).expect("logits");
+        logits_view.fill_f32(&logits);
+        let scratch = TopkScratch::new(&mut arena, rows, vocab, k).expect("scratch");
+        let mut out_vals = arena.alloc_f32(rows * k).expect("out_vals");
+        let mut out_idxs = arena
+            .alloc(rows * k, crate::arena::ElementType::U32)
+            .expect("out_idxs");
+
+        let pipelines = pipeline_cache(&ctx).expect("compilar kernels do topo");
+        let mut recorder = Recorder::new(&ctx, &pipelines);
+        recorder.begin_step().expect("begin");
+        topk_rows(
+            &mut recorder,
+            &logits_view,
+            &scratch,
+            &mut out_vals,
+            &mut out_idxs,
+            vocab,
+            rows,
+            k,
+        )
+        .expect("topk");
+        recorder.commit_and_wait().expect("commit");
+
+        assert_eq!(
+            out_idxs.as_u32(),
+            expected_idxs.as_slice(),
+            "topk índices divergem"
+        );
+
+        let val_row = compare(
+            Tier::T0,
+            "V4b.topk_value_synthetic",
+            format!("topk valores [{rows}, {vocab}] k={k}"),
+            &expected_vals,
+            out_vals.as_f32(),
+        );
+        assert!(val_row.pass, "valor do top-k diverge: {val_row:?}");
+
+        let idx_row = compare(
+            Tier::T0,
+            "V4b.topk_idx_synthetic",
+            format!("topk índices [{rows}, {vocab}] k={k}"),
+            &expected_idxs.iter().map(|&i| i as f32).collect::<Vec<_>>(),
+            &out_idxs.as_u32().iter().map(|&i| i as f32).collect::<Vec<_>>(),
+        );
+        assert!(idx_row.pass, "índice do top-k diverge: {idx_row:?}");
+
+        // Determinismo: segunda execução bit a bit.
+        let mut out_vals_b = arena.alloc_f32(rows * k).expect("out_vals b");
+        let mut out_idxs_b = arena
+            .alloc(rows * k, crate::arena::ElementType::U32)
+            .expect("out_idxs b");
+        recorder.begin_step().expect("begin 2");
+        topk_rows(
+            &mut recorder,
+            &logits_view,
+            &scratch,
+            &mut out_vals_b,
+            &mut out_idxs_b,
+            vocab,
+            rows,
+            k,
+        )
+        .expect("topk 2");
+        recorder.commit_and_wait().expect("commit 2");
+        assert_eq!(out_idxs_b.as_u32(), out_idxs.as_u32());
+        for (a, b) in out_vals_b.as_f32().iter().zip(out_vals.as_f32()) {
             assert_eq!(a.to_bits(), b.to_bits());
         }
     }

@@ -271,6 +271,8 @@ pub fn kernel_rw_mask(kernel_name: &str, num_buffers: usize, params: &[u32]) -> 
         // V4b top argmax
         blk_top::KERNEL_ARGMAX_BLOCK => (0b001, 0b110),
         blk_top::KERNEL_ARGMAX_REDUCE => (0b0011, 0b1100),
+        blk_top::KERNEL_TOPK_BLOCK => (0b001, 0b110),
+        blk_top::KERNEL_TOPK_REDUCE => (0b0011, 0b1100),
 
         // V11b profile-guided fused kernels
         k_fused::KERNEL_GDN_PRE => (0b0000_0111_1111, 0b1111_1000_0100), // 2:conv_state RW, 7..11:out
@@ -2611,6 +2613,8 @@ mod tests {
             blk_moe::KERNEL_COMBINE,
             blk_top::KERNEL_ARGMAX_BLOCK,
             blk_top::KERNEL_ARGMAX_REDUCE,
+            blk_top::KERNEL_TOPK_BLOCK,
+            blk_top::KERNEL_TOPK_REDUCE,
             k_fused::KERNEL_GDN_PRE,
             k_fused::KERNEL_GDN_NORM_GATE,
             k_fused::KERNEL_GDN_OUT,

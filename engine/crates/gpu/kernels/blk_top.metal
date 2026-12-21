@@ -71,6 +71,36 @@ inline void top_argmax_tree(
     }
 }
 
+/// Comparador de ordem total para o top-k: NaN é tratado como `-INFINITY`
+/// (nunca vence), valor decrescente, desempate pelo índice menor. Os kernels
+/// convertem NaN em `-INFINITY` na leitura; os guardas `isnan` aqui são defesa
+/// extra (a passagem 2 lê candidatos já limpos).
+inline bool topk_better(float v, uint i, float bv, uint bi) {
+    if (isnan(v)) return false;
+    if (isnan(bv)) return true;
+    if (v > bv) return true;
+    if (v < bv) return false;
+    return i < bi;
+}
+
+/// Redução em árvore dentro do threadgroup (idêntica a `top_argmax_tree`,
+/// porém com o comparador `topk_better`).
+inline void topk_tree(
+    threadgroup float* tg_val,
+    threadgroup uint* tg_idx,
+    uint t) {
+    for (uint stride = TOP_ARGMAX_THREADS >> 1u; stride > 0u; stride >>= 1u) {
+        if (t < stride) {
+            if (topk_better(
+                    tg_val[t + stride], tg_idx[t + stride], tg_val[t], tg_idx[t])) {
+                tg_val[t] = tg_val[t + stride];
+                tg_idx[t] = tg_idx[t + stride];
+            }
+        }
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+    }
+}
+
 kernel void k_argmax_block(
     device const float* logits   [[buffer(0)]],
     device float*       cand_val [[buffer(1)]],
@@ -142,5 +172,126 @@ kernel void k_argmax_reduce(
         // linhas certas "por sorte" e a terceira errada).
         tokens[row] = tg_idx[0];
         max_val[row] = tg_val[0];
+    }
+}
+
+// ---------------------------------------------------------------------------
+// `k_topk_block` + `k_topk_reduce`: top-K determinístico (1 <= K <= 64) na GPU,
+// espelhando o padrão de duas passagens do argmax. Em vez de mutar/mascarar o
+// vencedor local, cada iteração `k` roda a redução `argmax` paralela de novo,
+// restringindo os candidatos aos "estritamente piores que o vencedor anterior"
+// (`(v < pv) || (v == pv && i > pi)`), o que enumera os K melhores na ordem
+// decrescente do comparador, sem qualquer mutação local.
+// ---------------------------------------------------------------------------
+
+/// Passagem 1: grade `(chunks, rows)`. Cada threadgroup extrai até `topk`
+/// melhores `(valor, índice)` do seu pedaço de vocabulário em `cand_val` /
+/// `cand_idx` `[row, chunk, topk]`.
+kernel void k_topk_block(
+    device const float* logits   [[buffer(0)]],
+    device float*       cand_val [[buffer(1)]],
+    device uint32_t*    cand_idx [[buffer(2)]],
+    constant uint&      vocab    [[buffer(3)]],
+    constant uint&      chunks   [[buffer(4)]],
+    constant uint&      topk     [[buffer(5)]],
+    uint2 tid [[threadgroup_position_in_grid]],
+    uint2 t2  [[thread_position_in_threadgroup]]) {
+    threadgroup float tg_val[TOP_ARGMAX_THREADS];
+    threadgroup uint  tg_idx[TOP_ARGMAX_THREADS];
+    threadgroup float sh_prev_val;
+    threadgroup uint  sh_prev_idx;
+
+    const uint row = tid.y;
+    const uint chunk = tid.x;
+    const uint t = t2.x;
+    device const float* row_logits = logits + size_t(row) * vocab;
+    const uint base = chunk * TOP_ARGMAX_CHUNK;
+
+    for (uint k = 0u; k < topk; ++k) {
+        if (t == 0u) {
+            // Publica o vencedor da iteração anterior (`tg_*[0]`) para todos os
+            // threads. Na iteração 0 não há vencedor: todo candidato é válido.
+            sh_prev_val = (k == 0u) ? -INFINITY : tg_val[0];
+            sh_prev_idx = (k == 0u) ? TOP_ARGMAX_SENTINEL : tg_idx[0];
+        }
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+
+        float best = -INFINITY;
+        uint best_index = TOP_ARGMAX_SENTINEL;
+        for (uint i = 0u; i < TOP_ARGMAX_PER_THREAD; ++i) {
+            const uint index = base + i * TOP_ARGMAX_THREADS + t;
+            if (index < vocab) {
+                float value = row_logits[index];
+                if (isnan(value)) { value = -INFINITY; }
+                const bool eligible = (k == 0u)
+                    || topk_better(sh_prev_val, sh_prev_idx, value, index);
+                if (eligible && topk_better(value, index, best, best_index)) {
+                    best = value;
+                    best_index = index;
+                }
+            }
+        }
+
+        tg_val[t] = best;
+        tg_idx[t] = best_index;
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+        topk_tree(tg_val, tg_idx, t);
+        if (t == 0u) {
+            cand_val[(size_t(row) * chunks + chunk) * topk + k] = tg_val[0];
+            cand_idx[(size_t(row) * chunks + chunk) * topk + k] = tg_idx[0];
+        }
+    }
+}
+
+/// Passagem 2: grade `(rows)`. Reduz `chunks * topk` candidatos nos `topk`
+/// finais ordenados desc em `out_val` / `out_idx` `[row, topk]`.
+kernel void k_topk_reduce(
+    device const float*    cand_val   [[buffer(0)]],
+    device const uint32_t* cand_idx   [[buffer(1)]],
+    device float*          out_val    [[buffer(2)]],
+    device uint32_t*       out_idx    [[buffer(3)]],
+    constant uint&         cand_count [[buffer(4)]],
+    constant uint&         topk       [[buffer(5)]],
+    uint2 tid [[threadgroup_position_in_grid]],
+    uint2 t2  [[thread_position_in_threadgroup]]) {
+    threadgroup float tg_val[TOP_ARGMAX_THREADS];
+    threadgroup uint  tg_idx[TOP_ARGMAX_THREADS];
+    threadgroup float sh_prev_val;
+    threadgroup uint  sh_prev_idx;
+
+    const uint row = tid.x;
+    const uint t = t2.x;
+    device const float* row_cand_val = cand_val + size_t(row) * cand_count;
+    device const uint32_t* row_cand_idx = cand_idx + size_t(row) * cand_count;
+
+    for (uint k = 0u; k < topk; ++k) {
+        if (t == 0u) {
+            sh_prev_val = (k == 0u) ? -INFINITY : tg_val[0];
+            sh_prev_idx = (k == 0u) ? TOP_ARGMAX_SENTINEL : tg_idx[0];
+        }
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+
+        float best = -INFINITY;
+        uint best_index = TOP_ARGMAX_SENTINEL;
+        for (uint c = t; c < cand_count; c += TOP_ARGMAX_THREADS) {
+            float value = row_cand_val[c];
+            uint index = row_cand_idx[c];
+            if (isnan(value)) { value = -INFINITY; }
+            const bool eligible = (k == 0u)
+                || topk_better(sh_prev_val, sh_prev_idx, value, index);
+            if (eligible && topk_better(value, index, best, best_index)) {
+                best = value;
+                best_index = index;
+            }
+        }
+
+        tg_val[t] = best;
+        tg_idx[t] = best_index;
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+        topk_tree(tg_val, tg_idx, t);
+        if (t == 0u) {
+            out_val[size_t(row) * topk + k] = tg_val[0];
+            out_idx[size_t(row) * topk + k] = tg_idx[0];
+        }
     }
 }
