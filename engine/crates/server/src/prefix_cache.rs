@@ -1,7 +1,9 @@
-//! Prefix cache de múltiplos slots (LRU portável ou cadeia monotônica zero-copy).
+//! Prefix cache de múltiplos slots (LRU portável, cadeia monotônica zero-copy
+//! ou índice radix de sub-prefixos via `LLMH_PREFIX_CACHE=radix`).
 //!
 //! Camada: runtime interno do crate `server` (abaixo de `engine_thread` e `batch_rt`).
-//! Dependências permitidas: `anyhow`, `gpu::spec::SpecLmEngine`, `model::engine_api::LmEngine`.
+//! Dependências permitidas: `anyhow`, `gpu::spec::SpecLmEngine`, `model::engine_api::LmEngine`,
+//! `crate::radix_cache::RadixPrefixIndex`.
 //! Testes: `cargo test --release -p server --lib prefix_cache`.
 
 use anyhow::Result;
@@ -10,6 +12,7 @@ use gpu::spec::SpecLmEngine;
 use model::engine_api::LmEngine;
 
 use crate::prefix_disk_tier::{DiskTierConfig, DiskTierStore};
+use crate::radix_cache::RadixPrefixIndex;
 
 /// FNV-1a 64-bit hash over the prompt ids: the deterministic key used for the
 /// SSD cold tier. Collisions are still verified against the full `prompt_ids`
@@ -67,6 +70,10 @@ fn decode_disk_entry(bytes: &[u8]) -> Option<(Vec<f32>, Box<dyn std::any::Any + 
 pub(crate) enum PrefixCachePolicy {
     Off,
     Exact,
+    /// Radix tree of block-aligned prefixes (`RadixPrefixIndex`) on top of the
+    /// LRU pool: divergent agents sharing a sub-prefix hit `radix_hit` instead
+    /// of only `exact`/`extend_hit`. Opt-in via `LLMH_PREFIX_CACHE=radix`.
+    Radix,
 }
 
 impl PrefixCachePolicy {
@@ -79,6 +86,7 @@ impl PrefixCachePolicy {
             .as_deref()
         {
             Some("0") | Some("off") | Some("none") | Some("false") => Self::Off,
+            Some("radix") => Self::Radix,
             _ => Self::Exact,
         }
     }
@@ -93,10 +101,15 @@ pub(crate) struct PrefixCacheSlot {
     pub(crate) last_used: u64,
 }
 
-/// Multi-slot prefix cache supporting two modes:
+/// Multi-slot prefix cache supporting three modes:
 /// - **Portable LRU pool** (`LLMH_PREFIX_CACHE_MAX_MB > 0` and engine returns
 ///   full KV+indexer snapshots): divergent agent conversations coexist cleanly
 ///   within the byte budget and `LLMH_PREFIX_CACHE_SLOTS`.
+/// - **Radix sub-prefix index** (`LLMH_PREFIX_CACHE=radix`): the LRU pool plus
+///   a [`RadixPrefixIndex`] over block-aligned prefixes, so a prompt sharing a
+///   cached sub-prefix (e.g. a system prompt) hits `radix_hit` and only
+///   prefills the divergent delta. The LRU `exact`/`extend` paths stay as
+///   fallback when the radix tree finds no match.
 /// - **Monotonic zero-copy chain** (fallback when `max_bytes == 0` or snapshot
 ///   has no KV bytes): only prefixes of the live GPU KV buffer are retained.
 pub(crate) struct PrefixCache {
@@ -105,6 +118,14 @@ pub(crate) struct PrefixCache {
     max_bytes: usize,
     pub(crate) total_bytes: usize,
     clock: u64,
+    /// Policy resolved once at construction (`LLMH_PREFIX_CACHE`); the hit
+    /// paths in [`prefill_with_cache`] dispatch on it.
+    policy: PrefixCachePolicy,
+    /// Block-aligned radix index over stored slot prefixes (maintained only
+    /// when `policy == Radix`). Entries are validated against `slots` on hit,
+    /// so entries left behind by LRU eviction simply fall through to the LRU
+    /// paths until the tree's own LRU evicts them.
+    radix: RadixPrefixIndex<Vec<u32>>,
     /// SSD cold tier (present only when `LLMH_PREFIX_DISK_DIR` is configured).
     disk_tier: Option<DiskTierStore>,
     /// `(hash, prompt_ids, byte_len)` for every disk-resident snapshot, so exact
@@ -140,12 +161,15 @@ impl PrefixCache {
                 None
             }
         });
+        let max_bytes = max_mb.saturating_mul(1024 * 1024);
         Self {
             slots: Vec::with_capacity(max_slots),
             max_slots,
-            max_bytes: max_mb.saturating_mul(1024 * 1024),
+            max_bytes,
             total_bytes: 0,
             clock: 0,
+            policy: PrefixCachePolicy::from_env(),
+            radix: RadixPrefixIndex::new(max_bytes),
             disk_tier,
             disk_index: Vec::new(),
         }
@@ -316,6 +340,7 @@ impl PrefixCache {
             self.remove_exact(&slot.prompt_ids);
             self.evict_lru_until(slot.byte_size);
             self.total_bytes = self.total_bytes.saturating_add(slot.byte_size);
+            self.radix_insert(&slot);
             self.slots.push(slot);
         } else {
             self.slots.clear();
@@ -334,6 +359,7 @@ impl PrefixCache {
             self.remove_exact(&slot.prompt_ids);
             self.evict_lru_until(slot.byte_size);
             self.total_bytes = self.total_bytes.saturating_add(slot.byte_size);
+            self.radix_insert(&slot);
             self.slots.push(slot);
         } else {
             // Retain only checkpoints that remain valid prefixes of the extended KV cache.
@@ -371,10 +397,84 @@ impl PrefixCache {
         }
     }
 
+    /// Indexes a freshly stored slot in the radix tree (no-op unless the
+    /// policy is `Radix`). The value is a copy of the slot's prompt ids; a hit
+    /// is only honoured when that prompt is still present in `slots` and is a
+    /// strict block-aligned prefix of the incoming prompt.
+    fn radix_insert(&mut self, slot: &PrefixCacheSlot) {
+        if self.policy != PrefixCachePolicy::Radix {
+            return;
+        }
+        self.radix.insert(&slot.prompt_ids, slot.prompt_ids.clone(), slot.byte_size);
+    }
+
     pub(crate) fn clear(&mut self) {
         self.slots.clear();
         self.total_bytes = 0;
+        self.radix = RadixPrefixIndex::new(self.radix.max_bytes());
     }
+}
+
+/// Radix sub-prefix hit for the plain AR path: looks up the longest
+/// block-aligned prefix of `prompt_ids` present in the radix tree and, when it
+/// resolves to a live slot that is a strict prefix of the prompt, restores
+/// that slot's snapshot and prefills only the divergent delta.
+///
+/// TODO(RX2b): zero-copy KV — when the matched node's snapshot covers exactly
+/// the shared prefix, restore it through `gpu::paged_kv::fork_prefix` +
+/// `cow_if_shared` (`PAGE_TOKENS == RADIX_BLOCK_TOKENS == 64`) instead of
+/// `restore_prefix_snapshot` + `prefill_continue`, so divergent agents share
+/// the prefix's KV pages without re-prefilling the delta.
+fn radix_subprefix_hit<E: LmEngine + ?Sized>(
+    engine: &mut E,
+    prompt_ids: &[u32],
+    cache: &mut PrefixCache,
+) -> Result<Option<(Vec<f32>, usize)>> {
+    let (matched_tokens, value) = cache.radix.longest_match(prompt_ids);
+    let Some(value) = value.cloned() else {
+        return Ok(None);
+    };
+    debug_assert_eq!(matched_tokens, value.len());
+    // Only a strict, block-aligned prefix can reuse the snapshot as-is; a full
+    // match is handled by the exact-hit path below.
+    if value.len() >= prompt_ids.len() || !prompt_ids.starts_with(&value) {
+        return Ok(None);
+    }
+    // The tree entry may be stale (slot evicted from the LRU pool): fall
+    // through to the LRU exact/extend paths in that case.
+    let Some(idx) = cache.find_exact_idx(&value) else {
+        return Ok(None);
+    };
+    cache.touch(idx);
+    let prefix_len = value.len();
+    engine.restore_prefix_snapshot(cache.slots[idx].snapshot.as_ref())?;
+    let delta = &prompt_ids[prefix_len..];
+    let prefill_started = std::time::Instant::now();
+    let logits = engine.prefill_continue(delta)?;
+    eprintln!(
+        "ttft_prof: prefix_cache=radix_hit prefix_tokens={} delta_tokens={} prefill_ms={:.2}",
+        prefix_len,
+        delta.len(),
+        prefill_started.elapsed().as_secs_f64() * 1000.0
+    );
+    if let Some((snapshot, byte_size, has_kv)) = capture_lm_snapshot(engine, cache) {
+        cache.store_checkpoint(PrefixCacheSlot {
+            prompt_ids: prompt_ids.to_vec(),
+            logits: logits.clone(),
+            snapshot,
+            byte_size,
+            has_kv,
+            last_used: 0,
+        });
+        eprintln!(
+            "ttft_prof: prefix_cache=store prefix_tokens={} slots={} has_kv={} cache_mb={:.1}",
+            prompt_ids.len(),
+            cache.slots.len(),
+            has_kv,
+            cache.total_bytes as f64 / (1024.0 * 1024.0)
+        );
+    }
+    Ok(Some((logits, prefix_len.min(prompt_ids.len()))))
 }
 
 pub(crate) fn capture_lm_snapshot<E: LmEngine + ?Sized>(
@@ -445,7 +545,7 @@ pub(crate) fn prefill_with_cache<E: LmEngine + ?Sized>(
     prefix_checkpoint_len: Option<usize>,
     cache: &mut PrefixCache,
 ) -> Result<(Vec<f32>, usize)> {
-    let policy = PrefixCachePolicy::from_env();
+    let policy = cache.policy;
     eprintln!(
         "ttft_prof: prefix_cache_policy={:?} slots={} cache_mb={:.1} disk_mb={:.1}",
         policy,
@@ -453,7 +553,15 @@ pub(crate) fn prefill_with_cache<E: LmEngine + ?Sized>(
         cache.total_bytes as f64 / (1024.0 * 1024.0),
         cache.disk_tier_mb()
     );
-    if policy == PrefixCachePolicy::Exact {
+    let cache_enabled = policy != PrefixCachePolicy::Off;
+    if cache_enabled {
+        // Radix sub-prefix sharing first; the LRU exact/extend/disk paths below
+        // remain the fallback whenever the tree finds no match.
+        if policy == PrefixCachePolicy::Radix
+            && let Some(hit) = radix_subprefix_hit(engine, prompt_ids, cache)?
+        {
+            return Ok(hit);
+        }
         if let Some(idx) = cache.find_exact_idx(prompt_ids) {
             cache.touch(idx);
             let s = &cache.slots[idx];
@@ -541,7 +649,7 @@ pub(crate) fn prefill_with_cache<E: LmEngine + ?Sized>(
     }
     engine.reset();
     let prefill_started = std::time::Instant::now();
-    let logits = if policy == PrefixCachePolicy::Exact
+    let logits = if cache_enabled
         && cache.use_full_snapshots()
         && let Some(cp_len) = choose_checkpoint_len(prompt_ids, prefix_checkpoint_len, cache)
     {
@@ -568,7 +676,7 @@ pub(crate) fn prefill_with_cache<E: LmEngine + ?Sized>(
         engine.prefill(prompt_ids)?
     };
     eprintln!("ttft_prof: prefill_ms={:.2} prompt_tokens={}", prefill_started.elapsed().as_secs_f64()*1000.0, prompt_ids.len());
-    if policy == PrefixCachePolicy::Exact {
+    if cache_enabled {
         if let Some((snapshot, byte_size, has_kv)) = capture_lm_snapshot(engine, cache) {
             cache.store_after_reset(PrefixCacheSlot {
                 prompt_ids: prompt_ids.to_vec(),
@@ -599,6 +707,9 @@ pub(crate) fn try_spec_prefix_cache_hit(
     policy: PrefixCachePolicy,
 ) -> Result<Option<(Vec<f32>, usize)>> {
     if policy != PrefixCachePolicy::Exact {
+        // TODO(RX2b): the radix sub-prefix path is wired into the plain AR
+        // prefill only (`radix_subprefix_hit`); the speculative path keeps
+        // Exact semantics until the zero-copy KV fork/cow lands.
         return Ok(None);
     }
     if let Some(idx) = cache.find_exact_idx(prompt_ids) {
@@ -695,11 +806,14 @@ pub(crate) fn try_spec_prefix_cache_hit(
 #[cfg(test)]
 mod tests {
     use super::{
-        PrefixCache, PrefixCacheSlot, align_prefix_checkpoint, choose_checkpoint_len,
-        decode_disk_entry, encode_disk_entry, fnv1a64,
+        PrefixCache, PrefixCachePolicy, PrefixCacheSlot, align_prefix_checkpoint,
+        choose_checkpoint_len, decode_disk_entry, encode_disk_entry, fnv1a64,
+        prefill_with_cache,
     };
     use crate::prefix_disk_tier::{DiskTierConfig, DiskTierStore};
+    use crate::radix_cache::RadixPrefixIndex;
     use gpu::metal_engine::PrefixSnapshot;
+    use model::engine_api::LmEngine;
     use std::path::PathBuf;
     use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -732,6 +846,8 @@ mod tests {
             max_bytes: 0,
             total_bytes: 0,
             clock: 0,
+            policy: PrefixCachePolicy::Exact,
+            radix: RadixPrefixIndex::new(0),
             disk_tier: None,
             disk_index: Vec::new(),
         }
@@ -803,6 +919,8 @@ mod tests {
             max_bytes: 250,
             total_bytes: 0,
             clock: 0,
+            policy: PrefixCachePolicy::Exact,
+            radix: RadixPrefixIndex::new(250),
             disk_tier: None,
             disk_index: Vec::new(),
         };
@@ -830,6 +948,8 @@ mod tests {
             max_bytes: 0,
             total_bytes: 0,
             clock: 0,
+            policy: PrefixCachePolicy::Exact,
+            radix: RadixPrefixIndex::new(0),
             disk_tier: None,
             disk_index: Vec::new(),
         };
@@ -887,6 +1007,8 @@ mod tests {
             max_bytes: 1024 * 1024,
             total_bytes: 0,
             clock: 0,
+            policy: PrefixCachePolicy::Exact,
+            radix: RadixPrefixIndex::new(1024 * 1024),
             disk_tier: Some(store),
             disk_index: Vec::new(),
         }
@@ -945,5 +1067,150 @@ mod tests {
         let mut bad = blob.clone();
         bad[..8].copy_from_slice(&u64::MAX.to_le_bytes());
         assert!(decode_disk_entry(&bad).is_none());
+    }
+
+    // --- RX2: radix sub-prefix policy -------------------------------------
+
+    fn policy_cache(policy: PrefixCachePolicy) -> PrefixCache {
+        PrefixCache {
+            slots: Vec::new(),
+            max_slots: 4,
+            max_bytes: 1024 * 1024,
+            total_bytes: 0,
+            clock: 0,
+            policy,
+            radix: RadixPrefixIndex::new(1024 * 1024),
+            disk_tier: None,
+            disk_index: Vec::new(),
+        }
+    }
+
+    /// Deterministic logits derived from the full token sequence seen so far, so
+    /// a restore+continue path and a cold prefill of the same sequence must
+    /// agree bit-for-bit (greedy parity oracle).
+    fn echo_logits(ids: &[u32]) -> Vec<f32> {
+        let mut logits = vec![-1.0f32; 8];
+        let sum: u64 = ids.iter().map(|&t| u64::from(t)).sum();
+        logits[(sum % 8) as usize] = 1.0;
+        logits
+    }
+
+    #[derive(Clone, Default)]
+    struct EchoState {
+        ids: Vec<u32>,
+        logits: Vec<f32>,
+    }
+
+    /// CPU-only engine with portable KV snapshots: exercises the real
+    /// `prefill_with_cache` hit paths without touching the GPU.
+    #[derive(Default)]
+    struct SnapshotEchoEngine {
+        state: EchoState,
+    }
+
+    impl LmEngine for SnapshotEchoEngine {
+        fn reset(&mut self) {
+            self.state = EchoState::default();
+        }
+        fn prefill(&mut self, ids: &[u32]) -> anyhow::Result<Vec<f32>> {
+            self.state.ids = ids.to_vec();
+            self.state.logits = echo_logits(ids);
+            Ok(self.state.logits.clone())
+        }
+        fn prefill_continue(&mut self, ids: &[u32]) -> anyhow::Result<Vec<f32>> {
+            self.state.ids.extend_from_slice(ids);
+            self.state.logits = echo_logits(&self.state.ids);
+            Ok(self.state.logits.clone())
+        }
+        fn decode(&mut self, id: u32) -> anyhow::Result<Vec<f32>> {
+            self.state.ids.push(id);
+            self.state.logits = echo_logits(&self.state.ids);
+            Ok(self.state.logits.clone())
+        }
+        fn vocab(&self) -> usize {
+            8
+        }
+        fn max_context(&self) -> usize {
+            4096
+        }
+        fn take_full_prefix_snapshot(&self) -> Option<Box<dyn std::any::Any + Send>> {
+            Some(Box::new(self.state.clone()))
+        }
+        fn prefix_snapshot_bytes(&self, _snap: &dyn std::any::Any) -> usize {
+            64
+        }
+        fn prefix_snapshot_has_kv(&self, _snap: &dyn std::any::Any) -> bool {
+            true
+        }
+        fn restore_prefix_snapshot(&mut self, snap: &dyn std::any::Any) -> anyhow::Result<()> {
+            self.state = snap
+                .downcast_ref::<EchoState>()
+                .cloned()
+                .ok_or_else(|| anyhow::anyhow!("unexpected snapshot type"))?;
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn radix_policy_reuses_block_aligned_prefix_with_greedy_parity() {
+        let sys: Vec<u32> = (1..=128).collect();
+        let prompt_a: Vec<u32> = [sys.clone(), (200..264u32).collect::<Vec<u32>>()].concat();
+        let prompt_b: Vec<u32> = [sys.clone(), (300..364u32).collect::<Vec<u32>>()].concat();
+
+        // Oracle: cold prefill with the cache off.
+        let mut oracle = SnapshotEchoEngine::default();
+        let mut off = policy_cache(PrefixCachePolicy::Off);
+        let (oracle_a, cached_off) = prefill_with_cache(&mut oracle, &prompt_a, None, &mut off).unwrap();
+        let (oracle_b, _) = prefill_with_cache(&mut oracle, &prompt_b, None, &mut off).unwrap();
+        assert_eq!(cached_off, 0);
+
+        // Radix: store `sys` first, then both divergent agents must hit the
+        // shared 128-token sub-prefix and prefill only their own delta.
+        let mut cache = policy_cache(PrefixCachePolicy::Radix);
+        let mut eng = SnapshotEchoEngine::default();
+        prefill_with_cache(&mut eng, &sys, None, &mut cache).unwrap();
+        assert_eq!(cache.radix.len(), 1);
+
+        let (logits_a, cached_a) = prefill_with_cache(&mut eng, &prompt_a, None, &mut cache).unwrap();
+        assert_eq!(cached_a, 128);
+        assert_eq!(logits_a, oracle_a);
+
+        let (logits_b, cached_b) = prefill_with_cache(&mut eng, &prompt_b, None, &mut cache).unwrap();
+        assert_eq!(cached_b, 128);
+        assert_eq!(logits_b, oracle_b);
+
+        // Greedy parity: the Exact policy must produce the same logits through
+        // the LRU extend-hit path.
+        let mut exact = policy_cache(PrefixCachePolicy::Exact);
+        let mut eng_exact = SnapshotEchoEngine::default();
+        prefill_with_cache(&mut eng_exact, &sys, None, &mut exact).unwrap();
+        let (l_a, _) = prefill_with_cache(&mut eng_exact, &prompt_a, None, &mut exact).unwrap();
+        let (l_b, _) = prefill_with_cache(&mut eng_exact, &prompt_b, None, &mut exact).unwrap();
+        assert_eq!(l_a, oracle_a);
+        assert_eq!(l_b, oracle_b);
+    }
+
+    #[test]
+    fn radix_index_is_only_maintained_under_radix_policy() {
+        let ids: Vec<u32> = (1..=128).collect();
+        let divergent: Vec<u32> = [ids.clone(), (200..264u32).collect::<Vec<u32>>()].concat();
+
+        let mut exact = policy_cache(PrefixCachePolicy::Exact);
+        exact.store_after_reset(dummy_slot(&ids, 64, true));
+        assert!(exact.radix.is_empty());
+
+        let mut radix = policy_cache(PrefixCachePolicy::Radix);
+        radix.store_after_reset(dummy_slot(&ids, 64, true));
+        assert_eq!(radix.radix.len(), 1);
+        assert_eq!(radix.radix.longest_match(&ids).0, 128);
+        // A divergent prompt sharing the 128-token prefix still matches it.
+        assert_eq!(radix.radix.longest_match(&divergent).0, 128);
+        // An unrelated prompt matches nothing.
+        assert_eq!(radix.radix.longest_match(&(300..428u32).collect::<Vec<u32>>()).0, 0);
+
+        // clear() must drop the tree as well (stale KV after reset).
+        radix.clear();
+        assert!(radix.radix.is_empty());
+        assert!(radix.slots.is_empty());
     }
 }
