@@ -47,7 +47,7 @@ use crate::verify::weights::{
 };
 
 pub const MIN_BATCH_DECODE_ROWS: usize = 2;
-pub const MAX_BATCH_DECODE_ROWS: usize = 8;
+pub const MAX_BATCH_DECODE_ROWS: usize = 16;
 const DECODER_FLAT_HIDDEN: usize = HC_STREAMS * GDN_HIDDEN;
 const RMS_NORM_EPS: f32 = 1e-6;
 const ROPE_THETA: f32 = 1e7;
@@ -741,7 +741,7 @@ impl BatchWorkspace {
             moe_ia: a.alloc_f32(pairs)?,
             moe_wa: a.alloc_f32(pairs)?,
             moe_wd: a.alloc_f32(pairs)?,
-            moe_uniq: a.alloc_f32(1153)?,
+            moe_uniq: a.alloc_f32(4353)?,
             moe_hid: a.alloc_f32(pairs * MOE_INTERMEDIATE)?,
             moe_eout: a.alloc_f32(pairs * MOE_HIDDEN)?,
             moe_shid: a.alloc_f32(max_rows * MOE_INTERMEDIATE)?,
@@ -760,7 +760,7 @@ impl BatchWorkspace {
     }
 }
 
-/// Zero-copy 40-layer row-batched continuous batching decode engine (`B ∈ {2..=8}`).
+/// Zero-copy 40-layer row-batched continuous batching decode engine (`B ∈ {2..=16}`).
 pub struct BatchEngine {
     ctx: MetalContext,
     pipelines: PipelineCache,
@@ -1707,7 +1707,7 @@ impl BatchEngine {
                 rows,
             )?;
 
-            // 6. MoE (deduplicated across all active agents, B <= 8!)
+            // 6. MoE (deduplicated across all active agents, B <= 16!)
             let mw = &lw.moe;
             dispatch_qmv_wide(&mut rec, &mw.router, &hc_mixed_v, &moe_rlog_v, rows)?;
             rec.dispatch(
@@ -1769,6 +1769,14 @@ impl BatchEngine {
                 6 => "k_verify_shared_gate_up_swiglu_m6",
                 7 => "k_verify_shared_gate_up_swiglu_m7",
                 8 => "k_verify_shared_gate_up_swiglu_m8",
+                9 => "k_verify_shared_gate_up_swiglu_m9",
+                10 => "k_verify_shared_gate_up_swiglu_m10",
+                11 => "k_verify_shared_gate_up_swiglu_m11",
+                12 => "k_verify_shared_gate_up_swiglu_m12",
+                13 => "k_verify_shared_gate_up_swiglu_m13",
+                14 => "k_verify_shared_gate_up_swiglu_m14",
+                15 => "k_verify_shared_gate_up_swiglu_m15",
+                16 => "k_verify_shared_gate_up_swiglu_m16",
                 _ => unreachable!(),
             };
             rec.dispatch(

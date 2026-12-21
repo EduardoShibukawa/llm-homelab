@@ -27,7 +27,7 @@ pub const KERNEL_GATES: &str = "k_gdn_gates";
 
 pub const ELEM_THREADS: usize = 256;
 pub const L2_THREADS: usize = 32;
-pub const MAX_ROWS: usize = 8;
+pub const MAX_ROWS: usize = 16;
 pub const L2_EPS: f32 = 1e-6;
 
 /// BF16 scalar used by MLX before multiplying the normalized q row.

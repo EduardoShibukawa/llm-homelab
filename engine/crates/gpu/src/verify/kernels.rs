@@ -188,6 +188,71 @@ fn qmv_wide_kernel(bits: u8, rows: usize, rows_per_sg: usize) -> Result<&'static
         (8, 6, 1) => "k_verify_qmv_wide_q8_m6_r1",
         (8, 7, 1) => "k_verify_qmv_wide_q8_m7_r1",
         (8, 8, 1) => "k_verify_qmv_wide_q8_m8_r1",
+        // B=9..16 extensions for BatchEngine packed spec (B=4 x K=4 = 16)
+        (4, 9, 4) => "k_verify_qmv_wide_q4_m9",
+        (4, 10, 4) => "k_verify_qmv_wide_q4_m10",
+        (4, 11, 4) => "k_verify_qmv_wide_q4_m11",
+        (4, 12, 4) => "k_verify_qmv_wide_q4_m12",
+        (4, 13, 4) => "k_verify_qmv_wide_q4_m13",
+        (4, 14, 4) => "k_verify_qmv_wide_q4_m14",
+        (4, 15, 4) => "k_verify_qmv_wide_q4_m15",
+        (4, 16, 4) => "k_verify_qmv_wide_q4_m16",
+        (8, 9, 4) => "k_verify_qmv_wide_q8_m9",
+        (8, 10, 4) => "k_verify_qmv_wide_q8_m10",
+        (8, 11, 4) => "k_verify_qmv_wide_q8_m11",
+        (8, 12, 4) => "k_verify_qmv_wide_q8_m12",
+        (8, 13, 4) => "k_verify_qmv_wide_q8_m13",
+        (8, 14, 4) => "k_verify_qmv_wide_q8_m14",
+        (8, 15, 4) => "k_verify_qmv_wide_q8_m15",
+        (8, 16, 4) => "k_verify_qmv_wide_q8_m16",
+        (4, 9, 8) => "k_verify_qmv_wide_q4_m9_r8",
+        (4, 10, 8) => "k_verify_qmv_wide_q4_m10_r8",
+        (4, 11, 8) => "k_verify_qmv_wide_q4_m11_r8",
+        (4, 12, 8) => "k_verify_qmv_wide_q4_m12_r8",
+        (4, 13, 8) => "k_verify_qmv_wide_q4_m13_r8",
+        (4, 14, 8) => "k_verify_qmv_wide_q4_m14_r8",
+        (4, 15, 8) => "k_verify_qmv_wide_q4_m15_r8",
+        (4, 16, 8) => "k_verify_qmv_wide_q4_m16_r8",
+        (8, 9, 8) => "k_verify_qmv_wide_q8_m9_r8",
+        (8, 10, 8) => "k_verify_qmv_wide_q8_m10_r8",
+        (8, 11, 8) => "k_verify_qmv_wide_q8_m11_r8",
+        (8, 12, 8) => "k_verify_qmv_wide_q8_m12_r8",
+        (8, 13, 8) => "k_verify_qmv_wide_q8_m13_r8",
+        (8, 14, 8) => "k_verify_qmv_wide_q8_m14_r8",
+        (8, 15, 8) => "k_verify_qmv_wide_q8_m15_r8",
+        (8, 16, 8) => "k_verify_qmv_wide_q8_m16_r8",
+        (4, 9, 2) => "k_verify_qmv_wide_q4_m9_r2",
+        (4, 10, 2) => "k_verify_qmv_wide_q4_m10_r2",
+        (4, 11, 2) => "k_verify_qmv_wide_q4_m11_r2",
+        (4, 12, 2) => "k_verify_qmv_wide_q4_m12_r2",
+        (4, 13, 2) => "k_verify_qmv_wide_q4_m13_r2",
+        (4, 14, 2) => "k_verify_qmv_wide_q4_m14_r2",
+        (4, 15, 2) => "k_verify_qmv_wide_q4_m15_r2",
+        (4, 16, 2) => "k_verify_qmv_wide_q4_m16_r2",
+        (8, 9, 2) => "k_verify_qmv_wide_q8_m9_r2",
+        (8, 10, 2) => "k_verify_qmv_wide_q8_m10_r2",
+        (8, 11, 2) => "k_verify_qmv_wide_q8_m11_r2",
+        (8, 12, 2) => "k_verify_qmv_wide_q8_m12_r2",
+        (8, 13, 2) => "k_verify_qmv_wide_q8_m13_r2",
+        (8, 14, 2) => "k_verify_qmv_wide_q8_m14_r2",
+        (8, 15, 2) => "k_verify_qmv_wide_q8_m15_r2",
+        (8, 16, 2) => "k_verify_qmv_wide_q8_m16_r2",
+        (4, 9, 1) => "k_verify_qmv_wide_q4_m9_r1",
+        (4, 10, 1) => "k_verify_qmv_wide_q4_m10_r1",
+        (4, 11, 1) => "k_verify_qmv_wide_q4_m11_r1",
+        (4, 12, 1) => "k_verify_qmv_wide_q4_m12_r1",
+        (4, 13, 1) => "k_verify_qmv_wide_q4_m13_r1",
+        (4, 14, 1) => "k_verify_qmv_wide_q4_m14_r1",
+        (4, 15, 1) => "k_verify_qmv_wide_q4_m15_r1",
+        (4, 16, 1) => "k_verify_qmv_wide_q4_m16_r1",
+        (8, 9, 1) => "k_verify_qmv_wide_q8_m9_r1",
+        (8, 10, 1) => "k_verify_qmv_wide_q8_m10_r1",
+        (8, 11, 1) => "k_verify_qmv_wide_q8_m11_r1",
+        (8, 12, 1) => "k_verify_qmv_wide_q8_m12_r1",
+        (8, 13, 1) => "k_verify_qmv_wide_q8_m13_r1",
+        (8, 14, 1) => "k_verify_qmv_wide_q8_m14_r1",
+        (8, 15, 1) => "k_verify_qmv_wide_q8_m15_r1",
+        (8, 16, 1) => "k_verify_qmv_wide_q8_m16_r1",
         _ => anyhow::bail!(
             "verify qmv_wide unsupported bits={bits} rows={rows} rows_per_sg={rows_per_sg}"
         ),
@@ -235,6 +300,23 @@ pub(crate) fn dispatch_qmv_wide(
     rows: usize,
 ) -> Result<()> {
     ensure!(mat.is_fast(), "verify qmv_wide requires fast matrix {}", mat.weight.name);
+    // Split rows > 8 into proven 2..=8 slices (e.g. 9 -> 7+2, 12 -> 8+4, 16 -> 8+8).
+    // This keeps register pressure low, unlocks AMX k_verify_qmv_q8_sgm_m8 on
+    // lm_head for both halves of B=16, and avoids the m9..m16 wide-qmv anomaly.
+    if rows > 8 {
+        let first = if rows == 9 { 7 } else { 8 };
+        let second = rows - first;
+        let mut x0 = x.clone();
+        x0.rebind(x.offset(), first * mat.input, 4);
+        let mut y0 = y.clone();
+        y0.rebind(y.offset(), first * mat.out, 4);
+        dispatch_qmv_wide(rec, mat, &x0, &y0, first)?;
+        let mut x1 = x.clone();
+        x1.rebind(x.offset() + first * mat.input * 4, second * mat.input, 4);
+        let mut y1 = y.clone();
+        y1.rebind(y.offset() + first * mat.out * 4, second * mat.out, 4);
+        return dispatch_qmv_wide(rec, mat, &x1, &y1, second);
+    }
     if mat.bits == 8 && rows == 8 && mat.group_size == 64 && mat.input % 64 == 0 {
         let use_sgm = match q8_sgm_mode() {
             "all" => mat.out >= 1024,
@@ -312,6 +394,14 @@ pub(crate) fn dispatch_dense_gemv_bn1(
         6 => "k_verify_dense_gemv_bn1_m6",
         7 => "k_verify_dense_gemv_bn1_m7",
         8 => "k_verify_dense_gemv_bn1_m8",
+        9 => "k_verify_dense_gemv_bn1_m9",
+        10 => "k_verify_dense_gemv_bn1_m10",
+        11 => "k_verify_dense_gemv_bn1_m11",
+        12 => "k_verify_dense_gemv_bn1_m12",
+        13 => "k_verify_dense_gemv_bn1_m13",
+        14 => "k_verify_dense_gemv_bn1_m14",
+        15 => "k_verify_dense_gemv_bn1_m15",
+        16 => "k_verify_dense_gemv_bn1_m16",
         _ => anyhow::bail!("verify dense_gemv_bn1 unsupported rows={rows}"),
     };
     let out = w.shape[0];
@@ -352,6 +442,14 @@ pub(crate) fn dispatch_hc_read(
         6 => ("k_verify_hc_read_down_m6", "k_verify_hc_read_up_m6"),
         7 => ("k_verify_hc_read_down_m7", "k_verify_hc_read_up_m7"),
         8 => ("k_verify_hc_read_down_m8", "k_verify_hc_read_up_m8"),
+        9 => ("k_verify_hc_read_down_m9", "k_verify_hc_read_up_m9"),
+        10 => ("k_verify_hc_read_down_m10", "k_verify_hc_read_up_m10"),
+        11 => ("k_verify_hc_read_down_m11", "k_verify_hc_read_up_m11"),
+        12 => ("k_verify_hc_read_down_m12", "k_verify_hc_read_up_m12"),
+        13 => ("k_verify_hc_read_down_m13", "k_verify_hc_read_up_m13"),
+        14 => ("k_verify_hc_read_down_m14", "k_verify_hc_read_up_m14"),
+        15 => ("k_verify_hc_read_down_m15", "k_verify_hc_read_up_m15"),
+        16 => ("k_verify_hc_read_down_m16", "k_verify_hc_read_up_m16"),
         _ => anyhow::bail!("verify hc_read unsupported rows={rows}"),
     };
     let has_inject = inject_w.is_some();

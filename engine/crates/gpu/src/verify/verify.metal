@@ -152,6 +152,14 @@ V14_DENSE_KERNEL(5)
 V14_DENSE_KERNEL(6)
 V14_DENSE_KERNEL(7)
 V14_DENSE_KERNEL(8)
+V14_DENSE_KERNEL(9)
+V14_DENSE_KERNEL(10)
+V14_DENSE_KERNEL(11)
+V14_DENSE_KERNEL(12)
+V14_DENSE_KERNEL(13)
+V14_DENSE_KERNEL(14)
+V14_DENSE_KERNEL(15)
+V14_DENSE_KERNEL(16)
 #undef V14_DENSE_KERNEL
 
 // ----------------------------------------- 3. Wide Fused HC Read (down / up)
@@ -440,6 +448,14 @@ V14_HC_KERNELS(5)
 V14_HC_KERNELS(6)
 V14_HC_KERNELS(7)
 V14_HC_KERNELS(8)
+V14_HC_KERNELS(9)
+V14_HC_KERNELS(10)
+V14_HC_KERNELS(11)
+V14_HC_KERNELS(12)
+V14_HC_KERNELS(13)
+V14_HC_KERNELS(14)
+V14_HC_KERNELS(15)
+V14_HC_KERNELS(16)
 #undef V14_HC_KERNELS
 
 // ------------------------------- 4. GDN Pre + Recurrence + NormGate + Restore
@@ -1626,14 +1642,22 @@ V14_SHARED_KERNEL(5)
 V14_SHARED_KERNEL(6)
 V14_SHARED_KERNEL(7)
 V14_SHARED_KERNEL(8)
+V14_SHARED_KERNEL(9)
+V14_SHARED_KERNEL(10)
+V14_SHARED_KERNEL(11)
+V14_SHARED_KERNEL(12)
+V14_SHARED_KERNEL(13)
+V14_SHARED_KERNEL(14)
+V14_SHARED_KERNEL(15)
+V14_SHARED_KERNEL(16)
 
-// ---- Batch B<=8 MoE router & deduplicated expert kernels (additive) ----
-// `uniq_table` layout (1153 u32s):
-//   [0]          = num_unique (<= 64)
-//   [1..64]      = expert id
-//   [65..128]    = count (1..=8)
-//   [129..640]   = ar[u * 8 + a] (row index)
-//   [641..1152]  = ap[u * 8 + a] (pair index)
+// ---- Batch B<=16 MoE router & deduplicated expert kernels (additive) ----
+// `uniq_table` layout (4353 u32s):
+//   [0]           = num_unique (<= 128)
+//   [1..128]      = expert id
+//   [129..256]    = count (1..=16)
+//   [257..2304]   = ar[u * 16 + a] (row index)
+//   [2305..4352]  = ap[u * 16 + a] (pair index)
 kernel void k_batch_router_select(
     device const float* logits     [[buffer(0)]],
     device uint32_t*    idx_desc   [[buffer(1)]],
@@ -1647,11 +1671,11 @@ kernel void k_batch_router_select(
     uint sg  [[simdgroup_index_in_threadgroup]],
     uint sl  [[thread_index_in_simdgroup]]) {
     constexpr uint N_READS = 4;
-    threadgroup float tg_max[8][2];
-    threadgroup float tg_sum[8][2];
-    threadgroup float tg_probs[8][256];
-    threadgroup uint  tg_idx_asc[64];
-    threadgroup uint  tg_uniq_e[64];
+    threadgroup float tg_max[16][2];
+    threadgroup float tg_sum[16][2];
+    threadgroup float tg_probs[16][256];
+    threadgroup uint  tg_idx_asc[128];
+    threadgroup uint  tg_uniq_e[128];
 
     const uint row = sg >> 1u;
     const uint local_sg = sg & 1u;
@@ -1776,10 +1800,10 @@ kernel void k_batch_router_select(
                 count += (tg_uniq_e[q] == t_flat) ? 1u : 0u;
             }
             uniq_table[1u + uid] = my_ex;
-            uniq_table[65u + uid] = count;
+            uniq_table[129u + uid] = count;
         }
-        uniq_table[129u + uid * 8u + my_slot] = t_flat / top_k;
-        uniq_table[641u + uid * 8u + my_slot] = t_flat;
+        uniq_table[257u + uid * 16u + my_slot] = t_flat / top_k;
+        uniq_table[2305u + uid * 16u + my_slot] = t_flat;
         if (t_flat == 0u) {
             uint num_unique = 0u;
             for (uint q = 0u; q < pairs; ++q) {
@@ -1790,7 +1814,7 @@ kernel void k_batch_router_select(
     }
 }
 
-// Single-pass low-register variants for n_active in 5..=8:
+// Single-pass low-register variants for n_active in 5..=16:
 // load weights (wp, sc, bi) ONCE per k-block, stream x one active entry at a time.
 METAL_FUNC void v14_moe_gate_up_lowreg(
     device const float*    x,
@@ -1826,10 +1850,10 @@ METAL_FUNC void v14_moe_gate_up_lowreg(
     device const uint32_t* u_wl = up_w + expert_row_base * words_per_row + size_t(sl) * 2u;
     size_t sb_base = expert_row_base * groups_per_row + lane_group;
 
-    float g_res[ROWS_PER_SG][8];
-    float u_res[ROWS_PER_SG][8];
+    float g_res[ROWS_PER_SG][16];
+    float u_res[ROWS_PER_SG][16];
     for (uint row = 0u; row < ROWS_PER_SG; ++row) {
-        for (uint a = 0u; a < 8u; ++a) {
+        for (uint a = 0u; a < 16u; ++a) {
             g_res[row][a] = 0.0f;
             u_res[row][a] = 0.0f;
         }
@@ -1961,9 +1985,9 @@ METAL_FUNC void v14_moe_down_lowreg(
     const size_t sb_base = expert_row_base * groups_per_row + lane_group;
 
     // MOE_INTERMEDIATE == 512 == BLOCK, so down projection is a single k-block in Qwen4!
-    float result[ROWS_PER_SG][8];
+    float result[ROWS_PER_SG][16];
     for (uint row = 0u; row < ROWS_PER_SG; ++row) {
-        for (uint a = 0u; a < 8u; ++a) {
+        for (uint a = 0u; a < 16u; ++a) {
             result[row][a] = 0.0f;
         }
     }
@@ -2054,29 +2078,22 @@ kernel void k_batch_moe_gate_up_swiglu(
     const uint u = tid.x;
     if (u >= uniq_table[0]) return;
     const uint expert = uniq_table[1u + u];
-    const uint n_active = uniq_table[65u + u];
+    const uint n_active = uniq_table[129u + u];
     const uint out_row = tid.y * 4u + sg * 2u;
-    if (n_active <= 4u) {
+    for (uint off = 0u; off < n_active; off += 4u) {
+        const uint chunk = min(4u, n_active - off);
         uint ar[4] = {0u, 0u, 0u, 0u};
         uint ap[4] = {0u, 0u, 0u, 0u};
-        for (uint a = 0u; a < n_active; ++a) {
-            ar[a] = uniq_table[129u + u * 8u + a];
-            ap[a] = uniq_table[641u + u * 8u + a];
+        for (uint a = 0u; a < chunk; ++a) {
+            ar[a] = uniq_table[257u + u * 16u + off + a];
+            ap[a] = uniq_table[2305u + u * 16u + off + a];
         }
-        switch (n_active) {
+        switch (chunk) {
             case 1u: v14_moe_gate_up_n<1>(x, gate_w, gate_s, gate_b, up_w, up_s, up_b, hidden_out, expert, ar, ap, in_size, out_size, group_size, out_row, sl); break;
             case 2u: v14_moe_gate_up_n<2>(x, gate_w, gate_s, gate_b, up_w, up_s, up_b, hidden_out, expert, ar, ap, in_size, out_size, group_size, out_row, sl); break;
             case 3u: v14_moe_gate_up_n<3>(x, gate_w, gate_s, gate_b, up_w, up_s, up_b, hidden_out, expert, ar, ap, in_size, out_size, group_size, out_row, sl); break;
             default: v14_moe_gate_up_n<4>(x, gate_w, gate_s, gate_b, up_w, up_s, up_b, hidden_out, expert, ar, ap, in_size, out_size, group_size, out_row, sl); break;
         }
-    } else {
-        uint ar[8] = {0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u};
-        uint ap[8] = {0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u};
-        for (uint a = 0u; a < n_active; ++a) {
-            ar[a] = uniq_table[129u + u * 8u + a];
-            ap[a] = uniq_table[641u + u * 8u + a];
-        }
-        v14_moe_gate_up_lowreg(x, gate_w, gate_s, gate_b, up_w, up_s, up_b, hidden_out, expert, n_active, ar, ap, in_size, out_size, group_size, out_row, sl);
     }
 }
 
@@ -2096,25 +2113,20 @@ kernel void k_batch_moe_down(
     const uint u = tid.x;
     if (u >= uniq_table[0]) return;
     const uint expert = uniq_table[1u + u];
-    const uint n_active = uniq_table[65u + u];
+    const uint n_active = uniq_table[129u + u];
     const uint out_row = tid.y * 8u + sg * 4u;
-    if (n_active <= 4u) {
+    for (uint off = 0u; off < n_active; off += 4u) {
+        const uint chunk = min(4u, n_active - off);
         uint ap[4] = {0u, 0u, 0u, 0u};
-        for (uint a = 0u; a < n_active; ++a) {
-            ap[a] = uniq_table[641u + u * 8u + a];
+        for (uint a = 0u; a < chunk; ++a) {
+            ap[a] = uniq_table[2305u + u * 16u + off + a];
         }
-        switch (n_active) {
+        switch (chunk) {
             case 1u: v14_moe_down_n<1>(x, w, scales, biases, y, expert, ap, in_size, out_size, group_size, out_row, sl); break;
             case 2u: v14_moe_down_n<2>(x, w, scales, biases, y, expert, ap, in_size, out_size, group_size, out_row, sl); break;
             case 3u: v14_moe_down_n<3>(x, w, scales, biases, y, expert, ap, in_size, out_size, group_size, out_row, sl); break;
             default: v14_moe_down_n<4>(x, w, scales, biases, y, expert, ap, in_size, out_size, group_size, out_row, sl); break;
         }
-    } else {
-        uint ap[8] = {0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u};
-        for (uint a = 0u; a < n_active; ++a) {
-            ap[a] = uniq_table[641u + u * 8u + a];
-        }
-        v14_moe_down_lowreg(x, w, scales, biases, y, expert, n_active, ap, in_size, out_size, group_size, out_row, sl);
     }
 }
 #undef V14_SHARED_KERNEL

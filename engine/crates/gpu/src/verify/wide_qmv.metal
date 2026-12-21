@@ -164,6 +164,7 @@ METAL_FUNC void v14_qmv_wide_q4_impl(
                     bi_r[r] = 0.0f;
                 }
             }
+            #pragma unroll
             for (uint v = 0u; v < VECS; ++v) {
                 device const float4* xv4 = reinterpret_cast<device const float4*>(
                     x + size_t(v) * in_vec_size + k + sl * VPT);
@@ -332,6 +333,7 @@ METAL_FUNC void v14_qmv_wide_q8_impl(
                     bi_r[r] = 0.0f;
                 }
             }
+            #pragma unroll
             for (uint v = 0u; v < VECS; ++v) {
                 device const float4* xv4 = reinterpret_cast<device const float4*>(
                     x + size_t(v) * in_vec_size + k + sl * VPT);
@@ -409,6 +411,14 @@ V14_QMV_KERNELS(5)
 V14_QMV_KERNELS(6)
 V14_QMV_KERNELS(7)
 V14_QMV_KERNELS(8)
+V14_QMV_KERNELS(9)
+V14_QMV_KERNELS(10)
+V14_QMV_KERNELS(11)
+V14_QMV_KERNELS(12)
+V14_QMV_KERNELS(13)
+V14_QMV_KERNELS(14)
+V14_QMV_KERNELS(15)
+V14_QMV_KERNELS(16)
 #undef V14_QMV_KERNELS
 #undef V14_QMV_KERNEL_RPS
 

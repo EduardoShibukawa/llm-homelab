@@ -864,4 +864,103 @@ fn batch_engine_packed_verify_smoke() {
         seq_ms_b / pk_ms_b
     );
     assert_eq!(matches_b, 8, "Case B (B2xK4): packed must match sequential exactly on all 8 rows");
+
+    // ------------------------------------------------------------------
+    // Case C: B = 4 x K = 4 = 16 packed rows (MAX_BATCH_DECODE_ROWS=16).
+    // ------------------------------------------------------------------
+    let slots_c: Vec<u32> = vec![0, 1, 2, 3];
+    let starts_c: Vec<u32> = vec![0, 4, 8, 12];
+    let lens_c: Vec<u32> = vec![4, 4, 4, 4];
+
+    for i in 0..4 {
+        pool.import_snapshot(i, &snapshots[i]).expect("import_snapshot (warmup C)");
+    }
+    let warm_c: Vec<u32> = vec![1; 16];
+    batch
+        .step_packed_argmax(&mut pool, &slots_c, &starts_c, &lens_c, &warm_c, None)
+        .expect("warmup step_packed_argmax (C)");
+
+    for i in 0..4 {
+        pool.import_snapshot(i, &snapshots[i]).expect("import_snapshot (baseline C)");
+    }
+    let mut cur_c = first_toks.clone();
+    let mut seq_out_c: Vec<Vec<u32>> = vec![Vec::new(); 4];
+    let t_seq_c = Instant::now();
+    for _ in 0..4 {
+        let nexts = batch
+            .step_argmax(&mut pool, &slots_c, &cur_c, None)
+            .expect("baseline step_argmax (C)");
+        for i in 0..4 {
+            seq_out_c[i].push(nexts[i]);
+        }
+        cur_c = nexts;
+    }
+    let seq_ms_c = t_seq_c.elapsed().as_secs_f64() * 1000.0;
+
+    for i in 0..4 {
+        pool.import_snapshot(i, &snapshots[i]).expect("import_snapshot (packed C)");
+    }
+    let mut toks_packed_c: Vec<u32> = Vec::with_capacity(16);
+    for i in 0..4 {
+        toks_packed_c.push(first_toks[i]);
+        toks_packed_c.extend_from_slice(&seq_out_c[i][..3]);
+    }
+    let pre_pos_c: Vec<u32> = (0..4).map(|i| pool.position(i)).collect();
+    let t_pk_c = Instant::now();
+    let packed_c = batch
+        .step_packed_argmax(&mut pool, &slots_c, &starts_c, &lens_c, &toks_packed_c, None)
+        .expect("step_packed_argmax (C)");
+    let pk_ms_c = t_pk_c.elapsed().as_secs_f64() * 1000.0;
+
+    let mut matches_c = 0usize;
+    for r in 0..16 {
+        let ref_tok = seq_out_c[r / 4][r % 4];
+        if packed_c[r] == ref_tok {
+            matches_c += 1;
+        } else {
+            println!("  Case C mismatch slot={} k={}: ref={} got={}", r / 4, r % 4, ref_tok, packed_c[r]);
+        }
+    }
+    for i in 0..4 {
+        assert_eq!(
+            pool.position(i),
+            pre_pos_c[i] + 4,
+            "Case C: slot {i} position must advance by K=4"
+        );
+    }
+    let seq_agg_c = 16.0 / (seq_ms_c / 1000.0);
+    let pk_agg_c = 16.0 / (pk_ms_c / 1000.0);
+    println!(
+        "packed_B4xK4: seq={seq_ms_c:.1}ms ({seq_agg_c:.1} tok/s) packed={pk_ms_c:.1}ms ({pk_agg_c:.1} tok/s) speedup={:.2}x exact={matches_c}/16",
+        seq_ms_c / pk_ms_c
+    );
+    assert_eq!(matches_c, 16, "Case C (B4xK4): packed must match sequential exactly on all 16 rows");
+
+    // ------------------------------------------------------------------
+    // Case D: B = 4 x K = 3 = 12 packed rows (MAX_BATCH_DECODE_ROWS=16).
+    // ------------------------------------------------------------------
+    for i in 0..4 {
+        pool.import_snapshot(i, &snapshots[i]).expect("import_snapshot (D)");
+    }
+    let starts_d: Vec<u32> = vec![0, 3, 6, 9];
+    let lens_d: Vec<u32> = vec![3, 3, 3, 3];
+    let mut toks_packed_d: Vec<u32> = Vec::with_capacity(12);
+    for i in 0..4 {
+        toks_packed_d.push(first_toks[i]);
+        toks_packed_d.extend_from_slice(&seq_out_c[i][..2]);
+    }
+    let t_pk_d = Instant::now();
+    let packed_d = batch
+        .step_packed_argmax(&mut pool, &slots_c, &starts_d, &lens_d, &toks_packed_d, None)
+        .expect("step_packed_argmax (D)");
+    let pk_ms_d = t_pk_d.elapsed().as_secs_f64() * 1000.0;
+    let mut matches_d = 0usize;
+    for r in 0..12 {
+        if packed_d[r] == seq_out_c[r / 3][r % 3] {
+            matches_d += 1;
+        }
+    }
+    let pk_agg_d = 12.0 / (pk_ms_d / 1000.0);
+    println!("packed_B4xK3: packed={pk_ms_d:.1}ms ({pk_agg_d:.1} tok/s) exact={matches_d}/12");
+    assert_eq!(matches_d, 12, "Case D (B4xK3): packed must match sequential exactly on all 12 rows");
 }
