@@ -83,3 +83,15 @@
 - **Não tocar** `docs/benchmarks/ratchet.json` nem `docs/tasks/TASK-003-artifacts/compare_V12.json` (dirty pré-existente).
 - **1 processo GPU por vez** sob `lockf -k /tmp/llmh-pack.lock`, em **AC Power**.
 - Quando um worker local `pi/llmh` estiver ativo, **não** rodar benchmarks GPU em paralelo.
+
+---
+
+## 6. Como trabalhamos (fluxo & governança)
+
+- **Sessão principal (cara) = arquiteto / revisor / validador final**: planeja specs com `file:line`, evita drift, revisa diffs e roda os gates finais — **não** gasta contexto implementando tudo manualmente.
+- **Execução delegada**:
+  - Preferencial: **workers locais no `pi` + `llmh/qwen4-mtplx`** (`$0` API, 1 por vez, CPU-only, `medium`/`low` effort para slices claros) — já dogfoodando o engine e validando no `agentsview`.
+  - Paralelo / design read-only / auditoria: **`opencode-go/deepseek-v4-pro`** em arquivos disjuntos (OpenCode free bateu limite).
+- **Coordenação com a aba `OC`** (`term_25f74f7c-11eb-4d98-874f-56b666037c44`): sempre alinhar antes de parar/reiniciar `:8011` ou pegar o `lockf`.
+- **Critério de validação**: nunca promover flag/otimização sem A/B controlado no workload real (`bench_coding_agent.py` / `run_llmh.py` / `greenfield_visual.py`); sempre entender o *porquê* de cada parâmetro (não testar cegamente) e documentar inclusive o que foi rejeitado.
+- **Para a aba de refatoração (após S8)**: manter `AGENTS.md` enxuto como índice, criar skills locais (`llmh-bench`, `llmh-kernel-parity`, `llmh-pr-verify`), `CONTRIBUTING.md` (já criado) com PR checklist e anexar JSONs de benchmark via GitHub artifacts.
