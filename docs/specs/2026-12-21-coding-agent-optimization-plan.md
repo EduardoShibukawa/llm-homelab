@@ -141,7 +141,7 @@ Análise de 10 sessões reais usando `llmh` (8 no `pi`, 2 no `opencode`):
 | [ ] | **R4** | `decode_greedy` sem copiar `248K f32` logits no caminho AR/fallback (`metal_engine.rs:1998,2146`) | — | `~0.1–0.2 ms/tok` em AR/fallback |
 | [ ] | **S3** | Overhaul KV quant (`u8` assimétrico `GROUP=16`, sem dual-write, meta `kl_mean <= 0.005`) | — | — |
 | [x] | **S4a** | `BatchEngine`: política adaptativa por slot + budget `<= MAX_BATCH_DECODE_ROWS` | `fe2c0d8` | `batch_engine_smoke` **5/5 PASS**; `B=8` quente `~134 → ~145.5` (**supera `nospec` `~143`!**); `B=4` quente `~116 → 136.8` (falta S4b) |
-| [x] | **S4b** | `BatchEngine`: rollback incremental / evitar snapshot desnecessário | *pending* | `snapshot_slot_state_into` + `spec_snap_pool` (**0 alloc pós-wave 1**; `63.09 MiB/slot` = `60 MiB gdn_rec`); aguardando A/B GPU na aba `OC` |
+| [x] | **S4b** | `BatchEngine`: reusar buffers `SlotStateSnapshot` (`63.09 MiB/slot`) | `3b71564` | `batch_engine_smoke` **5/5 PASS**; `B=4` `113.4/109.3`, `B=8` `134.9/139.0` (alloc não era o gargalo — resta `memcpy` físico / GPU blit) |
 | [ ] | **S4c** | `BatchEngine`: avaliar `MAX_BATCH_DECODE_ROWS` `16 → 24/32` | — | — |
 | [ ] | **S5** | Fusão MoE stage3 (verify) — validar ROI | — | — |
 | [ ] | **S6** | Profile PLE prefill → lookahead/prefetch se stall > `5%` | — | — |
