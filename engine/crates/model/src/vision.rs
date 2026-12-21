@@ -234,6 +234,14 @@ unsafe extern "C" {
     );
 }
 
+/// CBLAS enum values shared by `linear` and `attn` (Apple Accelerate).
+#[cfg(target_os = "macos")]
+const CBLAS_ROW_MAJOR: i32 = 101;
+#[cfg(target_os = "macos")]
+const CBLAS_NO_TRANS: i32 = 111;
+#[cfg(target_os = "macos")]
+const CBLAS_TRANS: i32 = 112;
+
 /// Dense matmul `out = x @ w^T + b` where `x` is `[m, k]` and `w` is `[n, k]`.
 fn linear(x: &[f32], w: &[f32], b: Option<&[f32]>, in_dim: usize, out_dim: usize) -> Vec<f32> {
     let m = x.len() / in_dim;
@@ -241,9 +249,6 @@ fn linear(x: &[f32], w: &[f32], b: Option<&[f32]>, in_dim: usize, out_dim: usize
 
     #[cfg(target_os = "macos")]
     {
-        const CBLAS_ROW_MAJOR: i32 = 101;
-        const CBLAS_NO_TRANS: i32 = 111;
-        const CBLAS_TRANS: i32 = 112;
         if m > 0 && out_dim > 0 && in_dim > 0 {
             // SAFETY: slices have exact lengths m*in_dim, out_dim*in_dim, m*out_dim.
             unsafe {
@@ -695,46 +700,123 @@ impl VisionEncoder {
 
         let scale = 1.0 / (hd as f32).sqrt();
         let mut out_h = vec![0.0f32; h * n * hd];
-        out_h
-            .par_chunks_mut(n * hd)
-            .enumerate()
-            .for_each(|(hh, out_head)| {
+
+        #[cfg(target_os = "macos")]
+        {
+            // `scores` is allocated once and reused across heads (sequential):
+            // peak is n*n*4 B (64 MB at n=4000) instead of h copies in parallel.
+            let mut scores = vec![0.0f32; n * n];
+            for hh in 0..h {
                 let qh = &q[hh * n * hd..(hh + 1) * n * hd];
                 let kh = &k[hh * n * hd..(hh + 1) * n * hd];
                 let vh = &v[hh * n * hd..(hh + 1) * n * hd];
-                let mut scores = vec![0.0f32; n];
-                for i in 0..n {
-                    let qi = &qh[i * hd..(i + 1) * hd];
-                    let mut maxs = f32::NEG_INFINITY;
-                    for j in 0..n {
-                        let kj = &kh[j * hd..(j + 1) * hd];
-                        let mut dot = 0.0f32;
-                        for d in 0..hd {
-                            dot += qi[d] * kj[d];
-                        }
-                        let s = dot * scale;
-                        scores[j] = s;
-                        if s > maxs {
-                            maxs = s;
-                        }
-                    }
+                if n == 0 || hd == 0 {
+                    continue;
+                }
+                // scores[n, n] = (qh[n, hd] @ kh[n, hd]^T) * scale
+                // SAFETY: qh/kh/scores have exact lengths n*hd, n*hd, n*n; row-major
+                // leading dimensions hd, hd, n match the slice layouts.
+                unsafe {
+                    cblas_sgemm(
+                        CBLAS_ROW_MAJOR,
+                        CBLAS_NO_TRANS,
+                        CBLAS_TRANS,
+                        n as i32,
+                        n as i32,
+                        hd as i32,
+                        scale,
+                        qh.as_ptr(),
+                        hd as i32,
+                        kh.as_ptr(),
+                        hd as i32,
+                        0.0,
+                        scores.as_mut_ptr(),
+                        n as i32,
+                    );
+                }
+                // Stable softmax per row of scores.
+                scores.par_chunks_mut(n).for_each(|row| {
+                    let maxs = row
+                        .iter()
+                        .fold(f32::NEG_INFINITY, |acc, &v| if v > acc { v } else { acc });
                     let mut sum = 0.0f32;
-                    for s in &mut scores {
+                    for s in row.iter_mut() {
                         *s = (*s - maxs).exp();
                         sum += *s;
                     }
                     let inv = 1.0 / sum;
-                    let oi = &mut out_head[i * hd..(i + 1) * hd];
-                    oi.fill(0.0);
-                    for j in 0..n {
-                        let p = scores[j] * inv;
-                        let vj = &vh[j * hd..(j + 1) * hd];
-                        for d in 0..hd {
-                            oi[d] += p * vj[d];
+                    for s in row.iter_mut() {
+                        *s *= inv;
+                    }
+                });
+                // out_head[n, hd] = scores[n, n] @ vh[n, hd]
+                let out_head = &mut out_h[hh * n * hd..(hh + 1) * n * hd];
+                // SAFETY: scores/vh/out_head have exact lengths n*n, n*hd, n*hd;
+                // row-major leading dimensions n, hd, hd match the slice layouts.
+                unsafe {
+                    cblas_sgemm(
+                        CBLAS_ROW_MAJOR,
+                        CBLAS_NO_TRANS,
+                        CBLAS_NO_TRANS,
+                        n as i32,
+                        hd as i32,
+                        n as i32,
+                        1.0,
+                        scores.as_ptr(),
+                        n as i32,
+                        vh.as_ptr(),
+                        hd as i32,
+                        0.0,
+                        out_head.as_mut_ptr(),
+                        hd as i32,
+                    );
+                }
+            }
+        }
+
+        #[cfg(not(target_os = "macos"))]
+        {
+            out_h
+                .par_chunks_mut(n * hd)
+                .enumerate()
+                .for_each(|(hh, out_head)| {
+                    let qh = &q[hh * n * hd..(hh + 1) * n * hd];
+                    let kh = &k[hh * n * hd..(hh + 1) * n * hd];
+                    let vh = &v[hh * n * hd..(hh + 1) * n * hd];
+                    let mut scores = vec![0.0f32; n];
+                    for i in 0..n {
+                        let qi = &qh[i * hd..(i + 1) * hd];
+                        let mut maxs = f32::NEG_INFINITY;
+                        for j in 0..n {
+                            let kj = &kh[j * hd..(j + 1) * hd];
+                            let mut dot = 0.0f32;
+                            for d in 0..hd {
+                                dot += qi[d] * kj[d];
+                            }
+                            let s = dot * scale;
+                            scores[j] = s;
+                            if s > maxs {
+                                maxs = s;
+                            }
+                        }
+                        let mut sum = 0.0f32;
+                        for s in &mut scores {
+                            *s = (*s - maxs).exp();
+                            sum += *s;
+                        }
+                        let inv = 1.0 / sum;
+                        let oi = &mut out_head[i * hd..(i + 1) * hd];
+                        oi.fill(0.0);
+                        for j in 0..n {
+                            let p = scores[j] * inv;
+                            let vj = &vh[j * hd..(j + 1) * hd];
+                            for d in 0..hd {
+                                oi[d] += p * vj[d];
+                            }
                         }
                     }
-                }
-            });
+                });
+        }
 
         // Transpose back to `[n, dim]`.
         let mut merged = vec![0.0f32; n * dim];
@@ -1147,5 +1229,184 @@ mod tests {
         assert!(x[1].abs() < 1e-6);
         assert!((x[2] - 0.841_344_7).abs() < 1e-4);
         assert!((x[3] - 2.995_950_5).abs() < 1e-4);
+    }
+
+    /// Scalar reference for `VisionEncoder::attn` (no BLAS): scalar qkv matmul,
+    /// head-major RoPE, scalar dot-product attention, scalar output projection.
+    fn attn_scalar_oracle(
+        enc: &VisionEncoder,
+        blk: &VisionBlock,
+        x: &[f32],
+        n: usize,
+        rope_cos: &[f32],
+        rope_sin: &[f32],
+    ) -> Vec<f32> {
+        let h = enc.cfg.num_heads;
+        let hd = enc.cfg.head_dim();
+        let dim = enc.cfg.hidden_size;
+        let scale = 1.0 / (hd as f32).sqrt();
+
+        // Scalar qkv: qkv[i, o] = dot(qkv_w[o, :], x[i, :]) + qkv_b[o].
+        let mut qkv = vec![0.0f32; n * dim * 3];
+        for i in 0..n {
+            for o in 0..dim * 3 {
+                let mut acc = blk.qkv_b[o];
+                for k in 0..dim {
+                    acc += blk.qkv_w[o * dim + k] * x[i * dim + k];
+                }
+                qkv[i * dim * 3 + o] = acc;
+            }
+        }
+
+        // Head-major layout `[h, n, hd]` with 2D axial RoPE on Q and K.
+        let mut q = vec![0.0f32; h * n * hd];
+        let mut k = vec![0.0f32; h * n * hd];
+        let mut v = vec![0.0f32; h * n * hd];
+        for i in 0..n {
+            let src_base = i * dim * 3;
+            let rope_base = i * hd;
+            let rc = &rope_cos[rope_base..rope_base + hd];
+            let rs = &rope_sin[rope_base..rope_base + hd];
+            for hh in 0..h {
+                let dst = (hh * n + i) * hd;
+                q[dst..dst + hd].copy_from_slice(&qkv[src_base + hh * hd..src_base + (hh + 1) * hd]);
+                k[dst..dst + hd]
+                    .copy_from_slice(&qkv[src_base + dim + hh * hd..src_base + dim + (hh + 1) * hd]);
+                v[dst..dst + hd].copy_from_slice(
+                    &qkv[src_base + dim * 2 + hh * hd..src_base + dim * 2 + (hh + 1) * hd],
+                );
+                apply_rope_vec(&mut q[dst..dst + hd], rc, rs);
+                apply_rope_vec(&mut k[dst..dst + hd], rc, rs);
+            }
+        }
+
+        // Scalar attention per head.
+        let mut out_h = vec![0.0f32; h * n * hd];
+        for hh in 0..h {
+            let qh = &q[hh * n * hd..(hh + 1) * n * hd];
+            let kh = &k[hh * n * hd..(hh + 1) * n * hd];
+            let vh = &v[hh * n * hd..(hh + 1) * n * hd];
+            let out_head = &mut out_h[hh * n * hd..(hh + 1) * n * hd];
+            for i in 0..n {
+                let qi = &qh[i * hd..(i + 1) * hd];
+                let mut scores = vec![0.0f32; n];
+                let mut maxs = f32::NEG_INFINITY;
+                for j in 0..n {
+                    let kj = &kh[j * hd..(j + 1) * hd];
+                    let mut dot = 0.0f32;
+                    for d in 0..hd {
+                        dot += qi[d] * kj[d];
+                    }
+                    let s = dot * scale;
+                    scores[j] = s;
+                    if s > maxs {
+                        maxs = s;
+                    }
+                }
+                let mut sum = 0.0f32;
+                for s in scores.iter_mut() {
+                    *s = (*s - maxs).exp();
+                    sum += *s;
+                }
+                let inv = 1.0 / sum;
+                let oi = &mut out_head[i * hd..(i + 1) * hd];
+                oi.fill(0.0);
+                for j in 0..n {
+                    let p = scores[j] * inv;
+                    let vj = &vh[j * hd..(j + 1) * hd];
+                    for d in 0..hd {
+                        oi[d] += p * vj[d];
+                    }
+                }
+            }
+        }
+
+        // Transpose back to `[n, dim]`.
+        let mut merged = vec![0.0f32; n * dim];
+        for i in 0..n {
+            for hh in 0..h {
+                let src = (hh * n + i) * hd;
+                let dst = i * dim + hh * hd;
+                merged[dst..dst + hd].copy_from_slice(&out_h[src..src + hd]);
+            }
+        }
+
+        // Scalar output projection: out[i, o] = dot(proj_w[o, :], merged[i, :]) + proj_b[o].
+        let mut out = vec![0.0f32; n * dim];
+        for i in 0..n {
+            for o in 0..dim {
+                let mut acc = blk.proj_b[o];
+                for k in 0..dim {
+                    acc += blk.proj_w[o * dim + k] * merged[i * dim + k];
+                }
+                out[i * dim + o] = acc;
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn attn_matches_scalar_oracle() {
+        let h = 2usize;
+        let hd = 8usize;
+        let n = 17usize;
+        let dim = h * hd; // 16
+        let det = |i: usize| (i as f32 * 0.37).sin() * 0.5;
+        let cfg = VisionConfig {
+            hidden_size: dim,
+            intermediate_size: 32,
+            depth: 1,
+            num_heads: h,
+            patch_size: 2,
+            temporal_patch_size: 2,
+            in_channels: 3,
+            spatial_merge_size: 2,
+            out_hidden_size: 8,
+            num_position_embeddings: 4,
+            rope_theta: 10_000.0,
+        };
+        let make_blk = || VisionBlock {
+            norm1_w: vec![1.0; dim],
+            norm1_b: vec![0.0; dim],
+            norm2_w: vec![1.0; dim],
+            norm2_b: vec![0.0; dim],
+            qkv_w: (0..dim * 3 * dim).map(|i| det(i + 1)).collect(),
+            qkv_b: (0..dim * 3).map(|i| det(i + 7919)).collect(),
+            proj_w: (0..dim * dim).map(|i| det(i + 104_729)).collect(),
+            proj_b: (0..dim).map(|i| det(i + 154_853)).collect(),
+            fc1_w: vec![0.0; 32 * dim],
+            fc1_b: vec![0.0; 32],
+            fc2_w: vec![0.0; dim * 32],
+            fc2_b: vec![0.0; dim],
+        };
+        let blk = make_blk();
+        let enc = VisionEncoder {
+            cfg: cfg.clone(),
+            patch_embed_weight: vec![0.0; dim * 24],
+            patch_embed_bias: vec![0.0; dim],
+            pos_embed: vec![0.0; 4 * dim],
+            blocks: vec![make_blk()],
+            merger_norm_w: vec![1.0; dim],
+            merger_norm_b: vec![0.0; dim],
+            merger_fc1_w: vec![0.0; 1],
+            merger_fc1_b: vec![0.0; 1],
+            merger_fc2_w: vec![0.0; 1],
+            merger_fc2_b: vec![0.0; 1],
+        };
+        let x: Vec<f32> = (0..n * dim).map(|i| det(i + 31_337)).collect();
+        // Deterministic RoPE tables of length n*hd (any values; both paths share
+        // the scalar `apply_rope_vec`, so parity isolates the matmul path).
+        let rope_cos: Vec<f32> = (0..n * hd).map(|i| det(i + 65_537)).collect();
+        let rope_sin: Vec<f32> = (0..n * hd).map(|i| det(i + 983_171)).collect();
+
+        let got = enc.attn(&x, &blk, n, &rope_cos, &rope_sin);
+        let want = attn_scalar_oracle(&enc, &blk, &x, n, &rope_cos, &rope_sin);
+        assert_eq!(got.len(), want.len());
+        let max_abs = got
+            .iter()
+            .zip(want.iter())
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0f32, f32::max);
+        assert!(max_abs <= 1e-5, "attn vs scalar oracle max_abs = {max_abs}");
     }
 }
