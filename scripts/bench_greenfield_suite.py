@@ -568,7 +568,13 @@ def text_judge(base: str, model: str, code_text: str, task: dict, det_ver: dict)
         return {"ok": False, "wall_s": round(time.perf_counter() - t0, 2), "error": str(e)}
     dt = time.perf_counter() - t0
     raw = (((obj.get("choices") or [{}])[0].get("message") or {}).get("content")) or ""
-    parsed = _parse_json_obj(raw)
+    m = re.search(r"\{.*\}", raw, re.DOTALL)
+    parsed = None
+    if m:
+        try:
+            parsed = json.loads(m.group(0))
+        except Exception:
+            parsed = None
     ok = isinstance(parsed, dict) and isinstance(parsed.get("pass"), bool)
     return {
         "ok": ok,
