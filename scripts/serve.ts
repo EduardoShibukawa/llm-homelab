@@ -120,18 +120,33 @@ async function stop(): Promise<number> {
   if (existsSync(SERVE_PID)) {
     const pid = Number.parseInt(readFileSync(SERVE_PID, "utf8").trim(), 10);
     if (Number.isFinite(pid) && pid > 0) {
+      // Kill the entire detached process group (lockf + child `serve`)
       try {
-        process.kill(pid);
+        process.kill(-pid, "SIGTERM");
       } catch {
-        // already gone — the pkill fallback below covers stragglers
+        try {
+          process.kill(pid, "SIGTERM");
+        } catch {
+          // already gone — the pkill fallback below covers stragglers
+        }
       }
     }
     unlinkSync(SERVE_PID);
   }
-  Bun.spawnSync(["pkill", "-f", "target/release/serve --model"], {
+  Bun.spawnSync(["pkill", "-TERM", "-f", "target/release/serve --model"], {
     stdout: "ignore",
     stderr: "ignore",
   });
+  for (let i = 0; i < 6; i++) {
+    const check = Bun.spawnSync(["pgrep", "-x", "serve"], { stdout: "ignore", stderr: "ignore" });
+    if (check.exitCode !== 0) break;
+    await Bun.sleep(500);
+  }
+  // Force-kill any stuck Metal worker so it cannot leak ~20GB unified memory as an orphan
+  const lingering = Bun.spawnSync(["pgrep", "-x", "serve"], { stdout: "ignore", stderr: "ignore" });
+  if (lingering.exitCode === 0) {
+    Bun.spawnSync(["pkill", "-9", "-x", "serve"], { stdout: "ignore", stderr: "ignore" });
+  }
   console.log("serve stopped");
   return 0;
 }
