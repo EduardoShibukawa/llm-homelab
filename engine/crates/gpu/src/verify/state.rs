@@ -87,13 +87,12 @@ fn verify_dense_forced() -> bool {
     crate::config::verify_dense()
 }
 
-/// S9 (opt-in A/B): `LLMH_VERIFY_GDN_FUSE=1` funde
+/// S9 (default ON; kill-switch `LLMH_VERIFY_GDN_FUSE=0`): funde
 /// `k_verify_gdn_recurrence_ckpt` + `k_verify_gdn_norm_gate` em um único
 /// dispatch `k_verify_gdn_recurrence_norm_gate` (bit-exato, ver
-/// `synthetic_gdn_rec_norm_gate_matches_separate`). Default OFF: o par
-/// separado continua intacto.
+/// `synthetic_gdn_rec_norm_gate_matches_separate`; A/B 3/3 +1.4%..+1.9%).
 fn verify_gdn_fuse_enabled() -> bool {
-    std::env::var("LLMH_VERIFY_GDN_FUSE").as_deref() == Ok("1")
+    std::env::var("LLMH_VERIFY_GDN_FUSE").as_deref() != Ok("0")
 }
 
 /// IDXg: scratch do indexer no verify esparso (`[MAX_VERIFY_ROWS, ...]`).
