@@ -415,6 +415,31 @@ impl TokenPolicy for ThinkingTokenPolicy<'_> {
         self.processor.observe(token);
         Ok(token)
     }
+
+    fn topk_verify_k(&self) -> Option<usize> {
+        if self.processor.may_apply_within(gpu::spec::MAX_MTP_DEPTH + 1) {
+            None
+        } else {
+            self.inner.topk_verify_k()
+        }
+    }
+
+    fn verify_draft_topk(
+        &mut self,
+        topk: &[(u32, f32)],
+        draft_token: u32,
+        draft_probs: Option<&[f64]>,
+    ) -> Result<VerifyStepOutcome> {
+        let outcome = self.inner.verify_draft_topk(topk, draft_token, draft_probs)?;
+        self.processor.observe(outcome.token);
+        Ok(outcome)
+    }
+
+    fn sample_bonus_topk(&mut self, topk: &[(u32, f32)]) -> Result<u32> {
+        let token = self.inner.sample_bonus_topk(topk)?;
+        self.processor.observe(token);
+        Ok(token)
+    }
 }
 
 struct ThinkingSpecCore {
