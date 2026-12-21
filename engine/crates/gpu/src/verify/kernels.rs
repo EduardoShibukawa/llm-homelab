@@ -635,14 +635,14 @@ mod tests {
         let mut beta = a.alloc_f32(HEADS_ELEMS)?;
         let mut z = a.alloc_f32(VALUE_ELEMS)?;
         let mut state0 = a.alloc_f32(GDN_REC_STATE_LEN)?;
-        let mut ckpt0 = a.alloc_f32(GDN_CHECKPOINT_LEN)?;
+        let mut ckpt0 = a.alloc_f32(ROWS * GDN_CHECKPOINT_LEN)?;
         let gated_a = a.alloc_f32(VALUE_ELEMS)?;
         let gated_b = a.alloc_f32(VALUE_ELEMS)?;
         let y_a = a.alloc_f32(VALUE_ELEMS)?;
         let mut state_a = a.alloc_f32(GDN_REC_STATE_LEN)?;
         let mut state_b = a.alloc_f32(GDN_REC_STATE_LEN)?;
-        let mut ckpt_a = a.alloc_f32(GDN_CHECKPOINT_LEN)?;
-        let mut ckpt_b = a.alloc_f32(GDN_CHECKPOINT_LEN)?;
+        let mut ckpt_a = a.alloc_f32(ROWS * GDN_CHECKPOINT_LEN)?;
+        let mut ckpt_b = a.alloc_f32(ROWS * GDN_CHECKPOINT_LEN)?;
         let mut norm_w = a.alloc(NORM_W_WORDS, crate::arena::ElementType::U32)?;
 
         let mut seed = 0x1234_5678u32;
@@ -750,8 +750,12 @@ mod tests {
             let dg = max_abs(&gated_a.as_f32()[..VALUE_ELEMS], &gated_b.as_f32()[..VALUE_ELEMS]);
             let ds =
                 max_abs(&state_a.as_f32()[..GDN_REC_STATE_LEN], &state_b.as_f32()[..GDN_REC_STATE_LEN]);
-            let dc =
-                max_abs(&ckpt_a.as_f32()[..GDN_CHECKPOINT_LEN], &ckpt_b.as_f32()[..GDN_CHECKPOINT_LEN]);
+            let ckpt_start = if keep == 0 { GDN_CHECKPOINT_LEN } else { 0 };
+            let ckpt_end = ROWS * GDN_CHECKPOINT_LEN;
+            let dc = max_abs(
+                &ckpt_a.as_f32()[ckpt_start..ckpt_end],
+                &ckpt_b.as_f32()[ckpt_start..ckpt_end],
+            );
             assert_eq!(dg, 0.0, "keep_slot0={keep}: gated_out diverged by {dg}");
             assert_eq!(ds, 0.0, "keep_slot0={keep}: state diverged by {ds}");
             assert_eq!(dc, 0.0, "keep_slot0={keep}: ckpt diverged by {dc}");
