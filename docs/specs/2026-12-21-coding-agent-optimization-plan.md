@@ -134,7 +134,7 @@ Análise de 10 sessões reais usando `llmh` (8 no `pi`, 2 no `opencode`):
 | [x] | **S0a** | Emitir `prompt_tokens_details.cached_tokens` no `serve` | `6f0b8ad` | `server --lib` 16/16 PASS; omite quando `0`, emite quando `> 0` |
 | [x] | **S0b** | Criar `scripts/bench_coding_agent.py` e rodar **baseline real** | `eee3ba9` | `8K→17K`: T1 `9.97s/103.2`, quente `1.03–1.27s/91.6–108.0` (hit `91.9–94.4%`); `32K→44K`: T1 `42.93s/84.4`, quente `1.42–1.82s/80.3–86.5` (hit `97.7%`, swap `0.0MB`) |
 | [x] | **S1** | Fusão GDN `norm + gate + out_proj` (verify & batch) | *no-go* | **Rejeitado no design (`ctx_8a1080ccfa94`)**: `out_proj` é `q8/g64 [2048,4096]` (512 TGs); fundir força `64×–512×` recompute ou `32–128 KB` staging; tentativa M=1 anterior (`k_fused_gdn_out`) já regrediu `+0.635 ms/tok` |
-| [ ] | **S2** | Fusão Q/K `RMSNorm + partial RoPE` (verify & batch QSA) | — | — |
+| [x] | **S2** | Fusão Q/K `RMSNorm + partial RoPE` (verify & batch QSA) | *pending* | `v7_qsa` T0 **bit-exact** (`ulp=0`, 6/6); `32K→44K` quente: TTFT `1.42–1.82s → 1.23–1.44s`, decode `80.3–86.5 → 96.5–113.0 tok/s` |
 | [ ] | **S3** | Overhaul KV quant (`u8` assimétrico `GROUP=16`, sem dual-write, meta `kl_mean <= 0.005`) | — | — |
 | [ ] | **S4a** | `BatchEngine`: política adaptativa por slot + budget `<= MAX_BATCH_DECODE_ROWS` | — | — |
 | [ ] | **S4b** | `BatchEngine`: rollback incremental / evitar snapshot desnecessário | — | — |

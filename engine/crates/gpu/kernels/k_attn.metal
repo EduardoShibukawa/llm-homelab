@@ -208,6 +208,77 @@ kernel void k_rope_partial(
     }
 }
 
+// ------------------------------------------- RMSNorm + RoPE parcial fundidos
+
+/// `RMSNorm` (peso BF16) seguido de `RoPE` parcial num único dispatch, **bit a
+/// bit** igual a `k_rms_norm_row` (grupo 256, 2 simdgroups) seguido de
+/// `k_rope_partial`: mesma ordem de soma (`float4` contíguo por thread, 4
+/// `fma`, `simd_sum`, `tree[2]`), mesmo inverso (`1 / sqrt`, não `rsqrt`) e as
+/// mesmas fronteiras de arredondamento BF16.
+///
+/// Uma threadgroup por (linha, cabeça), 64 threads (2 simdgroups), 4 dims por
+/// thread. As 64 primeiras dims são normalizadas, guardadas em `rope_sh[64]` e
+/// rotacionadas por `sgid == 0` (uma lane por frequência: `original * cos +
+/// rotated * sin`, com `rotated = -x[dim+32]` nas dims 0..31). As 192 dims
+/// restantes recebem só a norma, intactas.
+kernel void k_norm_rope_partial(
+    device const float* x [[buffer(0)]],
+    device const uint32_t* weight [[buffer(1)]],
+    device float* y [[buffer(2)]],
+    device const float* tables [[buffer(3)]],
+    constant uint& heads [[buffer(4)]],
+    constant float& eps [[buffer(5)]],
+    uint gid [[threadgroup_position_in_grid]],
+    uint tid [[thread_position_in_threadgroup]],
+    uint sgid [[simdgroup_index_in_threadgroup]],
+    uint lane [[thread_index_in_simdgroup]]) {
+    threadgroup float tree[2];
+    threadgroup float rope_sh[QSA_ROTARY_DIM];
+
+    const uint row = gid / heads;
+    const uint base = gid * QSA_HEAD_DIM;
+    const uint start = tid * 4u;
+    const float4 xv = *reinterpret_cast<device const float4*>(x + base + start);
+
+    float acc = 0.0f;
+    acc = fma(xv.x, xv.x, acc);
+    acc = fma(xv.y, xv.y, acc);
+    acc = fma(xv.z, xv.z, acc);
+    acc = fma(xv.w, xv.w, acc);
+    const float partial = simd_sum(acc);
+    if (lane == 0u) tree[sgid] = partial;
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    const float inv = 1.0f / sqrt((tree[0] + tree[1]) / (float)QSA_HEAD_DIM + eps);
+
+    const float n0 = attn_round_to_bf16(attn_round_to_bf16(xv.x * inv) * attn_bf16_at(weight, start + 0u));
+    const float n1 = attn_round_to_bf16(attn_round_to_bf16(xv.y * inv) * attn_bf16_at(weight, start + 1u));
+    const float n2 = attn_round_to_bf16(attn_round_to_bf16(xv.z * inv) * attn_bf16_at(weight, start + 2u));
+    const float n3 = attn_round_to_bf16(attn_round_to_bf16(xv.w * inv) * attn_bf16_at(weight, start + 3u));
+
+    if (start < QSA_ROTARY_DIM) {
+        rope_sh[start + 0u] = n0;
+        rope_sh[start + 1u] = n1;
+        rope_sh[start + 2u] = n2;
+        rope_sh[start + 3u] = n3;
+    } else {
+        *reinterpret_cast<device float4*>(y + base + start) = float4(n0, n1, n2, n3);
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+
+    if (sgid == 0u) {
+        device const float* cos_row = tables + row * QSA_ROTARY_DIM;
+        device const float* sin_row = cos_row + QSA_ROTARY_DIM / 2u;
+        const uint dim = lane;
+        const uint partner = lane + QSA_ROTARY_DIM / 2u;
+        const float c = cos_row[lane];
+        const float s = sin_row[lane];
+        const float original = rope_sh[dim];
+        const float rotated = -rope_sh[partner];
+        y[base + dim] = attn_round_to_bf16(original * c + rotated * s);
+        y[base + partner] = attn_round_to_bf16(rope_sh[partner] * c + rope_sh[dim] * s);
+    }
+}
+
 // ------------------------------------------------------------- cache de KV
 
 /// `KvCache::append` (`kvcache.rs:96`): grava `rows` linhas `[rows, kv_heads,

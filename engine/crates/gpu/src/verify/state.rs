@@ -206,11 +206,9 @@ impl VerifyState {
         // QSA scratch
         let qsa_q_proj = arena.alloc_f32(cap * QSA_HEADS * QSA_Q_STREAM)?;
         let qsa_q_raw = arena.alloc_f32(cap * QSA_HEADS * QSA_HEAD_DIM)?;
-        let qsa_q_norm = arena.alloc_f32(cap * QSA_HEADS * QSA_HEAD_DIM)?;
         let qsa_q_post = arena.alloc_f32(cap * QSA_HEADS * QSA_HEAD_DIM)?;
         let qsa_gate = arena.alloc_f32(cap * QSA_HEADS * QSA_HEAD_DIM)?;
         let qsa_k_raw = arena.alloc_f32(cap * QSA_KV_HEADS * QSA_HEAD_DIM)?;
-        let qsa_k_norm = arena.alloc_f32(cap * QSA_KV_HEADS * QSA_HEAD_DIM)?;
         let qsa_k_post = arena.alloc_f32(cap * QSA_KV_HEADS * QSA_HEAD_DIM)?;
         let qsa_v = arena.alloc_f32(cap * QSA_KV_HEADS * QSA_HEAD_DIM)?;
         let qsa_att = arena.alloc_f32(cap * QSA_HEADS * QSA_HEAD_DIM)?;
@@ -355,11 +353,9 @@ impl VerifyState {
 
             let qsa_qp_v = sub_f32(&qsa_q_proj, rows * QSA_HEADS * QSA_Q_STREAM)?;
             let qsa_qr_v = sub_f32(&qsa_q_raw, rows * QSA_HEADS * QSA_HEAD_DIM)?;
-            let qsa_qn_v = sub_f32(&qsa_q_norm, rows * QSA_HEADS * QSA_HEAD_DIM)?;
             let qsa_qpost_v = sub_f32(&qsa_q_post, rows * QSA_HEADS * QSA_HEAD_DIM)?;
             let qsa_gate_v = sub_f32(&qsa_gate, rows * QSA_HEADS * QSA_HEAD_DIM)?;
             let qsa_kr_v = sub_f32(&qsa_k_raw, rows * QSA_KV_HEADS * QSA_HEAD_DIM)?;
-            let qsa_kn_v = sub_f32(&qsa_k_norm, rows * QSA_KV_HEADS * QSA_HEAD_DIM)?;
             let qsa_kpost_v = sub_f32(&qsa_k_post, rows * QSA_KV_HEADS * QSA_HEAD_DIM)?;
             let qsa_v_v = sub_f32(&qsa_v, rows * QSA_KV_HEADS * QSA_HEAD_DIM)?;
             let qsa_att_v = sub_f32(&qsa_att, rows * QSA_HEADS * QSA_HEAD_DIM)?;
@@ -553,24 +549,24 @@ impl VerifyState {
                         dispatch_qmv_wide(&mut cap_rec, &qw.v_proj, &hc_mixed_v, &qsa_v_v, rows)?;
 
                         k_attn::split_q_gate(&mut cap_rec, &qsa_qp_v, &qsa_qr_v, &qsa_gate_v, QSA_HEADS)?;
-                        k_elem::rms_norm_row(
+                        k_attn::norm_rope_partial(
                             &mut cap_rec,
                             &qsa_qr_v,
-                            Some(&qw.q_norm),
-                            &qsa_qn_v,
-                            QSA_HEAD_DIM,
+                            &qw.q_norm,
+                            &qsa_qpost_v,
+                            &rope_view,
+                            QSA_HEADS,
                             RMS_NORM_EPS,
                         )?;
-                        k_attn::rope_partial(&mut cap_rec, &qsa_qn_v, &qsa_qpost_v, &rope_view, QSA_HEADS)?;
-                        k_elem::rms_norm_row(
+                        k_attn::norm_rope_partial(
                             &mut cap_rec,
                             &qsa_kr_v,
-                            Some(&qw.k_norm),
-                            &qsa_kn_v,
-                            QSA_HEAD_DIM,
+                            &qw.k_norm,
+                            &qsa_kpost_v,
+                            &rope_view,
+                            QSA_KV_HEADS,
                             RMS_NORM_EPS,
                         )?;
-                        k_attn::rope_partial(&mut cap_rec, &qsa_kn_v, &qsa_kpost_v, &rope_view, QSA_KV_HEADS)?;
 
                         // KV append (token0 patched at runtime via ScheduledPlan::patch_position)
                         let kv_pairs = (rows * QSA_KV_HEADS * QSA_HEAD_DIM) / 2;

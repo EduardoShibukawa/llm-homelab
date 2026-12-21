@@ -57,19 +57,20 @@ use gpu::harness::{
 };
 use gpu::k_attn::{
     self, DEFAULT_KV_CAP, KvCacheGpu, QSA_HEADS, QSA_HEAD_DIM, QSA_KV_HEADS, SDPA_2PASS_BLOCKS,
-    SdpaArgs, TwoPassScratch, UnfusedArgs, qsa_output_gate, rope_partial, sdpa_unfused,
-    sdpa_vector, sdpa_vector_2pass, split_q_gate,
+    SdpaArgs, TwoPassScratch, UnfusedArgs, norm_rope_partial, qsa_output_gate, rope_partial,
+    sdpa_unfused, sdpa_vector, sdpa_vector_2pass, split_q_gate,
 };
 use gpu::k_elem::RMS_NORM_EPS;
-use gpu::pack::GpuPack;
+use gpu::pack::{GpuPack, GpuTensor};
 use harness_io::npy::read_npy_f32;
-use loader::Pack;
+use loader::{DType, Pack};
 use model::kvcache::KvCache;
 use model::mlx_emu::attn;
 use model::mlx_emu::emu;
 use model::mlx_emu::qk;
 use model::precision::{Precision, round_bf16};
 use model::qsa::{self, ATTENTION_SCALE, HEAD_DIM, HIDDEN_SIZE, NUM_HEADS, NUM_KV_HEADS, Qsa};
+use objc2::Message;
 use objc2_metal::MTLDevice;
 use serde::{Deserialize, Serialize};
 
@@ -877,6 +878,85 @@ fn synthetic_cases(ctx: &MetalContext, checker: &mut Checker) -> Result<()> {
                 "rope_partial sintético peior caso: mismatch_frac={:.3e}, ulp={}",
                 first.mismatch_frac, first.max_ulp_bf16
             ));
+        }
+    }
+
+    // ------------------------------------------------- RMSNorm + RoPE fundidos
+    {
+        // S2: `k_norm_rope_partial` × `k_rms_norm_row` + `k_rope_partial` (T0,
+        // bit a bit). O peso BF16 sintético vive numa view da arena.
+        let elem_pipelines = gpu::k_elem::pipeline_cache(ctx)?;
+        let mut elem_recorder = Recorder::new(ctx, &elem_pipelines);
+        let weight_values: Vec<f32> = synthetic_heads(1, 0x0e0f_1171)[..QSA_HEAD_DIM].to_vec();
+        let weight_bytes: Vec<u8> = weight_values
+            .iter()
+            .flat_map(|value| bf16_bits(*value).to_le_bytes())
+            .collect();
+        let mut weight_view = arena.alloc_bf16(QSA_HEAD_DIM)?;
+        weight_view.as_bytes_mut()[..weight_bytes.len()].copy_from_slice(&weight_bytes);
+        let weight = GpuTensor::detached(
+            "q_norm.synthetic",
+            "arena",
+            weight_view.buffer().retain(),
+            weight_view.offset(),
+            vec![QSA_HEAD_DIM],
+            DType::BF16,
+        );
+        let positions = [0usize, 1, 37, 156, 1024, 2047];
+        for &pos0 in &positions {
+            let rows = 2usize;
+            let heads = QSA_HEADS;
+            let x = synthetic_heads(rows * heads, 0x40ae_1170);
+            let mut x_view = arena.alloc_f32(x.len())?;
+            x_view.fill_f32(&x);
+            let row_positions: Vec<usize> = (pos0..pos0 + rows).collect();
+            let tables = k_attn::rope_tables_rows(&row_positions);
+            let mut tables_view = arena.alloc_f32(tables.len())?;
+            tables_view.fill_f32(&tables);
+
+            // Referência não fundida: k_rms_norm_row (grupo 256) + k_rope_partial.
+            let normed_view = arena.alloc_f32(x.len())?;
+            elem_recorder.begin_step()?;
+            gpu::k_elem::rms_norm_row(
+                &mut elem_recorder,
+                &x_view,
+                Some(&weight),
+                &normed_view,
+                QSA_HEAD_DIM,
+                RMS_NORM_EPS,
+            )?;
+            elem_recorder.commit_and_wait()?;
+            let mut ref_view = arena.alloc_f32(x.len())?;
+            recorder.begin_step()?;
+            rope_partial(&mut recorder, &normed_view, &mut ref_view, &tables_view, heads)?;
+            recorder.commit_and_wait()?;
+
+            let mut fused_view = arena.alloc_f32(x.len())?;
+            let us = timed(&mut recorder, 1, 5, |rec| {
+                norm_rope_partial(
+                    rec,
+                    &x_view,
+                    &weight,
+                    &mut fused_view,
+                    &tables_view,
+                    heads,
+                    RMS_NORM_EPS,
+                )
+            })?;
+            let fused_bytes = (x.len() * 4 * 2) as u64;
+            let det = deterministic(&mut recorder, &fused_view, x.len() * 4, |rec, out| {
+                norm_rope_partial(rec, &x_view, &weight, out, &tables_view, heads, RMS_NORM_EPS)
+            })?;
+            checker.record(
+                "norm_rope_partial",
+                EXACT_TIER,
+                &format!("sintético pos0={pos0} [{rows},{heads},256] × rms+rope"),
+                ref_view.as_f32(),
+                fused_view.as_f32(),
+                us,
+                fused_bytes,
+                det,
+            );
         }
     }
 

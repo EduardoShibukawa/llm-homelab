@@ -49,6 +49,8 @@ pub const KERNEL_SOURCE: &str = include_str!("../kernels/k_attn.metal");
 
 pub const KERNEL_SPLIT_Q_GATE: &str = "k_split_q_gate";
 pub const KERNEL_ROPE_PARTIAL: &str = "k_rope_partial";
+/// `RMSNorm` (peso BF16) + `RoPE` parcial fundidos num dispatch (S2).
+pub const KERNEL_NORM_ROPE_PARTIAL: &str = "k_norm_rope_partial";
 pub const KERNEL_KV_APPEND: &str = "k_kv_append";
 pub const KERNEL_SDPA_VECTOR: &str = "k_sdpa_vector";
 /// int8 KV (audit #5): apenso contíguo e SDPA densa de token único sobre
@@ -102,6 +104,8 @@ pub const SDPA_2PASS_BLOCKS: usize = 256;
 pub const SDPA_THREADS: usize = 32;
 /// Threads por threadgroup do `k_sdpa_vector` (1-pass) e `k_sdpa_vector_2pass_2` (8 simdgroups).
 pub const SDPA_PARALLEL_THREADS: usize = 256;
+/// Threads por threadgroup do `k_norm_rope_partial` (2 simdgroups, 4 dims/thread).
+pub const NORM_ROPE_THREADS: usize = 64;
 
 /// Frequências inversas do RoPE parcial, calculadas com a **mesma expressão**
 /// do oráculo (`qsa.rs:363` `rope_tables`): `1 / theta^(2f/64)` em f32.
@@ -167,6 +171,10 @@ fn split_key() -> PipelineKey {
 
 fn rope_key() -> PipelineKey {
     PipelineKey::new(KERNEL_ROPE_PARTIAL)
+}
+
+fn norm_rope_key() -> PipelineKey {
+    PipelineKey::new(KERNEL_NORM_ROPE_PARTIAL)
 }
 
 fn kv_append_key() -> PipelineKey {
@@ -817,6 +825,83 @@ pub fn rope_partial(
         &[heads as u32],
         3,
         DispatchShape::linear(rows * heads, QSA_HEAD_DIM),
+    )
+}
+
+/// `RMSNorm` (peso BF16) + `RoPE` parcial fundidos: `x` `[rows, heads, 256]` →
+/// `y`, bit a bit igual a `k_rms_norm_row` (grupo 256) seguido de
+/// `k_rope_partial`.
+///
+/// `weight` é o tensor BF16 de `QSA_HEAD_DIM` elementos (`q_norm`/`k_norm`);
+/// `tables` tem `rows * QSA_ROTARY_DIM` elementos (32 cossenos + 32 senos por
+/// linha, ver [`rope_tables_rows`]). `eps` é o mesmo `RMS_NORM_EPS` do
+/// caminho não fundido.
+pub fn norm_rope_partial(
+    rec: &mut Recorder<'_>,
+    x: &BufView,
+    weight: &GpuTensor,
+    y: &BufView,
+    tables: &BufView,
+    heads: usize,
+    eps: f32,
+) -> Result<()> {
+    let per_row = head_elements(heads)?;
+    let rows = x
+        .elements()
+        .checked_div(per_row)
+        .context("norm_rope_partial: x não é múltiplo de heads*256")?;
+    ensure!(rows > 0, "norm_rope_partial: rows deve ser > 0");
+    ensure!(
+        x.elements() == rows * per_row && y.elements() == rows * per_row,
+        "norm_rope_partial: x/y com {}/{} elementos, esperado {}",
+        x.elements(),
+        y.elements(),
+        rows * per_row
+    );
+    ensure!(
+        weight.elements() == QSA_HEAD_DIM,
+        "norm_rope_partial: peso {} tem {} elementos, esperado {QSA_HEAD_DIM}",
+        weight.name,
+        weight.elements()
+    );
+    ensure!(
+        tables.elements() == rows * QSA_ROTARY_DIM,
+        "norm_rope_partial: tabelas com {} elementos, esperado {} (32 cos + 32 senos por linha)",
+        tables.elements(),
+        rows * QSA_ROTARY_DIM
+    );
+    ensure!(
+        x.offset().is_multiple_of(4),
+        "norm_rope_partial: x com offset {}, não alinhado a 4 B",
+        x.offset()
+    );
+    ensure!(
+        y.offset().is_multiple_of(4),
+        "norm_rope_partial: y com offset {}, não alinhado a 4 B",
+        y.offset()
+    );
+    ensure!(
+        tables.offset().is_multiple_of(4),
+        "norm_rope_partial: tabelas com offset {}, não alinhado a 4 B",
+        tables.offset()
+    );
+    ensure!(
+        weight.offset.is_multiple_of(4),
+        "norm_rope_partial: peso {} com offset {}, não alinhado a 4 B",
+        weight.name,
+        weight.offset
+    );
+    rec.dispatch(
+        &norm_rope_key(),
+        &[
+            (x.buffer(), x.offset()),
+            (weight.buffer(), weight.offset),
+            (y.buffer(), y.offset()),
+            (tables.buffer(), tables.offset()),
+        ],
+        &[heads as u32, eps.to_bits()],
+        4,
+        DispatchShape::linear(rows * heads, NORM_ROPE_THREADS),
     )
 }
 
@@ -1838,6 +1923,7 @@ mod tests {
         for kernel in [
             KERNEL_SPLIT_Q_GATE,
             KERNEL_ROPE_PARTIAL,
+            KERNEL_NORM_ROPE_PARTIAL,
             KERNEL_KV_APPEND,
             KERNEL_KV_APPEND_I8,
             KERNEL_SDPA_VECTOR,

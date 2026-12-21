@@ -648,10 +648,8 @@ struct BatchWorkspace {
     qsa_qp: BufView,
     qsa_qr: BufView,
     qsa_gate: BufView,
-    qsa_qn: BufView,
     qsa_qpost: BufView,
     qsa_kr: BufView,
-    qsa_kn: BufView,
     qsa_kpost: BufView,
     qsa_v: BufView,
     qsa_att: BufView,
@@ -722,10 +720,8 @@ impl BatchWorkspace {
             qsa_qp: a.alloc_f32(max_rows * QSA_HEADS * QSA_HEAD_DIM * 2)?,
             qsa_qr: a.alloc_f32(max_rows * QSA_HEADS * QSA_HEAD_DIM)?,
             qsa_gate: a.alloc_f32(max_rows * QSA_HEADS * QSA_HEAD_DIM)?,
-            qsa_qn: a.alloc_f32(max_rows * QSA_HEADS * QSA_HEAD_DIM)?,
             qsa_qpost: a.alloc_f32(max_rows * QSA_HEADS * QSA_HEAD_DIM)?,
             qsa_kr: a.alloc_f32(max_rows * QSA_KV_HEADS * QSA_HEAD_DIM)?,
-            qsa_kn: a.alloc_f32(max_rows * QSA_KV_HEADS * QSA_HEAD_DIM)?,
             qsa_kpost: a.alloc_f32(max_rows * QSA_KV_HEADS * QSA_HEAD_DIM)?,
             qsa_v: a.alloc_f32(max_rows * QSA_KV_HEADS * QSA_HEAD_DIM)?,
             qsa_att: a.alloc_f32(max_rows * QSA_HEADS * QSA_HEAD_DIM)?,
@@ -1411,10 +1407,8 @@ impl BatchEngine {
         let qsa_qp_v = slice_f32(&self.ws.qsa_qp, 0, rows * QSA_HEADS * QSA_HEAD_DIM * 2)?;
         let qsa_qr_v = slice_f32(&self.ws.qsa_qr, 0, rows * QSA_HEADS * QSA_HEAD_DIM)?;
         let qsa_gate_v = slice_f32(&self.ws.qsa_gate, 0, rows * QSA_HEADS * QSA_HEAD_DIM)?;
-        let qsa_qn_v = slice_f32(&self.ws.qsa_qn, 0, rows * QSA_HEADS * QSA_HEAD_DIM)?;
         let qsa_qpost_v = slice_f32(&self.ws.qsa_qpost, 0, rows * QSA_HEADS * QSA_HEAD_DIM)?;
         let qsa_kr_v = slice_f32(&self.ws.qsa_kr, 0, rows * QSA_KV_HEADS * QSA_HEAD_DIM)?;
-        let qsa_kn_v = slice_f32(&self.ws.qsa_kn, 0, rows * QSA_KV_HEADS * QSA_HEAD_DIM)?;
         let qsa_kpost_v = slice_f32(&self.ws.qsa_kpost, 0, rows * QSA_KV_HEADS * QSA_HEAD_DIM)?;
         let qsa_v_v = slice_f32(&self.ws.qsa_v, 0, rows * QSA_KV_HEADS * QSA_HEAD_DIM)?;
         let qsa_att_v = slice_f32(&self.ws.qsa_att, 0, rows * QSA_HEADS * QSA_HEAD_DIM)?;
@@ -1588,10 +1582,8 @@ impl BatchEngine {
                 dispatch_qmv_wide(&mut rec, &qw.k_proj, &hc_mixed_v, &qsa_kr_v, rows)?;
                 dispatch_qmv_wide(&mut rec, &qw.v_proj, &hc_mixed_v, &qsa_v_v, rows)?;
                 k_attn::split_q_gate(&mut rec, &qsa_qp_v, &qsa_qr_v, &qsa_gate_v, QSA_HEADS)?;
-                k_elem::rms_norm_row(&mut rec, &qsa_qr_v, Some(&qw.q_norm), &qsa_qn_v, QSA_HEAD_DIM, RMS_NORM_EPS)?;
-                k_attn::rope_partial(&mut rec, &qsa_qn_v, &qsa_qpost_v, &rope_v, QSA_HEADS)?;
-                k_elem::rms_norm_row(&mut rec, &qsa_kr_v, Some(&qw.k_norm), &qsa_kn_v, QSA_HEAD_DIM, RMS_NORM_EPS)?;
-                k_attn::rope_partial(&mut rec, &qsa_kn_v, &qsa_kpost_v, &rope_v, QSA_KV_HEADS)?;
+                k_attn::norm_rope_partial(&mut rec, &qsa_qr_v, &qw.q_norm, &qsa_qpost_v, &rope_v, QSA_HEADS, RMS_NORM_EPS)?;
+                k_attn::norm_rope_partial(&mut rec, &qsa_kr_v, &qw.k_norm, &qsa_kpost_v, &rope_v, QSA_KV_HEADS, RMS_NORM_EPS)?;
                 batch_slots::kv_append(
                     &mut rec,
                     &qsa_kpost_v,

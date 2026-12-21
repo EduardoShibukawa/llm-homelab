@@ -232,6 +232,7 @@ pub fn kernel_rw_mask(kernel_name: &str, num_buffers: usize, params: &[u32]) -> 
         // V7 QSA attention
         k_attn::KERNEL_SPLIT_Q_GATE => (0b001, 0b110),
         k_attn::KERNEL_ROPE_PARTIAL => (0b101, 0b010), // 0:x, 1:y(W), 2:tables
+        k_attn::KERNEL_NORM_ROPE_PARTIAL => (0b1011, 0b0100), // 0:x, 1:weight, 2:y(W), 3:tables
         k_attn::KERNEL_KV_APPEND => (0b0011, 0b1100),  // 0:k, 1:v, 2:keys(W), 3:values(W)
         k_attn::KERNEL_KV_APPEND_I8 => (0b00_0011, 0b11_1100), // 0:k, 1:v, 2:keys(W), 3:values(W), 4:k_scales(W), 5:v_scales(W)
         k_attn::KERNEL_SDPA_VECTOR
@@ -2586,6 +2587,7 @@ mod tests {
             blk_ple::KERNEL_CONV1D,
             k_attn::KERNEL_SPLIT_Q_GATE,
             k_attn::KERNEL_ROPE_PARTIAL,
+            k_attn::KERNEL_NORM_ROPE_PARTIAL,
             k_attn::KERNEL_KV_APPEND,
             k_attn::KERNEL_SDPA_VECTOR,
             k_attn::KERNEL_SDPA_2PASS,
