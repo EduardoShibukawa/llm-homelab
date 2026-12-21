@@ -678,6 +678,9 @@ struct BatchWorkspace {
     top_argmax: ArgmaxScratch,
     top_tok: BufView,
     top_max: BufView,
+    row_starts: BufView,
+    row_lens: BufView,
+    active_slots: BufView,
 }
 
 impl BatchWorkspace {
@@ -749,6 +752,9 @@ impl BatchWorkspace {
             top_argmax: ArgmaxScratch::new(&mut a, max_rows, vocab)?,
             top_tok: a.alloc_f32(max_rows)?,
             top_max: a.alloc_f32(max_rows)?,
+            row_starts: a.alloc_f32(max_rows)?,
+            row_lens: a.alloc_f32(max_rows)?,
+            active_slots: a.alloc_f32(max_rows)?,
             _arena: a,
         })
     }
@@ -869,6 +875,106 @@ impl BatchEngine {
         let bytes = top_tok.as_bytes();
         let mut out = Vec::with_capacity(rows);
         for i in 0..rows {
+            out.push(u32::from_le_bytes([
+                bytes[i * 4],
+                bytes[i * 4 + 1],
+                bytes[i * 4 + 2],
+                bytes[i * 4 + 3],
+            ]));
+        }
+        Ok(out)
+    }
+
+    /// Single-pass packed speculative-verification step (audit #2): runs
+    /// multiple consecutive tokens per slot in ONE forward pass over the
+    /// 40 layers' weights, using the GPU-verified `batch_slots::*_packed`
+    /// stateful kernels so each slot's conv/recurrence state evolves in exact
+    /// token order. `active_slots`/`row_starts`/`row_lens` describe a
+    /// contiguous partition of `0..token_ids.len()`: slot `s` owns rows
+    /// `[row_starts[s], row_starts[s] + row_lens[s])` with tokens
+    /// `token_ids[row]`, fed at causal positions
+    /// `pool.positions[active_slots[s]] + k`. Returns one greedy argmax token
+    /// ID per row (length `token_ids.len()`).
+    ///
+    /// Existing `step`/`step_argmax` (1 token per slot per pass) are untouched.
+    pub fn step_packed_argmax(
+        &mut self,
+        pool: &mut BatchSlotPool,
+        active_slots: &[u32],
+        row_starts: &[u32],
+        row_lens: &[u32],
+        token_ids: &[u32],
+        ple_embeds: Option<&[f32]>,
+    ) -> Result<Vec<u32>> {
+        ensure!(
+            !active_slots.is_empty(),
+            "step_packed_argmax: active_slots must not be empty"
+        );
+        ensure!(
+            active_slots.len() == row_starts.len() && active_slots.len() == row_lens.len(),
+            "step_packed_argmax: length mismatch slots {} starts {} lens {}",
+            active_slots.len(),
+            row_starts.len(),
+            row_lens.len()
+        );
+        let total_rows = token_ids.len();
+        ensure!(
+            (MIN_BATCH_DECODE_ROWS..=MAX_BATCH_DECODE_ROWS).contains(&total_rows),
+            "step_packed_argmax: total_rows {total_rows} must be in {MIN_BATCH_DECODE_ROWS}..={MAX_BATCH_DECODE_ROWS}"
+        );
+
+        // Build the per-row expanded slot/position arrays while validating the
+        // partition: row_starts/row_lens must cover 0..total_rows contiguously
+        // (no overlaps, no gaps, every row_lens[s] > 0), every slot must exist,
+        // and each slot's run must fit in its KV capacity.
+        let mut cursor = 0usize;
+        let mut slot_ids_exp = Vec::with_capacity(total_rows);
+        let mut positions_exp = Vec::with_capacity(total_rows);
+        for s in 0..active_slots.len() {
+            let slot = active_slots[s] as usize;
+            ensure!(
+                slot < pool.num_slots,
+                "step_packed_argmax: slot {} out of range {}",
+                active_slots[s],
+                pool.num_slots
+            );
+            let len = row_lens[s] as usize;
+            ensure!(len > 0, "step_packed_argmax: row_lens[{s}] must be > 0");
+            ensure!(
+                row_starts[s] as usize == cursor,
+                "step_packed_argmax: row_starts[{s}] = {} != contiguous cursor {cursor}",
+                row_starts[s]
+            );
+            let base = pool.positions[slot];
+            ensure!(
+                (base as usize) + len <= pool.cap_tokens,
+                "step_packed_argmax: slot {slot} pos {base} + len {len} exceeds cap {}",
+                pool.cap_tokens
+            );
+            for k in 0..len {
+                slot_ids_exp.push(active_slots[s]);
+                positions_exp.push(base + k as u32);
+            }
+            cursor += len;
+        }
+        ensure!(
+            cursor == total_rows,
+            "step_packed_argmax: row_lens sum {cursor} != token_ids len {total_rows}"
+        );
+
+        self.run_step_inner(
+            pool,
+            &slot_ids_exp,
+            &positions_exp,
+            token_ids,
+            ple_embeds,
+            Some((active_slots, row_starts, row_lens)),
+        )?;
+
+        let top_tok = slice_f32(&self.ws.top_tok, 0, total_rows)?;
+        let bytes = top_tok.as_bytes();
+        let mut out = Vec::with_capacity(total_rows);
+        for i in 0..total_rows {
             out.push(u32::from_le_bytes([
                 bytes[i * 4],
                 bytes[i * 4 + 1],
@@ -1012,15 +1118,66 @@ impl BatchEngine {
             );
             positions.push(pos);
         }
+        self.run_step_inner(pool, slot_ids, &positions, token_ids, ple_embeds, None)
+    }
+
+    /// Shared 40-layer body of `run_step` / `step_packed_argmax`. The caller
+    /// supplies the per-row expanded `slot_ids_exp` (one entry per row) and
+    /// `positions_exp` (the causal position of each row, read from the pool
+    /// pre-step); `packed = Some((active_slots, row_starts, row_lens))` selects
+    /// the `batch_slots::*_packed` multi-token stateful kernels and advances
+    /// each active slot by `row_lens[s]` after the step, while `None` keeps
+    /// the original 1-token-per-slot behavior bit-for-bit.
+    fn run_step_inner(
+        &mut self,
+        pool: &mut BatchSlotPool,
+        slot_ids_exp: &[u32],
+        positions_exp: &[u32],
+        token_ids: &[u32],
+        ple_embeds: Option<&[f32]>,
+        packed: Option<(&[u32], &[u32], &[u32])>,
+    ) -> Result<()> {
+        let rows = slot_ids_exp.len();
+        ensure!(
+            positions_exp.len() == rows && token_ids.len() == rows,
+            "BatchEngine::run_step_inner: rows {rows} vs positions {} vs tokens {}",
+            positions_exp.len(),
+            token_ids.len()
+        );
+
+        // Packed multi-token metadata buffers for the `*_packed` stateful
+        // kernels (active-slot-indexed, NOT per-row). Unpacked steps skip this.
+        let (row_starts_v, row_lens_v, active_slots_v, num_active) = match packed {
+            Some((act, rs, rl)) => {
+                let n = act.len();
+                let mut s_v = slice_f32(&self.ws.row_starts, 0, n)?;
+                let mut l_v = slice_f32(&self.ws.row_lens, 0, n)?;
+                let mut a_v = slice_f32(&self.ws.active_slots, 0, n)?;
+                fill_u32(&mut s_v, rs)?;
+                fill_u32(&mut l_v, rl)?;
+                fill_u32(&mut a_v, act)?;
+                (Some(s_v), Some(l_v), Some(a_v), n)
+            }
+            None => (None, None, None, 0),
+        };
 
         // Paged-KV dual-write: ensure every active slot's page tables cover the
-        // current write position (pos + 1 tokens) before the layer loop records
-        // any append. No-op when `LLMH_PAGED_KV` is unset.
+        // write position(s) this step appends (pos + 1 unpacked, pos +
+        // row_lens[s] packed) before the layer loop records any append.
+        // No-op when `LLMH_PAGED_KV` is unset.
         if pool.paged_kv.is_some() {
-            for &s in slot_ids {
-                let slot = s as usize;
-                let pos = pool.positions[slot] as usize;
-                pool.paged_sync_len(slot, pos + 1)?;
+            if let Some((act, _, rl)) = packed {
+                for (s, &slot) in act.iter().enumerate() {
+                    let slot = slot as usize;
+                    let pos = pool.positions[slot] as usize;
+                    pool.paged_sync_len(slot, pos + rl[s] as usize)?;
+                }
+            } else {
+                for (row, &s) in slot_ids_exp.iter().enumerate() {
+                    let slot = s as usize;
+                    let pos = positions_exp[row] as usize;
+                    pool.paged_sync_len(slot, pos + 1)?;
+                }
             }
         }
 
@@ -1033,7 +1190,9 @@ impl BatchEngine {
             } else {
                 dst.fill(0.0);
             }
-            for (r, &s) in slot_ids.iter().enumerate() {
+            // Rows of one slot are contiguous and ascending, so the per-row
+            // history update below keeps packed multi-token runs exact.
+            for (r, &s) in slot_ids_exp.iter().enumerate() {
                 let si = s as usize;
                 let hist = pool.ple_histories[si];
                 pool.ple_histories[si] = [hist[1], token_ids[r] as i64];
@@ -1045,9 +1204,9 @@ impl BatchEngine {
         let mut pos_v = slice_f32(&self.ws.positions, 0, rows)?;
         let mut rope_v = slice_f32(&self.ws.rope_tables, 0, rows * QSA_ROTARY_DIM)?;
         fill_u32(&mut tokens_v, token_ids)?;
-        fill_u32(&mut slots_v, slot_ids)?;
-        fill_u32(&mut pos_v, &positions)?;
-        fill_rope_tables(&mut rope_v, &positions)?;
+        fill_u32(&mut slots_v, slot_ids_exp)?;
+        fill_u32(&mut pos_v, positions_exp)?;
+        fill_rope_tables(&mut rope_v, positions_exp)?;
 
         let embedded_v = slice_f32(&self.ws.embedded, 0, rows * GDN_HIDDEN)?;
         let hyper_v = slice_f32(&self.ws.hyper, 0, rows * DECODER_FLAT_HIDDEN)?;
@@ -1142,7 +1301,25 @@ impl BatchEngine {
                     blk_ple::gate(&mut rec, &ple_kn_v, &ple_qn_v, &ple_val_v, &ple_gated_v, &ple_gates_v)?;
                     k_elem::grouped_rms_norm(&mut rec, &ple_gated_v, &ple_w.norm_conv, &ple_norm_v, PLE_HIDDEN, blk_ple::RMS_EPS)?;
                     let conv_w_view = gpu_tensor_as_bufview(&ple_w.conv_weight);
-                    batch_slots::ple_conv1d(&mut rec, &ple_norm_v, &conv_w_view, ple_states, &ple_conv_v, &slots_v, rows)?;
+                    match (active_slots_v.as_ref(), row_starts_v.as_ref(), row_lens_v.as_ref()) {
+                        (Some(a_v), Some(s_v), Some(l_v)) => {
+                            batch_slots::ple_conv1d_packed(
+                                &mut rec,
+                                &ple_norm_v,
+                                &conv_w_view,
+                                ple_states,
+                                &ple_conv_v,
+                                a_v,
+                                s_v,
+                                l_v,
+                                num_active,
+                                rows,
+                            )?;
+                        }
+                        _ => {
+                            batch_slots::ple_conv1d(&mut rec, &ple_norm_v, &conv_w_view, ple_states, &ple_conv_v, &slots_v, rows)?;
+                        }
+                    }
                     k_elem::silu(&mut rec, &ple_conv_v, &ple_act_v)?;
                     k_elem::add_rp(&mut rec, &ple_gated_v, &ple_act_v, &ple_out_v)?;
                     k_elem::add_rp(&mut rec, &hyper_v, &ple_out_v, &hyper_v)?;
@@ -1172,12 +1349,51 @@ impl BatchEngine {
                 dispatch_qmv_wide(&mut rec, &gw.in_proj_b, &hc_mixed_v, &gdn_b_v, rows)?;
                 dispatch_qmv_wide(&mut rec, &gw.in_proj_a, &hc_mixed_v, &gdn_a_v, rows)?;
                 let conv_w_view = gpu_tensor_as_bufview(&gw.conv_weight);
-                batch_slots::gdn_conv1d(&mut rec, &gdn_qkv_v, &conv_w_view, &pool.gdn_conv[gidx], &gdn_conv_v, &slots_v, rows)?;
+                match (active_slots_v.as_ref(), row_starts_v.as_ref(), row_lens_v.as_ref()) {
+                    (Some(a_v), Some(s_v), Some(l_v)) => {
+                        batch_slots::gdn_conv1d_packed(
+                            &mut rec,
+                            &gdn_qkv_v,
+                            &conv_w_view,
+                            &pool.gdn_conv[gidx],
+                            &gdn_conv_v,
+                            a_v,
+                            s_v,
+                            l_v,
+                            num_active,
+                            rows,
+                        )?;
+                    }
+                    _ => {
+                        batch_slots::gdn_conv1d(&mut rec, &gdn_qkv_v, &conv_w_view, &pool.gdn_conv[gidx], &gdn_conv_v, &slots_v, rows)?;
+                    }
+                }
                 k_elem::silu(&mut rec, &gdn_conv_v, &gdn_act_v)?;
                 blk_gdn::l2norm_precise(&mut rec, &gdn_act_v, &gdn_q_l2_v, &gdn_q_v, &gdn_k_v, &gdn_v_v, rows)?;
                 k_gdn::gates(&mut rec, &gdn_a_v, &gdn_b_v, &gw.a_log, &gw.dt_bias, &gdn_g_v, &gdn_beta_v, &gdn_aplus_v, &gdn_sp_v)?;
                 blk_gdn::compute_g_precise(&mut rec, &gdn_sp_v, &gw.a_log, &gdn_g_v)?;
-                batch_slots::gdn_recurrence(&mut rec, &gdn_q_v, &gdn_k_v, &gdn_v_v, &gdn_g_v, &gdn_beta_v, &pool.gdn_rec[gidx], &gdn_y_v, &slots_v, rows)?;
+                match (active_slots_v.as_ref(), row_starts_v.as_ref(), row_lens_v.as_ref()) {
+                    (Some(a_v), Some(s_v), Some(l_v)) => {
+                        batch_slots::gdn_recurrence_packed(
+                            &mut rec,
+                            &gdn_q_v,
+                            &gdn_k_v,
+                            &gdn_v_v,
+                            &gdn_g_v,
+                            &gdn_beta_v,
+                            &pool.gdn_rec[gidx],
+                            &gdn_y_v,
+                            a_v,
+                            s_v,
+                            l_v,
+                            num_active,
+                            rows,
+                        )?;
+                    }
+                    _ => {
+                        batch_slots::gdn_recurrence(&mut rec, &gdn_q_v, &gdn_k_v, &gdn_v_v, &gdn_g_v, &gdn_beta_v, &pool.gdn_rec[gidx], &gdn_y_v, &slots_v, rows)?;
+                    }
+                }
                 rec.dispatch(
                     &PipelineKey::new(KERNEL_GDN_NORM_GATE),
                     &[
@@ -1218,9 +1434,9 @@ impl BatchEngine {
                 // remain the source of truth; sdpa_vector below still reads them.
                 if let Some(paged) = pool.paged_kv.as_ref() {
                     let kv_elems = QSA_KV_HEADS * QSA_HEAD_DIM;
-                    for (row, &s) in slot_ids.iter().enumerate() {
+                    for (row, &s) in slot_ids_exp.iter().enumerate() {
                         let slot = s as usize;
-                        let pos = pool.positions[slot] as usize;
+                        let pos = positions_exp[row] as usize;
                         let mut k_row = qsa_kpost_v.clone();
                         k_row.rebind(qsa_kpost_v.offset() + row * kv_elems * 4, kv_elems, 4);
                         let mut v_row = qsa_v_v.clone();
@@ -1253,9 +1469,9 @@ impl BatchEngine {
                     && let Some(paged) = pool.paged_kv.as_ref()
                 {
                     let q_elems = QSA_HEADS * QSA_HEAD_DIM;
-                    for (row, &s) in slot_ids.iter().enumerate() {
+                    for (row, &s) in slot_ids_exp.iter().enumerate() {
                         let slot = s as usize;
-                        let kv_len = pool.positions[slot] as usize + 1;
+                        let kv_len = positions_exp[row] as usize + 1;
                         let mut q_row = qsa_qpost_v.clone();
                         q_row.rebind(qsa_qpost_v.offset() + row * q_elems * 4, q_elems, 4);
                         let mut att_row = qsa_att_v.clone();
@@ -1448,11 +1664,23 @@ impl BatchEngine {
 
         rec.commit_and_wait()?;
 
-        for &s in slot_ids {
-            let slot = s as usize;
-            pool.positions[slot] += 1;
-            let pos = pool.positions[slot] as usize;
-            pool.paged_sync_len(slot, pos)?;
+        match packed {
+            Some((act, _, rl)) => {
+                for (s, &slot) in act.iter().enumerate() {
+                    let slot = slot as usize;
+                    pool.positions[slot] += rl[s];
+                    let pos = pool.positions[slot] as usize;
+                    pool.paged_sync_len(slot, pos)?;
+                }
+            }
+            None => {
+                for &s in slot_ids_exp {
+                    let slot = s as usize;
+                    pool.positions[slot] += 1;
+                    let pos = pool.positions[slot] as usize;
+                    pool.paged_sync_len(slot, pos)?;
+                }
+            }
         }
         Ok(())
     }
