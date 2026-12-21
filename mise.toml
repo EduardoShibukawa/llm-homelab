@@ -1,0 +1,11 @@
+[tools]
+bun = "1.4.4"
+
+[tasks]
+"serve:start" = "bun run scripts/serve.ts start"
+"serve:stop" = "bun run scripts/serve.ts stop"
+"serve:status" = "bun run scripts/serve.ts status"
+"serve:restart" = "bun run scripts/serve.ts restart"
+"serve:logs" = "bun run scripts/serve.ts logs"
+"check" = "cargo check --manifest-path engine/Cargo.toml --release --workspace --tests"
+"test" = "cargo test --manifest-path engine/Cargo.toml --release --workspace --lib -- --skip ignored"

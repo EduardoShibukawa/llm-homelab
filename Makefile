@@ -98,7 +98,7 @@ SERVE_ENV = \
 	LLMH_PREFILL_PATH=$(LLMH_PREFILL_PATH) \
 	LLMH_VERIFY_GDN_FUSE=$(LLMH_VERIFY_GDN_FUSE)
 
-.PHONY: serve serve-fast serve-batch serve-mtplx
+.PHONY: serve serve-fast serve-batch serve-mtplx serve-bg serve-stop serve-status serve-restart serve-logs
 
 serve:
 	@test -x engine/target/release/serve || $(MAKE) build-serve
@@ -113,3 +113,21 @@ serve-batch:
 
 serve-mtplx:
 	@$(MAKE) serve MODEL="$(HOME)/.cache/llm-homelab/pack-aligned"
+
+SERVE_LOG ?= /tmp/llmh_serve.log
+SERVE_PID ?= /tmp/llmh_serve.pid
+
+serve-bg:
+	@HOST="$(HOST)" PORT="$(PORT)" MODEL="$(MODEL)" PACK_LOCK="$(PACK_LOCK)" SERVE_LOG="$(SERVE_LOG)" SERVE_PID="$(SERVE_PID)" $(SERVE_ENV) mise x -- bun run scripts/serve.ts start
+
+serve-stop:
+	@SERVE_LOG="$(SERVE_LOG)" SERVE_PID="$(SERVE_PID)" mise x -- bun run scripts/serve.ts stop
+
+serve-status:
+	@HOST="$(HOST)" PORT="$(PORT)" SERVE_LOG="$(SERVE_LOG)" mise x -- bun run scripts/serve.ts status
+
+serve-restart:
+	@HOST="$(HOST)" PORT="$(PORT)" MODEL="$(MODEL)" PACK_LOCK="$(PACK_LOCK)" SERVE_LOG="$(SERVE_LOG)" SERVE_PID="$(SERVE_PID)" $(SERVE_ENV) mise x -- bun run scripts/serve.ts restart
+
+serve-logs:
+	@SERVE_LOG="$(SERVE_LOG)" mise x -- bun run scripts/serve.ts logs
