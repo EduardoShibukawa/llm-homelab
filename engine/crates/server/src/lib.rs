@@ -38,6 +38,7 @@ pub mod detok;
 pub mod engine_thread;
 pub mod metrics;
 pub(crate) mod prefix_cache;
+pub mod prefix_disk_tier;
 pub mod radix_cache;
 pub mod thinking;
 pub mod toolcalls;
