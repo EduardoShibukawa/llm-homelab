@@ -74,7 +74,12 @@ impl ThinkingPolicy {
         };
 
         let budget_tokens = if enabled {
-            client_budget(request)
+            let explicit = client_budget(request);
+            if explicit.is_none() && response_format_is_json(request.response_format.as_ref()) {
+                default_budget_reserve(request.max_tokens)
+            } else {
+                explicit
+            }
         } else {
             None
         };
@@ -138,6 +143,25 @@ fn client_budget(request: &ChatCompletionRequest) -> Option<usize> {
     candidates
         .into_iter()
         .find_map(|value| positive_integer(value))
+}
+
+/// Conservative reserve for visible output when a JSON response format is
+/// requested but no explicit thinking budget was set. Prevents `<think>` from
+/// consuming the entire `max_tokens` budget and yielding empty JSON content.
+fn default_budget_reserve(max_tokens: Option<usize>) -> Option<usize> {
+    let max = max_tokens?;
+    if max < 512 {
+        return None;
+    }
+    let reserve = (max / 4).clamp(256, 1024);
+    Some(max.saturating_sub(reserve))
+}
+
+fn response_format_is_json(value: Option<&Value>) -> bool {
+    value
+        .and_then(|rf| rf.get("type"))
+        .and_then(Value::as_str)
+        .is_some_and(|kind| matches!(kind, "json_object" | "json_schema"))
 }
 
 fn has_explicit_thinking_controls(request: &ChatCompletionRequest) -> bool {
@@ -1074,5 +1098,96 @@ impl ThinkingSplitter {
 
     pub(crate) fn reasoning_tokens(&self) -> usize {
         self.reasoning_tokens
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ChatCompletionRequest;
+
+    fn base_request() -> ChatCompletionRequest {
+        ChatCompletionRequest {
+            model: None,
+            messages: vec![],
+            stream: false,
+            temperature: None,
+            top_p: None,
+            top_k: None,
+            min_p: None,
+            presence_penalty: None,
+            frequency_penalty: None,
+            repetition_penalty: None,
+            seed: None,
+            max_tokens: None,
+            stream_options: None,
+            tools: None,
+            tool_choice: None,
+            reasoning_effort: None,
+            enable_thinking: None,
+            thinking: None,
+            thinking_budget: None,
+            thinking_token_budget: None,
+            reasoning: None,
+            chat_template_kwargs: None,
+            logprobs: None,
+            top_logprobs: None,
+            response_format: None,
+        }
+    }
+
+    #[test]
+    fn default_budget_reserve_reserves_output_for_json_requests() {
+        // 2048/4 = 512 reserve -> budget 1536
+        assert_eq!(default_budget_reserve(Some(2048)), Some(1536));
+        // clamp reserve to 256 minimum (max/4 < 256 when max is small but >=512)
+        assert_eq!(default_budget_reserve(Some(512)), Some(256));
+        // clamp reserve to 1024 maximum
+        assert_eq!(default_budget_reserve(Some(8192)), Some(7168));
+
+        let mut req = base_request();
+        req.max_tokens = Some(2048);
+        req.response_format = Some(serde_json::json!({"type":"json_object"}));
+        let policy = ThinkingPolicy::from_request(&req).expect("policy");
+        assert!(policy.enabled);
+        assert_eq!(policy.budget_tokens, Some(1536));
+    }
+
+    #[test]
+    fn explicit_thinking_budget_overrides_default_reserve() {
+        let mut req = base_request();
+        req.max_tokens = Some(2048);
+        req.response_format = Some(serde_json::json!({"type":"json_schema","json_schema":{"name":"x","schema":{}}}));
+        req.thinking_budget = Some(serde_json::json!(300));
+        let policy = ThinkingPolicy::from_request(&req).expect("policy");
+        assert_eq!(policy.budget_tokens, Some(300));
+    }
+
+    #[test]
+    fn non_json_request_without_budget_stays_unbounded() {
+        let mut req = base_request();
+        req.max_tokens = Some(2048);
+        req.response_format = Some(serde_json::json!({"type":"text"}));
+        let policy = ThinkingPolicy::from_request(&req).expect("policy");
+        assert!(policy.enabled);
+        assert_eq!(policy.budget_tokens, None);
+
+        let mut req2 = base_request();
+        req2.max_tokens = Some(2048);
+        let policy2 = ThinkingPolicy::from_request(&req2).expect("policy");
+        assert_eq!(policy2.budget_tokens, None);
+    }
+
+    #[test]
+    fn tiny_max_tokens_under_512_returns_none() {
+        assert_eq!(default_budget_reserve(Some(511)), None);
+        assert_eq!(default_budget_reserve(Some(128)), None);
+        assert_eq!(default_budget_reserve(None), None);
+
+        let mut req = base_request();
+        req.max_tokens = Some(128);
+        req.response_format = Some(serde_json::json!({"type":"json_object"}));
+        let policy = ThinkingPolicy::from_request(&req).expect("policy");
+        assert_eq!(policy.budget_tokens, None);
     }
 }
