@@ -333,6 +333,9 @@ pub fn kernel_rw_mask(kernel_name: &str, num_buffers: usize, params: &[u32]) -> 
         | verify::KERNEL_HC_READ_UP_M4 => (0b01_1111, 0b10_0000),
         verify::KERNEL_GDN_PRE_CKPT => (0b0_0000_0111_1111, 0b1_1111_1000_0100),
         verify::KERNEL_GDN_RECURRENCE_CKPT => (0b0011_1111, 0b1110_0000),
+        // S9 fused recurrence+norm+gate: reads q,k,v,g,beta,state,z,norm_w,ckpt
+        // (buffers 0..=8), writes state(5), ckpt(8), gated_out(9).
+        verify::kernels::KERNEL_GDN_RECURRENCE_NORM_GATE => (0b0001_1111_1111, 0b0011_0010_0000),
         verify::KERNEL_GDN_NORM_GATE => (0b0111, 0b1000),
         verify::KERNEL_GDN_RESTORE => (0b001, 0b110),
         verify::KERNEL_PLE_CONV1D_CKPT => (0b0_0111, 0b1_1100),

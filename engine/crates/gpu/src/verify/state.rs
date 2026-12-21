@@ -87,6 +87,15 @@ fn verify_dense_forced() -> bool {
     crate::config::verify_dense()
 }
 
+/// S9 (opt-in A/B): `LLMH_VERIFY_GDN_FUSE=1` funde
+/// `k_verify_gdn_recurrence_ckpt` + `k_verify_gdn_norm_gate` em um único
+/// dispatch `k_verify_gdn_recurrence_norm_gate` (bit-exato, ver
+/// `synthetic_gdn_rec_norm_gate_matches_separate`). Default OFF: o par
+/// separado continua intacto.
+fn verify_gdn_fuse_enabled() -> bool {
+    std::env::var("LLMH_VERIFY_GDN_FUSE").as_deref() == Ok("1")
+}
+
 /// IDXg: scratch do indexer no verify esparso (`[MAX_VERIFY_ROWS, ...]`).
 struct VerifyIndexScratch {
     qk: BufView,
@@ -509,35 +518,59 @@ impl VerifyState {
                             DispatchShape::linear(17, 32),
                         )?;
 
-                        cap_rec.dispatch(
-                            &PipelineKey::new(KERNEL_GDN_RECURRENCE_CKPT),
-                            &[
-                                (gdn_q_v.buffer(), gdn_q_v.offset()),
-                                (gdn_k_v.buffer(), gdn_k_v.offset()),
-                                (gdn_v_v.buffer(), gdn_v_v.offset()),
-                                (gdn_g_v.buffer(), gdn_g_v.offset()),
-                                (gdn_beta_v.buffer(), gdn_beta_v.offset()),
-                                (state.rec.buffer(), state.rec.offset()),
-                                (gdn_y_v.buffer(), gdn_y_v.offset()),
-                                (ckpt_buf.buffer(), ckpt_buf.offset()),
-                            ],
-                            &[rows as u32, GDN_CHECKPOINT_LEN as u32, 1],
-                            8,
-                            DispatchShape::linear(GDN_VALUE_HEADS * GDN_HEAD_DIM, 32),
-                        )?;
+                        if verify_gdn_fuse_enabled() {
+                            // S9 opt-in: fused recurrence + norm+gate (1 dispatch,
+                            // 0 recompute, sem write-back de `y`). `params[2]` é
+                            // `keep_slot0`, patchado em runtime por `execute.rs`.
+                            cap_rec.dispatch(
+                                &PipelineKey::new(KERNEL_GDN_RECURRENCE_NORM_GATE),
+                                &[
+                                    (gdn_q_v.buffer(), gdn_q_v.offset()),
+                                    (gdn_k_v.buffer(), gdn_k_v.offset()),
+                                    (gdn_v_v.buffer(), gdn_v_v.offset()),
+                                    (gdn_g_v.buffer(), gdn_g_v.offset()),
+                                    (gdn_beta_v.buffer(), gdn_beta_v.offset()),
+                                    (state.rec.buffer(), state.rec.offset()),
+                                    (gdn_z_v.buffer(), gdn_z_v.offset()),
+                                    (gw.norm_weight.buffer(), gw.norm_weight.offset),
+                                    (ckpt_buf.buffer(), ckpt_buf.offset()),
+                                    (gdn_gated_v.buffer(), gdn_gated_v.offset()),
+                                ],
+                                &[rows as u32, GDN_CHECKPOINT_LEN as u32, 1, GDN_RMS_EPS.to_bits()],
+                                10,
+                                DispatchShape::linear(GDN_VALUE_HEADS, 512),
+                            )?;
+                        } else {
+                            cap_rec.dispatch(
+                                &PipelineKey::new(KERNEL_GDN_RECURRENCE_CKPT),
+                                &[
+                                    (gdn_q_v.buffer(), gdn_q_v.offset()),
+                                    (gdn_k_v.buffer(), gdn_k_v.offset()),
+                                    (gdn_v_v.buffer(), gdn_v_v.offset()),
+                                    (gdn_g_v.buffer(), gdn_g_v.offset()),
+                                    (gdn_beta_v.buffer(), gdn_beta_v.offset()),
+                                    (state.rec.buffer(), state.rec.offset()),
+                                    (gdn_y_v.buffer(), gdn_y_v.offset()),
+                                    (ckpt_buf.buffer(), ckpt_buf.offset()),
+                                ],
+                                &[rows as u32, GDN_CHECKPOINT_LEN as u32, 1],
+                                8,
+                                DispatchShape::linear(GDN_VALUE_HEADS * GDN_HEAD_DIM, 32),
+                            )?;
 
-                        cap_rec.dispatch(
-                            &PipelineKey::new(KERNEL_GDN_NORM_GATE),
-                            &[
-                                (gdn_y_v.buffer(), gdn_y_v.offset()),
-                                (gdn_z_v.buffer(), gdn_z_v.offset()),
-                                (gw.norm_weight.buffer(), gw.norm_weight.offset),
-                                (gdn_gated_v.buffer(), gdn_gated_v.offset()),
-                            ],
-                            &[GDN_RMS_EPS.to_bits()],
-                            4,
-                            DispatchShape::linear(rows * GDN_VALUE_HEADS, 32),
-                        )?;
+                            cap_rec.dispatch(
+                                &PipelineKey::new(KERNEL_GDN_NORM_GATE),
+                                &[
+                                    (gdn_y_v.buffer(), gdn_y_v.offset()),
+                                    (gdn_z_v.buffer(), gdn_z_v.offset()),
+                                    (gw.norm_weight.buffer(), gw.norm_weight.offset),
+                                    (gdn_gated_v.buffer(), gdn_gated_v.offset()),
+                                ],
+                                &[GDN_RMS_EPS.to_bits()],
+                                4,
+                                DispatchShape::linear(rows * GDN_VALUE_HEADS, 32),
+                            )?;
+                        }
 
                         dispatch_qmv_wide(&mut cap_rec, &gw.out_proj, &gdn_gated_v, &block_out_view, rows)?;
                     }

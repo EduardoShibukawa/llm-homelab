@@ -95,7 +95,7 @@ impl VerifyState {
         plan.patch_position(pos0);
         let keep = keep_slot0.as_u32();
         for (idx, name) in plan.kernel_names.iter().enumerate() {
-            if name == KERNEL_GDN_RECURRENCE_CKPT {
+            if name == KERNEL_GDN_RECURRENCE_CKPT || name == KERNEL_GDN_RECURRENCE_NORM_GATE {
                 plan.dispatches[idx].params[2] = keep;
             }
         }
@@ -319,7 +319,7 @@ impl VerifyState {
         plan.patch_position(pos0);
         let keep = keep_slot0.as_u32();
         for (idx, name) in plan.kernel_names.iter().enumerate() {
-            if name == KERNEL_GDN_RECURRENCE_CKPT {
+            if name == KERNEL_GDN_RECURRENCE_CKPT || name == KERNEL_GDN_RECURRENCE_NORM_GATE {
                 plan.dispatches[idx].params[2] = keep;
             }
         }

@@ -60,6 +60,7 @@ pub const KERNEL_HC_READ_UP_M3: &str = "k_verify_hc_read_up_m3";
 pub const KERNEL_HC_READ_UP_M4: &str = "k_verify_hc_read_up_m4";
 pub const KERNEL_GDN_PRE_CKPT: &str = "k_verify_gdn_pre_ckpt";
 pub const KERNEL_GDN_RECURRENCE_CKPT: &str = "k_verify_gdn_recurrence_ckpt";
+pub const KERNEL_GDN_RECURRENCE_NORM_GATE: &str = "k_verify_gdn_recurrence_norm_gate";
 pub const KERNEL_GDN_NORM_GATE: &str = "k_verify_gdn_norm_gate";
 pub const KERNEL_GDN_RESTORE: &str = "k_verify_gdn_restore";
 pub const KERNEL_PLE_CONV1D_CKPT: &str = "k_verify_ple_conv1d_ckpt";
@@ -517,6 +518,7 @@ mod tests {
             KERNEL_HC_READ_UP_M3,
             KERNEL_GDN_PRE_CKPT,
             KERNEL_GDN_RECURRENCE_CKPT,
+            KERNEL_GDN_RECURRENCE_NORM_GATE,
             KERNEL_GDN_NORM_GATE,
             KERNEL_GDN_RESTORE,
             KERNEL_PLE_CONV1D_CKPT,
@@ -594,6 +596,165 @@ mod tests {
             let got = run(name, rps)?;
             let max_d = ref_y.iter().zip(got.iter()).map(|(u, v)| (u - v).abs()).fold(0.0f32, f32::max);
             assert_eq!(max_d, 0.0, "{name} diverged from m4_r1 by {max_d}");
+        }
+        Ok(())
+    }
+
+    /// S9 parity: the fused `k_verify_gdn_recurrence_norm_gate` must be
+    /// bit-exact (`max_abs == 0.0`) against the separate pair
+    /// `k_verify_gdn_recurrence_ckpt` + `k_verify_gdn_norm_gate` on
+    /// `gated_out`, `state` and `ckpt`, for `keep_slot0` in {0, 1}.
+    /// Requires a Metal device, hence `#[ignore]`.
+    #[test]
+    #[ignore]
+    fn synthetic_gdn_rec_norm_gate_matches_separate() -> Result<()> {
+        use crate::blk_gdn::{GDN_CHECKPOINT_LEN, GDN_RMS_EPS};
+        use model::gdn::{GDN_HEAD_DIM, GDN_KEY_DIM, GDN_REC_STATE_LEN, GDN_VALUE_DIM, GDN_VALUE_HEADS};
+
+        let ctx = match MetalContext::new() {
+            Ok(ctx) => ctx,
+            Err(err) => {
+                eprintln!("skip: no Metal device ({err})");
+                return Ok(());
+            }
+        };
+        let cache = pipeline_cache(&ctx)?;
+
+        const ROWS: usize = 4;
+        const KEY_ELEMS: usize = ROWS * GDN_KEY_DIM;
+        const VALUE_ELEMS: usize = ROWS * GDN_VALUE_DIM;
+        const HEADS_ELEMS: usize = ROWS * GDN_VALUE_HEADS;
+        const NORM_W_WORDS: usize = GDN_HEAD_DIM / 2;
+
+        let mut a = crate::arena::Arena::new(&ctx.device);
+        // Deterministic synthetic inputs (finite, non-degenerate ranges).
+        let mut q = a.alloc_f32(KEY_ELEMS)?;
+        let mut k = a.alloc_f32(KEY_ELEMS)?;
+        let mut v = a.alloc_f32(VALUE_ELEMS)?;
+        let mut g = a.alloc_f32(HEADS_ELEMS)?;
+        let mut beta = a.alloc_f32(HEADS_ELEMS)?;
+        let mut z = a.alloc_f32(VALUE_ELEMS)?;
+        let mut state0 = a.alloc_f32(GDN_REC_STATE_LEN)?;
+        let mut ckpt0 = a.alloc_f32(GDN_CHECKPOINT_LEN)?;
+        let gated_a = a.alloc_f32(VALUE_ELEMS)?;
+        let gated_b = a.alloc_f32(VALUE_ELEMS)?;
+        let y_a = a.alloc_f32(VALUE_ELEMS)?;
+        let mut state_a = a.alloc_f32(GDN_REC_STATE_LEN)?;
+        let mut state_b = a.alloc_f32(GDN_REC_STATE_LEN)?;
+        let mut ckpt_a = a.alloc_f32(GDN_CHECKPOINT_LEN)?;
+        let mut ckpt_b = a.alloc_f32(GDN_CHECKPOINT_LEN)?;
+        let mut norm_w = a.alloc(NORM_W_WORDS, crate::arena::ElementType::U32)?;
+
+        let mut seed = 0x1234_5678u32;
+        let mut next = || {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            (seed >> 8) as f32 / 8388608.0 - 1.0 // [-1, 1)
+        };
+        for x in q.as_f32_mut() {
+            *x = next();
+        }
+        for x in k.as_f32_mut() {
+            *x = next();
+        }
+        for x in v.as_f32_mut() {
+            *x = next();
+        }
+        for x in z.as_f32_mut() {
+            *x = next();
+        }
+        for x in state0.as_f32_mut() {
+            *x = next();
+        }
+        for x in ckpt0.as_f32_mut() {
+            *x = next() * 0.5;
+        }
+        for x in g.as_f32_mut() {
+            *x = 0.5 + (next() + 1.0) * 0.5; // (0.5, 1.5)
+        }
+        for x in beta.as_f32_mut() {
+            *x = (next() + 1.0) * 0.5; // (0, 1)
+        }
+        for chunk in norm_w.as_bytes_mut().chunks_exact_mut(4) {
+            let lo = half::bf16::from_f32(0.5 + (next() + 1.0) * 0.5).to_bits() as u32;
+            let hi = half::bf16::from_f32(0.5 + (next() + 1.0) * 0.5).to_bits() as u32;
+            chunk.copy_from_slice(&(lo | (hi << 16)).to_le_bytes());
+        }
+
+        let max_abs = |x: &[f32], y: &[f32]| -> f32 {
+            x.iter().zip(y).map(|(u, w)| (u - w).abs()).fold(0.0f32, f32::max)
+        };
+
+        for keep in [0u32, 1u32] {
+            // Fresh mutable copies per run (state/ckpt are read-write).
+            state_a.as_f32_mut().copy_from_slice(state0.as_f32());
+            state_b.as_f32_mut().copy_from_slice(state0.as_f32());
+            ckpt_a.as_f32_mut().copy_from_slice(ckpt0.as_f32());
+            ckpt_b.as_f32_mut().copy_from_slice(ckpt0.as_f32());
+
+            // Path A: the two separate dispatches.
+            let mut rec = Recorder::new(&ctx, &cache);
+            rec.begin_step()?;
+            rec.dispatch(
+                &PipelineKey::new(KERNEL_GDN_RECURRENCE_CKPT),
+                &[
+                    (q.buffer(), q.offset()),
+                    (k.buffer(), k.offset()),
+                    (v.buffer(), v.offset()),
+                    (g.buffer(), g.offset()),
+                    (beta.buffer(), beta.offset()),
+                    (state_a.buffer(), state_a.offset()),
+                    (y_a.buffer(), y_a.offset()),
+                    (ckpt_a.buffer(), ckpt_a.offset()),
+                ],
+                &[ROWS as u32, GDN_CHECKPOINT_LEN as u32, keep],
+                8,
+                DispatchShape::linear(GDN_VALUE_HEADS * GDN_HEAD_DIM, 32),
+            )?;
+            rec.dispatch(
+                &PipelineKey::new(KERNEL_GDN_NORM_GATE),
+                &[
+                    (y_a.buffer(), y_a.offset()),
+                    (z.buffer(), z.offset()),
+                    (norm_w.buffer(), norm_w.offset()),
+                    (gated_a.buffer(), gated_a.offset()),
+                ],
+                &[GDN_RMS_EPS.to_bits()],
+                4,
+                DispatchShape::linear(ROWS * GDN_VALUE_HEADS, 32),
+            )?;
+            rec.commit_and_wait()?;
+
+            // Path B: the fused dispatch.
+            let mut rec = Recorder::new(&ctx, &cache);
+            rec.begin_step()?;
+            rec.dispatch(
+                &PipelineKey::new(KERNEL_GDN_RECURRENCE_NORM_GATE),
+                &[
+                    (q.buffer(), q.offset()),
+                    (k.buffer(), k.offset()),
+                    (v.buffer(), v.offset()),
+                    (g.buffer(), g.offset()),
+                    (beta.buffer(), beta.offset()),
+                    (state_b.buffer(), state_b.offset()),
+                    (z.buffer(), z.offset()),
+                    (norm_w.buffer(), norm_w.offset()),
+                    (ckpt_b.buffer(), ckpt_b.offset()),
+                    (gated_b.buffer(), gated_b.offset()),
+                ],
+                &[ROWS as u32, GDN_CHECKPOINT_LEN as u32, keep, GDN_RMS_EPS.to_bits()],
+                10,
+                DispatchShape::linear(GDN_VALUE_HEADS, 512),
+            )?;
+            rec.commit_and_wait()?;
+
+            let dg = max_abs(&gated_a.as_f32()[..VALUE_ELEMS], &gated_b.as_f32()[..VALUE_ELEMS]);
+            let ds =
+                max_abs(&state_a.as_f32()[..GDN_REC_STATE_LEN], &state_b.as_f32()[..GDN_REC_STATE_LEN]);
+            let dc =
+                max_abs(&ckpt_a.as_f32()[..GDN_CHECKPOINT_LEN], &ckpt_b.as_f32()[..GDN_CHECKPOINT_LEN]);
+            assert_eq!(dg, 0.0, "keep_slot0={keep}: gated_out diverged by {dg}");
+            assert_eq!(ds, 0.0, "keep_slot0={keep}: state diverged by {ds}");
+            assert_eq!(dc, 0.0, "keep_slot0={keep}: ckpt diverged by {dc}");
         }
         Ok(())
     }
