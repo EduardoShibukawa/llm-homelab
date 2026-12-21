@@ -303,7 +303,6 @@ impl SpecLmEngine for SpecMetalEngine {
             }
             (toks, vec![None; k])
         } else {
-            self.flush_pending_mtp_history()?;
             let mut toks = Vec::with_capacity(k);
             let mut probs: Vec<Option<Vec<f64>>> = Vec::with_capacity(k);
             draft_probs_sparse = Vec::with_capacity(k);
@@ -313,15 +312,38 @@ impl SpecLmEngine for SpecMetalEngine {
             // the top-k row too — no `[vocab]` logits copy and no `O(V log V)`
             // dense softmax on the host.
             let draft_topk_k = policy.topk_verify_k();
+            if draft_topk_k.is_none() {
+                // Dense path: history must be committed before the first draft.
+                self.flush_pending_mtp_history()?;
+            }
             for depth_idx in 0..k {
-                let ctx = self.trunk.metal_context();
+                let mut ctx = self.trunk.metal_context();
                 if let Some(topk_k) = draft_topk_k {
-                    let (cands, h_next, gpu_s) =
-                        self.mtp.draft_one_topk(ctx, &cur_hidden, cur_token, topk_k)?;
+                    // S8e-2: depth 0 fuses the pending MTP history rows and the
+                    // first draft row in ONE command buffer, dropping the extra
+                    // synchronous `flush_pending_mtp_history` per step.
+                    let fused = depth_idx == 0;
+                    let (cands, h_next, gpu_s) = if fused {
+                        self.mtp.history_and_draft_one_topk(
+                            ctx,
+                            &self.pending_mtp_hiddens,
+                            &self.pending_mtp_tokens,
+                            &cur_hidden,
+                            cur_token,
+                            topk_k,
+                        )?
+                    } else {
+                        self.mtp.draft_one_topk(ctx, &cur_hidden, cur_token, topk_k)?
+                    };
                     if let Some(s) = gpu_s {
                         self.stats.draft_gpu_s += s;
                     }
                     if let Some(cands) = cands {
+                        if fused {
+                            // History rows already landed in the fused CB.
+                            self.pending_mtp_hiddens.clear();
+                            self.pending_mtp_tokens.clear();
+                        }
                         let (d_tok, d_q) = policy.sample_draft_topk(&cands)?;
                         toks.push(d_tok);
                         probs.push(None);
@@ -333,6 +355,12 @@ impl SpecLmEngine for SpecMetalEngine {
                         continue;
                     }
                     // `None` (FRSpec): clean fallback to the dense path below.
+                    if fused {
+                        // The fused path left the cache and the pending rows
+                        // untouched, so the dense flush is still owed.
+                        self.flush_pending_mtp_history()?;
+                        ctx = self.trunk.metal_context();
+                    }
                 }
                 let (logits, h_next, gpu_s) =
                     self.mtp.draft_one_logits(ctx, &cur_hidden, cur_token)?;

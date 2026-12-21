@@ -522,18 +522,7 @@ impl FastMtp {
         let rope = *self.rope_row(pos)?;
         self.rope_slots[MAX_MTP_DEPTH].fill_f32(&rope);
 
-        // Lazy top-k scratch (same pattern as `VerifyState::topk_scratch`).
-        let need_alloc = self
-            .draft_topk_scratch
-            .as_ref()
-            .is_none_or(|(cached_k, _, _, _)| *cached_k != k);
-        if need_alloc {
-            let scratch =
-                crate::blk_top::TopkScratch::new(&mut self.arena, 1, self.vocab, k)?;
-            let out_vals = self.arena.alloc_f32(k)?;
-            let out_idxs = self.arena.alloc(k, ElementType::U32)?;
-            self.draft_topk_scratch = Some((k, scratch, out_vals, out_idxs));
-        }
+        self.ensure_draft_topk_scratch(k)?;
         let (scratch, out_vals, out_idxs) = {
             let (_, scratch, out_vals, out_idxs) = self
                 .draft_topk_scratch
@@ -566,6 +555,135 @@ impl FastMtp {
         })?;
 
         self.cache.set_len(pos + 1)?;
+        let vals = out_vals.as_f32();
+        let idxs = out_idxs.as_u32();
+        let mut cands = Vec::with_capacity(k);
+        for j in 0..k {
+            cands.push((idxs[j], vals[j]));
+        }
+        Ok((Some(cands), self.hyper_a.as_f32().to_vec(), gpu_s))
+    }
+
+    /// Lazy top-k scratch for draft rows (same `(k, scratch, out_vals,
+    /// out_idxs)` pattern as `VerifyState::topk_scratch`); shared by
+    /// [`Self::draft_one_topk`] and [`Self::history_and_draft_one_topk`].
+    fn ensure_draft_topk_scratch(&mut self, k: usize) -> Result<()> {
+        let need_alloc = self
+            .draft_topk_scratch
+            .as_ref()
+            .is_none_or(|(cached_k, _, _, _)| *cached_k != k);
+        if need_alloc {
+            let scratch = crate::blk_top::TopkScratch::new(&mut self.arena, 1, self.vocab, k)?;
+            let out_vals = self.arena.alloc_f32(k)?;
+            let out_idxs = self.arena.alloc(k, ElementType::U32)?;
+            self.draft_topk_scratch = Some((k, scratch, out_vals, out_idxs));
+        }
+        Ok(())
+    }
+
+    /// S8e-2: fuse the `pending_mtp_hiddens` history rows and the first draft
+    /// row into ONE command buffer on the non-greedy path (`T > 0`), removing
+    /// the extra synchronous `flush_pending_mtp_history` command buffer that
+    /// `draft_one_topk` alone would pay every step.
+    ///
+    /// Staging mirrors [`Self::history_and_draft_greedy_commit`]: history rows
+    /// `0..h` at `pos = base_pos + i`, then the draft-0 row at
+    /// `pos = base_pos + h`. The top-`k` reduction runs in the same CB after
+    /// the draft plan, so the host reads back only `k * 8` bytes.
+    ///
+    /// Returns `Ok((None, Vec::new(), None))` when FRSpec pruning is active:
+    /// `self.cache` and every buffer stay untouched and the caller must fall
+    /// back to the dense path (`flush_pending_mtp_history` +
+    /// [`Self::draft_one_logits`]).
+    pub(in crate::spec) fn history_and_draft_one_topk(
+        &mut self,
+        ctx: &MetalContext,
+        pending_hiddens: &[f32],
+        pending_tokens: &[u32],
+        widened: &[f32],
+        token: u32,
+        k: usize,
+    ) -> Result<(Option<Vec<(u32, f32)>>, Vec<f32>, Option<f64>)> {
+        if self.frspec.is_some() {
+            // FRSpec: keep the dense path 100% intact (caller falls back).
+            return Ok((None, Vec::new(), None));
+        }
+        let h = pending_tokens.len();
+        ensure!(h <= MAX_MTP_DEPTH, "too many pending MTP history rows: {h}");
+        ensure!(
+            pending_hiddens.len() == h * MTP_WIDENED,
+            "pending history hidden length mismatch"
+        );
+        ensure!(
+            (1..=crate::blk_top::MAX_TOPK).contains(&k),
+            "history_and_draft_one_topk: k={k} fora de 1..={}",
+            crate::blk_top::MAX_TOPK
+        );
+        self.make_room(h + 1)?;
+        let base_pos = self.cache.len();
+        ensure!(
+            base_pos + h + 1 <= self.cache.cap(),
+            "FastMtp KV cache overflow ({base_pos} + {h} + 1 > {})",
+            self.cache.cap()
+        );
+
+        // Stage inputs on host before encoding (zero allocs), exactly like
+        // `history_and_draft_greedy_commit`.
+        for i in 0..h {
+            self.hist_widened[i].fill_f32(&pending_hiddens[i * MTP_WIDENED..(i + 1) * MTP_WIDENED]);
+            self.hist_token[i].as_bytes_mut()[..4]
+                .copy_from_slice(&pending_tokens[i].to_le_bytes());
+            let rope = *self.rope_row(base_pos + i)?;
+            self.rope_slots[i].fill_f32(&rope);
+        }
+        self.draft0_widened.fill_f32(widened);
+        self.draft_tokens[0].as_bytes_mut()[..4].copy_from_slice(&token.to_le_bytes());
+        let rope = *self.rope_row(base_pos + h)?;
+        self.rope_slots[MAX_MTP_DEPTH].fill_f32(&rope);
+
+        self.ensure_draft_topk_scratch(k)?;
+        let (scratch, out_vals, out_idxs) = {
+            let (_, scratch, out_vals, out_idxs) = self
+                .draft_topk_scratch
+                .as_ref()
+                .context("history_and_draft_one_topk: scratch ausente")?;
+            (scratch.clone(), out_vals.clone(), out_idxs.clone())
+        };
+        let logits = self.logits.clone();
+        let vocab = self.vocab;
+
+        let gpu_s = autoreleasepool(|_| -> Result<Option<f64>> {
+            let mut rec = Recorder::new_concurrent(ctx, &self.pipelines);
+            rec.set_unretained_references(true);
+            rec.begin_step()?;
+            for i in 0..h {
+                if i > 0 {
+                    rec.memory_barrier()?;
+                }
+                let plan = self.hist_plans[i].select_mut(base_pos + i);
+                rec.replay_resolved(&plan.dispatches)?;
+            }
+            if h > 0 {
+                rec.memory_barrier()?;
+            }
+            let plan = self.draft_plans[0].select_mut(base_pos + h);
+            rec.replay_resolved(&plan.dispatches)?;
+            rec.memory_barrier()?;
+            crate::blk_top::topk_rows(
+                &mut rec,
+                &logits,
+                &scratch,
+                &out_vals,
+                &out_idxs,
+                vocab,
+                1,
+                k,
+            )?;
+            rec.commit_and_wait()?;
+            Ok(rec.gpu_seconds())
+        })?;
+
+        self.cache.set_len(base_pos + h + 1)?;
         let vals = out_vals.as_f32();
         let idxs = out_idxs.as_u32();
         let mut cands = Vec::with_capacity(k);
