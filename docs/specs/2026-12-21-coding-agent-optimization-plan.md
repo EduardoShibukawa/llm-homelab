@@ -146,7 +146,7 @@ Análise de 10 sessões reais usando `llmh` (8 no `pi`, 2 no `opencode`):
 | [ ] | **S5** | Fusão MoE stage3 (verify) — validar ROI | — | — |
 | [ ] | **S6** | Profile PLE prefill → lookahead/prefetch se stall > `5%` | — | — |
 | [x] | **S7** | Documentação final (`docs/architecture/llm-homelab-engine-guide.md`) + comparativo M3 Max | *pending* | `llm-homelab-engine-guide.md` (225 l.) + `CONTRIBUTING.md` (102 l.); 18 hashes verificados |
-| [x] | **S8b–d** | GPU top-k verify (`CopyLogits::TopK(k)`, `blk_top::topk_rows`) + A/B `T=0.2/0.6` | `a7ae647`, `f20a291`, `02f7d2c` | GPU paridade **PASS (`0.80s`)**; `T=0.2`: `74.12→74.70 (+0.8%)`, `T=0.6`: `69.39→73.17 (+5.4%)` |
+| [x] | **S8b–d** | GPU top-k verify (`CopyLogits::TopK(k)`, `blk_top::topk_rows`, `ThinkingTokenPolicy`) + A/B | `a7ae647`, `f20a291`, `3dacd00` | `accept_host_ms` **`746.9→0.69ms`**; `T=0.2`: **`84.14 tok/s (+13.5%, 19/20)`**, `T=0.6`: **`81.45 tok/s (+17.4%, 19/20)`** |
 | [x] | **OPS-1** | Subir `LLMH_PREFIX_CACHE_MAX_MB` `2048 → 6144` (`Makefile:78`) | *pending* | Elimina cliff de evicção em `73,727` tok (`1,998.4 MB`, TTFT `111.9s`) no M3 Max 48 GB |
 | [x] | **S8e-0** | Emitir `spec_prof:` (`SpecStats` por request) no `serve` (`engine_thread.rs`) | *pending* | Worker local **`ctx_bbed2d334734` (`pi/llmh`) ~1 min**, 3 arq. `+35` l., `server --lib` 16/16 PASS |
 | [ ] | **S8e-1** | Draft não-greedy com GPU `topk_rows` + `draft_probs` esparso (`Vec<(usize, f64)>`) + `shaped_distribution_from_topk` | — | Elimina `~3 MB/step` GPU→CPU + `3×` `O(V log V)` CPU `shaped_distribution` (**worker local `pi/llmh`**) |
