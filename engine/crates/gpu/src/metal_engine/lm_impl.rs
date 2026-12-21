@@ -1,0 +1,358 @@
+//! [`LmEngine`] trait implementation and batch-engine wiring for
+//! [`MetalEngine`].
+
+use super::*;
+
+use model::engine_api::LmEngine;
+
+impl MetalEngine {
+    /// Open a zero-copy 40-layer row-batched continuous batching engine and slot pool
+    /// sharing this engine's `GpuPack` weights (zero extra weight memory).
+    pub fn open_batch_engine(
+        &self,
+        num_slots: usize,
+        cap_tokens: usize,
+    ) -> Result<(crate::batch_engine::BatchEngine, crate::batch_engine::BatchSlotPool)> {
+        let ple_layer_id = self
+            .layers
+            .iter()
+            .position(|l| l.ple.is_some());
+        let engine = crate::batch_engine::BatchEngine::open(
+            MetalContext::new()?,
+            &self.gpu_pack,
+            self.layers.len(),
+            ple_layer_id,
+            self.vocab(),
+        )?;
+        let pool = crate::batch_engine::BatchSlotPool::new(
+            &self.ctx,
+            &self.gpu_pack,
+            self.layers.len(),
+            ple_layer_id,
+            num_slots,
+            cap_tokens,
+        )?;
+        Ok((engine, pool))
+    }
+
+    /// Gather per-slot PLE n-gram embeddings for a row-batched decode step.
+    pub fn gather_ple_for_batch(
+        &self,
+        token_ids: &[u32],
+        histories: &[[i64; model::ple::PLE_CONTEXT_LEN]],
+    ) -> Result<Option<Vec<f32>>> {
+        let Some(ple_blk) = self.layers.iter().find_map(|l| l.ple.as_ref()) else {
+            return Ok(None);
+        };
+        let mut out = Vec::with_capacity(token_ids.len() * model::ple::PLE_EMBED_DIM);
+        for (&tok, &hist) in token_ids.iter().zip(histories.iter()) {
+            let emb = ple_blk.embedding_with_history(&[tok], hist)?;
+            out.extend_from_slice(&emb.values);
+        }
+        Ok(Some(out))
+    }
+}
+
+impl LmEngine for MetalEngine {
+    fn reset(&mut self) {
+        MetalEngine::reset(self);
+    }
+
+    fn prefill(&mut self, ids: &[u32]) -> Result<Vec<f32>> {
+        let logits = self.prefill_impl(ids, false)?;
+        self.sync_qsa_cache_lengths();
+        Ok(logits)
+    }
+
+    fn decode(&mut self, id: u32) -> Result<Vec<f32>> {
+        validate_decode_id(id, self.history.len(), self.vocab_size)?;
+        let logits = self.forward_token(id)?;
+        self.history.push(id);
+        if self.plan.is_some() {
+            self.sync_qsa_cache_lengths_after_decode();
+        } else {
+            self.sync_qsa_cache_lengths();
+        }
+        Ok(logits)
+    }
+
+    fn vocab(&self) -> usize {
+        self.vocab()
+    }
+
+    fn max_context(&self) -> usize {
+        self.max_context()
+    }
+
+    fn take_prefix_snapshot(&self) -> Option<Box<dyn std::any::Any + Send>> {
+        Some(Box::new(self.prefix_snapshot()))
+    }
+
+    fn take_full_prefix_snapshot(&self) -> Option<Box<dyn std::any::Any + Send>> {
+        Some(Box::new(self.prefix_snapshot_full()))
+    }
+
+    fn prefix_snapshot_bytes(&self, snap: &dyn std::any::Any) -> usize {
+        snap.downcast_ref::<PrefixSnapshot>()
+            .map(PrefixSnapshot::byte_size)
+            .unwrap_or(0)
+    }
+
+    fn prefix_snapshot_has_kv(&self, snap: &dyn std::any::Any) -> bool {
+        snap.downcast_ref::<PrefixSnapshot>()
+            .map(PrefixSnapshot::has_full_kv)
+            .unwrap_or(false)
+    }
+
+    fn ensure_batch_pool(&mut self, num_slots: usize, cap_tokens: usize) -> Result<bool> {
+        if self.batch_rt.is_some() {
+            return Ok(true);
+        }
+        let (be, pool) = self.open_batch_engine(num_slots, cap_tokens)?;
+        eprintln!(
+            "batch_rt: initialized BatchSlotPool slots={num_slots} cap={cap_tokens} mem={:.1}MB",
+            pool.memory_bytes() as f64 / (1024.0 * 1024.0)
+        );
+        self.batch_rt = Some((be, pool));
+        Ok(true)
+    }
+
+    fn batch_import_snapshot(&mut self, slot: usize, snap: &dyn std::any::Any) -> Result<()> {
+        let snap = snap
+            .downcast_ref::<PrefixSnapshot>()
+            .context("batch_import_snapshot: invalid snapshot type")?;
+        let (_, pool) = self
+            .batch_rt
+            .as_mut()
+            .context("batch_import_snapshot: batch pool not initialized")?;
+        pool.import_snapshot(slot, snap)
+    }
+
+    fn batch_reset_spec_slot(&mut self, slot: usize, prompt_tokens: &[u32]) {
+        // Audit #2: re-seed the slot's suffix-automaton drafter from the new
+        // request's prompt so stale lookup histories never carry over across
+        // reused slots. Guarded by the packed flag so a disabled feature adds
+        // no per-admission CPU work.
+        if !crate::batch_spec::batch_spec_packed_enabled() {
+            return;
+        }
+        let Some((_, pool)) = self.batch_rt.as_ref() else {
+            return;
+        };
+        if slot >= pool.num_slots {
+            return;
+        }
+        let spec_state = self
+            .batch_spec_state
+            .get_or_insert_with(|| crate::batch_spec::BatchSpecState::new(pool.num_slots));
+        spec_state.reset_slot(slot, prompt_tokens);
+    }
+
+    fn batch_export_snapshot(&self, slot: usize) -> Option<Box<dyn std::any::Any + Send>> {
+        let (_, pool) = self.batch_rt.as_ref()?;
+        pool.export_snapshot(slot)
+            .ok()
+            .map(|s| Box::new(s) as Box<dyn std::any::Any + Send>)
+    }
+
+    fn batch_step_logits(&mut self, slot_ids: &[u32], token_ids: &[u32]) -> Result<Vec<Vec<f32>>> {
+        let Some((mut be, mut pool)) = self.batch_rt.take() else {
+            anyhow::bail!("batch_step_logits: batch pool not initialized");
+        };
+        let hists: Vec<_> = slot_ids
+            .iter()
+            .map(|&s| pool.ple_histories[s as usize])
+            .collect();
+        let ple = self.gather_ple_for_batch(token_ids, &hists);
+        let res = ple.and_then(|p| be.step(&mut pool, slot_ids, token_ids, p.as_deref()));
+        self.batch_rt = Some((be, pool));
+        res
+    }
+
+    fn batch_step_argmax(&mut self, slot_ids: &[u32], token_ids: &[u32]) -> Result<Vec<u32>> {
+        let Some((mut be, mut pool)) = self.batch_rt.take() else {
+            anyhow::bail!("batch_step_argmax: batch pool not initialized");
+        };
+        let hists: Vec<_> = slot_ids
+            .iter()
+            .map(|&s| pool.ple_histories[s as usize])
+            .collect();
+        let ple = self.gather_ple_for_batch(token_ids, &hists);
+        let res = ple.and_then(|p| be.step_argmax(&mut pool, slot_ids, token_ids, p.as_deref()));
+        self.batch_rt = Some((be, pool));
+        res
+    }
+
+    fn batch_step_spec_verify(
+        &mut self,
+        slot_ids: &[u32],
+        last_tokens: &[u32],
+        max_depth: usize,
+    ) -> Result<Vec<Vec<u32>>> {
+        let Some((mut be, mut pool)) = self.batch_rt.take() else {
+            anyhow::bail!("batch_step_spec_verify: batch pool not initialized");
+        };
+
+        // Lazily create the per-pool speculative state (audit #2): per-slot
+        // draft histories, suffix automata and stats. `BatchSpecState` is
+        // structurally slot-isolated; a fresh prompt on a reused slot simply
+        // stops drafting until the slot's own generated tokens repeat a
+        // >= `BATCH_SPEC_MIN_MATCH` suffix (`reset_slot` is a clean follow-up).
+        if self.batch_spec_state.is_none() {
+            self.batch_spec_state =
+                Some(crate::batch_spec::BatchSpecState::new(pool.num_slots));
+        }
+        let pre_pos: Vec<u32> = slot_ids
+            .iter()
+            .map(|&s| pool.position(s as usize))
+            .collect();
+
+        let result: Result<Vec<Vec<u32>>> = (|| {
+            let spec_state = self
+                .batch_spec_state
+                .as_mut()
+                .expect("batch_spec_state initialized above");
+            let outcomes =
+                be.step_spec_verify(&mut pool, spec_state, slot_ids, last_tokens, max_depth)?;
+
+            // A slot the engine rolled back sits at its exact pre-wave
+            // position: replay must re-consume the pre-wave pending token
+            // (`last_tokens[i]`) plus every emitted token except the final
+            // one. Slots with `rollback == 0` advanced in place and need no
+            // replay.
+            let mut need_replay: Vec<Option<Vec<u32>>> = Vec::with_capacity(slot_ids.len());
+            for (i, out) in outcomes.iter().enumerate() {
+                if pool.position(slot_ids[i] as usize) == pre_pos[i] {
+                    let mut queue = Vec::with_capacity(out.emitted.len());
+                    queue.push(last_tokens[i]);
+                    queue.extend_from_slice(&out.emitted[..out.emitted.len() - 1]);
+                    need_replay.push(Some(queue));
+                } else {
+                    need_replay.push(None);
+                }
+            }
+
+            if let Some(max_replay) = need_replay
+                .iter()
+                .filter_map(|q| q.as_ref())
+                .map(|q| q.len())
+                .max()
+            {
+                // Peers whose replay queue is shorter than `max_replay`
+                // receive dummy feeds in the tail rounds: snapshot them so
+                // those dummies never corrupt their evolved state.
+                let rows = slot_ids.len();
+                let mut saves: Vec<Option<crate::batch_engine::SlotStateSnapshot>> =
+                    Vec::with_capacity(rows);
+                for i in 0..rows {
+                    let qlen = need_replay[i].as_ref().map_or(0, |q| q.len());
+                    saves.push(if qlen < max_replay {
+                        Some(pool.snapshot_slot_state(slot_ids[i] as usize)?)
+                    } else {
+                        None
+                    });
+                }
+                for r in 0..max_replay {
+                    let feed: Vec<u32> = (0..rows)
+                        .map(|i| {
+                            need_replay[i]
+                                .as_ref()
+                                .and_then(|q| q.get(r).copied())
+                                .unwrap_or(0)
+                        })
+                        .collect();
+                    be.step_argmax(&mut pool, slot_ids, &feed, None)?;
+                }
+                for snap in saves.iter().flatten() {
+                    pool.restore_slot_state(snap)?;
+                }
+            }
+
+            Ok(outcomes.into_iter().map(|o| o.emitted).collect())
+        })();
+
+        self.batch_rt = Some((be, pool));
+        result
+    }
+
+    fn restore_prefix_snapshot(&mut self, snap: &dyn std::any::Any) -> Result<()> {
+        let snap = snap
+            .downcast_ref::<PrefixSnapshot>()
+            .context("prefix snapshot type mismatch")?;
+        self.restore_prefix_snapshot(snap)
+    }
+
+    fn prefill_continue(&mut self, ids: &[u32]) -> Result<Vec<f32>> {
+        self.settle_restore()?;
+        validate_prefill_ids(ids, self.vocab_size)?;
+        if ids.is_empty() {
+            return Err(EngineError::EmptyPrefill.into());
+        }
+        if self.prefill_cfg.path == crate::prefill::PrefillPathStrategy::Batched
+            && ids.len() >= crate::prefill::MIN_BATCH_ROWS
+        {
+            let mut arena = Arena::new(&self.ctx.device);
+            let mut scratch_arena = Arena::new(&self.ctx.device);
+            let mut workspace = self.new_prefill_workspace(&mut arena, ids.len())?;
+            // Seed workspace PLE state from live engine state so the continuation matches fresh prefill.
+            let ple_hist = self.current_ple_history();
+            workspace.ple_workspace.history = ple_hist;
+            if let Some(ple) = self.layers.iter().find_map(|l| l.ple.as_ref()) {
+                workspace
+                    .ple_workspace
+                    .conv_state
+                    .as_f32_mut()
+                    .copy_from_slice(ple.conv_state().as_f32());
+            }
+            let mut offset = 0usize;
+            let mut result = Vec::new();
+            while ids.len() - offset >= crate::prefill::MIN_BATCH_ROWS {
+                let rows = self.next_chunk_rows(ids.len() - offset, workspace.capacity);
+                let chunk = &ids[offset..offset + rows];
+                result = self.prefill_batched_chunk(chunk, &mut workspace, &mut scratch_arena)?;
+                let last_start = (rows - 1) * DECODER_FLAT_HIDDEN;
+                let last_end = rows * DECODER_FLAT_HIDDEN;
+                self.hyper
+                    .as_f32_mut()
+                    .copy_from_slice(&workspace.hyper.as_f32()[last_start..last_end]);
+                self.history.extend_from_slice(chunk);
+                offset += rows;
+            }
+            // Sync PLE state back into live layer + DecodePlan before any tail or decode.
+            let ple_hist = workspace.ple_workspace.history;
+            let ple_conv = workspace.ple_workspace.conv_state.as_f32();
+            for layer in &mut self.layers {
+                if let Some(ple) = layer.ple.as_mut() {
+                    ple.conv_state_mut().as_f32_mut().copy_from_slice(ple_conv);
+                    ple.set_history(ple_hist);
+                }
+            }
+            if let Some(plan) = self.plan.as_mut() {
+                plan.set_ple_history(ple_hist);
+            }
+            self.sync_qsa_cache_lengths();
+            for &id in &ids[offset..] {
+                result = self.forward_token(id)?;
+                self.history.push(id);
+            }
+            self.sync_qsa_cache_lengths();
+            return Ok(result);
+        }
+        let mut result = Vec::new();
+        for &id in ids {
+            result = self.forward_token(id)?;
+            self.history.push(id);
+        }
+        self.sync_qsa_cache_lengths();
+        Ok(result)
+    }
+
+    fn prefill_vision(
+        &mut self,
+        ids: &[u32],
+        image_token_id: u32,
+        image_embeds: &[f32],
+    ) -> Result<Vec<f32>> {
+        MetalEngine::prefill_vision(self, ids, image_token_id, image_embeds)
+    }
+}
