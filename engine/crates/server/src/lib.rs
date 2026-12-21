@@ -443,6 +443,11 @@ pub struct CompletionTokensDetails {
     pub reasoning_tokens: usize,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PromptTokensDetails {
+    pub cached_tokens: usize,
+}
+
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Usage {
     pub prompt_tokens: usize,
@@ -450,6 +455,8 @@ pub struct Usage {
     pub total_tokens: usize,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub completion_tokens_details: Option<CompletionTokensDetails>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub prompt_tokens_details: Option<PromptTokensDetails>,
 }
 
 impl Usage {
@@ -459,6 +466,7 @@ impl Usage {
             completion_tokens,
             total_tokens: prompt_tokens.saturating_add(completion_tokens),
             completion_tokens_details: None,
+            prompt_tokens_details: None,
         }
     }
 
@@ -466,6 +474,9 @@ impl Usage {
         let mut usage = Self::new(output.prompt_tokens, output.completion_tokens);
         usage.completion_tokens_details =
             reasoning_tokens.map(|reasoning_tokens| CompletionTokensDetails { reasoning_tokens });
+        usage.prompt_tokens_details = (output.cached_tokens > 0).then_some(PromptTokensDetails {
+            cached_tokens: output.cached_tokens,
+        });
         usage
     }
 }
@@ -1042,6 +1053,35 @@ fn add_eos_id(ids: &mut BTreeSet<u32>, value: &Value) -> Result<()> {
         .context("generation config eos_token_id contains an invalid token id")?;
     ids.insert(id as u32);
     Ok(())
+}
+
+#[cfg(test)]
+mod usage_cache_tests {
+    use super::*;
+    use crate::engine_thread::FinishReason;
+
+    fn usage_with_cached(cached_tokens: usize) -> Usage {
+        let output = GenerationOutput {
+            prompt_tokens: 8192,
+            completion_tokens: 16,
+            generated_ids: Vec::new(),
+            finish_reason: FinishReason::Stop,
+            cached_tokens,
+        };
+        Usage::from_output(&output, None)
+    }
+
+    #[test]
+    fn usage_serializes_prompt_tokens_details_only_when_cached() {
+        let uncached = serde_json::to_value(usage_with_cached(0)).unwrap();
+        assert!(uncached.get("prompt_tokens_details").is_none());
+
+        let cached = serde_json::to_value(usage_with_cached(4096)).unwrap();
+        assert_eq!(
+            cached["prompt_tokens_details"],
+            json!({"cached_tokens": 4096})
+        );
+    }
 }
 
 #[cfg(test)]

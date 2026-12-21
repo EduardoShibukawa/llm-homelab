@@ -443,6 +443,8 @@ pub struct GenerationOutput {
     /// Includes a terminal stop/EOS token, matching MTPLX usage accounting.
     pub generated_ids: Vec<u32>,
     pub finish_reason: FinishReason,
+    /// Prompt tokens served from the prefix cache (0 on a cold prefill).
+    pub cached_tokens: usize,
 }
 
 #[derive(Debug)]
@@ -744,6 +746,7 @@ struct ActiveBatchSlot {
     greedy: bool,
     finish_reason: FinishReason,
     done: bool,
+    cached_tokens: usize,
 }
 
 fn admit_batch_slot(
@@ -767,7 +770,7 @@ fn admit_batch_slot(
         EngineSlot::Spec(spec) => {
             let policy = PrefixCachePolicy::from_env();
             match try_spec_prefix_cache_hit(&mut **spec, &job.request.prompt_ids, prefix_cache, policy) {
-                Ok(Some(l)) => Ok(l),
+                Ok(Some((l, cached_tokens))) => Ok((l, cached_tokens)),
                 Ok(None) => {
                     spec.reset();
                     let t0 = std::time::Instant::now();
@@ -823,19 +826,20 @@ fn admit_batch_slot(
                             });
                         }
                     }
-                    l
+                    l.map(|l| (l, 0))
                 }
                 Err(e) => Err(e),
             }
         }
     };
-    let logits = match logits_res {
-        Ok(l) => l,
+    let (logits, cached_tokens) = match logits_res {
+        Ok(v) => v,
         Err(e) => {
             let _ = job.events.blocking_send(EngineEvent::Error(e.to_string()));
             return None;
         }
     };
+    let cached_tokens = cached_tokens.min(job.request.prompt_ids.len());
     let snap = match engine {
         EngineSlot::Plain(lm) => lm.take_full_prefix_snapshot(),
         EngineSlot::Spec(spec) => spec.spec_take_full_prefix_snapshot(),
@@ -900,6 +904,7 @@ fn admit_batch_slot(
         greedy,
         finish_reason,
         done,
+        cached_tokens,
     })
 }
 
@@ -909,6 +914,7 @@ fn finish_batch_slot(s: ActiveBatchSlot) {
         completion_tokens: s.generated_ids.len(),
         generated_ids: s.generated_ids,
         finish_reason: s.finish_reason,
+        cached_tokens: s.cached_tokens,
     }));
 }
 
@@ -1401,7 +1407,7 @@ fn prefill_with_cache<E: LmEngine + ?Sized>(
     prompt_ids: &[u32],
     prefix_checkpoint_len: Option<usize>,
     cache: &mut PrefixCache,
-) -> Result<Vec<f32>> {
+) -> Result<(Vec<f32>, usize)> {
     let policy = PrefixCachePolicy::from_env();
     eprintln!(
         "ttft_prof: prefix_cache_policy={:?} slots={} cache_mb={:.1}",
@@ -1415,7 +1421,7 @@ fn prefill_with_cache<E: LmEngine + ?Sized>(
             let s = &cache.slots[idx];
             engine.restore_prefix_snapshot(s.snapshot.as_ref())?;
             eprintln!("ttft_prof: prefix_cache=exact_hit prefix_tokens={}", s.prompt_ids.len());
-            return Ok(s.logits.clone());
+            return Ok((s.logits.clone(), s.prompt_ids.len().min(prompt_ids.len())));
         }
         if let Some(idx) = cache.find_longest_prefix_idx(prompt_ids) {
             cache.touch(idx);
@@ -1447,7 +1453,7 @@ fn prefill_with_cache<E: LmEngine + ?Sized>(
                     cache.total_bytes as f64 / (1024.0 * 1024.0)
                 );
             }
-            return Ok(logits);
+            return Ok((logits, prefix_len.min(prompt_ids.len())));
         }
     }
     engine.reset();
@@ -1500,7 +1506,7 @@ fn prefill_with_cache<E: LmEngine + ?Sized>(
     } else {
         cache.clear();
     }
-    Ok(logits)
+    Ok((logits, 0))
 }
 
 fn generate(
@@ -1509,7 +1515,7 @@ fn generate(
     events: &tokio_mpsc::Sender<EngineEvent>,
     prefix_cache: &mut PrefixCache,
 ) -> Result<()> {
-    let mut logits = if let Some(vision) = request.vision.as_ref() {
+    let (mut logits, cached_tokens) = if let Some(vision) = request.vision.as_ref() {
         prefix_cache.clear();
         engine.reset();
         let prefill_started = std::time::Instant::now();
@@ -1523,10 +1529,11 @@ fn generate(
             prefill_started.elapsed().as_secs_f64() * 1000.0,
             request.prompt_ids.len()
         );
-        l
+        (l, 0)
     } else {
         prefill_with_cache(engine, &request.prompt_ids, request.prefix_checkpoint_len, prefix_cache)?
     };
+    let cached_tokens = cached_tokens.min(request.prompt_ids.len());
     let prompt_tokens: Vec<usize> = request
         .prompt_ids
         .iter()
@@ -1573,6 +1580,7 @@ fn generate(
         completion_tokens: generated_ids.len(),
         generated_ids,
         finish_reason,
+        cached_tokens,
     };
     events
         .blocking_send(EngineEvent::Finished(output))
@@ -1585,7 +1593,7 @@ fn try_spec_prefix_cache_hit(
     prompt_ids: &[u32],
     cache: &mut PrefixCache,
     policy: PrefixCachePolicy,
-) -> Result<Option<Vec<f32>>> {
+) -> Result<Option<(Vec<f32>, usize)>> {
     if policy != PrefixCachePolicy::Exact {
         return Ok(None);
     }
@@ -1594,7 +1602,7 @@ fn try_spec_prefix_cache_hit(
         let s = &cache.slots[idx];
         engine.spec_restore_prefix_snapshot(s.snapshot.as_ref())?;
         eprintln!("ttft_prof: prefix_cache=exact_hit prefix_tokens={}", s.prompt_ids.len());
-        return Ok(Some(s.logits.clone()));
+        return Ok(Some((s.logits.clone(), s.prompt_ids.len().min(prompt_ids.len()))));
     }
 
     let Some(idx) = cache.find_longest_prefix_idx(prompt_ids) else {
@@ -1629,7 +1637,7 @@ fn try_spec_prefix_cache_hit(
             cache.total_bytes as f64 / (1024.0 * 1024.0)
         );
     }
-    Ok(Some(logits))
+    Ok(Some((logits, prefix_len.min(prompt_ids.len()))))
 }
 
 fn generate_spec(
@@ -1653,8 +1661,8 @@ fn generate_spec(
         request.prefix_checkpoint_len
     );
 
-    let logits = match try_spec_prefix_cache_hit(engine, &request.prompt_ids, prefix_cache, policy_cache)? {
-        Some(l) => l,
+    let (logits, cached_tokens) = match try_spec_prefix_cache_hit(engine, &request.prompt_ids, prefix_cache, policy_cache)? {
+        Some((l, cached_tokens)) => (l, cached_tokens),
         None => {
             engine.reset();
             let prefill_started = std::time::Instant::now();
@@ -1710,9 +1718,10 @@ fn generate_spec(
             } else {
                 prefix_cache.clear();
             }
-            l
+            (l, 0)
         }
     };
+    let cached_tokens = cached_tokens.min(request.prompt_ids.len());
     if std::env::var_os("LLMH_V17_TRACE").is_some() {
         eprintln!(
             "IDXm server reset+prefill={:.1}ms",
@@ -1793,6 +1802,7 @@ fn generate_spec(
         completion_tokens: generated_ids.len(),
         generated_ids,
         finish_reason,
+        cached_tokens,
     };
     events
         .blocking_send(EngineEvent::Finished(output))
