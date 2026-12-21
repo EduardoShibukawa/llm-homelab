@@ -10,6 +10,16 @@
 
 use super::*;
 
+/// Position patches the IDXp draft replay can stage via `param_live`:
+/// `Pos0Plus1Fixed` covers kernels like `k_sdpa_vector_i8` whose
+/// `params[3]` is not `rows` (it carries `scale.to_bits()`).
+fn is_supported_idxp_patch(kind: PosPatchKind) -> bool {
+    matches!(
+        kind,
+        PosPatchKind::Pos0 | PosPatchKind::Pos0Plus1 | PosPatchKind::Pos0Plus1Fixed
+    )
+}
+
 impl FastMtp {
     /// Append a batch of committed `(widened, token)` rows to MTP KV cache
     /// (batched up to `MAX_MTP_DEPTH` rows per concurrent command buffer).
@@ -266,7 +276,7 @@ impl FastMtp {
                     ensure!(plan.pos_patches.len() == np, "IDXp: patch count changed");
                     for patch in &plan.pos_patches {
                         ensure!(
-                            matches!(patch.kind, PosPatchKind::Pos0 | PosPatchKind::Pos0Plus1),
+                            is_supported_idxp_patch(patch.kind),
                             "IDXp: unsupported position patch {:?}",
                             patch.kind
                         );
@@ -474,5 +484,19 @@ impl FastMtp {
             self.logits.as_f32()[..self.vocab].to_vec()
         };
         Ok((logits, self.hyper_a.as_f32().to_vec(), gpu_s))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn idxp_supports_pos0_plus1_fixed() {
+        assert!(is_supported_idxp_patch(PosPatchKind::Pos0));
+        assert!(is_supported_idxp_patch(PosPatchKind::Pos0Plus1));
+        assert!(is_supported_idxp_patch(PosPatchKind::Pos0Plus1Fixed));
+        assert!(!is_supported_idxp_patch(PosPatchKind::IndexPool));
+        assert!(!is_supported_idxp_patch(PosPatchKind::IndexScore));
     }
 }
