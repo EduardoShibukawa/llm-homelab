@@ -126,6 +126,10 @@ pub fn dequantize_i8_group32_f16(quants: &[i8], scales_f16: &[u16]) -> Vec<f32> 
 /// de atenção de 8 dims em `k_sdpa_vector_i8` / `k_attn_sparse_2pass_1_i8`).
 pub const KV_INT8_G8: usize = 8;
 
+/// Tamanho do grupo de quantização assimétrica `u8` (16 elementos por grupo), para
+/// o KV cache assimétrico com `min` e `scale` por grupo.
+pub const KV_INT8_G16: usize = 16;
+
 /// Quantiza `input` (múltiplo de [`KV_INT8_G8`]) em `int8` + escalas exatas `f16`
 /// (`scale = max_abs / 127.0`) por grupo de 8 com arredondamento *round-to-nearest-even*
 /// (`round_ties_even` / Metal `rint`), isolando outliers 4× melhor que `GROUP = 32`.
@@ -181,6 +185,91 @@ pub fn dequantize_i8_group8_f16(quants: &[i8], scales_f16: &[u16]) -> Vec<f32> {
     for (g, chunk) in quants.chunks_exact(KV_INT8_G8).enumerate() {
         let scale = half::f16::from_bits(scales_f16[g]).to_f32();
         out.extend(chunk.iter().map(|&q| q as f32 * scale));
+    }
+    out
+}
+
+/// Quantiza `input` (múltiplo de [`KV_INT8_G16`]) em `u8` assimétrico + `min`/`scale`
+/// `f16` (bits `u16`) por grupo de 16.
+///
+/// Cada grupo mapeia `[min, max]` linearmente para `0..=255` (o `u8` não desperdiça
+/// o bit de sinal quando a distribuição é toda positiva/deslocada — caso típico do K
+/// pós-RoPE, que carrega um offset por token). `min` e `scale` são arredondados para
+/// `f16` (reproduzíveis CPU/GPU) e o `min` efetivo usado na subtração é o próprio
+/// `f16` re-convertido, garantindo que um grupo todo-igual reconstrua exatamente.
+///
+/// # Panics
+///
+/// Panics se `input.len() % KV_INT8_G16 != 0`.
+pub fn quantize_u8_group16_asym(input: &[f32]) -> (Vec<u8>, Vec<u16>, Vec<u16>) {
+    assert_eq!(
+        input.len() % KV_INT8_G16,
+        0,
+        "kv_quant: entrada de {} elementos não é múltiplo de {}",
+        input.len(),
+        KV_INT8_G16
+    );
+    let groups = input.len() / KV_INT8_G16;
+    let mut quants = vec![0u8; input.len()];
+    let mut scales_f16 = vec![0u16; groups];
+    let mut mins_f16 = vec![0u16; groups];
+    for (g, chunk) in input.chunks_exact(KV_INT8_G16).enumerate() {
+        // `f32::min`/`max` ignoram NaN, então um NaN isolado não contamina o range.
+        let vmin = chunk.iter().fold(f32::INFINITY, |acc, x| acc.min(*x));
+        let vmax = chunk.iter().fold(f32::NEG_INFINITY, |acc, x| acc.max(*x));
+        // `min` efetivo é o `f16` re-convertido; guarda o caso não-finito em 0.
+        let min_h = if vmin.is_finite() {
+            half::f16::from_f32(vmin)
+        } else {
+            half::f16::ZERO
+        };
+        let min = min_h.to_f32();
+        mins_f16[g] = min_h.to_bits();
+        let range = vmax - vmin;
+        let scale_h = if range > 0.0 && range.is_finite() {
+            half::f16::from_f32(range / 255.0)
+        } else {
+            half::f16::ZERO
+        };
+        let scale = scale_h.to_f32();
+        scales_f16[g] = scale_h.to_bits();
+        let inv = if scale > 0.0 && scale.is_finite() {
+            1.0f32 / scale
+        } else {
+            0.0f32
+        };
+        for (slot, &x) in quants[g * KV_INT8_G16..(g + 1) * KV_INT8_G16]
+            .iter_mut()
+            .zip(chunk.iter())
+        {
+            *slot = ((x - min) * inv).round_ties_even().clamp(0.0, 255.0) as u8;
+        }
+    }
+    (quants, scales_f16, mins_f16)
+}
+
+/// Dequantiza `quants` (múltiplo de [`KV_INT8_G16`]) com `scale` e `min` `f16`
+/// (bits `u16`) por grupo: `q as f32 * scale + min`.
+pub fn dequantize_u8_group16_asym(quants: &[u8], scales_f16: &[u16], mins_f16: &[u16]) -> Vec<f32> {
+    assert_eq!(
+        quants.len(),
+        scales_f16.len() * KV_INT8_G16,
+        "kv_quant: {} quants não casam com {} grupos",
+        quants.len(),
+        scales_f16.len()
+    );
+    assert_eq!(
+        scales_f16.len(),
+        mins_f16.len(),
+        "kv_quant: {} escalas não casam com {} mins",
+        scales_f16.len(),
+        mins_f16.len()
+    );
+    let mut out = Vec::with_capacity(quants.len());
+    for (g, chunk) in quants.chunks_exact(KV_INT8_G16).enumerate() {
+        let scale = half::f16::from_bits(scales_f16[g]).to_f32();
+        let min = half::f16::from_bits(mins_f16[g]).to_f32();
+        out.extend(chunk.iter().map(|&q| q as f32 * scale + min));
     }
     out
 }
@@ -307,5 +396,82 @@ mod tests {
         assert_eq!(exp2_to_f32(0), 1.0);
         assert_eq!(exp2_to_f32(3), 8.0);
         assert_eq!(exp2_to_f32(-3), 0.125);
+    }
+
+    /// `(max |reference - approx|, MSE)`.
+    fn max_abs_and_mse(reference: &[f32], approx: &[f32]) -> (f32, f64) {
+        assert_eq!(reference.len(), approx.len());
+        let mut max_abs = 0.0f32;
+        let mut sq_err = 0.0f64;
+        for (&r, &a) in reference.iter().zip(approx.iter()) {
+            max_abs = max_abs.max((r - a).abs());
+            let d = (r - a) as f64;
+            sq_err += d * d;
+        }
+        (max_abs, sq_err / reference.len() as f64)
+    }
+
+    #[test]
+    fn kv_u8_group16_asym_roundtrip_exact() {
+        // Grupo zero reconstrói exatamente (scale=0, q=0, min=0).
+        let zeros = vec![0.0f32; KV_INT8_G16 * 3];
+        let (qz, sz, mz) = quantize_u8_group16_asym(&zeros);
+        assert_eq!(sz, vec![0u16; 3]);
+        assert_eq!(mz, vec![0u16; 3]);
+        assert!(qz.iter().all(|&q| q == 0));
+        let dz = dequantize_u8_group16_asym(&qz, &sz, &mz);
+        assert!(dz.iter().all(|&v| v == 0.0));
+
+        // Grupo todo-igual não-zero reconstrói exatamente via `min` (scale=0, q=0).
+        let flat = vec![3.25f32; KV_INT8_G16 * 3];
+        let (qf, sf, mf) = quantize_u8_group16_asym(&flat);
+        assert!(qf.iter().all(|&q| q == 0));
+        let df = dequantize_u8_group16_asym(&qf, &sf, &mf);
+        for (&got, &want) in df.iter().zip(flat.iter()) {
+            assert_eq!(got, want, "todo-igual deve reconstruir exatamente");
+        }
+    }
+
+    #[test]
+    fn kv_u8_group16_asym_vs_i8_group8() {
+        let scenarios: Vec<(&str, Vec<f32>)> = vec![
+            ("zero", vec![0.0f32; KV_INT8_G16 * 4]),
+            ("all_equal_nonzero", vec![3.25f32; KV_INT8_G16 * 4]),
+            (
+                "shifted_2_5",
+                (0..KV_INT8_G16 * 4)
+                    .map(|i| 2.0 + 3.0 * (i as f32) / ((KV_INT8_G16 * 4 - 1) as f32))
+                    .collect(),
+            ),
+            (
+                "mixed_outlier",
+                {
+                    let mut v = vec![0.01f32; KV_INT8_G16 * 4];
+                    v[7] = 1000.0;
+                    v[KV_INT8_G16 + 3] = -500.0;
+                    v
+                },
+            ),
+        ];
+
+        for (name, input) in scenarios {
+            let (qu, su, mu) = quantize_u8_group16_asym(&input);
+            let au = dequantize_u8_group16_asym(&qu, &su, &mu);
+            let (qi, si) = quantize_i8_group8_f16(&input);
+            let ai = dequantize_i8_group8_f16(&qi, &si);
+
+            let (u8_max, u8_mse) = max_abs_and_mse(&input, &au);
+            let (i8_max, i8_mse) = max_abs_and_mse(&input, &ai);
+
+            println!(
+                "[kv_u8_g16_asym] {name}: u8_g16 max_abs={u8_max:.6} mse={u8_mse:.6e} | i8_g8 max_abs={i8_max:.6} mse={i8_mse:.6e}"
+            );
+
+            assert_eq!(qu.len(), input.len());
+            assert_eq!(su.len(), input.len() / KV_INT8_G16);
+            assert_eq!(mu.len(), input.len() / KV_INT8_G16);
+            assert!(au.iter().all(|v| v.is_finite()), "{name}: dequant u8 não-finito");
+            assert!(ai.iter().all(|v| v.is_finite()), "{name}: dequant i8 não-finito");
+        }
     }
 }
