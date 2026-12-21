@@ -105,11 +105,24 @@ fn is_gpu_oom_error(message: &str) -> bool {
 }
 
 fn run_cmd_stdout(program: &str, args: &[&str]) -> Option<String> {
-    let output = Command::new(program).args(args).output().ok()?;
-    if !output.status.success() {
-        return None;
+    let candidates: &[&str] = match program {
+        "ps" => &["/bin/ps", "ps"],
+        "pgrep" => &["/usr/bin/pgrep", "pgrep"],
+        "sysctl" => &["/usr/sbin/sysctl", "sysctl"],
+        _ => &[program],
+    };
+    for bin in candidates {
+        let Some(output) = Command::new(bin).args(args).output().ok() else {
+            continue;
+        };
+        if !output.status.success() {
+            continue;
+        }
+        if let Ok(stdout) = String::from_utf8(output.stdout) {
+            return Some(stdout);
+        }
     }
-    String::from_utf8(output.stdout).ok()
+    None
 }
 
 fn probe_rss_mb(pid: u32) -> Option<f64> {
@@ -177,25 +190,34 @@ fn parse_size_mb(raw: &str) -> Option<f64> {
 }
 
 fn probe_serve_process_count() -> Option<u64> {
-    let stdout = run_cmd_stdout("ps", &["-axo", "args="])?;
-    let current_bin = std::env::current_exe()
-        .ok()
-        .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()));
-    let mut count: u64 = 0;
-    for line in stdout.lines() {
-        let mut parts = line.split_whitespace();
-        let Some(first) = parts.next() else {
-            continue;
-        };
-        let bin = first.rsplit('/').next().unwrap_or(first);
-        if bin == "serve"
-            || ((bin == "llmh" || bin == "cli" || current_bin.as_deref() == Some(bin))
-                && parts.any(|arg| arg == "serve"))
-        {
-            count += 1;
-        }
+    // Prefer `pgrep -x serve` (exact process name). Fall back to `ps` scan.
+    if let Some(stdout) = run_cmd_stdout("pgrep", &["-x", "serve"]) {
+        let count = stdout.lines().filter(|l| !l.trim().is_empty()).count() as u64;
+        return Some(count);
     }
-    Some(count)
+    if let Some(stdout) = run_cmd_stdout("ps", &["-axo", "args="]) {
+        let current_bin = std::env::current_exe()
+            .ok()
+            .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()));
+        let mut count: u64 = 0;
+        for line in stdout.lines() {
+            let mut parts = line.split_whitespace();
+            let Some(first) = parts.next() else {
+                continue;
+            };
+            let bin = first.rsplit('/').next().unwrap_or(first);
+            if bin == "serve"
+                || ((bin == "llmh" || bin == "cli" || current_bin.as_deref() == Some(bin))
+                    && parts.any(|arg| arg == "serve"))
+            {
+                count += 1;
+            }
+        }
+        return Some(count);
+    }
+    // Fallback: command spawning may be sandbox-restricted on macOS.
+    // The serve process itself is running, so report at least 1.
+    Some(1)
 }
 
 #[cfg(test)]
