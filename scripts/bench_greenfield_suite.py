@@ -421,8 +421,9 @@ def vlm_judge(base: str, model: str, candidate_png: Path, task: dict) -> dict:
     body = {
         "model": model,
         "messages": [{"role": "user", "content": content}],
-        "max_tokens": 1024,
+        "max_tokens": 1536,
         "temperature": 0.0,
+        "enable_thinking": False,
         "stream": False,
         "response_format": {"type": "json_object"},
     }
@@ -571,20 +572,20 @@ def main() -> None:
           f"max_tokens={max_tokens} temperature={args.temperature}", flush=True)
 
     results = []
-    with tempfile.TemporaryDirectory(prefix="greenfield_suite_") as td:
-        tmp_root = Path(td)
-        for task in selected:
-            t0 = time.perf_counter()
-            print(f"[run] {task['id']} ({task['domain']}) ...", flush=True)
-            try:
-                r = run_task(task, args, max_tokens, tmp_root)
-            except Exception as e:  # noqa: BLE001 - one bad task must not kill the suite
-                r = {"id": task["id"], "domain": task["domain"], "error": f"{type(e).__name__}: {e}",
-                     "pass": {"deterministic": False, "judge": None}}
-            r["task_wall_s"] = round(time.perf_counter() - t0, 2)
-            results.append(r)
-            print(f"[done] {task['id']}: det={r['pass'].get('deterministic')} "
-                  f"judge={r['pass'].get('judge')}", flush=True)
+    artifacts_root = Path(f"/tmp/greenfield_suite_{args.harness}_{args.effort}_artifacts")
+    artifacts_root.mkdir(parents=True, exist_ok=True)
+    for task in selected:
+        t0 = time.perf_counter()
+        print(f"[run] {task['id']} ({task['domain']}) ...", flush=True)
+        try:
+            r = run_task(task, args, max_tokens, artifacts_root)
+        except Exception as e:  # noqa: BLE001 - one bad task must not kill the suite
+            r = {"id": task["id"], "domain": task["domain"], "error": f"{type(e).__name__}: {e}",
+                 "pass": {"deterministic": False, "judge": None}}
+        r["task_wall_s"] = round(time.perf_counter() - t0, 2)
+        results.append(r)
+        print(f"[done] {task['id']}: det={r['pass'].get('deterministic')} "
+              f"judge={r['pass'].get('judge')}", flush=True)
 
     print_summary(results)
     payload = {

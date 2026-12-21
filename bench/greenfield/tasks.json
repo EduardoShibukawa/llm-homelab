@@ -2,7 +2,7 @@
   {
     "id": "web_kanban",
     "domain": "web",
-    "prompt": "Crie uma aplicação web Kanban completa e funcional em UM único arquivo HTML self-contained (HTML+CSS+JS inline, zero dependências externas, funciona via file://). UI em português do Brasil, tema escuro moderno e responsivo. Funcionalidades: três colunas (A Fazer, Em Progresso, Concluído); cartões com título e texto; criar cartão por formulário; mover cartão entre colunas com botões ← e →; excluir cartão; contador de cartões por coluna; persistência em localStorage; arrastar e soltar (drag and drop) entre colunas. Comece a resposta com <!DOCTYPE html> e termine com </html>, sem markdown nem explicações.",
+    "prompt": "Crie uma aplicação web Kanban completa e funcional em UM único arquivo HTML self-contained (HTML+CSS+JS inline, zero dependências externas, funciona via file://). UI em português do Brasil, tema escuro moderno e responsivo. Funcionalidades: três colunas (A Fazer, Em Progresso, Concluído); cartões com título e texto; criar cartão por formulário; mover cartão entre colunas com botões ← e →; excluir cartão; contador de cartões por coluna; persistência em localStorage; arrastar e soltar (drag and drop) entre colunas. Use obrigatoriamente os IDs/classes: board, col-todo, col-doing, col-done, new-card-form, card-title, card-count. Comece a resposta com <!DOCTYPE html> e termine com </html>, sem markdown nem explicações.",
     "required_markers": [
       "board",
       "col-todo",
@@ -32,7 +32,7 @@
   {
     "id": "d2c_pomodoro",
     "domain": "design2code",
-    "prompt": "Reproduza a interface da imagem de referência (Image 1) como uma aplicação Pomodoro funcional em UM único arquivo HTML self-contained (HTML+CSS+JS inline, zero dependências externas, funciona via file://). Mantenha o layout, a paleta de cores e a hierarquia visual o mais fiel possível à referência, mas com textos e UI em português do Brasil. Funcionalidade obrigatória: timer MM:SS grande, modos Foco/Pausa curta/Pausa longa, botões Iniciar/Pausar, Reiniciar e Pular, contador de ciclos, painel de configurações com durações ajustáveis, beep via Web Audio API ao concluir, persistência em localStorage. Comece a resposta com <!DOCTYPE html> e termine com </html>, sem markdown nem explicações.",
+    "prompt": "Reproduza a interface da imagem de referência (Image 1) como uma aplicação Pomodoro funcional em UM único arquivo HTML self-contained (HTML+CSS+JS inline, zero dependências externas, funciona via file://). Mantenha o layout, a paleta de cores e a hierarquia visual o mais fiel possível à referência, mas com textos e UI em português do Brasil. Funcionalidade obrigatória: timer MM:SS grande, modos Foco/Pausa curta/Pausa longa, botões Iniciar/Pausar, Reiniciar e Pular, contador de ciclos, painel de configurações com durações ajustáveis, beep via Web Audio API ao concluir, persistência em localStorage. Use obrigatoriamente os IDs: time-display, btn-start, btn-reset, btn-skip, btn-settings, cycle-count, mode-label, settings-panel, status-msg. Comece a resposta com <!DOCTYPE html> e termine com </html>, sem markdown nem explicações.",
     "required_markers": [
       "time-display",
       "btn-start",
@@ -91,7 +91,7 @@
   {
     "id": "game_snake",
     "domain": "game",
-    "prompt": "Crie o jogo Snake completo em UM único arquivo HTML self-contained (HTML+CSS+JS inline, zero dependências externas, funciona via file://). Use <canvas> para renderizar. Funcionalidades: cobra que cresce ao comer, comida spawn aleatória, colisões com parede e com o próprio corpo causam game over, tela de game over com pontuação e botão reiniciar, pontuação visível durante o jogo, velocidade aumenta a cada N comidas, controles por setas e WASD, pausa com Espaço. UI escura moderna. Comece a resposta com <!DOCTYPE html> e termine com </html>, sem markdown nem explicações.",
+    "prompt": "Crie o jogo Snake completo em UM único arquivo HTML self-contained (HTML+CSS+JS inline, zero dependências externas, funciona via file://). Use <canvas> para renderizar. Funcionalidades: cobra que cresce ao comer, comida spawn aleatória, colisões com parede e com o próprio corpo causam game over, tela de game over com pontuação e botão reiniciar, pontuação visível durante o jogo, velocidade aumenta a cada N comidas, controles por setas e WASD, pausa com Espaço. UI escura moderna. Use obrigatoriamente os IDs: canvas-game, score, game-over, btn-restart. Comece a resposta com <!DOCTYPE html> e termine com </html>, sem markdown nem explicações.",
     "required_markers": [
       "<canvas",
       "score",
