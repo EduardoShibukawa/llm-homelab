@@ -29,7 +29,7 @@ use crate::arena::{Arena, BufView, ElementType};
 use crate::blk_hc::{HcBlock, HcOutputs, HcWorkspace};
 use crate::blk_moe::{MoeBlock, MoeWorkspace, TOP_K};
 use crate::blk_qsa::QsaWorkspace;
-use crate::blk_top::{ArgmaxScratch, LM_HEAD_BASE, LM_HEAD_GROUP_SIZE};
+use crate::blk_top::{ArgmaxScratch, LM_HEAD_BASE, LM_HEAD_GROUP_SIZE, TopkScratch};
 use crate::k_attn::{
     KvCacheGpu, QSA_HEAD_DIM, QSA_HEADS, QSA_KV_HEADS, QSA_Q_STREAM, QSA_ROTARY_DIM,
     SDPA_2PASS_MIN_KEYS, SdpaArgs, qsa_output_gate, rope_partial, sdpa_vector, split_q_gate,
@@ -226,6 +226,10 @@ pub(super) struct FastMtp {
     /// Ping-pong pre-mixer hidden buffers (draft 0 -> hyper_a, draft 1 -> hyper_b, draft 2 -> hyper_a).
     hyper_a: BufView,
     logits: BufView,
+    /// S8e-1: lazy GPU top-k scratch for the non-greedy draft path, following
+    /// the same `(k, scratch, out_vals, out_idxs)` pattern as
+    /// `VerifyState::topk_scratch`. `None` until the first `draft_one_topk`.
+    draft_topk_scratch: Option<(usize, TopkScratch, BufView, BufView)>,
 
     /// Pre-resolved plans for `0..MAX_MTP_DEPTH` history rows and `0..MAX_MTP_DEPTH` chained drafts.
     hist_plans: Vec<PlanPair>,
@@ -776,6 +780,7 @@ impl FastMtp {
             rope_slots,
             hyper_a,
             logits,
+            draft_topk_scratch: None,
             hist_plans,
             seed_widened,
             seed_token,

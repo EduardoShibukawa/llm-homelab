@@ -157,6 +157,10 @@ impl SpecLmEngine for SpecMetalEngine {
             None
         };
         let used_lookup = lookup_draft.is_some();
+        // S8e-1: sparse draft distributions (`(token_id, prob)` pairs over the
+        // GPU top-k) instead of dense `[vocab]` `Vec<f64>`. `None` entries mean
+        // "dense fallback" (FRSpec, lookup, greedy, or no top-k policy).
+        let mut draft_probs_sparse: Vec<Option<Vec<(usize, f64)>>> = Vec::new();
         let (draft_tokens, draft_probs) = if let Some(toks) = lookup_draft {
             // If an IDXp draft was precommitted, wait & drop it cleanly so its
             // buffers are idle before our lookup verify runs.
@@ -302,10 +306,34 @@ impl SpecLmEngine for SpecMetalEngine {
             self.flush_pending_mtp_history()?;
             let mut toks = Vec::with_capacity(k);
             let mut probs: Vec<Option<Vec<f64>>> = Vec::with_capacity(k);
+            draft_probs_sparse = Vec::with_capacity(k);
             let mut cur_hidden = self.last_trunk_hidden.clone();
             let mut cur_token = last;
+            // S8e-1: when the policy can verify against GPU top-k, draft against
+            // the top-k row too — no `[vocab]` logits copy and no `O(V log V)`
+            // dense softmax on the host.
+            let draft_topk_k = policy.topk_verify_k();
             for depth_idx in 0..k {
                 let ctx = self.trunk.metal_context();
+                if let Some(topk_k) = draft_topk_k {
+                    let (cands, h_next, gpu_s) =
+                        self.mtp.draft_one_topk(ctx, &cur_hidden, cur_token, topk_k)?;
+                    if let Some(s) = gpu_s {
+                        self.stats.draft_gpu_s += s;
+                    }
+                    if let Some(cands) = cands {
+                        let (d_tok, d_q) = policy.sample_draft_topk(&cands)?;
+                        toks.push(d_tok);
+                        probs.push(None);
+                        draft_probs_sparse.push(Some(d_q));
+                        self.stats.drafted += 1;
+                        self.stats.drafted_by_depth[depth_idx] += 1;
+                        cur_hidden = h_next;
+                        cur_token = d_tok;
+                        continue;
+                    }
+                    // `None` (FRSpec): clean fallback to the dense path below.
+                }
                 let (logits, h_next, gpu_s) =
                     self.mtp.draft_one_logits(ctx, &cur_hidden, cur_token)?;
                 if let Some(s) = gpu_s {
@@ -314,6 +342,7 @@ impl SpecLmEngine for SpecMetalEngine {
                 let (d_tok, d_q) = policy.sample_draft(&logits)?;
                 toks.push(d_tok);
                 probs.push(d_q);
+                draft_probs_sparse.push(None);
                 self.stats.drafted += 1;
                 self.stats.drafted_by_depth[depth_idx] += 1;
                 cur_hidden = h_next;
@@ -362,11 +391,15 @@ impl SpecLmEngine for SpecMetalEngine {
         let mut n_judged = 0usize;
         for i in 0..k {
             let outcome = if !vr.topk.is_empty() {
-                policy.verify_draft_topk(
-                    &vr.topk[i],
-                    draft_tokens[i],
-                    draft_probs[i].as_deref(),
-                )?
+                if let Some(q) = draft_probs_sparse.get(i).and_then(|o| o.as_ref()) {
+                    policy.verify_draft_topk_sparse(&vr.topk[i], draft_tokens[i], q)?
+                } else {
+                    policy.verify_draft_topk(
+                        &vr.topk[i],
+                        draft_tokens[i],
+                        draft_probs[i].as_deref(),
+                    )?
+                }
             } else {
                 let row_logits = if vr.logits.is_empty() {
                     &mut empty_logits[..]

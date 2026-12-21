@@ -440,6 +440,25 @@ impl TokenPolicy for ThinkingTokenPolicy<'_> {
         self.processor.observe(token);
         Ok(token)
     }
+
+    fn sample_draft_topk(&mut self, topk: &[(u32, f32)]) -> Result<(u32, Vec<(usize, f64)>)> {
+        // Draft tokens are proposals, not emitted tokens: no `observe` here,
+        // exactly like `sample_draft`.
+        self.inner.sample_draft_topk(topk)
+    }
+
+    fn verify_draft_topk_sparse(
+        &mut self,
+        topk: &[(u32, f32)],
+        draft_token: u32,
+        draft_probs: &[(usize, f64)],
+    ) -> Result<VerifyStepOutcome> {
+        let outcome = self
+            .inner
+            .verify_draft_topk_sparse(topk, draft_token, draft_probs)?;
+        self.processor.observe(outcome.token);
+        Ok(outcome)
+    }
 }
 
 struct ThinkingSpecCore {

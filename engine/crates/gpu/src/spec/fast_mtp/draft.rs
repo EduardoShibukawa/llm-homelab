@@ -485,6 +485,95 @@ impl FastMtp {
         };
         Ok((logits, self.hyper_a.as_f32().to_vec(), gpu_s))
     }
+
+    /// S8e-1: single draft row returning only the GPU top-`k` `(token_id,
+    /// logit)` candidates instead of the full `[vocab]` logits row.
+    ///
+    /// Mirrors [`Self::draft_one_logits`] but, after the draft plan replays,
+    /// runs `k_topk_block`/`k_topk_reduce` **in the same command buffer** and
+    /// reads back `k * 8` bytes instead of `vocab * 4` (~1 MB at
+    /// `vocab = 248320`). The host never sees `self.logits`.
+    ///
+    /// Returns `Ok((None, h_next, gpu_s))` when FRSpec pruning is active: the
+    /// pruned head writes a compact row that only the dense host scatter in
+    /// [`Self::draft_one_logits`] understands, so the caller must fall back to
+    /// the dense path. FRSpec behaviour is otherwise untouched.
+    pub(in crate::spec) fn draft_one_topk(
+        &mut self,
+        ctx: &MetalContext,
+        widened: &[f32],
+        token: u32,
+        k: usize,
+    ) -> Result<(Option<Vec<(u32, f32)>>, Vec<f32>, Option<f64>)> {
+        if self.frspec.is_some() {
+            // FRSpec: keep the dense path 100% intact (caller falls back).
+            return Ok((None, Vec::new(), None));
+        }
+        ensure!(
+            (1..=crate::blk_top::MAX_TOPK).contains(&k),
+            "draft_one_topk: k={k} fora de 1..={}",
+            crate::blk_top::MAX_TOPK
+        );
+        self.make_room(1)?;
+        let pos = self.cache.len();
+        ensure!(pos < self.cache.cap(), "FastMtp KV cache is full");
+        self.draft0_widened.fill_f32(widened);
+        self.draft_tokens[0].as_bytes_mut()[..4].copy_from_slice(&token.to_le_bytes());
+        let rope = *self.rope_row(pos)?;
+        self.rope_slots[MAX_MTP_DEPTH].fill_f32(&rope);
+
+        // Lazy top-k scratch (same pattern as `VerifyState::topk_scratch`).
+        let need_alloc = self
+            .draft_topk_scratch
+            .as_ref()
+            .is_none_or(|(cached_k, _, _, _)| *cached_k != k);
+        if need_alloc {
+            let scratch =
+                crate::blk_top::TopkScratch::new(&mut self.arena, 1, self.vocab, k)?;
+            let out_vals = self.arena.alloc_f32(k)?;
+            let out_idxs = self.arena.alloc(k, ElementType::U32)?;
+            self.draft_topk_scratch = Some((k, scratch, out_vals, out_idxs));
+        }
+        let (scratch, out_vals, out_idxs) = {
+            let (_, scratch, out_vals, out_idxs) = self
+                .draft_topk_scratch
+                .as_ref()
+                .context("draft_one_topk: scratch ausente")?;
+            (scratch.clone(), out_vals.clone(), out_idxs.clone())
+        };
+        let logits = self.logits.clone();
+        let vocab = self.vocab;
+
+        let gpu_s = autoreleasepool(|_| -> Result<Option<f64>> {
+            let mut rec = Recorder::new_concurrent(ctx, &self.pipelines);
+            rec.set_unretained_references(true);
+            rec.begin_step()?;
+            let plan = self.draft_plans[0].select_mut(pos);
+            rec.replay_resolved(&plan.dispatches)?;
+            rec.memory_barrier()?;
+            crate::blk_top::topk_rows(
+                &mut rec,
+                &logits,
+                &scratch,
+                &out_vals,
+                &out_idxs,
+                vocab,
+                1,
+                k,
+            )?;
+            rec.commit_and_wait()?;
+            Ok(rec.gpu_seconds())
+        })?;
+
+        self.cache.set_len(pos + 1)?;
+        let vals = out_vals.as_f32();
+        let idxs = out_idxs.as_u32();
+        let mut cands = Vec::with_capacity(k);
+        for j in 0..k {
+            cands.push((idxs[j], vals[j]));
+        }
+        Ok((Some(cands), self.hyper_a.as_f32().to_vec(), gpu_s))
+    }
 }
 
 #[cfg(test)]
