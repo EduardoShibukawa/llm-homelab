@@ -2017,12 +2017,35 @@ impl MetalEngine {
             "decode called while a verify window is still uncommitted; call commit() first"
         );
         match self.encode_mode {
-            EncodeMode::PlanConcurrent | EncodeMode::PlanSerial => self.forward_token_planned(id),
-            EncodeMode::LegacySerial => self.forward_token_legacy(id),
+            EncodeMode::PlanConcurrent | EncodeMode::PlanSerial => {
+                self.forward_token_planned(id, crate::verify::CopyLogits::Yes)
+            }
+            EncodeMode::LegacySerial => self.forward_token_legacy(id, crate::verify::CopyLogits::Yes),
         }
     }
 
-    fn forward_token_planned(&mut self, id: u32) -> Result<Vec<f32>> {
+    /// Greedy AR/fallback decode: same forward pass and state transitions as
+    /// [`Self::forward_token`], but skips the `[vocab]` host logits copy and
+    /// returns only the GPU argmax already written to `top_outputs.tokens[0]`.
+    fn forward_token_greedy(&mut self, id: u32) -> Result<u32> {
+        self.settle_restore()?;
+        debug_assert!((id as usize) < self.vocab_size);
+        ensure!(
+            self.pending_verify.is_none(),
+            "decode called while a verify window is still uncommitted; call commit() first"
+        );
+        match self.encode_mode {
+            EncodeMode::PlanConcurrent | EncodeMode::PlanSerial => {
+                self.forward_token_planned(id, crate::verify::CopyLogits::No)?;
+            }
+            EncodeMode::LegacySerial => {
+                self.forward_token_legacy(id, crate::verify::CopyLogits::No)?;
+            }
+        }
+        Ok(self.top_outputs.tokens.as_u32()[0])
+    }
+
+    fn forward_token_planned(&mut self, id: u32, copy_logits: crate::verify::CopyLogits) -> Result<Vec<f32>> {
         let pos0 = self.history.len();
         let concurrent = self.encode_mode == EncodeMode::PlanConcurrent;
         autoreleasepool(|_| {
@@ -2056,14 +2079,18 @@ impl MetalEngine {
                 "token used {} command buffers instead of one",
                 self.last_stats.command_buffers
             );
-            let copy_started = Instant::now();
-            let logits = self.top_outputs.logits.as_f32().to_vec();
-            host_prof::add_since(host_prof::AR_LOGITS_COPY, copy_started);
-            Ok(logits)
+            if copy_logits.yes() {
+                let copy_started = Instant::now();
+                let logits = self.top_outputs.logits.as_f32().to_vec();
+                host_prof::add_since(host_prof::AR_LOGITS_COPY, copy_started);
+                Ok(logits)
+            } else {
+                Ok(Vec::new())
+            }
         })
     }
 
-    fn forward_token_legacy(&mut self, id: u32) -> Result<Vec<f32>> {
+    fn forward_token_legacy(&mut self, id: u32, copy_logits: crate::verify::CopyLogits) -> Result<Vec<f32>> {
         autoreleasepool(|_| {
             self.scratch_arena.reset();
             self.token.as_bytes_mut()[..4].copy_from_slice(&id.to_le_bytes());
@@ -2205,8 +2232,28 @@ impl MetalEngine {
                 "token used {} command buffers instead of one",
                 self.last_stats.command_buffers
             );
-            Ok(self.top_outputs.logits.as_f32().to_vec())
+            if copy_logits.yes() {
+                Ok(self.top_outputs.logits.as_f32().to_vec())
+            } else {
+                Ok(Vec::new())
+            }
         })
+    }
+
+    /// Greedy decode of `id` returning only the argmax token, without the
+    /// `[vocab]` host logits copy that [`Self::forward_token`] performs (the
+    /// GPU already wrote the argmax to `self.top_outputs.tokens[0]`). Mirrors
+    /// [`LmEngine::decode`]'s history/cache bookkeeping for the same token.
+    pub fn decode_greedy(&mut self, id: u32) -> Result<u32> {
+        validate_decode_id(id, self.history.len(), self.vocab_size)?;
+        let token = self.forward_token_greedy(id)?;
+        self.history.push(id);
+        if self.plan.is_some() {
+            self.sync_qsa_cache_lengths_after_decode();
+        } else {
+            self.sync_qsa_cache_lengths();
+        }
+        Ok(token)
     }
 
     /// Clear sequence state while retaining all weights, allocations, and the
