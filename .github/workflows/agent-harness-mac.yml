@@ -120,7 +120,10 @@ jobs:
           # serve.ts runs engine/target/release/serve, so build there: the
           # CARGO_TARGET_DIR set for the agent-harness jobs would hide the binary.
           (cd llmh/engine && env -u CARGO_TARGET_DIR cargo build --release -p server)
-          (cd llmh && bun run scripts/serve.ts start)
+          # Agent turns need room: the engine's default cap (2048) leaves less
+          # than its minimum generation budget after the tool prompt. 16384 is
+          # the same cap the bench's agent scenarios use.
+          (cd llmh && LLMH_BATCH_CAP="${LLMH_BATCH_CAP:-16384}" bun run scripts/serve.ts start)
           echo "started=true" >> "$GITHUB_OUTPUT"
 
       - name: dogfood
