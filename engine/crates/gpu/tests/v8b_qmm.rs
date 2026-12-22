@@ -5,6 +5,7 @@
 //! M/N tiles, direct qmm, split-k small (including strided lanes), and the
 //! 32/64-way looped reduction. Performance is 1024x2048x8192 (M,K,N), three
 //! fresh processes, GPU timestamps, median of per-process p50 values.
+#![cfg(target_os = "macos")]
 
 use std::fs::File;
 use std::io::Write;

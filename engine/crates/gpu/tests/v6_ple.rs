@@ -6,6 +6,7 @@
 //! P3 rows, verifies snapshot/restore, and measures decode in three processes.
 
 #![allow(clippy::too_many_arguments)]
+#![cfg(target_os = "macos")]
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
