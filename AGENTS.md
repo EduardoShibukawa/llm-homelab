@@ -33,8 +33,9 @@ arquivo novo na raiz só entra no git com uma linha `!/<nome>` no `.gitignore`.
 
 ```bash
 # engine (macOS), a partir da raiz
+mise run verify                                  # check + testes de lib + UI; para no 1º erro
 mise run check                                   # cargo check release do workspace, com testes
-(cd engine && cargo test --workspace --release --lib)  # testes de lib (sem os #[ignore])
+mise run test                                    # testes de lib sob o lock de GPU (sem os #[ignore])
 make test                                        # suíte completa do workspace (serial, release)
 make gate TEST=<alvo>                            # um gate de GPU/pack
 make gates-pack                                  # todos os gates de pack
