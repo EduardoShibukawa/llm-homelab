@@ -77,10 +77,12 @@ jobs:
       BENCH_ENV_A: ${{ inputs.env_a }}
       BENCH_ENV_B: ${{ inputs.env_b }}
       BENCH_SIDES: ${{ inputs.sides }}
-      BENCH_OUT: ${{ github.workspace }}/../llmh-bench-out
     steps:
       - name: Validate inputs
         run: |
+          # Outside the checkout, and not under "..": upload-artifact refuses
+          # relative segments. The job-level env cannot read the runner context.
+          echo "BENCH_OUT=$RUNNER_TEMP/llmh-bench-out" >> "$GITHUB_ENV"
           [[ "$BENCH_LABEL" =~ ^[A-Za-z0-9_-]{1,40}$ ]] || { echo "::error::bad label"; exit 1; }
           [[ "$BENCH_REPS" =~ ^[1-9]$ ]] || { echo "::error::reps must be 1..9"; exit 1; }
           # The repo is public: only branches of this repo run on the Mac, never a
@@ -111,8 +113,13 @@ jobs:
             || { echo "::error::model pack not found under ~/.cache/llm-homelab"; exit 1; }
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"
 
+      # Checked again right before measuring, now also waiting for the light
+      # runners (mac-light): a clippy or mix compile next to the bench shares
+      # CPU, memory bandwidth and swap with it. A light job that starts later
+      # waits for this bench instead (docs/ci-self-hosted-runner.md).
       - name: Bench A/B
         run: |
+          LLMH_CI_WAIT_LIGHT=1 .github/scripts/machine_state.sh pre
           rm -rf "$BENCH_OUT" && mkdir -p "$BENCH_OUT"
           args=(--scenario "$BENCH_SCENARIO" --label "$BENCH_LABEL" --reps "$BENCH_REPS"
                 --env-a "$BENCH_ENV_A" --out-dir "$BENCH_OUT")
@@ -140,6 +147,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: llmh-bench-${{ inputs.scenario }}-${{ inputs.label }}-${{ github.run_id }}
-          path: ${{ github.workspace }}/../llmh-bench-out
+          path: ${{ runner.temp }}/llmh-bench-out
           retention-days: 14
           if-no-files-found: warn

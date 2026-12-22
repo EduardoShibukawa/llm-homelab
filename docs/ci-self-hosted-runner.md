@@ -115,3 +115,51 @@ workflow e o `intents/EXECUTOR.md` do agent-harness apontam para cá.
   `Machine name` que o runner grava) aparece como está.
 - **Ordem:** o workflow só pode ser disparado depois de estar no `main`, e o script que ele
   chama (`scripts/mac_runner_job.ts`) precisa estar no branch do agent-harness escolhido.
+
+## Light runner (`mac-light`) for short macOS jobs
+
+GitHub-hosted macOS often has no free machine, so short macOS jobs wait or get
+cancelled. They can run on a second runner on the same Mac, labelled `mac-light`.
+The `llmh-gpu` runner stays alone, one job at a time: two benches at once skew the
+numbers and fight for memory.
+
+- **One light runner per repo:** a personal account cannot share a runner between
+  repos, so there are two instances, one registered in `llm-homelab` and one in
+  `agent-harness`, each in its own folder. The folder name must start with
+  `actions-runner-light` (the bench guard below finds the light jobs by it):
+  `~/actions-runner-light-llmh` and `~/actions-runner-light-ah`, with
+  `--name llmh-m3max-light` / `ah-m3max-light`, so the runner name does not repeat the Mac's
+  name (the `Machine name` line still shows it; owner exception in `docs/INTENT.md`).
+- **Jobs:** agent-harness `ci.yml` > `sandbox-real` (Seatbelt suite) and this repo's
+  `engine.yml` > `clippy (macOS)` (added by #3, not on `main` yet). Never a GPU test, a bench or anything that takes
+  `/tmp/llmh-pack.lock`; those keep `llmh-gpu`.
+- **Before the switch:** check that Settings > Actions > General says "Require approval for
+  all external contributors" in both repos. The `runs-on` guards only route jobs; a fork PR
+  can edit them, so that setting is what keeps fork code off the Mac.
+- **Switch:** each repo reads the Actions variable `MAC_LIGHT_RUNNER`. `self` sends the
+  jobs to `mac-light`; unset (or any other value) keeps them on hosted macOS, as
+  before. Delete the variable to go back.
+- **Forks:** only pushes, merge-queue runs and PRs from a branch of the same repo opened
+  by `EduardoShibukawa` or `claude[bot]` use the Mac (same rule as `engine-mac-gpu.yml`);
+  fork PRs stay on hosted macOS. As for `llmh-gpu`, the lock that holds even against a
+  fork that edits the YAML is "Require approval for all external contributors" in
+  Settings > Actions > General, in both repos.
+- **Nothing is installed:** the jobs use the toolchains already on the Mac (mise shims,
+  `~/.cargo/bin`) with mise auto-install off; `rustup` may download the toolchain pinned
+  in the repo. Clippy keeps its build in `~/.cache/llmh-light-runner/target`.
+- **Bench guard:** the bench (`llmh-bench.yml`) runs `machine_state.sh pre` again right
+  before measuring, with `LLMH_CI_WAIT_LIGHT=1`, which also waits while a light runner
+  has a job (a `Runner.Worker` under `~/actions-runner-light*`). A light job that starts
+  while a bench script runs (`pgrep -f 'bench_[a-z0-9_]+[.]py|decode_bench'`, which also
+  catches benches started by hand) waits up to 60 min and then fails; re-run it after the
+  bench. Why: decode is bound by the 400 GB/s memory bandwidth that CPU and GPU share
+  (`docs/reference/metal-msl-apple-silicon-perf.md`), the GPU clock alone moves the
+  verify time by 10-17% (`docs/benchmarks/2026-12-16-idxl-gpu-variance.md`), and the
+  M2b runs already start with 2.5-4.9 GB of swap. GPU tests, verify/doctor and a `serve`
+  are not measurements, so light jobs run next to them.
+- **Install (per repo):** Settings > Actions > Runners > New self-hosted runner >
+  macOS, ARM64; run the Download commands in the folder above, then
+  `./config.sh --url <repo URL> --token <TOKEN> --name <name above> --labels mac-light`,
+  `./svc.sh install` and `./svc.sh start`. Then set `MAC_LIGHT_RUNNER=self` in that
+  repo (Settings > Secrets and variables > Actions > Variables). Remove the same way as
+  the GPU runner.

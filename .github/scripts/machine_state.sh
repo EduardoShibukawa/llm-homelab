@@ -9,7 +9,10 @@
 #
 # "Free" means: AC power, no `serve` process, nothing listening on the LLM
 # ports (8000, 8011), nobody holding /tmp/llmh-pack.lock, memory pressure not
-# critical and swap below LLMH_CI_MAX_SWAP_PCT (default 90) percent.
+# critical and swap below LLMH_CI_MAX_SWAP_PCT (default 90) percent. With
+# LLMH_CI_WAIT_LIGHT=1 (the bench sets it) "free" also means that no light
+# runner (folder ~/actions-runner-light*, label mac-light) is running a job:
+# a compile next to a bench skews its numbers.
 # Each call appends a table to $GITHUB_STEP_SUMMARY when it is set.
 set -euo pipefail
 
@@ -19,6 +22,8 @@ PORTS="${LLMH_CI_PORTS:-8000 8011}"
 WAIT_MIN="${LLMH_CI_WAIT_MIN:-20}"
 MAX_SWAP_PCT="${LLMH_CI_MAX_SWAP_PCT:-90}"
 SUMMARY="${GITHUB_STEP_SUMMARY:-/dev/null}"
+WAIT_LIGHT="${LLMH_CI_WAIT_LIGHT:-0}"
+LIGHT_WORKER="${LLMH_CI_LIGHT_WORKER:-actions-runner-light[^/ ]*/bin/Runner.Worker}"
 
 power() { pmset -g batt | head -1 | sed -E "s/.*'(.*)'.*/\1/"; }
 pressure_level() {
@@ -42,11 +47,17 @@ listeners() {
   echo "$out"
 }
 lock_holders() { lsof -t "$LOCK" 2>/dev/null | tr '\n' ' ' || true; }
+# A runner starts one Runner.Worker per job and stops it when the job ends.
+light_jobs() {
+  [ "$WAIT_LIGHT" = 1 ] || { echo "not checked"; return; }
+  pgrep -f "$LIGHT_WORKER" 2>/dev/null | tr '\n' ' ' || true
+}
 
 snapshot() {
   POWER=$(power); PRESSURE=$(pressure_level); FREE=$(free_pct)
   SWAP_PCT=$(swap_used_pct); SWAP=$(swap_text)
   SERVE=$(serve_pids); LISTEN=$(listeners); HOLDERS=$(lock_holders)
+  LIGHT=$(light_jobs)
 }
 
 report() {
@@ -62,6 +73,7 @@ report() {
     echo "| serve processes | ${SERVE:-none} |"
     echo "| listening LLM ports | ${LISTEN:-none} |"
     echo "| GPU lock holders | ${HOLDERS:-none} |"
+    echo "| light runner jobs | ${LIGHT:-none} |"
     echo "| verdict | $verdict |"
     echo
   } | tee -a "$SUMMARY"
@@ -73,6 +85,7 @@ busy_reason() {
   [ -z "$SERVE" ] || { echo "serve already running (pid $SERVE)"; return; }
   [ -z "$LISTEN" ] || { echo "something listens on LLM port(s) $LISTEN"; return; }
   [ -z "$HOLDERS" ] || { echo "GPU lock held by pid $HOLDERS"; return; }
+  [ "$WAIT_LIGHT" != 1 ] || [ -z "$LIGHT" ] || { echo "light runner job running (pid $LIGHT)"; return; }
   [ "$PRESSURE" != critical ] || { echo "memory pressure critical"; return; }
   [ "$SWAP_PCT" -lt "$MAX_SWAP_PCT" ] || { echo "swap ${SWAP_PCT}% >= ${MAX_SWAP_PCT}%"; return; }
 }
