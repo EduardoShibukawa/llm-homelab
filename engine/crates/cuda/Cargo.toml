@@ -1,0 +1,23 @@
+[package]
+name = "cuda"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# Backend CUDA (fase C2 de docs/specs/2026-12-22-cuda-backend-colab-validation-spec.md).
+#
+# Sem a feature `cuda` o crate compila vazio: `cargo test --workspace` no Mac e
+# no CI Linux não puxa o cudarc. Com `--features cuda` compila sem toolkit
+# instalado (o cudarc carrega a libcuda e a libnvrtc em tempo de execução) e os
+# testes exigem uma GPU NVIDIA.
+[features]
+default = []
+cuda = ["dep:cudarc", "dep:anyhow", "dep:harness-io"]
+
+[dependencies]
+anyhow = { workspace = true, optional = true }
+harness-io = { path = "../harness_io", optional = true }
+cudarc = { version = "0.19", optional = true, default-features = false, features = ["std", "driver", "nvrtc", "dynamic-loading", "cuda-version-from-build-system", "fallback-latest"] }
+
+[lints]
+workspace = true
