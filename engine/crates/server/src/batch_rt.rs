@@ -875,6 +875,22 @@ pub(crate) fn run_batch_wave(
         );
         crate::metrics::RuntimeMetrics::global()
             .set_queue_depth(worker_queued.load(Ordering::Relaxed) as u64);
+        // E1/C: explicit preempt/retract under severe memory pressure (no silent OOM).
+        let preempt_swap_mb = std::env::var("LLMH_PREEMPT_SWAP_MB")
+            .ok().and_then(|s| s.trim().parse::<f64>().ok()).unwrap_or(0.0);
+        let pressure_critical = crate::metrics::memory_pressure_level_now().unwrap_or(0) >= 4;
+        let swap_over = preempt_swap_mb > 0.0
+            && crate::metrics::swap_used_mb_now().map(|u| u >= preempt_swap_mb).unwrap_or(false);
+        if (swap_over || (preempt_swap_mb > 0.0 && pressure_critical)) && active.len() > 1 {
+            if let Some(victim) = active.pop() {
+                let _ = victim.job.events.blocking_send(EngineEvent::Error(
+                    admission_backpressure_error_json("preempt_memory_pressure", 2),
+                ));
+                crate::metrics::RuntimeMetrics::global().record_preempted();
+                free_slots.push(victim.slot);
+                continue;
+            }
+        }
         // Continuously admit waiting text jobs into any free slots.
         while !free_slots.is_empty() {
             // Admission backpressure (flag): avoid 0-tok waves / swap runaway.
@@ -1391,7 +1407,7 @@ mod tests {
         assert!(c.clamped);
         let c = resolve_batch_cap_from(Some(99999));
         assert_eq!(c.requested, 99999);
-        assert_eq!(c.effective, 32768);
+        assert_eq!(c.effective, 65536);
         assert!(c.clamped);
         let c = resolve_batch_cap_from(Some(1));
         assert_eq!(c.requested, 1);
@@ -1419,7 +1435,8 @@ mod tests {
         assert!(payload.get("retry_after_s").is_none());
         let caps = supported_batch_caps();
         assert!(caps.contains(&2048));
-        assert!(*caps.last().unwrap() >= 32768);
+        assert!(caps.contains(&65536));
+        assert!(*caps.last().unwrap() >= 65536);
     }
 
     #[test]

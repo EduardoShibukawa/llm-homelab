@@ -121,6 +121,7 @@ pub struct AdmissionSnapshot {
     pub legacy_fallback_vision: u64,
     pub max_tokens_clamped: u64,
     pub reject_budget_too_small: u64,
+    pub preempted_total: u64,
 }
 
 /// Batch cap resolution (requested vs effective) exposed for observability.
@@ -211,6 +212,7 @@ struct RuntimeState {
     legacy_fallback_vision: u64,
     max_tokens_clamped: u64,
     reject_budget_too_small: u64,
+    preempted_total: u64,
     cap_requested: u64,
     cap_effective: u64,
     cap_clamped: bool,
@@ -326,6 +328,11 @@ impl RuntimeMetrics {
     pub fn record_reject_budget_too_small(&self) {
         let mut st = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         st.reject_budget_too_small += 1;
+    }
+
+    pub fn record_preempted(&self) {
+        let mut st = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        st.preempted_total += 1;
     }
     pub fn record_cap_config(&self, requested: usize, effective: usize, clamped: bool) {
         let mut st = self.inner.lock().unwrap_or_else(|e| e.into_inner());
@@ -493,6 +500,7 @@ impl RuntimeMetrics {
                 legacy_fallback_vision: st.legacy_fallback_vision,
                 max_tokens_clamped: st.max_tokens_clamped,
                 reject_budget_too_small: st.reject_budget_too_small,
+                preempted_total: st.preempted_total,
             },
             cap: CapSnapshot {
                 cap_requested: st.cap_requested,
@@ -848,6 +856,11 @@ struct XswUsage {
 /// Current swap used (MB), for admission guards. Returns None if unavailable.
 pub fn swap_used_mb_now() -> Option<f64> {
     probe_swap_usage_mb().1
+}
+
+/// Current macOS memory pressure level (1=normal,2=warn,4=critical).
+pub fn memory_pressure_level_now() -> Option<i32> {
+    sysctl_value::<i32>("kern.memorystatus_vm_pressure_level").and_then(parse_memory_pressure_level)
 }
 
 fn probe_swap_usage_mb() -> (Option<f64>, Option<f64>, Option<f64>) {
