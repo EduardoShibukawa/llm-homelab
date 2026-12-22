@@ -1310,4 +1310,19 @@ mod tests {
         assert_eq!(payload["code"], "admission_backpressure");
         assert_eq!(payload["retry_after_s"], 2);
     }
+
+    #[test]
+    fn budget_too_small_error_is_structured_400() {
+        use super::budget_too_small_error_json;
+        let msg = budget_too_small_error_json(10500, 4096, 11000, 500, 2048);
+        let payload: serde_json::Value =
+            serde_json::from_str(msg.strip_prefix("__BATCH_ERR__:").unwrap()).unwrap();
+        assert_eq!(payload["status"], 400);
+        assert_eq!(payload["code"], "context_budget_too_small");
+        assert_eq!(payload["prompt_tokens"], 10500);
+        assert_eq!(payload["cap"], 11000);
+        assert_eq!(payload["available"], 500);
+        assert_eq!(payload["min_gen"], 2048);
+        assert_eq!(payload["requested_max_tokens"], 4096);
+    }
 }
