@@ -1,6 +1,7 @@
 # Engine no Linux (fase C0 da spec do backend CUDA).
 #
 # Roda num runner Ubuntu, sem GPU:
+# - confere a formatação (`cargo fmt --check`), antes de compilar;
 # - compila o workspace inteiro e roda os testes da parte de CPU
 #   (loader, model/oráculo, tokenizer, harness-io); os crates Metal compilam vazios;
 # - confere que o código Metal (backend, gpu) ainda compila para macOS
@@ -39,6 +40,8 @@ jobs:
         run: |
           rustup toolchain install
           rustup target add aarch64-apple-darwin
+      - name: cargo fmt --check
+        run: cargo fmt --all -- --check
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: engine

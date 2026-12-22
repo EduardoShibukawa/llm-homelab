@@ -1,11 +1,9 @@
-# Engine CI: format and clippy for the whole workspace, and the lib tests of
-# the crates that need no GPU, on a macOS runner.
+# Engine clippy on a hosted macOS runner.
 #
-# GPU/pack gates (#[ignore], LLMH_PACK, lockf) and the ratchet stay local:
-# the runner has no 21 GB pack and no M3 Max. See AGENTS.md.
-#
-# macOS minutes count 10x against the plan on a private repo, so this runs
-# only when engine/ or this file changes, and a newer push cancels an older run.
+# On Linux the Metal crates (backend, gpu, server) compile empty, so clippy
+# only sees their code when it builds for macOS. Formatting, the Linux
+# build and the CPU tests run in engine-linux.yml; the lib tests that use the
+# GPU run on the owner's Mac in engine-mac-gpu.yml.
 name: engine
 
 on:
@@ -31,37 +29,29 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  engine:
-    name: fmt, clippy, lib tests (macOS)
+  clippy:
+    name: clippy (macOS)
     runs-on: macos-15
-    timeout-minutes: 60
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: engine
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
 
       - name: Install the pinned toolchain (engine/rust-toolchain.toml)
         run: |
           rustup toolchain install
           rustc --version
-          cargo --version
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: engine
 
-      - name: cargo fmt --check
-        run: cargo fmt --all -- --check
-
-      # Warnings are reported but do not fail the job yet: the audit counted
-      # ~86 clippy warnings. Add `-- -D warnings` once they are fixed.
+      # Lints that clippy denies by default fail the job; warnings (about 86 in
+      # the 2026-12-22 audit) are reported only. Add `-- -D warnings` once they
+      # are fixed.
       - name: cargo clippy
         run: cargo clippy --workspace --all-targets
-
-      # Lib tests of the crates that never open a Metal device. backend, gpu
-      # and server lib tests touch Metal, and the hosted runner's virtual GPU
-      # lacks features they assert (e.g. MTLResidencySet), so they stay on the
-      # M3 Max with `mise run test`. GPU/pack gates are #[ignore] and stay local.
-      - name: cargo test --lib (release, pure crates)
-        run: cargo test --release --lib -p model -p loader -p tokenizer -p harness-io

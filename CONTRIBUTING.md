@@ -96,6 +96,12 @@ the numbers without re-running on GPU.
 
 ---
 
+### 2.7 Formatting
+
+Run `cd engine && cargo fmt --all` before every commit. CI (`engine-linux`) runs `cargo fmt --check` with the
+rustfmt from `engine/rust-toolchain.toml` and fails on any unformatted file; `mise run fmt:check` (also the first
+step of `mise run verify`) runs the same check locally.
+
 ## 3. Commit & report conventions
 
 - Workers do **not** commit/reset/checkout/rebase/stash/clean; the coordinator integrates. Never `cargo clean`.
