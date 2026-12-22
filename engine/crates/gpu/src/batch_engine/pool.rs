@@ -131,6 +131,13 @@ fn i8_as_bytes(data: &[i8]) -> Vec<u8> {
 impl PagedKvPoolState {
     pub fn sync_slot_len(&mut self, slot: usize, tokens: usize) -> Result<()> {
         for (qidx, tbl) in self.tables[slot].iter_mut().enumerate() {
+            let need = tokens.div_ceil(crate::paged_kv::PAGE_TOKENS).saturating_sub(tbl.num_pages());
+            if self.allocator.free_pages() < need {
+                anyhow::bail!(
+                    "paged_kv: insufficient free pages (need={} free={} slot={} layer={} tokens={})",
+                    need, self.allocator.free_pages(), slot, qidx, tokens
+                );
+            }
             tbl.ensure_tokens(&mut self.allocator, tokens)?;
             crate::paged_kv::PagedKvLayer::upload_page_table(&mut self.page_table_bufs[slot][qidx], tbl)?;
         }
