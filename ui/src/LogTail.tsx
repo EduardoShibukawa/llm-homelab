@@ -97,11 +97,12 @@ export function LogTail() {
       };
       es.onmessage = (ev) => {
         if (cancelled) return;
+        setStatus((s) => (s === "paused" ? s : "live"));
         append(String(ev.data));
       };
       es.onerror = () => {
-        if (!cancelled) setStatus("error");
-        // EventSource auto-reconnects; onopen will flip back to live.
+        if (!cancelled) setStatus((s) => (s === "paused" ? s : "error"));
+        // EventSource auto-reconnects; onopen/onmessage will flip back to live.
       };
     })();
 

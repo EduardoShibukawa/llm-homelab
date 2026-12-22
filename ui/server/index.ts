@@ -171,8 +171,52 @@ app.get("/api/engine-metrics", async (c) => {
   }
 });
 
-// Recent llm_homelab sessions proxied from agentsview on :8080.
+// Sessions: prefer native engine (:8011/metrics/sessions). agentsview is optional fallback.
 app.get("/api/sessions", async (c) => {
+  // Primary: engine native sessions (M2b)
+  try {
+    const res = await fetch(`${ENGINE_BASE}/metrics/sessions`, {
+      signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS),
+    });
+    if (res.ok) {
+      const data = (await res.json()) as { sessions?: unknown[] };
+      const raw = Array.isArray(data.sessions) ? data.sessions : [];
+      const sessions = raw.map((x: any) => {
+        const o = (x && typeof x === 'object') ? x : {};
+        const id = String(o.session_id ?? o.id ?? '');
+        return {
+          id,
+          display_name: id || '(sem id)',
+          agent: 'engine',
+          started_at: o.last_started_at_unix_ms ? new Date(Number(o.last_started_at_unix_ms)).toISOString() : null,
+          ended_at: o.last_updated_at_unix_ms ? new Date(Number(o.last_updated_at_unix_ms)).toISOString() : null,
+          message_count: o.requests_total ?? null,
+          total_output_tokens: o.last_completion_tokens ?? null,
+          health_grade: null,
+          outcome: o.last_status ?? null,
+          // native extras
+          source: 'engine',
+          model: o.last_model ?? null,
+          status: o.last_status ?? null,
+          requests_total: o.requests_total ?? null,
+          requests_active: o.requests_active ?? null,
+          requests_ok: o.requests_ok ?? null,
+          requests_err: o.requests_err ?? null,
+          last_ttft_ms: o.last_ttft_ms ?? null,
+          last_total_ms: o.last_total_ms ?? null,
+          last_decode_tok_s: o.last_decode_tok_s ?? null,
+          last_prompt_tokens: o.last_prompt_tokens ?? null,
+          last_completion_tokens: o.last_completion_tokens ?? null,
+          last_cached_tokens: o.last_cached_tokens ?? null,
+          ms_since_last_token: o.ms_since_last_token ?? null,
+          last_error: o.last_error ?? null,
+        };
+      });
+      return c.json({ ok: true, source: 'engine', sessions, total: sessions.length });
+    }
+  } catch { /* fall through to agentsview */ }
+
+  // Fallback: agentsview (opcional)
   try {
     const url = new URL(`${AGENTSVIEW_BASE}/api/v1/sessions`);
     url.searchParams.set("project", AGENTSVIEW_PROJECT);
@@ -181,28 +225,12 @@ app.get("/api/sessions", async (c) => {
     const res = await fetch(url, {
       signal: AbortSignal.timeout(AGENTSVIEW_TIMEOUT_MS),
     });
-    if (!res.ok) {
-      return c.json({
-        ok: false,
-        sessions: [],
-        total: 0,
-        error: `agentsview ${res.status}`,
-      });
-    }
-    const data = (await res.json()) as {
-      sessions?: unknown[];
-      total?: number;
-    };
-    const sessions = (data.sessions ?? [])
-      .map(mapSession)
-      .filter((s): s is SessionRow => s !== null);
-    return c.json({
-      ok: true,
-      sessions,
-      total: data.total ?? sessions.length,
-    });
+    if (!res.ok) return c.json({ ok: false, source: 'agentsview', sessions: [], total: 0, error: `agentsview ${res.status}` });
+    const data = (await res.json()) as { sessions?: unknown[]; total?: number };
+    const sessions = (data.sessions ?? []).map(mapSession).filter((s): s is SessionRow => s !== null).map((s) => ({...s, source: 'agentsview'}));
+    return c.json({ ok: true, source: 'agentsview', sessions, total: data.total ?? sessions.length });
   } catch {
-    return c.json({ ok: false, sessions: [], total: 0, error: "agentsview offline" });
+    return c.json({ ok: false, source: 'none', sessions: [], total: 0, error: "sem fonte de sessões (engine/agentsview offline)" });
   }
 });
 
@@ -220,9 +248,20 @@ app.get("/api/config", async (c) => {
   }
 });
 
-// Transcript for one session, proxied from agentsview (:8080).
+// Transcript for one session. Engine sessions (anon-*) have no chat transcript in agentsview;
+// return a clear empty state. agentsview is only an optional fallback for agentsview-sourced ids.
 app.get("/api/sessions/:id/messages", async (c) => {
   const id = c.req.param("id");
+  const source = c.req.query("source");
+  const isEngineSession = source === "engine" || /^anon-/.test(id);
+  if (isEngineSession) {
+    return c.json({
+      ok: true,
+      messages: [],
+      source: "engine",
+      note: "Sessão do engine (:8011) sem transcript de chat. Veja métricas nativas e logs do serve; transcript agentsview só para sessões agentsview.",
+    });
+  }
   try {
     const url = new URL(
       `${AGENTSVIEW_BASE}/api/v1/sessions/${encodeURIComponent(id)}/messages`,
@@ -231,21 +270,13 @@ app.get("/api/sessions/:id/messages", async (c) => {
       signal: AbortSignal.timeout(AGENTSVIEW_TIMEOUT_MS),
     });
     if (!res.ok) {
-      return c.json({
-        ok: false,
-        messages: [],
-        error: `agentsview ${res.status}`,
-      });
+      return c.json({ ok: false, messages: [], error: `agentsview ${res.status}` });
     }
     const messages = mapMessages(await res.json());
     if (messages === null) {
-      return c.json({
-        ok: false,
-        messages: [],
-        error: "unexpected agentsview payload",
-      });
+      return c.json({ ok: false, messages: [], error: "unexpected agentsview payload" });
     }
-    return c.json({ ok: true, messages });
+    return c.json({ ok: true, messages, source: "agentsview" });
   } catch {
     return c.json({ ok: false, messages: [], error: "agentsview offline" });
   }
@@ -403,6 +434,107 @@ app.post("/api/control", async (c) => {
   }
 });
 
+
+// ---------------------------------------------------------------- bench runner (fail-closed)
+
+type BenchPreset = 'coding-session' | 'coding-quality' | 'greenfield-smoke';
+const BENCH_PRESETS: Record<BenchPreset, {cmd: string[]; cwd: string; timeoutMs: number; label: string}> = {
+  'coding-session': {label:'Coding agent session', cmd:['python3','scripts/bench_coding_agent.py','--mode','session','--label','palco-ui','--base-tokens','8192'], cwd: REPO_ROOT, timeoutMs: 15*60*1000},
+  'coding-quality': {label:'Coding agent quality', cmd:['python3','scripts/bench_coding_agent.py','--mode','quality','--label','palco-ui'], cwd: REPO_ROOT, timeoutMs: 15*60*1000},
+  'greenfield-smoke': {label:'Greenfield smoke (max-rounds 1)', cmd:['python3','scripts/greenfield_visual.py','--max-rounds','1','--temperature','0.0'], cwd: REPO_ROOT, timeoutMs: 20*60*1000},
+};
+
+type BenchRun = {id:string;preset:BenchPreset;status:'running'|'ok'|'error'|'cancelled';startedAt:number;endedAt?:number;exitCode?:number;logPath:string;error?:string;pid?:number};
+let activeBench: BenchRun | null = null;
+let activeProc: ReturnType<typeof Bun.spawn> | null = null;
+
+async function benchPreflight(): Promise<{ok:boolean;checks:Record<string,unknown>;reasons:string[]}> {
+  const reasons: string[] = [];
+  const checks: Record<string,unknown> = {};
+  // health
+  try {
+    const r = await fetch(`${ENGINE_BASE}/health`, {signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS)});
+    checks.health = r.ok;
+    if (!r.ok) reasons.push('engine /health não respondeu OK');
+  } catch { checks.health = false; reasons.push('engine offline (/health)'); }
+  // engine metrics
+  try {
+    const r = await fetch(`${ENGINE_BASE}/metrics`, {signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS)});
+    if (!r.ok) { checks.engineMetrics=false; reasons.push('engine /metrics indisponível'); }
+    else {
+      const m = parseEngineMetrics(await r.json());
+      checks.engineMetrics = !!m;
+      checks.serve_process_count = m?.serve_process_count ?? null;
+      checks.gpu_oom_errors = m?.gpu_oom_errors ?? null;
+      checks.swap_used_mb = m?.swap_used_mb ?? null;
+      checks.swap_total_mb = m?.swap_total_mb ?? null;
+      if (!m) reasons.push('engine /metrics sem payload válido');
+      if ((m?.serve_process_count ?? 0) !== 1) reasons.push(`serve_process_count deve ser 1 (atual: ${m?.serve_process_count ?? 'null'})`);
+      if ((m?.gpu_oom_errors ?? 0) > 0) reasons.push(`gpu_oom_errors > 0 (${m?.gpu_oom_errors})`);
+      const total = m?.swap_total_mb ?? 0; const used = m?.swap_used_mb ?? 0;
+      if (total > 0 && used/total > 0.9) reasons.push(`swap crítico (${used.toFixed(0)}/${total.toFixed(0)} MB)`);
+    }
+  } catch { checks.engineMetrics=false; reasons.push('falha ao ler /metrics do engine'); }
+  // lock probe (best-effort)
+  try {
+    const p = Bun.spawn(['lockf','-t','0','/tmp/llmh-pack.lock','true'], {stdout:'ignore',stderr:'ignore'});
+    const code = await p.exited;
+    checks.lockfFree = code === 0;
+    if (code !== 0) reasons.push('lockf /tmp/llmh-pack.lock ocupado (GPU em uso)');
+  } catch { checks.lockfFree = null; reasons.push('não foi possível checar lockf'); }
+  // single run
+  checks.activeRun = activeBench?.status === 'running';
+  if (activeBench?.status === 'running') reasons.push('já existe um benchmark rodando');
+  return {ok: reasons.length === 0, checks, reasons};
+}
+
+app.get('/api/bench/preflight', async (c) => c.json(await benchPreflight()));
+
+app.get('/api/bench/status', (c) => c.json({ok:true, run: activeBench}));
+
+app.post('/api/bench/run', async (c) => {
+  let body: any;
+  try { body = await c.req.json(); } catch { return c.json({ok:false,error:'body must be JSON'},400); }
+  const preset = body?.preset as BenchPreset;
+  if (!preset || !(preset in BENCH_PRESETS)) return c.json({ok:false,error:'preset inválido'},400);
+  if (body?.confirm !== true) return c.json({ok:false,error:'confirm:true é obrigatório'},400);
+  const pre = await benchPreflight();
+  if (!pre.ok) return c.json({ok:false,error:'preflight falhou',preflight:pre}, 409);
+  const spec = BENCH_PRESETS[preset];
+  const id = `bench_${Date.now()}`;
+  const logPath = `/tmp/palco_bench_${preset}_${Date.now()}.log`;
+  const proc = Bun.spawn(spec.cmd, {cwd: spec.cwd, stdout:'pipe', stderr:'pipe', env: {...process.env}});
+  const run: BenchRun = {id,preset,status:'running',startedAt:Date.now(),logPath,pid:proc.pid};
+  activeBench = run; activeProc = proc;
+  // drain output to log
+  const write = async () => {
+    const out = await new Response(proc.stdout).text();
+    const err = await new Response(proc.stderr).text();
+    await Bun.write(logPath, `# ${spec.label}\n# cmd: ${spec.cmd.join(' ')}\n\n## stdout\n${out}\n\n## stderr\n${err}\n`);
+  };
+  const timeout = setTimeout(() => { try { proc.kill(); } catch {} }, spec.timeoutMs);
+  (async () => {
+    const code = await proc.exited;
+    clearTimeout(timeout);
+    await write().catch(()=>{});
+    const current = activeBench;
+    if (current?.id === id) {
+      const finalStatus = current.status === 'cancelled' ? 'cancelled' : (code === 0 ? 'ok' : 'error');
+      activeBench = {...current, status: finalStatus, endedAt: Date.now(), exitCode: code};
+      activeProc = null;
+    }
+  })();
+  return c.json({ok:true, run: {id,preset,status:run.status,startedAt:run.startedAt,logPath:run.logPath,pid:run.pid}, preflight: pre});
+});
+
+app.post('/api/bench/cancel', async (c) => {
+  let body: any; try { body = await c.req.json(); } catch { body = {}; }
+  if (body?.confirm !== true) return c.json({ok:false,error:'confirm:true é obrigatório'},400);
+  if (!activeBench || activeBench.status !== 'running' || !activeProc) return c.json({ok:false,error:'nenhum benchmark rodando'},409);
+  try { activeProc.kill(); } catch {}
+  activeBench = {...activeBench, status:'cancelled', endedAt: Date.now()};
+  return c.json({ok:true, run: activeBench});
+});
 // ---------------------------------------------------------------- static + SPA fallback
 
 app.get("*", async (c) => {

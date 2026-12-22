@@ -39,6 +39,23 @@ function cacheHint(pct: number, diskActive: boolean): string {
   return "saudável: prefix cache reaproveita o prompt entre chamadas.";
 }
 
+function nextAction(args: {
+  state: ReturnType<typeof resolveEngineState>;
+  hasSpec: boolean;
+  cachePct: number;
+  swapRatio: number | null;
+  oom: number | null;
+}): { title: string; body: string; tone: "ok" | "warn" | "bad" | "" } {
+  const { state, hasSpec, cachePct, swapRatio: sr, oom } = args;
+  if (state === "starting" || state === "stopping") return { title: "Aguardando engine", body: "A ação de controle está em andamento. Aguarde o /health confirmar o novo estado.", tone: "warn" };
+  if (state === "offline" || state === "unknown") return { title: "Suba o engine", body: "O servidor local (:8011) está offline. Clique em Start para iniciar. Depois envie um prompt ou abra Sessões/Benchmarks.", tone: "warn" };
+  if (oom !== null && oom > 0) return { title: "Investigue OOM", body: "Há erros de OOM na GPU. Pare carga extra, confira logs e mantenha 1 processo serve antes de rodar benchmark.", tone: "bad" };
+  if (sr !== null && sr > 0.9) return { title: "Reduza pressão de memória", body: "Swap alto. Evite concorrência, drene a fila e só reinicie o serve se necessário.", tone: "bad" };
+  if (cachePct >= 90) return { title: "Cache perto do cliff", body: "O prefix cache está quase cheio. Evite novas sessões grandes e espere drenar antes de medir TTFT.", tone: "warn" };
+  if (!hasSpec) return { title: "Gere uma carga leve", body: "Engine rodando, mas sem decode recente. Envie um prompt no Playground ou rode um benchmark para ver tok/s e TTFT.", tone: "" };
+  return { title: "Tudo saudável", body: "Métricas estáveis. Use Métricas para debug, Sessões para histórico ou Benchmarks para comparar rodadas.", tone: "ok" };
+}
+
 function pressureLabel(swapUsed: number | null, swapTotal: number | null, oom: number | null): { text: string; tone: string } {
   if (oom !== null && oom > 0) return { text: "OOM detectado", tone: "bad" };
   if (swapTotal && swapUsed !== null && swapTotal > 0) {
@@ -122,6 +139,9 @@ export default function App() {
     engineMetrics?.swap_total_mb ?? null,
     engineMetrics?.gpu_oom_errors ?? null,
   );
+  const swapRatio = (engineMetrics?.swap_total_mb && engineMetrics.swap_total_mb > 0 && engineMetrics.swap_used_mb != null)
+    ? engineMetrics.swap_used_mb / engineMetrics.swap_total_mb : null;
+  const guidance = nextAction({ state: engineState, hasSpec, cachePct, swapRatio, oom: engineMetrics?.gpu_oom_errors ?? null });
 
   return (
     <div className="app">
@@ -155,6 +175,15 @@ export default function App() {
 
       {tab === "overview" && (
         <>
+          <div className={`panel guidance guidance-${guidance.tone || 'neutral'}`}>
+            <div className="guidance-head">
+              <span className="kpi-label">O que fazer agora</span>
+              <span className={`badge ${guidance.tone === 'bad' ? 'warn' : guidance.tone === 'warn' ? 'warn' : guidance.tone === 'ok' ? 'info' : 'dim-badge'}`}>{engineStateLabel(engineState)}</span>
+            </div>
+            <div className="guidance-title">{guidance.title}</div>
+            <p className="guidance-body dim">{guidance.body}</p>
+          </div>
+
           <section className="grid">
             <div className="panel">
               <h2>Controle do engine</h2>
@@ -168,28 +197,13 @@ export default function App() {
                 </span>
               </div>
               <div className="controls">
-                <button
-                  className="btn"
-                  disabled={isTransitioning || isRunning}
-                  title={isRunning ? "Engine já está rodando" : "Iniciar o engine"}
-                  onClick={() => void runControl("start")}
-                >
+                <button className="btn" disabled={isTransitioning || isRunning} title={isRunning ? "Engine já está rodando" : "Iniciar o engine"} onClick={() => void runControl("start")}>
                   {busy === "start" ? "iniciando…" : "start"}
                 </button>
-                <button
-                  className="btn"
-                  disabled={isTransitioning || !isRunning}
-                  title={!isRunning ? "Engine não está rodando" : "Parar o engine (pede confirmação)"}
-                  onClick={() => void runControl("stop")}
-                >
+                <button className="btn" disabled={isTransitioning || !isRunning} title={!isRunning ? "Engine não está rodando" : "Parar o engine (pede confirmação)"} onClick={() => void runControl("stop")}>
                   {busy === "stop" ? "parando…" : "stop"}
                 </button>
-                <button
-                  className="btn"
-                  disabled={isTransitioning || !isRunning}
-                  title={!isRunning ? "Engine não está rodando" : "Reiniciar o engine (pede confirmação)"}
-                  onClick={() => void runControl("restart")}
-                >
+                <button className="btn" disabled={isTransitioning || !isRunning} title={!isRunning ? "Engine não está rodando" : "Reiniciar o engine (pede confirmação)"} onClick={() => void runControl("restart")}>
                   {busy === "restart" ? "reiniciando…" : "restart"}
                 </button>
               </div>
@@ -206,96 +220,27 @@ export default function App() {
               </div>
               <div className="kpi">
                 <span className="kpi-label">TTFT / prefill</span>
-                <span className="kpi-value">
-                  {snap.latestPrefillMs !== null ? `${fmt(snap.latestPrefillMs, 0)} ms` : "—"}
-                </span>
-                <span className="kpi-sub dim">
-                  fila: {snap.latestQueueWaitMs !== null ? `${fmt(snap.latestQueueWaitMs, 0)} ms` : "—"}
-                </span>
+                <span className="kpi-value">{snap.latestPrefillMs !== null ? `${fmt(snap.latestPrefillMs, 0)} ms` : "—"}</span>
+                <span className="kpi-sub dim">fila: {snap.latestQueueWaitMs !== null ? `${fmt(snap.latestQueueWaitMs, 0)} ms` : "—"}</span>
                 <span className="kpi-hint dim">Tempo até o 1º token. Alto = prompt grande, KV frio ou fila.</span>
                 <span className="kpi-action">O que fazer: reduza contexto, aqueça cache ou drene a fila antes de medir.</span>
               </div>
               <div className="kpi">
                 <span className="kpi-label">cache KV</span>
                 <span className="kpi-value">{snap.latestCacheMb !== null ? `${cachePct.toFixed(0)}%` : "—"}</span>
-                <span className="kpi-sub dim">
-                  {fmt(snap.latestCacheMb, 0)} / {snap.maxMb} MB · disco {snap.diskHits} hit / {snap.diskSpills} spill
-                </span>
+                <span className="kpi-sub dim">{fmt(snap.latestCacheMb, 0)} / {snap.maxMb} MB · disco {snap.diskHits} hit / {snap.diskSpills} spill</span>
                 <span className="kpi-hint dim">{cacheHint(cachePct, snap.diskActive)}</span>
                 <span className="kpi-action">O que fazer: se ≥80%, espere drenar/limpar prefixo; evite novas sessões grandes.</span>
               </div>
               <div className="kpi">
                 <span className="kpi-label">memória / pressão</span>
-                <span className={`kpi-value ${pressure.tone === "bad" ? "bad" : pressure.tone === "warn" ? "warn" : ""}`}>
-                  {pressure.text}
-                </span>
-                <span className="kpi-sub dim">
-                  swap {fmtMb(engineMetrics?.swap_used_mb ?? null)} / {fmtMb(engineMetrics?.swap_total_mb ?? null)}
-                  {" · "}OOM {engineMetrics?.gpu_oom_errors ?? "—"}
-                </span>
+                <span className={`kpi-value ${pressure.tone === "bad" ? "bad" : pressure.tone === "warn" ? "warn" : ""}`}>{pressure.text}</span>
+                <span className="kpi-sub dim">swap {fmtMb(engineMetrics?.swap_used_mb ?? null)} / {fmtMb(engineMetrics?.swap_total_mb ?? null)}{" · "}OOM {engineMetrics?.gpu_oom_errors ?? "—"}</span>
                 <span className="kpi-hint dim">Swap alto ou OOM degrada o serve. OOM deve ficar em 0.</span>
                 <span className="kpi-action">O que fazer: se pressão subir, pare carga extra e reinicie o serve só se necessário.</span>
               </div>
             </div>
           </section>
-
-          <section className="grid">
-            <div className="panel">
-              <h2>Latência (último spec_prof)</h2>
-              <p className="panel-hint dim">Quebra do tempo por passo de decode. Útil para ver onde o tempo vai.</p>
-              <div className="latency">
-                {(
-                  [
-                    ["draft", latest?.draftMs],
-                    ["verify", latest?.verifyMs],
-                    ["accept_host", latest?.acceptHostMs],
-                    ["commit", latest?.commitMs],
-                    ["total_step", latest?.totalStepMs],
-                  ] as const
-                ).map(([label, val]) => (
-                  <div key={label} className="latency-item">
-                    <span className="kpi-label">{label}</span>
-                    <span className="kpi-value small">{fmt(val, 2)} ms</span>
-                  </div>
-                ))}
-              </div>
-              <div className="cache-meta dim" style={{ marginTop: 10 }}>
-                <span>accept_rate: {latest ? `${(latest.acceptRate * 100).toFixed(1)}%` : "—"}</span>
-                <span>tok/step: {fmt(latest?.tokPerStep)}</span>
-                {snap.latestQueueWaitMs !== null && <span>fila: {fmt(snap.latestQueueWaitMs, 1)} ms</span>}
-              </div>
-            </div>
-
-            <div className="panel">
-              <h2>Prefix cache (KV)</h2>
-              <p className="panel-hint dim">
-                Reuso do prompt entre chamadas. A barra enche conforme o KV cresce; ≥80% sinaliza risco de cliff.
-              </p>
-              <div className={`cache-bar ${cacheLevel}`}>
-                <div className="cache-fill" style={{ width: `${cachePct}%` }} />
-              </div>
-              <div className="cache-meta">
-                <span>
-                  {fmt(snap.latestCacheMb, 1)} / {snap.maxMb} MB ({cachePct.toFixed(0)}%)
-                </span>
-                {snap.cacheCliff && <span className="badge warn">≥80% — risco de cliff</span>}
-              </div>
-              {snap.latestPrefillMs !== null && (
-                <div className="cache-meta dim">último prefill: {fmt(snap.latestPrefillMs, 1)} ms</div>
-              )}
-              <div className="cache-meta">
-                <span className="dim">SSD cold tier</span>
-                {snap.diskActive ? (
-                  <span className="badge info">
-                    {fmtMb(snap.latestDiskMb)} · {snap.diskHits} hit · {snap.diskSpills} spill
-                  </span>
-                ) : (
-                  <span className="badge dim-badge">inativo</span>
-                )}
-              </div>
-            </div>
-          </section>
-
           {!hasSpec && (
             <div className="panel empty-state dim">
               Sem <code>spec_prof</code> ainda — KPIs de decode aparecem quando o engine terminar um passo.
