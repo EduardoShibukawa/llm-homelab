@@ -6,7 +6,7 @@ Loop obrigatório para qualquer mudança de desempenho/concorrência. Sem delta 
 1. **Instrumentar** — expor a métrica que responde a pergunta (log/`/metrics`/UI). Se não dá pra medir, primeiro passo é M2/observabilidade.
 2. **Analisar** — reproduzir (de preferência com carga real) e localizar o gargalo (prefill? decode/accept? fila? cache? swap/pressure? onda 0-tok?).
 3. **Hipóteses (nossas)** — o que no nosso código explica (com `file:line`).
-4. **Hipóteses (referências)** — como SGLang/vLLM/llama.cpp/mlx-lm/papers resolveram; anotar trade-off.
+4. **Hipóteses (referências + científicas)** — como SGLang/vLLM/llama.cpp/mlx-lm resolveram e o que dizem **papers/artigos científicos** de inference serving. Para cada paper/ideia: extrair a *alegação*, a *condição* (hardware/carga/modelo) e *como testar aqui*; anotar trade-off. Não adotar por fama — só se o mecanismo bate no gargalo medido.
 5. **Priorizar** — impacto no gargalo medido × risco × esforço. Registrar o porquê.
 6. **Spec + task** — fatia pequena, critério de aceite, gates (0 warnings).
 7. **Executar** — worker, sem mascarar (`#[allow]`/`--skip`).
