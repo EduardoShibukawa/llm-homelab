@@ -7,6 +7,7 @@
 //! lockf -k /tmp/llmh-pack.lock \
 //!   cargo test --release -p gpu --test v11b_fused -- --ignored --nocapture
 //! ```
+#![cfg(target_os = "macos")]
 
 use std::fs;
 use std::path::{Path, PathBuf};

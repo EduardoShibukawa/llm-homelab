@@ -31,6 +31,7 @@
 //! pelo gate contra o oráculo CPU e contra os dumps do MLX.
 
 #![allow(clippy::too_many_arguments)]
+#![cfg(target_os = "macos")]
 
 use std::fs::File;
 use std::io::Write;

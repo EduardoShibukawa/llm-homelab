@@ -8,6 +8,7 @@
 //! com `LLMH_QSA_INDEXER=1`, confirma que `DecodePlan` + fusões V11b estão ativos,
 //! verifica paridade `PlanConcurrent` vs `LegacySerial` (unfused e fused) sem NaN,
 //! e perfila os kernels em `pos0 = 8191`.
+#![cfg(target_os = "macos")]
 
 use std::path::PathBuf;
 

@@ -8,6 +8,7 @@
 //! ```
 //! Variáveis: `LLMH_IDXG_PROMPT` (padrão `prefill_8k`; também `prefill_32k`,
 //! `decode_1k`), `LLMH_IDXG_TOKENS` (padrão 128, mínimo 64).
+#![cfg(target_os = "macos")]
 
 use std::collections::{BTreeSet, HashMap};
 use std::fs;

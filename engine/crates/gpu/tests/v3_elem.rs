@@ -21,6 +21,7 @@
 //! Não há métrica de desempenho nova: a V3 é fatia de corretude.
 
 #![allow(clippy::too_many_arguments)]
+#![cfg(target_os = "macos")]
 
 use std::path::{Path, PathBuf};
 
