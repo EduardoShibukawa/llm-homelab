@@ -171,7 +171,7 @@ second backend that keeps the engine honest about its design.
 
 | SPEC | Title | State | Depends on |
 |---|---|---|---|
-| [LH-I002-S01](S01-measure-and-set-the-bar.spec.md) | Measure the free T4 and its ceiling, set the bar with Strata and llama.cpp, decide fit and architecture | draft | — |
+| [LH-I002-S01](S01-measure-and-set-the-bar.spec.md) | Measure the free T4 and its ceiling, set the bar with Strata and llama.cpp, decide fit and architecture | aligned | — |
 | LH-I002-S02 | T4 pack: weights that fit (expert bits and residency), built from the source chosen in question 1; loader into VRAM, pinned host RAM and disk | sketch | S01 |
 | LH-I002-S03 | CUDA kernels for every block, synthetic data, at their tiers (CUDA spec C3) | sketch | S01 |
 | LH-I002-S04 | Real-layer parity on the T4 with layers from the T4 pack (CUDA spec C4) | sketch | S02, S03 |
