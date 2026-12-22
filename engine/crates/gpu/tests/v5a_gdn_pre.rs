@@ -9,6 +9,7 @@
 //! Non-ignored tests cover synthetic widths 1..=4, determinism and bad shapes.
 
 #![allow(clippy::too_many_arguments)]
+#![cfg(target_os = "macos")]
 
 use std::path::{Path, PathBuf};
 

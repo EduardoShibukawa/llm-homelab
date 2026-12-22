@@ -13,7 +13,7 @@ M3 Max, mais um dashboard local e a base de conhecimento do laboratório.
 
 | Caminho | O que é |
 |---|---|
-| `engine/` | Workspace Rust com 7 crates: `backend`, `loader`, `model` (oráculo CPU), `gpu`, `harness_io`, `tokenizer`, `server`. Mapa em [`engine/ARCHITECTURE.md`](engine/ARCHITECTURE.md). **Só compila em macOS (Apple Silicon).** |
+| `engine/` | Workspace Rust com 7 crates: `backend`, `loader`, `model` (oráculo CPU), `gpu`, `harness_io`, `tokenizer`, `server`. Mapa em [`engine/ARCHITECTURE.md`](engine/ARCHITECTURE.md). Roda em macOS (Apple Silicon); no Linux compila, os testes de CPU (`loader`, `model`, `tokenizer`, `harness-io`) rodam e os crates Metal compilam vazios. |
 | `ui/` | Dashboard (Bun + Hono + Vite + React 19). Roda em qualquer SO. |
 | `docs/` | Visão, ADRs, ASRs, PRDs, specs, tasks, benchmarks, reviews. Índice em [`docs/README.md`](docs/README.md). |
 | `bench/`, `scripts/` | Benchmarks, A/B, quality gate e `serve.ts`. |
@@ -45,7 +45,7 @@ cd ui && bun install --frozen-lockfile && bun test server src && bunx tsc --noEm
 ```
 
 `justfile` e `Makefile` chamam o mesmo runner (`docs/tasks/_runner/arq0c.py`).
-Fora do macOS, só os comandos da UI funcionam.
+Fora do macOS: `cd engine && cargo test --release --workspace` (testes de CPU, como o job `engine-linux`) e os comandos da UI; os gates de GPU só no Mac.
 
 ## Regras
 

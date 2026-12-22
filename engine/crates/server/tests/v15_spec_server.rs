@@ -1,3 +1,4 @@
+#![cfg(target_os = "macos")]
 use std::collections::BTreeSet;
 use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 use std::net::{SocketAddr, TcpStream};

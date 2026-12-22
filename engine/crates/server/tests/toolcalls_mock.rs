@@ -1,3 +1,4 @@
+#![cfg(target_os = "macos")]
 use std::collections::{BTreeSet, VecDeque};
 use std::sync::{Arc, Mutex};
 

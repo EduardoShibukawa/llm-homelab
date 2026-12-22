@@ -4,6 +4,7 @@
 //! the pack. The ignored real-pack gate is added below and runs under lockf.
 
 #![allow(clippy::too_many_arguments)]
+#![cfg(target_os = "macos")]
 
 use std::path::{Path, PathBuf};
 use std::process::Command;

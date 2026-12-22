@@ -19,6 +19,7 @@
 //!
 //! Prompt: `LLMH_IDXL_PROMPT` (nome em bench/decode_bench/prompts ou caminho
 //! absoluto; padrão `decode_1k`).
+#![cfg(target_os = "macos")]
 
 use std::collections::{BTreeSet, HashMap};
 use std::fs;
