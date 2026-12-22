@@ -1,0 +1,152 @@
+# On-demand A/B benchmark on the owner's Mac (self-hosted runner, Apple GPU).
+#
+# Runs scripts/bench_ab.py for one scenario: A and B alternate per repetition,
+# every run starts its own `serve` under the GPU lock and stops only that
+# process group. Results (bench JSONs, serve logs with $HOME replaced by "~",
+# summary.json/md) are uploaded as an artifact; the summary is also in the job
+# summary and printed as one `LLMH_BENCH_SUMMARY {json}` line in the log.
+#
+# Trigger: Actions > "llmh bench (Mac GPU)" > Run workflow, or
+#   gh api -X POST repos/<owner>/llm-homelab/actions/workflows/llmh-bench.yml/dispatches \
+#     -f ref=main -f 'inputs[ref]=<branch>' -f 'inputs[scenario]=batch8x8k' ...
+# Only users with write access can dispatch. The tested ref must contain
+# scripts/bench_ab.py (any branch based on main after this workflow landed).
+# Setup and machine rules: docs/ci-self-hosted-runner.md.
+name: llmh bench (Mac GPU)
+run-name: llmh bench ${{ inputs.scenario }} (${{ inputs.label }})
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Branch of this repo to build and bench (no SHA, no pull/ refs)"
+        required: true
+        default: main
+      scenario:
+        description: "Scenario (see scripts/bench_ab.py --list)"
+        required: true
+        default: session8k
+        type: choice
+        options:
+          - session8k
+          - session32k
+          - quality
+          - batch4x8k
+          - batch8x8k
+          - batch8x2k
+          - long44k
+          - long44kx2
+      label:
+        description: "Run label (letters, digits, - and _)"
+        required: true
+        default: ab
+      reps:
+        description: "Repetitions per side (A/B alternate)"
+        required: true
+        default: "3"
+      env_a:
+        description: "Side A extra env, space separated LLMH_NAME=value (empty = base preset)"
+        required: false
+        default: ""
+      env_b:
+        description: "Side B extra env (empty = base preset)"
+        required: false
+        default: ""
+      sides:
+        description: "Run A and B, or only A (baseline repetitions)"
+        required: true
+        default: "A/B"
+        type: choice
+        options:
+          - "A/B"
+          - "A only"
+
+permissions:
+  contents: read
+
+jobs:
+  bench:
+    name: bench ${{ inputs.scenario }} (${{ inputs.label }})
+    runs-on: [self-hosted, macOS, ARM64, llmh-gpu]
+    timeout-minutes: 240
+    env:
+      BENCH_REF: ${{ inputs.ref }}
+      BENCH_SCENARIO: ${{ inputs.scenario }}
+      BENCH_LABEL: ${{ inputs.label }}
+      BENCH_REPS: ${{ inputs.reps }}
+      BENCH_ENV_A: ${{ inputs.env_a }}
+      BENCH_ENV_B: ${{ inputs.env_b }}
+      BENCH_SIDES: ${{ inputs.sides }}
+    steps:
+      - name: Validate inputs
+        run: |
+          # Outside the checkout, and not under "..": upload-artifact refuses
+          # relative segments. The job-level env cannot read the runner context.
+          echo "BENCH_OUT=$RUNNER_TEMP/llmh-bench-out" >> "$GITHUB_ENV"
+          [[ "$BENCH_LABEL" =~ ^[A-Za-z0-9_-]{1,40}$ ]] || { echo "::error::bad label"; exit 1; }
+          [[ "$BENCH_REPS" =~ ^[1-9]$ ]] || { echo "::error::reps must be 1..9"; exit 1; }
+          # The repo is public: only branches of this repo run on the Mac, never a
+          # fork's commit reachable by SHA or a pull/ ref.
+          [[ "$BENCH_REF" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$ ]] || { echo "::error::bad ref"; exit 1; }
+          case "$BENCH_REF" in *..*|refs/*|pull/*|*.lock|*/) echo "::error::ref must be a plain branch name"; exit 1 ;; esac
+          git ls-remote --exit-code --heads "https://github.com/${GITHUB_REPOSITORY}" "refs/heads/$BENCH_REF" >/dev/null \
+            || { echo "::error::branch $BENCH_REF not found"; exit 1; }
+
+      - uses: actions/checkout@v5
+        with:
+          ref: refs/heads/${{ inputs.ref }}
+          persist-credentials: false
+
+      # Waits (up to 20 min) for AC power, no serve, no listener on 8000/8011,
+      # free GPU lock, memory pressure not critical, swap < 90%.
+      - name: Machine state (before)
+        run: .github/scripts/machine_state.sh pre
+
+      - name: Build serve (release)
+        run: |
+          export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:$PATH"
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          (cd engine && rustup toolchain install && rustc --version)
+          cargo build --manifest-path engine/Cargo.toml --release -p server
+          test -x engine/target/release/serve
+          test -d "$HOME/.cache/llm-homelab/qwen4-hf-q4pack" \
+            || { echo "::error::model pack not found under ~/.cache/llm-homelab"; exit 1; }
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"
+
+      # Checked again right before measuring, now also waiting for the light
+      # runners (mac-light): a clippy or mix compile next to the bench shares
+      # CPU, memory bandwidth and swap with it. A light job that starts later
+      # waits for this bench instead (docs/ci-self-hosted-runner.md).
+      - name: Bench A/B
+        run: |
+          LLMH_CI_WAIT_LIGHT=1 .github/scripts/machine_state.sh pre
+          rm -rf "$BENCH_OUT" && mkdir -p "$BENCH_OUT"
+          args=(--scenario "$BENCH_SCENARIO" --label "$BENCH_LABEL" --reps "$BENCH_REPS"
+                --env-a "$BENCH_ENV_A" --out-dir "$BENCH_OUT")
+          if [ "$BENCH_SIDES" = "A/B" ]; then args+=(--env-b "$BENCH_ENV_B"); fi
+          python3 scripts/bench_ab.py "${args[@]}"
+
+      - name: Machine state (after)
+        if: always()
+        run: .github/scripts/machine_state.sh post
+
+      # One annotation with the summary, so a cloud session can read the result
+      # through the check-run annotations API (it cannot download the artifact).
+      - name: Summary annotation
+        if: always()
+        run: |
+          f="$BENCH_OUT/summary.json"
+          if [ -f "$f" ]; then
+            echo "::notice title=LLMH_BENCH_SUMMARY::$(tr -d '\n' < "$f" | sed "s#$HOME#~#g" | head -c 60000)"
+          else
+            echo "::notice title=LLMH_BENCH_SUMMARY::{\"scenario\":\"$BENCH_SCENARIO\",\"error\":\"no summary.json\"}"
+          fi
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: llmh-bench-${{ inputs.scenario }}-${{ inputs.label }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/llmh-bench-out
+          retention-days: 14
+          if-no-files-found: warn

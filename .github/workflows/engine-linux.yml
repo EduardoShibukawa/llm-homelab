@@ -5,7 +5,10 @@
 # - compila o workspace inteiro e roda os testes da parte de CPU
 #   (loader, model/oráculo, tokenizer, harness-io); os crates Metal compilam vazios;
 # - confere que o código Metal (backend, gpu) ainda compila para macOS
-#   com `cargo check --target aarch64-apple-darwin`, sem precisar de runner macOS.
+#   com `cargo check --target aarch64-apple-darwin`, sem precisar de runner macOS;
+# - compila o crate `cuda` com a feature ligada e os kernels .cu no NVRTC (a
+#   libnvrtc vem do pacote pip da NVIDIA; não precisa de GPU nem de driver).
+#   Os testes que lançam kernel ficam para a GPU: scripts/colab/run.sh.
 name: engine-linux
 
 on:
@@ -51,3 +54,13 @@ jobs:
         run: cargo test --release --workspace
       - name: cargo check do código Metal para macOS
         run: cargo check --target aarch64-apple-darwin -p backend -p gpu --tests
+      - name: crate cuda (feature ligada) compila e passa no clippy
+        run: |
+          cargo check --release -p cuda --features cuda --tests
+          cargo clippy --release -p cuda --features cuda --all-targets --no-deps -- -D warnings
+      - name: kernels CUDA compilam no NVRTC (sem GPU)
+        run: |
+          python3 -m venv /tmp/nvrtc
+          /tmp/nvrtc/bin/pip install --quiet nvidia-cuda-nvrtc-cu12
+          NVRTC_DIR=$(/tmp/nvrtc/bin/python -c "import nvidia.cuda_nvrtc, os; print(os.path.join(list(nvidia.cuda_nvrtc.__path__)[0], 'lib'))")
+          LD_LIBRARY_PATH="$NVRTC_DIR" cargo test --release -p cuda --features cuda --lib --test nvrtc_compile

@@ -1,0 +1,30 @@
+# Bench scripts against a fake server (no GPU, no serve): catches parser and
+# bookkeeping bugs before a bench burns an hour on the Mac runner.
+name: bench scripts
+
+on:
+  pull_request:
+    paths:
+      - "scripts/bench_ab.py"
+      - "scripts/bench_coding_agent.py"
+      - "scripts/test_bench_ab.py"
+      - ".github/workflows/bench-scripts.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fake-server:
+    name: bench_ab against a fake server
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - name: unittest
+        run: python3 -m unittest -v scripts/test_bench_ab.py

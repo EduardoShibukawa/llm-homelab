@@ -1,0 +1,121 @@
+# Validação CUDA no Google Colab
+
+Roda os testes do crate `engine/crates/cuda` numa GPU NVIDIA do Colab (a T4 da
+conta grátis basta) e devolve um relatório JSON. Plano completo em
+[`docs/specs/2026-12-22-cuda-backend-colab-validation-spec.md`](../../docs/specs/2026-12-22-cuda-backend-colab-validation-spec.md).
+
+| Arquivo | Onde roda | O que faz |
+|---|---|---|
+| `validate_cuda.ipynb` | Colab, aberto direto do GitHub | lê o token dos Secrets do Colab, baixa o script e roda tudo; **não precisa do Mac** |
+| `validate_cuda.py` | dentro do runtime | confere GPU e NVRTC, pega o código (clone do GitHub ou `.tgz` enviado), instala o Rust do `rust-toolchain.toml`, roda `cargo test -p cuda --features cuda` e grava o relatório |
+| `run.sh` | Mac, à mão ou pelo workflow `cuda (Colab T4)` | cria o runtime pelo Colab CLI, envia o código, roda, baixa o relatório e para o runtime |
+| `../../.github/workflows/cuda-colab.yml` | runner self-hosted do Mac | chama o `run.sh` quando o PR recebe o label `cuda-colab` ou por *Run workflow* |
+
+## Pelo runner do Mac, sem clicar no Colab
+
+O workflow `cuda (Colab T4)` roda no runner self-hosted do Mac
+([setup do runner](../../docs/ci-self-hosted-runner.md)) e chama o `run.sh`. Não usa a
+GPU do Mac. Só roda sob pedido: label `cuda-colab` no PR (tirar e pôr de novo
+repete) ou *Actions → cuda (Colab T4) → Run workflow*.
+
+Configuração no Mac, uma vez, no mesmo usuário que roda o serviço do runner:
+
+1. Instale o CLI: `uv tool install google-colab-cli` (o `uv` vem por `brew install uv`).
+2. Faça o login pelo gcloud (Application Default Credentials). O OAuth padrão do CLI
+   guarda o token no chaveiro do macOS, e o serviço do runner não consegue ler o
+   chaveiro (erro -25308 no primeiro teste, em 2026-12-22). As credenciais do gcloud
+   ficam num arquivo, que o serviço lê:
+
+   ```bash
+   brew install --cask google-cloud-sdk
+   gcloud auth application-default login \
+     --scopes=openid,https://www.googleapis.com/auth/cloud-platform,https://www.googleapis.com/auth/userinfo.email,https://www.googleapis.com/auth/colaboratory
+   ```
+
+   O workflow detecta esse arquivo e usa `--auth adc` sozinho. A *variable*
+   `LLMH_COLAB_AUTH` (*Settings → Secrets and variables → Actions → Variables*) só
+   serve para forçar `oauth2` ou `adc`.
+3. Teste à mão: `LLMH_COLAB_AUTH=adc scripts/colab/run.sh`. É esse teste que confirma se a conta grátis
+   recebe T4 pelo CLI.
+4. Se o job disser que não achou o `colab`, acrescente `~/.local/bin` no arquivo `.path`
+   da pasta do runner e reinicie o serviço (`./svc.sh stop` e `./svc.sh start`).
+
+A credencial fica só no Mac. A saída do CLI passa por um filtro que troca e-mails e o
+caminho da home por marcadores antes de chegar ao log do job, e o relatório vai para a
+pasta temporária do runner e para o resumo do job, não para o git.
+
+## Pelo próprio Colab, com Run all
+
+O repositório é público: abra `scripts/colab/validate_cuda.ipynb` pela aba
+**GitHub** de *File → Open notebook* (ou pela URL do arquivo no GitHub) e siga a
+primeira célula:
+
+1. Uma vez: crie no GitHub um *fine-grained personal access token* só para este
+   repositório, com **Contents: Read-only** e data de expiração, e guarde-o nos
+   **Secrets** do Colab como `LLMH_GH_TOKEN`
+   ([Secrets do Colab](https://prof-rossetti.github.io/python-for-finance/notes/dev-tools/google-colab/notebook-secrets.html),
+   [tokens fine-grained](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens)).
+2. A cada rodada: runtime T4, ajuste `REF`, *Run all*, e no fim
+   *Disconnect and delete runtime*.
+
+O token vai para o `git` por variável de ambiente (`http.extraheader`): não aparece
+no log nem fica salvo no `.git/config` do runtime.
+
+O Colab grátis não agenda execuções sozinho: agendamento é do Colab Enterprise,
+pago no Google Cloud ([docs](https://docs.cloud.google.com/colab/docs/schedule-notebook-run)).
+Então alguém precisa apertar *Run all*.
+
+## Pelo Colab CLI, à mão
+
+Uma vez, no Mac:
+
+```bash
+uv tool install google-colab-cli   # ou: pip install google-colab-cli
+colab --help                       # o primeiro comando pede o login OAuth da conta Google
+```
+
+A cada validação:
+
+```bash
+scripts/colab/run.sh                         # HEAD, testes padrão (nvrtc_compile, v0_infra)
+scripts/colab/run.sh feat/cuda-c2 v0_infra   # outro ref, só um teste
+LLMH_COLAB_CPU=1 scripts/colab/run.sh        # inclui os testes de CPU do workspace
+```
+
+O relatório fica em `~/.cache/llm-homelab/colab-runs/<sha>.json`, **fora do git**
+(regra de artefatos do `CONTRIBUTING.md` §2.6). No PR vai só o resumo que o
+`run.sh` imprime.
+
+Os nomes das flags seguem o README do
+[google-colab-cli](https://github.com/googlecolab/google-colab-cli). Se a versão
+instalada mudar alguma, confira com `colab <comando> --help`.
+
+## Uso manual com upload (sem token)
+
+1. No Mac: `git archive --format=tar.gz -o llmh_src.tgz HEAD engine`.
+2. No Colab: Runtime → Change runtime type → T4 GPU.
+3. Envie `llmh_src.tgz` e `scripts/colab/validate_cuda.py` para `/content`
+   (painel de arquivos à esquerda).
+4. Numa célula: `%run /content/validate_cuda.py`.
+5. Baixe `/content/llmh_report.json`.
+
+## Regras do Colab grátis que este fluxo segue
+
+Fontes: [FAQ do Colab](https://research.google.com/colaboratory/faq.html) e
+[termos adicionais](https://research.google.com/colaboratory/tos_v6.html).
+
+- Sem SSH, túnel, desktop remoto ou servidor web no runtime: o FAQ proíbe isso no
+  grátis sem compute units.
+- Sob demanda, uma rodada por mudança, com alguém acompanhando. Não ligar o
+  Colab grátis a um CI que dispara a cada push: o grátis prioriza uso
+  interativo, e a credencial Google pessoal não deve ir para secrets de CI.
+- Uma conta só. O runtime é parado no fim de cada rodada (`trap` no `run.sh`).
+- O repositório é público. O notebook clona sem token; o `run.sh` e o upload
+  manual usam `git archive`. O token dos Secrets do Colab só volta a ser
+  necessário se o repositório ficar privado.
+
+## Limites da T4
+
+`sm_75`, ~15 GB utilizáveis, sem bf16 nativo, ~12 GB de RAM no runtime. O
+Qwen4-35B-A3B (~20 GB em q4) não cabe: a T4 valida kernels e blocos contra o
+oráculo CPU, não o modelo inteiro. Tempos medidos na T4 são só informativos.
