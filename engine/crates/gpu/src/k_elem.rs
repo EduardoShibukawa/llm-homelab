@@ -317,11 +317,7 @@ fn rms_norm_dispatch(
     );
     rec.dispatch(
         &rms_norm_key(),
-        &[
-            (x.buffer(), x.offset()),
-            weight,
-            (y.buffer(), y.offset()),
-        ],
+        &[(x.buffer(), x.offset()), weight, (y.buffer(), y.offset())],
         &[
             group as u32,
             threads as u32,

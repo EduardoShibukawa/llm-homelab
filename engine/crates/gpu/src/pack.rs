@@ -180,7 +180,8 @@ impl GpuPack {
 
         let mut regions = BTreeMap::new();
         let copied: BTreeMap<String, BufferHandle> = BTreeMap::new();
-        let mut per_tensor_files: BTreeMap<String, Vec<(String,DType,Vec<usize>,usize,usize)>> = BTreeMap::new();
+        let mut per_tensor_files: BTreeMap<String, Vec<(String, DType, Vec<usize>, usize, usize)>> =
+            BTreeMap::new();
         let mut skipped_files = Vec::new();
         for name in &files {
             let path = root.join(name);
@@ -228,10 +229,7 @@ impl GpuPack {
                     // Único skip permitido: arquivo só de CPU (o sidecar n-gram
                     // não é múltiplo da página e continua na CPU).
                     skipped_files.push(name.to_string());
-                    eprintln!(
-                        "gpu pack: skipping CPU-only {}: {error}",
-                        path.display()
-                    );
+                    eprintln!("gpu pack: skipping CPU-only {}: {error}", path.display());
                 }
             }
         }
@@ -296,19 +294,33 @@ impl GpuPack {
         }
         for (file, entries) in &per_tensor_files {
             let path = root.join(file);
-            let mut f = std::fs::File::open(&path).with_context(|| format!("open {}", path.display()))?;
+            let mut f =
+                std::fs::File::open(&path).with_context(|| format!("open {}", path.display()))?;
             use std::io::{Read, Seek, SeekFrom};
             for (name, dtype, shape, offset, len) in entries {
                 let mut buf = vec![0u8; *len];
                 f.seek(SeekFrom::Start(*offset as u64))?;
                 f.read_exact(&mut buf)?;
-                let handle = ctx.buffer_from_bytes(&buf).with_context(|| format!("create Metal buffer for tensor {name}"))?;
+                let handle = ctx
+                    .buffer_from_bytes(&buf)
+                    .with_context(|| format!("create Metal buffer for tensor {name}"))?;
                 tensors.insert(
                     name.clone(),
-                    GpuTensor { name: name.clone(), file: file.clone(), buffer: BufferHandle::detached(handle), offset: 0, shape: shape.clone(), dtype: dtype.clone() },
+                    GpuTensor {
+                        name: name.clone(),
+                        file: file.clone(),
+                        buffer: BufferHandle::detached(handle),
+                        offset: 0,
+                        shape: shape.clone(),
+                        dtype: dtype.clone(),
+                    },
                 );
             }
-            eprintln!("gpu pack: per-tensor loaded {} tensors from {}", entries.len(), path.display());
+            eprintln!(
+                "gpu pack: per-tensor loaded {} tensors from {}",
+                entries.len(),
+                path.display()
+            );
         }
 
         Ok(Self {
@@ -443,9 +455,8 @@ fn read_header(path: &Path) -> Result<Vec<(String, DType, Vec<usize>, usize, usi
     let mut header_bytes = vec![0u8; header_len];
     file.read_exact(&mut header_bytes)
         .with_context(|| format!("read header of {}", path.display()))?;
-    let header: BTreeMap<String, serde_json::Value> =
-        serde_json::from_slice(&header_bytes)
-            .with_context(|| format!("parse header of {}", path.display()))?;
+    let header: BTreeMap<String, serde_json::Value> = serde_json::from_slice(&header_bytes)
+        .with_context(|| format!("parse header of {}", path.display()))?;
     let data_start = 8 + header_len;
     let mut out = Vec::with_capacity(header.len());
     for (name, value) in header {
@@ -593,9 +604,9 @@ mod tests {
             serde_json::to_vec(&index).unwrap(),
         )
         .unwrap();
-        let error = GpuPack::open(&ctx, &dir)
-            .err()
-            .expect("shard obrigatório corrompido/desalinhado não pode ser silenciosamente omitido");
+        let error = GpuPack::open(&ctx, &dir).err().expect(
+            "shard obrigatório corrompido/desalinhado não pode ser silenciosamente omitido",
+        );
         let message = format!("{error:#}");
         assert!(
             message.contains("cannot map pack shard") || message.contains("parse header of"),

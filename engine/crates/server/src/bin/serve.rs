@@ -31,27 +31,45 @@ struct ModelProfile {
     #[serde(default)]
     tokenizer_manifest: Option<String>,
 }
-fn default_schema_version() -> u32 { 1 }
+fn default_schema_version() -> u32 {
+    1
+}
 
 impl ModelProfile {
     fn mtplx_default() -> Self {
-        Self { _schema_version: 1, model_id: Some(DEFAULT_MODEL_ID.to_string()), mtp_depth_default: None, tokenizer_manifest: None }
+        Self {
+            _schema_version: 1,
+            model_id: Some(DEFAULT_MODEL_ID.to_string()),
+            mtp_depth_default: None,
+            tokenizer_manifest: None,
+        }
     }
     fn load_or_default(pack: &std::path::Path) -> Self {
         let path = pack.join("model_profile.json");
         match std::fs::read_to_string(&path) {
             Ok(s) => serde_json::from_str(&s).unwrap_or_else(|e| {
-                eprintln!("warning: invalid {}: {e}; using mtplx defaults", path.display());
+                eprintln!(
+                    "warning: invalid {}: {e}; using mtplx defaults",
+                    path.display()
+                );
                 Self::mtplx_default()
             }),
             Err(_) => Self::mtplx_default(),
         }
     }
-    fn model_id(&self) -> String { self.model_id.clone().unwrap_or_else(|| DEFAULT_MODEL_ID.to_string()) }
+    fn model_id(&self) -> String {
+        self.model_id
+            .clone()
+            .unwrap_or_else(|| DEFAULT_MODEL_ID.to_string())
+    }
     fn tokenizer_manifest_path(&self, pack: &std::path::Path) -> PathBuf {
         match &self.tokenizer_manifest {
-            Some(p) => { let pb = PathBuf::from(p); if pb.is_absolute() { pb } else { pack.join(pb) } }
-            None => PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../docs/tasks/TASK-002-artifacts/goldens/tokenizer_manifest.json"),
+            Some(p) => {
+                let pb = PathBuf::from(p);
+                if pb.is_absolute() { pb } else { pack.join(pb) }
+            }
+            None => PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("../../../docs/tasks/TASK-002-artifacts/goldens/tokenizer_manifest.json"),
         }
     }
 }
@@ -120,10 +138,18 @@ fn cli_model_arg() -> Option<OsString> {
     let mut args = std::env::args_os().skip(1);
     while let Some(a) = args.next() {
         let s = a.to_string_lossy();
-        if s == "--model" || s == "--pack" { return args.next(); }
-        if let Some(v) = s.strip_prefix("--model=") { return Some(OsString::from(v)); }
-        if let Some(v) = s.strip_prefix("--pack=") { return Some(OsString::from(v)); }
-        if !s.starts_with('-') { return Some(a); } // positional
+        if s == "--model" || s == "--pack" {
+            return args.next();
+        }
+        if let Some(v) = s.strip_prefix("--model=") {
+            return Some(OsString::from(v));
+        }
+        if let Some(v) = s.strip_prefix("--pack=") {
+            return Some(OsString::from(v));
+        }
+        if !s.starts_with('-') {
+            return Some(a);
+        } // positional
     }
     None
 }
@@ -145,37 +171,44 @@ fn open_engine(
     mtp_depth: usize,
 ) -> Result<Box<dyn LmEngine>> {
     match backend {
-        Backend::Cpu => Ok(Box::new(
-            Qwen4Model::open(pack)
-                .with_context(|| format!("load Qwen4 CPU engine from {}", pack.display()))?,
-        )),
-        Backend::Metal if mtp_depth > 0 => {
-            match SpecMetalEngine::open(pack, mtp_depth) {
-                Ok(engine) => Ok(into_lm_engine(Box::new(engine))),
-                Err(e) => {
-                    eprintln!("warn: spec engine unavailable ({e:#}); falling back to plain Metal engine");
-                    Ok(Box::new(
-                        MetalEngine::open(pack)
-                            .with_context(|| format!("load Qwen4 Metal engine from {}", pack.display()))?,
-                    ))
-                }
+        Backend::Cpu => Ok(Box::new(Qwen4Model::open(pack).with_context(|| {
+            format!("load Qwen4 CPU engine from {}", pack.display())
+        })?)),
+        Backend::Metal if mtp_depth > 0 => match SpecMetalEngine::open(pack, mtp_depth) {
+            Ok(engine) => Ok(into_lm_engine(Box::new(engine))),
+            Err(e) => {
+                eprintln!(
+                    "warn: spec engine unavailable ({e:#}); falling back to plain Metal engine"
+                );
+                Ok(Box::new(MetalEngine::open(pack).with_context(|| {
+                    format!("load Qwen4 Metal engine from {}", pack.display())
+                })?))
             }
-        }
-        Backend::Metal => Ok(Box::new(
-            MetalEngine::open(pack)
-                .with_context(|| format!("load Qwen4 Metal engine from {}", pack.display()))?,
-        )),
+        },
+        Backend::Metal => Ok(Box::new(MetalEngine::open(pack).with_context(|| {
+            format!("load Qwen4 Metal engine from {}", pack.display())
+        })?)),
     }
 }
 
 fn detect_vision_state(pack: &std::path::Path) -> Option<Arc<VisionState>> {
     let cfg_path = pack.join("config.json");
-    let cfg: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&cfg_path).ok()?).ok()?;
+    let cfg: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&cfg_path).ok()?).ok()?;
     let vcfg_json = cfg.get("vision_config")?;
     let vcfg = model::vision::VisionConfig::from_json(vcfg_json).ok()?;
-    let image_token_id = cfg.get("image_token_id").and_then(|v| v.as_u64()).unwrap_or(248_056) as u32;
-    let vision_start_id = cfg.get("vision_start_token_id").and_then(|v| v.as_u64()).unwrap_or(248_053) as u32;
-    let vision_end_id = cfg.get("vision_end_token_id").and_then(|v| v.as_u64()).unwrap_or(248_054) as u32;
+    let image_token_id = cfg
+        .get("image_token_id")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(248_056) as u32;
+    let vision_start_id = cfg
+        .get("vision_start_token_id")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(248_053) as u32;
+    let vision_end_id = cfg
+        .get("vision_end_token_id")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(248_054) as u32;
 
     let mut candidates: Vec<PathBuf> = Vec::new();
     if let Some(dir) = non_empty_env("LLMH_VISION_DIR") {
@@ -183,7 +216,8 @@ fn detect_vision_state(pack: &std::path::Path) -> Option<Arc<VisionState>> {
     }
     candidates.push(pack.to_path_buf());
     if let Some(home) = non_empty_env("HOME") {
-        let hub = PathBuf::from(home).join(".cache/huggingface/hub/models--Qwen--Qwen4-35B-A3B/snapshots");
+        let hub = PathBuf::from(home)
+            .join(".cache/huggingface/hub/models--Qwen--Qwen4-35B-A3B/snapshots");
         if let Ok(rd) = std::fs::read_dir(hub) {
             for entry in rd.flatten() {
                 candidates.push(entry.path());
@@ -213,7 +247,9 @@ async fn main() -> Result<()> {
     // Default to QSA indexer on for 32k context (dense cap is 2048).
     if std::env::var_os("LLMH_QSA_INDEXER").is_none() {
         // SAFETY: set before engine threads start.
-        unsafe { std::env::set_var("LLMH_QSA_INDEXER", "1"); }
+        unsafe {
+            std::env::set_var("LLMH_QSA_INDEXER", "1");
+        }
     }
     let startup_started = Instant::now();
     let backend = Backend::from_env()?;
@@ -321,11 +357,27 @@ mod tests {
         let h = Some(OsString::from("/home/tester"));
 
         assert_eq!(
-            resolve_pack_dir(Backend::Cpu, model_arg.clone(), llmh_model.clone(), q.clone(), l.clone(), h.clone()).unwrap(),
+            resolve_pack_dir(
+                Backend::Cpu,
+                model_arg.clone(),
+                llmh_model.clone(),
+                q.clone(),
+                l.clone(),
+                h.clone()
+            )
+            .unwrap(),
             PathBuf::from("/custom/arg")
         );
         assert_eq!(
-            resolve_pack_dir(Backend::Cpu, None, llmh_model.clone(), q.clone(), l.clone(), h.clone()).unwrap(),
+            resolve_pack_dir(
+                Backend::Cpu,
+                None,
+                llmh_model.clone(),
+                q.clone(),
+                l.clone(),
+                h.clone()
+            )
+            .unwrap(),
             PathBuf::from("/custom/model")
         );
         assert_eq!(

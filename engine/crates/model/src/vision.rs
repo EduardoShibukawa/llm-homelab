@@ -282,17 +282,19 @@ fn linear(x: &[f32], w: &[f32], b: Option<&[f32]>, in_dim: usize, out_dim: usize
 
     #[cfg(not(target_os = "macos"))]
     {
-        out.par_chunks_mut(out_dim).enumerate().for_each(|(i, row)| {
-            let xrow = &x[i * in_dim..(i + 1) * in_dim];
-            for (o, dst) in row.iter_mut().enumerate() {
-                let wrow = &w[o * in_dim..(o + 1) * in_dim];
-                let mut acc = b.map_or(0.0, |bb| bb[o]);
-                for k in 0..in_dim {
-                    acc += wrow[k] * xrow[k];
+        out.par_chunks_mut(out_dim)
+            .enumerate()
+            .for_each(|(i, row)| {
+                let xrow = &x[i * in_dim..(i + 1) * in_dim];
+                for (o, dst) in row.iter_mut().enumerate() {
+                    let wrow = &w[o * in_dim..(o + 1) * in_dim];
+                    let mut acc = b.map_or(0.0, |bb| bb[o]);
+                    for k in 0..in_dim {
+                        acc += wrow[k] * xrow[k];
+                    }
+                    *dst = acc;
                 }
-                *dst = acc;
-            }
-        });
+            });
         out
     }
 
@@ -626,40 +628,42 @@ impl VisionEncoder {
             bail!("pos_embed not square: {old_n}");
         }
         let mut out = vec![0.0f32; n * hidden];
-        out.par_chunks_mut(hidden).enumerate().for_each(|(idx, dst)| {
-            let i = idx / gw;
-            let j = idx % gw;
-            let oy = if gh == 1 {
-                0.0
-            } else {
-                (i as f32) * ((old_side - 1) as f32) / ((gh - 1) as f32)
-            };
-            let ox = if gw == 1 {
-                0.0
-            } else {
-                (j as f32) * ((old_side - 1) as f32) / ((gw - 1) as f32)
-            };
-            let y0 = oy.floor() as usize;
-            let x0 = ox.floor() as usize;
-            let y1 = (y0 + 1).min(old_side - 1);
-            let x1 = (x0 + 1).min(old_side - 1);
-            let dy = oy - y0 as f32;
-            let dx = ox - x0 as f32;
-            let w00 = (1.0 - dy) * (1.0 - dx);
-            let w01 = (1.0 - dy) * dx;
-            let w10 = dy * (1.0 - dx);
-            let w11 = dy * dx;
-            let p00 = (y0 * old_side + x0) * hidden;
-            let p01 = (y0 * old_side + x1) * hidden;
-            let p10 = (y1 * old_side + x0) * hidden;
-            let p11 = (y1 * old_side + x1) * hidden;
-            for d in 0..hidden {
-                dst[d] = self.pos_embed[p00 + d] * w00
-                    + self.pos_embed[p01 + d] * w01
-                    + self.pos_embed[p10 + d] * w10
-                    + self.pos_embed[p11 + d] * w11;
-            }
-        });
+        out.par_chunks_mut(hidden)
+            .enumerate()
+            .for_each(|(idx, dst)| {
+                let i = idx / gw;
+                let j = idx % gw;
+                let oy = if gh == 1 {
+                    0.0
+                } else {
+                    (i as f32) * ((old_side - 1) as f32) / ((gh - 1) as f32)
+                };
+                let ox = if gw == 1 {
+                    0.0
+                } else {
+                    (j as f32) * ((old_side - 1) as f32) / ((gw - 1) as f32)
+                };
+                let y0 = oy.floor() as usize;
+                let x0 = ox.floor() as usize;
+                let y1 = (y0 + 1).min(old_side - 1);
+                let x1 = (x0 + 1).min(old_side - 1);
+                let dy = oy - y0 as f32;
+                let dx = ox - x0 as f32;
+                let w00 = (1.0 - dy) * (1.0 - dx);
+                let w01 = (1.0 - dy) * dx;
+                let w10 = dy * (1.0 - dx);
+                let w11 = dy * dx;
+                let p00 = (y0 * old_side + x0) * hidden;
+                let p01 = (y0 * old_side + x1) * hidden;
+                let p10 = (y1 * old_side + x0) * hidden;
+                let p11 = (y1 * old_side + x1) * hidden;
+                for d in 0..hidden {
+                    dst[d] = self.pos_embed[p00 + d] * w00
+                        + self.pos_embed[p01 + d] * w01
+                        + self.pos_embed[p10 + d] * w10
+                        + self.pos_embed[p11 + d] * w11;
+                }
+            });
         Ok(out)
     }
 
@@ -687,9 +691,11 @@ impl VisionEncoder {
             let rs = &rope_sin[rope_base..rope_base + hd];
             for hh in 0..h {
                 let dst = (hh * n + i) * hd;
-                q[dst..dst + hd].copy_from_slice(&qkv[src_base + hh * hd..src_base + (hh + 1) * hd]);
-                k[dst..dst + hd]
-                    .copy_from_slice(&qkv[src_base + dim + hh * hd..src_base + dim + (hh + 1) * hd]);
+                q[dst..dst + hd]
+                    .copy_from_slice(&qkv[src_base + hh * hd..src_base + (hh + 1) * hd]);
+                k[dst..dst + hd].copy_from_slice(
+                    &qkv[src_base + dim + hh * hd..src_base + dim + (hh + 1) * hd],
+                );
                 v[dst..dst + hd].copy_from_slice(
                     &qkv[src_base + dim * 2 + hh * hd..src_base + dim * 2 + (hh + 1) * hd],
                 );
@@ -876,30 +882,32 @@ pub fn resize_and_normalize_rgb8(
     let inv_std = [1.0 / std[0], 1.0 / std[1], 1.0 / std[2]];
     let y_scale = src_h as f32 / dst_h as f32;
     let x_scale = src_w as f32 / dst_w as f32;
-    out.par_chunks_mut(dst_w * 3).enumerate().for_each(|(y, row)| {
-        let sy = ((y as f32 + 0.5) * y_scale - 0.5).clamp(0.0, (src_h - 1) as f32);
-        let y0 = sy.floor() as usize;
-        let y1 = (y0 + 1).min(src_h - 1);
-        let dy = sy - y0 as f32;
-        for x in 0..dst_w {
-            let sx = ((x as f32 + 0.5) * x_scale - 0.5).clamp(0.0, (src_w - 1) as f32);
-            let x0 = sx.floor() as usize;
-            let x1 = (x0 + 1).min(src_w - 1);
-            let dx = sx - x0 as f32;
-            let w00 = (1.0 - dy) * (1.0 - dx);
-            let w01 = (1.0 - dy) * dx;
-            let w10 = dy * (1.0 - dx);
-            let w11 = dy * dx;
-            for c in 0..3 {
-                let p00 = src[(y0 * src_w + x0) * 3 + c] as f32;
-                let p01 = src[(y0 * src_w + x1) * 3 + c] as f32;
-                let p10 = src[(y1 * src_w + x0) * 3 + c] as f32;
-                let p11 = src[(y1 * src_w + x1) * 3 + c] as f32;
-                let v = (p00 * w00 + p01 * w01 + p10 * w10 + p11 * w11) / 255.0;
-                row[x * 3 + c] = (v - mean[c]) * inv_std[c];
+    out.par_chunks_mut(dst_w * 3)
+        .enumerate()
+        .for_each(|(y, row)| {
+            let sy = ((y as f32 + 0.5) * y_scale - 0.5).clamp(0.0, (src_h - 1) as f32);
+            let y0 = sy.floor() as usize;
+            let y1 = (y0 + 1).min(src_h - 1);
+            let dy = sy - y0 as f32;
+            for x in 0..dst_w {
+                let sx = ((x as f32 + 0.5) * x_scale - 0.5).clamp(0.0, (src_w - 1) as f32);
+                let x0 = sx.floor() as usize;
+                let x1 = (x0 + 1).min(src_w - 1);
+                let dx = sx - x0 as f32;
+                let w00 = (1.0 - dy) * (1.0 - dx);
+                let w01 = (1.0 - dy) * dx;
+                let w10 = dy * (1.0 - dx);
+                let w11 = dy * dx;
+                for c in 0..3 {
+                    let p00 = src[(y0 * src_w + x0) * 3 + c] as f32;
+                    let p01 = src[(y0 * src_w + x1) * 3 + c] as f32;
+                    let p10 = src[(y1 * src_w + x0) * 3 + c] as f32;
+                    let p11 = src[(y1 * src_w + x1) * 3 + c] as f32;
+                    let v = (p00 * w00 + p01 * w01 + p10 * w10 + p11 * w11) / 255.0;
+                    row[x * 3 + c] = (v - mean[c]) * inv_std[c];
+                }
             }
-        }
-    });
+        });
     out
 }
 
@@ -949,11 +957,8 @@ pub fn decode_image_bytes(bytes: &[u8]) -> Result<(Vec<u8>, usize, usize)> {
     use std::ffi::c_void;
     #[link(name = "CoreFoundation", kind = "framework")]
     unsafe extern "C" {
-        fn CFDataCreate(
-            allocator: *const c_void,
-            bytes: *const u8,
-            length: isize,
-        ) -> *const c_void;
+        fn CFDataCreate(allocator: *const c_void, bytes: *const u8, length: isize)
+        -> *const c_void;
         fn CFRelease(cf: *const c_void);
     }
     #[link(name = "ImageIO", kind = "framework")]
@@ -1090,11 +1095,11 @@ pub fn decode_base64(input: &str) -> Result<Vec<u8>> {
             _ => bail!("invalid base64 byte 0x{b:02x}"),
         }
     }
-    let clean: Vec<u8> = input
-        .bytes()
-        .filter(|b| !b.is_ascii_whitespace())
-        .collect();
-    ensure!(clean.len().is_multiple_of(4), "base64 length must be multiple of 4");
+    let clean: Vec<u8> = input.bytes().filter(|b| !b.is_ascii_whitespace()).collect();
+    ensure!(
+        clean.len().is_multiple_of(4),
+        "base64 length must be multiple of 4"
+    );
     let mut out = Vec::with_capacity((clean.len() / 4) * 3);
     for chunk in clean.chunks_exact(4) {
         let a = val(chunk[0])?;
@@ -1118,7 +1123,8 @@ mod tests {
 
     #[test]
     fn smart_resize_respects_factor_and_bounds() {
-        let (h, w) = smart_resize(224, 224, 32, DEFAULT_SHORTEST_EDGE, DEFAULT_LONGEST_EDGE).unwrap();
+        let (h, w) =
+            smart_resize(224, 224, 32, DEFAULT_SHORTEST_EDGE, DEFAULT_LONGEST_EDGE).unwrap();
         assert_eq!(h % 32, 0);
         assert_eq!(w % 32, 0);
         assert!(h * w >= DEFAULT_SHORTEST_EDGE);
@@ -1269,9 +1275,11 @@ mod tests {
             let rs = &rope_sin[rope_base..rope_base + hd];
             for hh in 0..h {
                 let dst = (hh * n + i) * hd;
-                q[dst..dst + hd].copy_from_slice(&qkv[src_base + hh * hd..src_base + (hh + 1) * hd]);
-                k[dst..dst + hd]
-                    .copy_from_slice(&qkv[src_base + dim + hh * hd..src_base + dim + (hh + 1) * hd]);
+                q[dst..dst + hd]
+                    .copy_from_slice(&qkv[src_base + hh * hd..src_base + (hh + 1) * hd]);
+                k[dst..dst + hd].copy_from_slice(
+                    &qkv[src_base + dim + hh * hd..src_base + dim + (hh + 1) * hd],
+                );
                 v[dst..dst + hd].copy_from_slice(
                     &qkv[src_base + dim * 2 + hh * hd..src_base + dim * 2 + (hh + 1) * hd],
                 );

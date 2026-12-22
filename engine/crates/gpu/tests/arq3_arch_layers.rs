@@ -16,7 +16,9 @@ fn assert_no_import(file: &str, forbidden: &[&str]) {
     let prod = text.split("#[cfg(test)]").next().unwrap_or(&text);
     for (i, line) in prod.lines().enumerate() {
         let t = line.trim();
-        if t.starts_with("//") || t.starts_with("/*") || t.starts_with("*") { continue; }
+        if t.starts_with("//") || t.starts_with("/*") || t.starts_with("*") {
+            continue;
+        }
         for f in forbidden {
             assert!(
                 !line.contains(f),
@@ -113,7 +115,9 @@ fn plan_does_not_import_runtime_or_strategies() {
         let prod = text.split("#[cfg(test)]").next().unwrap_or(&text);
         for (i, line) in prod.lines().enumerate() {
             let t = line.trim();
-            if t.starts_with("//") { continue; }
+            if t.starts_with("//") {
+                continue;
+            }
             for f in [
                 "crate::metal_engine",
                 "crate::verify",
@@ -149,11 +153,15 @@ fn strategies_do_not_import_runtime() {
     for e in fs::read_dir(root.join("spec")).unwrap() {
         let e = e.unwrap();
         let name = e.file_name().to_string_lossy().to_string();
-        if name.ends_with(".rs") { files.push(format!("spec/{name}")); }
+        if name.ends_with(".rs") {
+            files.push(format!("spec/{name}"));
+        }
     }
     for f in files {
         let p = root.join(&f);
-        if !p.exists() { continue; }
+        if !p.exists() {
+            continue;
+        }
         assert_no_import(&f, &forbidden);
     }
 }

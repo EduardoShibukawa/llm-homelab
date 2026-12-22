@@ -20,13 +20,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{Context, Result, anyhow};
-use objc2::Message;
 use memmap2::Mmap;
+use objc2::Message;
 use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
-use objc2_metal::{
-    MTLAllocation, MTLBuffer, MTLDevice, MTLResidencySet, MTLResourceOptions,
-};
+use objc2_metal::{MTLAllocation, MTLBuffer, MTLDevice, MTLResidencySet, MTLResourceOptions};
 
 use crate::MetalContext;
 
@@ -82,7 +80,10 @@ pub struct BufferHandle {
 impl BufferHandle {
     /// Handle for a buffer that owns its own memory (arena, copies, tests).
     pub fn detached(buffer: Retained<ProtocolObject<dyn MTLBuffer>>) -> Self {
-        Self { buffer, owner: None }
+        Self {
+            buffer,
+            owner: None,
+        }
     }
 
     pub fn buffer(&self) -> &ProtocolObject<dyn MTLBuffer> {
@@ -164,26 +165,24 @@ impl NoCopyRegion {
             ));
         }
         // SAFETY: invariants upheld by caller; see surrounding context.
-        let mmap = unsafe { Mmap::map(&file) }
-            .with_context(|| format!("mmap {}", path.display()))?;
+        let mmap =
+            unsafe { Mmap::map(&file) }.with_context(|| format!("mmap {}", path.display()))?;
         let ptr = std::ptr::NonNull::new(mmap.as_ptr() as *mut std::ffi::c_void)
             .ok_or_else(|| anyhow!("null mapping for {}", path.display()))?;
         if !(ptr.as_ptr() as usize).is_multiple_of(page) {
-            return Err(anyhow!(
-                "mapping of {} is not page aligned",
-                path.display()
-            ));
+            return Err(anyhow!("mapping of {} is not page aligned", path.display()));
         }
         // The buffer comes first: it is released before `mmap` is unmapped
         // (declaration order of `RegionInner`).
         // SAFETY: invariants upheld by caller; see surrounding context.
         let buffer = unsafe {
-            ctx.device.newBufferWithBytesNoCopy_length_options_deallocator(
-                ptr,
-                len,
-                MTLResourceOptions::StorageModeShared,
-                None,
-            )
+            ctx.device
+                .newBufferWithBytesNoCopy_length_options_deallocator(
+                    ptr,
+                    len,
+                    MTLResourceOptions::StorageModeShared,
+                    None,
+                )
         }
         .ok_or_else(|| anyhow!("newBufferWithBytesNoCopy failed for {}", path.display()))?;
         if let Some(set) = residency {

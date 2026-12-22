@@ -1,11 +1,11 @@
 use anyhow::{Context, Result, bail, ensure};
 use loader::{DType, Pack};
 
-use crate::precision::{round_bf16, Precision};
-use crate::qlinear::QLinear;
 use crate::mlx_emu::emu;
 use crate::mlx_emu::qk;
 use crate::mlx_emu::qk::QMat;
+use crate::precision::{Precision, round_bf16};
+use crate::qlinear::QLinear;
 
 pub const GDN_HIDDEN: usize = 2048;
 pub const GDN_KEY_HEADS: usize = 16;
@@ -89,11 +89,7 @@ impl<'a> GdnWeights<'a> {
     }
 
     /// Load one GDN layer with an explicit arithmetic precision mode.
-    pub fn load_with_precision(
-        pack: &'a Pack,
-        layer: usize,
-        precision: Precision,
-    ) -> Result<Self> {
+    pub fn load_with_precision(pack: &'a Pack, layer: usize, precision: Precision) -> Result<Self> {
         let prefix = format!("language_model.model.layers.{layer}.linear_attn");
         let in_proj_qkv = QLinear::new(pack, &format!("{prefix}.in_proj_qkv"), 64)?;
         let mat_qkv = QMat::from_pack(pack, &format!("{prefix}.in_proj_qkv"))?;
@@ -142,7 +138,13 @@ impl<'a> GdnWeights<'a> {
     }
 
     /// One quantized projection with the precision selected at load time.
-    fn projection(&self, linear: &QLinear<'a>, matrix: &QMat<'a>, x: &[f32], rows: usize) -> Vec<f32> {
+    fn projection(
+        &self,
+        linear: &QLinear<'a>,
+        matrix: &QMat<'a>,
+        x: &[f32],
+        rows: usize,
+    ) -> Vec<f32> {
         match self.precision {
             // M = 1 (decode) runs qmv with float dequantization; M >= 13/15
             // runs qmm with BF16 weights. Both live in `qk`.
@@ -685,7 +687,8 @@ pub mod emu_stages {
                 let decay = g[t * GDN_VALUE_HEADS + head];
                 let b = beta[t * GDN_VALUE_HEADS + head];
                 for dv in 0..GDN_HEAD_DIM {
-                    let state = &mut rec[(head * GDN_HEAD_DIM + dv) * GDN_HEAD_DIM..][..GDN_HEAD_DIM];
+                    let state =
+                        &mut rec[(head * GDN_HEAD_DIM + dv) * GDN_HEAD_DIM..][..GDN_HEAD_DIM];
                     let mut lanes = [0.0f32; 32];
                     for (lane, slot) in lanes.iter_mut().enumerate() {
                         let mut kv = 0.0f32;

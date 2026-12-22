@@ -20,8 +20,6 @@ const THINK_CLOSE_ID: u32 = 248_069;
 const IM_START_ID: u32 = 248_045;
 const IM_END_ID: u32 = 248_046;
 
-
-
 fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..")
 }
@@ -255,8 +253,6 @@ fn encode_qwen4_chat_prompt(
     Ok(ids)
 }
 
-
-
 fn argmax(l: &[f32]) -> u32 {
     let mut best = 0usize;
     for (i, &v) in l.iter().enumerate() {
@@ -279,14 +275,17 @@ fn load_prompt(name: &str) -> Result<Vec<u32>> {
         Some(p) => PathBuf::from(p),
         None => repo_root().join(format!("bench/decode_bench/prompts/{name}.txt")),
     };
-    let text = fs::read_to_string(&text_path)
-        .with_context(|| format!("read {}", text_path.display()))?;
+    let text =
+        fs::read_to_string(&text_path).with_context(|| format!("read {}", text_path.display()))?;
     encode_qwen4_chat_prompt(text.trim_end(), "off", &ranks)
 }
 
 fn print_profile(tag: &str, prof: &[(String, usize, f64)]) -> f64 {
     let total: f64 = prof.iter().map(|p| p.2).sum();
-    println!("IDXj {tag} per-kernel (isolated replay) total={:.1} us", total);
+    println!(
+        "IDXj {tag} per-kernel (isolated replay) total={:.1} us",
+        total
+    );
     for (name, n, us) in prof {
         println!("IDXj {tag}   {:<44} n={:>4} {:>9.1} us", name, n, us);
     }
@@ -334,7 +333,10 @@ fn verify_vs_decode_gpu_profile() -> Result<()> {
     let (mut uniq_sum, mut uniq_n) = (0f64, 0usize);
     let mut i = 0usize;
     let _ = first;
-    let vr_rows: usize = std::env::var("LLMH_IDXJ_ROWS").ok().and_then(|v| v.parse().ok()).unwrap_or(3);
+    let vr_rows: usize = std::env::var("LLMH_IDXJ_ROWS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(3);
     while i + vr_rows <= ar_toks.len() {
         let rows = &ar_toks[i..i + vr_rows];
         let vr = engine.trunk_mut().verify_tokens_greedy(rows)?;
@@ -350,7 +352,10 @@ fn verify_vs_decode_gpu_profile() -> Result<()> {
         i += vr_rows;
     }
     let vf_ms = median(&mut vf_gpu);
-    println!("IDXj moe unique experts per layer (r=3) mean={:.2}", uniq_sum / uniq_n.max(1) as f64);
+    println!(
+        "IDXj moe unique experts per layer (r=3) mean={:.2}",
+        uniq_sum / uniq_n.max(1) as f64
+    );
     if std::env::var_os("LLMH_IDXJ_REPEAT").is_some() {
         // Same 3 tokens repeated at advancing positions vs. back-to-back replays.
         let rows = [ar_toks[0], ar_toks[1], ar_toks[2]];
@@ -367,12 +372,25 @@ fn verify_vs_decode_gpu_profile() -> Result<()> {
             mono.push(vr.gpu_seconds.unwrap_or(0.0) * 1e3);
             engine.trunk_mut().commit(3)?;
         }
-        println!("IDXj repeat same3 med={:.3} {:?}", median(&mut same.clone()), same);
-        println!("IDXj repeat mono  med={:.3} {:?}", median(&mut mono.clone()), mono);
+        println!(
+            "IDXj repeat same3 med={:.3} {:?}",
+            median(&mut same.clone()),
+            same
+        );
+        println!(
+            "IDXj repeat mono  med={:.3} {:?}",
+            median(&mut mono.clone()),
+            mono
+        );
     }
     println!(
         "IDXj plan decode={:?} verify3(dispatches,waves,barriers)={:?}",
-        engine.trunk().plan_summary().map(|p| (p.dispatches_1pass, p.waves_1pass, p.barriers_1pass, p.dispatches_2pass)),
+        engine.trunk().plan_summary().map(|p| (
+            p.dispatches_1pass,
+            p.waves_1pass,
+            p.barriers_1pass,
+            p.dispatches_2pass
+        )),
         engine.trunk().verify_plan_stats(3)
     );
     println!(
@@ -394,10 +412,21 @@ fn verify_vs_decode_gpu_profile() -> Result<()> {
         let tv = print_profile("verify3", &ver);
         let dmap: HashMap<&str, (usize, f64)> =
             dec.iter().map(|(n, c, u)| (n.as_str(), (*c, *u))).collect();
-        println!("IDXj delta (verify3 - decode) by kernel, isolated totals {:.1} vs {:.1} us", tv, td);
+        println!(
+            "IDXj delta (verify3 - decode) by kernel, isolated totals {:.1} vs {:.1} us",
+            tv, td
+        );
         for (n, c, u) in &ver {
             let (dc, du) = dmap.get(n.as_str()).copied().unwrap_or((0, 0.0));
-            println!("IDXj delta   {:<44} v_n={:>4} d_n={:>4} v={:>8.1} d={:>8.1} diff={:>8.1}", n, c, dc, u, du, u - du);
+            println!(
+                "IDXj delta   {:<44} v_n={:>4} d_n={:>4} v={:>8.1} d={:>8.1} diff={:>8.1}",
+                n,
+                c,
+                dc,
+                u,
+                du,
+                u - du
+            );
         }
     }
     if std::env::var_os("LLMH_IDXJ_ABLATION").is_some() {
@@ -451,7 +480,10 @@ fn verify_ab_interleaved() -> Result<()> {
     let name = std::env::var("LLMH_IDXJ_PROMPT").unwrap_or_else(|_| "decode_1k".into());
     let a_spec = std::env::var("LLMH_IDXJ_AB_A").unwrap_or_default();
     let b_spec = std::env::var("LLMH_IDXJ_AB_B").unwrap_or_default();
-    let rounds: usize = std::env::var("LLMH_IDXJ_ROUNDS").ok().and_then(|v| v.parse().ok()).unwrap_or(8);
+    let rounds: usize = std::env::var("LLMH_IDXJ_ROUNDS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(8);
     let k = 4usize;
     let n_tok = rounds * 2 * k * 3 + 3;
     let prompt = load_prompt(&name)?;
@@ -481,7 +513,11 @@ fn verify_ab_interleaved() -> Result<()> {
     for round in 0..rounds {
         for variant in 0..2 {
             let use_a = (round + variant) % 2 == 0;
-            let st = if use_a { state_a.take() } else { state_b.take() };
+            let st = if use_a {
+                state_a.take()
+            } else {
+                state_b.take()
+            };
             engine.trunk_mut().swap_verify_state(st)?;
             for _ in 0..k {
                 let rows = &toks[i..i + 3];
@@ -526,12 +562,21 @@ fn load_prompt_path(spec: &str) -> Result<(String, Vec<u32>)> {
     let pack = pack_path()?;
     let ranks = load_tiktoken_ranks(&pack.join("tiktoken.model"))?;
     let (label, path) = if spec.starts_with('/') {
-        (spec.rsplit('/').next().unwrap_or(spec).to_string(), PathBuf::from(spec))
+        (
+            spec.rsplit('/').next().unwrap_or(spec).to_string(),
+            PathBuf::from(spec),
+        )
     } else {
-        (spec.to_string(), repo_root().join(format!("bench/decode_bench/prompts/{spec}.txt")))
+        (
+            spec.to_string(),
+            repo_root().join(format!("bench/decode_bench/prompts/{spec}.txt")),
+        )
     };
     let text = fs::read_to_string(&path).with_context(|| format!("read {}", path.display()))?;
-    Ok((label, encode_qwen4_chat_prompt(text.trim_end(), "off", &ranks)?))
+    Ok((
+        label,
+        encode_qwen4_chat_prompt(text.trim_end(), "off", &ranks)?,
+    ))
 }
 
 /// Decode especulativo por profundidade: tok/s de parede in-process, aceite
@@ -553,13 +598,21 @@ fn spec_depth_sweep() -> Result<()> {
         .split(',')
         .filter_map(|d| d.trim().parse().ok())
         .collect();
-    let n: usize = std::env::var("LLMH_IDXJ_TOKENS").ok().and_then(|v| v.parse().ok()).unwrap_or(64);
-    let reps: usize = std::env::var("LLMH_IDXJ_REPS").ok().and_then(|v| v.parse().ok()).unwrap_or(2);
+    let n: usize = std::env::var("LLMH_IDXJ_TOKENS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(64);
+    let reps: usize = std::env::var("LLMH_IDXJ_REPS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(2);
     let pack = pack_path()?;
     let mut engine = SpecMetalEngine::open(&pack, 2)?;
     for spec in prompts.split(',').filter(|s| !s.is_empty()) {
         let (label, prompt) = load_prompt_path(spec)?;
-        let run = |engine: &mut SpecMetalEngine, depth: usize| -> Result<(Vec<u32>, f64, gpu::spec::SpecStats)> {
+        let run = |engine: &mut SpecMetalEngine,
+                   depth: usize|
+         -> Result<(Vec<u32>, f64, gpu::spec::SpecStats)> {
             engine.set_depth(depth)?;
             let logits = engine.prefill(&prompt)?;
             engine.reset_stats();
@@ -582,7 +635,10 @@ fn spec_depth_sweep() -> Result<()> {
             Ok((toks, (n - 1) as f64 / dt, engine.stats().clone()))
         };
         let (ar, ar_tps, _) = run(&mut engine, 0)?;
-        println!("IDXj sweep prompt={label} tokens={} depth=0 tok/s={ar_tps:.2}", prompt.len());
+        println!(
+            "IDXj sweep prompt={label} tokens={} depth=0 tok/s={ar_tps:.2}",
+            prompt.len()
+        );
         for &d in &depths {
             for rep in 0..reps {
                 let (toks, tps, s) = run(&mut engine, d)?;

@@ -245,7 +245,10 @@ fn encode_qwen4_chat_prompt(
     let mut ids = Vec::new();
     ids.push(IM_START_ID);
     ids.extend(encode_text("system\n", ranks)?);
-    ids.extend(encode_text(&format!("Reasoning effort is set to {effort}."), ranks)?);
+    ids.extend(encode_text(
+        &format!("Reasoning effort is set to {effort}."),
+        ranks,
+    )?);
     ids.push(IM_END_ID);
     ids.extend(encode_text("\n", ranks)?);
     ids.push(IM_START_ID);
@@ -263,8 +266,9 @@ fn encode_qwen4_chat_prompt(
 }
 
 fn load_prompt(name: &str, ranks: &HashMap<Vec<u8>, u32>) -> Result<Vec<u32>> {
-    let text = fs::read_to_string(repo_root().join(format!("bench/decode_bench/prompts/{name}.txt")))
-        .with_context(|| format!("prompt {name}"))?;
+    let text =
+        fs::read_to_string(repo_root().join(format!("bench/decode_bench/prompts/{name}.txt")))
+            .with_context(|| format!("prompt {name}"))?;
     encode_qwen4_chat_prompt(text.trim_end(), "off", ranks)
 }
 
@@ -297,16 +301,18 @@ fn fingerprint(engine: &MetalEngine, logits: &[f32]) -> (u64, u64) {
     (h_logits, h)
 }
 
-
 fn median(mut v: Vec<f64>) -> f64 {
     v.sort_by(|a, b| a.partial_cmp(b).unwrap());
     let n = v.len();
     if n == 0 {
         return f64::NAN;
     }
-    if n % 2 == 1 { v[n / 2] } else { 0.5 * (v[n / 2 - 1] + v[n / 2]) }
+    if n % 2 == 1 {
+        v[n / 2]
+    } else {
+        0.5 * (v[n / 2 - 1] + v[n / 2])
+    }
 }
-
 
 fn apply_variant_engine(engine: &mut MetalEngine, spec: &str) {
     for item in spec.split(';').filter(|s| !s.trim().is_empty()) {
@@ -337,8 +343,14 @@ fn idxq_prefill_ab() -> Result<()> {
         .split(',')
         .map(|s| s.trim().to_string())
         .collect();
-    let rounds: usize = std::env::var("LLMH_IDXQ_ROUNDS").ok().and_then(|v| v.parse().ok()).unwrap_or(3);
-    let cool: f64 = std::env::var("LLMH_IDXQ_COOL_S").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0);
+    let rounds: usize = std::env::var("LLMH_IDXQ_ROUNDS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(3);
+    let cool: f64 = std::env::var("LLMH_IDXQ_COOL_S")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0.0);
     let var_a = std::env::var("LLMH_IDXQ_A").unwrap_or_else(|_| "PIPE=0".into());
     let var_b = std::env::var("LLMH_IDXQ_B").unwrap_or_else(|_| "PIPE=1".into());
     let pack = pack_path()?;
@@ -376,7 +388,10 @@ fn idxq_prefill_ab() -> Result<()> {
                     "IDXq ab prompt={name} tokens={} round={round} variant={} t0={t0} t1={t1} wall={wall:.3}s gpu={gpu_total:.3}s chunks={:?} fp={:016x}/{:016x}",
                     ids.len(),
                     if which == 0 { "A" } else { "B" },
-                    chunks.iter().map(|c| (c * 1e3).round() as i64).collect::<Vec<_>>(),
+                    chunks
+                        .iter()
+                        .map(|c| (c * 1e3).round() as i64)
+                        .collect::<Vec<_>>(),
                     fp.0,
                     fp.1
                 );
@@ -385,7 +400,9 @@ fn idxq_prefill_ab() -> Result<()> {
         }
         let identical = prints[0] == prints[1];
         all_identical &= identical;
-        let med = |w: usize, f: &dyn Fn(&(f64, f64, u128, u128)) -> f64| median(per[w].iter().map(f).collect());
+        let med = |w: usize, f: &dyn Fn(&(f64, f64, u128, u128)) -> f64| {
+            median(per[w].iter().map(f).collect())
+        };
         let (wa, wb) = (med(0, &|r| r.0), med(1, &|r| r.0));
         let (ga, gb) = (med(0, &|r| r.1), med(1, &|r| r.1));
         let row = serde_json::json!({
@@ -403,7 +420,12 @@ fn idxq_prefill_ab() -> Result<()> {
         rows.push(row);
     }
     if let Ok(out) = std::env::var("LLMH_IDXQ_OUT") {
-        fs::write(&out, serde_json::to_string_pretty(&serde_json::json!({"test": "IDXq.prefill_ab", "rows": rows}))?)?;
+        fs::write(
+            &out,
+            serde_json::to_string_pretty(
+                &serde_json::json!({"test": "IDXq.prefill_ab", "rows": rows}),
+            )?,
+        )?;
     }
     ensure!(all_identical, "variantes A/B não são bit a bit iguais");
     Ok(())
@@ -438,7 +460,10 @@ fn idxq_chunk_greedy() -> Result<()> {
         .split(',')
         .map(|s| s.trim().to_string())
         .collect();
-    let steps: usize = std::env::var("LLMH_IDXQ_STEPS").ok().and_then(|v| v.parse().ok()).unwrap_or(64);
+    let steps: usize = std::env::var("LLMH_IDXQ_STEPS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(64);
     let pack = pack_path()?;
     let ranks = load_tiktoken_ranks(&pack.join("tiktoken.model"))?;
     let mut engine = MetalEngine::open(&pack)?;
@@ -461,7 +486,9 @@ fn idxq_chunk_greedy() -> Result<()> {
         println!(
             "IDXq greedy prompt={name} chunk={} tokens={:?}",
             gpu::prefill::prefill_chunk(),
-            out.iter().map(|r| r["token"].as_u64().unwrap_or(0)).collect::<Vec<_>>()
+            out.iter()
+                .map(|r| r["token"].as_u64().unwrap_or(0))
+                .collect::<Vec<_>>()
         );
         rows.push(serde_json::json!({"prompt": name, "chunk": gpu::prefill::prefill_chunk(), "steps": out}));
     }

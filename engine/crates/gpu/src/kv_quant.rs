@@ -443,15 +443,12 @@ mod tests {
                     .map(|i| 2.0 + 3.0 * (i as f32) / ((KV_INT8_G16 * 4 - 1) as f32))
                     .collect(),
             ),
-            (
-                "mixed_outlier",
-                {
-                    let mut v = vec![0.01f32; KV_INT8_G16 * 4];
-                    v[7] = 1000.0;
-                    v[KV_INT8_G16 + 3] = -500.0;
-                    v
-                },
-            ),
+            ("mixed_outlier", {
+                let mut v = vec![0.01f32; KV_INT8_G16 * 4];
+                v[7] = 1000.0;
+                v[KV_INT8_G16 + 3] = -500.0;
+                v
+            }),
         ];
 
         for (name, input) in scenarios {
@@ -470,8 +467,14 @@ mod tests {
             assert_eq!(qu.len(), input.len());
             assert_eq!(su.len(), input.len() / KV_INT8_G16);
             assert_eq!(mu.len(), input.len() / KV_INT8_G16);
-            assert!(au.iter().all(|v| v.is_finite()), "{name}: dequant u8 não-finito");
-            assert!(ai.iter().all(|v| v.is_finite()), "{name}: dequant i8 não-finito");
+            assert!(
+                au.iter().all(|v| v.is_finite()),
+                "{name}: dequant u8 não-finito"
+            );
+            assert!(
+                ai.iter().all(|v| v.is_finite()),
+                "{name}: dequant i8 não-finito"
+            );
         }
     }
 }

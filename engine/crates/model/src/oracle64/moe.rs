@@ -1,6 +1,6 @@
 use super::dequant::Linear64;
 use super::ops::{sigmoid, silu, softmax};
-use anyhow::{ensure, Context, Result};
+use anyhow::{Context, Result, ensure};
 use loader::Pack;
 
 pub const EXPERTS: usize = 256;

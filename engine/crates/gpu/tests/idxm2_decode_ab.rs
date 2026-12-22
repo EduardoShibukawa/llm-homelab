@@ -264,26 +264,32 @@ fn encode_qwen4_chat_prompt(
     Ok(ids)
 }
 
-
-
-
-
-
 fn load_prompt_path(spec: &str) -> Result<(String, Vec<u32>)> {
     let pack = pack_path()?;
     let ranks = load_tiktoken_ranks(&pack.join("tiktoken.model"))?;
     let (label, path) = if spec.starts_with('/') {
-        (spec.rsplit('/').next().unwrap_or(spec).to_string(), PathBuf::from(spec))
+        (
+            spec.rsplit('/').next().unwrap_or(spec).to_string(),
+            PathBuf::from(spec),
+        )
     } else {
-        (spec.to_string(), repo_root().join(format!("bench/decode_bench/prompts/{spec}.txt")))
+        (
+            spec.to_string(),
+            repo_root().join(format!("bench/decode_bench/prompts/{spec}.txt")),
+        )
     };
     let text = fs::read_to_string(&path).with_context(|| format!("read {}", path.display()))?;
-    Ok((label, encode_qwen4_chat_prompt(text.trim_end(), "off", &ranks)?))
+    Ok((
+        label,
+        encode_qwen4_chat_prompt(text.trim_end(), "off", &ranks)?,
+    ))
 }
 
-
 fn env_usize(name: &str, default: usize) -> usize {
-    std::env::var(name).ok().and_then(|v| v.parse().ok()).unwrap_or(default)
+    std::env::var(name)
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(default)
 }
 
 fn indexer_on() {
@@ -293,7 +299,10 @@ fn indexer_on() {
     }
 }
 fn unix_ms() -> f64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs_f64() * 1e3).unwrap_or(0.0)
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs_f64() * 1e3)
+        .unwrap_or(0.0)
 }
 
 fn argmax(logits: &[f32]) -> u32 {
@@ -313,7 +322,11 @@ fn median(xs: &[f64]) -> f64 {
     let mut v = xs.to_vec();
     v.sort_by(|a, b| a.partial_cmp(b).unwrap());
     let n = v.len();
-    if n % 2 == 1 { v[n / 2] } else { 0.5 * (v[n / 2 - 1] + v[n / 2]) }
+    if n % 2 == 1 {
+        v[n / 2]
+    } else {
+        0.5 * (v[n / 2 - 1] + v[n / 2])
+    }
 }
 
 fn fnv(acc: u64, x: u32) -> u64 {
@@ -367,7 +380,14 @@ fn open_side(name: &'static str, legacy: bool, depth: usize, adaptive: bool) -> 
     })
 }
 
-fn run_side(side: &mut Side, rep: usize, prompt: &[u32], tokens: usize, depths: &[usize], csv: &mut fs::File) -> Result<()> {
+fn run_side(
+    side: &mut Side,
+    rep: usize,
+    prompt: &[u32],
+    tokens: usize,
+    depths: &[usize],
+    csv: &mut fs::File,
+) -> Result<()> {
     let name = side.name;
     // 1) decode M=1 depois do prefill em lote (estado do tronco pós-prefill).
     for _ in 0..side.warm_prefills {
@@ -381,14 +401,21 @@ fn run_side(side: &mut Side, rep: usize, prompt: &[u32], tokens: usize, depths: 
         let trunk = side.engine.trunk_mut();
         let logits = trunk.decode(tok)?;
         let gpu = trunk.last_gpu_seconds().unwrap_or(f64::NAN) * 1e3;
-        writeln!(csv, "{:.3},{name},{rep},decode,0,{pos},1,{gpu:.4},0,1", unix_ms())?;
+        writeln!(
+            csv,
+            "{:.3},{name},{rep},decode,0,{pos},1,{gpu:.4},0,1",
+            unix_ms()
+        )?;
         side.decode_gpu.push(gpu);
         tok = argmax(&logits);
         h = fnv(h, tok);
     }
     match side.hash_decode {
         None => side.hash_decode = Some(h),
-        Some(prev) => ensure!(prev == h, "{name}: decode M=1 não determinístico entre rodadas"),
+        Some(prev) => ensure!(
+            prev == h,
+            "{name}: decode M=1 não determinístico entre rodadas"
+        ),
     }
     // 2) laço especulativo greedy depois de um novo prefill em lote, por profundidade.
     for &depth in depths {
@@ -438,7 +465,10 @@ fn run_side(side: &mut Side, rep: usize, prompt: &[u32], tokens: usize, depths: 
             None => {
                 side.hash_spec.insert(depth, h);
             }
-            Some(&prev) => ensure!(prev == h, "{name}: laço especulativo depth={depth} não determinístico entre rodadas"),
+            Some(&prev) => ensure!(
+                prev == h,
+                "{name}: laço especulativo depth={depth} não determinístico entre rodadas"
+            ),
         }
     }
     Ok(())
@@ -465,10 +495,17 @@ fn decode_ab() -> Result<()> {
     a.warm_prefills = env_usize("LLMH_IDXM2_WARM_A", 0);
     b.warm_prefills = env_usize("LLMH_IDXM2_WARM_B", 0);
     let mut csv = fs::File::create(&out).with_context(|| format!("create {out}"))?;
-    writeln!(csv, "unix_ms,side,rep,kind,depth,pos,drafted,verify_or_decode_gpu_ms,draft_gpu_ms,emitted")?;
+    writeln!(
+        csv,
+        "unix_ms,side,rep,kind,depth,pos,drafted,verify_or_decode_gpu_ms,draft_gpu_ms,emitted"
+    )?;
     // Aquecimento de uma rodada por lado (descartado do resumo, fica no CSV como rep 0).
     for rep in 0..=reps {
-        let order: [&mut Side; 2] = if rep % 2 == 0 { [&mut a, &mut b] } else { [&mut b, &mut a] };
+        let order: [&mut Side; 2] = if rep % 2 == 0 {
+            [&mut a, &mut b]
+        } else {
+            [&mut b, &mut a]
+        };
         for side in order {
             if rep == 0 {
                 run_side(side, rep, &prompt, tokens, &depths, &mut csv)?;
@@ -536,12 +573,15 @@ fn decode_paired() -> Result<()> {
     let mut a = open_side("A", false, depth, false)?;
     // `LLMH_IDXM2_B_ENV="K=V,K=V"`: ambiente do lado B na abertura (padrão:
     // `LLMH_IDXM_LEGACY_QSA=1`). Ex.: `LLMH_IDXM2_INDEXER_STEP_ROWS=1024`.
-    let b_env = std::env::var("LLMH_IDXM2_B_ENV").unwrap_or_else(|_| "LLMH_IDXM_LEGACY_QSA=1".into());
+    let b_env =
+        std::env::var("LLMH_IDXM2_B_ENV").unwrap_or_else(|_| "LLMH_IDXM_LEGACY_QSA=1".into());
     let kvs: Vec<(String, String)> = b_env
         .split(',')
         .filter(|kv| !kv.trim().is_empty())
         .map(|kv| {
-            let (k, v) = kv.split_once('=').context("LLMH_IDXM2_B_ENV: esperado K=V")?;
+            let (k, v) = kv
+                .split_once('=')
+                .context("LLMH_IDXM2_B_ENV: esperado K=V")?;
             Ok((k.trim().to_string(), v.trim().to_string()))
         })
         .collect::<Result<_>>()?;
@@ -580,7 +620,10 @@ fn decode_paired() -> Result<()> {
                 let step = |side: &mut Side, tok: u32| -> Result<(f64, u32)> {
                     let trunk = side.engine.trunk_mut();
                     let logits = trunk.decode(tok)?;
-                    Ok((trunk.last_gpu_seconds().unwrap_or(f64::NAN) * 1e3, argmax(&logits)))
+                    Ok((
+                        trunk.last_gpu_seconds().unwrap_or(f64::NAN) * 1e3,
+                        argmax(&logits),
+                    ))
                 };
                 let stamp = unix_ms();
                 let ((ma, na), (mb, nb)) = if swap {
@@ -624,14 +667,22 @@ fn decode_paired() -> Result<()> {
         let (mut prod_a, mut prod_b) = (1usize, 1usize);
         let mut pos = 0usize;
         while prod_a < tokens && prod_b < tokens {
-            let step = |side: &mut Side, pol: &mut SamplerTokenPolicy, last: u32, prod: usize| -> Result<(f64, usize, Vec<u32>)> {
+            let step = |side: &mut Side,
+                        pol: &mut SamplerTokenPolicy,
+                        last: u32,
+                        prod: usize|
+             -> Result<(f64, usize, Vec<u32>)> {
                 pol.set_max_new_tokens(Some(tokens - prod));
                 let before = side.engine.stats().clone();
                 let toks = side.engine.spec_step(last, pol)?;
                 let s = side.engine.stats();
                 let fallback = s.fallback_ar_steps - before.fallback_ar_steps;
                 let v = (s.verify_gpu_s - before.verify_gpu_s) * 1e3;
-                let d = if fallback == 0 { s.drafted - before.drafted } else { usize::MAX };
+                let d = if fallback == 0 {
+                    s.drafted - before.drafted
+                } else {
+                    usize::MAX
+                };
                 Ok((v, d, toks))
             };
             let stamp = unix_ms();
@@ -643,7 +694,11 @@ fn decode_paired() -> Result<()> {
                 (ra, step(&mut b, &mut pb, last_b, prod_b)?)
             };
             ensure!(!xa.is_empty() && !xb.is_empty(), "spec_step vazio");
-            writeln!(csv, "{stamp:.3},{rep},spec,{pos},{},{},{va:.4},{vb:.4}", da as isize, db as isize)?;
+            writeln!(
+                csv,
+                "{stamp:.3},{rep},spec,{pos},{},{},{va:.4},{vb:.4}",
+                da as isize, db as isize
+            )?;
             if rep > 0 && da == db && da != usize::MAX && va > 0.0 && vb > 0.0 {
                 ratio_spec.entry(da).or_default().push(va / vb);
                 spec_ms.entry(('A', da)).or_default().push(va);

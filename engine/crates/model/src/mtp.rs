@@ -37,19 +37,19 @@
 //! bit contra o MLX em S5a/S8), o que fecha a fidelidade sem reescrever a
 //! receita autoritativa.
 
-use anyhow::{bail, ensure, Context, Result};
+use anyhow::{Context, Result, bail, ensure};
 use loader::{DType, Pack};
 use rayon::prelude::*;
 
 use crate::decoder::{HC_STREAMS, load_mtp};
 use crate::gdn::GDN_HIDDEN;
-use crate::hc::{hc_read_with_precision, hc_write, HcWeights};
+use crate::hc::{HcWeights, hc_read_with_precision, hc_write};
 use crate::kvcache::KvCache;
 use crate::mlx_emu::dense::{self, DenseMat};
 use crate::mlx_emu::emu;
-use crate::moe_block::MoeWeights;
 use crate::model40::embed_tokens;
-use crate::precision::{round_bf16, rp, Precision};
+use crate::moe_block::MoeWeights;
+use crate::precision::{Precision, round_bf16, rp};
 use crate::qsa::Qsa;
 use crate::top_head::lm_head_with_precision;
 
@@ -154,7 +154,10 @@ pub mod qk32 {
                 scales_meta.shape
             );
             let experts = weight_meta.shape[0];
-            ensure!(expert < experts, "{base}: expert {expert} is outside 0..{experts}");
+            ensure!(
+                expert < experts,
+                "{base}: expert {expert} is outside 0..{experts}"
+            );
             let out = weight_meta.shape[1];
             let kpacked = weight_meta.shape[2];
             let groups = scales_meta.shape[2];
@@ -323,11 +326,7 @@ pub mod qk32 {
             let limit = crate::mlx_emu::qk::batch_limit(input, out);
             let fast = out % 8 == 0 && input % (if self.bits == 4 { 512 } else { 256 }) == 0;
             let values_per_thread = if fast {
-                if self.bits == 4 {
-                    16
-                } else {
-                    8
-                }
+                if self.bits == 4 { 16 } else { 8 }
             } else if self.bits == 4 {
                 8
             } else {
@@ -337,19 +336,16 @@ pub mod qk32 {
                 let split_k = crate::mlx_emu::qk::choose_split_k(rows, out, input, self.group_size);
                 let partition = input / split_k;
                 let mut columns = vec![0.0f32; out * rows];
-                columns
-                    .par_chunks_mut(rows)
-                    .enumerate()
-                    .for_each_init(
-                        || Vec::with_capacity(input),
-                        |decoded, (output_row, column)| {
-                            self.decode_row_bf16(output_row, decoded);
-                            for (input_row, value) in column.iter_mut().enumerate() {
-                                let x = &rounded[input_row * input..(input_row + 1) * input];
-                                *value = qmm_decoded(decoded, x, partition);
-                            }
-                        },
-                    );
+                columns.par_chunks_mut(rows).enumerate().for_each_init(
+                    || Vec::with_capacity(input),
+                    |decoded, (output_row, column)| {
+                        self.decode_row_bf16(output_row, decoded);
+                        for (input_row, value) in column.iter_mut().enumerate() {
+                            let x = &rounded[input_row * input..(input_row + 1) * input];
+                            *value = qmm_decoded(decoded, x, partition);
+                        }
+                    },
+                );
                 columns_to_rows(columns, rows, out)
             } else if rows == 1 {
                 let mut output = vec![0.0f32; out];
@@ -362,19 +358,16 @@ pub mod qk32 {
                 output
             } else {
                 let mut columns = vec![0.0f32; out * rows];
-                columns
-                    .par_chunks_mut(rows)
-                    .enumerate()
-                    .for_each_init(
-                        || Vec::with_capacity(input),
-                        |decoded, (output_row, column)| {
-                            self.decode_row_f32(output_row, decoded);
-                            for (input_row, value) in column.iter_mut().enumerate() {
-                                let x = &rounded[input_row * input..(input_row + 1) * input];
-                                *value = qmv_wide_decoded(decoded, x, self.group_size, self.groups);
-                            }
-                        },
-                    );
+                columns.par_chunks_mut(rows).enumerate().for_each_init(
+                    || Vec::with_capacity(input),
+                    |decoded, (output_row, column)| {
+                        self.decode_row_f32(output_row, decoded);
+                        for (input_row, value) in column.iter_mut().enumerate() {
+                            let x = &rounded[input_row * input..(input_row + 1) * input];
+                            *value = qmv_wide_decoded(decoded, x, self.group_size, self.groups);
+                        }
+                    },
+                );
                 columns_to_rows(columns, rows, out)
             }
         }
@@ -401,40 +394,33 @@ pub mod qk32 {
             let use_rhs = total_pairs >= 64 && total_pairs / num_experts >= 4;
             let fast = out % 8 == 0 && input % (if self.bits == 4 { 512 } else { 256 }) == 0;
             let values_per_thread = if fast {
-                if self.bits == 4 {
-                    16
-                } else {
-                    8
-                }
+                if self.bits == 4 { 16 } else { 8 }
             } else if self.bits == 4 {
                 8
             } else {
                 4
             };
             let mut columns = vec![0.0f32; out * rows];
-            columns
-                .par_chunks_mut(rows)
-                .enumerate()
-                .for_each_init(
-                    || Vec::with_capacity(input),
-                    |decoded, (output_row, column)| {
-                        if use_rhs {
-                            self.decode_row_bf16(output_row, decoded);
-                        }
-                        for (input_row, value) in column.iter_mut().enumerate() {
-                            let x = &rounded[input_row * input..(input_row + 1) * input];
-                            *value = if use_rhs {
-                                let mut accumulator = 0.0f32;
-                                for column in 0..input {
-                                    accumulator += decoded[column] * x[column];
-                                }
-                                round_bf16(accumulator)
-                            } else {
-                                qmv_row(self, output_row, x, values_per_thread)
-                            };
-                        }
-                    },
-                );
+            columns.par_chunks_mut(rows).enumerate().for_each_init(
+                || Vec::with_capacity(input),
+                |decoded, (output_row, column)| {
+                    if use_rhs {
+                        self.decode_row_bf16(output_row, decoded);
+                    }
+                    for (input_row, value) in column.iter_mut().enumerate() {
+                        let x = &rounded[input_row * input..(input_row + 1) * input];
+                        *value = if use_rhs {
+                            let mut accumulator = 0.0f32;
+                            for column in 0..input {
+                                accumulator += decoded[column] * x[column];
+                            }
+                            round_bf16(accumulator)
+                        } else {
+                            qmv_row(self, output_row, x, values_per_thread)
+                        };
+                    }
+                },
+            );
             columns_to_rows(columns, rows, out)
         }
     }
@@ -451,9 +437,7 @@ pub mod qk32 {
         } else if kpacked * 32 == input * 8 {
             Ok(8)
         } else {
-            bail!(
-                "{base}: packed width {kpacked} is not 4- or 8-bit for input {input}"
-            )
+            bail!("{base}: packed width {kpacked} is not 4- or 8-bit for input {input}")
         }
     }
 
@@ -726,8 +710,7 @@ pub struct MtpPrepare<'a> {
 impl<'a> MtpPrepare<'a> {
     /// Lê os tensores de preparação da cabeça.
     pub fn load(pack: &'a Pack) -> Result<Self> {
-        let hidden_norm =
-            load_shifted_norm(pack, "mtp.pre_fc_norm_hidden.weight", MTP_WIDENED)?;
+        let hidden_norm = load_shifted_norm(pack, "mtp.pre_fc_norm_hidden.weight", MTP_WIDENED)?;
         let embedding_norm =
             load_shifted_norm(pack, "mtp.pre_fc_norm_embedding.weight", MTP_HIDDEN)?;
         let fc_hidden = DenseMat::from_pack(pack, "mtp.fc_hidden")?;
@@ -802,8 +785,7 @@ impl<'a> MtpPrepare<'a> {
         let embedding_projected = dense::matmul(&self.fc_embedding, &normed_embedding, rows);
         // `fc_hidden(hn)`: um matmul por substream, ou seja `rows * hc_count`
         // linhas de 2048 na ordem (linha, substream).
-        let hidden_projected =
-            dense::matmul(&self.fc_hidden, &normed_hidden, rows * MTP_STREAMS);
+        let hidden_projected = dense::matmul(&self.fc_hidden, &normed_hidden, rows * MTP_STREAMS);
         let mut prepared = Vec::with_capacity(rows * MTP_WIDENED);
         for row in 0..rows {
             let embedding = &embedding_projected[row * MTP_HIDDEN..(row + 1) * MTP_HIDDEN];
@@ -1105,8 +1087,7 @@ impl<'a> MtpHead<'a> {
         let prepared = self.prepare.prepare(widened, &tok_emb, rows)?;
         let h_pre_mixer = self.layer.forward(&prepared, rows, cache)?;
         let mixed = self.mixer.forward(&h_pre_mixer, rows, self.precision)?;
-        let mut logits =
-            lm_head_with_precision(self.pack, &mixed, rows, self.precision)?;
+        let mut logits = lm_head_with_precision(self.pack, &mixed, rows, self.precision)?;
         rp(&mut logits, self.precision);
         Ok(MtpDraft {
             logits,
@@ -1160,7 +1141,9 @@ mod tests {
         let x: Vec<f32> = (0..width)
             .map(|index| ((index % 17) as f32 - 8.0) * 0.125)
             .collect();
-        let weight: Vec<f32> = (0..width).map(|index| 1.0 + (index % 5) as f32 * 0.1).collect();
+        let weight: Vec<f32> = (0..width)
+            .map(|index| 1.0 + (index % 5) as f32 * 0.1)
+            .collect();
         let output = rms_norm_wide(&x, &weight, width, 1e-6);
         assert_eq!(output.len(), width);
         // Referência escalar em f64, comparada com folga de 1 ULP BF16 relativo.

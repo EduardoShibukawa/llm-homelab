@@ -33,8 +33,8 @@ use gpu::harness::{self, CompareArtifact, ParityRow, Tier, compare};
 use gpu::k_dense::{self, DenseKernel, pipeline_cache};
 use gpu::pack::{GpuPack, GpuTensor};
 use harness_io::npy::read_npy_f32;
-use objc2_metal::MTLDevice;
 use model::mlx_emu::dense::{self, DenseMat};
+use objc2_metal::MTLDevice;
 use serde::Serialize;
 
 // ---------------------------------------------------------------- casos
@@ -43,7 +43,8 @@ use serde::Serialize;
 const HC_DOWN: &str = "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_down";
 const HC_UP: &str = "language_model.model.layers.0.attn_hyper_connection.input_mix_weight_up";
 const HC_INJECT: &str = "language_model.model.layers.0.attn_hyper_connection.block_inject_weight";
-const HC_INJECT_MLP: &str = "language_model.model.layers.20.mlp_hyper_connection.block_inject_weight";
+const HC_INJECT_MLP: &str =
+    "language_model.model.layers.20.mlp_hyper_connection.block_inject_weight";
 const MTP_FC_HIDDEN: &str = "mtp.fc_hidden";
 
 /// Ativação real (linhas) e recorte de coluna usado como entrada.
@@ -79,11 +80,36 @@ struct DenseCase {
 }
 
 const CASES: [DenseCase; 5] = [
-    DenseCase { base: HC_DOWN, source: X_WIDENED, col_offset: 0, k: K_WIDE },
-    DenseCase { base: HC_UP, source: X_WIDENED, col_offset: 0, k: 256 },
-    DenseCase { base: HC_INJECT, source: X_WIDENED, col_offset: 0, k: K_WIDE },
-    DenseCase { base: HC_INJECT_MLP, source: X_WIDENED, col_offset: 0, k: K_WIDE },
-    DenseCase { base: MTP_FC_HIDDEN, source: X_EMBED, col_offset: 0, k: K_NARROW },
+    DenseCase {
+        base: HC_DOWN,
+        source: X_WIDENED,
+        col_offset: 0,
+        k: K_WIDE,
+    },
+    DenseCase {
+        base: HC_UP,
+        source: X_WIDENED,
+        col_offset: 0,
+        k: 256,
+    },
+    DenseCase {
+        base: HC_INJECT,
+        source: X_WIDENED,
+        col_offset: 0,
+        k: K_WIDE,
+    },
+    DenseCase {
+        base: HC_INJECT_MLP,
+        source: X_WIDENED,
+        col_offset: 0,
+        k: K_WIDE,
+    },
+    DenseCase {
+        base: MTP_FC_HIDDEN,
+        source: X_EMBED,
+        col_offset: 0,
+        k: K_NARROW,
+    },
 ];
 
 fn pack_path() -> Result<PathBuf> {
@@ -266,7 +292,10 @@ fn kernel_name(kernel: DenseKernel) -> String {
     match kernel {
         DenseKernel::Gemv { bn } => format!("gemv_bn{bn}"),
         DenseKernel::Steel => "steel".to_string(),
-        DenseKernel::SplitK { partitions, partition } => {
+        DenseKernel::SplitK {
+            partitions,
+            partition,
+        } => {
             format!("splitk(p={partitions},part={partition})")
         }
     }
@@ -355,12 +384,7 @@ fn main_test(repetition: usize) -> Result<RunMeasurement> {
             );
             println!(
                 "paridade: {} tier={} mismatch_frac={:.3e} max_ulp_bf16={} rel_l2={:.3e} pass={}",
-                row.tensor,
-                row.tier,
-                row.mismatch_frac,
-                row.max_ulp_bf16,
-                row.rel_l2,
-                row.pass
+                row.tensor, row.tier, row.mismatch_frac, row.max_ulp_bf16, row.rel_l2, row.pass
             );
             arena.reset();
             cases.push(CaseMeasurement {
@@ -411,18 +435,23 @@ fn main_test(repetition: usize) -> Result<RunMeasurement> {
         .filter(|(a, b)| a.to_bits() != b.to_bits())
         .count();
     let determinism = DeterminismInfo {
-        case: format!("{} [{out}, {k}] M={det_rows}", det_case.base, k = det_case.k),
+        case: format!(
+            "{} [{out}, {k}] M={det_rows}",
+            det_case.base,
+            k = det_case.k
+        ),
         runs: 2,
         bit_identical: differences == 0,
         values: y_a.as_f32().len(),
     };
     println!(
         "determinismo: {} diferenças de {} valores (bit-idêntico: {})",
-        differences,
-        determinism.values,
-        determinism.bit_identical
+        differences, determinism.values, determinism.bit_identical
     );
-    ensure!(determinism.bit_identical, "duas execuções não são bit-idênticas");
+    ensure!(
+        determinism.bit_identical,
+        "duas execuções não são bit-idênticas"
+    );
     arena.reset();
 
     // ------------------------------------------------------------ GB/s
@@ -463,16 +492,17 @@ fn main_test(repetition: usize) -> Result<RunMeasurement> {
     // Uma fatia de saída para toda a cadeia: o valor não interessa (o teste
     // cronometra), e todos os dispatches leem pesos distintos.
     let mut chain_out = arena.alloc_f32(up_out)?;
-    let run_chain = |recorder: &mut Recorder<'_>, outputs: &mut gpu::arena::BufView| -> Result<f64> {
-        recorder.begin_step()?;
-        for weight in up_chain.iter() {
-            k_dense::gemv(recorder, &x_up, weight, outputs, up_out, up_input)?;
-        }
-        recorder.commit_and_wait()?;
-        recorder
-            .gpu_seconds()
-            .context("command buffer sem timestamps de GPU")
-    };
+    let run_chain =
+        |recorder: &mut Recorder<'_>, outputs: &mut gpu::arena::BufView| -> Result<f64> {
+            recorder.begin_step()?;
+            for weight in up_chain.iter() {
+                k_dense::gemv(recorder, &x_up, weight, outputs, up_out, up_input)?;
+            }
+            recorder.commit_and_wait()?;
+            recorder
+                .gpu_seconds()
+                .context("command buffer sem timestamps de GPU")
+        };
     for _ in 0..BENCH_WARMUP {
         run_chain(&mut recorder, &mut chain_out)?;
     }
@@ -655,7 +685,10 @@ fn run_parent() -> Result<()> {
     };
     let us_per_dispatch = pick(&|run| run.gemv.us_per_dispatch_p50);
     let gbps_p50 = pick(&|run| run.gemv.gbps_p50);
-    let gbps_min = runs.iter().map(|run| run.gemv.gbps_min).fold(f64::NAN, f64::min);
+    let gbps_min = runs
+        .iter()
+        .map(|run| run.gemv.gbps_min)
+        .fold(f64::NAN, f64::min);
     let determinism = &runs[0].determinism;
     let parity_rows: Vec<ParityRow> = runs
         .last()
@@ -685,7 +718,10 @@ fn run_parent() -> Result<()> {
     );
     ensure!(parity_pass, "paridade fora de T0 em algum caso");
     ensure!(all_deterministic, "determinismo violado em algum processo");
-    ensure!(gemv_pass, "GEMV {gbps_p50:.1} GB/s abaixo do alvo {GBPS_TARGET} GB/s");
+    ensure!(
+        gemv_pass,
+        "GEMV {gbps_p50:.1} GB/s abaixo do alvo {GBPS_TARGET} GB/s"
+    );
 
     let pack_dir = pack_path()?;
     let ac = std::process::Command::new("pmset")
@@ -716,10 +752,7 @@ fn run_parent() -> Result<()> {
             out: 8192,
             input: 256,
             rows_per_threadgroup: k_dense::gemv_rows_per_threadgroup(8192),
-            rows_per_threadgroup_sweep: runs[0]
-                .gemv
-                .rows_per_threadgroup_sweep
-                .clone(),
+            rows_per_threadgroup_sweep: runs[0].gemv.rows_per_threadgroup_sweep.clone(),
             matrices_per_chain: runs[0].gemv.matrices_per_chain,
             bytes_per_chain: runs[0].gemv.bytes_per_chain,
             reps: BENCH_REPS,
@@ -801,8 +834,7 @@ fn run_parent() -> Result<()> {
     );
     println!(
         "V4a gate: PASS (T0 em {} casos, determinismo bit-idêntico, GEMV [8192,256] {us_per_dispatch:.2} µs / {gbps_p50:.1} GB/s p50, AC={})",
-        parity_count,
-        on_ac
+        parity_count, on_ac
     );
     Ok(())
 }
@@ -826,7 +858,11 @@ fn library_and_shapes_are_sane() {
     // Sem pack/GPU: valida as restrições de forma e as constantes.
     assert!(!gpu::k_dense::KERNEL_SOURCE.is_empty());
     assert_eq!(k_dense::STEEL_THREADS, 256);
-    assert_eq!(k_dense::STEEL_BK % 16, 0, "BK múltiplo de 16 (sobra primeiro)");
+    assert_eq!(
+        k_dense::STEEL_BK % 16,
+        0,
+        "BK múltiplo de 16 (sobra primeiro)"
+    );
     assert_eq!(k_dense::gemv_bn(256, 8192), 8);
     assert_eq!(k_dense::gemv_bn(8192, 256), 1);
     let kernel = k_dense::dense_kernel(1, 8192, 256);

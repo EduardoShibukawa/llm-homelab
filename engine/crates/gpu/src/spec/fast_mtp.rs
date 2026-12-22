@@ -38,12 +38,12 @@ use crate::k_attn::{
 use crate::k_elem::{self, rms_norm_row};
 use crate::k_fused::{self, FusionConfig};
 use crate::k_qmv::{Qmat, qmv};
-use crate::plan::{
-    DecodePlan, FusionScratch, PosPatchKind, ScheduledPlan, clone_plan_with_swaps, fuse_captured_dispatches,
-    precompute_rope_tables, schedule_concurrent, splice_two_pass_sdpa,
-};
 use crate::mtp::{self, KERNEL_MTP_RMS_NORM};
 use crate::pack::{GpuPack, GpuTensor};
+use crate::plan::{
+    DecodePlan, FusionScratch, PosPatchKind, ScheduledPlan, clone_plan_with_swaps,
+    fuse_captured_dispatches, precompute_rope_tables, schedule_concurrent, splice_two_pass_sdpa,
+};
 
 use super::depth::*;
 use super::frspec::*;
@@ -314,8 +314,7 @@ impl FastMtp {
         let mut cache = KvCacheGpu::new(ctx, NUM_KV_HEADS, HEAD_DIM, mtp_cap)?;
         // RoPE absoluto: a janela deslizante pode estar em qualquer posição do
         // contexto do tronco, então a tabela cobre o cap do tronco.
-        let rope_cache =
-            precompute_rope_tables(crate::plan::qsa_context_cap().max(MAX_CONTEXT));
+        let rope_cache = precompute_rope_tables(crate::plan::qsa_context_cap().max(MAX_CONTEXT));
 
         // Allocate staging & working buffers.
         let mut hist_widened = Vec::with_capacity(MAX_MTP_DEPTH);
@@ -338,7 +337,13 @@ impl FastMtp {
             let kv = QSA_KV_HEADS * QSA_HEAD_DIM;
             let mut hc_ws = Vec::with_capacity(b);
             for _ in 0..b {
-                hc_ws.push(HcWorkspace::new(&mut arena, 1, MTP_HIDDEN, MTP_STREAMS, 256)?);
+                hc_ws.push(HcWorkspace::new(
+                    &mut arena,
+                    1,
+                    MTP_HIDDEN,
+                    MTP_STREAMS,
+                    256,
+                )?);
             }
             SeedBatch {
                 rows: b,
@@ -816,7 +821,10 @@ impl FastMtp {
     /// Fixa a posição absoluta do índice 0 com o cache vazio (semeadura de
     /// uma janela que não começa no token 0).
     pub(super) fn set_pos_offset(&mut self, offset: usize) -> Result<()> {
-        ensure!(self.cache.is_empty(), "FastMtp: pos_offset com cache não vazio");
+        ensure!(
+            self.cache.is_empty(),
+            "FastMtp: pos_offset com cache não vazio"
+        );
         self.pos_offset = offset;
         Ok(())
     }

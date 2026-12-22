@@ -36,7 +36,9 @@ use gpu::blk_qsa::{BlkQsa, QsaWorkspace};
 use gpu::harness::metrics;
 use gpu::metal_engine::{MetalEngine, pipeline_cache};
 use gpu::pack::GpuPack;
-use gpu::prefill::{PrefillWorkspace, QsaWeights, qsa_layer_sparse, teacher_forced_layer_e7_sparse};
+use gpu::prefill::{
+    PrefillWorkspace, QsaWeights, qsa_layer_sparse, teacher_forced_layer_e7_sparse,
+};
 use gpu::spec::{SamplerTokenPolicy, SpecLmEngine, SpecMetalEngine};
 use harness_io::metrics::bf16_ulp;
 use harness_io::npy::{read_npy_f32, read_npy_i64};
@@ -86,7 +88,9 @@ fn top1(logits: &[f32]) -> usize {
     logits
         .iter()
         .enumerate()
-        .fold((0usize, f32::NEG_INFINITY), |best, (i, &v)| if v > best.1 { (i, v) } else { best })
+        .fold((0usize, f32::NEG_INFINITY), |best, (i, &v)| {
+            if v > best.1 { (i, v) } else { best }
+        })
         .0
 }
 
@@ -341,9 +345,6 @@ fn encode_qwen4_chat_prompt(
     Ok(ids)
 }
 
-
-
-
 // ---------------------------------------------------------------- 1. camadas
 
 #[test]
@@ -360,11 +361,17 @@ fn idxm_indexer_layer_parity() -> Result<()> {
     let qsa_layers: Vec<usize> = (0..40)
         .filter(|layer| {
             gpu_pack
-                .tensor(&format!("language_model.model.layers.{layer}.self_attn.q_proj.weight"))
+                .tensor(&format!(
+                    "language_model.model.layers.{layer}.self_attn.q_proj.weight"
+                ))
                 .is_some()
         })
         .collect();
-    ensure!(qsa_layers.len() == 10, "esperado 10 camadas QSA, achei {}", qsa_layers.len());
+    ensure!(
+        qsa_layers.len() == 10,
+        "esperado 10 camadas QSA, achei {}",
+        qsa_layers.len()
+    );
 
     let mut rows = Vec::new();
     for &layer in &qsa_layers {
@@ -372,7 +379,10 @@ fn idxm_indexer_layer_parity() -> Result<()> {
             read_npy_f32(&dumps.join(format!("P3/layer_{layer:02}_prefill_layer_in.npy")))?;
         let (expected_mlx, _) =
             read_npy_f32(&dumps.join(format!("P3/layer_{layer:02}_prefill_layer_out.npy")))?;
-        ensure!(shape == [rows_count, DECODER_FLAT_HIDDEN], "P3 input {layer}");
+        ensure!(
+            shape == [rows_count, DECODER_FLAT_HIDDEN],
+            "P3 input {layer}"
+        );
         let has_mlx_topk_idx = dumps
             .join(format!("P3/layer_{layer:02}_prefill_moe_topk_idx.npy"))
             .exists();
@@ -475,7 +485,8 @@ fn idxm_indexer_long_layer() -> Result<()> {
         let mut arena = Arena::new(&ctx.device);
         let mut block = BlkQsa::open(&ctx, &pack, LAYER, CAP)?;
         block.attach_indexer_with_capacity(&pack, &mut arena, CAP, top_k, 4)?;
-        let ws = PrefillWorkspace::with_indexer(&mut arena, CHUNK, CAP / cfg.compress_ratio, top_k)?;
+        let ws =
+            PrefillWorkspace::with_indexer(&mut arena, CHUNK, CAP / cfg.compress_ratio, top_k)?;
         let x = arena.alloc_f32(CHUNK * hidden)?;
         let out = arena.alloc_f32(CHUNK * hidden)?;
         let mut outputs = Vec::with_capacity(CAP * hidden);
@@ -483,7 +494,8 @@ fn idxm_indexer_long_layer() -> Result<()> {
         let mut last_valid = Vec::new();
         let mut last_q = Vec::new();
         for c in 0..CAP / CHUNK {
-            x.clone().fill_f32(&x_all[c * CHUNK * hidden..(c + 1) * CHUNK * hidden]);
+            x.clone()
+                .fill_f32(&x_all[c * CHUNK * hidden..(c + 1) * CHUNK * hidden]);
             let mut rec = Recorder::new(&ctx, &pipelines);
             rec.begin_step()?;
             qsa_layer_sparse(
@@ -529,7 +541,10 @@ fn idxm_indexer_long_layer() -> Result<()> {
         rec.begin_step()?;
         gpu::k_attn::sdpa_sparse_gqa_shared(&mut rec, &args)?;
         rec.commit_and_wait()?;
-        let last = LastChunk { attended: attended.as_f32().to_vec(), q_post: q_post.as_f32().to_vec() };
+        let last = LastChunk {
+            attended: attended.as_f32().to_vec(),
+            q_post: q_post.as_f32().to_vec(),
+        };
         Ok((outputs, block, last_ids, last_valid, last_q, last))
     };
 
@@ -538,8 +553,12 @@ fn idxm_indexer_long_layer() -> Result<()> {
     let batched_s = started.elapsed().as_secs_f64();
     let (again, again_block, _, _, _, _) = run_batched()?;
     let deterministic = bits_equal(&batched, &again)
-        && batched_block.indexer_cache().map(|c| c.pooled().as_f32().to_vec())
-            == again_block.indexer_cache().map(|c| c.pooled().as_f32().to_vec());
+        && batched_block
+            .indexer_cache()
+            .map(|c| c.pooled().as_f32().to_vec())
+            == again_block
+                .indexer_cache()
+                .map(|c| c.pooled().as_f32().to_vec());
 
     // M=1 da mesma camada (o caminho do decode).
     let mut arena = Arena::new(&ctx.device);
@@ -566,20 +585,34 @@ fn idxm_indexer_long_layer() -> Result<()> {
     let sel_m = metrics(&m1_out[sel_from * hidden..], &batched[sel_from * hidden..]);
     let mut worst_row = 0.0f64;
     for t in 0..CAP {
-        let r = metrics(&m1_out[t * hidden..(t + 1) * hidden], &batched[t * hidden..(t + 1) * hidden]).rel_l2;
+        let r = metrics(
+            &m1_out[t * hidden..(t + 1) * hidden],
+            &batched[t * hidden..(t + 1) * hidden],
+        )
+        .rel_l2;
         worst_row = worst_row.max(r);
     }
 
     // Cursor e cache do indexer contra o M=1.
-    let bc = batched_block.indexer_cache().context("cache do indexer (lote)")?;
+    let bc = batched_block
+        .indexer_cache()
+        .context("cache do indexer (lote)")?;
     let mc = m1.indexer_cache().context("cache do indexer (M=1)")?;
     let cursor_equal = bc.tokens() == mc.tokens() && bc.blocks() == mc.blocks();
     let dim = bc.head_dim();
-    let raw_m = metrics(&mc.raw().as_f32()[..mc.tokens() * dim], &bc.raw().as_f32()[..bc.tokens() * dim]);
-    let pooled_m =
-        metrics(&mc.pooled().as_f32()[..mc.blocks() * dim], &bc.pooled().as_f32()[..bc.blocks() * dim]);
+    let raw_m = metrics(
+        &mc.raw().as_f32()[..mc.tokens() * dim],
+        &bc.raw().as_f32()[..bc.tokens() * dim],
+    );
+    let pooled_m = metrics(
+        &mc.pooled().as_f32()[..mc.blocks() * dim],
+        &bc.pooled().as_f32()[..bc.blocks() * dim],
+    );
     let kv_m = metrics(&m1.cache().keys_f32(), &batched_block.cache().keys_f32());
-    let kv_v = metrics(&m1.cache().values_f32(), &batched_block.cache().values_f32());
+    let kv_v = metrics(
+        &m1.cache().values_f32(),
+        &batched_block.cache().values_f32(),
+    );
 
     // Seleção do último chunk contra o oráculo CPU, com as consultas e os
     // blocos pooleados da própria GPU (isola o score/top-k em lote).
@@ -632,7 +665,11 @@ fn idxm_indexer_long_layer() -> Result<()> {
                 .iter()
                 .map(|&t| {
                     let k = &keys[(t * kv_heads + kvh) * hd..(t * kv_heads + kvh + 1) * hd];
-                    scale * q.iter().zip(k).map(|(a, b)| *a as f64 * *b as f64).sum::<f64>()
+                    scale
+                        * q.iter()
+                            .zip(k)
+                            .map(|(a, b)| *a as f64 * *b as f64)
+                            .sum::<f64>()
                 })
                 .collect();
             let max = scores.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
@@ -682,14 +719,24 @@ fn idxm_indexer_long_layer() -> Result<()> {
         "pass": pass,
     });
     println!("IDXm long layer {report}");
-    gpu::harness::write_json(artifacts_dir().join("compare_IDXm_long_layer.json"), &report)?;
-    ensure!(pass, "camada QSA esparsa em lote fora da paridade contra M=1/oráculo: {report}");
+    gpu::harness::write_json(
+        artifacts_dir().join("compare_IDXm_long_layer.json"),
+        &report,
+    )?;
+    ensure!(
+        pass,
+        "camada QSA esparsa em lote fora da paridade contra M=1/oráculo: {report}"
+    );
     Ok(())
 }
 
 // ------------------------------------------------------------- 3. motor inteiro
 
-fn engine_case(label: &str, ids: &[u32], mlx_last_top1: Option<usize>) -> Result<serde_json::Value> {
+fn engine_case(
+    label: &str,
+    ids: &[u32],
+    mlx_last_top1: Option<usize>,
+) -> Result<serde_json::Value> {
     let pack_dir = pack_path()?;
     let mut engine = MetalEngine::open(&pack_dir)?;
     let started = Instant::now();
@@ -702,14 +749,15 @@ fn engine_case(label: &str, ids: &[u32], mlx_last_top1: Option<usize>) -> Result
     let second_state = engine.v12_state_snapshot();
     let second_idx = engine.idxm_indexer_snapshot();
     let deterministic = bits_equal(&batched, &second)
-        && batched_state
-            .iter()
-            .zip(&second_state)
-            .all(|(a, b)| a.tensors.iter().zip(&b.tensors).all(|(x, y)| bits_equal(x, y)))
-        && batched_idx
-            .iter()
-            .zip(&second_idx)
-            .all(|(a, b)| a.1 == b.1 && a.2 == b.2 && bits_equal(&a.3, &b.3) && bits_equal(&a.4, &b.4));
+        && batched_state.iter().zip(&second_state).all(|(a, b)| {
+            a.tensors
+                .iter()
+                .zip(&b.tensors)
+                .all(|(x, y)| bits_equal(x, y))
+        })
+        && batched_idx.iter().zip(&second_idx).all(|(a, b)| {
+            a.1 == b.1 && a.2 == b.2 && bits_equal(&a.3, &b.3) && bits_equal(&a.4, &b.4)
+        });
 
     let started = Instant::now();
     let m1 = LmEngine::prefill(&mut engine, ids)?;
@@ -800,10 +848,15 @@ fn load_prompt(name: &str, ranks: &HashMap<Vec<u8>, u32>) -> Result<Vec<u32>> {
     // `file:<caminho>:<max_tokens>`: texto arbitrário (filtrado para ASCII),
     // truncado em `max_tokens` tokens de usuário.
     if let Some(spec) = name.strip_prefix("file:") {
-        let (path, max) = spec.rsplit_once(':').context("file:<caminho>:<max_tokens>")?;
+        let (path, max) = spec
+            .rsplit_once(':')
+            .context("file:<caminho>:<max_tokens>")?;
         let max: usize = max.parse().context("max_tokens")?;
         let raw = fs::read_to_string(path).with_context(|| format!("read {path}"))?;
-        let ascii: String = raw.chars().map(|c| if c.is_ascii() { c } else { '?' }).collect();
+        let ascii: String = raw
+            .chars()
+            .map(|c| if c.is_ascii() { c } else { '?' })
+            .collect();
         let mut user = encode_text(&ascii, ranks)?;
         user.truncate(max);
         let mut ids = encode_qwen4_chat_prompt("", "off", ranks)?;
@@ -821,7 +874,10 @@ fn load_prompt(name: &str, ranks: &HashMap<Vec<u8>, u32>) -> Result<Vec<u32>> {
         // Fonte Rust congelada (o crate `model` não é editado pelas fatias Metal),
         // só ASCII como o tokenizador de teste exige.
         let raw = fs::read_to_string(repo_root().join("engine/crates/model/src/qsa_indexer.rs"))?;
-        let ascii: String = raw.chars().map(|c| if c.is_ascii() { c } else { '?' }).collect();
+        let ascii: String = raw
+            .chars()
+            .map(|c| if c.is_ascii() { c } else { '?' })
+            .collect();
         format!("Review this Rust module and list its invariants:\n\n{ascii}")
     } else {
         fs::read_to_string(repo_root().join(format!("bench/decode_bench/prompts/{name}.txt")))?
@@ -830,7 +886,11 @@ fn load_prompt(name: &str, ranks: &HashMap<Vec<u8>, u32>) -> Result<Vec<u32>> {
 }
 
 /// Greedy com `prefill` + `decode` (depth 0) guardando a margem top1-top2.
-fn greedy_ar(engine: &mut SpecMetalEngine, prompt: &[u32], n: usize) -> Result<(Vec<u32>, Vec<f32>, Vec<f32>, f64)> {
+fn greedy_ar(
+    engine: &mut SpecMetalEngine,
+    prompt: &[u32],
+    n: usize,
+) -> Result<(Vec<u32>, Vec<f32>, Vec<f32>, f64)> {
     let started = Instant::now();
     let mut logits = LmEngine::prefill(engine, prompt)?;
     let prefill_s = started.elapsed().as_secs_f64();
@@ -849,7 +909,11 @@ fn greedy_ar(engine: &mut SpecMetalEngine, prompt: &[u32], n: usize) -> Result<(
     Ok((tokens, margins, top1s, prefill_s))
 }
 
-fn greedy_spec(engine: &mut SpecMetalEngine, prompt: &[u32], n: usize) -> Result<(Vec<u32>, f64, gpu::spec::SpecStats)> {
+fn greedy_spec(
+    engine: &mut SpecMetalEngine,
+    prompt: &[u32],
+    n: usize,
+) -> Result<(Vec<u32>, f64, gpu::spec::SpecStats)> {
     let started = Instant::now();
     let logits = engine.prefill(prompt)?;
     let prefill_s = started.elapsed().as_secs_f64();
@@ -884,7 +948,10 @@ const E1B_DECISION_REF: &str = "DECISIONS.md 2026-12-16 IDXm (E1(b) do prefill e
 #[ignore = "requires the aligned pack, Metal GPU and pack lock (M=1 de 32K leva ~6 min)"]
 fn idxm_e1b_post_prefill() -> Result<()> {
     set_indexer_env();
-    let n: usize = std::env::var("LLMH_IDXM_TOKENS").ok().and_then(|v| v.parse().ok()).unwrap_or(64);
+    let n: usize = std::env::var("LLMH_IDXM_TOKENS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(64);
     ensure!(n >= 64, "LLMH_IDXM_TOKENS deve ser >= 64");
     let names: Vec<String> = std::env::var("LLMH_IDXM_PROMPTS")
         .unwrap_or_else(|_| "decode_1k,prefill_8k,code,prefill_32k".into())
@@ -897,7 +964,10 @@ fn idxm_e1b_post_prefill() -> Result<()> {
     let mut rows = Vec::new();
     for name in &names {
         let prompt = load_prompt(name, &ranks)?;
-        ensure!(engine.trunk().max_context() >= prompt.len() + n, "contexto pequeno para {name}");
+        ensure!(
+            engine.trunk().max_context() >= prompt.len() + n,
+            "contexto pequeno para {name}"
+        );
         // Referência: prefill M=1 + AR (cache opcional em disco por prompt,
         // `LLMH_IDXM_REF_CACHE=<dir>`, chave = hash dos ids + n).
         let key = {
@@ -915,12 +985,25 @@ fn idxm_e1b_post_prefill() -> Result<()> {
             .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok());
         let (ref_tokens, margins, top1s, m1_prefill_s) = if let Some(v) = cached {
             let u = |k: &str| -> Vec<u32> {
-                v[k].as_array().unwrap().iter().map(|x| x.as_u64().unwrap() as u32).collect()
+                v[k].as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|x| x.as_u64().unwrap() as u32)
+                    .collect()
             };
             let f = |k: &str| -> Vec<f32> {
-                v[k].as_array().unwrap().iter().map(|x| x.as_f64().unwrap() as f32).collect()
+                v[k].as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|x| x.as_f64().unwrap() as f32)
+                    .collect()
             };
-            (u("tokens"), f("margins"), f("top1s"), v["m1_prefill_s"].as_f64().unwrap_or(0.0))
+            (
+                u("tokens"),
+                f("margins"),
+                f("top1s"),
+                v["m1_prefill_s"].as_f64().unwrap_or(0.0),
+            )
         } else {
             engine.set_batched_prefill(false);
             engine.set_depth(0)?;
@@ -937,7 +1020,9 @@ fn idxm_e1b_post_prefill() -> Result<()> {
         engine.set_batched_prefill(true);
         engine.set_depth(0)?;
         let (d0_tokens, _, _, b_prefill_s) = greedy_ar(&mut engine, &prompt, n)?;
-        let with_d2 = std::env::var("LLMH_IDXM_DEPTHS").map(|d| d.contains('2')).unwrap_or(true);
+        let with_d2 = std::env::var("LLMH_IDXM_DEPTHS")
+            .map(|d| d.contains('2'))
+            .unwrap_or(true);
         let (d2_tokens, stats) = if with_d2 {
             engine.set_depth(2)?;
             let (t, _, st) = greedy_spec(&mut engine, &prompt, n)?;
@@ -1011,15 +1096,13 @@ fn idxm_e1b_post_prefill() -> Result<()> {
     }
     let pass = rows.iter().all(|r| r["pass"].as_bool() == Some(true));
     gpu::harness::write_json(
-        artifacts_dir().join(
-            std::env::var("LLMH_IDXM_E1B_OUT").unwrap_or_else(|_| {
-                if matches!(std::env::var("LLMH_IDXM_LEGACY_QSA").as_deref(), Ok("1")) {
-                    "compare_IDXm_e1b_legacy.json".into()
-                } else {
-                    "compare_IDXm_e1b.json".into()
-                }
-            }),
-        ),
+        artifacts_dir().join(std::env::var("LLMH_IDXM_E1B_OUT").unwrap_or_else(|_| {
+            if matches!(std::env::var("LLMH_IDXM_LEGACY_QSA").as_deref(), Ok("1")) {
+                "compare_IDXm_e1b_legacy.json".into()
+            } else {
+                "compare_IDXm_e1b.json".into()
+            }
+        })),
         &serde_json::json!({"test": "IDXm.e1b_post_prefill", "pass": pass, "rows": rows}),
     )?;
     let failed: Vec<String> = rows

@@ -8,8 +8,8 @@
 use std::collections::HashMap;
 
 use anyhow::{Context, Result, ensure};
-use backend::recorder::{CapturedDispatch, ResolvedDispatch};
 use backend::DispatchShape;
+use backend::recorder::{CapturedDispatch, ResolvedDispatch};
 use objc2::Message;
 use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
@@ -200,9 +200,7 @@ pub fn kernel_rw_mask(kernel_name: &str, num_buffers: usize, params: &[u32]) -> 
         k_fused::KERNEL_GDN_PRE => (0b0000_0111_1111, 0b1111_1000_0100), // 2:conv_state RW, 7..11:out
         k_fused::KERNEL_GDN_NORM_GATE => (0b0111, 0b1000),
         k_fused::KERNEL_GDN_OUT => (0b011_1111, 0b100_0000),
-        k_fused::KERNEL_HC_READ_DOWN | k_fused::KERNEL_HC_READ_DOWN_OPT => {
-            (0b000_1111, 0b111_0000)
-        }
+        k_fused::KERNEL_HC_READ_DOWN | k_fused::KERNEL_HC_READ_DOWN_OPT => (0b000_1111, 0b111_0000),
         k_fused::KERNEL_HC_READ_UP | k_fused::KERNEL_HC_READ_UP_OPT => (0b01_1111, 0b10_0000),
         k_fused::KERNEL_ROUTER_SELECT => (0b0_0001, 0b1_1110),
         k_fused::KERNEL_MOE_GATE_UP_SWIGLU => (0b0_1111_1111, 0b1_0000_0000),
@@ -274,7 +272,10 @@ pub fn kernel_rw_mask(kernel_name: &str, num_buffers: usize, params: &[u32]) -> 
     Some(pair)
 }
 
-pub(super) fn pos_patch_spec(kernel_name: &str, index_ratio: usize) -> Option<(usize, PosPatchKind)> {
+pub(super) fn pos_patch_spec(
+    kernel_name: &str,
+    index_ratio: usize,
+) -> Option<(usize, PosPatchKind)> {
     match kernel_name {
         k_attn::KERNEL_KV_APPEND => Some((1, PosPatchKind::Pos0)),
         k_attn::KERNEL_KV_APPEND_I8 => Some((1, PosPatchKind::Pos0)),
@@ -335,7 +336,10 @@ pub fn schedule_concurrent_gated(
     captured: Vec<CapturedDispatch>,
     gate: (&ProtocolObject<dyn MTLBuffer>, usize),
 ) -> (ScheduledPlan, usize) {
-    let loc = (gate.0 as *const ProtocolObject<dyn MTLBuffer> as usize, gate.1);
+    let loc = (
+        gate.0 as *const ProtocolObject<dyn MTLBuffer> as usize,
+        gate.1,
+    );
     schedule_concurrent_impl(captured, Some(loc))
 }
 
@@ -345,14 +349,17 @@ fn schedule_concurrent_impl(
 ) -> (ScheduledPlan, usize) {
     let n = captured.len();
     if n == 0 {
-        return (ScheduledPlan {
-            dispatches: Vec::new(),
-            kernel_names: Vec::new(),
-            waves: 0,
-            barriers: 0,
-            unknown_kernels: 0,
-            pos_patches: Vec::new(),
-        }, 0);
+        return (
+            ScheduledPlan {
+                dispatches: Vec::new(),
+                kernel_names: Vec::new(),
+                waves: 0,
+                barriers: 0,
+                unknown_kernels: 0,
+                pos_patches: Vec::new(),
+            },
+            0,
+        );
     }
 
     type Loc = (usize, usize);
@@ -369,14 +376,14 @@ fn schedule_concurrent_impl(
         } else {
             (1u32 << num_bufs) - 1
         };
-        let (read_mask, write_mask) = match kernel_rw_mask(&item.kernel_name, num_bufs, &item.params)
-        {
-            Some(masks) => masks,
-            None => {
-                unknown_kernels += 1;
-                (all_mask, all_mask)
-            }
-        };
+        let (read_mask, write_mask) =
+            match kernel_rw_mask(&item.kernel_name, num_bufs, &item.params) {
+                Some(masks) => masks,
+                None => {
+                    unknown_kernels += 1;
+                    (all_mask, all_mask)
+                }
+            };
 
         let mut earliest_wave = 0usize;
         let mut is_gated = false;
@@ -481,14 +488,17 @@ fn schedule_concurrent_impl(
         dispatches.push(ResolvedDispatch::from_captured(cap, barrier_before));
     }
 
-    (ScheduledPlan {
-        dispatches,
-        kernel_names,
-        waves: max_wave + 1,
-        barriers,
-        unknown_kernels,
-        pos_patches,
-    }, split)
+    (
+        ScheduledPlan {
+            dispatches,
+            kernel_names,
+            waves: max_wave + 1,
+            barriers,
+            unknown_kernels,
+            pos_patches,
+        },
+        split,
+    )
 }
 
 /// Build a pre-resolved plan keeping the exact original serial order (no
@@ -531,7 +541,11 @@ pub fn clone_plan_with_swaps(
     swaps: &[(&BufView, &BufView)],
 ) -> ScheduledPlan {
     let mut cloned = base.clone();
-    let swap_keys: Vec<((usize, usize), Retained<ProtocolObject<dyn MTLBuffer>>, usize)> = swaps
+    let swap_keys: Vec<(
+        (usize, usize),
+        Retained<ProtocolObject<dyn MTLBuffer>>,
+        usize,
+    )> = swaps
         .iter()
         .map(|(from, to)| {
             let from_ptr = from.buffer() as *const ProtocolObject<dyn MTLBuffer> as usize;

@@ -12,7 +12,9 @@ use gpu::metal_engine::MetalEngine;
 fn pack_path() -> PathBuf {
     std::env::var_os("LLMH_PACK")
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(std::env::var("HOME").unwrap()).join(".cache/llm-homelab/pack-aligned"))
+        .unwrap_or_else(|| {
+            PathBuf::from(std::env::var("HOME").unwrap()).join(".cache/llm-homelab/pack-aligned")
+        })
 }
 
 #[test]
@@ -40,7 +42,9 @@ fn idxv_startup_breakdown() -> Result<()> {
         let e = MetalEngine::open_with_context(ctx, &pack)?;
         let open_excl_s = t.elapsed().as_secs_f64();
         drop(e);
-        println!("IDXV_STARTUP stages ctx={ctx_s:.4} gpu_pack={gpack_s:.4} cpu_pack={cpack_s:.4} open_after={open2_s:.4} open_excl_ctx_after={open_excl_s:.4}");
+        println!(
+            "IDXV_STARTUP stages ctx={ctx_s:.4} gpu_pack={gpack_s:.4} cpu_pack={cpack_s:.4} open_after={open2_s:.4} open_excl_ctx_after={open_excl_s:.4}"
+        );
     } else if mode == "split" {
         // IDXv2: fresh-process split identical to `v9_bench` (ctx, then
         // `open_with_context`).
@@ -51,7 +55,10 @@ fn idxv_startup_breakdown() -> Result<()> {
         let e = MetalEngine::open_with_context(ctx, &pack)?;
         let open_excl_s = t.elapsed().as_secs_f64();
         drop(e);
-        println!("IDXV_STARTUP split ctx={ctx_s:.4} open_excl_ctx={open_excl_s:.4} total={:.4}", ctx_s + open_excl_s);
+        println!(
+            "IDXV_STARTUP split ctx={ctx_s:.4} open_excl_ctx={open_excl_s:.4} total={:.4}",
+            ctx_s + open_excl_s
+        );
     } else {
         let t = Instant::now();
         let e = MetalEngine::open(&pack)?;

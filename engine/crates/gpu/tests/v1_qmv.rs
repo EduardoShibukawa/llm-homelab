@@ -42,7 +42,7 @@ use anyhow::{Context, Result, ensure};
 use backend::{MetalContext, Recorder};
 use gpu::arena::{Arena, BufView};
 use gpu::harness::{self, CompareArtifact, ParityRow, Tier, compare};
-use gpu::k_qmv::{self, Qmat, qmv, pipeline_cache};
+use gpu::k_qmv::{self, Qmat, pipeline_cache, qmv};
 use gpu::pack::GpuPack;
 use harness_io::npy::read_npy_f32;
 use loader::{DType, Pack};
@@ -435,7 +435,11 @@ fn main_test(repetition: usize) -> Result<RunMeasurement> {
     // ---------------------------------------------------------- lm_head: bench
     let lm = Qmat::open(&pack, "language_model.lm_head", GROUP_SIZE)?;
     ensure!(lm.is_fast(), "lm_head deveria usar o caminho rápido");
-    let lm_x = dump_row(&dumps.join("P3/global_prefill_final_mixed.npy"), 0, lm.input)?;
+    let lm_x = dump_row(
+        &dumps.join("P3/global_prefill_final_mixed.npy"),
+        0,
+        lm.input,
+    )?;
     let mut lm_x_view = arena.alloc_f32(lm.input)?;
     lm_x_view.fill_f32(&lm_x);
     let lm_y_a = arena.alloc_f32(lm.out)?;
@@ -519,7 +523,10 @@ fn main_test(repetition: usize) -> Result<RunMeasurement> {
         "cadeia curta demais: {} matrizes 8192x2048 q4",
         chain.len()
     );
-    let chain_bytes: u64 = chain.iter().map(|mat| mat.bytes_per_dispatch() as u64).sum();
+    let chain_bytes: u64 = chain
+        .iter()
+        .map(|mat| mat.bytes_per_dispatch() as u64)
+        .sum();
     let chain_x = dump_row(&dumps.join("P3/global_prefill_embed_out.npy"), 0, 2048)?;
     let mut chain_x_view = arena.alloc_f32(2048)?;
     chain_x_view.fill_f32(&chain_x);
@@ -613,11 +620,7 @@ fn main_test(repetition: usize) -> Result<RunMeasurement> {
         lm_head_values: lm_y_a.elements(),
         chain_values,
     };
-    let pass = matrices_pass
-        && lm_pass
-        && chain_pass
-        && lm_bit_identical
-        && chain_bit_identical;
+    let pass = matrices_pass && lm_pass && chain_pass && lm_bit_identical && chain_bit_identical;
     println!(
         "processo {repetition}: {} em {:.1}s (lm_head {lm_gbps_p50:.1} GB/s, cadeia {chain_gbps_p50:.1} GB/s)",
         if pass { "PASS" } else { "FAIL" },
@@ -744,8 +747,7 @@ fn run_parent() -> Result<()> {
          cadeia q4 8192x2048: {chain_gbps:.1} GB/s p50 ({chain_ms:.3} ms/cadeia, {chain_matrices} matrizes, {chain_bytes} B/cadeia, alvo {WIDE_MATRIX_TARGET_GBPS} GB/s)\n\
          paridade T0        : {matrix_count} matrizes reais, todas bit a bit iguais ao oráculo CPU = {matrices_pass}\n\
          determinismo       : lm_head={} cadeia={}",
-        determinism.lm_head_bit_identical,
-        determinism.chain_bit_identical
+        determinism.lm_head_bit_identical, determinism.chain_bit_identical
     );
     for matrix in &matrices {
         println!(
@@ -848,7 +850,10 @@ fn run_parent() -> Result<()> {
                     name: "V1.qmv_q4_8192x2048_gbps".to_string(),
                     file: bench_rel,
                     kind: "path".to_string(),
-                    path: vec!["metrics".to_string(), "V1.qmv_q4_8192x2048_gbps".to_string()],
+                    path: vec![
+                        "metrics".to_string(),
+                        "V1.qmv_q4_8192x2048_gbps".to_string(),
+                    ],
                     direction: "max".to_string(),
                     best: chain_gbps,
                     eps: 0.0,
@@ -1135,7 +1140,13 @@ fn run_synthetic_case(spec: &SyntheticSpec) -> Result<()> {
         recorder.begin_step()?;
         qmv(&mut recorder, &mat, &x_view, &y_view)?;
         recorder.commit_and_wait()?;
-        let row = compare(Tier::T0, "V1.qmv_synthetic", spec.base, &expected, y_view.as_f32());
+        let row = compare(
+            Tier::T0,
+            "V1.qmv_synthetic",
+            spec.base,
+            &expected,
+            y_view.as_f32(),
+        );
         println!(
             "synthetic {}: {}x{} {}bits g{} via {} -> mismatch_frac={:.3e} ulp={} rel_l2={:.3e} pass={}",
             spec.base,

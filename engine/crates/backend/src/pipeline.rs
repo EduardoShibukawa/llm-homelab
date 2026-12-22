@@ -13,8 +13,7 @@ use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
 use objc2_foundation::{NSError, NSString};
 use objc2_metal::{
-    MTLComputePipelineState, MTLDataType, MTLDevice, MTLFunctionConstantValues,
-    MTLLibrary,
+    MTLComputePipelineState, MTLDataType, MTLDevice, MTLFunctionConstantValues, MTLLibrary,
 };
 
 use crate::MetalContext;

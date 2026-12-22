@@ -261,26 +261,32 @@ fn encode_qwen4_chat_prompt(
     Ok(ids)
 }
 
-
-
-
-
-
 fn load_prompt_path(spec: &str) -> Result<(String, Vec<u32>)> {
     let pack = pack_path()?;
     let ranks = load_tiktoken_ranks(&pack.join("tiktoken.model"))?;
     let (label, path) = if spec.starts_with('/') {
-        (spec.rsplit('/').next().unwrap_or(spec).to_string(), PathBuf::from(spec))
+        (
+            spec.rsplit('/').next().unwrap_or(spec).to_string(),
+            PathBuf::from(spec),
+        )
     } else {
-        (spec.to_string(), repo_root().join(format!("bench/decode_bench/prompts/{spec}.txt")))
+        (
+            spec.to_string(),
+            repo_root().join(format!("bench/decode_bench/prompts/{spec}.txt")),
+        )
     };
     let text = fs::read_to_string(&path).with_context(|| format!("read {}", path.display()))?;
-    Ok((label, encode_qwen4_chat_prompt(text.trim_end(), "off", &ranks)?))
+    Ok((
+        label,
+        encode_qwen4_chat_prompt(text.trim_end(), "off", &ranks)?,
+    ))
 }
 
-
 fn env_usize(name: &str, default: usize) -> usize {
-    std::env::var(name).ok().and_then(|v| v.parse().ok()).unwrap_or(default)
+    std::env::var(name)
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(default)
 }
 
 fn set_env(key: &str, value: &str) {
@@ -380,7 +386,9 @@ fn generate(
 
 fn prompts() -> Vec<String> {
     std::env::var("LLMH_IDXP_PROMPTS")
-        .unwrap_or_else(|_| "decode_1k,/tmp/idxk/idxj-p1k-nonce.txt,/tmp/idxk/idxj-code1k.txt".into())
+        .unwrap_or_else(|_| {
+            "decode_1k,/tmp/idxk/idxj-p1k-nonce.txt,/tmp/idxk/idxj-code1k.txt".into()
+        })
         .split(',')
         .filter(|s| !s.is_empty())
         .map(str::to_string)
@@ -420,9 +428,15 @@ fn idxp_chain_identity() -> Result<()> {
                     trace.trunk_hash
                 );
                 if on {
-                    ensure!(chained > trace.step_lens.len() / 2, "{label}/{mode}: chained draft used in only {chained} steps");
+                    ensure!(
+                        chained > trace.step_lens.len() / 2,
+                        "{label}/{mode}: chained draft used in only {chained} steps"
+                    );
                 } else {
-                    ensure!(chained == 0, "{label}/{mode}: chained steps with the chain off");
+                    ensure!(
+                        chained == 0,
+                        "{label}/{mode}: chained steps with the chain off"
+                    );
                 }
                 traces.push(trace);
             }
@@ -439,7 +453,15 @@ fn idxp_chain_identity() -> Result<()> {
                 fnv(&mut total, &t.to_le_bytes());
             }
             fnv(&mut total, &traces[0].trunk_hash.to_le_bytes());
-            fnv(&mut total, &traces[0].mtp_hashes.last().copied().unwrap_or(0).to_le_bytes());
+            fnv(
+                &mut total,
+                &traces[0]
+                    .mtp_hashes
+                    .last()
+                    .copied()
+                    .unwrap_or(0)
+                    .to_le_bytes(),
+            );
         }
     }
     e.set_depth_script(None);
@@ -503,7 +525,10 @@ fn idxp_chain_discard_paths() -> Result<()> {
         let t = std::time::Instant::now();
         let (got, chained) = generate(&mut e, &prompt, n, None, &mut hook)?;
         ensure!(got.tokens == reference.tokens, "case {case}: tokens differ");
-        ensure!(got.trunk_hash == reference.trunk_hash, "case {case}: trunk state differs");
+        ensure!(
+            got.trunk_hash == reference.trunk_hash,
+            "case {case}: trunk state differs"
+        );
         ensure!(
             got.mtp_hashes.last() == reference.mtp_hashes.last(),
             "case {case}: MTP cache differs"
@@ -525,7 +550,10 @@ fn idxp_chain_discard_paths() -> Result<()> {
         let _ = e.spec_step(*toks.last().unwrap(), &mut pol)?;
         let t = std::time::Instant::now();
         drop(e);
-        println!("IDXp discard case=drop in {:.1} ms", t.elapsed().as_secs_f64() * 1e3);
+        println!(
+            "IDXp discard case=drop in {:.1} ms",
+            t.elapsed().as_secs_f64() * 1e3
+        );
     }
     let _ = t;
     let mut e = SpecMetalEngine::open(pack_path()?, 2)?;
@@ -558,7 +586,10 @@ fn idxp_spec_paired() -> Result<()> {
     let mut e = SpecMetalEngine::open(pack_path()?, max_depth)?;
     e.set_adaptive_depth(adaptive);
     let mut csv = fs::File::create(&out)?;
-    writeln!(csv, "rep,step,variant,block_pos,chained,drafted,emitted,ms,draft_gpu_ms,verify_gpu_ms")?;
+    writeln!(
+        csv,
+        "rep,step,variant,block_pos,chained,drafted,emitted,ms,draft_gpu_ms,verify_gpu_ms"
+    )?;
     const BLOCK: usize = 5;
     let mut ratios: BTreeMap<usize, Vec<f64>> = BTreeMap::new();
     let mut wall = [0.0f64; 2];
@@ -635,7 +666,11 @@ fn idxp_spec_paired() -> Result<()> {
         );
     }
     for (k, r) in &ratios {
-        println!("IDXp paired drafted={k} pairs={} step_ratio_A/B_p50={:.4}", r.len(), median(r));
+        println!(
+            "IDXp paired drafted={k} pairs={} step_ratio_A/B_p50={:.4}",
+            r.len(),
+            median(r)
+        );
     }
     let all: Vec<f64> = ratios.values().flatten().copied().collect();
     let mpt = |v: usize| wall[v] / emitted[v].max(1) as f64;
@@ -650,7 +685,10 @@ fn idxp_spec_paired() -> Result<()> {
         mpt(0) / mpt(1),
     );
     if !adaptive {
-        ensure!(tokens_equal, "tokens diferentes entre rodadas com profundidade fixa");
+        ensure!(
+            tokens_equal,
+            "tokens diferentes entre rodadas com profundidade fixa"
+        );
     }
     Ok(())
 }

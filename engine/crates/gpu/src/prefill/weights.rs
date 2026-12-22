@@ -85,34 +85,37 @@ impl MoeWeights {
                 &format!("{prefix}.shared_expert.gate_proj"),
                 GROUP_SIZE,
             )?,
-            shared_up: Qmat::open(
-                pack,
-                &format!("{prefix}.shared_expert.up_proj"),
-                GROUP_SIZE,
-            )?,
+            shared_up: Qmat::open(pack, &format!("{prefix}.shared_expert.up_proj"), GROUP_SIZE)?,
             shared_down: Qmat::open(
                 pack,
                 &format!("{prefix}.shared_expert.down_proj"),
                 GROUP_SIZE,
             )?,
-            shared_switch: Qmat::open(
-                pack,
-                &format!("{prefix}.shared_expert_gate"),
-                GROUP_SIZE,
-            )?,
-            expert_gate: if pack.tensor(&format!("{prefix}.switch_mlp.gate_proj.weight")).is_some() {
+            shared_switch: Qmat::open(pack, &format!("{prefix}.shared_expert_gate"), GROUP_SIZE)?,
+            expert_gate: if pack
+                .tensor(&format!("{prefix}.switch_mlp.gate_proj.weight"))
+                .is_some()
+            {
                 GatherMat::open(pack, &format!("{prefix}.switch_mlp.gate_proj"), GROUP_SIZE)?
             } else {
-                let fused = GatherMat::open(pack, &format!("{prefix}.experts.gate_up_proj"), GROUP_SIZE)?;
+                let fused =
+                    GatherMat::open(pack, &format!("{prefix}.experts.gate_up_proj"), GROUP_SIZE)?;
                 fused.split_gate_up()?.0
             },
-            expert_up: if pack.tensor(&format!("{prefix}.switch_mlp.up_proj.weight")).is_some() {
+            expert_up: if pack
+                .tensor(&format!("{prefix}.switch_mlp.up_proj.weight"))
+                .is_some()
+            {
                 GatherMat::open(pack, &format!("{prefix}.switch_mlp.up_proj"), GROUP_SIZE)?
             } else {
-                let fused = GatherMat::open(pack, &format!("{prefix}.experts.gate_up_proj"), GROUP_SIZE)?;
+                let fused =
+                    GatherMat::open(pack, &format!("{prefix}.experts.gate_up_proj"), GROUP_SIZE)?;
                 fused.split_gate_up()?.1
             },
-            expert_down: if pack.tensor(&format!("{prefix}.switch_mlp.down_proj.weight")).is_some() {
+            expert_down: if pack
+                .tensor(&format!("{prefix}.switch_mlp.down_proj.weight"))
+                .is_some()
+            {
                 GatherMat::open(pack, &format!("{prefix}.switch_mlp.down_proj"), GROUP_SIZE)?
             } else {
                 GatherMat::open(pack, &format!("{prefix}.experts.down_proj"), GROUP_SIZE)?

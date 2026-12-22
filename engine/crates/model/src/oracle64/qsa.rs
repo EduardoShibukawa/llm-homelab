@@ -1,6 +1,6 @@
-use super::dequant::{float_tensor, Linear64};
+use super::dequant::{Linear64, float_tensor};
 use super::ops::{dot, rms_norm, sigmoid, softmax};
-use anyhow::{ensure, Result};
+use anyhow::{Result, ensure};
 use loader::Pack;
 
 const HIDDEN: usize = 2048;

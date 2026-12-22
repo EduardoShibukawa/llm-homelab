@@ -14,9 +14,13 @@ use std::time::Instant;
 use anyhow::{Context, Result, ensure};
 use backend::recorder::CapturedDispatch;
 use backend::{DispatchShape, MetalContext, PipelineCache, PipelineKey, Recorder};
-use model::gdn::{GDN_CONV_DIM, GDN_HEAD_DIM, GDN_HIDDEN, GDN_KEY_DIM, GDN_VALUE_DIM, GDN_VALUE_HEADS};
+use model::gdn::{
+    GDN_CONV_DIM, GDN_HEAD_DIM, GDN_HIDDEN, GDN_KEY_DIM, GDN_VALUE_DIM, GDN_VALUE_HEADS,
+};
 use model::model40::NUM_LAYERS;
-use model::moe_block::{HIDDEN as MOE_HIDDEN, INTERMEDIATE as MOE_INTERMEDIATE, NUM_EXPERTS, TOP_K};
+use model::moe_block::{
+    HIDDEN as MOE_HIDDEN, INTERMEDIATE as MOE_INTERMEDIATE, NUM_EXPERTS, TOP_K,
+};
 use model::ple::{PLE_CONV_STATE_LEN, PLE_EMBED_DIM, PLE_FLAT, PLE_HIDDEN, PLE_STREAMS};
 use model::qsa::{HEAD_DIM as QSA_HEAD_DIM, NUM_HEADS as QSA_HEADS, NUM_KV_HEADS as QSA_KV_HEADS};
 use objc2::rc::autoreleasepool;
@@ -28,13 +32,13 @@ use crate::blk_hc::HC_STREAMS;
 use crate::blk_ple::{self, PleBlock};
 use crate::blk_qsa::BlkQsa;
 use crate::blk_top::{ArgmaxScratch, LM_HEAD_BASE, LM_HEAD_GROUP_SIZE, MIXER_BASE};
+use crate::host_prof;
 use crate::k_attn::{self, QSA_Q_STREAM, QSA_ROTARY_DIM, TwoPassScratch, sub_f32};
 use crate::k_elem::{self, RMS_NORM_EPS};
 use crate::k_gdn;
 use crate::k_qmv::Qmat;
-use crate::host_prof;
-use crate::plan::{self, ScheduledPlan};
 use crate::pack::{GpuPack, GpuTensor};
+use crate::plan::{self, ScheduledPlan};
 
 use super::kernels::*;
 use super::result::*;
@@ -46,8 +50,13 @@ mod execute;
 
 /// Borrowed view of each trunk layer's persistent GPU state needed by `VerifyState::build`.
 pub enum LayerStateRef<'a> {
-    Gdn { state: &'a GdnStateGpu, ple: Option<&'a PleBlock<'static>> },
-    Qsa { block: &'a BlkQsa },
+    Gdn {
+        state: &'a GdnStateGpu,
+        ple: Option<&'a PleBlock<'static>>,
+    },
+    Qsa {
+        block: &'a BlkQsa,
+    },
 }
 
 /// Lazily initialized verification workspaces, checkpoint buffers, and
@@ -117,7 +126,7 @@ impl VerifyState {
 
     /// Allocate verify workspaces + per-row GDN/PLE checkpoints and compile
     /// pre-resolved concurrent plans for `r = 2, 3, 4` (both 1-pass and 2-pass SDPA).
-    /// 
+    ///
     /// Recebe um contexto do runtime (`MetalContext`) em vez de importar
     /// `metal_engine` diretamente. O plano é montado uma vez e reexecutado por passo.
     pub fn build(
@@ -154,7 +163,10 @@ impl VerifyState {
         layers: &[LayerStateRef<'_>],
         chain: bool,
     ) -> Result<Self> {
-        ensure!(layers.len() == NUM_LAYERS, "verify: expected {NUM_LAYERS} layers");
+        ensure!(
+            layers.len() == NUM_LAYERS,
+            "verify: expected {NUM_LAYERS} layers"
+        );
         let pipelines = pipeline_cache(ctx).context("compile V14 verify pipeline cache")?;
         let mut arena = Arena::new(&ctx.device);
 
@@ -231,13 +243,14 @@ impl VerifyState {
             let mut found: Option<(crate::k_index::IndexDims, usize, usize)> = None;
             for layer in layers {
                 if let LayerStateRef::Qsa { block } = layer
-                    && let Some(ix) = block.indexer_refs() {
-                        let max_blocks = ix.cache.cap_tokens().div_ceil(ix.dims.ratio).max(1);
-                        found = Some(match found {
-                            Some((d, mb, tk)) => (d, mb.max(max_blocks), tk.max(ix.top_k)),
-                            None => (ix.dims, max_blocks, ix.top_k),
-                        });
-                    }
+                    && let Some(ix) = block.indexer_refs()
+                {
+                    let max_blocks = ix.cache.cap_tokens().div_ceil(ix.dims.ratio).max(1);
+                    found = Some(match found {
+                        Some((d, mb, tk)) => (d, mb.max(max_blocks), tk.max(ix.top_k)),
+                        None => (ix.dims, max_blocks, ix.top_k),
+                    });
+                }
             }
             match found {
                 Some((dims, max_blocks, top_k)) => {
@@ -293,8 +306,10 @@ impl VerifyState {
         let mut layer_weights = Vec::with_capacity(NUM_LAYERS);
         for (layer_idx, layer) in layers.iter().enumerate() {
             let base = format!("language_model.model.layers.{layer_idx}");
-            let attn_hc = VerifyHcWeights::open(gpu_pack, &format!("{base}.attn_hyper_connection"), true)?;
-            let mlp_hc = VerifyHcWeights::open(gpu_pack, &format!("{base}.mlp_hyper_connection"), true)?;
+            let attn_hc =
+                VerifyHcWeights::open(gpu_pack, &format!("{base}.attn_hyper_connection"), true)?;
+            let mlp_hc =
+                VerifyHcWeights::open(gpu_pack, &format!("{base}.mlp_hyper_connection"), true)?;
             let moe = VerifyMoeWeights::open(gpu_pack, layer_idx)?;
             let (ple, gdn, qsa) = match layer {
                 LayerStateRef::Gdn { ple, .. } => (
@@ -306,7 +321,11 @@ impl VerifyState {
                     Some(VerifyGdnWeights::open(gpu_pack, layer_idx)?),
                     None,
                 ),
-                LayerStateRef::Qsa { .. } => (None, None, Some(VerifyQsaWeights::open(gpu_pack, layer_idx)?)),
+                LayerStateRef::Qsa { .. } => (
+                    None,
+                    None,
+                    Some(VerifyQsaWeights::open(gpu_pack, layer_idx)?),
+                ),
             };
             layer_weights.push(LayerWeights {
                 attn_hc,
@@ -406,14 +425,30 @@ impl VerifyState {
 
             for (layer_idx, (layer_ref, lw)) in layers.iter().zip(&layer_weights).enumerate() {
                 // 1. Optional PLE
-                if let (LayerStateRef::Gdn { ple: Some(ple_blk), .. }, Some(ple_w)) =
-                    (layer_ref, lw.ple.as_ref())
+                if let (
+                    LayerStateRef::Gdn {
+                        ple: Some(ple_blk), ..
+                    },
+                    Some(ple_w),
+                ) = (layer_ref, lw.ple.as_ref())
                 {
                     let ple_ckpt = ple_conv_ckpt
                         .as_ref()
                         .context("PLE checkpoint buffer missing")?;
-                    dispatch_dense_gemv_bn1(&mut cap_rec, &ple_w.key_proj, &ple_emb_v, &ple_key_v, rows)?;
-                    dispatch_dense_gemv_bn1(&mut cap_rec, &ple_w.value_proj, &ple_emb_v, &ple_val_v, rows)?;
+                    dispatch_dense_gemv_bn1(
+                        &mut cap_rec,
+                        &ple_w.key_proj,
+                        &ple_emb_v,
+                        &ple_key_v,
+                        rows,
+                    )?;
+                    dispatch_dense_gemv_bn1(
+                        &mut cap_rec,
+                        &ple_w.value_proj,
+                        &ple_emb_v,
+                        &ple_val_v,
+                        rows,
+                    )?;
                     k_elem::grouped_rms_norm(
                         &mut cap_rec,
                         &ple_key_v,
@@ -485,10 +520,34 @@ impl VerifyState {
                         let gw = lw.gdn.as_ref().context("GDN weights missing")?;
                         let (_, ckpt_buf) = &gdn_ckpts[gdn_pos];
                         gdn_pos += 1;
-                        dispatch_qmv_wide(&mut cap_rec, &gw.in_proj_qkv, &hc_mixed_v, &gdn_qkv_v, rows)?;
-                        dispatch_qmv_wide(&mut cap_rec, &gw.in_proj_z, &hc_mixed_v, &gdn_z_v, rows)?;
-                        dispatch_qmv_wide(&mut cap_rec, &gw.in_proj_b, &hc_mixed_v, &gdn_b_v, rows)?;
-                        dispatch_qmv_wide(&mut cap_rec, &gw.in_proj_a, &hc_mixed_v, &gdn_a_v, rows)?;
+                        dispatch_qmv_wide(
+                            &mut cap_rec,
+                            &gw.in_proj_qkv,
+                            &hc_mixed_v,
+                            &gdn_qkv_v,
+                            rows,
+                        )?;
+                        dispatch_qmv_wide(
+                            &mut cap_rec,
+                            &gw.in_proj_z,
+                            &hc_mixed_v,
+                            &gdn_z_v,
+                            rows,
+                        )?;
+                        dispatch_qmv_wide(
+                            &mut cap_rec,
+                            &gw.in_proj_b,
+                            &hc_mixed_v,
+                            &gdn_b_v,
+                            rows,
+                        )?;
+                        dispatch_qmv_wide(
+                            &mut cap_rec,
+                            &gw.in_proj_a,
+                            &hc_mixed_v,
+                            &gdn_a_v,
+                            rows,
+                        )?;
 
                         cap_rec.dispatch(
                             &PipelineKey::new(KERNEL_GDN_PRE_CKPT),
@@ -535,7 +594,12 @@ impl VerifyState {
                                     (ckpt_buf.buffer(), ckpt_buf.offset()),
                                     (gdn_gated_v.buffer(), gdn_gated_v.offset()),
                                 ],
-                                &[rows as u32, GDN_CHECKPOINT_LEN as u32, 1, GDN_RMS_EPS.to_bits()],
+                                &[
+                                    rows as u32,
+                                    GDN_CHECKPOINT_LEN as u32,
+                                    1,
+                                    GDN_RMS_EPS.to_bits(),
+                                ],
                                 10,
                                 DispatchShape::linear(GDN_VALUE_HEADS, 512),
                             )?;
@@ -571,7 +635,13 @@ impl VerifyState {
                             )?;
                         }
 
-                        dispatch_qmv_wide(&mut cap_rec, &gw.out_proj, &gdn_gated_v, &block_out_view, rows)?;
+                        dispatch_qmv_wide(
+                            &mut cap_rec,
+                            &gw.out_proj,
+                            &gdn_gated_v,
+                            &block_out_view,
+                            rows,
+                        )?;
                     }
                     LayerStateRef::Qsa { block } => {
                         let qw = lw.qsa.as_ref().context("QSA weights missing")?;
@@ -582,7 +652,13 @@ impl VerifyState {
                         dispatch_qmv_wide(&mut cap_rec, &qw.k_proj, &hc_mixed_v, &qsa_kr_v, rows)?;
                         dispatch_qmv_wide(&mut cap_rec, &qw.v_proj, &hc_mixed_v, &qsa_v_v, rows)?;
 
-                        k_attn::split_q_gate(&mut cap_rec, &qsa_qp_v, &qsa_qr_v, &qsa_gate_v, QSA_HEADS)?;
+                        k_attn::split_q_gate(
+                            &mut cap_rec,
+                            &qsa_qp_v,
+                            &qsa_qr_v,
+                            &qsa_gate_v,
+                            QSA_HEADS,
+                        )?;
                         k_attn::norm_rope_partial(
                             &mut cap_rec,
                             &qsa_qr_v,
@@ -617,7 +693,11 @@ impl VerifyState {
                             DispatchShape::linear(kv_pairs.div_ceil(256), 256),
                         )?;
 
-                        let sparse_ix = if verify_dense_forced() { None } else { block.indexer_refs() };
+                        let sparse_ix = if verify_dense_forced() {
+                            None
+                        } else {
+                            block.indexer_refs()
+                        };
                         if let Some(ix) = sparse_ix {
                             // IDXg: atenção esparsa multi-linha com o indexer
                             // da camada, gravando chaves cruas/blocos no MESMO
@@ -631,7 +711,13 @@ impl VerifyState {
                             let width = (dims.n_heads + 1) * dims.head_dim;
                             let qk_v = sub_f32(&idx.qk, rows * width)?;
                             let q_v = sub_f32(&idx.q, rows * dims.n_heads * dims.head_dim)?;
-                            dispatch_qmv_wide(&mut cap_rec, &ix.weights.proj, &hc_mixed_v, &qk_v, rows)?;
+                            dispatch_qmv_wide(
+                                &mut cap_rec,
+                                &ix.weights.proj,
+                                &hc_mixed_v,
+                                &qk_v,
+                                rows,
+                            )?;
                             crate::k_index::prep_pool_multi(
                                 &mut cap_rec,
                                 &dims,
@@ -676,48 +762,77 @@ impl VerifyState {
                                 top_k: ix.top_k,
                                 ratio: dims.ratio,
                             };
-                            k_attn::sdpa_sparse_2pass_opt(&mut cap_rec, &sparse_args, &qsa_two_pass)?;
-                            k_attn::qsa_output_gate(&mut cap_rec, &qsa_att_v, &qsa_gate_v, &qsa_att_v)?;
-                            dispatch_qmv_wide(&mut cap_rec, &qw.o_proj, &qsa_att_v, &block_out_view, rows)?;
+                            k_attn::sdpa_sparse_2pass_opt(
+                                &mut cap_rec,
+                                &sparse_args,
+                                &qsa_two_pass,
+                            )?;
+                            k_attn::qsa_output_gate(
+                                &mut cap_rec,
+                                &qsa_att_v,
+                                &qsa_gate_v,
+                                &qsa_att_v,
+                            )?;
+                            dispatch_qmv_wide(
+                                &mut cap_rec,
+                                &qw.o_proj,
+                                &qsa_att_v,
+                                &block_out_view,
+                                rows,
+                            )?;
                         } else {
-                        // 1-pass SDPA (pos0 patched at runtime)
-                        let sdpa_1pass_args = k_attn::SdpaArgs {
-                            q: &qsa_qpost_v,
-                            keys: &keys,
-                            values: &values,
-                            out: &qsa_att_v,
-                            heads: QSA_HEADS,
-                            kv_heads: QSA_KV_HEADS,
-                            kv_len: rows,
-                            pos0: 0,
-                            rows,
-                            scratch: &qsa_two_pass,
-                        };
-                        k_attn::sdpa_vector(&mut cap_rec, &sdpa_1pass_args)?;
+                            // 1-pass SDPA (pos0 patched at runtime)
+                            let sdpa_1pass_args = k_attn::SdpaArgs {
+                                q: &qsa_qpost_v,
+                                keys: &keys,
+                                values: &values,
+                                out: &qsa_att_v,
+                                heads: QSA_HEADS,
+                                kv_heads: QSA_KV_HEADS,
+                                kv_len: rows,
+                                pos0: 0,
+                                rows,
+                                scratch: &qsa_two_pass,
+                            };
+                            k_attn::sdpa_vector(&mut cap_rec, &sdpa_1pass_args)?;
 
-                        // Capture 2-pass pair for the 2-pass plan (pos0 >= 1024 - rows)
-                        let mut tp_cap = Recorder::new_capture(ctx, &pipelines);
-                        let sdpa_2pass_args = k_attn::SdpaArgs {
-                            q: &qsa_qpost_v,
-                            keys: &keys,
-                            values: &values,
-                            out: &qsa_att_v,
-                            heads: QSA_HEADS,
-                            kv_heads: QSA_KV_HEADS,
-                            kv_len: k_attn::SDPA_2PASS_MIN_KEYS,
-                            pos0: k_attn::SDPA_2PASS_MIN_KEYS - rows,
-                            rows,
-                            scratch: &qsa_two_pass,
-                        };
-                        k_attn::sdpa_vector_2pass(&mut tp_cap, &sdpa_2pass_args)?;
-                        let mut tp_items = tp_cap.take_captured();
-                        ensure!(tp_items.len() == 2, "verify: expected 2 dispatches from sdpa_vector_2pass");
-                        let pass2 = tp_items.pop().expect("sdpa_vector_2pass pass2");
-                        let pass1 = tp_items.pop().expect("sdpa_vector_2pass pass1");
-                        two_pass_pairs.push([pass1, pass2]);
+                            // Capture 2-pass pair for the 2-pass plan (pos0 >= 1024 - rows)
+                            let mut tp_cap = Recorder::new_capture(ctx, &pipelines);
+                            let sdpa_2pass_args = k_attn::SdpaArgs {
+                                q: &qsa_qpost_v,
+                                keys: &keys,
+                                values: &values,
+                                out: &qsa_att_v,
+                                heads: QSA_HEADS,
+                                kv_heads: QSA_KV_HEADS,
+                                kv_len: k_attn::SDPA_2PASS_MIN_KEYS,
+                                pos0: k_attn::SDPA_2PASS_MIN_KEYS - rows,
+                                rows,
+                                scratch: &qsa_two_pass,
+                            };
+                            k_attn::sdpa_vector_2pass(&mut tp_cap, &sdpa_2pass_args)?;
+                            let mut tp_items = tp_cap.take_captured();
+                            ensure!(
+                                tp_items.len() == 2,
+                                "verify: expected 2 dispatches from sdpa_vector_2pass"
+                            );
+                            let pass2 = tp_items.pop().expect("sdpa_vector_2pass pass2");
+                            let pass1 = tp_items.pop().expect("sdpa_vector_2pass pass1");
+                            two_pass_pairs.push([pass1, pass2]);
 
-                        k_attn::qsa_output_gate(&mut cap_rec, &qsa_att_v, &qsa_gate_v, &qsa_att_v)?;
-                        dispatch_qmv_wide(&mut cap_rec, &qw.o_proj, &qsa_att_v, &block_out_view, rows)?;
+                            k_attn::qsa_output_gate(
+                                &mut cap_rec,
+                                &qsa_att_v,
+                                &qsa_gate_v,
+                                &qsa_att_v,
+                            )?;
+                            dispatch_qmv_wide(
+                                &mut cap_rec,
+                                &qw.o_proj,
+                                &qsa_att_v,
+                                &block_out_view,
+                                rows,
+                            )?;
                         }
                     }
                 }
@@ -850,9 +965,18 @@ impl VerifyState {
                         (mw.shared_up.weight.buffer(), mw.shared_up.weight.offset),
                         (mw.shared_up.scales.buffer(), mw.shared_up.scales.offset),
                         (mw.shared_up.biases.buffer(), mw.shared_up.biases.offset),
-                        (mw.shared_switch.weight.buffer(), mw.shared_switch.weight.offset),
-                        (mw.shared_switch.scales.buffer(), mw.shared_switch.scales.offset),
-                        (mw.shared_switch.biases.buffer(), mw.shared_switch.biases.offset),
+                        (
+                            mw.shared_switch.weight.buffer(),
+                            mw.shared_switch.weight.offset,
+                        ),
+                        (
+                            mw.shared_switch.scales.buffer(),
+                            mw.shared_switch.scales.offset,
+                        ),
+                        (
+                            mw.shared_switch.biases.buffer(),
+                            mw.shared_switch.biases.offset,
+                        ),
                         (moe_shid_v.buffer(), moe_shid_v.offset()),
                         (moe_sgain_v.buffer(), moe_sgain_v.offset()),
                     ],
@@ -875,7 +999,13 @@ impl VerifyState {
                         },
                     },
                 )?;
-                dispatch_qmv_wide(&mut cap_rec, &mw.shared_down, &moe_shid_v, &moe_sout_v, rows)?;
+                dispatch_qmv_wide(
+                    &mut cap_rec,
+                    &mw.shared_down,
+                    &moe_shid_v,
+                    &moe_sout_v,
+                    rows,
+                )?;
 
                 cap_rec.dispatch(
                     &PipelineKey::new(KERNEL_MOE_COMBINE),

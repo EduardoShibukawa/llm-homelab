@@ -150,8 +150,7 @@ fn compare_block_rel_l2(
 /// Lê `P3/ids.npy` e devolve os primeiros `rows` token IDs em `u32`.
 fn load_ids(dumps: &Path, relative: &str, rows: usize) -> Result<Vec<u32>> {
     let path = dumps.join(relative);
-    let (ids, shape) =
-        read_npy_i64(&path).with_context(|| format!("read {}", path.display()))?;
+    let (ids, shape) = read_npy_i64(&path).with_context(|| format!("read {}", path.display()))?;
     ensure!(
         shape.len() == 1 && ids.len() >= rows,
         "{} tem shape {shape:?}, esperado >= [{rows}]",
@@ -160,7 +159,8 @@ fn load_ids(dumps: &Path, relative: &str, rows: usize) -> Result<Vec<u32>> {
     ids.into_iter()
         .take(rows)
         .map(|id| {
-            u32::try_from(id).with_context(|| format!("token id {id} em {} não cabe em u32", path.display()))
+            u32::try_from(id)
+                .with_context(|| format!("token id {id} em {} não cabe em u32", path.display()))
         })
         .collect()
 }
@@ -664,10 +664,7 @@ fn hc_parity(
                 worst_write = block_rows[2].rel_l2;
                 worst_write_block = format!("camada {layer} {which}");
             }
-            let block_max = block_rows
-                .iter()
-                .map(|r| r.rel_l2)
-                .fold(0.0f64, f64::max);
+            let block_max = block_rows.iter().map(|r| r.rel_l2).fold(0.0f64, f64::max);
             if which == "attn" && block_max >= worst_attn {
                 worst_attn = block_max;
                 worst_attn_block = format!("camada {layer} attn");
@@ -787,7 +784,9 @@ fn top_parity(
     cpu_pack: &loader::Pack,
     dumps: &Path,
 ) -> Result<(Vec<ParityRow>, TopSummary, ArgmaxSummary, f64)> {
-    println!("=== V4b topo × CPU (mixer, lm_head e argmax; entrada teacher-forced layer_39_out) ===");
+    println!(
+        "=== V4b topo × CPU (mixer, lm_head e argmax; entrada teacher-forced layer_39_out) ==="
+    );
     let (layer39, rows39) = load_npy(dumps, "P3/layer_39_prefill_layer_out.npy", FLAT)?;
     ensure!(
         rows39 >= P3_ROWS,
@@ -1158,7 +1157,14 @@ fn bench_child(repetition: usize) -> Result<RunMeasurement> {
     };
     let run_argmax = |recorder: &mut Recorder<'_>, out: &TopOutputs| -> Result<f64> {
         recorder.begin_step()?;
-        top.argmax(recorder, &out.logits, &scratch, &out.tokens, &out.max_val, 1)?;
+        top.argmax(
+            recorder,
+            &out.logits,
+            &scratch,
+            &out.tokens,
+            &out.max_val,
+            1,
+        )?;
         recorder.commit_and_wait()?;
         gpu_seconds(recorder)
     };
@@ -1193,7 +1199,14 @@ fn bench_child(repetition: usize) -> Result<RunMeasurement> {
     let mut batch = Vec::with_capacity(3);
     for _ in 0..3 {
         recorder.begin_step()?;
-        top.step(&mut recorder, &hyper156, &ws156, &out156, &scratch156, P3_ROWS)?;
+        top.step(
+            &mut recorder,
+            &hyper156,
+            &ws156,
+            &out156,
+            &scratch156,
+            P3_ROWS,
+        )?;
         recorder.commit_and_wait()?;
         batch.push(recorder.gpu_seconds().context("timestamps do lote")?);
     }
@@ -1316,18 +1329,24 @@ fn run_parent() -> Result<()> {
         runs.push(measurement);
     }
 
-    let top_head_us = median(&runs.iter().map(|run| run.top_head_us_p50).collect::<Vec<_>>());
+    let top_head_us = median(
+        &runs
+            .iter()
+            .map(|run| run.top_head_us_p50)
+            .collect::<Vec<_>>(),
+    );
     let mixer_us = median(&runs.iter().map(|run| run.mixer_us_p50).collect::<Vec<_>>());
-    let lm_head_us = median(&runs.iter().map(|run| run.lm_head_us_p50).collect::<Vec<_>>());
+    let lm_head_us = median(
+        &runs
+            .iter()
+            .map(|run| run.lm_head_us_p50)
+            .collect::<Vec<_>>(),
+    );
     let argmax_us = median(&runs.iter().map(|run| run.argmax_us_p50).collect::<Vec<_>>());
     let batch_us = median(&runs.iter().map(|run| run.batch156_us).collect::<Vec<_>>());
 
     let parity_pass = harness::all_pass(&rows);
-    let pass = parity_pass
-        && blocks.pass
-        && top.pass
-        && argmax.pass
-        && determinism.bit_identical;
+    let pass = parity_pass && blocks.pass && top.pass && argmax.pass && determinism.bit_identical;
 
     println!(
         "=== V4b gate (N = {RUN_REPETITIONS} processos, mediana) ===\n\
@@ -1476,7 +1495,10 @@ fn run_parent() -> Result<()> {
                     name: "V4b.argmax_matched_vs_cpu".to_string(),
                     file: bench_rel.clone(),
                     kind: "path".to_string(),
-                    path: vec!["metrics".to_string(), "V4b.argmax_matched_vs_cpu".to_string()],
+                    path: vec![
+                        "metrics".to_string(),
+                        "V4b.argmax_matched_vs_cpu".to_string(),
+                    ],
                     direction: "max".to_string(),
                     best: P3_ROWS as f64,
                     eps: 0.0,

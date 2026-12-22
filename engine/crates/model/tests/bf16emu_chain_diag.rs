@@ -13,7 +13,11 @@ use model::model40::{embed_tokens, forward_layers, forward_layers_with_trace};
 use model::precision::Precision;
 
 fn exact(a: &[f32], b: &[f32]) -> f64 {
-    a.iter().zip(b).filter(|(x, y)| x.to_bits() == y.to_bits()).count() as f64 / a.len() as f64
+    a.iter()
+        .zip(b)
+        .filter(|(x, y)| x.to_bits() == y.to_bits())
+        .count() as f64
+        / a.len() as f64
 }
 
 #[test]
@@ -28,7 +32,9 @@ fn chain_against_full_capture() -> Result<()> {
     let pack = Pack::open(format!(
         "{home}/.mtplx/models/Youssofal--Qwen4-35B-A3B-MTPLX-Bare-Speed"
     ))?;
-    let (ids, _) = read_npy_i64(Path::new(&home).join(format!(".cache/llm-homelab/dumps/v2/{prompt}/ids.npy")))?;
+    let (ids, _) = read_npy_i64(
+        Path::new(&home).join(format!(".cache/llm-homelab/dumps/v2/{prompt}/ids.npy")),
+    )?;
     let ids: Vec<u32> = ids.into_iter().map(|v| v as u32).collect();
     let embed = embed_tokens(&pack, &ids)?;
     let mut h = Vec::with_capacity(embed.len() * 4);
@@ -42,7 +48,8 @@ fn chain_against_full_capture() -> Result<()> {
     let trace = forward_layers_with_trace(&pack, 0..40, &h, &ids, Precision::Bf16Emu)?;
     let teacher = std::env::var("S5A_TEACHER").is_ok();
     for (layer, out) in trace.iter().enumerate() {
-        let reference = read_npy_f32(dir.join(format!("layer_{layer:02}_prefill_layer_out.npy")))?.0;
+        let reference =
+            read_npy_f32(dir.join(format!("layer_{layer:02}_prefill_layer_out.npy")))?.0;
         let mut line = format!(
             "L{layer:02} free: rel_l2 {:.3e} exact {:.5}",
             rel_l2(&reference, out),

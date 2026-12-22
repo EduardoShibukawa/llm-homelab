@@ -36,12 +36,12 @@ use gpu::k_elem::{
 use gpu::pack::{GpuPack, GpuTensor};
 use harness_io::npy::{read_npy_f32, read_npy_i64};
 use loader::{DType, Pack};
-use objc2::Message;
-use objc2_metal::MTLDevice;
 use model::decoder::tile_embed as oracle_tile;
 use model::mlx_emu::emu;
 use model::model40::embed_tokens as oracle_embed;
 use model::precision::round_bf16 as oracle_round;
+use objc2::Message;
+use objc2_metal::MTLDevice;
 use serde::Serialize;
 
 // ------------------------------------------------------------------ constantes
@@ -192,7 +192,9 @@ fn special_values() -> Vec<f32> {
 /// Todos os 65.536 padrões BF16 (inclui NaN, ±Inf, ±0 e subnormais) — a mesma
 /// grade exaustiva com que o oráculo CPU foi validado contra o MLX.
 fn bf16_grid() -> Vec<f32> {
-    (0..=0xFFFFu32).map(|bits| f32::from_bits(bits << 16)).collect()
+    (0..=0xFFFFu32)
+        .map(|bits| f32::from_bits(bits << 16))
+        .collect()
 }
 
 /// Pares (a, b) para soma e produto: soma **e** produto têm de cair na faixa
@@ -204,9 +206,8 @@ fn normal_f32(value: f32) -> bool {
 }
 
 fn arith_pairs(count: usize, seed: u32) -> Vec<(f32, f32)> {
-    let usable = |a: f32, b: f32| {
-        normal_f32(a) && normal_f32(b) && normal_f32(a + b) && normal_f32(a * b)
-    };
+    let usable =
+        |a: f32, b: f32| normal_f32(a) && normal_f32(b) && normal_f32(a + b) && normal_f32(a * b);
     let fixed = [
         (0.0f32, 0.0f32),
         (0.0, -0.0),
@@ -349,11 +350,7 @@ fn synthetic_tensor(
 }
 
 /// Tensor BF16 sintético a partir de valores f32 (bits BF16 do harness).
-fn synthetic_bf16(
-    arena: &mut Arena,
-    name: &str,
-    values: &[f32],
-) -> Result<(GpuTensor, BufView)> {
+fn synthetic_bf16(arena: &mut Arena, name: &str, values: &[f32]) -> Result<(GpuTensor, BufView)> {
     let bytes: Vec<u8> = values
         .iter()
         .flat_map(|value| harness::bf16_bits(*value).to_le_bytes())
@@ -370,7 +367,10 @@ fn synthetic_bf16(
 }
 
 fn u32_bytes(values: &[u32]) -> Vec<u8> {
-    values.iter().flat_map(|value| value.to_le_bytes()).collect()
+    values
+        .iter()
+        .flat_map(|value| value.to_le_bytes())
+        .collect()
 }
 
 /// Bits BF16 do pack (`GpuTensor::as_bf16_u16`) → f32.
@@ -537,7 +537,10 @@ impl Checker {
         println!(
             "paridade: {op} [{}] {tensor}: elementos={elements} mismatch_frac={:.3e} ulp={} rel_l2={:.3e} max_abs={:.3e} gpu={gpu_us:.2}µs determinismo={determinism} pass={pass}",
             tier.label(),
-            row.mismatch_frac, row.max_ulp_bf16, row.rel_l2, row.max_abs
+            row.mismatch_frac,
+            row.max_ulp_bf16,
+            row.rel_l2,
+            row.max_abs
         );
         pass
     }
@@ -561,7 +564,10 @@ fn arithmetic_hardware_notes(ctx: &MetalContext, checker: &mut Checker) -> Resul
     let mut recorder = Recorder::new(ctx, &pipelines);
 
     // (a) NaN nas entradas do sigmoid e do silu: NaN dentro, NaN fora.
-    let nan_grid: Vec<f32> = bf16_grid().into_iter().filter(|value| value.is_nan()).collect();
+    let nan_grid: Vec<f32> = bf16_grid()
+        .into_iter()
+        .filter(|value| value.is_nan())
+        .collect();
     let mut gx = arena.alloc_f32(nan_grid.len())?;
     gx.fill_f32(&nan_grid);
     let gy = arena.alloc_f32(nan_grid.len())?;
@@ -747,10 +753,7 @@ fn eager_silu_deviation_note(ctx: &MetalContext, checker: &mut Checker) -> Resul
 // ------------------------------------------------------------ casos (sem pack)
 
 /// Todos os casos sintéticos: não precisam de pack nem de dumps, só de GPU.
-fn synthetic_cases(
-    ctx: &MetalContext,
-    checker: &mut Checker,
-) -> Result<()> {
+fn synthetic_cases(ctx: &MetalContext, checker: &mut Checker) -> Result<()> {
     let device = ctx.device.clone();
     let mut arena = Arena::new(&device);
     let pipelines = pipeline_cache(ctx)?;
@@ -768,7 +771,9 @@ fn synthetic_cases(
     let y2 = arena.alloc_f32(special.len())?;
     let n = special.len();
 
-    let us = timed(&mut recorder, BENCH_WARMUP, BENCH_REPS, |rec| round_bf16(rec, &sx, &y))?;
+    let us = timed(&mut recorder, BENCH_WARMUP, BENCH_REPS, |rec| {
+        round_bf16(rec, &sx, &y)
+    })?;
     let reference: Vec<f32> = special.iter().map(|value| oracle_round(*value)).collect();
     let det = deterministic(&mut recorder, &y2, |rec, out| round_bf16(rec, &sx, out))?;
     checker.record(
@@ -879,7 +884,9 @@ fn synthetic_cases(
         .iter()
         .map(|value| emu::sigmoid_bf16_compiled(*value))
         .collect();
-    let det = deterministic(&mut recorder, &gy2, |rec, out| sigmoid_compiled(rec, &gx, out))?;
+    let det = deterministic(&mut recorder, &gy2, |rec, out| {
+        sigmoid_compiled(rec, &gx, out)
+    })?;
     checker.record(
         "sigmoid_compiled",
         Tier::T1_TRANSCENDENTAL,
@@ -898,7 +905,10 @@ fn synthetic_cases(
     let us = timed(&mut recorder, BENCH_WARMUP, BENCH_REPS, |rec| {
         silu(rec, &gx, &gy)
     })?;
-    let reference: Vec<f32> = silu_grid.iter().map(|value| emu::silu_bf16(*value)).collect();
+    let reference: Vec<f32> = silu_grid
+        .iter()
+        .map(|value| emu::silu_bf16(*value))
+        .collect();
     let det = deterministic(&mut recorder, &gy2, |rec, out| silu(rec, &gx, out))?;
     checker.record(
         "silu_compiled",
@@ -924,7 +934,8 @@ fn synthetic_cases(
         let mut nx = arena.alloc_f32(rows * group)?;
         nx.fill_f32(&values);
         let weights = norm_inputs(group, 0x9000 + group as u32);
-        let (weight_tensor, _weight_view) = synthetic_bf16(&mut arena, "synthetic.norm.weight", &weights)?;
+        let (weight_tensor, _weight_view) =
+            synthetic_bf16(&mut arena, "synthetic.norm.weight", &weights)?;
         let ny = arena.alloc_f32(rows * group)?;
         let ny2 = arena.alloc_f32(rows * group)?;
 
@@ -961,7 +972,12 @@ fn synthetic_cases(
         })?;
         let mut reference = Vec::with_capacity(rows * group);
         for row in values.chunks_exact(group) {
-            reference.extend(emu::rms_norm_row(row, Some(&weights_bf16), group, RMS_NORM_EPS));
+            reference.extend(emu::rms_norm_row(
+                row,
+                Some(&weights_bf16),
+                group,
+                RMS_NORM_EPS,
+            ));
         }
         let det = deterministic(&mut recorder, &ny2, |rec, out| {
             rms_norm_row(rec, &nx, Some(&weight_tensor), out, group, RMS_NORM_EPS)
@@ -992,7 +1008,8 @@ fn synthetic_cases(
             .collect();
         let mut nx = arena.alloc_f32(rows * total)?;
         nx.fill_f32(&values);
-        let (weight_tensor, _weight_view) = synthetic_bf16(&mut arena, "synthetic.grouped.weight", &weights)?;
+        let (weight_tensor, _weight_view) =
+            synthetic_bf16(&mut arena, "synthetic.grouped.weight", &weights)?;
         let ny = arena.alloc_f32(rows * total)?;
         let ny2 = arena.alloc_f32(rows * total)?;
         let us = timed(&mut recorder, BENCH_WARMUP, BENCH_REPS, |rec| {
@@ -1000,7 +1017,12 @@ fn synthetic_cases(
         })?;
         let mut reference = Vec::with_capacity(rows * total);
         for row in values.chunks_exact(total) {
-            reference.extend(emu::grouped_rms_norm(row, &weights_bf16, group, RMS_NORM_EPS));
+            reference.extend(emu::grouped_rms_norm(
+                row,
+                &weights_bf16,
+                group,
+                RMS_NORM_EPS,
+            ));
         }
         let det = deterministic(&mut recorder, &ny2, |rec, out| {
             grouped_rms_norm(rec, &nx, &weight_tensor, out, group, RMS_NORM_EPS)
@@ -1018,9 +1040,18 @@ fn synthetic_cases(
     }
 
     // ------------------------------------------------------- mean_streams
-    for &(streams, width) in &[(2usize, 1usize), (3, 7), (4, 64), (4, EMBED_HIDDEN), (8, 2048)] {
+    for &(streams, width) in &[
+        (2usize, 1usize),
+        (3, 7),
+        (4, 64),
+        (4, EMBED_HIDDEN),
+        (8, 2048),
+    ] {
         let rows = 4usize;
-        let values = norm_inputs(rows * streams * width, 0x3333 + (streams * 100 + width) as u32);
+        let values = norm_inputs(
+            rows * streams * width,
+            0x3333 + (streams * 100 + width) as u32,
+        );
         let mut nx = arena.alloc_f32(rows * streams * width)?;
         nx.fill_f32(&values);
         let ny = arena.alloc_f32(rows * width)?;
@@ -1132,10 +1163,14 @@ fn synthetic_cases(
                 ]);
                 let quantized = ((word >> ((column % 4) * 8)) & 0xff) as f32;
                 let group = column / EMBED_GROUP_SIZE;
-                let scale =
-                    harness::bf16_to_f32(u16::from_le_bytes([scale_row[group * 2], scale_row[group * 2 + 1]]));
-                let bias =
-                    harness::bf16_to_f32(u16::from_le_bytes([bias_row[group * 2], bias_row[group * 2 + 1]]));
+                let scale = harness::bf16_to_f32(u16::from_le_bytes([
+                    scale_row[group * 2],
+                    scale_row[group * 2 + 1],
+                ]));
+                let bias = harness::bf16_to_f32(u16::from_le_bytes([
+                    bias_row[group * 2],
+                    bias_row[group * 2 + 1],
+                ]));
                 reference.push(oracle_round(quantized * scale + bias));
             }
         }
@@ -1237,7 +1272,9 @@ fn real_cases(
     let y = arena.alloc_f32(wide)?;
     let y2 = arena.alloc_f32(wide)?;
 
-    let us = timed(&mut recorder, BENCH_WARMUP, BENCH_REPS, |rec| round_bf16(rec, &ax, &y))?;
+    let us = timed(&mut recorder, BENCH_WARMUP, BENCH_REPS, |rec| {
+        round_bf16(rec, &ax, &y)
+    })?;
     let reference: Vec<f32> = a.iter().map(|value| oracle_round(*value)).collect();
     let det = deterministic(&mut recorder, &y2, |rec, out| round_bf16(rec, &ax, out))?;
     checker.record(
@@ -1251,7 +1288,9 @@ fn real_cases(
         det,
     );
 
-    let us = timed(&mut recorder, BENCH_WARMUP, BENCH_REPS, |rec| add_rp(rec, &ax, &bx, &y))?;
+    let us = timed(&mut recorder, BENCH_WARMUP, BENCH_REPS, |rec| {
+        add_rp(rec, &ax, &bx, &y)
+    })?;
     let reference: Vec<f32> = a
         .iter()
         .zip(&b)
@@ -1269,7 +1308,9 @@ fn real_cases(
         det,
     );
 
-    let us = timed(&mut recorder, BENCH_WARMUP, BENCH_REPS, |rec| mul_rp(rec, &ax, &bx, &y))?;
+    let us = timed(&mut recorder, BENCH_WARMUP, BENCH_REPS, |rec| {
+        mul_rp(rec, &ax, &bx, &y)
+    })?;
     let reference: Vec<f32> = a
         .iter()
         .zip(&b)
@@ -1288,7 +1329,9 @@ fn real_cases(
     );
 
     // ---------------------------------------------------- sigmoid / silu
-    let us = timed(&mut recorder, BENCH_WARMUP, BENCH_REPS, |rec| sigmoid(rec, &ax, &y))?;
+    let us = timed(&mut recorder, BENCH_WARMUP, BENCH_REPS, |rec| {
+        sigmoid(rec, &ax, &y)
+    })?;
     let reference: Vec<f32> = a.iter().map(|value| emu::sigmoid_bf16(*value)).collect();
     let det = deterministic(&mut recorder, &y2, |rec, out| sigmoid(rec, &ax, out))?;
     checker.record(
@@ -1309,7 +1352,9 @@ fn real_cases(
         .iter()
         .map(|value| emu::sigmoid_bf16_compiled(*value))
         .collect();
-    let det = deterministic(&mut recorder, &y2, |rec, out| sigmoid_compiled(rec, &ax, out))?;
+    let det = deterministic(&mut recorder, &y2, |rec, out| {
+        sigmoid_compiled(rec, &ax, out)
+    })?;
     checker.record(
         "sigmoid_compiled",
         Tier::T1_TRANSCENDENTAL,
@@ -1321,7 +1366,9 @@ fn real_cases(
         det,
     );
 
-    let us = timed(&mut recorder, BENCH_WARMUP, BENCH_REPS, |rec| silu(rec, &ax, &y))?;
+    let us = timed(&mut recorder, BENCH_WARMUP, BENCH_REPS, |rec| {
+        silu(rec, &ax, &y)
+    })?;
     let reference: Vec<f32> = a.iter().map(|value| emu::silu_bf16(*value)).collect();
     let det = deterministic(&mut recorder, &y2, |rec, out| silu(rec, &ax, out))?;
     checker.record(
@@ -1336,7 +1383,11 @@ fn real_cases(
     );
 
     // ------------------------------------------------- rms_norm_row 2048 s/ peso
-    let final_mixed = read_rows(&p3.join("global_prefill_final_mixed.npy"), EMBED_HIDDEN, ELEM_ROWS)?;
+    let final_mixed = read_rows(
+        &p3.join("global_prefill_final_mixed.npy"),
+        EMBED_HIDDEN,
+        ELEM_ROWS,
+    )?;
     let mut nx = arena.alloc_f32(final_mixed.len())?;
     nx.fill_f32(&final_mixed);
     let ny = arena.alloc_f32(final_mixed.len())?;
@@ -1363,7 +1414,11 @@ fn real_cases(
     );
 
     // ------------------------------------------- grouped_rms_norm (HC, 4 x 2048)
-    let hc_in = read_rows(&p3.join("layer_00_prefill_layer_in.npy"), gdn_hidden_wide(), NORM_ROWS)?;
+    let hc_in = read_rows(
+        &p3.join("layer_00_prefill_layer_in.npy"),
+        gdn_hidden_wide(),
+        NORM_ROWS,
+    )?;
     let mixer_norm = pack
         .tensor(PACK_TENSOR_MIXER_NORM)
         .with_context(|| format!("tensor {PACK_TENSOR_MIXER_NORM} ausente"))?;
@@ -1383,7 +1438,12 @@ fn real_cases(
     })?;
     let mut reference = Vec::with_capacity(hc_in.len());
     for row in hc_in.chunks_exact(gdn_hidden_wide()) {
-        reference.extend(emu::grouped_rms_norm(row, &mixer_weight, EMBED_HIDDEN, RMS_NORM_EPS));
+        reference.extend(emu::grouped_rms_norm(
+            row,
+            &mixer_weight,
+            EMBED_HIDDEN,
+            RMS_NORM_EPS,
+        ));
     }
     let det = deterministic(&mut recorder, &hy2, |rec, out| {
         grouped_rms_norm(rec, &hx, mixer_norm, out, EMBED_HIDDEN, RMS_NORM_EPS)
@@ -1430,8 +1490,8 @@ fn real_cases(
         .with_context(|| format!("tensor {PACK_TENSOR_GDN_NORM} ausente"))?;
     let gdn_weight = tensor_to_f32(gdn_norm);
     let gdn_group = gdn_weight.len();
-    let (gdn_values, gdn_shape) = read_npy_f32(&p2.join("layer_00_decode_gdn_q.npy"))
-        .with_context(|| "read P2 gdn q")?;
+    let (gdn_values, gdn_shape) =
+        read_npy_f32(&p2.join("layer_00_decode_gdn_q.npy")).with_context(|| "read P2 gdn q")?;
     ensure!(
         gdn_shape.len() == 3 && gdn_shape[2] == gdn_group,
         "P2 gdn_q shape {gdn_shape:?}, esperado [.., .., {gdn_group}]"
@@ -1452,7 +1512,12 @@ fn real_cases(
     })?;
     let mut reference = Vec::with_capacity(gdn_rows.len());
     for row in gdn_rows.chunks_exact(gdn_group) {
-        reference.extend(emu::rms_norm_row(row, Some(&gdn_weight), gdn_group, RMS_NORM_EPS));
+        reference.extend(emu::rms_norm_row(
+            row,
+            Some(&gdn_weight),
+            gdn_group,
+            RMS_NORM_EPS,
+        ));
     }
     let det = deterministic(&mut recorder, &gy2, |rec, out| {
         rms_norm_row(rec, &gx, Some(gdn_norm), out, gdn_group, RMS_NORM_EPS)
@@ -1460,7 +1525,10 @@ fn real_cases(
     checker.record(
         "rms_norm_row",
         Tier::T1,
-        &format!("P2 gdn_q ({} linhas de {gdn_group}, peso linear_attn.norm)", gdn_rows.len() / gdn_group),
+        &format!(
+            "P2 gdn_q ({} linhas de {gdn_group}, peso linear_attn.norm)",
+            gdn_rows.len() / gdn_group
+        ),
         &reference,
         gy.as_f32(),
         us,
@@ -1489,7 +1557,12 @@ fn real_cases(
     })?;
     let mut reference = Vec::with_capacity(qsa_values.len());
     for row in qsa_values.chunks_exact(q_group) {
-        reference.extend(emu::rms_norm_row(row, Some(&q_weight), q_group, RMS_NORM_EPS));
+        reference.extend(emu::rms_norm_row(
+            row,
+            Some(&q_weight),
+            q_group,
+            RMS_NORM_EPS,
+        ));
     }
     let det = deterministic(&mut recorder, &qy2, |rec, out| {
         rms_norm_row(rec, &qx, Some(q_norm), out, q_group, RMS_NORM_EPS)
@@ -1497,7 +1570,10 @@ fn real_cases(
     checker.record(
         "rms_norm_row",
         Tier::T1,
-        &format!("P2 qsa_q ({} linhas de {q_group}, peso q_norm)", qsa_values.len() / q_group),
+        &format!(
+            "P2 qsa_q ({} linhas de {q_group}, peso q_norm)",
+            qsa_values.len() / q_group
+        ),
         &reference,
         qy.as_f32(),
         us,
@@ -1515,8 +1591,7 @@ fn real_cases(
     let embed_biases = pack
         .tensor(PACK_TENSOR_EMBED_BIASES)
         .with_context(|| format!("tensor {PACK_TENSOR_EMBED_BIASES} ausente"))?;
-    let (ids_i64, ids_shape) = read_npy_i64(&p3.join("ids.npy"))
-        .with_context(|| "read P3 ids")?;
+    let (ids_i64, ids_shape) = read_npy_i64(&p3.join("ids.npy")).with_context(|| "read P3 ids")?;
     ensure!(
         ids_shape.len() == 1,
         "P3 ids shape {ids_shape:?}, esperado [S]"
@@ -1524,7 +1599,10 @@ fn real_cases(
     let ids: Vec<u32> = ids_i64
         .iter()
         .map(|value| {
-            ensure!(*value >= 0 && *value <= u32::MAX as i64, "id {value} fora de u32");
+            ensure!(
+                *value >= 0 && *value <= u32::MAX as i64,
+                "id {value} fora de u32"
+            );
             Ok(*value as u32)
         })
         .collect::<Result<Vec<u32>>>()?;
@@ -1567,7 +1645,11 @@ fn real_cases(
     );
 
     // ------------------------------------------------------------ tile_embed
-    let embed_out = read_rows(&p3.join("global_prefill_embed_out.npy"), EMBED_HIDDEN, ids.len())?;
+    let embed_out = read_rows(
+        &p3.join("global_prefill_embed_out.npy"),
+        EMBED_HIDDEN,
+        ids.len(),
+    )?;
     let mut tx = arena.alloc_f32(embed_out.len())?;
     tx.fill_f32(&embed_out);
     let ty = arena.alloc_f32(embed_out.len() * HC_STREAMS)?;
@@ -1582,7 +1664,10 @@ fn real_cases(
     checker.record(
         "tile_embed",
         Tier::T0,
-        &format!("P3 embed_out ({} x 2048, 4 streams)", embed_out.len() / EMBED_HIDDEN),
+        &format!(
+            "P3 embed_out ({} x 2048, 4 streams)",
+            embed_out.len() / EMBED_HIDDEN
+        ),
         &reference,
         ty.as_f32(),
         us,
@@ -1619,7 +1704,11 @@ fn run_gate() -> Result<()> {
     println!("dumps : {}", dumps.display());
 
     let ctx = MetalContext::new()?;
-    println!("device: {} (maxBufferLength {} B)", ctx.device.name(), ctx.device.maxBufferLength());
+    println!(
+        "device: {} (maxBufferLength {} B)",
+        ctx.device.name(),
+        ctx.device.maxBufferLength()
+    );
 
     let mut checker = Checker::new();
     synthetic_cases(&ctx, &mut checker)?;
@@ -1636,7 +1725,12 @@ fn run_gate() -> Result<()> {
         .iter()
         .map(|row| row.mismatch_frac)
         .fold(0.0f64, f64::max);
-    let max_ulp = checker.rows.iter().map(|row| row.max_ulp_bf16).max().unwrap_or(0);
+    let max_ulp = checker
+        .rows
+        .iter()
+        .map(|row| row.max_ulp_bf16)
+        .max()
+        .unwrap_or(0);
     println!(
         "vereditos: {} casos, {} elementos comparados, worst mismatch_frac={worst_mismatch:.3e}, max_ulp_bf16={max_ulp}, determinismo={}",
         checker.cases.len(),
@@ -1647,14 +1741,23 @@ fn run_gate() -> Result<()> {
         if !case.pass {
             println!(
                 "FALHOU: {} ({}) mismatch_frac={:.3e} ulp={} rel_l2={:.3e} determinismo={}",
-                case.op, case.tier, case.mismatch_frac, case.max_ulp_bf16, case.rel_l2, case.determinism_bit_identical
+                case.op,
+                case.tier,
+                case.mismatch_frac,
+                case.max_ulp_bf16,
+                case.rel_l2,
+                case.determinism_bit_identical
             );
         }
     }
     ensure!(
         parity_ok,
         "paridade fora do tier em {:?}",
-        checker.cases.iter().filter(|case| !case.pass).collect::<Vec<_>>()
+        checker
+            .cases
+            .iter()
+            .filter(|case| !case.pass)
+            .collect::<Vec<_>>()
     );
     ensure!(
         checker.all_bit_identical,
@@ -1688,7 +1791,10 @@ fn run_gate() -> Result<()> {
     )?;
     // A V3 não cria métrica de ratchet nova (fatia de corretude, plano V1 §3):
     // o arquivo fica registrado com lista vazia para o merge do coordenador.
-    harness::write_json(artifact("ratchet_pending/V3.json"), &RatchetPending { metrics: vec![] })?;
+    harness::write_json(
+        artifact("ratchet_pending/V3.json"),
+        &RatchetPending { metrics: vec![] },
+    )?;
     println!(
         "artefatos: {} {} {}",
         artifact("compare_V3.json").display(),
@@ -1697,7 +1803,9 @@ fn run_gate() -> Result<()> {
     );
     println!(
         "V3 gate: PASS ({} casos, {} elementos, worst mismatch_frac={worst_mismatch:.3e}, ulp={max_ulp}, determinismo={})",
-        bench.cases.len(), bench.metrics.elements_compared, bench.metrics.all_bit_identical
+        bench.cases.len(),
+        bench.metrics.elements_compared,
+        bench.metrics.all_bit_identical
     );
     Ok(())
 }
@@ -1779,7 +1887,17 @@ fn bad_shapes_fail_before_dispatch() {
     // grupo acima do limite de um threadgroup
     let big_x = arena.alloc_f32(MAX_NORM_GROUP + 4).expect("big x");
     let big_y = arena.alloc_f32(MAX_NORM_GROUP + 4).expect("big y");
-    assert!(rms_norm_row(&mut recorder, &big_x, None, &big_y, MAX_NORM_GROUP + 4, RMS_NORM_EPS).is_err());
+    assert!(
+        rms_norm_row(
+            &mut recorder,
+            &big_x,
+            None,
+            &big_y,
+            MAX_NORM_GROUP + 4,
+            RMS_NORM_EPS
+        )
+        .is_err()
+    );
 
     // streams/width não dividem a entrada
     assert!(mean_streams(&mut recorder, &x, &y_short, 4, 16).is_err());
@@ -1797,12 +1915,23 @@ fn bad_shapes_fail_before_dispatch() {
         DType::U32,
     )
     .expect("bad weight");
-    let (scales, _s) = synthetic_bf16(&mut arena, "bad.embed.scales", &[0.0, 0.0]).expect("bad scales");
-    let (biases, _b) = synthetic_bf16(&mut arena, "bad.embed.biases", &[0.0, 0.0]).expect("bad biases");
+    let (scales, _s) =
+        synthetic_bf16(&mut arena, "bad.embed.scales", &[0.0, 0.0]).expect("bad scales");
+    let (biases, _b) =
+        synthetic_bf16(&mut arena, "bad.embed.biases", &[0.0, 0.0]).expect("bad biases");
     let tokens = arena.alloc(1, ElementType::U32).expect("tokens");
     let out = arena.alloc_f32(EMBED_HIDDEN).expect("out");
     assert!(
-        embed_rows(&mut recorder, &weight, &scales, &biases, &tokens, &out, EMBED_HIDDEN).is_err(),
+        embed_rows(
+            &mut recorder,
+            &weight,
+            &scales,
+            &biases,
+            &tokens,
+            &out,
+            EMBED_HIDDEN
+        )
+        .is_err(),
         "peso com forma incompatível tem de falhar antes do dispatch"
     );
 }

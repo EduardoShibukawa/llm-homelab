@@ -65,9 +65,18 @@ fn shared_event_probe() -> Result<()> {
     let copy = PipelineKey::new("k_probe_copy");
     let event = SharedEvent::new(&ctx)?;
     let mut value = event.value();
-    let iters_a: u32 = std::env::var("LLMH_IDXO_PROBE_ITERS_A").ok().and_then(|v| v.parse().ok()).unwrap_or(4000);
-    let iters_b: u32 = std::env::var("LLMH_IDXO_PROBE_ITERS_B").ok().and_then(|v| v.parse().ok()).unwrap_or(1500);
-    let cpu_us: u64 = std::env::var("LLMH_IDXO_PROBE_CPU_US").ok().and_then(|v| v.parse().ok()).unwrap_or(300);
+    let iters_a: u32 = std::env::var("LLMH_IDXO_PROBE_ITERS_A")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(4000);
+    let iters_b: u32 = std::env::var("LLMH_IDXO_PROBE_ITERS_B")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(1500);
+    let cpu_us: u64 = std::env::var("LLMH_IDXO_PROBE_CPU_US")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(300);
     let reps = 200;
 
     let busy_dispatch = |rec: &mut Recorder, iters: u32| -> Result<()> {
@@ -163,7 +172,10 @@ fn shared_event_probe() -> Result<()> {
         median(&mut gpu_b),
         s - c
     );
-    ensure!(mismatches == 0, "GPU read stale host inputs after the event in {mismatches} reps");
+    ensure!(
+        mismatches == 0,
+        "GPU read stale host inputs after the event in {mismatches} reps"
+    );
 
     // Abort path: a waiting CB must complete when the host signals a larger
     // value without writing inputs (error recovery never leaves it hanging).
@@ -177,7 +189,10 @@ fn shared_event_probe() -> Result<()> {
     event.signal(value);
     let t = Instant::now();
     rec.wait_committed()?;
-    ensure!(t.elapsed() < Duration::from_secs(2), "aborted CB took too long");
+    ensure!(
+        t.elapsed() < Duration::from_secs(2),
+        "aborted CB took too long"
+    );
     println!("IDXo event probe: abort release ok");
     Ok(())
 }

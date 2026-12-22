@@ -1,15 +1,15 @@
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use anyhow::{ensure, Context, Result};
-use harness_io::metrics::{bf16_ulp, kl_from_logits, max_abs, rel_l2, topk, ParityReport};
+use anyhow::{Context, Result, ensure};
+use harness_io::metrics::{ParityReport, bf16_ulp, kl_from_logits, max_abs, rel_l2, topk};
 use harness_io::npy::{read_npy_f32, read_npy_i64};
 use loader::Pack;
 use model::decoder::DECODER_FLAT_HIDDEN;
 use model::gdn::GDN_HIDDEN;
 use model::model40::{
-    embed_tokens, forward_layers, forward_layers_with_trace_and_routing, Qwen4Model, MAX_CONTEXT,
-    NUM_LAYERS,
+    MAX_CONTEXT, NUM_LAYERS, Qwen4Model, embed_tokens, forward_layers,
+    forward_layers_with_trace_and_routing,
 };
 use model::moe_block::{NUM_EXPERTS, TOP_K};
 use model::precision::Precision;
@@ -151,9 +151,8 @@ fn routing_fidelity_block(pack: &Pack, dumps: &Path, ids: &[u32]) -> Result<serd
                 set_matches += 1;
             }
         }
-        let pass = set_matches == rows
-            && bit_exact + 8 >= probabilities.len()
-            && cells_within_one_ulp;
+        let pass =
+            set_matches == rows && bit_exact + 8 >= probabilities.len() && cells_within_one_ulp;
         println!(
             "{}",
             serde_json::to_string(&serde_json::json!({
@@ -556,8 +555,8 @@ fn parity_s5a_full_prefill_logits() -> Result<()> {
     println!(
         "{{\"test\":\"S5a.P3.original_criterion_informational\",\"pass\":{p3_original_pass}}}"
     );
-    let p3_pass = p3_evaluation.mean_kl <= P3_FLOOR_KL
-        && p3_evaluation.top1_accuracy >= P3_FLOOR_TOP1;
+    let p3_pass =
+        p3_evaluation.mean_kl <= P3_FLOOR_KL && p3_evaluation.top1_accuracy >= P3_FLOOR_TOP1;
     let p3_report = record(
         &mut Vec::new(),
         "S5a.P3.logits.Bf16Emu".to_string(),
