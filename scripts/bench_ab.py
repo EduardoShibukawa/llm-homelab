@@ -186,6 +186,24 @@ def copy_scrubbed(src: Path, dst: Path) -> bool:
     return True
 
 
+# Serve log lines worth seeing in the job log: init (pool size, cap, budget),
+# waves, admissions, warnings and errors. The artifact keeps the whole log,
+# but a cloud session can only read the job log.
+SERVE_LOG_KEEP = re.compile(
+    r"^(batch_rt:|batch_slot_pool:|warmup:|aviso:|warn|info:|serve:)|error|panic|OutOfMemory",
+    re.IGNORECASE,
+)
+
+
+def serve_log_excerpt(text: str, max_lines: int = 120) -> list[str]:
+    """Return the kept serve-log lines, first and last ``max_lines // 2`` if longer."""
+    kept = [line for line in text.splitlines() if SERVE_LOG_KEEP.search(line)]
+    if len(kept) <= max_lines:
+        return kept
+    half = max_lines // 2
+    return kept[:half] + [f"... {len(kept) - 2 * half} lines omitted ..."] + kept[-half:]
+
+
 def run_one(args, side: str, rep: int, env: dict[str, str], bench_args: list[str]) -> dict:
     label = f"{args.label}-{args.scenario}-{side}-r{rep}"
     cmd = [sys.executable, str(BENCH), "--label", label, "--port", str(args.port),
@@ -206,7 +224,11 @@ def run_one(args, side: str, rep: int, env: dict[str, str], bench_args: list[str
     log_src = Path(f"/tmp/bench_coding_agent_{label}.log")
     out_dir = Path(args.out_dir)
     copy_scrubbed(json_src, out_dir / f"{label}.json")
-    copy_scrubbed(log_src, out_dir / f"{label}.serve.log")
+    if copy_scrubbed(log_src, out_dir / f"{label}.serve.log"):
+        text = (out_dir / f"{label}.serve.log").read_text(encoding="utf-8", errors="replace")
+        print(f"--- serve log excerpt {label}", flush=True)
+        for line in serve_log_excerpt(text):
+            print(f"  {line[:400]}", flush=True)
     try:
         result = json.loads(json_src.read_text(encoding="utf-8"))
     except Exception as exc:
