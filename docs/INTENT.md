@@ -1,95 +1,101 @@
 ---
-pause: false  # true = nenhuma rotina faz merge até o owner voltar para false
+pause: false  # true = no routine merges until the owner sets it back to false
 id: INTENT
-title: "Intent do projeto — llm-homelab"
+title: "Project intent — llm-homelab"
 type: vision
 status: active
 layer: "1. Vision & Master Architecture"
 updated: 2026-12-22
 ---
 
-# Intent do projeto — llm-homelab
+# Project intent — llm-homelab
 
-> **Este arquivo é do owner.** Toda rotina, tarefa e revisão lê este arquivo antes de agir
-> e segue o que está aqui. Quando um spec, uma tarefa ou um pedido contradiz o intent, quem
-> está agindo para e pergunta ao owner, em vez de escolher sozinho.
+> **This file belongs to the owner.** Every routine, task and review reads this file before
+> acting and follows what it says. When a spec, a task or a request contradicts the intent,
+> whoever is acting stops and asks the owner instead of choosing alone.
 >
-> O conteúdo abaixo é um **ponto de partida**, montado em 2026-12-22 a partir dos docs do
-> repo, para o owner ajustar. Cada linha diz de onde veio.
+> The content below is a **starting point**, put together on 2026-12-22 from the repo's
+> docs, for the owner to adjust. Each line says where it came from.
 
-## Como usar
+## How to use it
 
-- O owner edita direto, num commit ou PR. A direção nova vale a partir do commit.
-- Linhas curtas; o detalhe fica nos docs apontados.
-- A rubrica de revisão ([`review/RUBRIC.md`](review/RUBRIC.md)) usa este arquivo como
-  referência de visão (V1, V4) e de alinhamento de cada PR (E4).
-- O owner revisa o trabalho enquanto ele anda e corrige o rumo aqui; quem está trabalhando
-  relê este arquivo a cada rodada.
+- The owner edits it directly, in a commit or PR. A new direction holds from that commit.
+- Short lines; the detail lives in the docs linked.
+- The review rubric ([`review/RUBRIC.md`](review/RUBRIC.md)) uses this file as the vision
+  reference (V1, V4) and for each PR's alignment (E4).
+- The owner reviews the work as it goes and corrects course here; whoever is working
+  rereads this file every round.
 
-## Direção
+## Direction
 
-- Um inference engine próprio, em Rust + Metal, para rodar o Qwen4-35B-A3B no Mac (M3 Max,
-  48 GB), documentando cada decisão e aprendizado. *([PLANO_ENGINE](PLANO_ENGINE.md),
-  [visão final](vision/FINAL.md))*
-- Uso real: servir agentes de código locais (`pi`, `opencode`) com contexto longo e prefixo
-  reaproveitado. *([plano de otimização para agente, 2026-12-21](specs/2026-12-21-coding-agent-optimization-plan.md))*
-- Ideia em estudo: separar o engine num repo público, `choro`, com docs educacionais.
-  *([plano do split](specs/2026-12-21-choro-repo-split-and-readme-plan.md), rascunho)*
+- Our own inference engine, in Rust + Metal, to run Qwen4-35B-A3B on the Mac (M3 Max,
+  48 GB), documenting every decision and lesson. *([PLANO_ENGINE](PLANO_ENGINE.md),
+  [final vision](vision/FINAL.md))*
+- Real use: serve local coding agents (`pi`, `opencode`) with long context and a reused
+  prefix. *([agent optimization plan, 2026-12-21](specs/2026-12-21-coding-agent-optimization-plan.md))*
+- Idea under study: split the engine into a public repo, `choro`, with educational docs.
+  *([split plan](specs/2026-12-21-choro-repo-split-and-readme-plan.md), draft)*
 
-## Prioridade agora (decisão do owner, 2026-12-22)
+## Priority now (owner decision, 2026-12-22)
 
-- **As frentes andam em paralelo:** M2b, qwen4 no Colab (backend CUDA) e dogfood do
-  agent-harness no runner avançam ao mesmo tempo.
-- **O M2b é a prioridade 1** ([LH-I001](../intents/2026-12-22-m2b-prod-readiness/INTENT.md)):
-  ela só decide quando as frentes disputam a mesma coisa, como a fila do runner do Mac (um
-  job por vez) ou o mesmo trecho do engine.
-- **Se o engine não deixa trabalhar em paralelo sem conflito, é sinal de que ele precisa
-  ser refatorado**, sem perder performance (medido como em "Como medimos").
+- **The fronts move in parallel:** M2b, Qwen4 on Colab (CUDA backend) and the agent-harness
+  dogfood on the runner advance at the same time.
+- **M2b is priority 1** ([LH-I001](../intents/2026-12-22-m2b-prod-readiness/INTENT.md)):
+  it only decides when the fronts compete for the same thing, such as the Mac runner's
+  queue (one job at a time) or the same part of the engine.
+- **If the engine does not let work go in parallel without conflict, that is a sign it
+  needs refactoring**, without losing performance (measured as in "How we measure").
 
-## Como medimos
+## How we measure
 
-- Decode: ≥ MTPLX no `decode_bench` (meta firme da V1); ≥ 130 tok/s sem thinking é a meta
-  esticada da visão final. *([V1](vision/V1.md), [FINAL](vision/FINAL.md))*
-- Qualidade: paridade contra o oráculo CPU nos tiers T0/T1/T2; mudança com perda passa no
-  KL/top1. *([`CONTRIBUTING.md`](../CONTRIBUTING.md) §2.1 e §2.3)*
-- Tool-calling e grade: não inferioridade na matriz LiveBench. *(V1)*
-- Promoção para padrão só com ganho medido em carga real de agente. *(`CONTRIBUTING.md` §2.2)*
+- Decode: ≥ MTPLX in `decode_bench` (firm V1 target); ≥ 130 tok/s without thinking is the
+  final vision's stretch target. *([V1](vision/V1.md), [FINAL](vision/FINAL.md))*
+- Quality: parity against the CPU oracle in tiers T0/T1/T2; a lossy change passes the
+  KL/top1 check. *([`CONTRIBUTING.md`](../CONTRIBUTING.md) §2.1 and §2.3)*
+- Tool calling and grading: non-inferiority on the LiveBench matrix. *(V1)*
+- A change becomes the default only with a gain measured on real agent load. *(`CONTRIBUTING.md` §2.2)*
 
-## Não-objetivos e invariantes
+## Non-goals and invariants
 
-- Paridade não se negocia; o oráculo (`model`) não é editado por fatias Metal.
+- Parity is not negotiable; the oracle (`model`) is not edited by Metal slices.
   *(`CONTRIBUTING.md` §2.1, [`AGENTS.md`](../AGENTS.md))*
-- O ratchet é do owner. *(`AGENTS.md`, regra 5)*
-- Sem artefatos de benchmark, pesos ou dumps no git. *(`CONTRIBUTING.md` §2.6)*
-- **Segredos e infraestrutura (regra do owner para qualquer repo, mesmo privado,
-  2026-12-22):** nenhuma chave, token ou senha no código nem no histórico do git; nenhum
-  IP (de rede privada ou pública), hostname ou porta de máquina real do homelab nos
-  arquivos nem nos logs dos jobs. `localhost` e `127.0.0.1` com porta ficam de fora, porque
-  não revelam nada da rede. Segredo que vazar é revogado primeiro; reescrever o histórico
-  não apaga as cópias em clones e forks.
-  **Exceção decidida pelo owner (2026-12-22, no chat):** o runner self-hosted grava a
-  linha `Machine name` com o nome real do Mac nos logs dos jobs, que são públicos; fica
-  assim. Vale só para essa linha do runner.
+- The ratchet belongs to the owner. *(`AGENTS.md`, rule 5)*
+- No benchmark artifacts, weights or dumps in git. *(`CONTRIBUTING.md` §2.6)*
+- **Secrets and infrastructure (the owner's rule for every repo, private ones too,
+  2026-12-22):** no key, token or password in the code or in git history; no IP (private
+  or public network), hostname or port of a real homelab machine in the files or in the
+  job logs. `localhost` and `127.0.0.1` with a port are excluded, because they reveal
+  nothing about the network. A leaked secret is revoked first; rewriting history does not
+  remove the copies in clones and forks.
+  **Exception decided by the owner (2026-12-22, in the chat):** the self-hosted runner
+  writes the `Machine name` line with the Mac's real name in the job logs, which are
+  public; it stays that way. It applies only to that runner line.
 
-## Merge (decisão do owner, 2026-12-22)
+## Merge (owner decision, 2026-12-22)
 
-- **PR aberto por Claude** (rotina ou tarefa) entra sozinho quando, no SHA atual: foi
-  revisado com a [rubrica](review/RUBRIC.md), com o comentário no PR, e o veredito não é
-  "Blocked" ("Bloqueado" na rubrica v2); não é rascunho; e nenhum check falha, a não ser um que também falhe no
-  `main`. Vale para qualquer área do repo, kernels e paridade inclusive.
-- **PR aberto pelo owner** recebe só revisão e comentário; quem mergeia é ele.
-- **Pausa:** com `pause: true` no topo deste arquivo, nenhuma rotina faz merge até o owner
-  voltar para `pause: false`.
-- "Aberto por Claude" = commits com autoria ou coautoria de Claude e descrição com a marca
-  do Claude Code (todo PR aparece com a conta do owner no GitHub).
-- Os testes de lib do engine rodam no Mac pelo runner self-hosted (`engine (Mac GPU)`,
-  só para PRs que mexem em `engine/**`), mas os gates de paridade com pack ainda não rodam
-  no CI: um PR de kernel pode entrar sozinho sem eles. Os gates de paridade ficam para o Mac.
+- **A PR opened by Claude** (routine or task) merges by itself when, on the current SHA:
+  it was reviewed with the [rubric](review/RUBRIC.md), with the comment on the PR, and the
+  verdict is not "Blocked" ("Bloqueado" in rubric v2); it is not a draft; and no check
+  fails, except one that also fails on `main`. This holds for any area of the repo, kernels
+  and parity included.
+- **Every PR comes with its artifacts** (owner, 2026-12-22): before a merge, the PR has the
+  `Review` and `Fixes and decisions` artifacts pinned to the reviewed SHA, and a PR that
+  adds or changes a SPEC also has `Intent`. Names and content:
+  [SPEC-H80 §4](https://github.com/EduardoShibukawa/agent-harness/blob/main/docs/apps/hkit/specs/SPEC-H80-pr-intent-result-and-artifacts.md).
+- **A PR opened by the owner** gets only a review and a comment; the owner merges it.
+- **Pause:** with `pause: true` at the top of this file, no routine merges until the owner
+  sets it back to `pause: false`.
+- "Opened by Claude" = commits authored or co-authored by Claude and a description with
+  the Claude Code mark (every PR shows the owner's account on GitHub).
+- The engine's lib tests run on the Mac through the self-hosted runner (`engine (Mac GPU)`,
+  only for PRs that touch `engine/**`), but the parity gates with the pack do not run in
+  CI yet: a kernel PR can merge by itself without them. The parity gates stay on the Mac.
 
-## Em aberto para o owner decidir aqui
+## Open for the owner to decide here
 
-1. **Ordem entre as outras frentes.** O M2b decide as disputas (seção "Prioridade agora");
-   a ordem entre as demais frentes, quando disputarem algo, fica para o owner.
-2. **Kernels sem gate de GPU no CI.** Pela regra acima, um PR de kernel entra sem rodar a
-   paridade. Se quiser, uma linha aqui exige o gate rodado no Mac antes do merge desses PRs.
-3. **O que mais você quer que toda rotina saiba antes de agir.**
+1. **Order between the other fronts.** M2b settles the contests ("Priority now" section);
+   the order between the other fronts, when they compete for something, is the owner's call.
+2. **Kernels without a GPU gate in CI.** Under the rule above, a kernel PR merges without
+   running parity. If you want, a line here can require the gate run on the Mac before
+   those PRs merge.
+3. **What else you want every routine to know before acting.**
