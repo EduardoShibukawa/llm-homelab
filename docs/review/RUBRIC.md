@@ -112,12 +112,13 @@ como regra local.
 
 ### 3.1 Área tocada (antes das notas)
 
-Este repo ainda não tem classificação de risco. Até ter, o comentário diz se o PR toca
-uma destas áreas, que pedem o olho do owner e nunca entram por merge automático:
-kernels e paridade (`engine/crates/gpu/kernels/**`, `gpu/src/k_*`, `gpu/src/harness.rs`),
-oráculo (`engine/crates/model/**`), ratchet (`docs/benchmarks/ratchet.json`), CI
-(`.github/**`) e instruções de agente (`AGENTS.md`, `CLAUDE.md`, `.claude/**`). A lista é
-proposta (seção 6.3), não regra aprovada.
+O comentário diz se o PR toca uma destas áreas: kernels e paridade
+(`engine/crates/gpu/kernels/**`, `gpu/src/k_*`, `gpu/src/harness.rs`), oráculo
+(`engine/crates/model/**`), ratchet (`docs/benchmarks/ratchet.json`), CI (`.github/**`) e
+instruções de agente (`AGENTS.md`, `CLAUDE.md`, `.claude/**`). A área define a profundidade
+da revisão e os gates que o revisor cobra (seção 7). Quem entra sem o owner é o
+[`docs/INTENT.md`](../INTENT.md) que diz (seção Merge): desde 2026-12-22, PR aberto por
+Claude, revisado com esta rubrica e sem veredito "Bloqueado".
 
 ### 3.2 Critérios
 
@@ -181,7 +182,7 @@ barata de compensar.
 - Repo sem CI: PT4 vale pelo comando que o revisor ou o autor rodou, citado.
 - **Pronto para merge**: nota geral ≥ 8, nenhuma dimensão abaixo de 6, CI verde no SHA (ou
   vermelho só por falha que já existe na base, com o teste citado), e
-  o PR não toca área da seção 3.1 sem o owner.
+  o intent permite o caminho de merge pedido.
 - **Ajustar antes**: o resto.
 
 Correção de refatoração feita por agente só entra com teste que prova o comportamento
@@ -257,10 +258,12 @@ um arquivo novo com outra data, para o histórico ficar no git.
 3. **Regra de `#[allow]`.** O `AGENTS.md` do PR #2 proíbe `#[allow]` "para fazer passar"; o
    PR #3 adiciona um `#[allow(clippy::reversed_empty_ranges, reason = ...)]`. Sugiro dizer
    no `AGENTS.md` se `allow` com `reason` é aceito, para a regra não depender de quem lê.
-4. **Classificação de risco.** Não há; a seção 3.1 propõe as áreas que pedem o owner. Sem
-   isso, a rotina de merge automático não tem como separar um PR de doc de um PR de kernel
-   ([OWASP LLM06](https://genai.owasp.org/llmrisk/llm06:2025-excessive-agency/): aprovação
-   humana para ação de alto impacto).
+4. **Merge automático sem gate de GPU (decidido em 2026-12-22).** O owner decidiu que PR
+   aberto por Claude entra sozinho depois desta revisão ([`docs/INTENT.md`](../INTENT.md)).
+   O CI não roda os gates de paridade, então um PR de kernel pode entrar só com fmt,
+   clippy e testes de lib. Sugiro exigir o gate do Mac citado no PR para a área "kernels e
+   paridade" da seção 3.1 ([OWASP LLM06](https://genai.owasp.org/llmrisk/llm06:2025-excessive-agency/):
+   aprovação humana para ação de alto impacto).
 5. **CI obrigatório.** O PR #3 cria o CI, mas o merge só espera o verde se o owner ligar a
    proteção de branch. É configuração do repositório, decisão do owner.
 6. **Doc velho com aviso colado.** `HANDOFF.md` e `engine/ARCHITECTURE.md` (PR #1) ganham um

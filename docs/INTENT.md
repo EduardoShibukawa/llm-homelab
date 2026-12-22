@@ -51,12 +51,22 @@ updated: 2026-12-22
 - O ratchet é do owner. *(`AGENTS.md`, regra 5)*
 - Sem artefatos de benchmark, pesos ou dumps no git. *(`CONTRIBUTING.md` §2.6)*
 
+## Merge (decisão do owner, 2026-12-22)
+
+- **PR aberto por Claude** (rotina ou tarefa) entra sozinho quando, no SHA atual: foi
+  revisado com a [rubrica](review/RUBRIC.md), com o comentário no PR, e o veredito não é
+  "Bloqueado"; não é rascunho; e nenhum check falha, a não ser um que também falhe no
+  `main`. Vale para qualquer área do repo, kernels e paridade inclusive.
+- **PR aberto pelo owner** recebe só revisão e comentário; quem mergeia é ele.
+- "Aberto por Claude" = commits com autoria ou coautoria de Claude e descrição com a marca
+  do Claude Code (todo PR aparece com a conta do owner no GitHub).
+- Este repo ainda não roda os gates de GPU no CI: um PR de kernel pode entrar sozinho com
+  só fmt, clippy e os testes de lib verdes. Os gates de paridade ficam para o Mac.
+
 ## Em aberto para o owner decidir aqui
 
 1. **Prioridade entre frentes.** Hoje há specs abertos para batching e cache (`choro`), UI
    (`palco`), split do repo e backend CUDA (PR #4). Qual vem primeiro?
-2. **Merge automático.** A rotina de revisar, corrigir e mergear combinada em 2026-12-22
-   precisa de uma linha aqui dizendo o que pode entrar sozinho. A
-   [rubrica](review/RUBRIC.md) §3.1 propõe que kernels, oráculo, ratchet, CI e instruções
-   de agente sempre esperem você.
+2. **Kernels sem gate de GPU no CI.** Pela regra acima, um PR de kernel entra sem rodar a
+   paridade. Se quiser, uma linha aqui exige o gate rodado no Mac antes do merge desses PRs.
 3. **O que mais você quer que toda rotina saiba antes de agir.**
