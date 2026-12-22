@@ -1,0 +1,156 @@
+# Spec judge: the pre-check and the codex judge of the SPEC alignment step
+# (agent-harness AH-I006-S01), run on a SPEC of this repo.
+#
+# The scripts and the rubric come from the public agent-harness repo, at
+# `harness_ref`. This repo only supplies the SPEC, its DRAFT and its INTENT, read
+# from the head of an open PR of this repo as data: nothing from the PR runs.
+#
+# Started by hand only, from main (Actions > "Spec judge" > Run workflow), with
+# the PR number and the SPEC path. The judge model runs on NVIDIA's
+# OpenAI-compatible API (base URL and model below, both overridable per run).
+# The key is the OPENAI_API_KEY secret of the `openai-integration` environment
+# (it holds the NVIDIA key, as in agent-harness's Workshop live job); only the
+# judge step sees it.
+#
+# Until AH-I006-S01 delivery 1 (scripts, rubric Part C) is on agent-harness main,
+# this workflow stops at "Check the harness scripts" with an error that says so.
+name: Spec judge
+
+on:
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: "Number of the open PR of this repo that carries the SPEC"
+        required: true
+        type: string
+      spec:
+        description: "SPEC path in that PR, e.g. intents/2026-12-22-m2b-prod-readiness/S05-concurrent-prefill.spec.md"
+        required: true
+        type: string
+      harness_ref:
+        description: "agent-harness ref that supplies the scripts and the rubric"
+        required: false
+        default: main
+        type: string
+      model:
+        description: "Judge model on the OpenAI-compatible API (empty = the pinned default)"
+        required: false
+        default: ""
+        type: string
+      base_url:
+        description: "OpenAI-compatible base URL (empty = NVIDIA's)"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: spec-judge-${{ inputs.pr }}-${{ inputs.spec }}
+  cancel-in-progress: false
+
+env:
+  # Pinned defaults: the judge model on NVIDIA's OpenAI-compatible API (not a
+  # Claude model, so the judge's family differs from the author's) and the
+  # codex version. Same defaults as AH-I006-S01 (agent-harness #78, Scope 5).
+  AH_SPEC_JUDGE_MODEL: openai/gpt-oss-120b
+  AH_SPEC_JUDGE_BASE_URL: https://integrate.api.nvidia.com/v1
+  CODEX_VERSION: 0.179.0
+  BUN_VERSION: 1.4.4
+  GITLEAKS_VERSION: 8.30.1
+
+jobs:
+  judge:
+    name: Spec judge
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: openai-integration
+    steps:
+      - name: Check the inputs and the PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ inputs.pr }}
+          SPEC: ${{ inputs.spec }}
+          MODEL_IN: ${{ inputs.model }}
+          BASE_URL_IN: ${{ inputs.base_url }}
+        run: |
+          set -euo pipefail
+          [[ "$PR" =~ ^[0-9]+$ ]] || { echo "::error::pr must be a number"; exit 1; }
+          if [ -n "$MODEL_IN" ]; then
+            [[ "$MODEL_IN" =~ ^[A-Za-z0-9][A-Za-z0-9._/:-]{0,99}$ ]] || { echo "::error::bad model"; exit 1; }
+            echo "AH_SPEC_JUDGE_MODEL=$MODEL_IN" >> "$GITHUB_ENV"
+          fi
+          if [ -n "$BASE_URL_IN" ]; then
+            [[ "$BASE_URL_IN" =~ ^https://[a-z0-9.-]+(/[A-Za-z0-9._-]+)*/?$ ]] || { echo "::error::base_url must be an https URL"; exit 1; }
+            echo "AH_SPEC_JUDGE_BASE_URL=$BASE_URL_IN" >> "$GITHUB_ENV"
+          fi
+          [[ "$SPEC" =~ ^intents/[0-9]{4}-[0-9]{2}-[0-9]{2}-[a-z0-9-]+/S[0-9]{2}-[a-z0-9-]+\.spec\.md$ ]] \
+            || { echo "::error::spec must be intents/<date>-<slug>/Snn-<slug>.spec.md"; exit 1; }
+          info=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" \
+            --jq '[.state, .head.repo.full_name, .head.sha] | @tsv')
+          read -r state head_repo head_sha <<<"$info"
+          [ "$state" = open ] || { echo "::error::PR #$PR is not open"; exit 1; }
+          [ "$head_repo" = "$GITHUB_REPOSITORY" ] \
+            || { echo "::error::PR #$PR comes from a fork; only PRs of this repo are judged"; exit 1; }
+          echo "HEAD_SHA=$head_sha" >> "$GITHUB_ENV"
+          echo "PR #$PR head $head_sha, SPEC $SPEC"
+
+      - name: Checkout the harness (scripts and rubric)
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: EduardoShibukawa/agent-harness
+          ref: ${{ inputs.harness_ref }}
+          path: harness
+          persist-credentials: false
+
+      - name: Checkout the SPEC (PR head, data only)
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ env.HEAD_SHA }}
+          path: subject
+          persist-credentials: false
+
+      - name: Check the harness scripts
+        env:
+          HARNESS_REF: ${{ inputs.harness_ref }}
+        run: |
+          set -euo pipefail
+          for f in scripts/spec_check.ts scripts/spec_judge.ts docs/review/RUBRIC.md; do
+            if [ ! -f "harness/$f" ]; then
+              echo "::error::harness/$f is missing: AH-I006-S01 delivery 1 is not on agent-harness $HARNESS_REF yet"
+              exit 1
+            fi
+          done
+          grep -q '^| SC10 |' harness/docs/review/RUBRIC.md \
+            || { echo "::error::RUBRIC.md has no Part C (SC1 to SC10)"; exit 1; }
+
+      - name: Install bun, codex and gitleaks (pinned)
+        run: |
+          set -euo pipefail
+          npm install -g "bun@$BUN_VERSION" "@openai/codex@$CODEX_VERSION"
+          GOBIN="$RUNNER_TEMP/bin" go install "github.com/zricethezav/gitleaks/v8@v$GITLEAKS_VERSION"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      - name: Pre-check (no key, fail-closed)
+        working-directory: harness
+        env:
+          SPEC: ${{ inputs.spec }}
+        run: bun scripts/spec_check.ts --root "$GITHUB_WORKSPACE/subject" "$SPEC"
+
+      - name: Judge (codex on the OpenAI-compatible API, read-only sandbox)
+        working-directory: harness
+        env:
+          SPEC: ${{ inputs.spec }}
+          PR: ${{ inputs.pr }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "$OPENAI_API_KEY" ]; then
+            echo "::error::OPENAI_API_KEY is empty. Add the NVIDIA key as OPENAI_API_KEY in the openai-integration environment of this repo (Settings > Environments)."
+            exit 1
+          fi
+          bun scripts/spec_judge.ts --root "$GITHUB_WORKSPACE/subject" "$SPEC" \
+            --pr "$PR" --model "$AH_SPEC_JUDGE_MODEL" --base-url "$AH_SPEC_JUDGE_BASE_URL"
