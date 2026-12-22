@@ -12,7 +12,7 @@ draft: null            # o DRAFT vem quando a S01 trouxer os números
 approval:
   by: null
   at: null
-  spec_commit: null
+  spec_hash: null
   evidence: null
   quote: null
 pr: null

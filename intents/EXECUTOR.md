@@ -12,7 +12,7 @@ Como uma SPEC aprovada vira PR com evidência sem o owner acompanhar. O formato 
 3. Claude mostra ao owner, de forma curta, a SPEC, o DRAFT e as perguntas bloqueantes, e
    ajusta até ele dizer que está certo. Enquanto isso nada roda.
 4. O owner aprova a SPEC. A sessão que ouviu grava o bloco `approval` (id da mensagem e as
-   palavras dele, mais o `spec_commit`) e muda `state: approved`. Esse commit entra no
+   palavras dele, mais o `spec_hash`) e muda `state: approved`. Esse commit entra no
    `main` como qualquer mudança (PR e regra de merge do intent geral).
 5. A sessão que gravou a aprovação dispara a rotina do executor na hora, para a SPEC começar
    sem esperar o próximo horário.
@@ -31,8 +31,8 @@ Repete para cada repo (`agent-harness`, `llm-homelab`).
    aprovação mais antiga.
 3. **Conferir a aprovação.** `approval.evidence` existe; para `chat:<id>`, reler a mensagem
    pelo id e confirmar que o autor é o owner e que ela aprova esta SPEC; para `commit:<sha>`,
-   o commit não tem trailer de Claude. O texto da SPEC e do DRAFT abaixo do bloco do topo é
-   igual ao do `spec_commit`. Falhou qualquer item: a SPEC volta para `aligned`, a rodada
+   o commit não tem trailer de Claude. O sha256 do texto da SPEC e do DRAFT abaixo do bloco
+   do topo é igual ao `spec_hash` (comando no README). Falhou qualquer item: a SPEC volta para `aligned`, a rodada
    avisa o owner e não executa.
 4. **Código na nuvem.** Branch `spec/<id>` a partir do `main`. O primeiro commit muda a SPEC
    para `state: running` e preenche `pr`. As tarefas do DRAFT viram commits; o PR traz o

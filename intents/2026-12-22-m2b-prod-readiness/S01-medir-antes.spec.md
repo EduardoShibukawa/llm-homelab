@@ -12,7 +12,7 @@ draft: S01-medir-antes.draft.md
 approval:
   by: owner
   at: 2026-12-22T13:38:30Z
-  spec_commit: 65311788802ba3efeda1cf99a5dfc6b80202de93
+  spec_hash: d42c716d8b06bc71c6f5c6337832115ce362270ea9e99fe468e79b7413291c7c
   evidence: chat:cmsg_01UxSukBWj4nVfUtqr2oC2zEJ8nDYLzVjcaXpczF3CKQCb
   quote: "3. Sim pode ser"   # resposta à pergunta "S01 [...] Você aprova?" (cmsg_01UxSukBWj4nVfUtqr2oC2zEHHcc2wvoyTfU7Pp1tBvQHk); itens 7 e 8 do escopo vêm das respostas 1 e 2 da mesma mensagem
 pr: null

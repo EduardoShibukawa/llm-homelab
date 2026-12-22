@@ -78,7 +78,7 @@ A aprovação fica no bloco `approval` do topo da SPEC:
 approval:
   by: owner
   at: 2026-12-22T14:05:00Z
-  spec_commit: 1a2b3c4      # commit em que a SPEC e o DRAFT aprovados estão
+  spec_hash: 9f86d0…        # sha256 do texto aprovado da SPEC e do DRAFT
   evidence: chat:cmsg_...   # ou commit:<sha>
   quote: "aprovo S01"
 ```
@@ -89,9 +89,15 @@ approval:
   segue se o autor for o owner e o texto aprovar esta SPEC.
 - **Pelo git** (`evidence: commit:<sha>`): o owner faz ele mesmo o commit que preenche o
   bloco, sem trailer `Co-Authored-By: Claude`.
-- **`spec_commit` trava o conteúdo.** Se o texto da SPEC ou do DRAFT (fora do bloco do topo)
-  mudar depois desse commit, a aprovação cai: a SPEC volta para `aligned` e Claude pede a
-  aprovação de novo, mostrando o que mudou.
+- **`spec_hash` trava o conteúdo.** É o sha256 do texto da SPEC e do DRAFT abaixo do bloco
+  do topo (um hash de conteúdo, e não de commit, para sobreviver a rebase e squash):
+
+  ```
+  python3 -c 'import hashlib,sys;print(hashlib.sha256(b"".join(open(f,"rb").read().split(b"\n---\n",1)[1] for f in sys.argv[1:])).hexdigest())' Snn-x.spec.md Snn-x.draft.md
+  ```
+
+  Se o texto mudar depois da aprovação, o hash não bate e a aprovação cai: a SPEC volta para
+  `aligned` e Claude pede a aprovação de novo, mostrando o que mudou.
 - Aprovar uma SPEC não aprova a seguinte, nem um passo que o intent geral ou o AGENTS.md
   deixa para o owner (dado de fora do repo, gasto, mudança de configuração do repo ou do
   Mac).
