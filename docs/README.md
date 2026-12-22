@@ -4,7 +4,7 @@ title: "Knowledge Base & Architecture Documentation (OKF)"
 type: index
 status: active
 layer: "Catalog by OKF Layers"
-updated: 2026-12-10
+updated: 2026-12-22
 ---
 
 # Knowledge Base & Architecture Documentation (OKF)
@@ -47,7 +47,11 @@ Captures immutable architectural decisions, rationale, rejected options, and con
 | Document | Status | Scope |
 |---|---|---|
 | [ADRs/001-stack-choice.md](ADRs/001-stack-choice.md) | Proposed (Opus 5.5 validated) | Análise de stack base: MTPLX vs. oMLX vs. Strata |
-| [ADRs/002-language-choice.md](ADRs/002-language-choice.md) | Proposed (Spike pendente) | Escolha de linguagem: Zig vs. Rust vs. Python / MLX |
+| [ADRs/002-language-choice.md](ADRs/002-language-choice.md) | Accepted | Escolha de linguagem: Rust (Zig descartado; rota mlx-c como hipótese) |
+| [ADRs/003-rota-gpu-mvp.md](ADRs/003-rota-gpu-mvp.md) | Accepted | Modo CPU de produção e rota GPU para o MVP |
+| [ADRs/004-metal-backend.md](ADRs/004-metal-backend.md) | Accepted | Backend Metal direto em Rust com pack realinhado e no-copy |
+| [ADRs/005-mtp-speculative.md](ADRs/005-mtp-speculative.md) | Accepted | Decodificação especulativa MTP com verify e rollback |
+| [ADRs/006-engine-layered-runtime.md](ADRs/006-engine-layered-runtime.md) | Proposed | Engine como runtime de inferência em camadas |
 
 ---
 
@@ -80,6 +84,20 @@ Detailed implementation designs, interface contracts, and topological models.
 |---|---|---|
 | [specs/SPEC-001-api.md](specs/SPEC-001-api.md) | API Compatibility | Endpoints OpenAI-compatible (`/v1/chat/completions`, `/v1/models`, SSE stream) |
 | [specs/SPEC-002-hybrid-state.md](specs/SPEC-002-hybrid-state.md) | Model Topology | Estrutura de estado híbrido: GDN (30 camadas), QSA (10 camadas), PLE e HC |
+| [specs/SPEC-003-context-long-and-perf.md](specs/SPEC-003-context-long-and-perf.md) | Long Context & Perf | SPEC-003: Contexto Longo (32K) e Performance para Alcançar Velocidade do MTPLX |
+| [specs/2026-12-21-8x8k-admission-proposal.md](specs/2026-12-21-8x8k-admission-proposal.md) | Proposta — 8x8k trava (0-tok wave 181s, queue=10 active=0) | status: sem frontmatter |
+| [specs/2026-12-21-choro-interleaved-prefill-spec.md](specs/2026-12-21-choro-interleaved-prefill-spec.md) | Chunked-Prefill Interleaved no BatchEngine | status: draft |
+| [specs/2026-12-21-choro-observability-self-tuning-spec.md](specs/2026-12-21-choro-observability-self-tuning-spec.md) | Observabilidade, Debug e Auto-ajuste — loop fechado de batch | status: draft |
+| [specs/2026-12-21-choro-radix-prefix-cache-spec.md](specs/2026-12-21-choro-radix-prefix-cache-spec.md) | RadixAttention sobre PrefixCache + paged_kv | status: draft |
+| [specs/2026-12-21-choro-reasoner-grammar-spec.md](specs/2026-12-21-choro-reasoner-grammar-spec.md) | Constrained Decoding Ciente de <think> (reasoner_grammar_backend) | status: draft |
+| [specs/2026-12-21-choro-repo-split-and-readme-plan.md](specs/2026-12-21-choro-repo-split-and-readme-plan.md) | Plano — Split do Repo `choro` & README Open-Source Educacional | status: draft |
+| [specs/2026-12-21-coding-agent-optimization-plan.md](specs/2026-12-21-coding-agent-optimization-plan.md) | Plano & Spec — Otimizações para Agente de Codificação Real (`llm-homelab`) | status: sem frontmatter |
+| [specs/2026-12-21-extensible-engine-refactor-spec.md](specs/2026-12-21-extensible-engine-refactor-spec.md) | Refatoração Extensível do Engine — Modularização, OCP Multi-Hardware & Design Patterns | status: completed |
+| [specs/2026-12-21-gpu-topk-sampling-spec.md](specs/2026-12-21-gpu-topk-sampling-spec.md) | Spec — S8: GPU Top-K Sampling para Decode Especulativo Não-Greedy (`T > 0`) | status: sem frontmatter |
+| [specs/2026-12-21-llmh-dashboard-ui-spec.md](specs/2026-12-21-llmh-dashboard-ui-spec.md) | llm-homelab Dashboard UI — MVP, V1, V2 | status: approved |
+| [specs/2026-12-21-palco-multistack-ab-spec.md](specs/2026-12-21-palco-multistack-ab-spec.md) | Spec/Intent — Palco Multi-stack A/B (TS referência + LiveView + Slint) | status: sem frontmatter |
+| [specs/2026-12-21-palco-ui-judge-rubric.md](specs/2026-12-21-palco-ui-judge-rubric.md) | Rubrica de Judge — Palco UI (por milestone) | status: sem frontmatter |
+| [specs/2026-12-21-palco-ui-v3-spec.md](specs/2026-12-21-palco-ui-v3-spec.md) | Palco UI V3 — dashboard educativa, realtime, orientada a debug | status: draft |
 | [specs/agentsview-improvement-specs.md](specs/agentsview-improvement-specs.md) | Subagent Work Specs | Especificações de implementação modular (SPEC-A9, SPEC-A10, SPEC-A11) |
 
 ---
@@ -103,6 +121,7 @@ Rigorous validation gates, peer review cycles, and factual verification records.
 
 #### Engine Plan Validation Cycles (Opus & Validators)
 Iterative audits validating consistency across PLANO_ENGINE, ADRs, ASRs, PRDs, and Specs:
+- [reviews/2026-12-22-repo-audit.md](reviews/2026-12-22-repo-audit.md) — Auditoria do repositório (notas 0–10 por dimensão, evidências e sugestões)
 - [reviews/2026-12-09-validacao-plano-engine.md](reviews/2026-12-09-validacao-plano-engine.md) — Validação v1
 - [reviews/2026-12-09-validacao-plano-engine-v2.md](reviews/2026-12-09-validacao-plano-engine-v2.md) — Validação v2
 - [reviews/2026-12-09-validacao-plano-engine-v3.md](reviews/2026-12-09-validacao-plano-engine-v3.md) — Validação v3
