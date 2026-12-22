@@ -33,10 +33,11 @@ Os gates de identidade e paridade com o pack (`--ignored`) continuam locais.
 3. Rode o `./config.sh` da página e acrescente o label `llmh-gpu`:
 
    ```
-   ./config.sh --url https://github.com/EduardoShibukawa/llm-homelab --token <TOKEN DA PÁGINA> --labels llmh-gpu
+   ./config.sh --url https://github.com/EduardoShibukawa/llm-homelab --token <TOKEN DA PÁGINA> --name llmh-mac --labels llmh-gpu
    ```
 
-   Aceite o nome e a pasta de trabalho padrão. Os labels `self-hosted`, `macOS` e
+   Use `--name llmh-mac`: sem ele, o runner usa o nome do Mac, que aparece no log de
+   todo job. Aceite a pasta de trabalho padrão. Os labels `self-hosted`, `macOS` e
    `ARM64` entram sozinhos.
 4. Deixe o runner como serviço, para ligar com o login:
 
