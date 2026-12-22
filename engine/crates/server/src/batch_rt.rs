@@ -820,6 +820,23 @@ pub(crate) fn run_batch_wave(
         );
         crate::metrics::RuntimeMetrics::global()
             .set_queue_depth(worker_queued.load(Ordering::Relaxed) as u64);
+        // E1/C: explicit preempt/retract under severe memory pressure (no silent OOM).
+        let preempt_swap_mb = std::env::var("LLMH_PREEMPT_SWAP_MB")
+            .ok().and_then(|s| s.trim().parse::<f64>().ok()).unwrap_or(0.0);
+        if preempt_swap_mb > 0.0 {
+            if let Some(used) = crate::metrics::swap_used_mb_now() {
+                if used >= preempt_swap_mb && active.len() > 1 {
+                    if let Some(victim) = active.pop() {
+                        let _ = victim.job.events.blocking_send(EngineEvent::Error(
+                            admission_backpressure_error_json("preempt_memory_pressure", 2),
+                        ));
+                        crate::metrics::RuntimeMetrics::global().record_preempted();
+                        free_slots.push(victim.slot);
+                        continue;
+                    }
+                }
+            }
+        }
         // Continuously admit waiting text jobs into any free slots.
         while !free_slots.is_empty() {
             // Admission backpressure (flag): avoid 0-tok waves / swap runaway.
