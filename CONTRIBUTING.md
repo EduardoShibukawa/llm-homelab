@@ -5,9 +5,9 @@ Short, indexable checklist for the `engine/` (Rust + Metal) work. The full theor
 [`docs/reference/rust-perf-conventions.md`](docs/reference/rust-perf-conventions.md) before touching code.
 
 This project uses the **Orca worker** model: workers implement slices in a shared directory and **do not commit**
-the coordinator integrates. The repo-root `AGENTS.md` is not versioned (the `.gitignore` is an allowlist); the versioned
-orchestration rules are in [`.claude/skills/llmh-orchestrate/SKILL.md`](.claude/skills/llmh-orchestrate/SKILL.md), and
-crate rules in `engine/crates/gpu/AGENTS.md` and `engine/crates/server/AGENTS.md`.
+the coordinator integrates. The repo-root [`AGENTS.md`](AGENTS.md) has the short rules and map; orchestration details are in
+[`.claude/skills/llmh-orchestrate/SKILL.md`](.claude/skills/llmh-orchestrate/SKILL.md), and crate rules in
+`engine/crates/gpu/AGENTS.md` and `engine/crates/server/AGENTS.md`.
 
 ---
 
