@@ -13,18 +13,21 @@ description: PR verification checklist for llm-homelab — root-cause rule (no m
 ## Mandatory gates
 
 ```bash
+# 1 + 2 in one command, from the repo root: fmt check, cargo check, lib tests, UI
+mise run verify
+
 # 1. Zero warnings, zero errors — non-negotiable
 cargo check --release --workspace --tests
 
-# 2. All lib tests passing
-cargo test --release --workspace --lib -- --skip ignored
+# 2. All lib tests passing (`#[ignore]` pack tests do not run without --ignored)
+cargo test --release --workspace --lib
 
 # 3. Ratchet
 make ratchet
 ```
 
 - `cargo check --release --workspace --tests` must have **0 warnings, 0 errors**.
-- `cargo test --release --workspace --lib -- --skip ignored` — all passing.
+- `cargo test --release --workspace --lib` — all passing.
 - `make ratchet` — `docs/benchmarks/ratchet.json` must **NEVER** be edited without owner decision. New metrics go to `docs/tasks/TASK-003-artifacts/ratchet_pending/<SLICE>.json`.
 
 ## Never

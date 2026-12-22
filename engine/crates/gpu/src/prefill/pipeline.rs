@@ -103,10 +103,14 @@ fn teacher_forced_layer_e7_impl(
         inject: slice_f32(&ws.hc_outputs.inject, 0, rows * 4)?,
     };
     let has_ple = gpu_pack
-        .tensor(&format!("language_model.model.layers.{layer_index}.ple.key_proj.weight"))
+        .tensor(&format!(
+            "language_model.model.layers.{layer_index}.ple.key_proj.weight"
+        ))
         .is_some();
     let is_qsa = gpu_pack
-        .tensor(&format!("language_model.model.layers.{layer_index}.self_attn.q_proj.weight"))
+        .tensor(&format!(
+            "language_model.model.layers.{layer_index}.self_attn.q_proj.weight"
+        ))
         .is_some();
     let attn_hc = HcWeights::try_open(gpu_pack, layer_index, true)?;
     let mlp_hc = HcWeights::try_open(gpu_pack, layer_index, false)?;
@@ -128,7 +132,14 @@ fn teacher_forced_layer_e7_impl(
         k_elem::add_rp(&mut rec, &hyper, &ple_out, &hyper)?;
     }
     let attn_in = if let Some(attn_hc) = attn_hc.as_ref() {
-        hc_read(&mut rec, attn_hc, &hyper, &ws.hc_workspace, &hc_outputs, rows)?;
+        hc_read(
+            &mut rec,
+            attn_hc,
+            &hyper,
+            &ws.hc_workspace,
+            &hc_outputs,
+            rows,
+        )?;
         hc_outputs.mixed.clone()
     } else {
         hyper.clone()
@@ -137,7 +148,10 @@ fn teacher_forced_layer_e7_impl(
         let weights = QsaWeights::open(gpu_pack, layer_index)?;
         let mut block = crate::blk_qsa::BlkQsa::open(ctx, gpu_pack, layer_index, rows)?;
         block.attach_indexer_with_capacity(gpu_pack, &mut arena, rows, top_k, 1)?;
-        let indexer_ws = ws.indexer.as_ref().context("workspace sem scratch do indexer")?;
+        let indexer_ws = ws
+            .indexer
+            .as_ref()
+            .context("workspace sem scratch do indexer")?;
         qsa_layer_sparse(
             &mut rec,
             &weights,
@@ -177,7 +191,16 @@ fn teacher_forced_layer_e7_impl(
         )?;
     }
     if attn_hc.is_some() {
-        hc_write(&mut rec, &hyper, &block_out, &hc_outputs.inject, &hyper, FLAT, HIDDEN_SIZE, 4)?;
+        hc_write(
+            &mut rec,
+            &hyper,
+            &block_out,
+            &hc_outputs.inject,
+            &hyper,
+            FLAT,
+            HIDDEN_SIZE,
+            4,
+        )?;
     } else {
         k_elem::add_rp(&mut rec, &hyper, &block_out, &hyper)?;
     }
@@ -189,7 +212,14 @@ fn teacher_forced_layer_e7_impl(
     let mut rec = Recorder::new(ctx, pipelines);
     rec.begin_step()?;
     let mlp_in = if let Some(mlp_hc) = mlp_hc.as_ref() {
-        hc_read(&mut rec, mlp_hc, &hyper, &ws.hc_workspace, &hc_outputs, rows)?;
+        hc_read(
+            &mut rec,
+            mlp_hc,
+            &hyper,
+            &ws.hc_workspace,
+            &hc_outputs,
+            rows,
+        )?;
         hc_outputs.mixed.clone()
     } else {
         hyper.clone()
@@ -204,14 +234,25 @@ fn teacher_forced_layer_e7_impl(
         rows,
     )?;
     if mlp_hc.is_some() {
-        hc_write(&mut rec, &hyper, &block_out, &hc_outputs.inject, &hyper, FLAT, HIDDEN_SIZE, 4)?;
+        hc_write(
+            &mut rec,
+            &hyper,
+            &block_out,
+            &hc_outputs.inject,
+            &hyper,
+            FLAT,
+            HIDDEN_SIZE,
+            4,
+        )?;
     } else {
         k_elem::add_rp(&mut rec, &hyper, &block_out, &hyper)?;
     }
     rec.commit_and_wait()?;
     let output_own = hyper.as_f32().to_vec();
     let gpu_idx_asc: Vec<u32> = ws.moe_workspace.idx_asc.as_bytes()[..rows * TOP_K * 4]
-        .as_chunks::<4>().0.iter()
+        .as_chunks::<4>()
+        .0
+        .iter()
         .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
         .collect();
 
@@ -221,7 +262,14 @@ fn teacher_forced_layer_e7_impl(
         let mut rec = Recorder::new(ctx, pipelines);
         rec.begin_step()?;
         let mlp_in = if let Some(mlp_hc) = mlp_hc.as_ref() {
-            hc_read(&mut rec, mlp_hc, &hyper, &ws.hc_workspace, &hc_outputs, rows)?;
+            hc_read(
+                &mut rec,
+                mlp_hc,
+                &hyper,
+                &ws.hc_workspace,
+                &hc_outputs,
+                rows,
+            )?;
             hc_outputs.mixed.clone()
         } else {
             hyper.clone()
@@ -237,7 +285,16 @@ fn teacher_forced_layer_e7_impl(
             Some(forced),
         )?;
         if mlp_hc.is_some() {
-            hc_write(&mut rec, &hyper, &block_out, &hc_outputs.inject, &hyper, FLAT, HIDDEN_SIZE, 4)?;
+            hc_write(
+                &mut rec,
+                &hyper,
+                &block_out,
+                &hc_outputs.inject,
+                &hyper,
+                FLAT,
+                HIDDEN_SIZE,
+                4,
+            )?;
         } else {
             k_elem::add_rp(&mut rec, &hyper, &block_out, &hyper)?;
         }
@@ -282,16 +339,28 @@ pub fn idxr_layer_chunked(
     let mut scratch_arena = Arena::new(&ctx.device);
     let mut ws = PrefillWorkspace::new(&mut arena, chunk.min(total))?;
     let has_ple = gpu_pack
-        .tensor(&format!("language_model.model.layers.{layer_index}.ple.key_proj.weight"))
+        .tensor(&format!(
+            "language_model.model.layers.{layer_index}.ple.key_proj.weight"
+        ))
         .is_some();
     let is_qsa = gpu_pack
-        .tensor(&format!("language_model.model.layers.{layer_index}.self_attn.q_proj.weight"))
+        .tensor(&format!(
+            "language_model.model.layers.{layer_index}.self_attn.q_proj.weight"
+        ))
         .is_some();
     let attn_hc = HcWeights::try_open(gpu_pack, layer_index, true)?;
     let mlp_hc = HcWeights::try_open(gpu_pack, layer_index, false)?;
     let moe_w = MoeWeights::open(gpu_pack, layer_index)?;
-    let qsa_w = if is_qsa { Some(QsaWeights::open(gpu_pack, layer_index)?) } else { None };
-    let gdn_w = if is_qsa { None } else { Some(GdnWeights::open(gpu_pack, layer_index)?) };
+    let qsa_w = if is_qsa {
+        Some(QsaWeights::open(gpu_pack, layer_index)?)
+    } else {
+        None
+    };
+    let gdn_w = if is_qsa {
+        None
+    } else {
+        Some(GdnWeights::open(gpu_pack, layer_index)?)
+    };
     let mut cache = if is_qsa {
         Some(k_attn::KvCacheGpu::new(ctx, NUM_KV_HEADS, HEAD_DIM, total)?)
     } else {
@@ -330,7 +399,14 @@ pub fn idxr_layer_chunked(
             k_elem::add_rp(&mut rec, &hyper, &ple_out, &hyper)?;
         }
         let attn_in = if let Some(attn_hc) = attn_hc.as_ref() {
-            hc_read(&mut rec, attn_hc, &hyper, &ws.hc_workspace, &hc_outputs, rows)?;
+            hc_read(
+                &mut rec,
+                attn_hc,
+                &hyper,
+                &ws.hc_workspace,
+                &hc_outputs,
+                rows,
+            )?;
             hc_outputs.mixed.clone()
         } else {
             hyper.clone()
@@ -359,12 +435,28 @@ pub fn idxr_layer_chunked(
             )?;
         }
         if attn_hc.is_some() {
-            hc_write(&mut rec, &hyper, &block_out, &hc_outputs.inject, &hyper, FLAT, HIDDEN_SIZE, 4)?;
+            hc_write(
+                &mut rec,
+                &hyper,
+                &block_out,
+                &hc_outputs.inject,
+                &hyper,
+                FLAT,
+                HIDDEN_SIZE,
+                4,
+            )?;
         } else {
             k_elem::add_rp(&mut rec, &hyper, &block_out, &hyper)?;
         }
         let mlp_in = if let Some(mlp_hc) = mlp_hc.as_ref() {
-            hc_read(&mut rec, mlp_hc, &hyper, &ws.hc_workspace, &hc_outputs, rows)?;
+            hc_read(
+                &mut rec,
+                mlp_hc,
+                &hyper,
+                &ws.hc_workspace,
+                &hc_outputs,
+                rows,
+            )?;
             hc_outputs.mixed.clone()
         } else {
             hyper.clone()
@@ -379,7 +471,16 @@ pub fn idxr_layer_chunked(
             rows,
         )?;
         if mlp_hc.is_some() {
-            hc_write(&mut rec, &hyper, &block_out, &hc_outputs.inject, &hyper, FLAT, HIDDEN_SIZE, 4)?;
+            hc_write(
+                &mut rec,
+                &hyper,
+                &block_out,
+                &hc_outputs.inject,
+                &hyper,
+                FLAT,
+                HIDDEN_SIZE,
+                4,
+            )?;
         } else {
             k_elem::add_rp(&mut rec, &hyper, &block_out, &hyper)?;
         }
@@ -390,7 +491,6 @@ pub fn idxr_layer_chunked(
     }
     Ok(out)
 }
-
 
 /// Prefill em lote avaliando os logits de **todas** as posições (usado pelo
 /// gate P3 da Emenda E1/E7 sobre todas as 156 posições, reutilizando exatamente
@@ -421,8 +521,14 @@ pub fn prefill_batched_all_logits(
     let vocab = top.vocab();
 
     enum LayerAttn {
-        Gdn { weights: GdnWeights, state: GdnStateGpu },
-        Qsa { weights: QsaWeights, cache: k_attn::KvCacheGpu },
+        Gdn {
+            weights: GdnWeights,
+            state: GdnStateGpu,
+        },
+        Qsa {
+            weights: QsaWeights,
+            cache: k_attn::KvCacheGpu,
+        },
     }
     struct LayerEntry {
         has_ple: bool,
@@ -434,10 +540,14 @@ pub fn prefill_batched_all_logits(
     let mut layers = Vec::with_capacity(NUM_LAYERS);
     for layer in 0..NUM_LAYERS {
         let has_ple = gpu_pack
-            .tensor(&format!("language_model.model.layers.{layer}.ple.key_proj.weight"))
+            .tensor(&format!(
+                "language_model.model.layers.{layer}.ple.key_proj.weight"
+            ))
             .is_some();
         let is_qsa = gpu_pack
-            .tensor(&format!("language_model.model.layers.{layer}.self_attn.q_proj.weight"))
+            .tensor(&format!(
+                "language_model.model.layers.{layer}.self_attn.q_proj.weight"
+            ))
             .is_some();
         let attn = if is_qsa {
             LayerAttn::Qsa {
@@ -471,7 +581,15 @@ pub fn prefill_batched_all_logits(
 
     let mut rec = Recorder::new(ctx, pipelines);
     rec.begin_step()?;
-    k_elem::embed_rows(&mut rec, &embed_w, &embed_s, &embed_b, &tokens, &embedded, HIDDEN_SIZE)?;
+    k_elem::embed_rows(
+        &mut rec,
+        &embed_w,
+        &embed_s,
+        &embed_b,
+        &tokens,
+        &embedded,
+        HIDDEN_SIZE,
+    )?;
     k_elem::tile_embed(&mut rec, &embedded, &hyper, HIDDEN_SIZE, 4)?;
     for (layer_index, layer) in layers.iter_mut().enumerate() {
         if layer.has_ple {
@@ -527,7 +645,16 @@ pub fn prefill_batched_all_logits(
             }
         }
         if layer.attn_hc.is_some() {
-            hc_write(&mut rec, &hyper, &block_out, &hc_outputs.inject, &hyper, FLAT, HIDDEN_SIZE, 4)?;
+            hc_write(
+                &mut rec,
+                &hyper,
+                &block_out,
+                &hc_outputs.inject,
+                &hyper,
+                FLAT,
+                HIDDEN_SIZE,
+                4,
+            )?;
         } else {
             k_elem::add_rp(&mut rec, &hyper, &block_out, &hyper)?;
         }
@@ -554,7 +681,16 @@ pub fn prefill_batched_all_logits(
             rows,
         )?;
         if layer.mlp_hc.is_some() {
-            hc_write(&mut rec, &hyper, &block_out, &hc_outputs.inject, &hyper, FLAT, HIDDEN_SIZE, 4)?;
+            hc_write(
+                &mut rec,
+                &hyper,
+                &block_out,
+                &hc_outputs.inject,
+                &hyper,
+                FLAT,
+                HIDDEN_SIZE,
+                4,
+            )?;
         } else {
             k_elem::add_rp(&mut rec, &hyper, &block_out, &hyper)?;
         }
@@ -584,7 +720,14 @@ pub fn prefill_batched_all_logits(
         let mut rec = Recorder::new(ctx, pipelines);
         rec.begin_step()?;
         if take >= vl {
-            qmm_project(&mut rec, top.lm_head(), &x_slice, &workspace.qmm_partials, &y_slice, take)?;
+            qmm_project(
+                &mut rec,
+                top.lm_head(),
+                &x_slice,
+                &workspace.qmm_partials,
+                &y_slice,
+                take,
+            )?;
         } else {
             top.logits(&mut rec, &x_slice, &y_slice, take)?;
         }

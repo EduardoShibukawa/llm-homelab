@@ -9,8 +9,11 @@ anyhow.workspace = true
 thiserror.workspace = true
 libc = "0.2"
 memmap2 = "0.9"
+
+[target.'cfg(target_os = "macos")'.dependencies]
 objc2 = { version = "0.6", features = ["alloc"] }
 objc2-foundation = "0.3"
 objc2-metal = { version = "0.3", features = ["MTLCommandEncoder", "MTLComputeCommandEncoder", "MTLBlitCommandEncoder", "MTLCommandBuffer", "MTLDevice", "MTLCommandQueue", "MTLLibrary", "MTLComputePipeline", "MTLBuffer", "MTLResource", "MTLResidencySet", "MTLAllocation", "MTLFunctionConstantValues", "MTLDataType", "MTLEvent"] }
+
 [lints]
 workspace = true

@@ -39,12 +39,12 @@ use backend::{MetalContext, Recorder};
 use model::qsa::{HEAD_DIM, HIDDEN_SIZE, NUM_HEADS, NUM_KV_HEADS};
 
 use crate::arena::{Arena, BufView};
-use crate::k_attn::{
-    self, DEFAULT_KV_CAP, KvCacheGpu, QSA_HEADS, QSA_HEAD_DIM, QSA_KV_HEADS,
-    QSA_Q_STREAM, TwoPassScratch, UnfusedArgs, split_q_gate, qsa_output_gate,
-    rope_partial, sdpa, sdpa_unfused, sub_f32,
-};
 use crate::k_attn::KvCacheInt8;
+use crate::k_attn::{
+    self, DEFAULT_KV_CAP, KvCacheGpu, QSA_HEAD_DIM, QSA_HEADS, QSA_KV_HEADS, QSA_Q_STREAM,
+    TwoPassScratch, UnfusedArgs, qsa_output_gate, rope_partial, sdpa, sdpa_unfused, split_q_gate,
+    sub_f32,
+};
 use crate::k_elem::{RMS_NORM_EPS as NORM_EPS, rms_norm_row};
 use crate::k_qmv::Qmat;
 use crate::pack::GpuPack;
@@ -97,12 +97,7 @@ pub struct IndexerRefs<'a> {
 impl BlkQsa {
     /// Abre a camada `layer` (0-based, `layer_types = full_attention`) com um
     /// cache de `kv_cap` tokens.
-    pub fn open(
-        ctx: &MetalContext,
-        pack: &GpuPack,
-        layer: usize,
-        kv_cap: usize,
-    ) -> Result<Self> {
+    pub fn open(ctx: &MetalContext, pack: &GpuPack, layer: usize, kv_cap: usize) -> Result<Self> {
         let prefix = format!("language_model.model.layers.{layer}.self_attn");
         let q_proj = Qmat::open(pack, &format!("{prefix}.q_proj"), GROUP_SIZE)
             .with_context(|| format!("{prefix}: q_proj"))?;
@@ -187,7 +182,11 @@ impl BlkQsa {
         top_k: usize,
         rows_capacity: usize,
     ) -> Result<()> {
-        ensure!(self.indexer.is_none(), "{}: indexer já anexado", self.prefix);
+        ensure!(
+            self.indexer.is_none(),
+            "{}: indexer já anexado",
+            self.prefix
+        );
         let dims = crate::k_index::IndexDims::default();
         let weights = crate::k_index::IndexerWeights::open(pack, self.layer, GROUP_SIZE)
             .with_context(|| format!("{}: indexer", self.prefix))?;
@@ -488,9 +487,7 @@ impl BlkQsa {
 
         // Tabelas de RoPE das posições `pos0..pos0+rows`: o host calcula (como
         // o MLX), o kernel só aplica — daí o bit a bit com o oráculo.
-        let tables = k_attn::rope_tables_rows(
-            &(pos0..pos0 + rows).collect::<Vec<usize>>(),
-        );
+        let tables = k_attn::rope_tables_rows(&(pos0..pos0 + rows).collect::<Vec<usize>>());
         let mut tables_view = sub_f32(&ws.rope_tables, rows * k_attn::QSA_ROTARY_DIM)?;
         tables_view.fill_f32(&tables);
 
@@ -516,9 +513,23 @@ impl BlkQsa {
         split_q_gate(rec, &q_projected, &q_raw, &gate, QSA_HEADS)?;
 
         // 3. normas por cabeça (V3) e RoPE parcial (V7), fora do stream do gate.
-        rms_norm_row(rec, &q_raw, Some(&self.q_norm), &q_normed, QSA_HEAD_DIM, NORM_EPS)?;
+        rms_norm_row(
+            rec,
+            &q_raw,
+            Some(&self.q_norm),
+            &q_normed,
+            QSA_HEAD_DIM,
+            NORM_EPS,
+        )?;
         rope_partial(rec, &q_normed, &q_post, &tables_view, QSA_HEADS)?;
-        rms_norm_row(rec, &k_raw, Some(&self.k_norm), &k_normed, QSA_HEAD_DIM, NORM_EPS)?;
+        rms_norm_row(
+            rec,
+            &k_raw,
+            Some(&self.k_norm),
+            &k_normed,
+            QSA_HEAD_DIM,
+            NORM_EPS,
+        )?;
         rope_partial(rec, &k_normed, &k_post, &tables_view, QSA_KV_HEADS)?;
 
         // 4. cache de KV (append contíguo, BF16; dual-write int8 quando ativo).
@@ -668,7 +679,11 @@ impl AttnMode {
     /// Despacho do `scaled_dot_product_attention` do MLX com gqa = 8:
     /// vetorial só para `q_len * gqa <= 32`, isto é, q_len <= 4.
     pub fn for_rows(rows: usize) -> Self {
-        if rows <= 4 { Self::Fused } else { Self::Unfused }
+        if rows <= 4 {
+            Self::Fused
+        } else {
+            Self::Unfused
+        }
     }
 }
 
@@ -694,14 +709,17 @@ fn norm_tensor(pack: &GpuPack, name: &str) -> Result<crate::pack::GpuTensor> {
         loader::DType::F32 => {
             use objc2_metal::{MTLBuffer as _, MTLDevice as _, MTLResource as _};
             let ptr = tensor.buffer().contents().as_ptr() as *const f32;
-            let src = unsafe { std::slice::from_raw_parts(ptr.add(tensor.offset / 4), tensor.elements()) };
+            let src = unsafe {
+                std::slice::from_raw_parts(ptr.add(tensor.offset / 4), tensor.elements())
+            };
             let mut out: Vec<u16> = Vec::with_capacity(src.len());
             for &v in src {
                 let bits = v.to_bits();
                 out.push(((bits + 0x7fff + ((bits >> 16) & 1)) >> 16) as u16);
             }
             let device = tensor.buffer().device();
-            let bytes: &[u8] = unsafe { std::slice::from_raw_parts(out.as_ptr() as *const u8, out.len() * 2) };
+            let bytes: &[u8] =
+                unsafe { std::slice::from_raw_parts(out.as_ptr() as *const u8, out.len() * 2) };
             let buf = unsafe {
                 use objc2_metal::MTLResourceOptions;
                 device.newBufferWithBytes_length_options(
@@ -709,8 +727,20 @@ fn norm_tensor(pack: &GpuPack, name: &str) -> Result<crate::pack::GpuTensor> {
                     bytes.len(),
                     MTLResourceOptions::StorageModeShared,
                 )
-            }.ok_or_else(|| anyhow::anyhow!("alloc bf16 norm {name}"))?;
-            Ok(crate::pack::GpuTensor { shape: vec![HEAD_DIM], dtype: loader::DType::BF16, ..crate::pack::GpuTensor::detached(name.to_string(), "synthetic".to_string(), buf, 0, vec![], loader::DType::BF16) })
+            }
+            .ok_or_else(|| anyhow::anyhow!("alloc bf16 norm {name}"))?;
+            Ok(crate::pack::GpuTensor {
+                shape: vec![HEAD_DIM],
+                dtype: loader::DType::BF16,
+                ..crate::pack::GpuTensor::detached(
+                    name.to_string(),
+                    "synthetic".to_string(),
+                    buf,
+                    0,
+                    vec![],
+                    loader::DType::BF16,
+                )
+            })
         }
         other => anyhow::bail!("{name}: dtype {:?} não suportado para norm", other),
     }
@@ -785,9 +815,7 @@ impl QsaWorkspace {
             k_post: arena.alloc_f32(capacity * kv_width)?,
             v: arena.alloc_f32(capacity * kv_width)?,
             attended: arena.alloc_f32(capacity * q_width)?,
-            rope_tables: arena.alloc_f32(
-                capacity * k_attn::QSA_ROTARY_DIM,
-            )?,
+            rope_tables: arena.alloc_f32(capacity * k_attn::QSA_ROTARY_DIM)?,
             two_pass: TwoPassScratch::new(arena, scratch_rows.min(capacity), QSA_HEADS)?,
         })
     }

@@ -14,12 +14,12 @@
 
 use std::path::{Path, PathBuf};
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result, bail};
 use harness_io::metrics::{cosine, max_abs, rel_l2};
 use harness_io::npy::{read_npy_f32, read_npy_i64};
 use loader::Pack;
 use model::moe_block::{
-    normalize_weights, select_topk, softmax_row, MoeWeights, NUM_EXPERTS, TOP_K,
+    MoeWeights, NUM_EXPERTS, TOP_K, normalize_weights, select_topk, softmax_row,
 };
 use model::precision::Precision;
 use serde_json::json;

@@ -61,15 +61,27 @@ fn gdn_stages_against_mlx() -> Result<()> {
             let x = load("x")?;
             let rows = x.len() / 2048;
             println!("== {tag} layer {layer} rows={rows}");
-            for (name, proj) in [("qkv", "in_proj_qkv"), ("z", "in_proj_z"), ("b", "in_proj_b"), ("a", "in_proj_a")] {
+            for (name, proj) in [
+                ("qkv", "in_proj_qkv"),
+                ("z", "in_proj_z"),
+                ("b", "in_proj_b"),
+                ("a", "in_proj_a"),
+            ] {
                 let mat = qk::QMat::from_pack(&pack, &format!("{prefix}.{proj}"))?;
-                report(&format!("proj {name}"), &load(name)?, &qk::forward(&mat, &x, rows));
+                report(
+                    &format!("proj {name}"),
+                    &load(name)?,
+                    &qk::forward(&mat, &x, rows),
+                );
             }
             let conv_w = bf16_tensor(&pack, &format!("{prefix}.conv1d.weight"))?;
             let mut state = vec![0.0f32; 3 * 8192];
             let conv = st::conv1d(&load("qkv")?, rows, &conv_w, &mut state);
             report("conv1d", &load("conv")?, &conv);
-            let silu: Vec<f32> = load("conv")?.iter().map(|&v| model::mlx_emu::emu::silu_bf16(v)).collect();
+            let silu: Vec<f32> = load("conv")?
+                .iter()
+                .map(|&v| model::mlx_emu::emu::silu_bf16(v))
+                .collect();
             report("conv silu", &load("conv_silu")?, &silu);
             let (q_l2, q, k, v) = st::split_l2norm(&load("conv_silu")?, rows);
             report("q l2norm", &load("q_l2")?, &q_l2);
@@ -86,7 +98,14 @@ fn gdn_stages_against_mlx() -> Result<()> {
             report("g (compute_g)", &load("g")?, &g);
             report("beta", &load("beta")?, &beta);
             let mut rec = vec![0.0f32; 32 * 128 * 128];
-            let y = st::recurrence(&load("q")?, &load("k")?, &load("v")?, &load("g")?, &load("beta")?, &mut rec);
+            let y = st::recurrence(
+                &load("q")?,
+                &load("k")?,
+                &load("v")?,
+                &load("g")?,
+                &load("beta")?,
+                &mut rec,
+            );
             report("recurrence y", &load("y")?, &y);
             report("recurrence state", &load("state")?, &rec);
             let norm_w = bf16_tensor(&pack, &format!("{prefix}.norm.weight"))?;
@@ -95,7 +114,11 @@ fn gdn_stages_against_mlx() -> Result<()> {
             let gated = st::sigmoid_gate(&load("normed")?, &load("z")?);
             report("sigmoid gate", &load("gated")?, &gated);
             let out = qk::QMat::from_pack(&pack, &format!("{prefix}.out_proj"))?;
-            report("out_proj", &load("out")?, &qk::forward(&out, &load("gated")?, rows));
+            report(
+                "out_proj",
+                &load("out")?,
+                &qk::forward(&out, &load("gated")?, rows),
+            );
         }
     }
     Ok(())

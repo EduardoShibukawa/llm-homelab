@@ -19,6 +19,7 @@
 //!
 //! Prompt: `LLMH_IDXL_PROMPT` (nome em bench/decode_bench/prompts ou caminho
 //! absoluto; padrão `decode_1k`).
+#![cfg(target_os = "macos")]
 
 use std::collections::{BTreeSet, HashMap};
 use std::fs;
@@ -267,26 +268,32 @@ fn encode_qwen4_chat_prompt(
     Ok(ids)
 }
 
-
-
-
-
-
 fn load_prompt_path(spec: &str) -> Result<(String, Vec<u32>)> {
     let pack = pack_path()?;
     let ranks = load_tiktoken_ranks(&pack.join("tiktoken.model"))?;
     let (label, path) = if spec.starts_with('/') {
-        (spec.rsplit('/').next().unwrap_or(spec).to_string(), PathBuf::from(spec))
+        (
+            spec.rsplit('/').next().unwrap_or(spec).to_string(),
+            PathBuf::from(spec),
+        )
     } else {
-        (spec.to_string(), repo_root().join(format!("bench/decode_bench/prompts/{spec}.txt")))
+        (
+            spec.to_string(),
+            repo_root().join(format!("bench/decode_bench/prompts/{spec}.txt")),
+        )
     };
     let text = fs::read_to_string(&path).with_context(|| format!("read {}", path.display()))?;
-    Ok((label, encode_qwen4_chat_prompt(text.trim_end(), "off", &ranks)?))
+    Ok((
+        label,
+        encode_qwen4_chat_prompt(text.trim_end(), "off", &ranks)?,
+    ))
 }
 
-
 fn env_usize(name: &str, default: usize) -> usize {
-    std::env::var(name).ok().and_then(|v| v.parse().ok()).unwrap_or(default)
+    std::env::var(name)
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(default)
 }
 
 fn indexer_on() {
@@ -297,7 +304,10 @@ fn indexer_on() {
 }
 
 fn unix_ms() -> f64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs_f64() * 1e3).unwrap_or(0.0)
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs_f64() * 1e3)
+        .unwrap_or(0.0)
 }
 
 fn argmax(logits: &[f32]) -> u32 {
@@ -346,7 +356,8 @@ fn decode_series() -> Result<()> {
     let secs = env_usize("LLMH_IDXL_SECS", 300) as u64;
     let seq = env_usize("LLMH_IDXL_SEQ", 384);
     let gap_us = env_usize("LLMH_IDXL_GAP_US", 0) as u64;
-    let out = std::env::var("LLMH_IDXL_OUT").unwrap_or_else(|_| format!("/tmp/idxl/decode-{gap_us}.csv"));
+    let out =
+        std::env::var("LLMH_IDXL_OUT").unwrap_or_else(|_| format!("/tmp/idxl/decode-{gap_us}.csv"));
     let prompt_spec = std::env::var("LLMH_IDXL_PROMPT").unwrap_or_else(|_| "decode_1k".into());
     let (label, prompt) = load_prompt_path(&prompt_spec)?;
     let mut engine = SpecMetalEngine::open(pack_path()?, 2)?;
@@ -393,7 +404,10 @@ fn spec_series() -> Result<()> {
     let (label, prompt) = load_prompt_path(&prompt_spec)?;
     let mut engine = SpecMetalEngine::open(pack_path()?, 2)?;
     let mut csv = fs::File::create(&out).with_context(|| format!("create {out}"))?;
-    writeln!(csv, "unix_ms,seq,step,emitted,depth_drafted,verify_gpu_ms,draft_gpu_ms,verify_ms,draft_ms,wall_ms")?;
+    writeln!(
+        csv,
+        "unix_ms,seq,step,emitted,depth_drafted,verify_gpu_ms,draft_gpu_ms,verify_ms,draft_ms,wall_ms"
+    )?;
     let t_end = Instant::now() + Duration::from_secs(secs);
     let (mut vg, mut dg) = (Vec::new(), Vec::new());
     let mut seq_i = 0usize;
@@ -413,7 +427,8 @@ fn spec_series() -> Result<()> {
             let wall = t0.elapsed().as_secs_f64() * 1e3;
             ensure!(!toks.is_empty(), "spec_step vazio");
             let s = engine.stats();
-            let drafted: usize = s.drafted_by_depth.iter().sum::<usize>() - before.drafted_by_depth.iter().sum::<usize>();
+            let drafted: usize = s.drafted_by_depth.iter().sum::<usize>()
+                - before.drafted_by_depth.iter().sum::<usize>();
             let v = (s.verify_gpu_s - before.verify_gpu_s) * 1e3;
             let d = (s.draft_gpu_s - before.draft_gpu_s) * 1e3;
             writeln!(

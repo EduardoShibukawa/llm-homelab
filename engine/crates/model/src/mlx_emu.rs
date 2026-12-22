@@ -3,11 +3,11 @@
 //! Receita autoritativa: `docs/reference/mlx-0.32.2-quantized-dispatch.md`.
 //! Os testes `tests/*bf16emu*.rs` comparam cada kernel com o MLX real.
 
-use anyhow::{bail, ensure, Context, Result};
+use anyhow::{Context, Result, bail, ensure};
 use loader::{DType, Pack};
 use rayon::prelude::*;
 
-use crate::precision::{round_bf16, rp, Precision};
+use crate::precision::{Precision, round_bf16, rp};
 
 /// Exact emulation of the MLX 0.32.2 Metal quantized-matmul kernels
 /// (`quantized_matmul`, `gather_qmm`) for the M3 Max (`applegpu_g15s`),
@@ -108,7 +108,9 @@ pub mod qk {
                 "{base}: packed width {kpacked} is not 4- or 8-bit for input {input}"
             );
             let bits = if kpacked * 32 == input * 4 { 4 } else { 8 };
-            Self::from_parts(weight, scales, biases, out, kpacked, groups, group_size, bits, base)
+            Self::from_parts(
+                weight, scales, biases, out, kpacked, groups, group_size, bits, base,
+            )
         }
 
         /// Open expert `expert` of a 3-D `[experts, out, kpacked]` tensor.
@@ -123,7 +125,10 @@ pub mod qk {
                 scales_meta.shape
             );
             let experts = weight_meta.shape[0];
-            ensure!(expert < experts, "{base}: expert {expert} is outside 0..{experts}");
+            ensure!(
+                expert < experts,
+                "{base}: expert {expert} is outside 0..{experts}"
+            );
             let out = weight_meta.shape[1];
             let kpacked = weight_meta.shape[2];
             let groups = scales_meta.shape[2];
@@ -157,11 +162,11 @@ pub mod qk {
             } else if kpacked * 32 == input * 8 {
                 8
             } else {
-                bail!(
-                    "{base}: expert packed width {kpacked} is not 4- or 8-bit for input {input}"
-                );
+                bail!("{base}: expert packed width {kpacked} is not 4- or 8-bit for input {input}");
             };
-            Self::from_parts(weight, scales, biases, out, kpacked, groups, group_size, bits, base)
+            Self::from_parts(
+                weight, scales, biases, out, kpacked, groups, group_size, bits, base,
+            )
         }
 
         fn from_parts(
@@ -260,7 +265,9 @@ pub mod qk {
         #[inline]
         fn weight_bf16(&self, row: usize, column: usize) -> f32 {
             let group = column / self.group_size;
-            round_bf16(self.q_at(row, column) * self.scale_at(row, group) + self.bias_at(row, group))
+            round_bf16(
+                self.q_at(row, column) * self.scale_at(row, group) + self.bias_at(row, group),
+            )
         }
 
         /// `scale * q + bias` in plain f32 (qmv_wide path, never rounded).
@@ -469,14 +476,9 @@ pub mod qk {
         let mut rounded = x.to_vec();
         rp(&mut rounded, Precision::Bf16Emu);
         let limit = batch_limit(input, out);
-        let fast = out % 8 == 0
-            && input % (if mat.bits == 4 { 512 } else { 256 }) == 0;
+        let fast = out % 8 == 0 && input % (if mat.bits == 4 { 512 } else { 256 }) == 0;
         let values_per_thread = if fast {
-            if mat.bits == 4 {
-                16
-            } else {
-                8
-            }
+            if mat.bits == 4 { 16 } else { 8 }
         } else if mat.bits == 4 {
             8
         } else {
@@ -486,21 +488,18 @@ pub mod qk {
             let split_k = choose_split_k(rows, out, input, mat.group_size);
             let partition = input / split_k;
             let mut columns = vec![0.0f32; out * rows];
-            columns
-                .par_chunks_mut(rows)
-                .enumerate()
-                .for_each_init(
-                    || Vec::with_capacity(input),
-                    |decoded, (output_row, column)| {
-                        // The BF16 weight row is decoded once and reused for
-                        // every batch element, like the MLX threadgroup tile.
-                        mat.decode_row_bf16(output_row, decoded);
-                        for (input_row, value) in column.iter_mut().enumerate() {
-                            let x = &rounded[input_row * input..(input_row + 1) * input];
-                            *value = qmm_decoded(decoded, x, partition);
-                        }
-                    },
-                );
+            columns.par_chunks_mut(rows).enumerate().for_each_init(
+                || Vec::with_capacity(input),
+                |decoded, (output_row, column)| {
+                    // The BF16 weight row is decoded once and reused for
+                    // every batch element, like the MLX threadgroup tile.
+                    mat.decode_row_bf16(output_row, decoded);
+                    for (input_row, value) in column.iter_mut().enumerate() {
+                        let x = &rounded[input_row * input..(input_row + 1) * input];
+                        *value = qmm_decoded(decoded, x, partition);
+                    }
+                },
+            );
             columns_to_rows(columns, rows, out)
         } else if rows == 1 {
             let mut output = vec![0.0f32; out];
@@ -513,19 +512,16 @@ pub mod qk {
             output
         } else {
             let mut columns = vec![0.0f32; out * rows];
-            columns
-                .par_chunks_mut(rows)
-                .enumerate()
-                .for_each_init(
-                    || Vec::with_capacity(input),
-                    |decoded, (output_row, column)| {
-                        mat.decode_row_f32(output_row, decoded);
-                        for (input_row, value) in column.iter_mut().enumerate() {
-                            let x = &rounded[input_row * input..(input_row + 1) * input];
-                            *value = qmv_wide_decoded(decoded, x, mat.group_size, mat.groups);
-                        }
-                    },
-                );
+            columns.par_chunks_mut(rows).enumerate().for_each_init(
+                || Vec::with_capacity(input),
+                |decoded, (output_row, column)| {
+                    mat.decode_row_f32(output_row, decoded);
+                    for (input_row, value) in column.iter_mut().enumerate() {
+                        let x = &rounded[input_row * input..(input_row + 1) * input];
+                        *value = qmv_wide_decoded(decoded, x, mat.group_size, mat.groups);
+                    }
+                },
+            );
             columns_to_rows(columns, rows, out)
         }
     }
@@ -548,46 +544,38 @@ pub mod qk {
         assert_eq!(x.len(), rows * input, "qk::gather input length mismatch");
         let mut rounded = x.to_vec();
         rp(&mut rounded, Precision::Bf16Emu);
-        let use_rhs = total_pairs >= 64
-            && total_pairs / num_experts >= 4;
+        let use_rhs = total_pairs >= 64 && total_pairs / num_experts >= 4;
         let fast = out % 8 == 0 && input % (if mat.bits == 4 { 512 } else { 256 }) == 0;
         let values_per_thread = if fast {
-            if mat.bits == 4 {
-                16
-            } else {
-                8
-            }
+            if mat.bits == 4 { 16 } else { 8 }
         } else if mat.bits == 4 {
             8
         } else {
             4
         };
         let mut columns = vec![0.0f32; out * rows];
-        columns
-            .par_chunks_mut(rows)
-            .enumerate()
-            .for_each_init(
-                || Vec::with_capacity(input),
-                |decoded, (output_row, column)| {
-                    if use_rhs {
-                        // gather_qmm_rhs: one BF16 weight row per output row,
-                        // sequential f32 accumulation, a single BF16 store.
-                        mat.decode_row_bf16(output_row, decoded);
-                    }
-                    for (input_row, value) in column.iter_mut().enumerate() {
-                        let x = &rounded[input_row * input..(input_row + 1) * input];
-                        *value = if use_rhs {
-                            let mut accumulator = 0.0f32;
-                            for column in 0..input {
-                                accumulator += decoded[column] * x[column];
-                            }
-                            round_bf16(accumulator)
-                        } else {
-                            qmv_row(mat, output_row, x, values_per_thread)
-                        };
-                    }
-                },
-            );
+        columns.par_chunks_mut(rows).enumerate().for_each_init(
+            || Vec::with_capacity(input),
+            |decoded, (output_row, column)| {
+                if use_rhs {
+                    // gather_qmm_rhs: one BF16 weight row per output row,
+                    // sequential f32 accumulation, a single BF16 store.
+                    mat.decode_row_bf16(output_row, decoded);
+                }
+                for (input_row, value) in column.iter_mut().enumerate() {
+                    let x = &rounded[input_row * input..(input_row + 1) * input];
+                    *value = if use_rhs {
+                        let mut accumulator = 0.0f32;
+                        for column in 0..input {
+                            accumulator += decoded[column] * x[column];
+                        }
+                        round_bf16(accumulator)
+                    } else {
+                        qmv_row(mat, output_row, x, values_per_thread)
+                    };
+                }
+            },
+        );
         columns_to_rows(columns, rows, out)
     }
 
@@ -628,12 +616,7 @@ pub mod emu {
     /// weight applied after the normalization, matching `GroupedRMSNorm`
     /// (`mx.fast.rms_norm(grouped, None, eps) * weight`) and `q_norm`/`k_norm`
     /// (`mx.fast.rms_norm(x, weight, eps)`).
-    pub fn rms_norm_row(
-        x: &[f32],
-        weight: Option<&[f32]>,
-        group: usize,
-        eps: f32,
-    ) -> Vec<f32> {
+    pub fn rms_norm_row(x: &[f32], weight: Option<&[f32]>, group: usize, eps: f32) -> Vec<f32> {
         debug_assert_eq!(x.len(), group);
         // `rms_single_row` (axis <= 4096): 4 contiguous values per thread
         // accumulated with a contracted FMA, `simd_sum` per simdgroup, a
@@ -673,12 +656,7 @@ pub mod emu {
 
     /// Grouped RMSNorm over contiguous groups of `group` features, with the
     /// full-width `weight` applied afterwards (HC norms and the top mixer).
-    pub fn grouped_rms_norm(
-        x: &[f32],
-        weight: &[f32],
-        group: usize,
-        eps: f32,
-    ) -> Vec<f32> {
+    pub fn grouped_rms_norm(x: &[f32], weight: &[f32], group: usize, eps: f32) -> Vec<f32> {
         debug_assert_eq!(x.len(), weight.len());
         debug_assert_eq!(x.len() % group, 0);
         let mut output = Vec::with_capacity(x.len());
@@ -759,7 +737,10 @@ pub mod emu {
     /// `expf` (see the receipt for the measured floor).
     pub fn softmax_precise_row(row: &[f32]) -> Vec<f32> {
         const N_READS: usize = 4;
-        let max = row.iter().copied().fold(f32::MIN, |a, b| if a < b { b } else { a });
+        let max = row
+            .iter()
+            .copied()
+            .fold(f32::MIN, |a, b| if a < b { b } else { a });
         let exps: Vec<f32> = row.iter().map(|&v| fast_exp(v - max)).collect();
         let threads = row.len().div_ceil(N_READS);
         let simdgroups = threads.div_ceil(32);
@@ -894,8 +875,16 @@ pub mod dense {
             let (file, meta) = pack
                 .tensor(&name)
                 .with_context(|| format!("missing tensor {name}"))?;
-            ensure!(meta.dtype == DType::BF16, "{name} must be BF16, got {:?}", meta.dtype);
-            ensure!(meta.shape.len() == 2, "{name} must be 2-D, got {:?}", meta.shape);
+            ensure!(
+                meta.dtype == DType::BF16,
+                "{name} must be BF16, got {:?}",
+                meta.dtype
+            );
+            ensure!(
+                meta.shape.len() == 2,
+                "{name} must be 2-D, got {:?}",
+                meta.shape
+            );
             let weight = file.view_bytes(&name)?;
             Self::from_bytes(weight, meta.shape[0], meta.shape[1])
         }
@@ -1026,41 +1015,42 @@ pub mod dense {
         assert_eq!(x.len(), rows * input, "dense matmul input length mismatch");
         let kernel = dense_kernel(rows, out, input);
         let mut columns = vec![0.0f32; out * rows];
-        columns
-            .par_chunks_mut(rows)
-            .enumerate()
-            .for_each_init(
-                || Vec::with_capacity(input),
-                |decoded, (n, column)| {
-                    mat.row(n, decoded);
-                    for (m, value) in column.iter_mut().enumerate() {
-                        let xr = &x[m * input..(m + 1) * input];
-                        *value = match kernel {
-                            DenseKernel::SplitK {
-                                partitions,
-                                partition,
-                            } => {
-                                let mut total = 0.0f32;
-                                for p in 0..partitions {
-                                    let start = p * partition;
-                                    let end = if p + 1 == partitions { input } else { start + partition };
-                                    let mut acc = 0.0f32;
-                                    for i in start..end {
-                                        acc += xr[i] * decoded[i];
-                                    }
-                                    total += acc;
+        columns.par_chunks_mut(rows).enumerate().for_each_init(
+            || Vec::with_capacity(input),
+            |decoded, (n, column)| {
+                mat.row(n, decoded);
+                for (m, value) in column.iter_mut().enumerate() {
+                    let xr = &x[m * input..(m + 1) * input];
+                    *value = match kernel {
+                        DenseKernel::SplitK {
+                            partitions,
+                            partition,
+                        } => {
+                            let mut total = 0.0f32;
+                            for p in 0..partitions {
+                                let start = p * partition;
+                                let end = if p + 1 == partitions {
+                                    input
+                                } else {
+                                    start + partition
+                                };
+                                let mut acc = 0.0f32;
+                                for i in start..end {
+                                    acc += xr[i] * decoded[i];
                                 }
-                                round_bf16(total)
+                                total += acc;
                             }
-                            DenseKernel::Steel => round_bf16(steel_dot(decoded, xr)),
-                            DenseKernel::Gemv => round_bf16(gemv_dot(decoded, xr, out)),
-                            // Provisional (2 <= rows <= 15, not used by the
-                            // S5a prompts): sequential f32 dot.
-                            DenseKernel::GemvWide => round_bf16(steel_dot(decoded, xr)),
-                        };
-                    }
-                },
-            );
+                            round_bf16(total)
+                        }
+                        DenseKernel::Steel => round_bf16(steel_dot(decoded, xr)),
+                        DenseKernel::Gemv => round_bf16(gemv_dot(decoded, xr, out)),
+                        // Provisional (2 <= rows <= 15, not used by the
+                        // S5a prompts): sequential f32 dot.
+                        DenseKernel::GemvWide => round_bf16(steel_dot(decoded, xr)),
+                    };
+                }
+            },
+        );
         if rows == 1 {
             return columns;
         }
@@ -1085,7 +1075,11 @@ pub mod attn {
     /// Steel GEMM dot (`K % 16` tail first, then the aligned prefix),
     /// f32 accumulation.
     #[inline]
-    pub fn steel_dot_strided(len: usize, a: impl Fn(usize) -> f32, b: impl Fn(usize) -> f32) -> f32 {
+    pub fn steel_dot_strided(
+        len: usize,
+        a: impl Fn(usize) -> f32,
+        b: impl Fn(usize) -> f32,
+    ) -> f32 {
         let aligned = len - len % 16;
         let mut acc = 0.0f32;
         for i in aligned..len {
@@ -1130,17 +1124,35 @@ pub mod attn {
 
 #[cfg(test)]
 mod tests {
-    use super::dense::{dense_kernel, DenseKernel};
+    use super::dense::{DenseKernel, dense_kernel};
     use super::emu;
 
     #[test]
     fn dense_dispatch_matches_mlx_for_the_model_shapes() {
         assert_eq!(dense_kernel(1, 256, 8192), DenseKernel::Gemv);
         assert_eq!(dense_kernel(12, 256, 8192), DenseKernel::GemvWide);
-        assert_eq!(dense_kernel(23, 256, 8192), DenseKernel::SplitK { partitions: 32, partition: 256 });
-        assert_eq!(dense_kernel(156, 256, 8192), DenseKernel::SplitK { partitions: 16, partition: 512 });
+        assert_eq!(
+            dense_kernel(23, 256, 8192),
+            DenseKernel::SplitK {
+                partitions: 32,
+                partition: 256
+            }
+        );
+        assert_eq!(
+            dense_kernel(156, 256, 8192),
+            DenseKernel::SplitK {
+                partitions: 16,
+                partition: 512
+            }
+        );
         assert_eq!(dense_kernel(23, 8192, 256), DenseKernel::Steel);
-        assert_eq!(dense_kernel(23, 2048, 2048), DenseKernel::SplitK { partitions: 2, partition: 1024 });
+        assert_eq!(
+            dense_kernel(23, 2048, 2048),
+            DenseKernel::SplitK {
+                partitions: 2,
+                partition: 1024
+            }
+        );
     }
 
     #[test]

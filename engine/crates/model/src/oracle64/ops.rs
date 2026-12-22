@@ -1,4 +1,4 @@
-use anyhow::{ensure, Result};
+use anyhow::{Result, ensure};
 
 #[inline]
 pub fn sigmoid(x: f64) -> f64 {

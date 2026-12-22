@@ -14,6 +14,7 @@
 //!   `Recorder::new_concurrent` (overlapping independent dispatches) and with
 //!   serial baseline. Target M3/M1 >= 0.9; partial value recorded if V11b
 //!   (bf16 activations) is still needed to close the gap.
+#![cfg(target_os = "macos")]
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -326,7 +327,11 @@ fn real_q4_chain(pack: &GpuPack) -> Result<Vec<Qmat>> {
             Qmat::open(pack, &base, group_size).ok()
         })
         .collect();
-    ensure!(chain.len() >= 30, "E3 chain has only {} matrices", chain.len());
+    ensure!(
+        chain.len() >= 30,
+        "E3 chain has only {} matrices",
+        chain.len()
+    );
     Ok(chain)
 }
 
@@ -347,7 +352,9 @@ fn chain_once(
         }
     }
     recorder.commit_and_wait()?;
-    recorder.gpu_seconds().context("E3 chain missing GPU timestamps")
+    recorder
+        .gpu_seconds()
+        .context("E3 chain missing GPU timestamps")
 }
 
 fn measure_e3_chain(
@@ -391,7 +398,10 @@ fn measure_e3_chain(
         .iter()
         .map(|mat| bytes_per_dispatch(mat, 3) as u64)
         .sum();
-    let base_bytes: u64 = chain.iter().map(|mat| mat.bytes_per_dispatch() as u64).sum();
+    let base_bytes: u64 = chain
+        .iter()
+        .map(|mat| mat.bytes_per_dispatch() as u64)
+        .sum();
 
     for _ in 0..E3_WARMUP {
         chain_once(&mut wide_recorder, &chain, &x_view, &wide_y_a, 3, true)?;
@@ -498,7 +508,10 @@ fn run_bit_exact_parity() -> Result<CompareArtifact> {
         &p1_legacy,
         &p1_plan_conc,
     );
-    ensure!(row_p1_ser.pass, "P1 PlanSerial diverged from V9: {row_p1_ser:?}");
+    ensure!(
+        row_p1_ser.pass,
+        "P1 PlanSerial diverged from V9: {row_p1_ser:?}"
+    );
     ensure!(
         row_p1_conc.pass,
         "P1 PlanConcurrent diverged from V9: {row_p1_conc:?}"
@@ -732,9 +745,18 @@ fn run_parent() -> Result<()> {
     let wall_ms = median(runs.iter().map(|r| r.v11a_concurrent.wall_ms_per_token))?;
     let gpu_ms = median(runs.iter().map(|r| r.v11a_concurrent.gpu_ms_per_token))?;
     let gpu_idle_ms = median(runs.iter().map(|r| r.v11a_concurrent.gpu_idle_ms_per_token))?;
-    let encode_cpu_ms = median(runs.iter().map(|r| r.v11a_concurrent.encode_cpu_ms_per_token))?;
-    let encode_only_ms = median(runs.iter().map(|r| r.v11a_concurrent.encode_only_ms_per_token))?;
-    let host_prep_ms = median(runs.iter().map(|r| r.v11a_concurrent.host_prep_ms_per_token))?;
+    let encode_cpu_ms = median(
+        runs.iter()
+            .map(|r| r.v11a_concurrent.encode_cpu_ms_per_token),
+    )?;
+    let encode_only_ms = median(
+        runs.iter()
+            .map(|r| r.v11a_concurrent.encode_only_ms_per_token),
+    )?;
+    let host_prep_ms = median(
+        runs.iter()
+            .map(|r| r.v11a_concurrent.host_prep_ms_per_token),
+    )?;
     let encode_us_per_dispatch = median(
         runs.iter()
             .map(|r| r.v11a_concurrent.encode_us_per_dispatch),

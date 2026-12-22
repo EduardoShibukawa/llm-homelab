@@ -86,7 +86,13 @@ impl ContextCap {
             }
         };
         let requested = match cap {
-            None | Some("") => if indexer { KERNEL_CONTEXT_LIMIT } else { SERVER_CONTEXT_LIMIT },
+            None | Some("") => {
+                if indexer {
+                    KERNEL_CONTEXT_LIMIT
+                } else {
+                    SERVER_CONTEXT_LIMIT
+                }
+            }
             Some(raw) => {
                 let value: usize = raw
                     .trim()
@@ -346,7 +352,11 @@ impl EngineSlot {
         }
     }
 
-    pub(crate) fn batch_import_snapshot(&mut self, slot: usize, snap: &dyn std::any::Any) -> Result<()> {
+    pub(crate) fn batch_import_snapshot(
+        &mut self,
+        slot: usize,
+        snap: &dyn std::any::Any,
+    ) -> Result<()> {
         match self {
             Self::Plain(e) => e.batch_import_snapshot(slot, snap),
             Self::Spec(e) => e.spec_batch_import_snapshot(slot, snap),
@@ -360,21 +370,32 @@ impl EngineSlot {
         }
     }
 
-    pub(crate) fn batch_export_snapshot(&self, slot: usize) -> Option<Box<dyn std::any::Any + Send>> {
+    pub(crate) fn batch_export_snapshot(
+        &self,
+        slot: usize,
+    ) -> Option<Box<dyn std::any::Any + Send>> {
         match self {
             Self::Plain(e) => e.batch_export_snapshot(slot),
             Self::Spec(e) => e.spec_batch_export_snapshot(slot),
         }
     }
 
-    pub(crate) fn batch_step_logits(&mut self, slot_ids: &[u32], token_ids: &[u32]) -> Result<Vec<Vec<f32>>> {
+    pub(crate) fn batch_step_logits(
+        &mut self,
+        slot_ids: &[u32],
+        token_ids: &[u32],
+    ) -> Result<Vec<Vec<f32>>> {
         match self {
             Self::Plain(e) => e.batch_step_logits(slot_ids, token_ids),
             Self::Spec(e) => e.spec_batch_step_logits(slot_ids, token_ids),
         }
     }
 
-    pub(crate) fn batch_step_argmax(&mut self, slot_ids: &[u32], token_ids: &[u32]) -> Result<Vec<u32>> {
+    pub(crate) fn batch_step_argmax(
+        &mut self,
+        slot_ids: &[u32],
+        token_ids: &[u32],
+    ) -> Result<Vec<u32>> {
         match self {
             Self::Plain(e) => e.batch_step_argmax(slot_ids, token_ids),
             Self::Spec(e) => e.spec_batch_step_argmax(slot_ids, token_ids),
@@ -777,7 +798,10 @@ impl EngineHandle {
         }
         let mut request = request;
         if request.max_tokens > available {
-            eprintln!("aviso: max_tokens={} clamped to {} (prompt={}, context_limit={})", request.max_tokens, available, prompt_tokens, self.context_limit);
+            eprintln!(
+                "aviso: max_tokens={} clamped to {} (prompt={}, context_limit={})",
+                request.max_tokens, available, prompt_tokens, self.context_limit
+            );
             request.max_tokens = available;
         }
         // Validate at admission so client errors remain HTTP 400 rather than
@@ -884,7 +908,11 @@ pub(crate) fn emit_token(
     let bytes = request.codec.decode_token(token)?;
     let text = detok.push(&bytes)?.unwrap_or_default();
     let sent = events
-        .blocking_send(EngineEvent::Token(GeneratedToken { id: token, text, logprob }))
+        .blocking_send(EngineEvent::Token(GeneratedToken {
+            id: token,
+            text,
+            logprob,
+        }))
         .map_err(|_| anyhow!("stream receiver disconnected"));
     host_prof::add_since(host_prof::SRV_EMIT, started);
     sent
@@ -922,11 +950,8 @@ fn generate(
         prefix_cache.clear();
         engine.reset();
         let prefill_started = std::time::Instant::now();
-        let l = engine.prefill_vision(
-            &request.prompt_ids,
-            vision.image_token_id,
-            &vision.embeds,
-        )?;
+        let l =
+            engine.prefill_vision(&request.prompt_ids, vision.image_token_id, &vision.embeds)?;
         let prefill_ms = prefill_started.elapsed().as_secs_f64() * 1000.0;
         eprintln!(
             "ttft_prof: vision_prefill_ms={:.2} prompt_tokens={}",
@@ -936,7 +961,12 @@ fn generate(
         crate::metrics::RuntimeMetrics::global().record_prefill_ms(prefill_ms);
         (l, 0)
     } else {
-        prefill_with_cache(engine, &request.prompt_ids, request.prefix_checkpoint_len, prefix_cache)?
+        prefill_with_cache(
+            engine,
+            &request.prompt_ids,
+            request.prefix_checkpoint_len,
+            prefix_cache,
+        )?
     };
     let cached_tokens = cached_tokens.min(request.prompt_ids.len());
     let prompt_tokens: Vec<usize> = request
@@ -1015,7 +1045,12 @@ fn generate_spec(
         request.prefix_checkpoint_len
     );
 
-    let (logits, cached_tokens) = match try_spec_prefix_cache_hit(engine, &request.prompt_ids, prefix_cache, policy_cache)? {
+    let (logits, cached_tokens) = match try_spec_prefix_cache_hit(
+        engine,
+        &request.prompt_ids,
+        prefix_cache,
+        policy_cache,
+    )? {
         Some((l, cached_tokens)) => (l, cached_tokens),
         None => {
             engine.reset();
@@ -1026,10 +1061,10 @@ fn generate_spec(
                     &request.prompt_ids,
                     request.prefix_checkpoint_len,
                     prefix_cache,
-                )
-            {
+                ) {
                 let sys_logits = engine.prefill(&request.prompt_ids[..cp_len])?;
-                if let Some((snapshot, byte_size, has_kv)) = capture_spec_snapshot(engine, prefix_cache)
+                if let Some((snapshot, byte_size, has_kv)) =
+                    capture_spec_snapshot(engine, prefix_cache)
                     && has_kv
                 {
                     prefix_cache.store_after_reset(PrefixCacheSlot {
@@ -1051,10 +1086,16 @@ fn generate_spec(
                 engine.prefill(&request.prompt_ids)?
             };
             let prefill_ms = prefill_started.elapsed().as_secs_f64() * 1000.0;
-            eprintln!("ttft_prof: prefill_ms={:.2} prompt_tokens={}", prefill_ms, request.prompt_ids.len());
+            eprintln!(
+                "ttft_prof: prefill_ms={:.2} prompt_tokens={}",
+                prefill_ms,
+                request.prompt_ids.len()
+            );
             crate::metrics::RuntimeMetrics::global().record_prefill_ms(prefill_ms);
             if policy_cache == PrefixCachePolicy::Exact {
-                if let Some((snapshot, byte_size, has_kv)) = capture_spec_snapshot(engine, prefix_cache) {
+                if let Some((snapshot, byte_size, has_kv)) =
+                    capture_spec_snapshot(engine, prefix_cache)
+                {
                     prefix_cache.store_after_reset(PrefixCacheSlot {
                         prompt_ids: request.prompt_ids.clone(),
                         logits: l.clone(),
@@ -1215,7 +1256,10 @@ mod context_cap_tests {
             "mensagem precisa dizer o que ligar: {error}"
         );
         let error = ContextCap::parse(Some("8192"), Some("0")).expect_err("desligado recusa");
-        assert!(error.contains("LLMH_QSA_INDEXER=1"), "mensagem clara: {error}");
+        assert!(
+            error.contains("LLMH_QSA_INDEXER=1"),
+            "mensagem clara: {error}"
+        );
     }
 
     #[test]
@@ -1233,9 +1277,19 @@ mod context_cap_tests {
                 .effective_limit(KERNEL_CONTEXT_LIMIT * 2),
             KERNEL_CONTEXT_LIMIT
         );
-        assert_eq!(ContextCap::parse(Some("1024"), Some("1")).unwrap().effective_limit(65_536), 1024);
+        assert_eq!(
+            ContextCap::parse(Some("1024"), Some("1"))
+                .unwrap()
+                .effective_limit(65_536),
+            1024
+        );
         // O motor também limita: o menor vence.
-        assert_eq!(ContextCap::parse(Some("1024"), None).unwrap().effective_limit(512), 512);
+        assert_eq!(
+            ContextCap::parse(Some("1024"), None)
+                .unwrap()
+                .effective_limit(512),
+            512
+        );
     }
 
     #[test]
@@ -1260,8 +1314,12 @@ mod context_cap_tests {
             logits[(id as usize) % 7] = 10.0;
             Ok(logits)
         }
-        fn vocab(&self) -> usize { 8 }
-        fn max_context(&self) -> usize { 64 }
+        fn vocab(&self) -> usize {
+            8
+        }
+        fn max_context(&self) -> usize {
+            64
+        }
     }
 
     struct EchoCodec;
@@ -1298,7 +1356,9 @@ mod context_cap_tests {
                 logprobs: false,
                 top_logprobs: 0,
             };
-            let rx = handle.try_generate(req).expect("queued request should be accepted");
+            let rx = handle
+                .try_generate(req)
+                .expect("queued request should be accepted");
             rxs.push((i, rx));
         }
         for (i, mut rx) in rxs {
@@ -1310,7 +1370,11 @@ mod context_cap_tests {
             }
             let ids = got.expect("request must finish");
             let expected = (i + 1) % 7;
-            assert_eq!(ids, vec![expected, expected], "agent {i} output must match its prompt");
+            assert_eq!(
+                ids,
+                vec![expected, expected],
+                "agent {i} output must match its prompt"
+            );
         }
     }
 }

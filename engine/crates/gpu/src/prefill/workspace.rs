@@ -175,7 +175,10 @@ pub fn workspace_capacity(rows: usize) -> usize {
 
 impl PrefillWorkspace {
     pub fn new(arena: &mut Arena, capacity: usize) -> Result<Self> {
-        ensure!(capacity >= MIN_BATCH_ROWS, "prefill: capacity mínima {MIN_BATCH_ROWS}");
+        ensure!(
+            capacity >= MIN_BATCH_ROWS,
+            "prefill: capacity mínima {MIN_BATCH_ROWS}"
+        );
         Ok(Self {
             capacity,
             tokens: arena.alloc(capacity, ElementType::U32)?,

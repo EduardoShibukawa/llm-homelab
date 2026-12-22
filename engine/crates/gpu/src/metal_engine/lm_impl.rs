@@ -12,11 +12,11 @@ impl MetalEngine {
         &self,
         num_slots: usize,
         cap_tokens: usize,
-    ) -> Result<(crate::batch_engine::BatchEngine, crate::batch_engine::BatchSlotPool)> {
-        let ple_layer_id = self
-            .layers
-            .iter()
-            .position(|l| l.ple.is_some());
+    ) -> Result<(
+        crate::batch_engine::BatchEngine,
+        crate::batch_engine::BatchSlotPool,
+    )> {
+        let ple_layer_id = self.layers.iter().position(|l| l.ple.is_some());
         let engine = crate::batch_engine::BatchEngine::open(
             MetalContext::new()?,
             &self.gpu_pack,
@@ -113,10 +113,17 @@ impl LmEngine for MetalEngine {
         let mut num_gdn_layers = 0usize;
         let mut num_qsa_layers = 0usize;
         for layer in 0..num_layers {
-            let is_gdn = self.gpu_pack
-                .tensor(&format!("language_model.model.layers.{layer}.linear_attn.in_proj_qkv.weight"))
+            let is_gdn = self
+                .gpu_pack
+                .tensor(&format!(
+                    "language_model.model.layers.{layer}.linear_attn.in_proj_qkv.weight"
+                ))
                 .is_some();
-            if is_gdn { num_gdn_layers += 1; } else { num_qsa_layers += 1; }
+            if is_gdn {
+                num_gdn_layers += 1;
+            } else {
+                num_qsa_layers += 1;
+            }
         }
         let paged_kv_enabled = crate::paged_kv::paged_kv_enabled();
         let kv_dtype_int8 = crate::config::kv_dtype() == crate::config::KvDtype::Int8;
@@ -125,14 +132,22 @@ impl LmEngine for MetalEngine {
         // Spec: keep cap if it fits; else reduce slots (min 1) keeping cap; else clamp cap down (slots min 1).
         let mut chosen: Option<(usize, usize)> = None; // (cap, slots)
         let mut caps_desc: Vec<usize> = supported.to_vec();
-        caps_desc.sort_unstable_by(|a,b| b.cmp(a));
+        caps_desc.sort_unstable_by(|a, b| b.cmp(a));
         // First try requested cap (or largest <= requested) with decreasing slots.
         for &cap in &caps_desc {
-            if cap > cap_tokens { continue; }
+            if cap > cap_tokens {
+                continue;
+            }
             let mut s = num_slots;
             loop {
                 let est = crate::batch_engine::BatchSlotPool::estimate_memory_bytes(
-                    s, cap, num_gdn_layers, num_qsa_layers, ple_layer_id.is_some(), paged_kv_enabled, kv_dtype_int8,
+                    s,
+                    cap,
+                    num_gdn_layers,
+                    num_qsa_layers,
+                    ple_layer_id.is_some(),
+                    paged_kv_enabled,
+                    kv_dtype_int8,
                 )?;
                 if est <= budget {
                     chosen = Some((cap, s));
@@ -140,20 +155,37 @@ impl LmEngine for MetalEngine {
                 }
                 eprintln!(
                     "batch_rt: cap_budget_reject cap={} est_mb={:.1} budget_mb={:.1} slots={} gdn={} qsa={} paged={} int8={}",
-                    cap, est as f64/(1024.0*1024.0), budget as f64/(1024.0*1024.0),
-                    s, num_gdn_layers, num_qsa_layers, paged_kv_enabled, kv_dtype_int8
+                    cap,
+                    est as f64 / (1024.0 * 1024.0),
+                    budget as f64 / (1024.0 * 1024.0),
+                    s,
+                    num_gdn_layers,
+                    num_qsa_layers,
+                    paged_kv_enabled,
+                    kv_dtype_int8
                 );
-                if s <= 1 { break; }
+                if s <= 1 {
+                    break;
+                }
                 s -= 1;
             }
-            if chosen.is_some() { break; }
+            if chosen.is_some() {
+                break;
+            }
         }
         let (cap, slots_eff) = chosen.ok_or_else(|| anyhow::anyhow!(
             "no supported batch cap fits budget (requested_cap={cap_tokens} budget_mb={:.1} supported_caps={:?})",
             budget as f64/(1024.0*1024.0), supported
         ))?;
         if cap != cap_tokens || slots_eff != num_slots {
-            eprintln!("batch_rt: cap_clamped_by_budget requested_cap={} effective_cap={} requested_slots={} effective_slots={} budget_mb={:.1}", cap_tokens, cap, num_slots, slots_eff, budget as f64/(1024.0*1024.0));
+            eprintln!(
+                "batch_rt: cap_clamped_by_budget requested_cap={} effective_cap={} requested_slots={} effective_slots={} budget_mb={:.1}",
+                cap_tokens,
+                cap,
+                num_slots,
+                slots_eff,
+                budget as f64 / (1024.0 * 1024.0)
+            );
         }
         let (be, pool) = self.open_batch_engine(slots_eff, cap)?;
         let kernel_variant = match (
@@ -266,8 +298,7 @@ impl LmEngine for MetalEngine {
         // stops drafting until the slot's own generated tokens repeat a
         // >= `BATCH_SPEC_MIN_MATCH` suffix (`reset_slot` is a clean follow-up).
         if self.batch_spec_state.is_none() {
-            self.batch_spec_state =
-                Some(crate::batch_spec::BatchSpecState::new(pool.num_slots));
+            self.batch_spec_state = Some(crate::batch_spec::BatchSpecState::new(pool.num_slots));
         }
         let pre_pos: Vec<u32> = slot_ids
             .iter()

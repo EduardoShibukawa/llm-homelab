@@ -303,9 +303,10 @@ fn insert_at<V>(
     } else {
         let new_rem = &rem[common..];
         let new_key: Box<[u32]> = first_block(new_rem).into();
-        split
-            .children
-            .insert(new_key, RadixNode::leaf(new_rem.to_vec(), value, bytes, tick));
+        split.children.insert(
+            new_key,
+            RadixNode::leaf(new_rem.to_vec(), value, bytes, tick),
+        );
         (true, 0)
     };
 
@@ -322,7 +323,9 @@ fn find_lru_leaf<V>(
         path.push(key.clone());
         if child.children.is_empty() {
             if child.value.is_some()
-                && best.as_ref().is_none_or(|(tick, _)| child.last_used < *tick)
+                && best
+                    .as_ref()
+                    .is_none_or(|(tick, _)| child.last_used < *tick)
             {
                 *best = Some((child.last_used, path.clone()));
             }
@@ -333,10 +336,7 @@ fn find_lru_leaf<V>(
     }
 }
 
-fn remove_leaf_and_compact<V>(
-    node: &mut RadixNode<V>,
-    path: &[Box<[u32]>],
-) -> Option<(V, usize)> {
+fn remove_leaf_and_compact<V>(node: &mut RadixNode<V>, path: &[Box<[u32]>]) -> Option<(V, usize)> {
     let (head, tail) = path.split_first()?;
     if tail.is_empty() {
         let child = node.children.remove(head)?;

@@ -8,6 +8,7 @@ members = [
   "crates/tokenizer",
   "crates/harness_io",
   "crates/server",
+  "crates/cuda",
 ]
 
 [workspace.package]

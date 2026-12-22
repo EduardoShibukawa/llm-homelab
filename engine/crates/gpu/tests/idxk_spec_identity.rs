@@ -14,6 +14,7 @@
 //! `spec_step_decomposition`: tok/s de parede e ms/passo decompostos
 //! (draft parede/GPU, verify parede/GPU, aceite, commit) com a configuração
 //! de produção (adaptativo), `LLMH_IDXK_REPS` repetições por prompt.
+#![cfg(target_os = "macos")]
 
 use std::collections::{BTreeSet, HashMap};
 use std::fs;
@@ -260,21 +261,25 @@ fn encode_qwen4_chat_prompt(
     Ok(ids)
 }
 
-
-
-
-
-
 fn load_prompt_path(spec: &str) -> Result<(String, Vec<u32>)> {
     let pack = pack_path()?;
     let ranks = load_tiktoken_ranks(&pack.join("tiktoken.model"))?;
     let (label, path) = if spec.starts_with('/') {
-        (spec.rsplit('/').next().unwrap_or(spec).to_string(), PathBuf::from(spec))
+        (
+            spec.rsplit('/').next().unwrap_or(spec).to_string(),
+            PathBuf::from(spec),
+        )
     } else {
-        (spec.to_string(), repo_root().join(format!("bench/decode_bench/prompts/{spec}.txt")))
+        (
+            spec.to_string(),
+            repo_root().join(format!("bench/decode_bench/prompts/{spec}.txt")),
+        )
     };
     let text = fs::read_to_string(&path).with_context(|| format!("read {}", path.display()))?;
-    Ok((label, encode_qwen4_chat_prompt(text.trim_end(), "off", &ranks)?))
+    Ok((
+        label,
+        encode_qwen4_chat_prompt(text.trim_end(), "off", &ranks)?,
+    ))
 }
 
 /// Decode especulativo por profundidade: tok/s de parede in-process, aceite
@@ -316,7 +321,9 @@ fn generate(
 
 fn prompts() -> Vec<String> {
     std::env::var("LLMH_IDXK_PROMPTS")
-        .unwrap_or_else(|_| "decode_1k,/tmp/idxk/idxj-p1k-nonce.txt,/tmp/idxk/idxj-code1k.txt".into())
+        .unwrap_or_else(|_| {
+            "decode_1k,/tmp/idxk/idxj-p1k-nonce.txt,/tmp/idxk/idxj-code1k.txt".into()
+        })
         .split(',')
         .filter(|s| !s.is_empty())
         .map(str::to_string)
@@ -324,7 +331,10 @@ fn prompts() -> Vec<String> {
 }
 
 fn env_usize(name: &str, default: usize) -> usize {
-    std::env::var(name).ok().and_then(|v| v.parse().ok()).unwrap_or(default)
+    std::env::var(name)
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(default)
 }
 
 fn indexer_on() {
@@ -458,7 +468,11 @@ fn spec_step_decomposition() -> Result<()> {
                 ms(s.accept_host_s),
                 ms(s.commit_rollback_s),
                 ms(s.mtp_update_history_s),
-                step - ms(s.draft_s) - ms(s.verify_s) - ms(s.accept_host_s) - ms(s.commit_rollback_s) - ms(s.mtp_update_history_s),
+                step - ms(s.draft_s)
+                    - ms(s.verify_s)
+                    - ms(s.accept_host_s)
+                    - ms(s.commit_rollback_s)
+                    - ms(s.mtp_update_history_s),
                 step / s.tokens_per_step(),
                 step - ms(s.draft_gpu_s) - ms(s.verify_gpu_s),
             );

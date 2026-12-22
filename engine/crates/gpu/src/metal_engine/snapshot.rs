@@ -112,7 +112,10 @@ impl PrefixSnapshot {
     pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
         let mut r = Reader::new(bytes);
         let magic = r.take(PREFIX_SNAPSHOT_MAGIC.len())?;
-        ensure!(magic == PREFIX_SNAPSHOT_MAGIC, "bad prefix snapshot magic header");
+        ensure!(
+            magic == PREFIX_SNAPSHOT_MAGIC,
+            "bad prefix snapshot magic header"
+        );
         let version = r.u32()?;
         ensure!(
             version == PREFIX_SNAPSHOT_VERSION,
@@ -385,7 +388,11 @@ impl MetalEngine {
         for (layer, item) in self.layers.iter().enumerate() {
             match &item.attention {
                 Attention::Gdn { state, .. } => {
-                    gdn.push((layer, state.conv.as_f32().to_vec(), state.rec.as_f32().to_vec()));
+                    gdn.push((
+                        layer,
+                        state.conv.as_f32().to_vec(),
+                        state.rec.as_f32().to_vec(),
+                    ));
                 }
                 Attention::Qsa(block) => {
                     let len = block.cache().len();
@@ -403,7 +410,11 @@ impl MetalEngine {
                 }
             }
             if let Some(p) = &item.ple {
-                ple.push((layer, p.conv_state().as_f32().to_vec(), authoritative_ple_history));
+                ple.push((
+                    layer,
+                    p.conv_state().as_f32().to_vec(),
+                    authoritative_ple_history,
+                ));
             }
         }
         PrefixSnapshot {
@@ -440,9 +451,7 @@ impl MetalEngine {
             // Prompt divergente: restauração completa (KV + indexer) para não
             // misturar posições de prompts diferentes. `qsa_kv` e `qsa_lens` são
             // construídos em lockstep por camada, então o zip dispensa o scan O(n²).
-            for ((layer, bytes), (len_layer, len)) in
-                snap.qsa_kv.iter().zip(snap.qsa_lens.iter())
-            {
+            for ((layer, bytes), (len_layer, len)) in snap.qsa_kv.iter().zip(snap.qsa_lens.iter()) {
                 debug_assert_eq!(layer, len_layer);
                 let item = self.layers.get_mut(*layer).context("qsa layer")?;
                 if let Attention::Qsa(block) = &mut item.attention {
@@ -538,7 +547,10 @@ mod tests {
             prompt_len: 3,
             history: vec![7, 8, 9],
             last_hidden: vec![0.5, -1.5, 2.25],
-            gdn: vec![(0, vec![1.0, 2.0], vec![3.0, 4.0]), (2, vec![0.1], vec![0.2])],
+            gdn: vec![
+                (0, vec![1.0, 2.0], vec![3.0, 4.0]),
+                (2, vec![0.1], vec![0.2]),
+            ],
             qsa_lens: vec![(1, 5)],
             qsa_kv: vec![(1, vec![0u8, 1, 2, 3, 4, 5])],
             qsa_indexer: vec![(

@@ -164,18 +164,33 @@ impl RecentWindow {
         self.vals.push_back(v);
     }
     fn avg(&self) -> Option<f64> {
-        if self.vals.is_empty() { None } else { Some(self.vals.iter().sum::<f64>() / self.vals.len() as f64) }
+        if self.vals.is_empty() {
+            None
+        } else {
+            Some(self.vals.iter().sum::<f64>() / self.vals.len() as f64)
+        }
     }
-    fn last(&self) -> Option<f64> { self.vals.back().copied() }
-    fn max(&self) -> Option<f64> { self.vals.iter().copied().fold(None, |a, b| Some(a.map_or(b, |a| a.max(b)))) }
+    fn last(&self) -> Option<f64> {
+        self.vals.back().copied()
+    }
+    fn max(&self) -> Option<f64> {
+        self.vals
+            .iter()
+            .copied()
+            .fold(None, |a, b| Some(a.map_or(b, |a| a.max(b))))
+    }
     fn p95(&self) -> Option<f64> {
-        if self.vals.is_empty() { return None; }
+        if self.vals.is_empty() {
+            return None;
+        }
         let mut s: Vec<f64> = self.vals.iter().copied().collect();
-        s.sort_by(|a,b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+        s.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
         let idx = ((s.len() as f64) * 0.95).ceil() as usize;
-        s.get(idx.saturating_sub(1).min(s.len()-1)).copied()
+        s.get(idx.saturating_sub(1).min(s.len() - 1)).copied()
     }
-    fn len(&self) -> u64 { self.vals.len() as u64 }
+    fn len(&self) -> u64 {
+        self.vals.len() as u64
+    }
 }
 
 #[derive(Debug, Default)]
@@ -232,7 +247,11 @@ pub struct RuntimeMetrics {
 }
 
 impl Default for RuntimeMetrics {
-    fn default() -> Self { Self { inner: Mutex::new(RuntimeState::default()) } }
+    fn default() -> Self {
+        Self {
+            inner: Mutex::new(RuntimeState::default()),
+        }
+    }
 }
 
 impl RuntimeMetrics {
@@ -322,17 +341,23 @@ impl RuntimeMetrics {
         st.cap_clamped = clamped;
     }
     pub fn record_prefill_ms(&self, ms: f64) {
-        if !ms.is_finite() || ms < 0.0 { return; }
+        if !ms.is_finite() || ms < 0.0 {
+            return;
+        }
         let mut st = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         st.prefill_ms.push(ms);
     }
     pub fn record_queue_wait_ms(&self, ms: f64) {
-        if !ms.is_finite() || ms < 0.0 { return; }
+        if !ms.is_finite() || ms < 0.0 {
+            return;
+        }
         let mut st = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         st.queue_wait_ms.push(ms);
     }
     pub fn record_decode_tok_s(&self, tok_s: f64) {
-        if !tok_s.is_finite() || tok_s < 0.0 { return; }
+        if !tok_s.is_finite() || tok_s < 0.0 {
+            return;
+        }
         let mut st = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         st.last_decode_tok_s = Some(tok_s);
         st.decode_tok_s.push(tok_s);
@@ -392,7 +417,9 @@ impl RuntimeMetrics {
         let st = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         let cache_pct = if st.cache_max_bytes > 0 {
             Some((st.cache_bytes as f64 / st.cache_max_bytes as f64) * 100.0)
-        } else { None };
+        } else {
+            None
+        };
         let prefill = if st.prefill_ms.len() > 0 {
             Some(PrefillRecentSnapshot {
                 count: st.prefill_ms.len(),
@@ -401,7 +428,9 @@ impl RuntimeMetrics {
                 p95_ms: st.prefill_ms.p95(),
                 max_ms: st.prefill_ms.max(),
             })
-        } else { None };
+        } else {
+            None
+        };
         let queue_wait = if st.queue_wait_ms.len() > 0 {
             Some(QueueWaitRecentSnapshot {
                 count: st.queue_wait_ms.len(),
@@ -410,8 +439,14 @@ impl RuntimeMetrics {
                 p95_ms: st.queue_wait_ms.p95(),
                 max_ms: st.queue_wait_ms.max(),
             })
-        } else { None };
-        let decode_recent = if st.last_decode_tok_s.is_some() || st.last_accept_rate.is_some() || st.rollbacks_total > 0 || st.spec_steps_total > 0 {
+        } else {
+            None
+        };
+        let decode_recent = if st.last_decode_tok_s.is_some()
+            || st.last_accept_rate.is_some()
+            || st.rollbacks_total > 0
+            || st.spec_steps_total > 0
+        {
             Some(DecodeRecentSnapshot {
                 decode_tok_s_last: st.last_decode_tok_s,
                 decode_tok_s_avg_recent: st.decode_tok_s.avg(),
@@ -421,7 +456,9 @@ impl RuntimeMetrics {
                 rollbacks_total: st.rollbacks_total,
                 spec_steps_total: st.spec_steps_total,
             })
-        } else { None };
+        } else {
+            None
+        };
         RuntimeSnapshot {
             queue_depth: st.queue_depth,
             active_slots: st.active_slots,
@@ -616,7 +653,8 @@ impl MetricsRegistry {
                         (last_pct, Some((wall, ns, last_pct)))
                     } else {
                         let ns_delta = gpu_busy_ns.saturating_sub(ns) as f64;
-                        let pct = (wall_delta > 0.0).then_some((ns_delta / (wall_delta * 1e9)) * 100.0);
+                        let pct =
+                            (wall_delta > 0.0).then_some((ns_delta / (wall_delta * 1e9)) * 100.0);
                         (pct, Some((now, gpu_busy_ns, pct)))
                     }
                 }
@@ -628,9 +666,8 @@ impl MetricsRegistry {
 
         let (load_1m, load_5m, load_15m) = probe_loadavg();
         let ncpu = sysctl_value::<i32>("hw.ncpu");
-        let memory_pressure_level =
-            sysctl_value::<i32>("kern.memorystatus_vm_pressure_level")
-                .and_then(parse_memory_pressure_level);
+        let memory_pressure_level = sysctl_value::<i32>("kern.memorystatus_vm_pressure_level")
+            .and_then(parse_memory_pressure_level);
         let (mem_free_mb, mem_wired_mb, mem_compressed_mb) = probe_vm_statistics64();
         let (swap_total_mb, swap_used_mb, swap_free_mb) = probe_swap_usage_mb();
 
@@ -792,7 +829,9 @@ fn probe_vm_statistics64() -> (Option<f64>, Option<f64>, Option<f64>) {
     let page_size = unsafe { libc::sysconf(libc::_SC_PAGESIZE) } as u64;
     let pages_to_mb = |pages: u64| pages.saturating_mul(page_size) as f64 / (1024.0 * 1024.0);
     (
-        Some(pages_to_mb(u64::from(vm.free_count) + u64::from(vm.inactive_count))),
+        Some(pages_to_mb(
+            u64::from(vm.free_count) + u64::from(vm.inactive_count),
+        )),
         Some(pages_to_mb(u64::from(vm.wire_count))),
         Some(pages_to_mb(u64::from(vm.compressor_page_count))),
     )
@@ -941,11 +980,9 @@ fn proc_bsd_name(pid: i32) -> Option<String> {
 fn list_pids() -> Option<Vec<i32>> {
     let mut byte_capacity = 4096i32;
     loop {
-        let mut buf: Vec<i32> =
-            vec![0; (byte_capacity as usize) / std::mem::size_of::<i32>()];
-        let written = unsafe {
-            libc::proc_listallpids(buf.as_mut_ptr() as *mut libc::c_void, byte_capacity)
-        };
+        let mut buf: Vec<i32> = vec![0; (byte_capacity as usize) / std::mem::size_of::<i32>()];
+        let written =
+            unsafe { libc::proc_listallpids(buf.as_mut_ptr() as *mut libc::c_void, byte_capacity) };
         if written <= 0 {
             return None;
         }
@@ -989,7 +1026,9 @@ mod tests {
         registry.record_err("Metal OutOfMemory while allocating KV cache");
 
         registry.record_request();
-        registry.record_err("Insufficient Memory (00000008:kIOGPUCommandBufferCallbackErrorOutOfMemory)");
+        registry.record_err(
+            "Insufficient Memory (00000008:kIOGPUCommandBufferCallbackErrorOutOfMemory)",
+        );
 
         registry.record_request();
         registry.record_err("command buffer failed with status 5");
@@ -1123,19 +1162,33 @@ mod tests {
 
         std::thread::sleep(std::time::Duration::from_millis(10));
         let second = registry.snapshot();
-        assert!(second.cpu_percent.is_some(), "cpu_percent baseline must be set");
+        assert!(
+            second.cpu_percent.is_some(),
+            "cpu_percent baseline must be set"
+        );
     }
 
     #[test]
     fn native_probes_return_live_values() {
         let snap = MetricsRegistry::new().snapshot();
-        eprintln!("metrics probe: ncpu={:?} pressure={:?} free={:?} wired={:?} compressed={:?} load1={:?} swap_used={:?} rss={:?} serve={:?}",
-            snap.ncpu, snap.memory_pressure_level, snap.mem_free_mb, snap.mem_wired_mb,
-            snap.mem_compressed_mb, snap.load_1m, snap.swap_used_mb, snap.rss_mb,
-            snap.serve_process_count);
+        eprintln!(
+            "metrics probe: ncpu={:?} pressure={:?} free={:?} wired={:?} compressed={:?} load1={:?} swap_used={:?} rss={:?} serve={:?}",
+            snap.ncpu,
+            snap.memory_pressure_level,
+            snap.mem_free_mb,
+            snap.mem_wired_mb,
+            snap.mem_compressed_mb,
+            snap.load_1m,
+            snap.swap_used_mb,
+            snap.rss_mb,
+            snap.serve_process_count
+        );
         assert!(snap.ncpu.is_some(), "hw.ncpu must be readable");
         assert!(snap.load_1m.is_some(), "vm.loadavg must be readable");
-        assert!(snap.mem_wired_mb.is_some(), "host_statistics64 must be readable");
+        assert!(
+            snap.mem_wired_mb.is_some(),
+            "host_statistics64 must be readable"
+        );
         assert!(snap.swap_used_mb.is_some(), "vm.swapusage must be readable");
     }
 }
