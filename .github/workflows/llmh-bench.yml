@@ -113,8 +113,13 @@ jobs:
             || { echo "::error::model pack not found under ~/.cache/llm-homelab"; exit 1; }
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"
 
+      # Checked again right before measuring, now also waiting for the light
+      # runners (mac-light): a clippy or mix compile next to the bench shares
+      # CPU, memory bandwidth and swap with it. A light job that starts later
+      # waits for this bench instead (docs/ci-self-hosted-runner.md).
       - name: Bench A/B
         run: |
+          LLMH_CI_WAIT_LIGHT=1 .github/scripts/machine_state.sh pre
           rm -rf "$BENCH_OUT" && mkdir -p "$BENCH_OUT"
           args=(--scenario "$BENCH_SCENARIO" --label "$BENCH_LABEL" --reps "$BENCH_REPS"
                 --env-a "$BENCH_ENV_A" --out-dir "$BENCH_OUT")
