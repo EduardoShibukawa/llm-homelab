@@ -67,6 +67,10 @@ Fora do macOS, só os comandos da UI funcionam.
 7. **Workers não comitam nem fazem push.** O coordenador integra (skill
    `llmh-orchestrate`). Comite com a sua identidade real de git, não `Test`.
 8. **Não rode `cargo clean`** (o build release do workspace é caro).
+9. **Sem segredo nem infraestrutura do homelab no git ou nos logs** (regra do
+   owner para qualquer repo, mesmo privado): nada de chave, token ou senha no código
+   ou no histórico; nada de IP, hostname ou porta do homelab nos arquivos nem nos logs
+   dos jobs. Segredo que vazar é revogado primeiro; veja `docs/INTENT.md`.
 
 ## Estado
 

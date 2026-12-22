@@ -51,6 +51,10 @@ updated: 2026-12-22
   *(`CONTRIBUTING.md` §2.1, [`AGENTS.md`](../AGENTS.md))*
 - O ratchet é do owner. *(`AGENTS.md`, regra 5)*
 - Sem artefatos de benchmark, pesos ou dumps no git. *(`CONTRIBUTING.md` §2.6)*
+- **Segredos e infraestrutura (regra do owner para qualquer repo, mesmo privado,
+  2026-12-22):** nenhuma chave, token ou senha no código nem no histórico do git; nenhum
+  IP, hostname ou porta do homelab nos arquivos nem nos logs dos jobs. Segredo que vazar é
+  revogado primeiro; reescrever o histórico não apaga as cópias em clones e forks.
 
 ## Merge (decisão do owner, 2026-12-22)
 
@@ -72,4 +76,7 @@ updated: 2026-12-22
    (`palco`), split do repo e backend CUDA (PR #4). Qual vem primeiro?
 2. **Kernels sem gate de GPU no CI.** Pela regra acima, um PR de kernel entra sem rodar a
    paridade. Se quiser, uma linha aqui exige o gate rodado no Mac antes do merge desses PRs.
-3. **O que mais você quer que toda rotina saiba antes de agir.**
+3. **Portas de localhost contam?** O repo não tem IP privado versionado, mas cita portas de
+   `localhost`/`127.0.0.1` em 142 lugares, a maioria `127.0.0.1:8011` do servidor local.
+   Diga aqui se isso entra na regra de infraestrutura.
+4. **O que mais você quer que toda rotina saiba antes de agir.**

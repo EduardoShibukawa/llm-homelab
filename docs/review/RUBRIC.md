@@ -149,6 +149,8 @@ Claude, revisado com esta rubrica e sem veredito "Bloqueado".
 | PS3 | Duplica algo que existe? | Reusa o kernel, helper ou doc canônico (uma fonte MSL por kernel) | [DORA, Code maintainability](https://dora.dev/devops-capabilities/technical/code-maintainability/); local: [`kernel-conventions.md`](../reference/kernel-conventions.md) |
 | PS4 | Supressão ou mascaramento? | Nenhum `#[allow]`, `#[ignore]` ou `--skip` novo sem motivo aceito | Local: skill `llmh-pr-verify` ("Never mask warnings or failures") |
 | PS5 | Prosa e comentário sem ruído | Comentário diz por quê; sem banner, narração ou "atualização" colada em doc velho | [Google, What to look for](https://google.github.io/eng-practices/review/reviewer/looking-for.html) (Comments) |
+| **Segurança** | | | |
+| SG1 | Sem segredo nem dado de infraestrutura | Nenhuma chave, token ou senha no diff, no histórico do branch ou no log dos jobs; nenhum IP, hostname ou porta do homelab. Achado vale 0 e bloqueia, com a orientação de revogar o segredo primeiro | [OWASP, Secrets Management Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Secrets_Management_Cheat_Sheet.html) (§8.1 detectar antes do commit; §9.2 revogar o exposto), [GitHub, Removing sensitive data](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository) (revogar primeiro; clones e forks guardam a cópia), [CWE-200](https://cwe.mitre.org/data/definitions/200.html) (configuração de rede é informação sensível), [GitHub Actions, Secure use](https://docs.github.com/en/actions/reference/security/secure-use) (`::add-mask::` para valor sensível que não é secret); local: regra do owner no [intent](../INTENT.md) |
 | **Docs** | | | |
 | PDo1 | Docs que o PR torna falsos foram corrigidos | README, mapa, índice e specs batem com o diff | [DORA, Documentation quality](https://dora.dev/capabilities/documentation-quality/) |
 | PDo2 | Doc novo tem lugar e tipo | Está no índice e tem um tipo (Diátaxis) | [Diátaxis](https://diataxis.fr/) |
@@ -177,7 +179,8 @@ barata de compensar.
 ### 3.4 Nota geral e veredito
 
 - **Nota geral** = média das dimensões aplicáveis, com uma casa decimal.
-- **Bloqueado**, qualquer que seja a nota: PT3 = 0; PS4 = 0; segredo no diff; CI vermelho
+- **Bloqueado**, qualquer que seja a nota: PT3 = 0; PS4 = 0; SG1 = 0 (segredo ou dado de
+  infraestrutura no diff, no histórico ou no log); CI vermelho
   causado pelo PR.
 - Repo sem CI: PT4 vale pelo comando que o revisor ou o autor rodou, citado.
 - **Pronto para merge**: nota geral ≥ 8, nenhuma dimensão abaixo de 6, CI verde no SHA (ou
