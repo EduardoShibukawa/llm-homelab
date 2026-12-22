@@ -1,3 +1,4 @@
+#![cfg(target_os = "macos")]
 use anyhow::{Context, Result};
 use gpu::metal_engine::MetalEngine;
 use model::engine_api::LmEngine;

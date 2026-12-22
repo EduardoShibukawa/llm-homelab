@@ -4,6 +4,7 @@
 //! uses three fresh processes, two warmups and 15 GPU-timestamp samples per
 //! process. M=3 is compared with a freshly measured V1 M=1 baseline; the gate
 //! requires wide/base >= 0.9 on both the real 8192x2048 chain and lm_head.
+#![cfg(target_os = "macos")]
 
 use std::fs::File;
 use std::io::Write;

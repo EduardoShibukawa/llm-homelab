@@ -1,3 +1,4 @@
+#![cfg(target_os = "macos")]
 use std::collections::{BTreeSet, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};

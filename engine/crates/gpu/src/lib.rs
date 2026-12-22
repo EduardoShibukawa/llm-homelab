@@ -39,6 +39,9 @@
 //! | [`prefill`] | V12 | prefill em lote |
 //!
 //! Kernels Metal ficam em `engine/crates/gpu/kernels/<mesmo nome>.metal`.
+// Só macOS (Metal): fora dele o crate compila vazio. Ver a fase C0 de
+// docs/specs/2026-12-22-cuda-backend-colab-validation-spec.md.
+#![cfg(target_os = "macos")]
 
 pub mod arena;
 pub mod harness;

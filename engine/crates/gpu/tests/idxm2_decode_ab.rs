@@ -17,6 +17,7 @@
 //! medido (controle de DVFS: a GPU fica ocupada mais tempo antes do decode).
 //! A semeadura MTP (`LLMH_IDXM_MTP_SEED_PLAN`) é global por processo e o cache
 //! semeado é bit-idêntico entre os modos (IDXm §7.2); aqui fica no padrão.
+#![cfg(target_os = "macos")]
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;

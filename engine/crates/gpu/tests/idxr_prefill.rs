@@ -9,6 +9,7 @@
 //! LLMH_PREFILL_CHUNK=1024 LLMH_KV_CAP=32768 lockf -k /tmp/llmh-pack.lock cargo test --release -p gpu \
 //!     --test idxr_prefill idxr_mem_probe -- --ignored --nocapture --test-threads=1
 //! ```
+#![cfg(target_os = "macos")]
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};

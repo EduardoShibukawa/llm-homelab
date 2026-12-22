@@ -42,6 +42,7 @@
 //! `ratchet_pending/V4b.json`.
 
 #![allow(clippy::too_many_arguments)]
+#![cfg(target_os = "macos")]
 
 use std::path::{Path, PathBuf};
 use std::process::Command;

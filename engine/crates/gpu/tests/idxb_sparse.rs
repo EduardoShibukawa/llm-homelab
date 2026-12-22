@@ -7,6 +7,7 @@
 //!
 //! Rode com:
 //! `cargo test --release -p gpu --test idxb_sparse -- --nocapture`
+#![cfg(target_os = "macos")]
 
 use std::path::PathBuf;
 

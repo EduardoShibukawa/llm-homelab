@@ -9,6 +9,12 @@
 > - **IDXk:** o rollback GDN passou a ser diferido. `MetalEngine::commit_deferred` (`engine/crates/gpu/src/metal_engine.rs:1690`) enfileira o CB de restauração sem esperar, e `settle_restore` (`:1452`) espera por ele antes do próximo leitor do estado, em `reset` e em `Drop`. `LLMH_IDXK_SYNC_ROLLBACK=1` volta ao `commit` síncrono (`:1682`). O gate de identidade é `gpu/tests/idxk_spec_identity.rs`, com hash esperado `56e71f8c2d52a7a1` na época; desde a IDXm o padrão é `f3fdf74321a79fb7`, e o legado (`LLMH_IDXM_LEGACY_QSA=1`) é `78efbe36f8e3ef38` com o chunk 2048 padrão da IDXr2 ou `56e71f8c2d52a7a1` com `LLMH_IDXR_CHUNK=0`.
 > - **IDXl:** o probe periódico do `DepthController` (`engine/crates/gpu/src/spec.rs:378`, `choose` `:425`, `observe` `:471`) roda a profundidade não escolhida há mais tempo, em vez de sempre `max_k`. `LLMH_MTP_PROBE_OTHER=0` (`:362`) volta ao probe antigo. Séries por passo para diagnóstico de tempo: `gpu/tests/idxl_gpu_series.rs`.
 >
+> **Atualização 2026-12-22 (auditoria):** o commit `f0507cc` (ARQ2, 2026-12-18) dividiu arquivos citados abaixo em módulos.
+> `gpu/src/spec.rs` → `gpu/src/spec/` (`mod.rs`, `engine.rs`, `depth.rs`, `fast_mtp.rs`, `math.rs`, `policy.rs`, `lookup.rs`, `frspec.rs`);
+> `gpu/src/verify.rs` → `gpu/src/verify/`; `gpu/src/plan.rs` → `gpu/src/plan/` (`decode.rs`, `fuse.rs`, `schedule.rs`, `profile.rs`);
+> `gpu/src/prefill.rs` → `gpu/src/prefill/`; `gpu/src/metal_engine.rs` → `gpu/src/metal_engine/` (`forward.rs`, `lm_impl.rs`, `prefill_api.rs`, `snapshot.rs`).
+> As referências `arquivo:linha` desses cinco arquivos valem para o commit-base `88cb74d`, não para o HEAD.
+>
 > Autoridade: [ADR 006 — runtime em camadas](../docs/ADRs/006-engine-layered-runtime.md).
 > Backlog de correção: [TASK-004](../docs/tasks/TASK-004-estruturacao.md).
 

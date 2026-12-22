@@ -3,6 +3,7 @@
 //! Every P3 position is evaluated in native draft mode (M=1), with persistent
 //! MTP KV history. The gate also checks preparation, update_history (without
 //! lm_head), bit determinism, and N=3 fresh-process draft timing on AC power.
+#![cfg(target_os = "macos")]
 
 use std::path::{Path, PathBuf};
 use std::process::Command;

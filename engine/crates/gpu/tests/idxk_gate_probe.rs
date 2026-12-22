@@ -7,6 +7,7 @@
 //! ```text
 //! lockf -k /tmp/llmh-pack.lock cargo test --release -p gpu --test idxk_gate_probe -- --ignored --nocapture
 //! ```
+#![cfg(target_os = "macos")]
 
 use std::time::{Duration, Instant};
 

@@ -2,6 +2,7 @@
 //!
 //! Run with:
 //! `SMOKE_PACK=~/.cache/llm-homelab/qwen4-hf-q4pack lockf -k /tmp/llmh-pack.lock cargo test --release -p gpu --test batch_engine_smoke -- --ignored --nocapture --test-threads=1`
+#![cfg(target_os = "macos")]
 
 use std::path::PathBuf;
 use std::time::Instant;

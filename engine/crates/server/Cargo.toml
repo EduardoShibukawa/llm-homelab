@@ -4,13 +4,17 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+# `serve` usa o engine Metal; o ponto de entrada troca por um stub fora do macOS.
+[[bin]]
+name = "serve"
+path = "src/bin/serve_entry.rs"
+
 [dependencies]
 anyhow.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 libc = "0.2"
-mach2 = "0.7"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time"] }
 axum = "0.8"
 async-stream = "0.3"
@@ -18,6 +22,9 @@ gpu = { path = "../gpu" }
 model = { path = "../model" }
 tokenizer = { path = "../tokenizer" }
 tokenizers = "0.21"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+mach2 = "0.7"
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }

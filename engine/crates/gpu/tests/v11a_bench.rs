@@ -14,6 +14,7 @@
 //!   `Recorder::new_concurrent` (overlapping independent dispatches) and with
 //!   serial baseline. Target M3/M1 >= 0.9; partial value recorded if V11b
 //!   (bf16 activations) is still needed to close the gap.
+#![cfg(target_os = "macos")]
 
 use std::path::{Path, PathBuf};
 use std::process::Command;

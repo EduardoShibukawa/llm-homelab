@@ -1,6 +1,7 @@
 //! ARQ3 — guardas de camada (ADR 006).
 //!
 //! Falha se uma camada inferior importar uma camada superior.
+#![cfg(target_os = "macos")]
 
 use std::fs;
 use std::path::PathBuf;

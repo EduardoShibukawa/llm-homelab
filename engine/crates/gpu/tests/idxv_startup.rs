@@ -2,6 +2,7 @@
 //! Times the stages that `open` runs first (Metal context, GPU pack, CPU
 //! pack) and then the whole `open`, each in the same process; run it several
 //! times as separate processes (the V9 protocol uses fresh processes).
+#![cfg(target_os = "macos")]
 
 use std::path::PathBuf;
 use std::time::Instant;

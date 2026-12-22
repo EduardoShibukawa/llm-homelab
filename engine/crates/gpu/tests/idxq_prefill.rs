@@ -15,6 +15,7 @@
 //! lockf -k /tmp/llmh-pack.lock cargo test --release -p gpu --test idxq_prefill \
 //!     idxq_prefill_ab -- --ignored --nocapture --test-threads=1
 //! ```
+#![cfg(target_os = "macos")]
 
 use std::collections::HashMap;
 use std::fs;

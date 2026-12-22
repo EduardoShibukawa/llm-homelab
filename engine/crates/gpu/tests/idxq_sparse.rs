@@ -12,6 +12,7 @@
 //! lockf -k /tmp/llmh-pack.lock cargo test --release -p gpu --test idxq_sparse \
 //!     -- --ignored --nocapture --test-threads=1
 //! ```
+#![cfg(target_os = "macos")]
 
 use anyhow::Result;
 use backend::{MetalContext, Recorder};
