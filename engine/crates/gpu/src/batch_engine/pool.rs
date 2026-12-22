@@ -368,7 +368,15 @@ impl BatchSlotPool {
 
         let paged_kv = if crate::paged_kv::paged_kv_enabled() {
             let pages_per = cap_tokens.div_ceil(crate::paged_kv::PAGE_TOKENS);
-            let total_pages = num_slots * qsa_layers.len() * pages_per;
+            // C: global page budget (cap by budget, not full num_slots*cap reservation).
+            let full_pages = num_slots * qsa_layers.len() * pages_per;
+            let budget_pages = {
+                let budget = Self::budget_bytes_from_env();
+                // rough per-page bytes: K+V bf16 for all qsa layers accounted via estimate ratio
+                let per_page_bytes = (qsa_layers.len().max(1)) * 2 * crate::paged_kv::PAGE_TOKENS * QSA_KV_HEADS * QSA_HEAD_DIM * 2;
+                (budget / per_page_bytes.max(1)).max(pages_per)
+            };
+            let total_pages = full_pages.min(budget_pages);
             let allocator = crate::paged_kv::PageAllocator::new(total_pages.max(1));
             let tables = (0..num_slots)
                 .map(|_| (0..qsa_layers.len()).map(|_| crate::paged_kv::SequencePageTable::new()).collect())
