@@ -474,7 +474,8 @@ mod tests {
     fn empty_layer_range_is_rejected() {
         assert!(validate_layer_range(&(0..0)).is_err());
         assert!(validate_layer_range(&(4..4)).is_err());
-        assert!(validate_layer_range(&(4..3)).is_err());
+        let inverted = std::ops::Range { start: 4, end: 3 };
+        assert!(validate_layer_range(&inverted).is_err());
         assert!(validate_layer_range(&(0..5)).is_ok());
     }
 

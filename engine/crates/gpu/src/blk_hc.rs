@@ -162,12 +162,7 @@ pub fn hc_write(
             (inject.buffer(), inject.offset()),
             (y.buffer(), y.offset()),
         ],
-        &[
-            total as u32,
-            flat as u32,
-            hidden as u32,
-            n_streams as u32,
-        ],
+        &[total as u32, flat as u32, hidden as u32, n_streams as u32],
         4,
         elem_shape(total),
     )
@@ -199,10 +194,7 @@ impl HcBlock {
         let down = tensor(pack, &format!("{base}.input_mix_weight_down.weight"))?;
         let up = tensor(pack, &format!("{base}.input_mix_weight_up.weight"))?;
         let inject = if with_inject {
-            Some(tensor(
-                pack,
-                &format!("{base}.block_inject_weight.weight"),
-            )?)
+            Some(tensor(pack, &format!("{base}.block_inject_weight.weight"))?)
         } else {
             None
         };
@@ -255,7 +247,10 @@ impl HcBlock {
                 "{base}: inject tem largura {}, esperado {flat}",
                 inject.shape[1]
             );
-            ensure!(flat.is_multiple_of(streams), "{base}: flat {flat} não divide por {streams} streams");
+            ensure!(
+                flat.is_multiple_of(streams),
+                "{base}: flat {flat} não divide por {streams} streams"
+            );
             (flat / streams, streams)
         } else {
             // Sem inject (mixer do topo): a geometria vem do down — 4 streams
@@ -551,7 +546,12 @@ pub struct HcOutputs {
 }
 
 impl HcOutputs {
-    pub fn new(arena: &mut Arena, capacity: usize, hidden: usize, n_streams: usize) -> Result<Self> {
+    pub fn new(
+        arena: &mut Arena,
+        capacity: usize,
+        hidden: usize,
+        n_streams: usize,
+    ) -> Result<Self> {
         ensure!(
             capacity >= 1 && hidden >= 1 && n_streams >= 1,
             "HcOutputs: geometria degenerada"
@@ -609,12 +609,20 @@ mod tests {
 
     #[test]
     fn kernel_sources_are_embedded() {
-        for kernel in [KERNEL_DOWN_SILU, KERNEL_SIGMOID, KERNEL_INJECT, KERNEL_WRITE] {
+        for kernel in [
+            KERNEL_DOWN_SILU,
+            KERNEL_SIGMOID,
+            KERNEL_INJECT,
+            KERNEL_WRITE,
+        ] {
             assert!(KERNEL_SOURCE.contains(kernel), "kernel {kernel} ausente");
         }
         assert!(KERNEL_SOURCE.contains("fp contract(off)"));
         assert!(KERNEL_SOURCE.contains("hc_sigmoid_compiled"));
-        assert!(KERNEL_SOURCE.contains("0x3A8C0000"), "quirck do JIT ausente");
+        assert!(
+            KERNEL_SOURCE.contains("0x3A8C0000"),
+            "quirck do JIT ausente"
+        );
     }
 
     #[test]
@@ -633,7 +641,10 @@ mod tests {
             k_dense::KERNEL_GEMV_BN8,
             k_dense::KERNEL_STEEL,
         ] {
-            assert!(source.contains(kernel), "kernel {kernel} ausente do combinado");
+            assert!(
+                source.contains(kernel),
+                "kernel {kernel} ausente do combinado"
+            );
             assert_eq!(
                 source.matches(&format!("kernel void {kernel}(")).count(),
                 1,
@@ -677,11 +688,7 @@ mod tests {
             let exp = round(value.abs().exp());
             let den = round(1.0 + exp);
             let rec = round(1.0 / den);
-            if value < 0.0 {
-                rec
-            } else {
-                round(1.0 - rec)
-            }
+            if value < 0.0 { rec } else { round(1.0 - rec) }
         };
         let silu_compiled = |value: f32| -> f32 {
             let sigmoid = if value == -6.84375 {
@@ -751,8 +758,7 @@ mod tests {
                 for column in 0..hidden {
                     let index = row * flat + stream * hidden + column;
                     let product = round(gate * block_out[row * hidden + column]);
-                    expected_hyper[index] =
-                        round(expected_hyper[index] + product);
+                    expected_hyper[index] = round(expected_hyper[index] + product);
                 }
             }
         }
@@ -856,6 +862,9 @@ mod tests {
             &grid_ref,
             sig_out.as_f32(),
         );
-        assert!(sig_row.pass, "k_hc_sigmoid diverge na grade BF16: {sig_row:?}");
+        assert!(
+            sig_row.pass,
+            "k_hc_sigmoid diverge na grade BF16: {sig_row:?}"
+        );
     }
 }

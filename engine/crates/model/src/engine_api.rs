@@ -10,14 +10,22 @@ pub trait LmEngine: Send {
     fn max_context(&self) -> usize;
 
     /// Snapshot opaco para prefix cache (default: não suportado).
-    fn take_prefix_snapshot(&self) -> Option<Box<dyn std::any::Any + Send>> { None }
+    fn take_prefix_snapshot(&self) -> Option<Box<dyn std::any::Any + Send>> {
+        None
+    }
     /// Portable snapshot including QSA KV/indexer bytes so divergent prompts
     /// can be restored without losing cached prefixes (default: None).
-    fn take_full_prefix_snapshot(&self) -> Option<Box<dyn std::any::Any + Send>> { None }
+    fn take_full_prefix_snapshot(&self) -> Option<Box<dyn std::any::Any + Send>> {
+        None
+    }
     /// Estimated heap size in bytes of a snapshot returned by this engine.
-    fn prefix_snapshot_bytes(&self, _snap: &dyn std::any::Any) -> usize { 0 }
+    fn prefix_snapshot_bytes(&self, _snap: &dyn std::any::Any) -> usize {
+        0
+    }
     /// True if the snapshot contains full QSA KV bytes (safe across divergent prompts).
-    fn prefix_snapshot_has_kv(&self, _snap: &dyn std::any::Any) -> bool { false }
+    fn prefix_snapshot_has_kv(&self, _snap: &dyn std::any::Any) -> bool {
+        false
+    }
     /// Restaura snapshot opaco de prefix cache.
     fn restore_prefix_snapshot(&mut self, _snap: &dyn std::any::Any) -> Result<()> {
         bail!("prefix cache snapshot not supported by this engine")
@@ -51,7 +59,11 @@ pub trait LmEngine: Send {
         None
     }
     /// Advance `slot_ids` (`2..=4` active slots) by one token, returning `[rows][vocab]` logits.
-    fn batch_step_logits(&mut self, _slot_ids: &[u32], _token_ids: &[u32]) -> Result<Vec<Vec<f32>>> {
+    fn batch_step_logits(
+        &mut self,
+        _slot_ids: &[u32],
+        _token_ids: &[u32],
+    ) -> Result<Vec<Vec<f32>>> {
         bail!("batch decode not supported by this engine")
     }
     /// Advance `slot_ids` (`2..=4` active slots) by one token, returning greedy argmax token IDs.

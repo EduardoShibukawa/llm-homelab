@@ -1,10 +1,10 @@
 use anyhow::{Context, Result, bail};
 use loader::{DType, Pack};
 
-use crate::precision::{round_bf16, Precision};
-use crate::qlinear::DenseBf16;
 use crate::mlx_emu::dense::{self, DenseMat};
 use crate::mlx_emu::emu;
+use crate::precision::{Precision, round_bf16};
+use crate::qlinear::DenseBf16;
 
 /// Hyper-connection stream layout: [n_streams * hidden].
 /// This module provides shape-checked primitives; exact mHC mixing semantics
@@ -155,11 +155,7 @@ pub struct HcWeights<'a> {
 impl<'a> HcWeights<'a> {
     /// Load `attn` or `mlp` hyper-connection weights directly from the pack.
     pub fn load(pack: &'a Pack, layer: usize, which: &str) -> Result<Self> {
-        Self::load_with_prefix(
-            pack,
-            &format!("language_model.model.layers.{layer}"),
-            which,
-        )
+        Self::load_with_prefix(pack, &format!("language_model.model.layers.{layer}"), which)
     }
 
     /// Load the `attn`/`mlp` hyper-connection of any layer prefix with an
@@ -339,10 +335,11 @@ pub fn hc_read_with_precision(
         // `mx.mean(mix * grouped, axis=-2)`: the product rounds per element
         // and the mean adds the four streams sequentially in BF16.
         let mut product = vec![0.0f32; flat];
-        for (value, (&gate, &normed)) in product
-            .iter_mut()
-            .zip(mix[row * flat..(row + 1) * flat].iter().zip(&normed[row * flat..(row + 1) * flat]))
-        {
+        for (value, (&gate, &normed)) in product.iter_mut().zip(
+            mix[row * flat..(row + 1) * flat]
+                .iter()
+                .zip(&normed[row * flat..(row + 1) * flat]),
+        ) {
             *value = round_scalar(gate * normed, precision);
         }
         let averaged = if precision == Precision::Bf16Emu {
@@ -437,8 +434,7 @@ pub fn hc_write(
                 // The reference materializes the broadcast product in BF16
                 // before adding it to the unnormalized stream.
                 let product = round_bf16(gate * block_out[block_base + column]);
-                output[hyper_base + column] =
-                    round_bf16(output[hyper_base + column] + product);
+                output[hyper_base + column] = round_bf16(output[hyper_base + column] + product);
             }
         }
     }
@@ -546,8 +542,7 @@ mod read_write_tests {
                     let index = stream * hidden + column;
                     total = round_bf16(total + round_bf16(gates[index] * normed[index]));
                 }
-                expected_mixed[row * hidden + column] =
-                    round_bf16(total / n_streams as f32);
+                expected_mixed[row * hidden + column] = round_bf16(total / n_streams as f32);
             }
             for stream in 0..n_streams {
                 let logit = inject_values[stream * flat..(stream + 1) * flat]

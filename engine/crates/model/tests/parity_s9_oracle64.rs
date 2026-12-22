@@ -3,10 +3,10 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use anyhow::{ensure, Context, Result};
+use anyhow::{Context, Result, ensure};
 use harness_io::npy::{read_npy_f32, read_npy_i64};
 use model::model40::Qwen4Model;
-use model::oracle64::model::{Oracle64Model, LAYERS, VOCAB};
+use model::oracle64::model::{LAYERS, Oracle64Model, VOCAB};
 use model::precision::Precision;
 
 fn root() -> Result<PathBuf> {

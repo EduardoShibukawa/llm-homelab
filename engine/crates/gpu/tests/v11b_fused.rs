@@ -281,7 +281,11 @@ fn real_q4_8192x2048_chain(pack: &GpuPack) -> Result<Vec<Qmat>> {
             Qmat::open(pack, &base, group_size).ok()
         })
         .collect();
-    ensure!(chain.len() >= 30, "E3 chain has only {} matrices", chain.len());
+    ensure!(
+        chain.len() >= 30,
+        "E3 chain has only {} matrices",
+        chain.len()
+    );
     Ok(chain)
 }
 
@@ -563,7 +567,10 @@ fn run_child(process_idx: usize) -> Result<ChildReport> {
     let mut engine = MetalEngine::open(&pack)?;
     let startup_s = t_open.elapsed().as_secs_f64();
 
-    let stats_all = engine.fusion_stats().cloned().context("missing fusion_stats")?;
+    let stats_all = engine
+        .fusion_stats()
+        .cloned()
+        .context("missing fusion_stats")?;
     ensure!(
         stats_all.hc_read == 81
             && stats_all.gdn_pre == 30
@@ -574,7 +581,9 @@ fn run_child(process_idx: usize) -> Result<ChildReport> {
             && stats_all.lm_head_argmax == 1,
         "unexpected fusion rewrite counts: {stats_all:?}"
     );
-    let fused_summary = engine.plan_summary().context("missing fused plan_summary")?;
+    let fused_summary = engine
+        .plan_summary()
+        .context("missing fused plan_summary")?;
 
     // Measure full-fused N=3 production decode (P3 + 64 decodes) FIRST while fresh.
     let (fused_tok_s, fused_wall_ms, fused_gpu_ms, fused_host_ms) =
@@ -583,7 +592,9 @@ fn run_child(process_idx: usize) -> Result<ChildReport> {
 
     // Measure unfused V11a baseline (all fusions disabled).
     engine.set_fusion_config(FusionConfig::all_disabled())?;
-    let unfused_summary = engine.plan_summary().context("missing unfused plan_summary")?;
+    let unfused_summary = engine
+        .plan_summary()
+        .context("missing unfused plan_summary")?;
     let (unfused_tok_s, unfused_wall_ms, unfused_gpu_ms, _) =
         run_decode_bench(&mut engine, &prompt, DECODE_STEPS)?;
 
@@ -605,37 +616,58 @@ fn run_child(process_idx: usize) -> Result<ChildReport> {
         let configs: [(&str, FusionConfig, Tier); 8] = [
             (
                 "gdn_pre",
-                FusionConfig { gdn_pre: true, ..FusionConfig::all_disabled() },
+                FusionConfig {
+                    gdn_pre: true,
+                    ..FusionConfig::all_disabled()
+                },
                 Tier::T1,
             ),
             (
                 "gdn_out",
-                FusionConfig { gdn_out: true, ..FusionConfig::all_disabled() },
+                FusionConfig {
+                    gdn_out: true,
+                    ..FusionConfig::all_disabled()
+                },
                 Tier::T1,
             ),
             (
                 "hc_read",
-                FusionConfig { hc_read: true, ..FusionConfig::all_disabled() },
+                FusionConfig {
+                    hc_read: true,
+                    ..FusionConfig::all_disabled()
+                },
                 Tier::T1,
             ),
             (
                 "moe_router",
-                FusionConfig { moe_router: true, ..FusionConfig::all_disabled() },
+                FusionConfig {
+                    moe_router: true,
+                    ..FusionConfig::all_disabled()
+                },
                 Tier::T0,
             ),
             (
                 "moe_gate_up",
-                FusionConfig { moe_gate_up: true, ..FusionConfig::all_disabled() },
+                FusionConfig {
+                    moe_gate_up: true,
+                    ..FusionConfig::all_disabled()
+                },
                 Tier::T0,
             ),
             (
                 "moe_shared",
-                FusionConfig { moe_shared: true, ..FusionConfig::all_disabled() },
+                FusionConfig {
+                    moe_shared: true,
+                    ..FusionConfig::all_disabled()
+                },
                 Tier::T0,
             ),
             (
                 "lm_head_argmax",
-                FusionConfig { lm_head_argmax: true, ..FusionConfig::all_disabled() },
+                FusionConfig {
+                    lm_head_argmax: true,
+                    ..FusionConfig::all_disabled()
+                },
                 Tier::T0,
             ),
             ("all_fused", FusionConfig::all_enabled(), Tier::T1),
@@ -645,11 +677,7 @@ fn run_child(process_idx: usize) -> Result<ChildReport> {
             engine.set_fusion_config(cfg)?;
             let (logits, toks) = run_p3_trace(&mut engine, &prompt, 4)?;
             let m = harness::metrics(&ref_logits, &logits);
-            let matched = ref_toks
-                .iter()
-                .zip(&toks)
-                .filter(|(a, b)| a == b)
-                .count();
+            let matched = ref_toks.iter().zip(&toks).filter(|(a, b)| a == b).count();
             let top1_match = ref_toks[0] == toks[0];
             // Note: end-to-end 40-layer propagation magnifies 1-ULP transcendental diffs slightly;
             // still verify strict rel_l2 <= 5e-3 and exact greedy token match.
@@ -742,9 +770,7 @@ fn run_child(process_idx: usize) -> Result<ChildReport> {
     let e3 = run_e3_bench(&pack, &dumps)?;
     println!(
         "  [proc {process_idx}] fused={fused_tok_s:.2} tok/s (B_eff={fused_beff:.1} GB/s) vs unfused={unfused_tok_s:.2} tok/s | E3 qdot conc M3/M1(f32)={:.3} M3/M1(bf16)={:.3} mlx conc M3/M1(f32)={:.3}",
-        e3.ratio_qdot_vs_f32_conc,
-        e3.ratio_qdot_vs_bf16_conc,
-        e3.ratio_mlx_vs_f32_conc
+        e3.ratio_qdot_vs_f32_conc, e3.ratio_qdot_vs_bf16_conc, e3.ratio_mlx_vs_f32_conc
     );
 
     Ok(ChildReport {
@@ -835,11 +861,8 @@ fn v11b_fused_gate() -> Result<()> {
     let exe = std::env::current_exe()?;
     let mut runs = Vec::with_capacity(PROCESSES);
     for idx in 0..PROCESSES {
-        let out_file = std::env::temp_dir().join(format!(
-            "llmh-v11b-{}-{}.json",
-            std::process::id(),
-            idx
-        ));
+        let out_file =
+            std::env::temp_dir().join(format!("llmh-v11b-{}-{}.json", std::process::id(), idx));
         let status = Command::new(&exe)
             .args(["--exact", "v11b_fused_gate", "--ignored", "--nocapture"])
             .env(CHILD_ENV, "1")
@@ -892,7 +915,9 @@ fn v11b_fused_gate() -> Result<()> {
     let parity_ok = runs[0].parity_rows.iter().all(|r| r.pass)
         && runs[0].all_fused_bit_identical
         && runs[0].topk_exact_match;
-    let e3_det_ok = runs.iter().all(|r| r.e3.mlx_bit_identical && r.e3.qdot_bit_identical);
+    let e3_det_ok = runs
+        .iter()
+        .all(|r| r.e3.mlx_bit_identical && r.e3.qdot_bit_identical);
     let perf_ok = fused_tok_s >= 60.0 && fused_beff >= 185.0;
     let e4_ok = e4_floor_max <= 1.0;
 
@@ -1024,25 +1049,45 @@ fn v11b_fused_gate() -> Result<()> {
     });
 
     fs::create_dir_all(art.join("ratchet_pending"))?;
-    fs::write(art.join("compare_V11b.json"), serde_json::to_vec_pretty(&compare_doc)?)?;
-    fs::write(art.join("bench_V11b.json"), serde_json::to_vec_pretty(&bench_doc)?)?;
+    fs::write(
+        art.join("compare_V11b.json"),
+        serde_json::to_vec_pretty(&compare_doc)?,
+    )?;
+    fs::write(
+        art.join("bench_V11b.json"),
+        serde_json::to_vec_pretty(&bench_doc)?,
+    )?;
     fs::write(
         art.join("ratchet_pending/V11b.json"),
         serde_json::to_vec_pretty(&ratchet_doc)?,
     )?;
 
     println!("\n=== V11b Gate Summary (N = {PROCESSES} processes, median) ===");
-    println!("  Decode unfused (V11a) : {unfused_tok_s:.2} tok/s (dispatches={}, barriers={})",
-        runs[0].unfused_dispatches_1pass, runs[0].unfused_barriers_1pass);
-    println!("  Decode fused   (V11b) : {fused_tok_s:.2} tok/s (dispatches={}, barriers={})",
-        runs[0].fused_dispatches_1pass, runs[0].fused_barriers_1pass);
+    println!(
+        "  Decode unfused (V11a) : {unfused_tok_s:.2} tok/s (dispatches={}, barriers={})",
+        runs[0].unfused_dispatches_1pass, runs[0].unfused_barriers_1pass
+    );
+    println!(
+        "  Decode fused   (V11b) : {fused_tok_s:.2} tok/s (dispatches={}, barriers={})",
+        runs[0].fused_dispatches_1pass, runs[0].fused_barriers_1pass
+    );
     println!("  B_eff                 : {fused_beff:.2} GB/s (meta >= 185.0 GB/s)");
-    println!("  Timing                : wall={fused_wall_ms:.3} ms/tok, gpu={fused_gpu_ms:.3} ms/tok, host={fused_host_ms:.3} ms/tok");
-    println!("  E3 MLX-literal bf16   : conc={e3_mlx_gbps_conc:.1} GB/s (M3/M1={e3_mlx_conc_f32:.3}), serial={e3_mlx_gbps_ser:.1} GB/s (M3/M1={e3_mlx_ser_f32:.3}) [T0 ulp=0]");
-    println!("  E3 qdot bf16 (diag)   : conc={e3_qdot_gbps_conc:.1} GB/s (M3/M1 vs f32={e3_qdot_conc_f32:.3}, vs bf16={e3_qdot_conc_bf16:.3}; serial={e3_qdot_ser_f32:.3})");
-    println!("  E4 sdpa_2pass         : max_ratio={e4_floor_max:.3} (<= 1.0), max_rel_l2={e4_rel_l2_max:.3e}");
-    println!("  Parity & determinism  : parity_ok={parity_ok}, bit_identical={}, topk_exact={}, e3_det={e3_det_ok}",
-        runs[0].all_fused_bit_identical, runs[0].topk_exact_match);
+    println!(
+        "  Timing                : wall={fused_wall_ms:.3} ms/tok, gpu={fused_gpu_ms:.3} ms/tok, host={fused_host_ms:.3} ms/tok"
+    );
+    println!(
+        "  E3 MLX-literal bf16   : conc={e3_mlx_gbps_conc:.1} GB/s (M3/M1={e3_mlx_conc_f32:.3}), serial={e3_mlx_gbps_ser:.1} GB/s (M3/M1={e3_mlx_ser_f32:.3}) [T0 ulp=0]"
+    );
+    println!(
+        "  E3 qdot bf16 (diag)   : conc={e3_qdot_gbps_conc:.1} GB/s (M3/M1 vs f32={e3_qdot_conc_f32:.3}, vs bf16={e3_qdot_conc_bf16:.3}; serial={e3_qdot_ser_f32:.3})"
+    );
+    println!(
+        "  E4 sdpa_2pass         : max_ratio={e4_floor_max:.3} (<= 1.0), max_rel_l2={e4_rel_l2_max:.3e}"
+    );
+    println!(
+        "  Parity & determinism  : parity_ok={parity_ok}, bit_identical={}, topk_exact={}, e3_det={e3_det_ok}",
+        runs[0].all_fused_bit_identical, runs[0].topk_exact_match
+    );
 
     ensure!(parity_ok, "V11b parity or determinism failed");
     ensure!(e3_det_ok, "V11b E3 determinism failed");
@@ -1073,12 +1118,18 @@ fn debug_moe_shared_bisect() -> Result<()> {
     engine.reset();
     let shared_logits = engine.prefill(&prompt)?;
     let m_shared = harness::metrics(&ref_logits, &shared_logits);
-    println!("moe_shared P3(156): rel_l2={:.3e} ulp={}", m_shared.rel_l2, m_shared.max_ulp_bf16);
+    println!(
+        "moe_shared P3(156): rel_l2={:.3e} ulp={}",
+        m_shared.rel_l2, m_shared.max_ulp_bf16
+    );
 
     engine.set_fusion_config(FusionConfig::all_enabled())?;
     engine.reset();
     let all_logits = engine.prefill(&prompt)?;
     let m_all = harness::metrics(&ref_logits, &all_logits);
-    println!("all_fused  P3(156): rel_l2={:.3e} ulp={}", m_all.rel_l2, m_all.max_ulp_bf16);
+    println!(
+        "all_fused  P3(156): rel_l2={:.3e} ulp={}",
+        m_all.rel_l2, m_all.max_ulp_bf16
+    );
     Ok(())
 }

@@ -38,12 +38,15 @@ fn ple_against_mlx() -> Result<()> {
         if !dir.join(format!("{tag}_hidden.npy")).exists() {
             continue;
         }
-        let load = |name: &str| -> Result<Vec<f32>> { Ok(read_npy_f32(dir.join(format!("{tag}_{name}.npy")))?.0) };
+        let load = |name: &str| -> Result<Vec<f32>> {
+            Ok(read_npy_f32(dir.join(format!("{tag}_{name}.npy")))?.0)
+        };
         let hidden = load("hidden")?;
         let rows = hidden.len() / 8192;
         println!("== {tag} rows={rows}");
         let conv_state = vec![0.0f32; 9 * 8192];
-        let (out, _) = weights.forward_embedding_bf16emu(&hidden, &load("emb")?, rows, &conv_state)?;
+        let (out, _) =
+            weights.forward_embedding_bf16emu(&hidden, &load("emb")?, rows, &conv_state)?;
         report("ple out", &load("out")?, &out);
     }
     Ok(())

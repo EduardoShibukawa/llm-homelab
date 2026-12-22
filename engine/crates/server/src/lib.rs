@@ -4,8 +4,8 @@
 use std::collections::BTreeSet;
 use std::convert::Infallible;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context as _, Result, bail};
@@ -41,10 +41,10 @@ pub(crate) mod batch_rt;
 pub mod detok;
 pub mod engine_thread;
 pub mod metrics;
-pub mod session_metrics;
 pub(crate) mod prefix_cache;
 pub mod prefix_disk_tier;
 pub mod radix_cache;
+pub mod session_metrics;
 pub mod thinking;
 pub mod toolcalls;
 
@@ -70,7 +70,10 @@ impl std::fmt::Debug for VisionState {
         f.debug_struct("VisionState")
             .field("hf_dir", &self.hf_dir)
             .field("image_token_id", &self.image_token_id)
-            .field("loaded", &self.encoder.lock().ok().is_some_and(|g| g.is_some()))
+            .field(
+                "loaded",
+                &self.encoder.lock().ok().is_some_and(|g| g.is_some()),
+            )
             .finish()
     }
 }
@@ -102,10 +105,7 @@ impl VisionState {
             let prep = preprocess_rgb8(&rgb, h, w, &self.cfg, self.min_pixels, self.max_pixels)?;
             prepared.push(prep);
         }
-        let mut guard = self
-            .encoder
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut guard = self.encoder.lock().unwrap_or_else(|e| e.into_inner());
         if guard.is_none() {
             eprintln!(
                 "vision: lazy-loading encoder from {}",
@@ -168,7 +168,11 @@ pub trait ChatCodec: Send + Sync {
 
     /// Optional end offset (exclusive) of a leading `system` prompt block inside
     /// `prompt_ids`, used to checkpoint shared multi-agent prefixes automatically.
-    fn system_prefix_end(&self, _request: &ChatCompletionRequest, _prompt_ids: &[u32]) -> Option<usize> {
+    fn system_prefix_end(
+        &self,
+        _request: &ChatCompletionRequest,
+        _prompt_ids: &[u32],
+    ) -> Option<usize> {
         None
     }
 
@@ -210,7 +214,9 @@ impl HfChatEncoder {
     pub fn from_pack(pack_dir: &Path) -> Result<Self> {
         let path = pack_dir.join("tokenizer.json");
         let tok = tokenizers::Tokenizer::from_file(&path).map_err(|e| anyhow::anyhow!("{e}"))?;
-        let eos = tok.token_to_id("<|im_end|>").or_else(|| tok.token_to_id("<|endoftext|>"));
+        let eos = tok
+            .token_to_id("<|im_end|>")
+            .or_else(|| tok.token_to_id("<|endoftext|>"));
         Ok(Self { tok, eos })
     }
 }
@@ -243,11 +249,17 @@ impl ChatCodec for HfChatEncoder {
             prompt.push_str("<|im_end|>\n");
         }
         prompt.push_str("<|im_start|>assistant\n");
-        let enc = self.tok.encode(prompt, true).map_err(|e| anyhow::anyhow!("{e}"))?;
+        let enc = self
+            .tok
+            .encode(prompt, true)
+            .map_err(|e| anyhow::anyhow!("{e}"))?;
         Ok(enc.get_ids().to_vec())
     }
     fn decode_token(&self, id: u32) -> Result<Vec<u8>> {
-        let s = self.tok.decode(&[id], true).map_err(|e| anyhow::anyhow!("{e}"))?;
+        let s = self
+            .tok
+            .decode(&[id], true)
+            .map_err(|e| anyhow::anyhow!("{e}"))?;
         Ok(s.into_bytes())
     }
     fn tokenize_segment(&self, text: &str, allow_special: bool) -> Result<Vec<u32>> {
@@ -257,7 +269,11 @@ impl ChatCodec for HfChatEncoder {
             .map_err(|e| anyhow::anyhow!("{e}"))?;
         Ok(enc.get_ids().to_vec())
     }
-    fn system_prefix_end(&self, request: &ChatCompletionRequest, prompt_ids: &[u32]) -> Option<usize> {
+    fn system_prefix_end(
+        &self,
+        request: &ChatCompletionRequest,
+        prompt_ids: &[u32],
+    ) -> Option<usize> {
         detect_system_prefix_end(request, prompt_ids, self.eos?)
     }
 }
@@ -291,12 +307,18 @@ fn detect_system_prefix_end(
     }
 }
 
-pub fn chat_codec_from_pack(pack_dir: &Path, manifest_path: &Path) -> Result<std::sync::Arc<dyn ChatCodec>> {
+pub fn chat_codec_from_pack(
+    pack_dir: &Path,
+    manifest_path: &Path,
+) -> Result<std::sync::Arc<dyn ChatCodec>> {
     let hf = pack_dir.join("tokenizer.json");
     if hf.exists() {
         return Ok(std::sync::Arc::new(HfChatEncoder::from_pack(pack_dir)?));
     }
-    Ok(std::sync::Arc::new(Qwen4ChatEncoder::from_manifest(pack_dir, manifest_path)?))
+    Ok(std::sync::Arc::new(Qwen4ChatEncoder::from_manifest(
+        pack_dir,
+        manifest_path,
+    )?))
 }
 
 impl ChatCodec for Qwen4ChatEncoder {
@@ -326,7 +348,11 @@ impl ChatCodec for Qwen4ChatEncoder {
         Ok(ids)
     }
 
-    fn system_prefix_end(&self, request: &ChatCompletionRequest, prompt_ids: &[u32]) -> Option<usize> {
+    fn system_prefix_end(
+        &self,
+        request: &ChatCompletionRequest,
+        prompt_ids: &[u32],
+    ) -> Option<usize> {
         detect_system_prefix_end(request, prompt_ids, 248_046)
     }
 
@@ -588,18 +614,38 @@ fn structured_engine_error_response(message: &str) -> Option<Response> {
         .unwrap_or(axum::http::StatusCode::INTERNAL_SERVER_ERROR);
     let retry_after_s = v.get("retry_after_s").and_then(|x| x.as_u64());
     let mut err = serde_json::Map::new();
-    err.insert("message".to_string(), v.get("message").cloned().unwrap_or_else(|| json!(message)));
-    err.insert("type".to_string(), v.get("type").cloned().unwrap_or_else(|| json!("server_error")));
-    err.insert("code".to_string(), v.get("code").cloned().unwrap_or(serde_json::Value::Null));
-    if let Some(cap) = v.get("cap_effective") { err.insert("cap_effective".to_string(), cap.clone()); }
-    if let Some(needed) = v.get("needed") { err.insert("needed".to_string(), needed.clone()); }
-    if let Some(caps) = v.get("supported_caps") { err.insert("supported_caps".to_string(), caps.clone()); }
-    if let Some(ra) = retry_after_s { err.insert("retry_after_s".to_string(), json!(ra)); }
+    err.insert(
+        "message".to_string(),
+        v.get("message").cloned().unwrap_or_else(|| json!(message)),
+    );
+    err.insert(
+        "type".to_string(),
+        v.get("type")
+            .cloned()
+            .unwrap_or_else(|| json!("server_error")),
+    );
+    err.insert(
+        "code".to_string(),
+        v.get("code").cloned().unwrap_or(serde_json::Value::Null),
+    );
+    if let Some(cap) = v.get("cap_effective") {
+        err.insert("cap_effective".to_string(), cap.clone());
+    }
+    if let Some(needed) = v.get("needed") {
+        err.insert("needed".to_string(), needed.clone());
+    }
+    if let Some(caps) = v.get("supported_caps") {
+        err.insert("supported_caps".to_string(), caps.clone());
+    }
+    if let Some(ra) = retry_after_s {
+        err.insert("retry_after_s".to_string(), json!(ra));
+    }
     let body = Json(json!({"error": err}));
     if let Some(ra) = retry_after_s {
         let mut resp = (status, body).into_response();
         if let Ok(hv) = axum::http::HeaderValue::from_str(&ra.to_string()) {
-            resp.headers_mut().insert(axum::http::header::RETRY_AFTER, hv);
+            resp.headers_mut()
+                .insert(axum::http::header::RETRY_AFTER, hv);
         }
         Some(resp)
     } else {
@@ -698,13 +744,11 @@ fn extract_image_urls(request: &mut ChatCompletionRequest) -> Vec<String> {
                         }
                     }
                     Some("image_url") => {
-                        let url = part
-                            .get("image_url")
-                            .and_then(|u| match u {
-                                Value::String(s) => Some(s.as_str()),
-                                Value::Object(obj) => obj.get("url").and_then(Value::as_str),
-                                _ => None,
-                            });
+                        let url = part.get("image_url").and_then(|u| match u {
+                            Value::String(s) => Some(s.as_str()),
+                            Value::Object(obj) => obj.get("url").and_then(Value::as_str),
+                            _ => None,
+                        });
                         if let Some(u) = url {
                             let idx = urls.len();
                             urls.push(u.to_string());
@@ -778,10 +822,7 @@ fn prepare_response_format(request: &mut ChatCompletionRequest) -> bool {
         instruction.push_str("\nRequired JSON Schema:\n");
         instruction.push_str(&compact);
     }
-    if let Some(msg) = request
-        .messages
-        .iter_mut()
-        .find(|msg| msg.role == "system")
+    if let Some(msg) = request.messages.iter_mut().find(|msg| msg.role == "system")
         && let Value::String(existing) = &mut msg.content
     {
         existing.push('\n');
@@ -824,7 +865,7 @@ fn extract_json_content(raw: &str) -> Option<String> {
             return Some(candidate.to_string());
         }
     }
-    for (open, close) in [('{' , '}'), ('[', ']')] {
+    for (open, close) in [('{', '}'), ('[', ']')] {
         if let Some(start) = trimmed.find(open)
             && let Some(end) = trimmed.rfind(close)
             && end > start
@@ -1038,7 +1079,10 @@ async fn chat_completions(
                 EngineEvent::Token(token) => {
                     if !first_token_seen {
                         first_token_seen = true;
-                        sess_reg.record_first_token(&session_id, request_started.elapsed().as_secs_f64() * 1000.0);
+                        sess_reg.record_first_token(
+                            &session_id,
+                            request_started.elapsed().as_secs_f64() * 1000.0,
+                        );
                     } else {
                         sess_reg.record_token(&session_id);
                     }
@@ -1062,7 +1106,11 @@ async fn chat_completions(
                             Err(error) => {
                                 let msg = format!("failed to parse assistant tool calls: {error}");
                                 metrics.record_err(&msg);
-                                sess_reg.finish_error(&session_id, &msg, request_started.elapsed().as_secs_f64() * 1000.0);
+                                sess_reg.finish_error(
+                                    &session_id,
+                                    &msg,
+                                    request_started.elapsed().as_secs_f64() * 1000.0,
+                                );
                                 return error_response(
                                     axum::http::StatusCode::INTERNAL_SERVER_ERROR,
                                     msg,
@@ -1109,7 +1157,11 @@ async fn chat_completions(
                 }
                 EngineEvent::Error(message) => {
                     metrics.record_err(&message);
-                    sess_reg.finish_error(&session_id, &message, request_started.elapsed().as_secs_f64() * 1000.0);
+                    sess_reg.finish_error(
+                        &session_id,
+                        &message,
+                        request_started.elapsed().as_secs_f64() * 1000.0,
+                    );
                     if let Some(resp) = structured_engine_error_response(&message) {
                         return resp;
                     }
@@ -1123,7 +1175,11 @@ async fn chat_completions(
         }
         let msg = "engine thread ended without a completion response";
         metrics.record_err(msg);
-        sess_reg.finish_error(&session_id, msg, request_started.elapsed().as_secs_f64() * 1000.0);
+        sess_reg.finish_error(
+            &session_id,
+            msg,
+            request_started.elapsed().as_secs_f64() * 1000.0,
+        );
         return error_response(
             axum::http::StatusCode::INTERNAL_SERVER_ERROR,
             msg,

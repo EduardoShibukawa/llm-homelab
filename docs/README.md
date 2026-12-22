@@ -123,7 +123,7 @@ Actionable work breakdown, verification steps, and task prerequisites.
 Rigorous validation gates, peer review cycles, and factual verification records.
 
 #### PR Review Rubric
-- [review/RUBRIC.md](review/RUBRIC.md) — Rubrica v2 da auditoria diária e da revisão de PR, com a referência de cada critério; registros por PR em `reviews/AAAA-MM-DD-pr-<n>.md`.
+- [review/RUBRIC.md](review/RUBRIC.md) — Review rubric v3 for the daily audit and PR review, with a reference for each criterion; the full review goes to the PR artifacts, a short record per PR to `reviews/YYYY-MM-DD-pr-<n>.md`.
 
 #### Engine Plan Validation Cycles (Opus & Validators)
 Iterative audits validating consistency across PLANO_ENGINE, ADRs, ASRs, PRDs, and Specs:
@@ -160,6 +160,7 @@ Empirical measurement reports, benchmarking protocols, and raw telemetry dataset
 - [benchmarks/2026-12-10-decode-preliminar.md](benchmarks/2026-12-10-decode-preliminar.md) — Medição preliminar v2 com servidor quente
 - [benchmarks/2026-12-10-effort-check.md](benchmarks/2026-12-10-effort-check.md) — Validação de propagação e mapeamento de `--thinking` effort
 - [benchmarks/2026-12-10-ninfer-revisao-viabilidade.md](benchmarks/2026-12-10-ninfer-revisao-viabilidade.md) — Análise de viabilidade do `ninfer` como braço de referência alternativo
+- [benchmarks/2026-12-22-qwen4-t4-references-and-research.md](benchmarks/2026-12-22-qwen4-t4-references-and-research.md) — Qwen4 on a free Colab T4: published numbers, reference engines and research (input to LH-I002)
 
 #### Raw Execution Telemetry (JSON)
 - [benchmarks/decode_bench_20261210T094156Z_referencia-mtplx.json](benchmarks/decode_bench_20261210T094156Z_referencia-mtplx.json)

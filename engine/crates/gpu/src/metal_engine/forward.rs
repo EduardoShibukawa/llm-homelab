@@ -17,7 +17,9 @@ impl MetalEngine {
             EncodeMode::PlanConcurrent | EncodeMode::PlanSerial => {
                 self.forward_token_planned(id, crate::verify::CopyLogits::Yes)
             }
-            EncodeMode::LegacySerial => self.forward_token_legacy(id, crate::verify::CopyLogits::Yes),
+            EncodeMode::LegacySerial => {
+                self.forward_token_legacy(id, crate::verify::CopyLogits::Yes)
+            }
         }
     }
 
@@ -42,7 +44,11 @@ impl MetalEngine {
         Ok(self.top_outputs.tokens.as_u32()[0])
     }
 
-    fn forward_token_planned(&mut self, id: u32, copy_logits: crate::verify::CopyLogits) -> Result<Vec<f32>> {
+    fn forward_token_planned(
+        &mut self,
+        id: u32,
+        copy_logits: crate::verify::CopyLogits,
+    ) -> Result<Vec<f32>> {
         let pos0 = self.history.len();
         let concurrent = self.encode_mode == EncodeMode::PlanConcurrent;
         autoreleasepool(|_| {
@@ -87,7 +93,11 @@ impl MetalEngine {
         })
     }
 
-    fn forward_token_legacy(&mut self, id: u32, copy_logits: crate::verify::CopyLogits) -> Result<Vec<f32>> {
+    fn forward_token_legacy(
+        &mut self,
+        id: u32,
+        copy_logits: crate::verify::CopyLogits,
+    ) -> Result<Vec<f32>> {
         autoreleasepool(|_| {
             self.scratch_arena.reset();
             self.token.as_bytes_mut()[..4].copy_from_slice(&id.to_le_bytes());
@@ -102,7 +112,11 @@ impl MetalEngine {
             let mut rec = Recorder::new(&self.ctx, &self.pipelines);
             rec.begin_step()?;
             if let Some(emb) = self.vision_embed_next.take() {
-                ensure!(emb.len() == GDN_HIDDEN, "vision embed len {} != {GDN_HIDDEN}", emb.len());
+                ensure!(
+                    emb.len() == GDN_HIDDEN,
+                    "vision embed len {} != {GDN_HIDDEN}",
+                    emb.len()
+                );
                 self.embedded.as_f32_mut()[..GDN_HIDDEN].copy_from_slice(&emb);
             } else {
                 k_elem::embed_rows(
@@ -151,27 +165,84 @@ impl MetalEngine {
                             Attention::Qsa(_) => "qsa",
                         };
                         eprintln!("[LLMH_DEBUG] layer {li} kind={kind}");
-                        dump_f32_stats(&format!("layer {li} hc_mixed_in"), self.hc_outputs.mixed.as_f32());
-                        dump_f32_stats(&format!("layer {li} hc_inject"), self.hc_outputs.inject.as_f32());
+                        dump_f32_stats(
+                            &format!("layer {li} hc_mixed_in"),
+                            self.hc_outputs.mixed.as_f32(),
+                        );
+                        dump_f32_stats(
+                            &format!("layer {li} hc_inject"),
+                            self.hc_outputs.inject.as_f32(),
+                        );
                         if matches!(self.layers[li].attention, Attention::Gdn { .. }) {
-                            dump_f32_stats(&format!("layer {li} gdn.q"), self.gdn_workspace.q.as_f32());
-                            dump_f32_stats(&format!("layer {li} gdn.k"), self.gdn_workspace.k.as_f32());
-                            dump_f32_stats(&format!("layer {li} gdn.v"), self.gdn_workspace.v.as_f32());
-                            dump_f32_stats(&format!("layer {li} gdn.z"), self.gdn_workspace.z.as_f32());
-                            dump_f32_stats(&format!("layer {li} gdn.a"), self.gdn_workspace.a.as_f32());
-                            dump_f32_stats(&format!("layer {li} gdn.b"), self.gdn_workspace.b.as_f32());
-                            dump_f32_stats(&format!("layer {li} gdn.g"), self.gdn_workspace.g.as_f32());
-                            dump_f32_stats(&format!("layer {li} gdn.y"), self.gdn_workspace.y.as_f32());
-                            dump_f32_stats(&format!("layer {li} gdn.normed"), self.gdn_workspace.normed.as_f32());
-                            dump_f32_stats(&format!("layer {li} gdn.gated"), self.gdn_workspace.gated.as_f32());
+                            dump_f32_stats(
+                                &format!("layer {li} gdn.q"),
+                                self.gdn_workspace.q.as_f32(),
+                            );
+                            dump_f32_stats(
+                                &format!("layer {li} gdn.k"),
+                                self.gdn_workspace.k.as_f32(),
+                            );
+                            dump_f32_stats(
+                                &format!("layer {li} gdn.v"),
+                                self.gdn_workspace.v.as_f32(),
+                            );
+                            dump_f32_stats(
+                                &format!("layer {li} gdn.z"),
+                                self.gdn_workspace.z.as_f32(),
+                            );
+                            dump_f32_stats(
+                                &format!("layer {li} gdn.a"),
+                                self.gdn_workspace.a.as_f32(),
+                            );
+                            dump_f32_stats(
+                                &format!("layer {li} gdn.b"),
+                                self.gdn_workspace.b.as_f32(),
+                            );
+                            dump_f32_stats(
+                                &format!("layer {li} gdn.g"),
+                                self.gdn_workspace.g.as_f32(),
+                            );
+                            dump_f32_stats(
+                                &format!("layer {li} gdn.y"),
+                                self.gdn_workspace.y.as_f32(),
+                            );
+                            dump_f32_stats(
+                                &format!("layer {li} gdn.normed"),
+                                self.gdn_workspace.normed.as_f32(),
+                            );
+                            dump_f32_stats(
+                                &format!("layer {li} gdn.gated"),
+                                self.gdn_workspace.gated.as_f32(),
+                            );
                         } else {
-                            dump_f32_stats(&format!("layer {li} qsa.q_post"), self.qsa_workspace.q_post.as_f32());
-                            dump_f32_stats(&format!("layer {li} qsa.k_post"), self.qsa_workspace.k_post.as_f32());
-                            dump_f32_stats(&format!("layer {li} qsa.v"), self.qsa_workspace.v.as_f32());
-                            dump_f32_stats(&format!("layer {li} qsa.q_raw"), self.qsa_workspace.q_raw.as_f32());
-                            dump_f32_stats(&format!("layer {li} qsa.k_raw"), self.qsa_workspace.k_raw.as_f32());
-                            dump_f32_stats(&format!("layer {li} qsa.attended"), self.qsa_workspace.attended.as_f32());
-                            dump_f32_stats(&format!("layer {li} qsa.gate"), self.qsa_workspace.gate.as_f32());
+                            dump_f32_stats(
+                                &format!("layer {li} qsa.q_post"),
+                                self.qsa_workspace.q_post.as_f32(),
+                            );
+                            dump_f32_stats(
+                                &format!("layer {li} qsa.k_post"),
+                                self.qsa_workspace.k_post.as_f32(),
+                            );
+                            dump_f32_stats(
+                                &format!("layer {li} qsa.v"),
+                                self.qsa_workspace.v.as_f32(),
+                            );
+                            dump_f32_stats(
+                                &format!("layer {li} qsa.q_raw"),
+                                self.qsa_workspace.q_raw.as_f32(),
+                            );
+                            dump_f32_stats(
+                                &format!("layer {li} qsa.k_raw"),
+                                self.qsa_workspace.k_raw.as_f32(),
+                            );
+                            dump_f32_stats(
+                                &format!("layer {li} qsa.attended"),
+                                self.qsa_workspace.attended.as_f32(),
+                            );
+                            dump_f32_stats(
+                                &format!("layer {li} qsa.gate"),
+                                self.qsa_workspace.gate.as_f32(),
+                            );
                         }
                         dump_f32_stats(&format!("layer {li} block_out"), self.block_out.as_f32());
                         rec2 = Recorder::new(&self.ctx, &self.pipelines);
@@ -333,15 +404,16 @@ impl MetalEngine {
         other: Option<Box<crate::verify::VerifyState>>,
     ) -> Result<Option<Box<crate::verify::VerifyState>>> {
         self.settle_restore()?;
-        ensure!(self.pending_verify.is_none(), "swap_verify_state with a pending verify");
+        ensure!(
+            self.pending_verify.is_none(),
+            "swap_verify_state with a pending verify"
+        );
         Ok(std::mem::replace(&mut self.verify_state, other))
     }
 
     /// Plan summary `(dispatches_1pass, waves_1pass, barriers_1pass)` for verify width `r`.
     pub fn verify_plan_stats(&self, rows: usize) -> Option<(usize, usize, usize)> {
-        self.verify_state
-            .as_ref()
-            .and_then(|v| v.plan_stats(rows))
+        self.verify_state.as_ref().and_then(|v| v.plan_stats(rows))
     }
 
     /// Profile every kernel in the verify plan for `rows` at `pos0` using GPU timestamps.
@@ -433,7 +505,10 @@ impl MetalEngine {
         &mut self,
         rows: usize,
         last: u32,
-        draft_srcs: &[(&objc2::runtime::ProtocolObject<dyn objc2_metal::MTLBuffer>, usize)],
+        draft_srcs: &[(
+            &objc2::runtime::ProtocolObject<dyn objc2_metal::MTLBuffer>,
+            usize,
+        )],
         tokens_fn: &mut dyn FnMut() -> Result<Vec<u32>>,
     ) -> Result<crate::verify::VerifyResult> {
         self.settle_restore()?;
@@ -460,7 +535,11 @@ impl MetalEngine {
             .into());
         }
         if (last as usize) >= self.vocab_size {
-            return Err(EngineError::TokenOutOfVocabulary { id: last, vocab_size: self.vocab_size }.into());
+            return Err(EngineError::TokenOutOfVocabulary {
+                id: last,
+                vocab_size: self.vocab_size,
+            }
+            .into());
         }
         self.prepare_verify()?;
         if self.idxo_event.is_none() {
@@ -496,7 +575,10 @@ impl MetalEngine {
             }
             let gather_started = Instant::now();
             let values = match ple {
-                Some(ple) => Some(ple.embedding_with_history(&tokens, initial_ple_history)?.values),
+                Some(ple) => Some(
+                    ple.embedding_with_history(&tokens, initial_ple_history)?
+                        .values,
+                ),
                 None => None,
             };
             host_prof::add_since(host_prof::VF_PLE_GATHER, gather_started);
@@ -613,7 +695,10 @@ impl MetalEngine {
             }
             let gather_started = Instant::now();
             let values = match ple {
-                Some(ple) => Some(ple.embedding_with_history(&tokens, initial_ple_history)?.values),
+                Some(ple) => Some(
+                    ple.embedding_with_history(&tokens, initial_ple_history)?
+                        .values,
+                ),
                 None => None,
             };
             host_prof::add_since(host_prof::VF_PLE_GATHER, gather_started);
@@ -659,7 +744,9 @@ impl MetalEngine {
             }
         }
         // Advance host PLE history to post-row `r-1` (rolled back by `commit`).
-        let final_ple_history = *ple_histories.last().expect("ple_histories non-empty after verify");
+        let final_ple_history = *ple_histories
+            .last()
+            .expect("ple_histories non-empty after verify");
         for layer in &mut self.layers {
             if let Some(ple) = layer.ple.as_mut() {
                 ple.set_history(final_ple_history);
@@ -693,9 +780,7 @@ impl MetalEngine {
     /// identical to `commit`. `LLMH_IDXK_SYNC_ROLLBACK=1` restores the wait.
     pub fn commit_deferred(&mut self, n_accept: usize) -> Result<()> {
         static SYNC: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        let sync = *SYNC.get_or_init(|| {
-            crate::config::idxk_sync_rollback()
-        });
+        let sync = *SYNC.get_or_init(|| crate::config::idxk_sync_rollback());
         self.commit_impl(n_accept, !sync)
     }
 
@@ -736,8 +821,13 @@ impl MetalEngine {
                     gdn_states.push(state);
                 }
             }
-            let in_flight =
-                verify_state.restore_gdn_and_ple(&self.ctx, n_accept, &gdn_states, ple_conv, defer)?;
+            let in_flight = verify_state.restore_gdn_and_ple(
+                &self.ctx,
+                n_accept,
+                &gdn_states,
+                ple_conv,
+                defer,
+            )?;
             if let Some(buffer) = in_flight {
                 *self
                     .pending_restore
@@ -758,8 +848,7 @@ impl MetalEngine {
         }
 
         // 4. Advance logical token history by `n_accept`.
-        self.history
-            .extend_from_slice(&pending.tokens[..n_accept]);
+        self.history.extend_from_slice(&pending.tokens[..n_accept]);
         Ok(())
     }
 

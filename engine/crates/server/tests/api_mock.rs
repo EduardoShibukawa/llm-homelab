@@ -152,8 +152,14 @@ async fn health_and_models_report_the_configured_model() {
     // IDXa: o cap de contexto é visível no /health, com o pedido e o efetivo.
     let limit = body["context_limit"].as_u64().expect("context_limit");
     let requested = body["kv_cap_requested"].as_u64().expect("kv_cap_requested");
-    assert!(limit <= 2048, "efetivo não passa do teto do kernel: {limit}");
-    assert!(limit <= requested, "efetivo {limit} acima do pedido {requested}");
+    assert!(
+        limit <= 2048,
+        "efetivo não passa do teto do kernel: {limit}"
+    );
+    assert!(
+        limit <= requested,
+        "efetivo {limit} acima do pedido {requested}"
+    );
     let indexer = body["indexer"].as_bool().expect("indexer");
     assert_eq!(
         body["indexer_block_topk"].is_null(),

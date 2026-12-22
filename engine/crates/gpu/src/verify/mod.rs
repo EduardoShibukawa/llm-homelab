@@ -42,9 +42,15 @@
 
 /// Whether to copy logits (or only GPU top-k candidates) to host.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CopyLogits { No, Yes, TopK(usize) }
+pub enum CopyLogits {
+    No,
+    Yes,
+    TopK(usize),
+}
 impl CopyLogits {
-    pub fn yes(self) -> bool { matches!(self, Self::Yes) }
+    pub fn yes(self) -> bool {
+        matches!(self, Self::Yes)
+    }
     pub fn topk(self) -> Option<usize> {
         match self {
             Self::TopK(k) => Some(k),
@@ -52,13 +58,31 @@ impl CopyLogits {
         }
     }
 }
-impl From<bool> for CopyLogits { fn from(v: bool) -> Self { if v { Self::Yes } else { Self::No } } }
+impl From<bool> for CopyLogits {
+    fn from(v: bool) -> Self {
+        if v { Self::Yes } else { Self::No }
+    }
+}
 
 /// Whether to keep the slot-0 GDN checkpoint.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum KeepSlot0 { No, Yes }
-impl KeepSlot0 { pub fn keep(self) -> bool { matches!(self, Self::Yes) } pub fn as_u32(self) -> u32 { self.keep() as u32 } }
-impl From<bool> for KeepSlot0 { fn from(v: bool) -> Self { if v { Self::Yes } else { Self::No } } }
+pub enum KeepSlot0 {
+    No,
+    Yes,
+}
+impl KeepSlot0 {
+    pub fn keep(self) -> bool {
+        matches!(self, Self::Yes)
+    }
+    pub fn as_u32(self) -> u32 {
+        self.keep() as u32
+    }
+}
+impl From<bool> for KeepSlot0 {
+    fn from(v: bool) -> Self {
+        if v { Self::Yes } else { Self::No }
+    }
+}
 
 pub(crate) mod kernels;
 mod result;
@@ -66,24 +90,25 @@ mod state;
 pub(crate) mod weights;
 
 pub use kernels::{
-    KERNEL_QMV_WIDE_Q4_M2, KERNEL_QMV_WIDE_Q4_M3, KERNEL_QMV_WIDE_Q4_M4, KERNEL_QMV_WIDE_Q8_M2,
-    KERNEL_QMV_WIDE_Q8_M3, KERNEL_QMV_WIDE_Q8_M4, KERNEL_QMV_WIDE_Q4_M2_R8,
-    KERNEL_QMV_WIDE_Q4_M3_R8, KERNEL_QMV_WIDE_Q4_M4_R8, KERNEL_QMV_WIDE_Q8_M2_R8,
-    KERNEL_QMV_WIDE_Q8_M3_R8, KERNEL_QMV_WIDE_Q8_M4_R8, KERNEL_QMV_WIDE_Q4_M2_R2,
-    KERNEL_QMV_WIDE_Q4_M3_R2, KERNEL_QMV_WIDE_Q4_M4_R2, KERNEL_QMV_WIDE_Q8_M2_R2,
-    KERNEL_QMV_WIDE_Q8_M3_R2, KERNEL_QMV_WIDE_Q8_M4_R2, KERNEL_QMV_WIDE_Q4_M2_R1,
-    KERNEL_QMV_WIDE_Q4_M3_R1, KERNEL_QMV_WIDE_Q4_M4_R1, KERNEL_QMV_WIDE_Q8_M2_R1,
-    KERNEL_QMV_WIDE_Q8_M3_R1, KERNEL_QMV_WIDE_Q8_M4_R1, KERNEL_DENSE_GEMV_BN1_M2,
-    KERNEL_DENSE_GEMV_BN1_M3, KERNEL_DENSE_GEMV_BN1_M4, KERNEL_HC_READ_DOWN_M2,
-    KERNEL_HC_READ_DOWN_M3, KERNEL_HC_READ_DOWN_M4, KERNEL_HC_READ_UP_M2, KERNEL_HC_READ_UP_M3,
-    KERNEL_HC_READ_UP_M4, KERNEL_GDN_PRE_CKPT, KERNEL_GDN_RECURRENCE_CKPT, KERNEL_GDN_NORM_GATE,
-    KERNEL_GDN_RESTORE, KERNEL_PLE_CONV1D_CKPT, KERNEL_ROUTER_SELECT, KERNEL_MOE_GATE_UP_SWIGLU,
-    KERNEL_MOE_DOWN, KERNEL_SHARED_GATE_UP_M2, KERNEL_SHARED_GATE_UP_M3, KERNEL_SHARED_GATE_UP_M4,
-    KERNEL_MOE_COMBINE, WIDE_QMV_KERNEL_SOURCE, KERNEL_SOURCE, IDXO_KERNEL_SOURCE,
-    KERNEL_IDXO_COPY_TOKENS, idxo_chain_enabled, combined_kernel_source, pipeline_cache,
+    IDXO_KERNEL_SOURCE, KERNEL_DENSE_GEMV_BN1_M2, KERNEL_DENSE_GEMV_BN1_M3,
+    KERNEL_DENSE_GEMV_BN1_M4, KERNEL_GDN_NORM_GATE, KERNEL_GDN_PRE_CKPT,
+    KERNEL_GDN_RECURRENCE_CKPT, KERNEL_GDN_RESTORE, KERNEL_HC_READ_DOWN_M2, KERNEL_HC_READ_DOWN_M3,
+    KERNEL_HC_READ_DOWN_M4, KERNEL_HC_READ_UP_M2, KERNEL_HC_READ_UP_M3, KERNEL_HC_READ_UP_M4,
+    KERNEL_IDXO_COPY_TOKENS, KERNEL_MOE_COMBINE, KERNEL_MOE_DOWN, KERNEL_MOE_GATE_UP_SWIGLU,
+    KERNEL_PLE_CONV1D_CKPT, KERNEL_QMV_WIDE_Q4_M2, KERNEL_QMV_WIDE_Q4_M2_R1,
+    KERNEL_QMV_WIDE_Q4_M2_R2, KERNEL_QMV_WIDE_Q4_M2_R8, KERNEL_QMV_WIDE_Q4_M3,
+    KERNEL_QMV_WIDE_Q4_M3_R1, KERNEL_QMV_WIDE_Q4_M3_R2, KERNEL_QMV_WIDE_Q4_M3_R8,
+    KERNEL_QMV_WIDE_Q4_M4, KERNEL_QMV_WIDE_Q4_M4_R1, KERNEL_QMV_WIDE_Q4_M4_R2,
+    KERNEL_QMV_WIDE_Q4_M4_R8, KERNEL_QMV_WIDE_Q8_M2, KERNEL_QMV_WIDE_Q8_M2_R1,
+    KERNEL_QMV_WIDE_Q8_M2_R2, KERNEL_QMV_WIDE_Q8_M2_R8, KERNEL_QMV_WIDE_Q8_M3,
+    KERNEL_QMV_WIDE_Q8_M3_R1, KERNEL_QMV_WIDE_Q8_M3_R2, KERNEL_QMV_WIDE_Q8_M3_R8,
+    KERNEL_QMV_WIDE_Q8_M4, KERNEL_QMV_WIDE_Q8_M4_R1, KERNEL_QMV_WIDE_Q8_M4_R2,
+    KERNEL_QMV_WIDE_Q8_M4_R8, KERNEL_ROUTER_SELECT, KERNEL_SHARED_GATE_UP_M2,
+    KERNEL_SHARED_GATE_UP_M3, KERNEL_SHARED_GATE_UP_M4, KERNEL_SOURCE, WIDE_QMV_KERNEL_SOURCE,
+    combined_kernel_source, idxo_chain_enabled, pipeline_cache,
 };
 pub use result::{
-    MIN_VERIFY_ROWS, MAX_VERIFY_ROWS, VerifyResult, PendingVerify, unique_experts_per_layer,
-    ple_prefix_histories,
+    MAX_VERIFY_ROWS, MIN_VERIFY_ROWS, PendingVerify, VerifyResult, ple_prefix_histories,
+    unique_experts_per_layer,
 };
 pub use state::{LayerStateRef, VerifyState};

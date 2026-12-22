@@ -18,8 +18,8 @@ use gpu::arena::{Arena, ElementType};
 use gpu::k_attn;
 use gpu::k_fused::FusionConfig;
 use gpu::k_index::{self, INDEX_THREADS, IndexDims, TOPK_THREADS};
-use gpu::plan::{PosPatchKind, schedule_concurrent};
 use gpu::metal_engine::{EncodeMode, LONG_CONTEXT, MetalEngine, pipeline_cache};
+use gpu::plan::{PosPatchKind, schedule_concurrent};
 use model::engine_api::LmEngine;
 
 fn pack_dir() -> PathBuf {
@@ -94,7 +94,8 @@ fn sparse_indexer_plan_patches_positions_and_grid_shapes() -> Result<()> {
     let k_post = arena.alloc_f32(k_attn::QSA_KV_HEADS * k_attn::QSA_HEAD_DIM)?;
     let v_post = arena.alloc_f32(k_attn::QSA_KV_HEADS * k_attn::QSA_HEAD_DIM)?;
     let attended = arena.alloc_f32(k_attn::QSA_HEADS * k_attn::QSA_HEAD_DIM)?;
-    let mut kv_cache = k_attn::KvCacheGpu::new(&ctx, k_attn::QSA_KV_HEADS, k_attn::QSA_HEAD_DIM, 64)?;
+    let mut kv_cache =
+        k_attn::KvCacheGpu::new(&ctx, k_attn::QSA_KV_HEADS, k_attn::QSA_HEAD_DIM, 64)?;
 
     let mut cap = Recorder::new_capture(&ctx, &pipelines);
     cap.begin_step()?;
@@ -153,8 +154,15 @@ fn sparse_indexer_plan_patches_positions_and_grid_shapes() -> Result<()> {
     )?;
 
     let mut plan = schedule_concurrent(cap.take_captured());
-    assert_eq!(plan.unknown_kernels, 0, "todos os kernels do indexer devem ter máscara RW");
-    assert_eq!(plan.pos_patches.len(), 7, "esperados 7 patches por camada QSA com indexer");
+    assert_eq!(
+        plan.unknown_kernels, 0,
+        "todos os kernels do indexer devem ter máscara RW"
+    );
+    assert_eq!(
+        plan.pos_patches.len(),
+        7,
+        "esperados 7 patches por camada QSA com indexer"
+    );
 
     // Verificar patching em pos0 = 0 (sem bloco completo), pos0 = 3 (fecha bloco 0),
     // pos0 = 7 (fecha bloco 1) e pos0 = 8191 (fecha bloco 2047, 64 grupos de score de 32 blocos).
@@ -179,7 +187,10 @@ fn sparse_indexer_plan_patches_positions_and_grid_shapes() -> Result<()> {
                 }
                 PosPatchKind::IndexPool => {
                     assert_eq!(d.params[0], exp_pool_n, "pool n_blocks em pos0={pos0}");
-                    assert_eq!(d.params[6], exp_pool_off, "pool block_offset em pos0={pos0}");
+                    assert_eq!(
+                        d.params[6], exp_pool_off,
+                        "pool block_offset em pos0={pos0}"
+                    );
                 }
                 PosPatchKind::IndexScore => {
                     assert_eq!(d.params[3], exp_blocks, "score n_blocks em pos0={pos0}");
@@ -234,7 +245,10 @@ fn decode_plan_with_indexer_matches_legacy_serial() -> Result<()> {
         fstats
     );
     assert_eq!(summary.qsa_layers, 10);
-    assert_eq!(summary.dispatches_1pass, 946, "produção = conjunto V11b validado (candidata IDXh 736 reprova v11b_fused P3)");
+    assert_eq!(
+        summary.dispatches_1pass, 946,
+        "produção = conjunto V11b validado (candidata IDXh 736 reprova v11b_fused P3)"
+    );
     assert!(fstats.hc_read > 0 && fstats.gdn_pre > 0 && fstats.moe_router > 0);
 
     // 32 tokens de prefill (8 blocos completos) + 8 passos de decode (total 40 tokens, 10 blocos).
@@ -249,7 +263,10 @@ fn decode_plan_with_indexer_matches_legacy_serial() -> Result<()> {
         .chunks_exact(vocab)
         .map(|row| row.to_vec())
         .collect();
-    let mut serial_logits = serial_prefill_logits.last().context("serial prefill empty")?.clone();
+    let mut serial_logits = serial_prefill_logits
+        .last()
+        .context("serial prefill empty")?
+        .clone();
     let mut serial_decode_logits = Vec::with_capacity(decode_ids.len());
     for &id in &decode_ids {
         serial_logits = engine.decode(id)?;
@@ -318,13 +335,55 @@ fn decode_plan_with_indexer_matches_legacy_serial() -> Result<()> {
     // Diagnostic only: ablate each experimental deep fusion against the same
     // serial reference while keeping the validated V11b fusions enabled.
     let variants = [
-        ("hc_read_opt", FusionConfig { idxf_hc_read_opt: true, ..FusionConfig::validated_v11b() }),
-        ("qmv_quad_q4", FusionConfig { idxf_qmv_quad_q4: true, ..FusionConfig::validated_v11b() }),
-        ("qsa_prep_all", FusionConfig { idxf_qsa_prep_all: true, ..FusionConfig::validated_v11b() }),
-        ("attn_sparse_gate", FusionConfig { idxf_attn_sparse_gate: true, ..FusionConfig::validated_v11b() }),
-        ("gdn_rec_norm_gate", FusionConfig { idxf_gdn_rec_norm_gate: true, ..FusionConfig::validated_v11b() }),
-        ("qmv_q8_hc_write", FusionConfig { idxf_qmv_q8_hc_write: true, ..FusionConfig::validated_v11b() }),
-        ("moe_deep", FusionConfig { idxf_moe_deep: true, ..FusionConfig::validated_v11b() }),
+        (
+            "hc_read_opt",
+            FusionConfig {
+                idxf_hc_read_opt: true,
+                ..FusionConfig::validated_v11b()
+            },
+        ),
+        (
+            "qmv_quad_q4",
+            FusionConfig {
+                idxf_qmv_quad_q4: true,
+                ..FusionConfig::validated_v11b()
+            },
+        ),
+        (
+            "qsa_prep_all",
+            FusionConfig {
+                idxf_qsa_prep_all: true,
+                ..FusionConfig::validated_v11b()
+            },
+        ),
+        (
+            "attn_sparse_gate",
+            FusionConfig {
+                idxf_attn_sparse_gate: true,
+                ..FusionConfig::validated_v11b()
+            },
+        ),
+        (
+            "gdn_rec_norm_gate",
+            FusionConfig {
+                idxf_gdn_rec_norm_gate: true,
+                ..FusionConfig::validated_v11b()
+            },
+        ),
+        (
+            "qmv_q8_hc_write",
+            FusionConfig {
+                idxf_qmv_q8_hc_write: true,
+                ..FusionConfig::validated_v11b()
+            },
+        ),
+        (
+            "moe_deep",
+            FusionConfig {
+                idxf_moe_deep: true,
+                ..FusionConfig::validated_v11b()
+            },
+        ),
     ];
     for (name, config) in variants {
         engine.set_fusion_config(config)?;
@@ -351,10 +410,20 @@ fn decode_plan_with_indexer_matches_legacy_serial() -> Result<()> {
         .chunks_exact(vocab)
         .map(|row| row.to_vec())
         .collect();
-    for (step, (got, want)) in qsa_prefill_logits.iter().zip(&serial_prefill_logits).enumerate() {
-        println!("IDXh QSA PlanSerial prefill_step={step} rel_l2={:.3e}", rel_l2(got, want));
+    for (step, (got, want)) in qsa_prefill_logits
+        .iter()
+        .zip(&serial_prefill_logits)
+        .enumerate()
+    {
+        println!(
+            "IDXh QSA PlanSerial prefill_step={step} rel_l2={:.3e}",
+            rel_l2(got, want)
+        );
     }
-    let mut qsa_serial_logits = qsa_prefill_logits.last().context("QSA prefill empty")?.clone();
+    let mut qsa_serial_logits = qsa_prefill_logits
+        .last()
+        .context("QSA prefill empty")?
+        .clone();
     for (step, &id) in decode_ids.iter().enumerate() {
         qsa_serial_logits = engine.decode(id)?;
         println!(
@@ -379,10 +448,20 @@ fn decode_plan_with_indexer_matches_legacy_serial() -> Result<()> {
         .chunks_exact(vocab)
         .map(|row| row.to_vec())
         .collect();
-    for (step, (got, want)) in qmv_hc_prefill_logits.iter().zip(&serial_prefill_logits).enumerate() {
-        println!("IDXh QMV+HC PlanSerial prefill_step={step} rel_l2={:.3e}", rel_l2(got, want));
+    for (step, (got, want)) in qmv_hc_prefill_logits
+        .iter()
+        .zip(&serial_prefill_logits)
+        .enumerate()
+    {
+        println!(
+            "IDXh QMV+HC PlanSerial prefill_step={step} rel_l2={:.3e}",
+            rel_l2(got, want)
+        );
     }
-    let mut qmv_hc_serial_logits = qmv_hc_prefill_logits.last().context("QMV+HC prefill empty")?.clone();
+    let mut qmv_hc_serial_logits = qmv_hc_prefill_logits
+        .last()
+        .context("QMV+HC prefill empty")?
+        .clone();
     for (step, &id) in decode_ids.iter().enumerate() {
         qmv_hc_serial_logits = engine.decode(id)?;
         println!(
@@ -474,8 +553,13 @@ fn decode_plan_with_indexer_matches_legacy_serial() -> Result<()> {
         median(candidate_gpu),
     );
     engine.set_fusion_config(production_config)?;
-    let production_summary = engine.plan_summary().context("production summary missing")?;
-    assert_eq!(production_summary.dispatches_1pass, summary.dispatches_1pass);
+    let production_summary = engine
+        .plan_summary()
+        .context("production summary missing")?;
+    assert_eq!(
+        production_summary.dispatches_1pass,
+        summary.dispatches_1pass
+    );
     assert_eq!(engine.fusion_config(), Some(production_config));
 
     Ok(())
@@ -503,14 +587,25 @@ fn profile_sparse_kernels_at_8k() -> Result<()> {
     for pos0 in [1023usize, 4095, 8191] {
         let prof = engine.profile_decode_kernels(pos0)?;
         let total_us: f64 = prof.iter().map(|(_, _, us)| *us).sum();
-        println!("\n=== Profile DecodePlan (LLMH_QSA_INDEXER=1) at pos0={pos0} (total={:.2} ms) ===", total_us / 1e3);
+        println!(
+            "\n=== Profile DecodePlan (LLMH_QSA_INDEXER=1) at pos0={pos0} (total={:.2} ms) ===",
+            total_us / 1e3
+        );
         for (name, count, us) in prof.iter().take(20) {
-            println!("  {name:32} count={count:3}  total={us:9.1} us ({:5.1}%)  per_call={:7.1} us", 100.0 * us / total_us, us / (*count as f64));
+            println!(
+                "  {name:32} count={count:3}  total={us:9.1} us ({:5.1}%)  per_call={:7.1} us",
+                100.0 * us / total_us,
+                us / (*count as f64)
+            );
         }
         // Print any indexer/sparse kernel not in top 20
         for (name, count, us) in prof.iter().skip(20) {
             if name.contains("index") || name.contains("sparse") {
-                println!("  {name:32} count={count:3}  total={us:9.1} us ({:5.1}%)  per_call={:7.1} us", 100.0 * us / total_us, us / (*count as f64));
+                println!(
+                    "  {name:32} count={count:3}  total={us:9.1} us ({:5.1}%)  per_call={:7.1} us",
+                    100.0 * us / total_us,
+                    us / (*count as f64)
+                );
             }
         }
     }

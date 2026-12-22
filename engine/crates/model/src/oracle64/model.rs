@@ -1,11 +1,11 @@
 use super::dequant::Linear64;
 use super::gdn::{Gdn64, GdnState64};
-use super::hc::{self, Hc64, Mixer64, FLAT, HIDDEN, STREAMS};
+use super::hc::{self, FLAT, HIDDEN, Hc64, Mixer64, STREAMS};
 use super::moe::Moe64;
 use super::ple::{Ple64, PleState64};
 use super::qsa::{Qsa64, QsaState64};
 use crate::config::{LayerType, ModelConfig};
-use anyhow::{ensure, Context, Result};
+use anyhow::{Context, Result, ensure};
 use loader::Pack;
 use std::path::Path;
 use std::sync::Arc;

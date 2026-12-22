@@ -15,7 +15,6 @@ use anyhow::{Result, anyhow, ensure};
 
 use backend::{DispatchShape, MetalContext, PipelineCache, PipelineKey, Recorder};
 
-
 use crate::arena::BufView;
 use crate::pack::GpuTensor;
 
@@ -48,7 +47,10 @@ pub fn gemv_key() -> PipelineKey {
 
 /// Grade do GEMV: 8 linhas por threadgroup.
 pub fn gemv_shape(n: usize) -> DispatchShape {
-    assert!(n.is_multiple_of(ROWS_PER_THREADGROUP), "N must be a multiple of 8");
+    assert!(
+        n.is_multiple_of(ROWS_PER_THREADGROUP),
+        "N must be a multiple of 8"
+    );
     DispatchShape::linear(n / ROWS_PER_THREADGROUP, THREADS_PER_THREADGROUP)
 }
 
@@ -106,7 +108,17 @@ pub fn gemv_4bit(
     gs: usize,
 ) -> Result<()> {
     gemv_4bit_with_shape(
-        rec, x, w, scales, biases, y, y_offset_bytes, k, n, gs, gemv_shape(n),
+        rec,
+        x,
+        w,
+        scales,
+        biases,
+        y,
+        y_offset_bytes,
+        k,
+        n,
+        gs,
+        gemv_shape(n),
     )
 }
 
@@ -142,9 +154,7 @@ pub fn gemv_4bit_with_shape(
     );
     for (tensor, label) in [(scales, "scales"), (biases, "biases")] {
         ensure!(
-            tensor.shape.len() == 2
-                && tensor.shape[0] == n
-                && tensor.shape[1] * gs == k,
+            tensor.shape.len() == 2 && tensor.shape[0] == n && tensor.shape[1] * gs == k,
             "{label} {} tem shape {:?}, esperado [{n}, {}]",
             tensor.name,
             tensor.shape,
@@ -263,7 +273,13 @@ mod tests {
         let x = vec![1.0f32, -2.5, 3.25, 1e-30, 1e30, 0.0, -0.0];
         let oracle: Vec<f32> = x.iter().map(|value| value * 2.0).collect();
         let emulated: Vec<f32> = x.iter().map(|value| value * 2.0).collect();
-        let row = compare(Tier::T0, "v0_infra.scale_f32", "activation", &oracle, &emulated);
+        let row = compare(
+            Tier::T0,
+            "v0_infra.scale_f32",
+            "activation",
+            &oracle,
+            &emulated,
+        );
         assert!(row.pass, "{row:?}");
     }
 }

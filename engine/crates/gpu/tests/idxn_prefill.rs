@@ -245,7 +245,10 @@ fn encode_qwen4_chat_prompt(
     let mut ids = Vec::new();
     ids.push(IM_START_ID);
     ids.extend(encode_text("system\n", ranks)?);
-    ids.extend(encode_text(&format!("Reasoning effort is set to {effort}."), ranks)?);
+    ids.extend(encode_text(
+        &format!("Reasoning effort is set to {effort}."),
+        ranks,
+    )?);
     ids.push(IM_END_ID);
     ids.extend(encode_text("\n", ranks)?);
     ids.push(IM_START_ID);
@@ -263,8 +266,9 @@ fn encode_qwen4_chat_prompt(
 }
 
 fn load_prompt(name: &str, ranks: &HashMap<Vec<u8>, u32>) -> Result<Vec<u32>> {
-    let text = fs::read_to_string(repo_root().join(format!("bench/decode_bench/prompts/{name}.txt")))
-        .with_context(|| format!("prompt {name}"))?;
+    let text =
+        fs::read_to_string(repo_root().join(format!("bench/decode_bench/prompts/{name}.txt")))
+            .with_context(|| format!("prompt {name}"))?;
     encode_qwen4_chat_prompt(text.trim_end(), "off", ranks)
 }
 
@@ -310,7 +314,11 @@ fn median(mut v: Vec<f64>) -> f64 {
     if n == 0 {
         return f64::NAN;
     }
-    if n % 2 == 1 { v[n / 2] } else { 0.5 * (v[n / 2 - 1] + v[n / 2]) }
+    if n % 2 == 1 {
+        v[n / 2]
+    } else {
+        0.5 * (v[n / 2 - 1] + v[n / 2])
+    }
 }
 
 #[test]
@@ -324,7 +332,10 @@ fn idxn_prefill_ab() -> Result<()> {
         .split(',')
         .map(|s| s.trim().to_string())
         .collect();
-    let rounds: usize = std::env::var("LLMH_IDXN_ROUNDS").ok().and_then(|v| v.parse().ok()).unwrap_or(3);
+    let rounds: usize = std::env::var("LLMH_IDXN_ROUNDS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(3);
     let var_a = std::env::var("LLMH_IDXN_A").unwrap_or_else(|_| "LLMH_IDXN_KERNELS=none".into());
     let var_b = std::env::var("LLMH_IDXN_B").unwrap_or_else(|_| "LLMH_IDXN_KERNELS=all".into());
     let require_identity = std::env::var("LLMH_IDXN_ALLOW_DIFF").is_err();
@@ -359,7 +370,10 @@ fn idxn_prefill_ab() -> Result<()> {
                     "IDXn ab prompt={name} tokens={} round={round} variant={} wall={wall:.3}s gpu={gpu_total:.3}s chunks={:?} fp={:016x}/{:016x}",
                     ids.len(),
                     if which == 0 { "A" } else { "B" },
-                    chunks.iter().map(|c| (c * 1e3).round() as i64).collect::<Vec<_>>(),
+                    chunks
+                        .iter()
+                        .map(|c| (c * 1e3).round() as i64)
+                        .collect::<Vec<_>>(),
                     fp.0,
                     fp.1
                 );
@@ -368,7 +382,9 @@ fn idxn_prefill_ab() -> Result<()> {
         }
         let identical = prints[0] == prints[1];
         all_identical &= identical;
-        let med = |w: usize, f: &dyn Fn(&(f64, f64, Vec<f64>)) -> f64| median(per[w].iter().map(f).collect());
+        let med = |w: usize, f: &dyn Fn(&(f64, f64, Vec<f64>)) -> f64| {
+            median(per[w].iter().map(f).collect())
+        };
         let (wa, wb) = (med(0, &|r| r.0), med(1, &|r| r.0));
         let (ga, gb) = (med(0, &|r| r.1), med(1, &|r| r.1));
         let row = serde_json::json!({
@@ -397,7 +413,12 @@ fn idxn_prefill_ab() -> Result<()> {
         rows.push(row);
     }
     if let Ok(out) = std::env::var("LLMH_IDXN_OUT") {
-        fs::write(&out, serde_json::to_string_pretty(&serde_json::json!({"test": "IDXn.prefill_ab", "rows": rows}))?)?;
+        fs::write(
+            &out,
+            serde_json::to_string_pretty(
+                &serde_json::json!({"test": "IDXn.prefill_ab", "rows": rows}),
+            )?,
+        )?;
     }
     if require_identity {
         ensure!(all_identical, "variantes A/B não são bit a bit iguais");
@@ -431,7 +452,10 @@ fn idxn_profile() -> Result<()> {
             "IDXn profile end prompt={name} tokens={} wall={:.3}s chunks_ms={:?}",
             ids.len(),
             started.elapsed().as_secs_f64(),
-            chunks.iter().map(|c| (c * 1e3).round() as i64).collect::<Vec<_>>()
+            chunks
+                .iter()
+                .map(|c| (c * 1e3).round() as i64)
+                .collect::<Vec<_>>()
         );
     }
     Ok(())
@@ -446,13 +470,17 @@ fn harness_bf16(v: f32) -> f32 {
 /// Contagens por expert de uma camada real (log do perfil com
 /// `LLMH_IDXN_MOE_STATS=1`), ou uma distribuição sintética enviesada.
 fn moe_counts(layer_pick: usize, rows: usize) -> Vec<u32> {
-    let path = std::env::var("LLMH_IDXN_COUNTS_LOG").unwrap_or_else(|_| "/tmp/idxn/moe_counts_1k.log".into());
+    let path = std::env::var("LLMH_IDXN_COUNTS_LOG")
+        .unwrap_or_else(|_| "/tmp/idxn/moe_counts_1k.log".into());
     if let Ok(text) = fs::read_to_string(&path) {
         let tail = text.rsplit("IDXn profile begin").next().unwrap_or("");
         let layers: Vec<Vec<u32>> = tail
             .lines()
             .filter_map(|l| l.split_once("moe_counts rows=").map(|(_, r)| r))
-            .filter_map(|r| r.split_once('[').map(|(_, v)| v.trim_end_matches(']').to_string()))
+            .filter_map(|r| {
+                r.split_once('[')
+                    .map(|(_, v)| v.trim_end_matches(']').to_string())
+            })
             .map(|v| v.split(", ").filter_map(|x| x.parse().ok()).collect())
             .collect();
         if !layers.is_empty() {
@@ -463,7 +491,10 @@ fn moe_counts(layer_pick: usize, rows: usize) -> Vec<u32> {
     let total = rows * 8;
     let weights: Vec<f64> = (0..256).map(|i| 1.0 / (1.0 + i as f64).powf(1.1)).collect();
     let sum: f64 = weights.iter().sum();
-    let mut counts: Vec<u32> = weights.iter().map(|w| (w / sum * total as f64) as u32).collect();
+    let mut counts: Vec<u32> = weights
+        .iter()
+        .map(|w| (w / sum * total as f64) as u32)
+        .collect();
     let short = total as u32 - counts.iter().sum::<u32>();
     counts[0] += short;
     counts
@@ -480,7 +511,10 @@ fn idxn_moe_bench() -> Result<()> {
 
     const ROWS: usize = 1100;
     let max_pairs = ROWS * 8;
-    let reps: usize = std::env::var("LLMH_IDXN_REPS").ok().and_then(|v| v.parse().ok()).unwrap_or(7);
+    let reps: usize = std::env::var("LLMH_IDXN_REPS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(7);
     let layer_picks: Vec<usize> = std::env::var("LLMH_IDXN_BENCH_LAYERS")
         .unwrap_or_else(|_| "0,7,19,33".into())
         .split(',')
@@ -514,7 +548,10 @@ fn idxn_moe_bench() -> Result<()> {
     for &layer in &layer_picks {
         let counts = moe_counts(layer, 1024);
         let pairs = counts.iter().sum::<u32>() as usize;
-        ensure!(pairs <= max_pairs && pairs % 8 == 0, "contagens: {pairs} pares");
+        ensure!(
+            pairs <= max_pairs && pairs % 8 == 0,
+            "contagens: {pairs} pares"
+        );
         let mut offsets = Vec::with_capacity(256);
         let mut acc = 0u32;
         for &c in &counts {
@@ -525,7 +562,9 @@ fn idxn_moe_bench() -> Result<()> {
         let mut tokens = Vec::with_capacity(pairs);
         for (e, &c) in counts.iter().enumerate() {
             let start = (e * 37) % (pairs / 8);
-            let mut t: Vec<u32> = (0..c as usize).map(|i| ((start + i * 7) % (pairs / 8)) as u32).collect();
+            let mut t: Vec<u32> = (0..c as usize)
+                .map(|i| ((start + i * 7) % (pairs / 8)) as u32)
+                .collect();
             t.sort_unstable();
             tokens.extend(t);
         }
@@ -536,23 +575,36 @@ fn idxn_moe_bench() -> Result<()> {
         let token_view = slice_f32(&moe.token_indices, 0, pairs)?;
         let offsets_view = slice_f32(&moe.offsets, 0, 256)?;
         let counts_view = slice_f32(&moe.counts, 0, 256)?;
-        let gate = GatherMat::open(&pack, &format!("language_model.model.layers.{layer}.mlp.switch_mlp.gate_proj"), 64)?;
-        let up = GatherMat::open(&pack, &format!("language_model.model.layers.{layer}.mlp.switch_mlp.up_proj"), 64)?;
-        let down = GatherMat::open(&pack, &format!("language_model.model.layers.{layer}.mlp.switch_mlp.down_proj"), 64)?;
+        let gate = GatherMat::open(
+            &pack,
+            &format!("language_model.model.layers.{layer}.mlp.switch_mlp.gate_proj"),
+            64,
+        )?;
+        let up = GatherMat::open(
+            &pack,
+            &format!("language_model.model.layers.{layer}.mlp.switch_mlp.up_proj"),
+            64,
+        )?;
+        let down = GatherMat::open(
+            &pack,
+            &format!("language_model.model.layers.{layer}.mlp.switch_mlp.down_proj"),
+            64,
+        )?;
 
-        let time = |label: &str, f: &mut dyn FnMut(&mut Recorder<'_>) -> Result<()>| -> Result<f64> {
-            let mut samples = Vec::new();
-            for _ in 0..reps {
-                let mut rec = Recorder::new(&ctx, &pipelines);
-                rec.begin_step()?;
-                f(&mut rec)?;
-                rec.commit_and_wait()?;
-                samples.push(rec.gpu_seconds().unwrap_or(0.0) * 1e3);
-            }
-            let m = samples.iter().copied().fold(f64::INFINITY, f64::min);
-            println!("IDXn bench layer={layer} {label:28} {m:7.3} ms (min de {reps})");
-            Ok(m)
-        };
+        let time =
+            |label: &str, f: &mut dyn FnMut(&mut Recorder<'_>) -> Result<()>| -> Result<f64> {
+                let mut samples = Vec::new();
+                for _ in 0..reps {
+                    let mut rec = Recorder::new(&ctx, &pipelines);
+                    rec.begin_step()?;
+                    f(&mut rec)?;
+                    rec.commit_and_wait()?;
+                    samples.push(rec.gpu_seconds().unwrap_or(0.0) * 1e3);
+                }
+                let m = samples.iter().copied().fold(f64::INFINITY, f64::min);
+                println!("IDXn bench layer={layer} {label:28} {m:7.3} ms (min de {reps})");
+                Ok(m)
+            };
         let variants: Vec<String> = std::env::var("LLMH_IDXN_BENCH_VARIANTS")
             .unwrap_or_else(|_| "v1".into())
             .split(',')
@@ -560,7 +612,16 @@ fn idxn_moe_bench() -> Result<()> {
             .collect();
         // gate_up
         let t_old = time("gate_up old", &mut |rec| {
-            pf::gather_qmm_rhs_dual_silu_mul(rec, &gate, &up, &x, &token_view, &offsets_view, &counts_view, &hidden_a)
+            pf::gather_qmm_rhs_dual_silu_mul(
+                rec,
+                &gate,
+                &up,
+                &x,
+                &token_view,
+                &offsets_view,
+                &counts_view,
+                &hidden_a,
+            )
         })?;
         let mut row = serde_json::json!({"layer": layer, "gate_up_old_ms": t_old});
         for v in &variants {
@@ -572,13 +633,27 @@ fn idxn_moe_bench() -> Result<()> {
                 .iter()
                 .zip(&hidden_b.as_f32()[..pairs * 512])
                 .all(|(a, b)| a.to_bits() == b.to_bits());
-            println!("IDXn bench layer={layer} gate_up {v}: ratio {:.3} bit_identical={same}", t / t_old);
+            println!(
+                "IDXn bench layer={layer} gate_up {v}: ratio {:.3} bit_identical={same}",
+                t / t_old
+            );
             row[format!("gate_up_{v}_ms")] = serde_json::json!(t);
             row[format!("gate_up_{v}_identical")] = serde_json::json!(same);
-            ensure!(same, "gate_up {v} diverge do kernel antigo (camada {layer})");
+            ensure!(
+                same,
+                "gate_up {v} diverge do kernel antigo (camada {layer})"
+            );
         }
         let d_old = time("down old", &mut |rec| {
-            pf::gather_qmm_rhs_tiled(rec, &down, &hidden_in, &pair_idx, &offsets_view, &counts_view, &out_a)
+            pf::gather_qmm_rhs_tiled(
+                rec,
+                &down,
+                &hidden_in,
+                &pair_idx,
+                &offsets_view,
+                &counts_view,
+                &out_a,
+            )
         })?;
         row["down_old_ms"] = serde_json::json!(d_old);
         for v in &variants {
@@ -590,7 +665,10 @@ fn idxn_moe_bench() -> Result<()> {
                 .iter()
                 .zip(&out_b.as_f32()[..pairs * 2048])
                 .all(|(a, b)| a.to_bits() == b.to_bits());
-            println!("IDXn bench layer={layer} down {v}: ratio {:.3} bit_identical={same}", t / d_old);
+            println!(
+                "IDXn bench layer={layer} down {v}: ratio {:.3} bit_identical={same}",
+                t / d_old
+            );
             row[format!("down_{v}_ms")] = serde_json::json!(t);
             row[format!("down_{v}_identical")] = serde_json::json!(same);
             ensure!(same, "down {v} diverge do kernel antigo (camada {layer})");
@@ -602,7 +680,13 @@ fn idxn_moe_bench() -> Result<()> {
     let ya = arena.alloc_f32(ROWS * 8192)?;
     let yb = arena.alloc_f32(ROWS * 8192)?;
     let mut x4 = arena.alloc_f32(ROWS * 4096)?;
-    x4.fill_f32(&xs.iter().copied().cycle().take(ROWS * 4096).collect::<Vec<_>>());
+    x4.fill_f32(
+        &xs.iter()
+            .copied()
+            .cycle()
+            .take(ROWS * 4096)
+            .collect::<Vec<_>>(),
+    );
     for base in [
         "language_model.model.layers.0.linear_attn.in_proj_qkv",
         "language_model.model.layers.0.linear_attn.in_proj_z",
@@ -642,11 +726,19 @@ fn idxn_moe_bench() -> Result<()> {
                 t[which] = median(samples);
             }
             let n = rows * mat.out;
-            let same = ya.as_f32()[..n].iter().zip(&yb.as_f32()[..n]).all(|(a, b)| a.to_bits() == b.to_bits());
-            let tflops = 2.0 * rows as f64 * mat.out as f64 * mat.input as f64 / (t[1] * 1e-3) / 1e12;
+            let same = ya.as_f32()[..n]
+                .iter()
+                .zip(&yb.as_f32()[..n])
+                .all(|(a, b)| a.to_bits() == b.to_bits());
+            let tflops =
+                2.0 * rows as f64 * mat.out as f64 * mat.input as f64 / (t[1] * 1e-3) / 1e12;
             println!(
                 "IDXn bench qmm {base} rows={rows} N={} K={} old {:.3} ms v1 {:.3} ms ratio {:.3} ({tflops:.2} TFLOPS) bit_identical={same}",
-                mat.out, mat.input, t[0], t[1], t[1] / t[0]
+                mat.out,
+                mat.input,
+                t[0],
+                t[1],
+                t[1] / t[0]
             );
             report.push(serde_json::json!({"qmm": base, "rows": rows, "old_ms": t[0], "v1_ms": t[1], "identical": same}));
             ensure!(same, "qmm v1 diverge em {base} rows={rows}");
@@ -654,7 +746,13 @@ fn idxn_moe_bench() -> Result<()> {
     }
     // hc_read (norma + down + silu + up + gate_mean + inject), entrada sintética.
     let mut hyper = arena.alloc_f32(ROWS * 8192)?;
-    hyper.fill_f32(&xs.iter().map(|v| harness_bf16(*v)).cycle().take(ROWS * 8192).collect::<Vec<_>>());
+    hyper.fill_f32(
+        &xs.iter()
+            .map(|v| harness_bf16(*v))
+            .cycle()
+            .take(ROWS * 8192)
+            .collect::<Vec<_>>(),
+    );
     let hcw = pf::HcWeights::open(&pack, 5, false)?;
     let mixed_a = arena.alloc_f32(ROWS * 2048)?;
     let inject_a = arena.alloc_f32(ROWS * 4)?;
@@ -683,9 +781,19 @@ fn idxn_moe_bench() -> Result<()> {
             snaps.push(snap);
         }
         let _ = (&mixed_a, &inject_a);
-        let same = snaps[0].iter().zip(&snaps[1]).all(|(a, b)| a.to_bits() == b.to_bits());
-        println!("IDXn bench hc_read rows={rows} old {:.3} ms new {:.3} ms ratio {:.3} bit_identical={same}", t[0], t[1], t[1] / t[0]);
-        report.push(serde_json::json!({"hc_read": rows, "old_ms": t[0], "new_ms": t[1], "identical": same}));
+        let same = snaps[0]
+            .iter()
+            .zip(&snaps[1])
+            .all(|(a, b)| a.to_bits() == b.to_bits());
+        println!(
+            "IDXn bench hc_read rows={rows} old {:.3} ms new {:.3} ms ratio {:.3} bit_identical={same}",
+            t[0],
+            t[1],
+            t[1] / t[0]
+        );
+        report.push(
+            serde_json::json!({"hc_read": rows, "old_ms": t[0], "new_ms": t[1], "identical": same}),
+        );
         ensure!(same, "hc_read IDXn diverge rows={rows}");
     }
     // Atenção densa do prefill (kv <= 2048), K/V/Q sintéticos em BF16.
@@ -694,19 +802,42 @@ fn idxn_moe_bench() -> Result<()> {
         let (heads, kv_heads, dim) = (16usize, 2usize, 256usize);
         let mut cache = KvCacheGpu::new(&ctx, kv_heads, dim, 2048)?;
         let mut kv = arena.alloc_f32(2048 * kv_heads * dim)?;
-        kv.fill_f32(&xs.iter().map(|v| harness_bf16(v * 0.25)).cycle().take(2048 * kv_heads * dim).collect::<Vec<_>>());
+        kv.fill_f32(
+            &xs.iter()
+                .map(|v| harness_bf16(v * 0.25))
+                .cycle()
+                .take(2048 * kv_heads * dim)
+                .collect::<Vec<_>>(),
+        );
         let mut vv = arena.alloc_f32(2048 * kv_heads * dim)?;
-        vv.fill_f32(&xs.iter().rev().map(|v| harness_bf16(*v)).cycle().take(2048 * kv_heads * dim).collect::<Vec<_>>());
+        vv.fill_f32(
+            &xs.iter()
+                .rev()
+                .map(|v| harness_bf16(*v))
+                .cycle()
+                .take(2048 * kv_heads * dim)
+                .collect::<Vec<_>>(),
+        );
         let mut rec = Recorder::new(&ctx, &pipelines);
         rec.begin_step()?;
         cache.append(&mut rec, &kv, &vv, 2048)?;
         rec.commit_and_wait()?;
         let mut qv = arena.alloc_f32(1025 * heads * dim)?;
-        qv.fill_f32(&xs.iter().map(|v| harness_bf16(*v)).cycle().take(1025 * heads * dim).collect::<Vec<_>>());
+        qv.fill_f32(
+            &xs.iter()
+                .map(|v| harness_bf16(*v))
+                .cycle()
+                .take(1025 * heads * dim)
+                .collect::<Vec<_>>(),
+        );
         let oa = arena.alloc_f32(1025 * heads * dim)?;
         let ob = arena.alloc_f32(1025 * heads * dim)?;
         let scratch = TwoPassScratch::new(&mut arena, 1025, heads)?;
-        for (pos0, kv_len, rows) in [(0usize, 1025usize, 1025usize), (1024, 2048, 1024), (0, 1024, 1024)] {
+        for (pos0, kv_len, rows) in [
+            (0usize, 1025usize, 1025usize),
+            (1024, 2048, 1024),
+            (0, 1024, 1024),
+        ] {
             let mut t = [0.0f64; 2];
             for (which, flags) in ["none", "attn"].iter().enumerate() {
                 set_env("LLMH_IDXN_KERNELS", flags);
@@ -716,15 +847,33 @@ fn idxn_moe_bench() -> Result<()> {
                 for _ in 0..reps {
                     let mut rec = Recorder::new(&ctx, &pipelines);
                     rec.begin_step()?;
-                    pf::prefill_attention(&mut rec, &qv, cache.keys(), cache.values(), o, pos0, kv_len, rows, &scratch)?;
+                    pf::prefill_attention(
+                        &mut rec,
+                        &qv,
+                        cache.keys(),
+                        cache.values(),
+                        o,
+                        pos0,
+                        kv_len,
+                        rows,
+                        &scratch,
+                    )?;
                     rec.commit_and_wait()?;
                     samples.push(rec.gpu_seconds().unwrap_or(0.0) * 1e3);
                 }
                 t[which] = samples.iter().copied().fold(f64::INFINITY, f64::min);
             }
             let n = rows * heads * dim;
-            let same = oa.as_f32()[..n].iter().zip(&ob.as_f32()[..n]).all(|(a, b)| a.to_bits() == b.to_bits());
-            println!("IDXn bench attn kv={kv_len} rows={rows} old {:.3} ms new {:.3} ms ratio {:.3} bit_identical={same}", t[0], t[1], t[1] / t[0]);
+            let same = oa.as_f32()[..n]
+                .iter()
+                .zip(&ob.as_f32()[..n])
+                .all(|(a, b)| a.to_bits() == b.to_bits());
+            println!(
+                "IDXn bench attn kv={kv_len} rows={rows} old {:.3} ms new {:.3} ms ratio {:.3} bit_identical={same}",
+                t[0],
+                t[1],
+                t[1] / t[0]
+            );
             report.push(serde_json::json!({"attn_kv": kv_len, "rows": rows, "old_ms": t[0], "new_ms": t[1], "identical": same}));
             ensure!(same, "atenção IDXn diverge kv={kv_len}");
         }
@@ -732,7 +881,12 @@ fn idxn_moe_bench() -> Result<()> {
     set_env("LLMH_IDXN_KERNELS", "all");
     gpu::prefill::idxn::refresh_flags();
     if let Ok(out) = std::env::var("LLMH_IDXN_OUT") {
-        fs::write(&out, serde_json::to_string_pretty(&serde_json::json!({"test": "IDXn.moe_bench", "rows": report}))?)?;
+        fs::write(
+            &out,
+            serde_json::to_string_pretty(
+                &serde_json::json!({"test": "IDXn.moe_bench", "rows": report}),
+            )?,
+        )?;
     }
     Ok(())
 }
@@ -770,7 +924,12 @@ fn idxn_decode_paired() -> Result<()> {
     if std::env::var_os("LLMH_QSA_INDEXER").is_none() {
         set_env("LLMH_QSA_INDEXER", "1");
     }
-    let env_usize = |k: &str, d: usize| std::env::var(k).ok().and_then(|v| v.parse().ok()).unwrap_or(d);
+    let env_usize = |k: &str, d: usize| {
+        std::env::var(k)
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(d)
+    };
     let reps = env_usize("LLMH_IDXN_REPS", 4);
     let tokens = env_usize("LLMH_IDXN_TOKENS", 64);
     let depth = env_usize("LLMH_IDXN_DEPTH", 2);
@@ -816,7 +975,10 @@ fn idxn_decode_paired() -> Result<()> {
                 let step = |e: &mut SpecMetalEngine, tok: u32| -> Result<(f64, u32)> {
                     let trunk = e.trunk_mut();
                     let logits = trunk.decode(tok)?;
-                    Ok((trunk.last_gpu_seconds().unwrap_or(f64::NAN) * 1e3, argmax_u32(&logits)))
+                    Ok((
+                        trunk.last_gpu_seconds().unwrap_or(f64::NAN) * 1e3,
+                        argmax_u32(&logits),
+                    ))
                 };
                 let ((ma, na), (mb, nb)) = if swap {
                     let rb = step(&mut b, tb)?;
@@ -825,7 +987,11 @@ fn idxn_decode_paired() -> Result<()> {
                     let ra = step(&mut a, ta)?;
                     (ra, step(&mut b, tb)?)
                 };
-                writeln!(csv, "{rep},{},{pos},1,1,{ma:.4},{mb:.4}", if use_forced { "forced" } else { "greedy" })?;
+                writeln!(
+                    csv,
+                    "{rep},{},{pos},1,1,{ma:.4},{mb:.4}",
+                    if use_forced { "forced" } else { "greedy" }
+                )?;
                 tokens_equal &= na == nb;
                 if use_forced {
                     let next = forced[(pos + 1).min(tokens - 1)];
@@ -859,14 +1025,22 @@ fn idxn_decode_paired() -> Result<()> {
         let (mut prod_a, mut prod_b) = (1usize, 1usize);
         let mut pos = 0usize;
         while prod_a < tokens && prod_b < tokens {
-            let step = |e: &mut SpecMetalEngine, pol: &mut SamplerTokenPolicy, last: u32, prod: usize| -> Result<(f64, usize, Vec<u32>)> {
+            let step = |e: &mut SpecMetalEngine,
+                        pol: &mut SamplerTokenPolicy,
+                        last: u32,
+                        prod: usize|
+             -> Result<(f64, usize, Vec<u32>)> {
                 pol.set_max_new_tokens(Some(tokens - prod));
                 let before = e.stats().clone();
                 let toks = e.spec_step(last, pol)?;
                 let s = e.stats();
                 let fallback = s.fallback_ar_steps - before.fallback_ar_steps;
                 let v = (s.verify_gpu_s - before.verify_gpu_s) * 1e3;
-                let d = if fallback == 0 { s.drafted - before.drafted } else { usize::MAX };
+                let d = if fallback == 0 {
+                    s.drafted - before.drafted
+                } else {
+                    usize::MAX
+                };
                 Ok((v, d, toks))
             };
             let ((va, da, xa), (vb, db, xb)) = if swap {
@@ -878,7 +1052,11 @@ fn idxn_decode_paired() -> Result<()> {
             };
             ensure!(!xa.is_empty() && !xb.is_empty(), "spec_step vazio");
             tokens_equal &= xa == xb;
-            writeln!(csv, "{rep},spec,{pos},{},{},{va:.4},{vb:.4}", da as isize, db as isize)?;
+            writeln!(
+                csv,
+                "{rep},spec,{pos},{},{},{va:.4},{vb:.4}",
+                da as isize, db as isize
+            )?;
             if rep > 0 {
                 steps_a += 1;
                 steps_b += 1;

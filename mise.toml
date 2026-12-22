@@ -18,11 +18,11 @@ dir = "ui"
 run = "bun install --frozen-lockfile && bun test server src && bunx tsc --noEmit"
 
 # One pass/fail command for agents and humans (macOS: the lib tests use lockf and the Metal GPU).
-# Stops at the first failing step. `fmt:check` joins after the formatting PR (#3);
-# until then the tree has unformatted files and the step would always fail.
+# Stops at the first failing step.
 [tasks.verify]
-description = "cargo check (with tests), engine lib tests and UI checks"
+description = "cargo fmt check, cargo check (with tests), engine lib tests and UI checks"
 run = [
+  "mise run fmt:check",
   "mise run check",
   "mise run test",
   "mise run ui:check",

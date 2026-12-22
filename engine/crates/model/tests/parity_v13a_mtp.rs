@@ -28,7 +28,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use anyhow::{bail, Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use harness_io::metrics::{bf16_ulp, cosine, max_abs, rel_l2};
 use harness_io::npy::{read_npy_f32, read_npy_i64};
 use model::kvcache::KvCache;
@@ -36,8 +36,8 @@ use model::mlx_emu::qk::{self, QMat};
 use model::model40::embed_tokens;
 use model::mtp::qk32;
 use model::mtp::{
-    MtpHead, MtpPrepare, MTP_ATTN_PREFIX, MTP_DENSE_GROUP_SIZE, MTP_GROUP_SIZE, MTP_HIDDEN,
-    MTP_WIDENED,
+    MTP_ATTN_PREFIX, MTP_DENSE_GROUP_SIZE, MTP_GROUP_SIZE, MTP_HIDDEN, MTP_WIDENED, MtpHead,
+    MtpPrepare,
 };
 use model::precision::Precision;
 use serde_json::Value;
@@ -99,8 +99,7 @@ fn read_ids(path: &Path) -> Result<Vec<u32>> {
 }
 
 fn read_f32(path: &Path, expected: &[usize]) -> Result<Vec<f32>> {
-    let (values, shape) =
-        read_npy_f32(path).with_context(|| format!("read {}", path.display()))?;
+    let (values, shape) = read_npy_f32(path).with_context(|| format!("read {}", path.display()))?;
     ensure!(
         shape == expected,
         "{} has shape {shape:?}, expected {expected:?}",
@@ -171,9 +170,8 @@ fn verify_capture_manifest(dumps: &Path, failures: &mut Vec<String>) -> Option<V
     let path = dumps.join("CAPTURE_MANIFEST.json");
     let manifest: Value = match std::fs::read_to_string(&path)
         .with_context(|| format!("read {}", path.display()))
-        .and_then(|text| {
-            serde_json::from_str(&text).context("parse the MTP capture manifest")
-        }) {
+        .and_then(|text| serde_json::from_str(&text).context("parse the MTP capture manifest"))
+    {
         Ok(manifest) => manifest,
         Err(error) => {
             failures.push(format!("MTP capture manifest: {error}"));
@@ -354,7 +352,9 @@ fn parity_v13a_mtp_oracle() -> Result<()> {
             }))?
         );
         if !pass {
-            failures.push(format!("prepare/{name}: rel_l2={error:.6e} > {REL_L2_LIMIT}"));
+            failures.push(format!(
+                "prepare/{name}: rel_l2={error:.6e} > {REL_L2_LIMIT}"
+            ));
         }
         prepare_results.push(serde_json::json!({
             "tensor": name,
@@ -500,9 +500,9 @@ fn parity_v13a_mtp_oracle() -> Result<()> {
     isolated_cache
         .append(&keys_after_depth1, &values_after_depth1, ids.len())
         .context("restore the depth-1 cache rows for the isolated depth-2 layer")?;
-    let depth2_isolated = head
-        .layer_mut()
-        .forward(&reference_depth2_prepared, ids.len(), &mut isolated_cache)?;
+    let depth2_isolated =
+        head.layer_mut()
+            .forward(&reference_depth2_prepared, ids.len(), &mut isolated_cache)?;
     ensure!(
         isolated_cache.len() == 2 * ids.len(),
         "the isolated depth-2 layer must append one cache row per position"
@@ -627,7 +627,8 @@ fn parity_v13a_mtp_oracle() -> Result<()> {
         // A linha que esta chamada escreveu na cache da cabeça.
         let row_start = (greedy_cache.len() - 1) * model::qsa::HEAD_DIM;
         let keys = &greedy_cache.keys_head_major()[row_start..row_start + model::qsa::HEAD_DIM];
-        let expected_keys = &greedy_keys[call * model::qsa::HEAD_DIM..(call + 1) * model::qsa::HEAD_DIM];
+        let expected_keys =
+            &greedy_keys[call * model::qsa::HEAD_DIM..(call + 1) * model::qsa::HEAD_DIM];
         replay_cache_error = replay_cache_error.max(rel_l2(expected_keys, keys));
         if call % DRAFT_DEPTH == 0 {
             greedy_logits1.extend_from_slice(&draft.logits);
@@ -690,7 +691,11 @@ fn parity_v13a_mtp_oracle() -> Result<()> {
             greedy_cache.len() + 1,
         )?;
         bench_cache
-            .append(&greedy_cache.keys(), &greedy_cache.values(), greedy_cache.len())
+            .append(
+                &greedy_cache.keys(),
+                &greedy_cache.values(),
+                greedy_cache.len(),
+            )
             .context("prefill the benchmark cache")?;
         let step_started = Instant::now();
         let _ = head.forward(row, &token, &mut bench_cache)?;

@@ -125,10 +125,7 @@ fn decode_base64(input: &str) -> Result<Vec<u8>> {
             _ => anyhow::bail!("invalid base64 byte {b}"),
         }
     }
-    let bytes: Vec<u8> = input
-        .bytes()
-        .filter(|b| !b.is_ascii_whitespace())
-        .collect();
+    let bytes: Vec<u8> = input.bytes().filter(|b| !b.is_ascii_whitespace()).collect();
     ensure!(bytes.len() % 4 == 0, "base64 length must be multiple of 4");
     let mut out = Vec::with_capacity((bytes.len() / 4) * 3);
     for chunk in bytes.chunks_exact(4) {
@@ -186,10 +183,7 @@ fn split_ascii_pieces(text: &str) -> Vec<&[u8]> {
                     || rem[..2].eq_ignore_ascii_case(b"ll"))
             {
                 Some(3)
-            } else if matches!(
-                rem[0].to_ascii_lowercase(),
-                b's' | b't' | b'm' | b'd'
-            ) {
+            } else if matches!(rem[0].to_ascii_lowercase(), b's' | b't' | b'm' | b'd') {
                 Some(2)
             } else {
                 None
@@ -228,10 +222,16 @@ fn split_ascii_pieces(text: &str) -> Vec<&[u8]> {
         }
 
         // Punctuation + optional trailing newlines:  ?[^\s\p{L}\p{N}]+[\r\n]*
-        if b[i] == b' ' && i + 1 < b.len() && !b[i + 1].is_ascii_whitespace() && !is_letter(b[i + 1]) && !is_digit(b[i + 1]) {
+        if b[i] == b' '
+            && i + 1 < b.len()
+            && !b[i + 1].is_ascii_whitespace()
+            && !is_letter(b[i + 1])
+            && !is_digit(b[i + 1])
+        {
             let start = i;
             i += 1;
-            while i < b.len() && !b[i].is_ascii_whitespace() && !is_letter(b[i]) && !is_digit(b[i]) {
+            while i < b.len() && !b[i].is_ascii_whitespace() && !is_letter(b[i]) && !is_digit(b[i])
+            {
                 i += 1;
             }
             while i < b.len() && is_nl(b[i]) {
@@ -242,7 +242,8 @@ fn split_ascii_pieces(text: &str) -> Vec<&[u8]> {
         }
         if !b[i].is_ascii_whitespace() {
             let start = i;
-            while i < b.len() && !b[i].is_ascii_whitespace() && !is_letter(b[i]) && !is_digit(b[i]) {
+            while i < b.len() && !b[i].is_ascii_whitespace() && !is_letter(b[i]) && !is_digit(b[i])
+            {
                 i += 1;
             }
             while i < b.len() && is_nl(b[i]) {
@@ -627,7 +628,12 @@ fn check_criterion_a(
         }
     }
     let max_logits_rel_l2 = row_rel_l2.iter().copied().fold(0.0f64, f64::max);
-    let state = compare_states(&ref_states, &cand_states, ref_ple.as_ref(), cand_ple.as_ref())?;
+    let state = compare_states(
+        &ref_states,
+        &cand_states,
+        ref_ple.as_ref(),
+        cand_ple.as_ref(),
+    )?;
     let pass = max_logits_rel_l2 <= LOGITS_REL_L2_LIMIT
         && row_top1_match.iter().all(|&ok| ok)
         && gpu_argmax_match
@@ -689,7 +695,12 @@ fn check_criterion_b(
 
     let logits_bit_diffs = bit_diff_count(&base_logits, &cand_logits);
     let logits_rel_l2 = metrics(&base_logits, &cand_logits).rel_l2;
-    let state = compare_states(&base_states, &cand_states, base_ple.as_ref(), cand_ple.as_ref())?;
+    let state = compare_states(
+        &base_states,
+        &cand_states,
+        base_ple.as_ref(),
+        cand_ple.as_ref(),
+    )?;
     let pass = logits_bit_diffs == 0 && state.total_state_bit_diffs == 0 && state.ple_history_exact;
 
     println!(
@@ -855,7 +866,10 @@ fn run_paired_ratio(engine: &mut MetalEngine, prompt: &[u32]) -> Result<PairedRa
         pairs.push((d, v, v / d));
     }
     let median_ratio = median(&pairs.iter().map(|p| p.2).collect::<Vec<_>>());
-    Ok(PairedRatio { pairs, median_ratio })
+    Ok(PairedRatio {
+        pairs,
+        median_ratio,
+    })
 }
 
 fn run_child(process_idx: usize) -> Result<ChildReport> {
@@ -918,7 +932,12 @@ fn run_child(process_idx: usize) -> Result<ChildReport> {
 
         // Criterion (a): P3 (1-pass SDPA), r ∈ {2, 3, 4}
         for r in [2usize, 3, 4] {
-            criterion_a.push(check_criterion_a(&mut engine, &p3, &greedy[..r], "P3_1pass")?);
+            criterion_a.push(check_criterion_a(
+                &mut engine,
+                &p3,
+                &greedy[..r],
+                "P3_1pass",
+            )?);
         }
 
         // Determinism of verify(3)
@@ -929,9 +948,7 @@ fn run_child(process_idx: usize) -> Result<ChildReport> {
         let det2 = engine.verify(&greedy[..3])?;
         engine.commit(3)?;
         determinism_r3_bit_identical = bit_diff_count(&det1, &det2) == 0;
-        println!(
-            "  [Determinism verify(3)] bit_identical={determinism_r3_bit_identical}"
-        );
+        println!("  [Determinism verify(3)] bit_identical={determinism_r3_bit_identical}");
 
         // Criterion (b): P3 (1-pass SDPA), r=3 (j=0,1,2) and r=4 (j=0,1,2,3)
         let bad_pool: [u32; 4] = [42, 1337, 9999, 27182];
@@ -941,7 +958,11 @@ fn run_child(process_idx: usize) -> Result<ChildReport> {
                 let bad_suffix: Vec<u32> = (0..(r - j))
                     .map(|k| {
                         let cand = bad_pool[k];
-                        if cand == greedy[j + k] { cand + 1 } else { cand }
+                        if cand == greedy[j + k] {
+                            cand + 1
+                        } else {
+                            cand
+                        }
                     })
                     .collect();
                 let correct_tok = greedy[j];
@@ -958,7 +979,13 @@ fn run_child(process_idx: usize) -> Result<ChildReport> {
 
         // Criterion (b) MTP cache truncation via commit_with_mtp
         let draft3 = [greedy[0], bad_pool[0], bad_pool[1]];
-        mtp_rollback = Some(check_mtp_rollback(&pack, &mut engine, &p3, &draft3, greedy[1])?);
+        mtp_rollback = Some(check_mtp_rollback(
+            &pack,
+            &mut engine,
+            &p3,
+            &draft3,
+            greedy[1],
+        )?);
 
         // Tokenize decode_1k and verify 2-pass SDPA regime + Criterion (c) U(r)
         let decode_1k = tokenize_decode_1k(&pack)?;
@@ -1051,10 +1078,7 @@ fn v14_bpe_helpers_roundtrip() -> Result<()> {
     assert_eq!(decode_base64("IQ==")?, b"!");
     let pieces = split_ascii_pieces("A local engine.\nDecode 1k.");
     assert!(!pieces.is_empty());
-    assert_eq!(
-        pieces.concat(),
-        b"A local engine.\nDecode 1k."
-    );
+    assert_eq!(pieces.concat(), b"A local engine.\nDecode 1k.");
     Ok(())
 }
 
@@ -1080,11 +1104,8 @@ fn v14_verify_gate() -> Result<()> {
     let exe = std::env::current_exe()?;
     let mut runs = Vec::with_capacity(PROCESSES);
     for idx in 0..PROCESSES {
-        let out_file = std::env::temp_dir().join(format!(
-            "llmh-v14-{}-{}.json",
-            std::process::id(),
-            idx
-        ));
+        let out_file =
+            std::env::temp_dir().join(format!("llmh-v14-{}-{}.json", std::process::id(), idx));
         let status = Command::new(&exe)
             .args(["--exact", "v14_verify_gate", "--ignored", "--nocapture"])
             .env(CHILD_ENV, "1")

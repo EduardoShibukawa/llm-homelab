@@ -115,9 +115,8 @@ fn sparse_attention_matches_dense_on_a_short_context() -> Result<()> {
     let cfg = model::qsa_indexer::IndexerConfig::default();
     let raw_keys = &idx_cache.raw().as_f32()[..TOKENS * cfg.head_dim];
     let pooled_gpu = &idx_cache.pooled().as_f32()[..(TOKENS / cfg.compress_ratio) * cfg.head_dim];
-    let k_norm_name = format!(
-        "language_model.model.layers.{LAYER}.self_attn.indexer.k_layernorm.weight"
-    );
+    let k_norm_name =
+        format!("language_model.model.layers.{LAYER}.self_attn.indexer.k_layernorm.weight");
     let k_norm_tensor = pack.tensor(&k_norm_name).expect("k_layernorm.weight");
     let k_norm_cpu: Vec<f32> = k_norm_tensor
         .as_bf16_u16()
@@ -125,7 +124,8 @@ fn sparse_attention_matches_dense_on_a_short_context() -> Result<()> {
         .map(|&bits| gpu::harness::bf16_to_f32(bits))
         .collect();
     let mut pooled_cpu = Vec::new();
-    let n_blocks = model::qsa_indexer::prepare_blocks(&cfg, raw_keys, &k_norm_cpu, &mut pooled_cpu)?;
+    let n_blocks =
+        model::qsa_indexer::prepare_blocks(&cfg, raw_keys, &k_norm_cpu, &mut pooled_cpu)?;
     assert_eq!(n_blocks, TOKENS / cfg.compress_ratio);
     let pool_l2 = rel_l2(pooled_gpu, &pooled_cpu);
     println!("pooling incremental ({n_blocks} blocos) GPU×CPU rel_l2={pool_l2:.3e}");
@@ -181,7 +181,13 @@ fn evaluate_topk_quality_vs_dense_2k() -> Result<()> {
     for top_k in [512usize, 384, 256, 128, 64] {
         let mut s_arena = Arena::new(&ctx.device);
         let mut sparse = BlkQsa::open(&ctx, &pack, LAYER, EVAL_TOKENS)?;
-        sparse.attach_indexer(&pack, &mut s_arena, EVAL_TOKENS, top_k, gpu::prefill::prefill_chunk())?;
+        sparse.attach_indexer(
+            &pack,
+            &mut s_arena,
+            EVAL_TOKENS,
+            top_k,
+            gpu::prefill::prefill_chunk(),
+        )?;
         let s_ws = QsaWorkspace::new(&mut s_arena, 1)?;
         let sx = s_arena.alloc_f32(hidden)?;
         let sout = s_arena.alloc_f32(hidden)?;

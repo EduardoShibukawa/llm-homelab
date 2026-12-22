@@ -10,8 +10,12 @@
 use super::*;
 
 impl SpecLmEngine for SpecMetalEngine {
-    fn as_any(&self) -> &dyn std::any::Any { self }
-    fn as_any_mut(&mut self) -> &mut dyn std::any::Any { self }
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+    fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
+        self
+    }
 
     fn spec_take_prefix_snapshot(&self) -> Option<Box<dyn std::any::Any + Send>> {
         <Self as LmEngine>::take_prefix_snapshot(self)
@@ -63,9 +67,8 @@ impl SpecLmEngine for SpecMetalEngine {
         // IDXi: greedy without host logits overlaps the verify encode (and the
         // PLE page prefetch for `last`) with the draft running on the GPU. The
         // greedy draft never touches the policy, so asking before it is exact.
-        let overlapped = overlap_enabled()
-            && policy.is_greedy()
-            && !policy.needs_target_logits(k + 1);
+        let overlapped =
+            overlap_enabled() && policy.is_greedy() && !policy.needs_target_logits(k + 1);
         // IDXo: chained verify (default; `LLMH_IDXO_CHAIN=0` disables): the verify command
         // buffer is sent before the draft ends and copies the draft
         // tokens on the GPU; only its PLE-gated suffix waits for the host.
@@ -110,9 +113,7 @@ impl SpecLmEngine for SpecMetalEngine {
         let cycle_mtp_offset = self.mtp.cache_len() + self.pending_mtp_tokens.len();
         // IDXp: commit the next step's draft from this step's verify token
         // source (after the verify command buffer, before this draft ends).
-        let precommit = if chained
-            && self.idxp_on
-            && self.history_policy != MtpHistoryPolicy::Cycle
+        let precommit = if chained && self.idxp_on && self.history_policy != MtpHistoryPolicy::Cycle
         {
             self.idxp_next_depth(policy, k)
         } else {
@@ -204,17 +205,19 @@ impl SpecLmEngine for SpecMetalEngine {
             self.trunk.prefetch_ple(&[last]);
             // IDXj: `last` (row 0) is always committed, so slot 0 is never restored.
             self.trunk.skip_slot0_checkpoint_once();
-            let draft_srcs: Vec<(objc2::rc::Retained<objc2::runtime::ProtocolObject<dyn objc2_metal::MTLBuffer>>, usize)> =
-                if chained {
-                    (1..=k)
-                        .map(|d| {
-                            let v = &self.mtp.draft_tokens[d];
-                            (objc2::Message::retain(v.buffer()), v.offset())
-                        })
-                        .collect()
-                } else {
-                    Vec::new()
-                };
+            let draft_srcs: Vec<(
+                objc2::rc::Retained<objc2::runtime::ProtocolObject<dyn objc2_metal::MTLBuffer>>,
+                usize,
+            )> = if chained {
+                (1..=k)
+                    .map(|d| {
+                        let v = &self.mtp.draft_tokens[d];
+                        (objc2::Message::retain(v.buffer()), v.offset())
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            };
             let mtp = &mut self.mtp;
             let idxp_ctx = &self.idxp_ctx;
             let mut in_flight = Some(in_flight);
@@ -243,8 +246,10 @@ impl SpecLmEngine for SpecMetalEngine {
                 Ok(verify_tokens)
             };
             let vr = if chained {
-                let srcs: Vec<(&objc2::runtime::ProtocolObject<dyn objc2_metal::MTLBuffer>, usize)> =
-                    draft_srcs.iter().map(|(b, o)| (&**b, *o)).collect();
+                let srcs: Vec<(
+                    &objc2::runtime::ProtocolObject<dyn objc2_metal::MTLBuffer>,
+                    usize,
+                )> = draft_srcs.iter().map(|(b, o)| (&**b, *o)).collect();
                 self.trunk
                     .verify_tokens_greedy_chained(k + 1, last, &srcs, &mut tokens_fn)
             } else {
@@ -333,7 +338,8 @@ impl SpecLmEngine for SpecMetalEngine {
                             topk_k,
                         )?
                     } else {
-                        self.mtp.draft_one_topk(ctx, &cur_hidden, cur_token, topk_k)?
+                        self.mtp
+                            .draft_one_topk(ctx, &cur_hidden, cur_token, topk_k)?
                     };
                     if let Some(s) = gpu_s {
                         self.stats.draft_gpu_s += s;

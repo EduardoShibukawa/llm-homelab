@@ -42,21 +42,23 @@ use crate::arena::BufView;
 use crate::k_attn;
 
 #[cfg(test)]
+use crate::k_fused::{self, FusionConfig};
+#[cfg(test)]
+use crate::{
+    blk_gdn, blk_hc, blk_moe, blk_ple, blk_top, k_dense, k_elem, k_gather, k_gdn, k_index, k_qmv,
+};
+#[cfg(test)]
 use backend::recorder::CapturedDispatch;
 #[cfg(test)]
 use backend::{MetalContext, PipelineCache, Recorder};
+#[cfg(test)]
+use fuse::buf_eq;
 #[cfg(test)]
 use objc2::rc::Retained;
 #[cfg(test)]
 use objc2::runtime::ProtocolObject;
 #[cfg(test)]
 use objc2_metal::MTLBuffer;
-#[cfg(test)]
-use crate::k_fused::{self, FusionConfig};
-#[cfg(test)]
-use crate::{blk_gdn, blk_hc, blk_moe, blk_ple, blk_top, k_dense, k_elem, k_gather, k_gdn, k_index, k_qmv};
-#[cfg(test)]
-use fuse::buf_eq;
 #[cfg(test)]
 use schedule::pos_patch_spec;
 
@@ -203,9 +205,9 @@ impl PlePlanSlot {
 
 #[cfg(test)]
 mod tests {
+    use super::LONG_CONTEXT;
     use super::*;
     use backend::{DispatchShape, PipelineKey};
-    use super::LONG_CONTEXT;
     use model::engine_api::LmEngine;
 
     fn read_binding_f32(
@@ -226,9 +228,8 @@ mod tests {
     ) -> Vec<f32> {
         let base = binding.0.contents().as_ptr().cast::<u32>();
         // SAFETY: invariants upheld by caller; see surrounding context.
-        let packed = unsafe {
-            std::slice::from_raw_parts(base.add(binding.1 / 4 + word_offset), words)
-        };
+        let packed =
+            unsafe { std::slice::from_raw_parts(base.add(binding.1 / 4 + word_offset), words) };
         packed
             .iter()
             .flat_map(|word| {
@@ -272,10 +273,13 @@ mod tests {
     }
 
     fn rel_l2_trace(got: &[f32], want: &[f32]) -> f64 {
-        let (num, den) = got.iter().zip(want).fold((0.0f64, 0.0f64), |(n, d), (a, b)| {
-            let delta = (*a as f64) - (*b as f64);
-            (n + delta * delta, d + (*b as f64) * (*b as f64))
-        });
+        let (num, den) = got
+            .iter()
+            .zip(want)
+            .fold((0.0f64, 0.0f64), |(n, d), (a, b)| {
+                let delta = (*a as f64) - (*b as f64);
+                (n + delta * delta, d + (*b as f64) * (*b as f64))
+            });
         (num / den.max(1e-30)).sqrt()
     }
 
@@ -297,13 +301,28 @@ mod tests {
             ("k_post", read_binding_f32(&c[7].buffers[1], 0, 512)),
             // Include the whole cache: an incorrect stride may corrupt any
             // token while leaving the just-written row apparently correct.
-            ("kcache_all", read_binding_bf16_u32(&c[8].buffers[2], 0, LONG_CONTEXT * 256)),
-            ("vcache_all", read_binding_bf16_u32(&c[8].buffers[3], 0, LONG_CONTEXT * 256)),
+            (
+                "kcache_all",
+                read_binding_bf16_u32(&c[8].buffers[2], 0, LONG_CONTEXT * 256),
+            ),
+            (
+                "vcache_all",
+                read_binding_bf16_u32(&c[8].buffers[3], 0, LONG_CONTEXT * 256),
+            ),
             ("index_qk", read_binding_f32(&c[9].buffers[4], 0, 640)),
-            ("index_raw_keys_all", read_binding_f32(&c[10].buffers[2], 0, LONG_CONTEXT * 128)),
+            (
+                "index_raw_keys_all",
+                read_binding_f32(&c[10].buffers[2], 0, LONG_CONTEXT * 128),
+            ),
             ("index_q", read_binding_f32(&c[11].buffers[2], 0, 512)),
-            ("index_pooled_all", read_binding_f32(&c[12].buffers[2], 0, (LONG_CONTEXT / 4) * 128)),
-            ("index_pooled_bf16_all", read_binding_bf16_u32(&c[12].buffers[3], 0, (LONG_CONTEXT / 4) * 64)),
+            (
+                "index_pooled_all",
+                read_binding_f32(&c[12].buffers[2], 0, (LONG_CONTEXT / 4) * 128),
+            ),
+            (
+                "index_pooled_bf16_all",
+                read_binding_bf16_u32(&c[12].buffers[3], 0, (LONG_CONTEXT / 4) * 64),
+            ),
         ]
     }
 
@@ -334,12 +353,7 @@ mod tests {
         let pos0 = 3usize;
         let raw = plan.raw_captured_1pass.clone();
         let scratch = plan.fusion_scratch.clone();
-        let (fused, _) = fuse_captured_dispatches(
-            &raw,
-            &engine.pipelines,
-            qsa_config,
-            &scratch,
-        )?;
+        let (fused, _) = fuse_captured_dispatches(&raw, &engine.pipelines, qsa_config, &scratch)?;
 
         let mut starts = Vec::new();
         for i in 0..raw.len().saturating_sub(12) {
@@ -364,11 +378,13 @@ mod tests {
         let fused_starts: Vec<usize> = fused
             .iter()
             .enumerate()
-            .filter_map(|(i, d)| {
-                (d.kernel_name == k_fused::KERNEL_QMV_QUAD_Q8).then_some(i)
-            })
+            .filter_map(|(i, d)| (d.kernel_name == k_fused::KERNEL_QMV_QUAD_Q8).then_some(i))
             .collect();
-        assert_eq!(fused_starts.len(), 10, "expected one fused QMV segment per layer");
+        assert_eq!(
+            fused_starts.len(),
+            10,
+            "expected one fused QMV segment per layer"
+        );
 
         for (layer, (start, qmv_fused)) in starts.into_iter().zip(fused_starts).enumerate() {
             let _ = engine.prefill(&prompt[..pos0])?;
@@ -377,7 +393,10 @@ mod tests {
                 .as_mut()
                 .context("decode plan missing")?
                 .prepare_inputs(prompt[pos0], pos0, 0)?;
-            assert_eq!(fused[qmv_fused + 1].kernel_name, k_fused::KERNEL_QSA_PREP_ALL);
+            assert_eq!(
+                fused[qmv_fused + 1].kernel_name,
+                k_fused::KERNEL_QSA_PREP_ALL
+            );
             // Recreate the exact candidate prefix through the dispatch before
             // this QSA layer so raw and fused sequences see identical inputs.
             let raw_segment = &raw[start..start + 13];
@@ -401,10 +420,19 @@ mod tests {
             let mut first_bad = None;
             for ((name, expected), (_, got)) in serial.iter().zip(&fused_outputs) {
                 let l2 = rel_l2_trace(got, expected);
-                let diffs = got.iter().zip(expected).filter(|(a, b)| a.to_bits() != b.to_bits()).count();
-                println!("IDXh QSA trace layer={layer} tensor={name} rel_l2={l2:.3e} bit_diffs={diffs}");
+                let diffs = got
+                    .iter()
+                    .zip(expected)
+                    .filter(|(a, b)| a.to_bits() != b.to_bits())
+                    .count();
+                println!(
+                    "IDXh QSA trace layer={layer} tensor={name} rel_l2={l2:.3e} bit_diffs={diffs}"
+                );
                 if diffs > 0 && first_bad.is_none() {
-                    let index = got.iter().zip(expected).position(|(a, b)| a.to_bits() != b.to_bits());
+                    let index = got
+                        .iter()
+                        .zip(expected)
+                        .position(|(a, b)| a.to_bits() != b.to_bits());
                     first_bad = index.map(|index| (*name, index, expected[index], got[index], l2));
                 }
             }
@@ -475,12 +503,8 @@ mod tests {
         let pos0 = 32usize;
         let raw = plan.raw_captured_1pass.clone();
         let scratch = plan.fusion_scratch.clone();
-        let (mut fused, _) = fuse_captured_dispatches(
-            &raw,
-            &engine.pipelines,
-            qmv_hc_config,
-            &scratch,
-        )?;
+        let (mut fused, _) =
+            fuse_captured_dispatches(&raw, &engine.pipelines, qmv_hc_config, &scratch)?;
         let raw_starts: Vec<usize> = (0..raw.len().saturating_sub(1))
             .filter(|&i| {
                 raw[i].kernel_name == k_qmv::KERNEL_FAST_Q8
@@ -491,9 +515,7 @@ mod tests {
         let fused_starts: Vec<usize> = fused
             .iter()
             .enumerate()
-            .filter_map(|(i, d)| {
-                (d.kernel_name == k_fused::KERNEL_QMV_Q8_HC_WRITE).then_some(i)
-            })
+            .filter_map(|(i, d)| (d.kernel_name == k_fused::KERNEL_QMV_Q8_HC_WRITE).then_some(i))
             .collect();
         assert_eq!(raw_starts.len(), 40);
         assert_eq!(fused_starts.len(), raw_starts.len());
@@ -561,9 +583,7 @@ mod tests {
                 .collect();
             println!(
                 "IDXh QMV+HC trace layer={layer} in_size={} out_size={} gs={} qmv_rel_l2={qmv_l2:.3e} qmv_bit_diffs={qmv_diffs} qmv_first_diff={qmv_first_diff:?} hc_rel_l2={hyper_l2:.3e} hc_bit_diffs={hyper_diffs} hc_first_diff={hc_first_diff:?} hc_stream_rel_l2={hc_stream_l2:?}",
-                qmv.params[0],
-                qmv.params[1],
-                qmv.params[2],
+                qmv.params[0], qmv.params[1], qmv.params[2],
             );
             if let Some(row) = qmv_first_diff {
                 let in_size = qmv.params[0] as usize;
@@ -591,8 +611,8 @@ mod tests {
                 let mut oracle = 0.0f64;
                 for group in 0..groups {
                     let idx = row * groups + group;
-                    oracle += (scales[idx] as f64) * accum[group]
-                        + sums[group] * (biases[idx] as f64);
+                    oracle +=
+                        (scales[idx] as f64) * accum[group] + sums[group] * (biases[idx] as f64);
                 }
                 println!(
                     "IDXh QMV f64 row={row} serial={} fused={} oracle_f64={oracle:.12e} oracle_bf16={} serial_abs_err={:.12e} fused_abs_err={:.12e}",

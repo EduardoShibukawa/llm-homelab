@@ -50,7 +50,11 @@ impl DecodePlan {
         max_context: usize,
     ) -> Result<Self> {
         let qsa_layer_count = qsa_layer_count.unwrap_or(two_pass_pairs.len());
-        let max_context = if max_context == 0 { MAX_CONTEXT } else { max_context };
+        let max_context = if max_context == 0 {
+            MAX_CONTEXT
+        } else {
+            max_context
+        };
         let (fused_1pass, fusion_stats) =
             fuse_captured_dispatches(&captured_1pass, pipelines, fusion_config, &fusion_scratch)?;
         let (plan_1pass, plan_2pass, plan_1pass_serial, plan_2pass_serial) = Self::compile_plans(
@@ -93,7 +97,12 @@ impl DecodePlan {
         qsa_layer_count: usize,
         fused_index_prep_pool: usize,
         fused_qsa_prep_all: usize,
-    ) -> Result<([ScheduledPlan; 2], [ScheduledPlan; 2], ScheduledPlan, ScheduledPlan)> {
+    ) -> Result<(
+        [ScheduledPlan; 2],
+        [ScheduledPlan; 2],
+        ScheduledPlan,
+        ScheduledPlan,
+    )> {
         let captured_2pass = if two_pass_pairs.is_empty() {
             fused_1pass.to_vec()
         } else {
@@ -119,14 +128,15 @@ impl DecodePlan {
             0
         };
         let expected_dense = qsa_layer_count * 2 + extra_int8;
-        let expected_indexer = qsa_layer_count * 7 - fused_index_prep_pool * 2 - fused_qsa_prep_all * 3 + extra_int8;
+        let expected_indexer =
+            qsa_layer_count * 7 - fused_index_prep_pool * 2 - fused_qsa_prep_all * 3 + extra_int8;
         let expected_patches = if two_pass_pairs.is_empty() && qsa_layer_count > 0 {
             expected_indexer
         } else {
             expected_dense
         };
         let ok = (plan_1pass_slot0.pos_patches.len() == expected_patches
-                && plan_2pass_slot0.pos_patches.len() == expected_patches)
+            && plan_2pass_slot0.pos_patches.len() == expected_patches)
             || (plan_1pass_slot0.pos_patches.len() == expected_dense
                 && plan_2pass_slot0.pos_patches.len() == expected_dense);
         ensure!(
@@ -261,7 +271,9 @@ impl DecodePlan {
         debug_assert!(slot < 2);
         debug_assert!(pos0 < self.rope_cache.len());
         self.token_views[slot].as_bytes_mut()[..4].copy_from_slice(&id.to_le_bytes());
-        self.rope_views[slot].as_f32_mut().copy_from_slice(&self.rope_cache[pos0]);
+        self.rope_views[slot]
+            .as_f32_mut()
+            .copy_from_slice(&self.rope_cache[pos0]);
         for ple in &mut self.ple_slots {
             ple.prepare(id, slot)?;
         }
@@ -270,8 +282,7 @@ impl DecodePlan {
 
     /// Replay the pre-resolved plan for `(pos0, slot)` into `rec`.
     pub fn encode_step(&mut self, rec: &mut Recorder<'_>, pos0: usize, slot: usize) -> Result<()> {
-        let two_pass =
-            !self.two_pass_pairs.is_empty() && pos0 + 1 >= k_attn::SDPA_2PASS_MIN_KEYS;
+        let two_pass = !self.two_pass_pairs.is_empty() && pos0 + 1 >= k_attn::SDPA_2PASS_MIN_KEYS;
         let plan = if self.use_concurrent {
             if two_pass {
                 &mut self.plan_2pass[slot]
@@ -295,9 +306,12 @@ impl DecodePlan {
         pos0: usize,
         reps: usize,
     ) -> Result<(f64, Vec<(String, usize, f64)>)> {
-        let two_pass =
-            !self.two_pass_pairs.is_empty() && pos0 + 1 >= k_attn::SDPA_2PASS_MIN_KEYS;
-        let plan = if two_pass { &mut self.plan_2pass[0] } else { &mut self.plan_1pass[0] };
+        let two_pass = !self.two_pass_pairs.is_empty() && pos0 + 1 >= k_attn::SDPA_2PASS_MIN_KEYS;
+        let plan = if two_pass {
+            &mut self.plan_2pass[0]
+        } else {
+            &mut self.plan_1pass[0]
+        };
         plan.patch_position(pos0);
         ablation_profile(ctx, pipelines, plan, reps)
     }
@@ -335,8 +349,7 @@ impl DecodePlan {
         pipelines: &PipelineCache,
         pos0: usize,
     ) -> Result<Vec<(String, usize, f64)>> {
-        let two_pass =
-            !self.two_pass_pairs.is_empty() && pos0 + 1 >= k_attn::SDPA_2PASS_MIN_KEYS;
+        let two_pass = !self.two_pass_pairs.is_empty() && pos0 + 1 >= k_attn::SDPA_2PASS_MIN_KEYS;
         let plan = if two_pass {
             &mut self.plan_2pass_serial
         } else {

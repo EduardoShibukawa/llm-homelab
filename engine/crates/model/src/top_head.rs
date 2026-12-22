@@ -1,11 +1,11 @@
 use anyhow::{Context, Result, bail};
 use loader::{DType, Pack};
 
-use crate::precision::{round_bf16, Precision};
-use crate::qlinear::{DenseBf16, QLinear};
 use crate::mlx_emu::dense::{self, DenseMat};
 use crate::mlx_emu::emu;
 use crate::mlx_emu::qk::QMat;
+use crate::precision::{Precision, round_bf16};
+use crate::qlinear::{DenseBf16, QLinear};
 
 const HIDDEN: usize = 2048;
 const STREAMS: usize = 4;
@@ -60,7 +60,12 @@ pub fn top_mixer_with_precision(
     let mut normed = vec![0.0f32; hyper.len()];
     for (input, output) in hyper.chunks_exact(FLAT).zip(normed.chunks_exact_mut(FLAT)) {
         if precision == Precision::Bf16Emu {
-            output.copy_from_slice(&emu::grouped_rms_norm(input, &norm_weight, HIDDEN, RMS_NORM_EPS));
+            output.copy_from_slice(&emu::grouped_rms_norm(
+                input,
+                &norm_weight,
+                HIDDEN,
+                RMS_NORM_EPS,
+            ));
         } else {
             for stream in 0..STREAMS {
                 let start = stream * HIDDEN;
@@ -116,10 +121,11 @@ pub fn top_mixer_with_precision(
     let mut output = vec![0.0f32; rows * HIDDEN];
     for row in 0..rows {
         let mut product = vec![0.0f32; FLAT];
-        for (value, (&gate, &normed)) in product
-            .iter_mut()
-            .zip(up[row * FLAT..(row + 1) * FLAT].iter().zip(&normed[row * FLAT..(row + 1) * FLAT]))
-        {
+        for (value, (&gate, &normed)) in product.iter_mut().zip(
+            up[row * FLAT..(row + 1) * FLAT]
+                .iter()
+                .zip(&normed[row * FLAT..(row + 1) * FLAT]),
+        ) {
             *value = round_scalar(gate * normed, precision);
         }
         let averaged = if precision == Precision::Bf16Emu {

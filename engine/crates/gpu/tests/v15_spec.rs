@@ -1257,14 +1257,17 @@ fn v15_spec_gate() -> Result<()> {
     );
     engine.set_adaptive_depth(false);
     let p3_spec_fixed = run_spec_greedy(&mut engine, &p3_ids, GREEDY_TOKENS, &parity_stops)?;
-    let p3_parity_fixed =
-        evaluate_e1b_parity("P3_256_fixed_k", p3_ids.len(), &p3_ar, &p3_spec_fixed.tokens);
+    let p3_parity_fixed = evaluate_e1b_parity(
+        "P3_256_fixed_k",
+        p3_ids.len(),
+        &p3_ar,
+        &p3_spec_fixed.tokens,
+    );
     println!(
         "[IDXj] P3 fixed k=2 parity pass={} (adaptive pass={})",
         p3_parity_fixed.pass, p3_parity.pass
     );
-    let crit_a_pass =
-        p3_parity.pass && d1k_parity.pass && p3_deterministic && p3_parity_fixed.pass;
+    let crit_a_pass = p3_parity.pass && d1k_parity.pass && p3_deterministic && p3_parity_fixed.pass;
 
     // Keep the production stop behavior for the acceptance comparison.
     let d1k_spec = run_spec_greedy(&mut engine, &off_ids, GREEDY_TOKENS, &stops)?;
@@ -2126,7 +2129,12 @@ fn idxv_tps_thinking_probe() -> Result<()> {
     println!("IDXV_SWEEP {:?}", sweep);
     println!(
         "IDXV_TPS_THINKING tokens_per_step={:.10} steps={} drafted={} accepted={} tokens={} hash={:016x}",
-        thk.tokens_per_step, thk.steps, thk.drafted, thk.accepted_drafts, thk.tokens.len(), h
+        thk.tokens_per_step,
+        thk.steps,
+        thk.drafted,
+        thk.accepted_drafts,
+        thk.tokens.len(),
+        h
     );
     println!("IDXV_TOKENS {:?}", thk.tokens);
     Ok(())
