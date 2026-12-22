@@ -171,5 +171,24 @@ class ParseEnv(unittest.TestCase):
                 self.mod.parse_env(bad)
 
 
+class ServeLogExcerpt(unittest.TestCase):
+    """The job log shows a filtered serve log, since the artifact is not always readable."""
+
+    def test_keeps_init_waves_and_errors_and_trims_the_middle(self):
+        spec = importlib.util.spec_from_file_location("bench_ab", BENCH_AB)
+        bench_ab = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(bench_ab)
+        lines = ["batch_rt: initialized BatchSlotPool slots=8 cap=16384",
+                 "ttft_prof: queue_wait_ms=1.0 queue_depth=0",
+                 "Error: OutOfMemory"]
+        lines += [f"batch_rt: wave_done steps={i}" for i in range(200)]
+        kept = bench_ab.serve_log_excerpt("\n".join(lines), max_lines=20)
+        self.assertEqual(kept[0], lines[0])
+        self.assertEqual(kept[1], "Error: OutOfMemory")
+        self.assertNotIn("ttft_prof: queue_wait_ms=1.0 queue_depth=0", kept)
+        self.assertEqual(len(kept), 21)
+        self.assertEqual(kept[-1], "batch_rt: wave_done steps=199")
+
+
 if __name__ == "__main__":
     unittest.main()
