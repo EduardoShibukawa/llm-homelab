@@ -38,7 +38,7 @@ jobs:
     # runner alone. Rules: docs/ci-self-hosted-runner.md ("Light runner").
     runs-on: ${{ (vars.MAC_LIGHT_RUNNER == 'self' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && contains(fromJSON('["EduardoShibukawa", "claude[bot]"]'), github.event.pull_request.user.login)))) && fromJSON('["self-hosted", "macOS", "ARM64", "mac-light"]') || 'macos-15' }}
     # 45 min of work plus up to 60 min waiting for a bench on the Mac.
-    timeout-minutes: 105
+    timeout-minutes: ${{ vars.MAC_LIGHT_RUNNER == 'self' && 105 || 45 }}
     defaults:
       run:
         working-directory: engine
