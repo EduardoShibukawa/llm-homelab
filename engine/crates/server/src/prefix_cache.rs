@@ -140,6 +140,10 @@ pub(crate) struct PrefixCache {
 }
 
 impl PrefixCache {
+    pub(crate) fn policy(&self) -> PrefixCachePolicy {
+        self.policy
+    }
+
     /// Test-only cache: 4 slots, 1 MiB, no disk tier, the given policy.
     #[cfg(test)]
     pub(crate) fn for_test(policy: PrefixCachePolicy) -> Self {

@@ -238,7 +238,7 @@ fn advance_pending_admission(
             }
             EngineSlot::Spec(spec) => {
                 // The speculative path keeps Exact-policy semantics (RX2b).
-                if PrefixCachePolicy::from_env() == PrefixCachePolicy::Exact {
+                if prefix_cache.policy() == PrefixCachePolicy::Exact {
                     restore_cached_prefix(&prompt_ids, prefix_cache, &mut |snap| {
                         spec.spec_restore_prefix_snapshot(snap)
                     })

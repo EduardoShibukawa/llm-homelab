@@ -6,6 +6,7 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
 use anyhow::{Result, bail};
+use gpu::spec::{SpecLmEngine, TokenPolicy};
 use model::engine_api::LmEngine;
 
 use super::{
@@ -82,6 +83,27 @@ impl LmEngine for TraceEngine {
         t.ids = ids.clone();
         Ok(())
     }
+}
+
+/// The speculative slot reuses the same trace: admission only calls the
+/// prefill, continue and restore methods that `SpecLmEngine` delegates to
+/// `LmEngine`.
+impl SpecLmEngine for TraceEngine {
+    fn spec_step(&mut self, _last: u32, _policy: &mut dyn TokenPolicy) -> Result<Vec<u32>> {
+        bail!("admission never decodes")
+    }
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+    fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
+        self
+    }
+}
+
+fn trace_spec_slot() -> (EngineSlot, Arc<Mutex<Trace>>) {
+    let engine = TraceEngine::default();
+    let trace = Arc::clone(&engine.0);
+    (EngineSlot::Spec(Box::new(engine)), trace)
 }
 
 fn trace_slot() -> (EngineSlot, Arc<Mutex<Trace>>) {
@@ -190,6 +212,42 @@ fn interleaved_admission_extend_hit_prefills_only_the_delta_once() {
     assert_eq!(t.ids, prompt, "the KV must hold the prompt exactly once");
     assert_eq!(logits, logits_for(&prompt));
     assert_eq!(t.prefilled_tokens, prompt.len() - sys.len());
+}
+
+#[test]
+fn interleaved_spec_admission_extend_hit_restores_and_prefills_only_the_delta() {
+    let sys: Vec<u32> = (1..=128).collect();
+    let prompt: Vec<u32> = sys.iter().copied().chain(500..564).collect();
+    let mut cache = PrefixCache::for_test(PrefixCachePolicy::Exact);
+    prime(&mut cache, &sys);
+    let (mut engine, trace) = trace_spec_slot();
+    let mut p = pending(0, prompt.clone());
+
+    let (logits, _) = run_to_completion(&mut engine, &mut p, &mut cache);
+
+    let t = trace.lock().unwrap();
+    assert_eq!(t.ids, prompt, "the KV must hold the prompt exactly once");
+    assert_eq!(logits, logits_for(&prompt));
+    assert_eq!(t.prefilled_tokens, prompt.len() - sys.len());
+}
+
+#[test]
+fn interleaved_spec_admission_skips_the_cache_outside_exact_policy() {
+    let prompt: Vec<u32> = (1..=200).collect();
+    let mut cache = PrefixCache::for_test(PrefixCachePolicy::Radix);
+    prime(&mut cache, &prompt);
+    let (mut engine, trace) = trace_spec_slot();
+    let mut p = pending(0, prompt.clone());
+
+    let (logits, steps) = run_to_completion(&mut engine, &mut p, &mut cache);
+
+    // RX2b: the speculative path restores only under Exact, so a Radix cache
+    // holding the whole prompt still gives a cold chunked prefill.
+    assert_eq!(steps, 4, "200 tokens in 64-token chunks");
+    assert_eq!(logits, logits_for(&prompt));
+    let t = trace.lock().unwrap();
+    assert_eq!(t.prefilled_tokens, prompt.len());
+    assert_eq!(t.ids, prompt);
 }
 
 #[test]
