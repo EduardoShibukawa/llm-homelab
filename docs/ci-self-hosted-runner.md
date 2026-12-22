@@ -72,3 +72,31 @@ Os gates de identidade e paridade com o pack (`--ignored`) continuam locais.
   `serve` (`mise run serve:stop`) e suba de novo depois.
 - **Desligar:** `./svc.sh stop`. Para remover: `./svc.sh uninstall` e depois
   `./config.sh remove --token <TOKEN>` (token da mesma página do GitHub).
+
+## Jobs do agent-harness no mesmo runner
+
+O runner é registrado só neste repo (conta pessoal não compartilha runner entre repos).
+Por isso o workflow `.github/workflows/agent-harness-mac.yml` ("agent-harness (Mac)") mora
+aqui e faz checkout do `agent-harness` (público, sem token). É a mesma fila: um job por vez
+no runner `llmh-gpu`, atrás dos jobs de engine e de bench.
+
+- **Disparo:** só manual (`workflow_dispatch`), por quem tem escrita neste repo. Aceita só
+  nome de branch do `agent-harness` (nada de SHA ou `pull/...`), então código de fork não
+  roda no Mac.
+- **verify / doctor:** espera o Mac livre (`machine_state.sh pre`) e roda sob o lock de GPU.
+  O `hkit` é compilado do branch em `~/.cache/ah-mac-runner/target`.
+- **dogfood:** roda o `mix workshop.goal` num worktree descartável, com modelo
+  `local/<modelo>`. Com `llm=local`, usa o `serve` que já estiver saudável em
+  `127.0.0.1:8000`; se não houver, espera o Mac livre, sobe um sob o lock e derruba só esse.
+  Com `llm=orca`, usa o Ollama que o Orca usa em `127.0.0.1:11434`, só sem `serve` rodando,
+  segura o lock durante o job e descarrega o modelo no fim. **O job nunca sobe um segundo
+  servidor e nunca liga o Ollama.**
+- **Nada é instalado:** o job só acrescenta ao PATH o que já existe (`~/.cargo/bin`,
+  `~/.bun/bin`, shims do mise, Homebrew) e roda o mise sem instalar ferramenta faltando.
+  Exceção herdada do workflow de engine: o `rustup` pode baixar o toolchain fixado no repo.
+- **Resultado:** artefato `ah-mac-<job>-<label>-<run>` (logs com a home trocada por `~`,
+  `result.json`; no dogfood também `goal.json` e o diff), o resumo do job e uma linha
+  `AH_MAC_RESULT {json}` no log e como aviso do job. A sessão na nuvem lê o aviso pela API
+  de annotations, porque não consegue baixar o zip do artefato.
+- O fluxo inteiro (quem dispara, quando, como a decisão fica no PR) está em
+  [`intents/EXECUTOR.md`](../intents/EXECUTOR.md).

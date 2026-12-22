@@ -1,0 +1,216 @@
+# agent-harness jobs on the owner's Mac (self-hosted runner, label llmh-gpu).
+#
+# The runner is registered to this repo only (a personal account cannot share
+# a runner between repos), so agent-harness jobs live here and check out
+# EduardoShibukawa/agent-harness (public, no token). One runner, one queue:
+# these jobs wait behind engine and bench jobs and never overlap them.
+#
+#   verify   hkit verify --diff --ratchet --layer all (built from the branch)
+#   doctor   hkit doctor
+#   dogfood  mix workshop.goal on a local model, in a throwaway worktree
+#
+# GPU rules (docs/ci-self-hosted-runner.md, CONTRIBUTING.md 2.4):
+# - verify/doctor wait for a free machine and hold /tmp/llmh-pack.lock.
+# - dogfood never starts a second LLM server. llm=local reuses a healthy serve
+#   on 127.0.0.1:8000; if none is up it waits for a free machine, starts one
+#   under the lock (serve.ts) and stops only that one. llm=orca uses the Ollama
+#   that Orca drives on 127.0.0.1:11434, only while no serve is running, holds
+#   the lock for the run and unloads the model at the end; the job never
+#   starts Ollama.
+#
+# Results: artifact ah-mac-<job>-<label>-<run id> (logs with $HOME as "~",
+# result.json, goal.json and the diff for dogfood), the job summary, and one
+# AH_MAC_RESULT {json} line in the log and as a job annotation, which a cloud
+# session can read through the check-run annotations API.
+#
+# Trigger (write access only): Actions > "agent-harness (Mac)" > Run workflow,
+# or the API call in intents/EXECUTOR.md. Only branches of agent-harness are
+# accepted (no SHAs, no pull/ refs), so code from forks never runs here.
+name: agent-harness (Mac)
+run-name: agent-harness ${{ inputs.job }} (${{ inputs.label }})
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "agent-harness branch to run"
+        required: true
+        default: main
+      job:
+        description: "What to run"
+        required: true
+        default: verify
+        type: choice
+        options: [verify, doctor, dogfood]
+      label:
+        description: "Run label, used to find the run (letters, digits, . - _)"
+        required: true
+        default: manual
+      llm:
+        description: "dogfood: local = llm-homelab serve, orca = Orca's Ollama"
+        required: false
+        default: local
+        type: choice
+        options: [local, orca]
+      model:
+        description: "dogfood: model name on that server"
+        required: false
+        default: llmh
+      goal:
+        description: "dogfood: goal for mix workshop.goal"
+        required: false
+        default: ""
+      verify:
+        description: "dogfood: verifier command for the goal loop (optional)"
+        required: false
+        default: ""
+      max_turns:
+        description: "dogfood: max turns (1-99)"
+        required: false
+        default: "5"
+
+permissions:
+  contents: read
+
+# Runs with different labels queue on the single llmh-gpu runner; the same
+# label twice is kept in order, never cancelled.
+concurrency:
+  group: agent-harness-mac-${{ inputs.label }}
+  cancel-in-progress: false
+
+jobs:
+  run:
+    name: agent-harness ${{ inputs.job }} (Mac)
+    runs-on: [self-hosted, macOS, ARM64, llmh-gpu]
+    timeout-minutes: 120
+    env:
+      AH_REF: ${{ inputs.ref }}
+      AH_JOB: ${{ inputs.job }}
+      AH_LABEL: ${{ inputs.label }}
+      AH_LLM: ${{ inputs.llm }}
+      AH_MODEL_NAME: ${{ inputs.model }}
+      AH_GOAL: ${{ inputs.goal }}
+      AH_VERIFY: ${{ inputs.verify }}
+      AH_MAX_TURNS: ${{ inputs.max_turns }}
+      PACK_LOCK: /tmp/llmh-pack.lock
+    steps:
+      - name: Validate inputs
+        run: |
+          set -euo pipefail
+          [[ "$AH_LABEL" =~ ^[A-Za-z0-9._-]{1,64}$ ]] || { echo "::error::bad label"; exit 1; }
+          [[ "$AH_REF" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$ ]] || { echo "::error::bad ref"; exit 1; }
+          case "$AH_REF" in *..*|refs/*|pull/*|*.lock|*/) echo "::error::ref must be a plain branch name"; exit 1 ;; esac
+          [[ "$AH_MODEL_NAME" =~ ^[A-Za-z0-9._:-]{1,80}$ ]] || { echo "::error::bad model"; exit 1; }
+          git ls-remote --exit-code --heads https://github.com/EduardoShibukawa/agent-harness "refs/heads/$AH_REF" >/dev/null \
+            || { echo "::error::branch $AH_REF not found in agent-harness"; exit 1; }
+          if [ "$AH_JOB" = dogfood ] && [ -z "${AH_GOAL// }" ]; then echo "::error::dogfood needs a goal"; exit 1; fi
+
+      - name: Checkout llm-homelab (machine state, serve)
+        uses: actions/checkout@v5
+        with:
+          path: llmh
+          persist-credentials: false
+
+      - name: Checkout agent-harness
+        uses: actions/checkout@v5
+        with:
+          repository: EduardoShibukawa/agent-harness
+          ref: refs/heads/${{ inputs.ref }}
+          path: ah
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Toolchain on PATH (nothing is installed)
+        run: |
+          for d in "$HOME/.cargo/bin" "$HOME/.bun/bin" "$HOME/.local/share/mise/shims" /opt/homebrew/bin; do
+            [ -d "$d" ] && echo "$d" >> "$GITHUB_PATH"
+          done
+          echo "CARGO_TARGET_DIR=$HOME/.cache/ah-mac-runner/target" >> "$GITHUB_ENV"
+          echo "AH_OUT=$RUNNER_TEMP/ah-out" >> "$GITHUB_ENV"
+
+      - name: Machine state (before)
+        if: inputs.job != 'dogfood' || inputs.llm == 'orca'
+        run: llmh/.github/scripts/machine_state.sh pre
+
+      - name: verify / doctor (under the GPU lock)
+        if: inputs.job != 'dogfood'
+        working-directory: ah
+        run: lockf -k "$PACK_LOCK" bun scripts/mac_runner_job.ts "$AH_JOB" "$AH_OUT"
+
+      - name: LLM server for dogfood (reuse, never a second one)
+        id: llm
+        if: inputs.job == 'dogfood' && inputs.llm == 'local'
+        env:
+          SERVE_PID: ${{ runner.temp }}/ah-serve.pid
+          SERVE_LOG: ${{ runner.temp }}/ah-serve.log
+        run: |
+          set -euo pipefail
+          if curl -sf --max-time 3 http://127.0.0.1:8000/health >/dev/null; then
+            echo "serve already up on 127.0.0.1:8000: reusing it"
+            echo "started=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          llmh/.github/scripts/machine_state.sh pre
+          (cd llmh/engine && cargo build --release -p server)
+          (cd llmh && bun run scripts/serve.ts start)
+          echo "started=true" >> "$GITHUB_OUTPUT"
+
+      - name: Ollama check for dogfood (Orca)
+        if: inputs.job == 'dogfood' && inputs.llm == 'orca'
+        run: |
+          curl -sf --max-time 3 http://127.0.0.1:11434/api/version >/dev/null \
+            || { echo "::error::Ollama is not up on 127.0.0.1:11434; this job never starts it"; exit 1; }
+
+      - name: dogfood
+        if: inputs.job == 'dogfood'
+        working-directory: ah
+        run: |
+          export AH_MODEL="local/$AH_MODEL_NAME"
+          if [ "$AH_LLM" = orca ]; then
+            export CAVACO_LOCAL_BASE_URL=http://127.0.0.1:11434/v1
+            lockf -k "$PACK_LOCK" bun scripts/mac_runner_job.ts dogfood "$AH_OUT"
+          else
+            export CAVACO_LOCAL_BASE_URL=http://127.0.0.1:8000/v1
+            bun scripts/mac_runner_job.ts dogfood "$AH_OUT"
+          fi
+
+      - name: Stop the serve this job started
+        if: always() && steps.llm.outputs.started == 'true'
+        env:
+          SERVE_PID: ${{ runner.temp }}/ah-serve.pid
+          SERVE_LOG: ${{ runner.temp }}/ah-serve.log
+        run: |
+          mkdir -p "$AH_OUT"
+          sed "s#$HOME#~#g" "$SERVE_LOG" > "$AH_OUT/serve.log" 2>/dev/null || true
+          cd llmh && bun run scripts/serve.ts stop
+
+      - name: Unload the Ollama model
+        if: always() && inputs.job == 'dogfood' && inputs.llm == 'orca'
+        run: |
+          curl -s --max-time 30 http://127.0.0.1:11434/api/generate \
+            -d "{\"model\":\"$AH_MODEL_NAME\",\"keep_alive\":0}" >/dev/null || true
+
+      - name: Machine state (after)
+        if: always()
+        run: llmh/.github/scripts/machine_state.sh post
+
+      - name: Result line and summary
+        if: always()
+        run: |
+          f="$AH_OUT/result.json"
+          if [ -f "$f" ]; then
+            line=$(tr -d '\n' < "$f")
+            echo "::notice title=AH_MAC_RESULT::$line"
+            { echo "### agent-harness $AH_JOB ($AH_REF)"; echo; echo '```json'; cat "$f"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::notice title=AH_MAC_RESULT::{\"job\":\"$AH_JOB\",\"ok\":false,\"error\":\"no result.json\"}"
+          fi
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ah-mac-${{ inputs.job }}-${{ inputs.label }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/ah-out
+          if-no-files-found: warn
+          retention-days: 14
