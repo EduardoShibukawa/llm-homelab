@@ -38,10 +38,13 @@ updated: 2026-12-22
 
 ## Prioridade agora (decisão do owner, 2026-12-22)
 
-1. **M2b:** sessões reais do `pi` com agentes locais, prontas para prod
-   ([LH-I001](../intents/2026-12-22-m2b-prod-readiness/INTENT.md)). Vem antes de tudo.
-2. Depois, as outras frentes (qwen4 no Colab e backend CUDA, dogfood do agent-harness no
-   runner, `choro`, `palco`, split do repo), na ordem que o owner definir aqui.
+- **As frentes andam em paralelo:** M2b, qwen4 no Colab (backend CUDA) e dogfood do
+  agent-harness no runner avançam ao mesmo tempo.
+- **O M2b é a prioridade 1** ([LH-I001](../intents/2026-12-22-m2b-prod-readiness/INTENT.md)):
+  ela só decide quando as frentes disputam a mesma coisa, como a fila do runner do Mac (um
+  job por vez) ou o mesmo trecho do engine.
+- **Se o engine não deixa trabalhar em paralelo sem conflito, é sinal de que ele precisa
+  ser refatorado**, sem perder performance (medido como em "Como medimos").
 
 ## Como medimos
 
@@ -85,8 +88,8 @@ updated: 2026-12-22
 
 ## Em aberto para o owner decidir aqui
 
-1. **Ordem depois do M2b.** O M2b é o primeiro (seção "Prioridade agora"); a ordem entre
-   as demais frentes fica para o owner.
+1. **Ordem entre as outras frentes.** O M2b decide as disputas (seção "Prioridade agora");
+   a ordem entre as demais frentes, quando disputarem algo, fica para o owner.
 2. **Kernels sem gate de GPU no CI.** Pela regra acima, um PR de kernel entra sem rodar a
    paridade. Se quiser, uma linha aqui exige o gate rodado no Mac antes do merge desses PRs.
 3. **O que mais você quer que toda rotina saiba antes de agir.**
