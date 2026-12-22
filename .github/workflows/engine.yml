@@ -1,4 +1,5 @@
-# Engine CI: format, clippy and the pure lib tests on a macOS runner.
+# Engine CI: format and clippy for the whole workspace, and the lib tests of
+# the crates that need no GPU, on a macOS runner.
 #
 # GPU/pack gates (#[ignore], LLMH_PACK, lockf) and the ratchet stay local:
 # the runner has no 21 GB pack and no M3 Max. See AGENTS.md.
@@ -58,8 +59,9 @@ jobs:
       - name: cargo clippy
         run: cargo clippy --workspace --all-targets
 
-      # Same command as `mise run test` without `--skip ignored`: `--lib` does
-      # not run #[ignore] tests, and the skip only filters names containing
-      # "ignored". GPU/pack gates are #[ignore] and stay local.
-      - name: cargo test --lib (release)
-        run: cargo test --workspace --release --lib
+      # Lib tests of the crates that never open a Metal device. backend, gpu
+      # and server lib tests touch Metal, and the hosted runner's virtual GPU
+      # lacks features they assert (e.g. MTLResidencySet), so they stay on the
+      # M3 Max with `mise run test`. GPU/pack gates are #[ignore] and stay local.
+      - name: cargo test --lib (release, pure crates)
+        run: cargo test --release --lib -p model -p loader -p tokenizer -p harness-io
