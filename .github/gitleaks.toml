@@ -1,0 +1,72 @@
+# gitleaks config: the default secret rules plus rules for homelab
+# infrastructure (private/public IPs, homelab hostnames, host:port URLs).
+# localhost, 127.0.0.1, 0.0.0.0 and documentation-only addresses are allowed.
+# Used by .github/workflows/secret-scan.yml (GITLEAKS_CONFIG).
+# To accept a reviewed finding, end its line with a `gitleaks:allow` comment.
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "homelab-private-ipv4"
+description = "Private-network IPv4 address (RFC 1918 or Tailscale CGNAT)"
+regex = '''(?:^|[^0-9.])((?:10\.(?:25[0-5]|2[0-4]\d|1?\d?\d)|172\.(?:1[6-9]|2\d|3[01])|192\.168|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7]))\.(?:25[0-5]|2[0-4]\d|1?\d?\d)\.(?:25[0-5]|2[0-4]\d|1?\d?\d))(?::\d{2,5})?(?:[^0-9.]|$)'''
+secretGroup = 1
+tags = ["infra", "ip"]
+
+[[rules]]
+id = "homelab-public-ipv4"
+description = "Public IPv4 address (not loopback, private, or documentation range)"
+regex = '''(?:^|[^0-9A-Za-z.])((?:25[0-5]|2[0-4]\d|1\d\d|[1-9]\d?)\.(?:25[0-5]|2[0-4]\d|1?\d?\d)\.(?:25[0-5]|2[0-4]\d|1?\d?\d)\.(?:25[0-5]|2[0-4]\d|1?\d?\d))(?::\d{2,5})?(?:[^0-9A-Za-z.]|$)'''
+secretGroup = 1
+tags = ["infra", "ip"]
+  [rules.allowlist]
+  regexTarget = "secret"
+  regexes = [
+    '''^127\.''',
+    '''^0\.''',
+    '''^255\.''',
+    '''^10\.''',
+    '''^172\.(1[6-9]|2\d|3[01])\.''',
+    '''^192\.168\.''',
+    '''^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.''',
+    '''^169\.254\.''',
+    '''^(192\.0\.2|198\.51\.100|203\.0\.113)\.''',
+    '''^(1\.1\.1\.1|8\.8\.8\.8|8\.8\.4\.4|9\.9\.9\.9)$''',
+  ]
+
+[[rules]]
+id = "homelab-hostname"
+description = "Homelab hostname (.lan, .home.arpa, Tailscale .ts.net, or a default macOS machine name)"
+regex = '''(?i)\b((?:[a-z0-9-]+\.)*[a-z0-9-]+\.(?:lan|home\.arpa|ts\.net|beta\.tailscale\.net)|[a-z0-9]+s?-(?:macbook(?:-pro|-air)?|mac-mini|mac-studio|mac-pro|imac)(?:-\d+)?(?:\.local)?)\b'''
+secretGroup = 1
+tags = ["infra", "hostname"]
+
+[[rules]]
+id = "homelab-host-port-url"
+description = "URL with a real host and an explicit port"
+regex = '''(?i)\b(?:https?|wss?|grpc|tcp)://((?:[a-z0-9-]+\.)+[a-z0-9-]+:\d{2,5})\b'''
+secretGroup = 1
+tags = ["infra", "port"]
+  [rules.allowlist]
+  regexTarget = "secret"
+  regexes = [
+    '''(?i)^(localhost|127\.0\.0\.1|0\.0\.0\.0)(:|$)''',
+    '''(?i)\.localhost:''',
+    '''(?i)^(host\.docker\.internal|(?:[a-z0-9-]+\.)*host\.k3d\.internal):''',
+    '''(?i)\.svc\.cluster\.local:''',
+    '''(?i)(^|\.)example\.(com|org|net):''',
+    '''^\d+\.\d+\.\d+\.\d+:''',
+  ]
+
+[allowlist]
+description = "Lockfiles, vendored dependencies, and hash or shape fields that are not secrets"
+regexTarget = "line"
+regexes = [
+  '''"[a-z0-9_]*(token_hash|sha256|blake3|digest)"\s*:''',
+  '''\b[A-Z0-9_]*_KEY_DIM\b''',
+]
+paths = [
+  '''(^|/)(Cargo\.lock|uv\.lock|mix\.lock|bun\.lockb?|package-lock\.json|yarn\.lock|pnpm-lock\.yaml)$''',
+  '''(^|/)(node_modules|deps|_build|target)/''',
+]
