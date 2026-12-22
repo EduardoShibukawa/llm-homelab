@@ -4,8 +4,11 @@ Roda DENTRO do runtime (T4 grátis ou outra GPU NVIDIA). Quem dispara é o
 `scripts/colab/run.sh` no Mac, via Colab CLI oficial, ou uma célula de notebook
 (ver `scripts/colab/README.md`).
 
-Entrada, já enviada para o runtime:
-  /content/llmh_src.tgz   `git archive` do diretório engine/ no commit testado
+Entrada (uma das duas fontes de código):
+  /content/llmh_src.tgz   `git archive` do diretório engine/ (via run.sh), ou
+  clone do GitHub feito aqui mesmo, quando não há o .tgz: usa `repo` e `ref`
+  do job e o token de leitura em LLMH_GH_TOKEN (o notebook
+  scripts/colab/validate_cuda.ipynb lê esse token dos Secrets do Colab).
   /content/llmh_job.json  {"sha": "...", "ref": "...", "tests": [...], "cpu": false}
 
 Saída:
@@ -84,9 +87,33 @@ def install_rust(env):
     run(["rustup", "toolchain", "install"], cwd=os.path.join(WORKDIR, "engine"), env=env)
 
 
+def clone(job):
+    """Clona `repo` no `ref` pedido. O token vai por variável de ambiente do
+    git (http.extraHeader), então não aparece no log nem fica no .git/config."""
+    import base64
+
+    token = os.environ.get("LLMH_GH_TOKEN", "")
+    repo = job.get("repo", "EduardoShibukawa/llm-homelab")
+    ref = job.get("ref") or "main"
+    env = dict(os.environ)
+    if token:
+        basic = base64.b64encode(f"x-access-token:{token}".encode()).decode()
+        env.update(
+            {
+                "GIT_CONFIG_COUNT": "1",
+                "GIT_CONFIG_KEY_0": "http.https://github.com/.extraheader",
+                "GIT_CONFIG_VALUE_0": f"AUTHORIZATION: basic {basic}",
+                "GIT_TERMINAL_PROMPT": "0",
+            }
+        )
+    shutil.rmtree(WORKDIR, ignore_errors=True)
+    run(["git", "init", "-q", WORKDIR])
+    run(["git", "-C", WORKDIR, "fetch", "-q", "--depth", "1", f"https://github.com/{repo}.git", ref], env=env)
+    run(["git", "-C", WORKDIR, "checkout", "-q", "FETCH_HEAD"])
+    return run(["git", "-C", WORKDIR, "rev-parse", "--short=12", "HEAD"]).stdout.strip()
+
+
 def unpack():
-    if not os.path.exists(SRC_TGZ):
-        raise RuntimeError(f"{SRC_TGZ} ausente: envie o git archive antes")
     shutil.rmtree(WORKDIR, ignore_errors=True)
     os.makedirs(WORKDIR)
     with tarfile.open(SRC_TGZ) as archive:
@@ -123,7 +150,10 @@ def main():
     try:
         report["gpu"] = gpu_info()
         env, report["toolchain"] = cuda_env()
-        unpack()
+        if os.path.exists(SRC_TGZ):
+            unpack()
+        else:
+            report["sha"] = clone(job)
         install_rust(env)
         if job.get("cpu"):
             ok, _, summary = cargo_test(env, ["-p", "loader", "-p", "model", "-p", "tokenizer", "-p", "harness-io"])
