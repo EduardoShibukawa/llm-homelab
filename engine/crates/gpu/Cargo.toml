@@ -12,12 +12,14 @@ serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 backend = { path = "../backend" }
-objc2 = { version = "0.6", features = ["alloc"] }
-objc2-foundation = "0.3"
-objc2-metal = { version = "0.3", features = ["MTLCommandEncoder", "MTLComputeCommandEncoder", "MTLCommandBuffer", "MTLDevice", "MTLCommandQueue", "MTLLibrary", "MTLComputePipeline", "MTLBuffer", "MTLResource", "MTLResidencySet", "MTLAllocation", "MTLFunctionConstantValues", "MTLDataType"] }
 loader = { path = "../loader" }
 harness-io = { path = "../harness_io" }
 model = { path = "../model" }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = { version = "0.6", features = ["alloc"] }
+objc2-foundation = "0.3"
+objc2-metal = { version = "0.3", features = ["MTLCommandEncoder", "MTLComputeCommandEncoder", "MTLCommandBuffer", "MTLDevice", "MTLCommandQueue", "MTLLibrary", "MTLComputePipeline", "MTLBuffer", "MTLResource", "MTLResidencySet", "MTLAllocation", "MTLFunctionConstantValues", "MTLDataType"] }
 
 [dev-dependencies]
 proptest = "1.12"

@@ -21,6 +21,7 @@
 //!    `ratchet_pending/V4a.json` (`V4a.dense_gemv_8192x256_us`, min).
 
 #![allow(clippy::too_many_arguments)]
+#![cfg(target_os = "macos")]
 
 use std::path::{Path, PathBuf};
 use std::process::Command;

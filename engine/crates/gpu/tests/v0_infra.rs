@@ -27,6 +27,7 @@
 //! cache, deu 246 GB/s contra 335 GB/s com o pack quente.
 
 #![allow(clippy::too_many_arguments)]
+#![cfg(target_os = "macos")]
 
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};

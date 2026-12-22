@@ -12,6 +12,7 @@
 //! lockf -k /tmp/llmh-pack.lock cargo test --release -p gpu --test idxp_prefill_pipe \
 //!     -- --ignored --nocapture --test-threads=1
 //! ```
+#![cfg(target_os = "macos")]
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};

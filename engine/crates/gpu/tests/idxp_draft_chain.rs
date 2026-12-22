@@ -15,6 +15,7 @@
 //! - `idxp_spec_paired`: A/B pareado no mesmo processo (método IDXo), em blocos
 //!   de 5 passos por variante (ciclo 10, fora de fase com a sonda a cada 12 passos); mede os passos 2 a 5 de cada bloco (regime:
 //!   o passo usa o draft encadeado e encadeia o seguinte, contra nenhum dos dois).
+#![cfg(target_os = "macos")]
 
 use std::collections::{BTreeSet, HashMap};
 use std::fs;
