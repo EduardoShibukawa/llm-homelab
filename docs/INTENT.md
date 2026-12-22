@@ -36,6 +36,13 @@ updated: 2026-12-22
 - Ideia em estudo: separar o engine num repo público, `choro`, com docs educacionais.
   *([plano do split](specs/2026-12-21-choro-repo-split-and-readme-plan.md), rascunho)*
 
+## Prioridade agora (decisão do owner, 2026-12-22)
+
+1. **M2b:** sessões reais do `pi` com agentes locais, prontas para prod
+   ([LH-I001](../intents/2026-12-22-m2b-prod-readiness/INTENT.md)). Vem antes de tudo.
+2. Depois, as outras frentes (qwen4 no Colab e backend CUDA, dogfood do agent-harness no
+   runner, `choro`, `palco`, split do repo), na ordem que o owner definir aqui.
+
 ## Como medimos
 
 - Decode: ≥ MTPLX no `decode_bench` (meta firme da V1); ≥ 130 tok/s sem thinking é a meta
@@ -78,8 +85,8 @@ updated: 2026-12-22
 
 ## Em aberto para o owner decidir aqui
 
-1. **Prioridade entre frentes.** Hoje há specs abertos para batching e cache (`choro`), UI
-   (`palco`), split do repo e backend CUDA (PR #4). Qual vem primeiro?
+1. **Ordem depois do M2b.** O M2b é o primeiro (seção "Prioridade agora"); a ordem entre
+   as demais frentes fica para o owner.
 2. **Kernels sem gate de GPU no CI.** Pela regra acima, um PR de kernel entra sem rodar a
    paridade. Se quiser, uma linha aqui exige o gate rodado no Mac antes do merge desses PRs.
 3. **O que mais você quer que toda rotina saiba antes de agir.**
