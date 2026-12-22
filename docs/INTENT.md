@@ -1,4 +1,5 @@
 ---
+pause: false  # true = nenhuma rotina faz merge até o owner voltar para false
 id: INTENT
 title: "Intent do projeto — llm-homelab"
 type: vision
@@ -58,6 +59,8 @@ updated: 2026-12-22
   "Bloqueado"; não é rascunho; e nenhum check falha, a não ser um que também falhe no
   `main`. Vale para qualquer área do repo, kernels e paridade inclusive.
 - **PR aberto pelo owner** recebe só revisão e comentário; quem mergeia é ele.
+- **Pausa:** com `pause: true` no topo deste arquivo, nenhuma rotina faz merge até o owner
+  voltar para `pause: false`.
 - "Aberto por Claude" = commits com autoria ou coautoria de Claude e descrição com a marca
   do Claude Code (todo PR aparece com a conta do owner no GitHub).
 - Este repo ainda não roda os gates de GPU no CI: um PR de kernel pode entrar sozinho com
