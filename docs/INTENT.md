@@ -75,7 +75,7 @@ updated: 2026-12-22
 
 - **PR aberto por Claude** (rotina ou tarefa) entra sozinho quando, no SHA atual: foi
   revisado com a [rubrica](review/RUBRIC.md), com o comentário no PR, e o veredito não é
-  "Bloqueado"; não é rascunho; e nenhum check falha, a não ser um que também falhe no
+  "Blocked" ("Bloqueado" na rubrica v2); não é rascunho; e nenhum check falha, a não ser um que também falhe no
   `main`. Vale para qualquer área do repo, kernels e paridade inclusive.
 - **PR aberto pelo owner** recebe só revisão e comentário; quem mergeia é ele.
 - **Pausa:** com `pause: true` no topo deste arquivo, nenhuma rotina faz merge até o owner
