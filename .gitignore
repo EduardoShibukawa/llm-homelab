@@ -54,6 +54,9 @@ Thumbs.db
 !/ui/
 /engine/target/
 /ui/dist/
+/ui/e2e/artifacts/
+/ui/test-results/
+/ui/playwright-report/
 **/target/
 # logs brutos dos workers/juízes (MBs, regeneráveis); relatórios ficam versionados
 /docs/tasks/_logs/

@@ -1,0 +1,5 @@
+spec_prof: steps=10 emitted=24 decode_tok_s=42.5 rollbacks=1 fallback_ar=0.8
+ttft_prof: prefill_ms=310.5 prompt_tokens=1024
+ttft_prof: prefix_cache=store prefix_tokens=512 slots=3 has_kv=true cache_mb=1024.0
+aviso: swap usage rising
+erro: gpu oom detected
