@@ -58,6 +58,7 @@ Agrupadas, cada card = valor + sparkline + "o que significa / quando preocupar /
 - **V3.2**: Sessões drill-down + `ChatTranscript` compartilhado + artefatos (depende M2 para métricas/log por sessão; agentsview como fonte transitória do transcript).
 - **V3.3**: Benchmarks runner unificado + replay + visual integrado (fail-closed: lockf, GPU livre, fila drenada, 1 run, cancel/timeout).
 - **V3.4**: aba **Insights** — análise determinística (regras advisor M3) + explicação pelo modelo local (`:8011`) com prompt bounded, só com fila drenada, rótulo "sugestão (pode errar)", nunca auto-aplicar.
+- **V3.5**: aba **Evolução** (experimentos) — linha do tempo de cada mudança de perf: hipótese, workload, baseline→resultado, delta, badge **melhorou / neutro / regressão** (regressão = vermelho, nunca promovida), teoria/decisão. Fonte: registros de experimento (`docs/benchmarks/`/JSONL) exigidos pelo perf-loop. Permite entender a sessão de otimização e garantir zero regressões.
 
 ## Gates
 - `cd ui && bun test && bunx tsc --noEmit && bun run build` verde.
