@@ -99,7 +99,7 @@ Actionable work breakdown, verification steps, and task prerequisites.
 Rigorous validation gates, peer review cycles, and factual verification records.
 
 #### PR Review Rubric
-- [review/RUBRIC.md](review/RUBRIC.md) — Rubrica v2 da auditoria diária e da revisão de PR, com a referência de cada critério; registros por PR em `review/`.
+- [review/RUBRIC.md](review/RUBRIC.md) — Rubrica v2 da auditoria diária e da revisão de PR, com a referência de cada critério; registros por PR em `reviews/AAAA-MM-DD-pr-<n>.md`.
 
 #### Engine Plan Validation Cycles (Opus & Validators)
 Iterative audits validating consistency across PLANO_ENGINE, ADRs, ASRs, PRDs, and Specs:
