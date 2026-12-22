@@ -161,6 +161,7 @@ Architecture explorations, literature reviews, telemetry analysis, and local hos
 
 #### Local Environment & Tooling Setups
 - [local-smoke.md](local-smoke.md) — Verificação de prontidão e status de smoke test local
+- [ci-self-hosted-runner.md](ci-self-hosted-runner.md) — Runner self-hosted do GitHub no Mac para os testes de engine e GPU em PRs
 - [model-matrix-by-archetype.md](model-matrix-by-archetype.md) — Matriz de alocação de modelos por archetype de agente (SPEC-A11)
 - [modelos-locais-t3-orca.md](modelos-locais-t3-orca.md) — Planejamento e decisões de runtime de modelos locais para T3 e Orca
 - [orca-local-models.md](orca-local-models.md) — Execução validada de modelos locais com o agente Orca
