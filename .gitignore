@@ -46,6 +46,7 @@ Thumbs.db
 # ============================================================
 /*
 !/.gitignore
+!/.github/
 !/README.md
 !/HANDOFF.md
 !/CONTRIBUTING.md
