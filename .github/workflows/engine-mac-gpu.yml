@@ -1,0 +1,55 @@
+# Engine lib tests on the owner's Mac (self-hosted runner, Apple GPU).
+#
+# The hosted macOS runner has no usable Metal device for the backend, gpu and
+# server lib tests (see engine.yml), so they run here, on the M3 Max, under
+# the repo's GPU lock. Setup: docs/ci-self-hosted-runner.md.
+#
+# Security: this job runs PR code on the owner's machine. It runs only for
+# pull requests opened from a branch of this repo (never from a fork) by the
+# owner's account or the Claude GitHub App. The repo is private; keep
+# "Run workflows from fork pull requests" off in Settings > Actions.
+name: engine (Mac GPU)
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - "engine/**"
+      - ".github/workflows/engine-mac-gpu.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: engine-mac-gpu-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lib-tests:
+    name: engine lib tests (Mac GPU)
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.pull_request.head.repo.full_name == github.repository &&
+       contains(fromJSON('["EduardoShibukawa", "claude[bot]"]'), github.event.pull_request.user.login))
+    runs-on: [self-hosted, macOS, ARM64, llmh-gpu]
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Toolchain
+        run: |
+          export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:$PATH"
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          cd engine
+          rustup toolchain install
+          rustc --version
+
+      # Same command as `mise run test`, under the GPU lock from CONTRIBUTING.md
+      # (2.4), so it never overlaps a local gate or bench on the same GPU.
+      - name: cargo test --lib (release, whole workspace)
+        run: |
+          lockf -k /tmp/llmh-pack.lock \
+            cargo test --manifest-path engine/Cargo.toml --release --workspace --lib -- --skip ignored
