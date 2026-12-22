@@ -57,6 +57,9 @@ updated: 2026-12-22
   arquivos nem nos logs dos jobs. `localhost` e `127.0.0.1` com porta ficam de fora, porque
   não revelam nada da rede. Segredo que vazar é revogado primeiro; reescrever o histórico
   não apaga as cópias em clones e forks.
+  **Exceção decidida pelo owner (2026-12-22, no chat):** o runner self-hosted grava a
+  linha `Machine name` com o nome real do Mac nos logs dos jobs, que são públicos; fica
+  assim. Vale só para essa linha do runner.
 
 ## Merge (decisão do owner, 2026-12-22)
 
