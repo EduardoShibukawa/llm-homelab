@@ -1,48 +1,13 @@
-import { useEffect, useState } from "react";
 import { formatUptime, swapRatio, type EngineMetrics } from "./engine";
 import { fmtMb } from "./format";
 
-const POLL_MS = 3000;
+interface Props {
+  metrics: EngineMetrics | null;
+  online: boolean;
+}
 
-/** Compact System Health & Counters card fed by GET /api/engine-metrics. */
-export function SystemHealth() {
-  const [metrics, setMetrics] = useState<EngineMetrics | null>(null);
-  const [online, setOnline] = useState<boolean | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    const load = async () => {
-      try {
-        const res = await fetch("/api/engine-metrics");
-        if (!res.ok) {
-          if (!cancelled) {
-            setOnline(false);
-            setMetrics(null);
-          }
-          return;
-        }
-        const data = (await res.json()) as {
-          ok?: boolean;
-          metrics?: EngineMetrics | null;
-        };
-        if (cancelled) return;
-        setOnline(data.ok === true && data.metrics != null);
-        setMetrics(data.metrics ?? null);
-      } catch {
-        if (!cancelled) {
-          setOnline(false);
-          setMetrics(null);
-        }
-      }
-    };
-    void load();
-    const timer = setInterval(load, POLL_MS);
-    return () => {
-      cancelled = true;
-      clearInterval(timer);
-    };
-  }, []);
-
+/** Compact System Health & Counters card fed by the consolidated dashboard poll. */
+export function SystemHealth({ metrics, online }: Props) {
   const ratio = metrics ? swapRatio(metrics) : null;
   const warnProcesses = (metrics?.serve_process_count ?? 0) > 1;
   const warnOom = (metrics?.gpu_oom_errors ?? 0) > 0;
@@ -51,7 +16,10 @@ export function SystemHealth() {
   return (
     <div className="panel">
       <h2>System health &amp; counters</h2>
-      {online === false && <p className="dim">engine metrics offline</p>}
+      <p className="panel-hint dim">
+        Saúde do processo do engine. <code>serve_process_count</code> deve ser 1; OOM deve ser 0.
+      </p>
+      {!online && <p className="dim">engine metrics offline</p>}
       {metrics && (
         <>
           <div className="health-grid">

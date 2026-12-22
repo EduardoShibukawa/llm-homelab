@@ -78,7 +78,7 @@ export function SessionsTab() {
     <div className="panel">
       <div className="logs-head">
         <h2>
-          Sessões <span className="dim">(llm_homelab · agentsview)</span>
+          Sessões <span className="dim">(llm_homelab)</span>
         </h2>
         {total !== null && <span className="dim">{total} total</span>}
       </div>
