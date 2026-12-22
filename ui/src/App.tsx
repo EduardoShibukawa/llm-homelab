@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { BenchmarksTab } from "./BenchmarksTab";
-import { ConfigTab } from "./ConfigTab";
 import { fmt, fmtMb } from "./format";
 import { LogTail } from "./LogTail";
+import { MetricsTab } from "./MetricsTab";
 import { PlaygroundTab } from "./PlaygroundTab";
 import { SessionsTab } from "./SessionsTab";
 import { Sparkline } from "./Sparkline";
@@ -19,7 +19,7 @@ type Tab = "overview" | "metricas" | "sessions" | "benchmarks" | "insights";
 
 const TABS: { id: Tab; label: string; hint: string }[] = [
   { id: "overview", label: "Overview", hint: "estado, controles e resumo" },
-  { id: "metricas", label: "Métricas", hint: "debug profundo (V3.1)" },
+  { id: "metricas", label: "Métricas", hint: "debug profundo" },
   { id: "sessions", label: "Sessões", hint: "histórico e drill-down" },
   { id: "benchmarks", label: "Benchmarks", hint: "rodar e comparar" },
   { id: "insights", label: "Insights", hint: "análise e sugestões (V3.4)" },
@@ -49,11 +49,17 @@ function pressureLabel(swapUsed: number | null, swapTotal: number | null, oom: n
   return { text: "estável", tone: "ok" };
 }
 
+function initialTab(): Tab {
+  if (typeof window === "undefined") return "overview";
+  const p = new URLSearchParams(window.location.search).get("tab");
+  return TABS.some((t) => t.id === p) ? (p as Tab) : "overview";
+}
+
 export default function App() {
   const { online, snap, engineMetrics, engineMetricsOk } = useDashboard();
   const [busy, setBusy] = useState<ControlAction | null>(null);
   const [controlMsg, setControlMsg] = useState<string | null>(null);
-  const [tab, setTab] = useState<Tab>("overview");
+  const [tab, setTab] = useState<Tab>(initialTab);
 
   const engineState = resolveEngineState(online, busy);
   const isRunning = online === true;
@@ -287,8 +293,6 @@ export default function App() {
 
           <SystemHealth metrics={engineMetrics} online={engineMetricsOk} />
 
-          <ConfigTab />
-
           <details className="panel">
             <summary className="details-summary">Playground (manual) — enviar prompt direto ao engine</summary>
             <p className="panel-hint dim" style={{ marginTop: 8 }}>
@@ -300,13 +304,7 @@ export default function App() {
       )}
 
       {tab === "metricas" && (
-        <div className="panel">
-          <h2>Métricas (debug profundo)</h2>
-          <p className="dim">
-            Em construção (V3.1): métricas agrupadas por Desempenho, Cache &amp; Memória, GPU &amp; Sistema e Erros,
-            cada uma com “o que significa / quando preocupar / o que ajustar”.
-          </p>
-        </div>
+        <MetricsTab snap={snap} engineMetrics={engineMetrics} engineMetricsOk={engineMetricsOk} />
       )}
 
       {tab === "sessions" && <SessionsTab />}

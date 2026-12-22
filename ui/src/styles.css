@@ -768,3 +768,26 @@ select.pg-input {
   .controls { flex-wrap: wrap; }
   .btn { min-width: 90px; }
 }
+
+/* V3.1 metrics */
+.metrics-tab { display: flex; flex-direction: column; gap: 16px; }
+.metric-group { display: flex; flex-direction: column; gap: 10px; }
+.metric-row {
+  display: grid;
+  grid-template-columns: minmax(180px, 260px) 1fr;
+  gap: 14px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border);
+}
+.metric-row:last-child { border-bottom: none; padding-bottom: 0; }
+.metric-main { display: flex; flex-direction: column; gap: 4px; }
+.metric-value { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.metric-value.ok { color: var(--good); }
+.metric-value.warn { color: var(--warn); }
+.metric-value.bad { color: var(--bad); }
+.metric-help { font-size: 12px; color: var(--text-dim); line-height: 1.55; display: flex; flex-direction: column; gap: 4px; }
+.metric-help-key { color: var(--text); font-weight: 600; }
+
+@media (max-width: 700px) {
+  .metric-row { grid-template-columns: 1fr; gap: 8px; }
+}
