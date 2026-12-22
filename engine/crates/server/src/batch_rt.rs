@@ -877,10 +877,14 @@ pub(crate) fn run_batch_wave(
             .set_queue_depth(worker_queued.load(Ordering::Relaxed) as u64);
         // E1/C: explicit preempt/retract under severe memory pressure (no silent OOM).
         let preempt_swap_mb = std::env::var("LLMH_PREEMPT_SWAP_MB")
-            .ok().and_then(|s| s.trim().parse::<f64>().ok()).unwrap_or(0.0);
+            .ok()
+            .and_then(|s| s.trim().parse::<f64>().ok())
+            .unwrap_or(0.0);
         let pressure_critical = crate::metrics::memory_pressure_level_now().unwrap_or(0) >= 4;
         let swap_over = preempt_swap_mb > 0.0
-            && crate::metrics::swap_used_mb_now().map(|u| u >= preempt_swap_mb).unwrap_or(false);
+            && crate::metrics::swap_used_mb_now()
+                .map(|u| u >= preempt_swap_mb)
+                .unwrap_or(false);
         if (swap_over || (preempt_swap_mb > 0.0 && pressure_critical)) && active.len() > 1 {
             if let Some(victim) = active.pop() {
                 let _ = victim.job.events.blocking_send(EngineEvent::Error(

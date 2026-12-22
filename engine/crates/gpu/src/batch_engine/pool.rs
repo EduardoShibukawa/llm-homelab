@@ -131,11 +131,17 @@ fn i8_as_bytes(data: &[i8]) -> Vec<u8> {
 impl PagedKvPoolState {
     pub fn sync_slot_len(&mut self, slot: usize, tokens: usize) -> Result<()> {
         for (qidx, tbl) in self.tables[slot].iter_mut().enumerate() {
-            let need = tokens.div_ceil(crate::paged_kv::PAGE_TOKENS).saturating_sub(tbl.num_pages());
+            let need = tokens
+                .div_ceil(crate::paged_kv::PAGE_TOKENS)
+                .saturating_sub(tbl.num_pages());
             if self.allocator.free_pages() < need {
                 anyhow::bail!(
                     "paged_kv: insufficient free pages (need={} free={} slot={} layer={} tokens={})",
-                    need, self.allocator.free_pages(), slot, qidx, tokens
+                    need,
+                    self.allocator.free_pages(),
+                    slot,
+                    qidx,
+                    tokens
                 );
             }
             tbl.ensure_tokens(&mut self.allocator, tokens)?;
@@ -407,7 +413,12 @@ impl BatchSlotPool {
             let budget_pages = {
                 let budget = Self::budget_bytes_from_env();
                 // rough per-page bytes: K+V bf16 for all qsa layers accounted via estimate ratio
-                let per_page_bytes = (qsa_layers.len().max(1)) * 2 * crate::paged_kv::PAGE_TOKENS * QSA_KV_HEADS * QSA_HEAD_DIM * 2;
+                let per_page_bytes = (qsa_layers.len().max(1))
+                    * 2
+                    * crate::paged_kv::PAGE_TOKENS
+                    * QSA_KV_HEADS
+                    * QSA_HEAD_DIM
+                    * 2;
                 (budget / per_page_bytes.max(1)).max(pages_per)
             };
             let total_pages = full_pages.min(budget_pages);
