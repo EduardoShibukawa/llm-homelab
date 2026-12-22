@@ -85,6 +85,7 @@ Detailed implementation designs, interface contracts, and topological models.
 | [specs/SPEC-001-api.md](specs/SPEC-001-api.md) | API Compatibility | Endpoints OpenAI-compatible (`/v1/chat/completions`, `/v1/models`, SSE stream) |
 | [specs/SPEC-002-hybrid-state.md](specs/SPEC-002-hybrid-state.md) | Model Topology | Estrutura de estado híbrido: GDN (30 camadas), QSA (10 camadas), PLE e HC |
 | [specs/SPEC-003-context-long-and-perf.md](specs/SPEC-003-context-long-and-perf.md) | Long Context & Perf | SPEC-003: Contexto Longo (32K) e Performance para Alcançar Velocidade do MTPLX |
+| [specs/2026-12-22-cuda-backend-colab-validation-spec.md](specs/2026-12-22-cuda-backend-colab-validation-spec.md) | Backend CUDA e validação no Colab grátis | status: accepted |
 | [specs/2026-12-21-8x8k-admission-proposal.md](specs/2026-12-21-8x8k-admission-proposal.md) | Proposta — 8x8k trava (0-tok wave 181s, queue=10 active=0) | status: sem frontmatter |
 | [specs/2026-12-21-choro-interleaved-prefill-spec.md](specs/2026-12-21-choro-interleaved-prefill-spec.md) | Chunked-Prefill Interleaved no BatchEngine | status: draft |
 | [specs/2026-12-21-choro-observability-self-tuning-spec.md](specs/2026-12-21-choro-observability-self-tuning-spec.md) | Observabilidade, Debug e Auto-ajuste — loop fechado de batch | status: draft |
