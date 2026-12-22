@@ -86,6 +86,8 @@ workflow e o `intents/EXECUTOR.md` do agent-harness apontam para cá.
   `pull/...`), então código de fork não roda no Mac. Essa validação não protege contra quem
   tem escrita, porque o dispatch roda o YAML do branch escolhido: a fronteira real é quem
   tem escrita aqui e no agent-harness (o owner e as sessões de Claude).
+- **Sem clique por execução (decisão do owner, 2026-12-22):** os jobs rodam sem aprovação
+  humana a cada disparo; o gate humano é a aprovação da SPEC (`intents/`).
 - **Token:** o checkout usa o `GITHUB_TOKEN` do run, só leitura (`contents: read`) e não
   persistido (`persist-credentials: false`); o código do agent-harness não recebe token nem
   secret.
