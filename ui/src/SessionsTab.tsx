@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
+import { ChatTranscript } from "./ChatTranscript";
 import { fmtDate } from "./format";
 import type { SessionMessage, SessionRow } from "./sessions";
 
-/** Recent `llm_homelab` sessions proxied from agentsview (GET /api/sessions). */
+const POLL_MS = 5000;
+
+/** Sessões llm_homelab (fonte: agentsview) com drill-down de transcript. */
 export function SessionsTab() {
   const [sessions, setSessions] = useState<SessionRow[]>([]);
   const [online, setOnline] = useState<boolean | null>(null);
@@ -11,68 +14,79 @@ export function SessionsTab() {
   const [messages, setMessages] = useState<SessionMessage[] | null>(null);
   const [msgError, setMsgError] = useState<string | null>(null);
   const [loadingMsgs, setLoadingMsgs] = useState(false);
-  const [expanded, setExpanded] = useState<Set<number>>(new Set());
+  const [autoRefresh, setAutoRefresh] = useState(false);
+  const [lastLoaded, setLastLoaded] = useState<number | null>(null);
 
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const res = await fetch("/api/sessions");
-        const data = (await res.json()) as {
-          ok?: boolean;
-          sessions?: SessionRow[];
-          total?: number;
-        };
-        if (cancelled) return;
-        setOnline(data.ok === true);
-        setSessions(data.sessions ?? []);
-        setTotal(typeof data.total === "number" ? data.total : null);
-      } catch {
-        if (!cancelled) setOnline(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
+  const loadSessions = useCallback(async () => {
+    try {
+      const res = await fetch("/api/sessions");
+      const data = (await res.json()) as {
+        ok?: boolean;
+        sessions?: SessionRow[];
+        total?: number;
+      };
+      setOnline(data.ok === true);
+      setSessions(data.sessions ?? []);
+      setTotal(typeof data.total === "number" ? data.total : null);
+    } catch {
+      setOnline(false);
+    }
   }, []);
 
-  const openTranscript = useCallback(async (s: SessionRow) => {
-    setSelected(s);
-    setMessages(null);
-    setMsgError(null);
-    setExpanded(new Set());
-    setLoadingMsgs(true);
+  useEffect(() => {
+    void loadSessions();
+  }, [loadSessions]);
+
+  const loadMessages = useCallback(async (id: string, silent = false) => {
+    if (!silent) setLoadingMsgs(true);
     try {
-      const res = await fetch(`/api/sessions/${encodeURIComponent(s.id)}/messages`);
+      const res = await fetch(`/api/sessions/${encodeURIComponent(id)}/messages`);
       const data = (await res.json()) as {
         ok?: boolean;
         messages?: SessionMessage[];
         error?: string;
       };
       setMessages(data.messages ?? []);
-      if (!data.ok) setMsgError(data.error ?? "transcript indisponível");
+      setMsgError(data.ok ? null : (data.error ?? "transcript indisponível"));
+      setLastLoaded(Date.now());
     } catch {
-      setMessages([]);
-      setMsgError("agentsview offline");
+      if (!silent) {
+        setMessages([]);
+        setMsgError("agentsview offline");
+      }
     } finally {
-      setLoadingMsgs(false);
+      if (!silent) setLoadingMsgs(false);
     }
   }, []);
+
+  const openTranscript = useCallback(async (s: SessionRow) => {
+    setSelected(s);
+    setMessages(null);
+    setMsgError(null);
+    setLastLoaded(null);
+    await loadMessages(s.id);
+  }, [loadMessages]);
 
   const closeTranscript = useCallback(() => {
     setSelected(null);
     setMessages(null);
     setMsgError(null);
+    setAutoRefresh(false);
   }, []);
 
-  const toggleExpanded = useCallback((i: number) => {
-    setExpanded((prev) => {
-      const next = new Set(prev);
-      if (next.has(i)) next.delete(i);
-      else next.add(i);
-      return next;
-    });
-  }, []);
+  // Deep-link simples para screenshots/review: ?tab=sessions&open=first
+  useEffect(() => {
+    if (sessions.length === 0 || selected) return;
+    const p = new URLSearchParams(window.location.search);
+    if (p.get("open") === "first") void openTranscript(sessions[0]);
+  }, [sessions, selected, openTranscript]);
+
+  // Auto-refresh transcript while drawer is open (realtime leve por polling).
+  useEffect(() => {
+    if (!autoRefresh || !selected) return;
+    const t = setInterval(() => void loadMessages(selected.id, true), POLL_MS);
+    return () => clearInterval(t);
+  }, [autoRefresh, selected, loadMessages]);
 
   return (
     <div className="panel">
@@ -80,11 +94,17 @@ export function SessionsTab() {
         <h2>
           Sessões <span className="dim">(llm_homelab)</span>
         </h2>
-        {total !== null && <span className="dim">{total} total</span>}
+        <div className="logs-controls">
+          {total !== null && <span className="dim">{total} total</span>}
+          <button className="chip" onClick={() => void loadSessions()}>atualizar</button>
+        </div>
       </div>
-      {online === false && <p className="dim">agentsview offline — no session data</p>}
+      <p className="panel-hint dim">
+        Lista via agentsview. Clique numa sessão para drill-down (transcript + artefatos). Métricas/logs por sessão dependem do M2.
+      </p>
+      {online === false && <p className="dim">fonte de sessões offline — sem dados</p>}
       {sessions.length === 0 && online !== false ? (
-        <p className="dim">no sessions yet</p>
+        <p className="dim">nenhuma sessão ainda</p>
       ) : (
         <table className="table">
           <thead>
@@ -104,19 +124,13 @@ export function SessionsTab() {
                 key={s.id}
                 className={`clickable-row ${selected?.id === s.id ? "selected-row" : ""}`}
                 onClick={() => void openTranscript(s)}
-                title="clique para ver o transcript"
+                title="clique para ver o drill-down"
               >
-                <td className="table-title" title={s.id}>
-                  {s.display_name}
-                </td>
+                <td className="table-title" title={s.id}>{s.display_name}</td>
                 <td>{s.agent}</td>
                 <td>{fmtDate(s.started_at)}</td>
                 <td className="num">{s.message_count ?? "—"}</td>
-                <td className="num">
-                  {s.total_output_tokens !== null
-                    ? s.total_output_tokens.toLocaleString()
-                    : "—"}
-                </td>
+                <td className="num">{s.total_output_tokens !== null ? s.total_output_tokens.toLocaleString() : "—"}</td>
                 <td>{s.health_grade ?? "—"}</td>
                 <td>{s.outcome ?? "—"}</td>
               </tr>
@@ -131,45 +145,37 @@ export function SessionsTab() {
             <div className="drawer-head">
               <div>
                 <h3>{selected.display_name}</h3>
-                <span className="dim">
-                  {selected.agent} · {fmtDate(selected.started_at)} · {selected.id}
-                </span>
+                <span className="dim">{selected.agent} · {fmtDate(selected.started_at)} · {selected.id}</span>
               </div>
-              <button className="btn" onClick={closeTranscript}>
-                fechar
-              </button>
+              <div className="logs-controls">
+                <button className={`chip ${autoRefresh ? "active" : ""}`} onClick={() => setAutoRefresh((v) => !v)}>
+                  {autoRefresh ? "auto-refresh on" : "auto-refresh"}
+                </button>
+                <button className="btn" onClick={() => void loadMessages(selected.id)}>atualizar</button>
+                <button className="btn" onClick={closeTranscript}>fechar</button>
+              </div>
             </div>
+
             <div className="drawer-body">
+              <div className="session-metrics">
+                <div className="session-metric"><span className="kpi-label">messages</span><span className="health-value">{selected.message_count ?? "—"}</span></div>
+                <div className="session-metric"><span className="kpi-label">output tokens</span><span className="health-value">{selected.total_output_tokens !== null ? selected.total_output_tokens.toLocaleString() : "—"}</span></div>
+                <div className="session-metric"><span className="kpi-label">health</span><span className="health-value">{selected.health_grade ?? "—"}</span></div>
+                <div className="session-metric"><span className="kpi-label">outcome</span><span className="health-value">{selected.outcome ?? "—"}</span></div>
+              </div>
+
+              <p className="panel-hint dim">
+                Métricas/logs por sessão (TTFT, TPOT, cache hit, filtro de log) ficam disponíveis quando o M2 expuser <code>x-llmh-session</code> + <code>/metrics/sessions</code>.
+                {lastLoaded ? ` Transcript carregado: ${new Date(lastLoaded).toLocaleTimeString()}.` : ""}
+              </p>
+
               {loadingMsgs && <p className="dim">carregando transcript…</p>}
               {!loadingMsgs && msgError && (
-                <p className="dim">
-                  transcript indisponível ({msgError}) — agentsview offline ou endpoint
-                  diferente
-                </p>
+                <p className="dim">transcript indisponível ({msgError})</p>
               )}
-              {!loadingMsgs && !msgError && (messages?.length ?? 0) === 0 && (
-                <p className="dim">sem mensagens nesta sessão</p>
+              {!loadingMsgs && !msgError && messages && (
+                <ChatTranscript messages={messages} emptyText="sem mensagens nesta sessão" />
               )}
-              {!loadingMsgs &&
-                (messages ?? []).map((m, i) => {
-                  const long = m.content.length > 1200;
-                  const isOpen = expanded.has(i);
-                  const shown = long && !isOpen ? `${m.content.slice(0, 1200)}…` : m.content;
-                  return (
-                    <div key={m.id ?? i} className={`msg msg-${m.role}`}>
-                      <div className="msg-head">
-                        <span className="msg-role">{m.role}</span>
-                        {m.ordinal !== null && <span className="dim">#{m.ordinal}</span>}
-                      </div>
-                      <pre className="msg-content">{shown}</pre>
-                      {long && (
-                        <button className="btn link" onClick={() => toggleExpanded(i)}>
-                          {isOpen ? "mostrar menos" : "mostrar mais"}
-                        </button>
-                      )}
-                    </div>
-                  );
-                })}
             </div>
           </div>
         </div>

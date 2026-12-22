@@ -791,3 +791,18 @@ select.pg-input {
 @media (max-width: 700px) {
   .metric-row { grid-template-columns: 1fr; gap: 8px; }
 }
+
+/* V3.2 session drill-down + chat transcript */
+.chat-transcript { display: flex; flex-direction: column; gap: 12px; }
+.msgs { display: flex; flex-direction: column; gap: 12px; }
+.msg-len { margin-left: auto; font-size: 11px; }
+.artifacts-block { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; background: rgba(255,255,255,0.02); }
+.artifacts-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.artifacts-head h4 { margin: 0; font-size: 13px; }
+.artifacts-list { display: flex; flex-direction: column; gap: 8px; }
+.artifact-item summary { cursor: pointer; font-size: 12px; }
+.artifact-frame { width: 100%; min-height: 280px; border: 1px solid var(--border); border-radius: 8px; background: white; margin-top: 8px; }
+.session-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; margin-bottom: 4px; }
+.session-metric { display: flex; flex-direction: column; gap: 2px; }
+.topbar-right { display: flex; align-items: center; gap: 10px; }
+.data-age { font-size: 11px; }

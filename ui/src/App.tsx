@@ -55,8 +55,17 @@ function initialTab(): Tab {
   return TABS.some((t) => t.id === p) ? (p as Tab) : "overview";
 }
 
+function ageLabel(ts: number | null): string {
+  if (!ts) return "sem dados ainda";
+  const s = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  if (s < 5) return "agora";
+  if (s < 60) return `há ${s}s`;
+  const m = Math.floor(s / 60);
+  return `há ${m}m`;
+}
+
 export default function App() {
-  const { online, snap, engineMetrics, engineMetricsOk } = useDashboard();
+  const { online, snap, engineMetrics, engineMetricsOk, lastUpdate } = useDashboard();
   const [busy, setBusy] = useState<ControlAction | null>(null);
   const [controlMsg, setControlMsg] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>(initialTab);
@@ -121,9 +130,14 @@ export default function App() {
           <h1>llm-homelab</h1>
           <span className="dim brand-sub">palco · dashboard local</span>
         </div>
-        <span className={`status-pill ${statePillClass(engineState)}`} title="Estado real via /api/health + ação em voo">
-          {engineStateLabel(engineState)}
-        </span>
+        <div className="topbar-right">
+          <span className="dim data-age" title={lastUpdate ? new Date(lastUpdate).toLocaleString() : "sem atualização"}>
+            dados: {ageLabel(lastUpdate)}
+          </span>
+          <span className={`status-pill ${statePillClass(engineState)}`} title="Estado real via /api/health + ação em voo">
+            {engineStateLabel(engineState)}
+          </span>
+        </div>
       </header>
 
       <nav className="tabs" aria-label="Navegação principal">
