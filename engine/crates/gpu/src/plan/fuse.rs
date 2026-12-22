@@ -14,7 +14,9 @@ use objc2_metal::{MTLBuffer, MTLSize};
 
 use crate::arena::BufView;
 use crate::k_fused::{self, FusionConfig};
-use crate::{blk_gdn, blk_hc, blk_moe, blk_top, k_attn, k_dense, k_elem, k_gather, k_gdn, k_index, k_qmv};
+use crate::{
+    blk_gdn, blk_hc, blk_moe, blk_top, k_attn, k_dense, k_elem, k_gather, k_gdn, k_index, k_qmv,
+};
 
 /// Scratch views allocated once in the engine arena for V11b fused kernels.
 #[derive(Debug, Clone)]
@@ -202,7 +204,9 @@ pub fn fuse_captured_dispatches(
             let total_rows = (n0 + n1 + n2 + n3) as usize;
             out.push(CapturedDispatch {
                 kernel_name: k_fused::KERNEL_QMV_QUAD_Q4.to_string(),
-                pipeline: pipelines.get(&PipelineKey::new(k_fused::KERNEL_QMV_QUAD_Q4))?.state,
+                pipeline: pipelines
+                    .get(&PipelineKey::new(k_fused::KERNEL_QMV_QUAD_Q4))?
+                    .state,
                 buffers: vec![
                     captured[i].buffers[0].clone(),
                     captured[i].buffers[1].clone(),
@@ -301,7 +305,9 @@ pub fn fuse_captured_dispatches(
             let total_rows = (n0 + n1 + n2 + n3) as usize;
             out.push(CapturedDispatch {
                 kernel_name: k_fused::KERNEL_QMV_QUAD_Q8.to_string(),
-                pipeline: pipelines.get(&PipelineKey::new(k_fused::KERNEL_QMV_QUAD_Q8))?.state,
+                pipeline: pipelines
+                    .get(&PipelineKey::new(k_fused::KERNEL_QMV_QUAD_Q8))?
+                    .state,
                 buffers: vec![
                     captured[i].buffers[0].clone(),
                     captured[i].buffers[1].clone(),
@@ -343,7 +349,9 @@ pub fn fuse_captured_dispatches(
             let qsa_eps = captured[i + 4].params[3];
             out.push(CapturedDispatch {
                 kernel_name: k_fused::KERNEL_QSA_PREP_ALL.to_string(),
-                pipeline: pipelines.get(&PipelineKey::new(k_fused::KERNEL_QSA_PREP_ALL))?.state,
+                pipeline: pipelines
+                    .get(&PipelineKey::new(k_fused::KERNEL_QSA_PREP_ALL))?
+                    .state,
                 buffers: vec![
                     captured[i].buffers[4].clone(),      // q_proj
                     captured[i + 1].buffers[4].clone(),  // k_raw
@@ -417,7 +425,9 @@ pub fn fuse_captured_dispatches(
         {
             out.push(CapturedDispatch {
                 kernel_name: k_fused::KERNEL_GDN_PRE.to_string(),
-                pipeline: pipelines.get(&PipelineKey::new(k_fused::KERNEL_GDN_PRE))?.state,
+                pipeline: pipelines
+                    .get(&PipelineKey::new(k_fused::KERNEL_GDN_PRE))?
+                    .state,
                 buffers: vec![
                     captured[i].buffers[0].clone(),     // qkv
                     captured[i].buffers[1].clone(),     // conv_w
@@ -457,7 +467,9 @@ pub fn fuse_captured_dispatches(
             let eps_bits = captured[i + 1].params[3];
             out.push(CapturedDispatch {
                 kernel_name: k_fused::KERNEL_GDN_REC_NORM_GATE.to_string(),
-                pipeline: pipelines.get(&PipelineKey::new(k_fused::KERNEL_GDN_REC_NORM_GATE))?.state,
+                pipeline: pipelines
+                    .get(&PipelineKey::new(k_fused::KERNEL_GDN_REC_NORM_GATE))?
+                    .state,
                 buffers: vec![
                     captured[i].buffers[0].clone(),     // q
                     captured[i].buffers[1].clone(),     // k
@@ -493,7 +505,9 @@ pub fn fuse_captured_dispatches(
             let eps_bits = captured[i].params[3];
             out.push(CapturedDispatch {
                 kernel_name: k_fused::KERNEL_GDN_NORM_GATE.to_string(),
-                pipeline: pipelines.get(&PipelineKey::new(k_fused::KERNEL_GDN_NORM_GATE))?.state,
+                pipeline: pipelines
+                    .get(&PipelineKey::new(k_fused::KERNEL_GDN_NORM_GATE))?
+                    .state,
                 buffers: vec![
                     captured[i].buffers[0].clone(),     // y
                     captured[i + 1].buffers[1].clone(), // z
@@ -529,7 +543,9 @@ pub fn fuse_captured_dispatches(
             let gs = captured[i].params[2];
             out.push(CapturedDispatch {
                 kernel_name: k_fused::KERNEL_QMV_Q8_HC_WRITE.to_string(),
-                pipeline: pipelines.get(&PipelineKey::new(k_fused::KERNEL_QMV_Q8_HC_WRITE))?.state,
+                pipeline: pipelines
+                    .get(&PipelineKey::new(k_fused::KERNEL_QMV_Q8_HC_WRITE))?
+                    .state,
                 buffers: vec![
                     captured[i].buffers[0].clone(),     // x
                     captured[i].buffers[1].clone(),     // w
@@ -733,7 +749,9 @@ pub fn fuse_captured_dispatches(
         {
             out.push(CapturedDispatch {
                 kernel_name: k_fused::KERNEL_ROUTER_SELECT.to_string(),
-                pipeline: pipelines.get(&PipelineKey::new(k_fused::KERNEL_ROUTER_SELECT))?.state,
+                pipeline: pipelines
+                    .get(&PipelineKey::new(k_fused::KERNEL_ROUTER_SELECT))?
+                    .state,
                 buffers: vec![
                     captured[i].buffers[0].clone(),     // logits
                     captured[i + 1].buffers[1].clone(), // idx_desc
@@ -771,7 +789,9 @@ pub fn fuse_captured_dispatches(
             let pairs = captured[i + 1].shape.threadgroups.width;
             out.push(CapturedDispatch {
                 kernel_name: k_fused::KERNEL_MOE_GATE_UP_SWIGLU.to_string(),
-                pipeline: pipelines.get(&PipelineKey::new(k_fused::KERNEL_MOE_GATE_UP_SWIGLU))?.state,
+                pipeline: pipelines
+                    .get(&PipelineKey::new(k_fused::KERNEL_MOE_GATE_UP_SWIGLU))?
+                    .state,
                 buffers: vec![
                     captured[i].buffers[0].clone(),     // x
                     captured[i + 1].buffers[1].clone(), // gate_w
@@ -826,7 +846,9 @@ pub fn fuse_captured_dispatches(
             let group_size = captured[i].params[2];
             out.push(CapturedDispatch {
                 kernel_name: k_fused::KERNEL_SHARED_GATE_UP_SWIGLU.to_string(),
-                pipeline: pipelines.get(&PipelineKey::new(k_fused::KERNEL_SHARED_GATE_UP_SWIGLU))?.state,
+                pipeline: pipelines
+                    .get(&PipelineKey::new(k_fused::KERNEL_SHARED_GATE_UP_SWIGLU))?
+                    .state,
                 buffers: vec![
                     captured[i].buffers[0].clone(),     // x
                     captured[i].buffers[1].clone(),     // gate_w
@@ -883,7 +905,9 @@ pub fn fuse_captured_dispatches(
             let cand_idx = view_binding(&scratch.top_cand_idx);
             out.push(CapturedDispatch {
                 kernel_name: k_fused::KERNEL_LM_HEAD_ARGMAX.to_string(),
-                pipeline: pipelines.get(&PipelineKey::new(k_fused::KERNEL_LM_HEAD_ARGMAX))?.state,
+                pipeline: pipelines
+                    .get(&PipelineKey::new(k_fused::KERNEL_LM_HEAD_ARGMAX))?
+                    .state,
                 buffers: vec![
                     captured[i].buffers[0].clone(), // x
                     captured[i].buffers[1].clone(), // w
@@ -945,15 +969,14 @@ pub fn fuse_captured_dispatches(
                     ],
                     params: vec![0, 1, n_heads, head_dim, rotary_dim, ratio, rope_theta, eps],
                     first_param_index: 7,
-                    shape: DispatchShape::linear(
-                        n_heads as usize + 1,
-                        k_index::INDEX_SIMD_THREADS,
-                    ),
+                    shape: DispatchShape::linear(n_heads as usize + 1, k_index::INDEX_SIMD_THREADS),
                 });
             } else {
                 out.push(CapturedDispatch {
                     kernel_name: k_index::KERNEL_PREP_POOL.to_string(),
-                    pipeline: pipelines.get(&PipelineKey::new(k_index::KERNEL_PREP_POOL))?.state,
+                    pipeline: pipelines
+                        .get(&PipelineKey::new(k_index::KERNEL_PREP_POOL))?
+                        .state,
                     buffers: vec![
                         captured[i].buffers[0].clone(),     // qk
                         captured[i + 1].buffers[1].clone(), // q_norm_w
@@ -964,10 +987,7 @@ pub fn fuse_captured_dispatches(
                     ],
                     params: vec![0, n_heads, head_dim, rotary_dim, ratio, rope_theta, eps],
                     first_param_index: 6,
-                    shape: DispatchShape::linear(
-                        n_heads as usize + 1,
-                        k_index::INDEX_SIMD_THREADS,
-                    ),
+                    shape: DispatchShape::linear(n_heads as usize + 1, k_index::INDEX_SIMD_THREADS),
                 });
             }
             stats.index_prep_pool += 1;

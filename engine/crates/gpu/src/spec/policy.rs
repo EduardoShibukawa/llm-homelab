@@ -570,7 +570,11 @@ impl TokenPolicy for SamplerTokenPolicy {
             let accepted = target_token == draft_token;
             let token = if accepted { draft_token } else { target_token };
             if let Some(out) = self.logprobs_out.as_mut() {
-                out.push(compute_logprob_record(target_logits, token, self.top_logprobs));
+                out.push(compute_logprob_record(
+                    target_logits,
+                    token,
+                    self.top_logprobs,
+                ));
             }
             self.completion_tokens.push(token as usize);
             return Ok(VerifyStepOutcome {
@@ -599,7 +603,11 @@ impl TokenPolicy for SamplerTokenPolicy {
         };
         let decision = verify_one_token(&target_p, q, draft_token, &mut self.rng)?;
         if let Some(out) = self.logprobs_out.as_mut() {
-            out.push(compute_logprob_record(target_logits, decision.token_id, self.top_logprobs));
+            out.push(compute_logprob_record(
+                target_logits,
+                decision.token_id,
+                self.top_logprobs,
+            ));
         }
         self.completion_tokens.push(decision.token_id as usize);
         Ok(VerifyStepOutcome {
@@ -622,7 +630,11 @@ impl TokenPolicy for SamplerTokenPolicy {
             )? as u32
         };
         if let Some(out) = self.logprobs_out.as_mut() {
-            out.push(compute_logprob_record(target_logits, token, self.top_logprobs));
+            out.push(compute_logprob_record(
+                target_logits,
+                token,
+                self.top_logprobs,
+            ));
         }
         self.completion_tokens.push(token as usize);
         Ok(token)
@@ -693,14 +705,13 @@ mod tests {
     /// identical and `verify_topk_with_q` only changes *where* `q` is looked up.
     #[test]
     fn sparse_draft_and_verify_match_the_dense_path() {
-        for (label, vocab, top_k) in [
-            ("small", 8usize, 4usize),
-            ("wide", 512, 20),
-        ] {
+        for (label, vocab, top_k) in [("small", 8usize, 4usize), ("wide", 512, 20)] {
             let mut state = 0x5eed_u64;
             let mut logits: Vec<f32> = Vec::with_capacity(vocab);
             for i in 0..vocab {
-                state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+                state = state
+                    .wrapping_mul(6364136223846793005)
+                    .wrapping_add(1442695040888963407);
                 let u = ((state >> 33) as f32) / 2147483648.0 - 1.0;
                 logits.push(u * 4.0 + (i as f32) * 0.1);
             }
@@ -760,16 +771,15 @@ mod tests {
         let mut state = 0x5eed_u64;
         let mut logits: Vec<f32> = Vec::with_capacity(vocab);
         for _ in 0..vocab {
-            state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            state = state
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
             let u = ((state >> 33) as f32) / 2147483648.0 - 1.0;
             logits.push(u * 4.0);
         }
         let mut order: Vec<usize> = (0..vocab).collect();
         order.sort_by(|&a, &b| logits[b].total_cmp(&logits[a]).then(a.cmp(&b)));
-        let topk: Vec<(u32, f32)> = order[..20]
-            .iter()
-            .map(|&i| (i as u32, logits[i]))
-            .collect();
+        let topk: Vec<(u32, f32)> = order[..20].iter().map(|&i| (i as u32, logits[i])).collect();
 
         for (top_p, bound) in [(1.0f32, 0.0f64), (0.95, 1.0e-2), (0.9, 1.0e-2)] {
             let config = SamplerConfig {
@@ -783,8 +793,7 @@ mod tests {
                 seed: Some(1),
             };
             let sparse = model::sampler::shaped_distribution_from_topk(&topk, &config).unwrap();
-            let dense =
-                model::sampler::shaped_distribution(&logits, &config, &[], &[]).unwrap();
+            let dense = model::sampler::shaped_distribution(&logits, &config, &[], &[]).unwrap();
             let mut max_diff = 0.0f64;
             for &(id, p) in &sparse {
                 max_diff = max_diff.max((p - dense[id]).abs());

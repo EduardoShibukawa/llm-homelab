@@ -34,7 +34,7 @@ root only enters git with a `!/<name>` line in `.gitignore`.
 
 ```bash
 # engine (macOS), from the root
-mise run verify                                  # check + lib tests + UI; stops at the first error
+mise run verify                                  # fmt + check + lib tests + UI; stops at the first error (before committing: cd engine && cargo fmt --all)
 mise run check                                   # release cargo check of the workspace, with tests
 mise run test                                    # lib tests under the GPU lock (without the #[ignore] ones)
 make test                                        # full workspace suite (serial, release)

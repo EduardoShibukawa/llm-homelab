@@ -80,7 +80,10 @@ fn gate_probe() -> Result<()> {
     let out = arena.alloc(n, gpu::arena::ElementType::U32)?;
     let gate = PipelineKey::new("k_probe_gate");
     let work = PipelineKey::new("k_probe_work");
-    let iters: usize = std::env::var("LLMH_IDXK_PROBE_ITERS").ok().and_then(|v| v.parse().ok()).unwrap_or(300);
+    let iters: usize = std::env::var("LLMH_IDXK_PROBE_ITERS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(300);
     let pre = Duration::from_micros(800);
 
     let mut base = Vec::new();
@@ -102,7 +105,10 @@ fn gate_probe() -> Result<()> {
         rec.begin_step()?;
         rec.dispatch(
             &work,
-            &[(staging.buffer(), staging.offset()), (out.buffer(), out.offset())],
+            &[
+                (staging.buffer(), staging.offset()),
+                (out.buffer(), out.offset()),
+            ],
             &[n as u32],
             2,
             DispatchShape::linear(n.div_ceil(256), 256),
@@ -137,7 +143,8 @@ fn gate_probe() -> Result<()> {
         {
             let s = staging.as_bytes_mut();
             for i in 0..n {
-                s[i * 4..i * 4 + 4].copy_from_slice(&(seq.wrapping_mul(7) ^ i as u32).to_le_bytes());
+                s[i * 4..i * 4 + 4]
+                    .copy_from_slice(&(seq.wrapping_mul(7) ^ i as u32).to_le_bytes());
             }
         }
         dmb_sy();
@@ -158,7 +165,11 @@ fn gate_probe() -> Result<()> {
             bad += 1;
         }
         let o = out.as_u32();
-        if (0..n).any(|i| o[i] != (seq.wrapping_mul(7) ^ i as u32).wrapping_mul(3).wrapping_add(1)) {
+        if (0..n).any(|i| {
+            o[i] != (seq.wrapping_mul(7) ^ i as u32)
+                .wrapping_mul(3)
+                .wrapping_add(1)
+        }) {
             bad += 1;
         }
     }
@@ -168,7 +179,10 @@ fn gate_probe() -> Result<()> {
     let p90 = |v: &[f64]| v[v.len() * 9 / 10];
     println!(
         "IDXk gate probe iters={iters} commit+wait median={:.1}us p90={:.1}us | gated release->done median={:.1}us p90={:.1}us | bad={bad} timeouts={timeouts}",
-        med(&base), p90(&base), med(&gated), p90(&gated)
+        med(&base),
+        p90(&base),
+        med(&gated),
+        p90(&gated)
     );
     Ok(())
 }
@@ -209,7 +223,9 @@ fn idle_gap_probe() -> Result<()> {
         gpu_t.sort_by(f64::total_cmp);
         println!(
             "IDXk idle gap={gap}us wall median={:.1}us gpu median={:.1}us overhead={:.1}us",
-            wall[100], gpu_t[100], wall[100] - gpu_t[100]
+            wall[100],
+            gpu_t[100],
+            wall[100] - gpu_t[100]
         );
     }
     Ok(())
@@ -239,7 +255,10 @@ fn wait_mode_probe() -> Result<()> {
             wall.push(t.elapsed().as_secs_f64() * 1e6);
         }
         wall.sort_by(f64::total_cmp);
-        println!("IDXk wait mode={mode} empty-CB commit->done median={:.1}us p10={:.1} p90={:.1}", wall[150], wall[30], wall[270]);
+        println!(
+            "IDXk wait mode={mode} empty-CB commit->done median={:.1}us p10={:.1} p90={:.1}",
+            wall[150], wall[30], wall[270]
+        );
     }
     Ok(())
 }

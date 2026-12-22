@@ -4,7 +4,7 @@ use loader::{DType, Pack, TensorMeta};
 use crate::mlx_emu::dense::{self, DenseMat};
 use crate::mlx_emu::emu;
 use crate::ops::grouped_rmsnorm;
-use crate::precision::{round_bf16, Precision};
+use crate::precision::{Precision, round_bf16};
 use crate::qlinear::DenseBf16;
 
 pub const PLE_HIDDEN: usize = 2048;
@@ -459,8 +459,10 @@ impl<'a> PleWeights<'a> {
         let mut normed_gated = Vec::with_capacity(rows * PLE_FLAT);
         for token in 0..rows {
             let flat = token * PLE_FLAT..(token + 1) * PLE_FLAT;
-            let key = emu::grouped_rms_norm(&key_proj[flat.clone()], &self.norm_key, PLE_HIDDEN, 1e-6);
-            let query = emu::grouped_rms_norm(&hidden[flat.clone()], &self.norm_query, PLE_HIDDEN, 1e-6);
+            let key =
+                emu::grouped_rms_norm(&key_proj[flat.clone()], &self.norm_key, PLE_HIDDEN, 1e-6);
+            let query =
+                emu::grouped_rms_norm(&hidden[flat.clone()], &self.norm_query, PLE_HIDDEN, 1e-6);
             for stream in 0..PLE_STREAMS {
                 let range = stream * PLE_HIDDEN..(stream + 1) * PLE_HIDDEN;
                 let products: Vec<f32> = key[range.clone()]
@@ -471,7 +473,13 @@ impl<'a> PleWeights<'a> {
                 let sum = emu::sum_bf16_row_reduce(&products);
                 let gate = round_bf16(sum / divisor);
                 let magnitude = round_bf16(gate.abs().max(floor).sqrt());
-                let sign = if gate > 0.0 { 1.0 } else if gate < 0.0 { -1.0 } else { 0.0 };
+                let sign = if gate > 0.0 {
+                    1.0
+                } else if gate < 0.0 {
+                    -1.0
+                } else {
+                    0.0
+                };
                 let gate = round_bf16(magnitude * sign);
                 let sigmoid = emu::sigmoid_bf16(gate);
                 for column in 0..PLE_HIDDEN {

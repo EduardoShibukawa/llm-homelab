@@ -239,7 +239,10 @@ fn encode_qwen4_chat_prompt(
     let mut ids = Vec::new();
     ids.push(IM_START_ID);
     ids.extend(encode_text("system\n", ranks)?);
-    ids.extend(encode_text(&format!("Reasoning effort is set to {effort}."), ranks)?);
+    ids.extend(encode_text(
+        &format!("Reasoning effort is set to {effort}."),
+        ranks,
+    )?);
     ids.push(IM_END_ID);
     ids.extend(encode_text("\n", ranks)?);
     ids.push(IM_START_ID);
@@ -257,8 +260,9 @@ fn encode_qwen4_chat_prompt(
 }
 
 fn load_prompt(name: &str, ranks: &HashMap<Vec<u8>, u32>) -> Result<Vec<u32>> {
-    let text = fs::read_to_string(repo_root().join(format!("bench/decode_bench/prompts/{name}.txt")))
-        .with_context(|| format!("prompt {name}"))?;
+    let text =
+        fs::read_to_string(repo_root().join(format!("bench/decode_bench/prompts/{name}.txt")))
+            .with_context(|| format!("prompt {name}"))?;
     encode_qwen4_chat_prompt(text.trim_end(), "off", ranks)
 }
 
@@ -292,7 +296,6 @@ fn fingerprint(engine: &MetalEngine, logits: &[f32]) -> (u64, u64) {
     (h_logits, h)
 }
 
-
 #[test]
 #[ignore = "requires the aligned pack, Metal GPU and pack lock"]
 fn idxr_mem_probe() -> Result<()> {
@@ -322,14 +325,20 @@ fn idxr_mem_probe() -> Result<()> {
     };
     footprint("open");
     // Amostra no meio do prefill (`LLMH_IDXR_FP_AT` = segundos depois do início).
-    if let Some(at) = std::env::var("LLMH_IDXR_FP_AT").ok().and_then(|v| v.parse::<f64>().ok()) {
+    if let Some(at) = std::env::var("LLMH_IDXR_FP_AT")
+        .ok()
+        .and_then(|v| v.parse::<f64>().ok())
+    {
         std::thread::spawn(move || {
             std::thread::sleep(std::time::Duration::from_secs_f64(at));
             let out = std::process::Command::new("/usr/bin/footprint")
                 .args(["-p", &std::process::id().to_string()])
                 .output();
             if let Ok(o) = out {
-                println!("IDXr footprint [t={at}s]\n{}", String::from_utf8_lossy(&o.stdout));
+                println!(
+                    "IDXr footprint [t={at}s]\n{}",
+                    String::from_utf8_lossy(&o.stdout)
+                );
             }
         });
     }
@@ -355,7 +364,10 @@ fn idxr_mem_probe() -> Result<()> {
 /// 1024 faz 1024 + 1024 e o chunk 2048 faz um chunk só.
 fn oracle_ids() -> Result<(String, Vec<u32>)> {
     let name = std::env::var("LLMH_IDXR_ORACLE_PROMPT").unwrap_or_else(|_| "prefill_8k".into());
-    let n: usize = std::env::var("LLMH_IDXR_ORACLE_TOKENS").ok().and_then(|v| v.parse().ok()).unwrap_or(2048);
+    let n: usize = std::env::var("LLMH_IDXR_ORACLE_TOKENS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(2048);
     let pack = pack_path()?;
     let ranks = load_tiktoken_ranks(&pack.join("tiktoken.model"))?;
     let ids = load_prompt(&name, &ranks)?;
@@ -402,11 +414,20 @@ fn idxr_oracle_compare() -> Result<()> {
     }
     let (name, ids) = oracle_ids()?;
     let path = oracle_file(&name, ids.len());
-    let raw = fs::read(&path).with_context(|| format!("rode idxr_oracle_compute antes ({})", path.display()))?;
-    let oracle: Vec<f64> = raw.chunks_exact(8).map(|b| f64::from_le_bytes(b.try_into().unwrap())).collect();
+    let raw = fs::read(&path)
+        .with_context(|| format!("rode idxr_oracle_compute antes ({})", path.display()))?;
+    let oracle: Vec<f64> = raw
+        .chunks_exact(8)
+        .map(|b| f64::from_le_bytes(b.try_into().unwrap()))
+        .collect();
     let mut engine = MetalEngine::open(&pack_path()?)?;
     let (logits, _) = engine.prefill_batched_with_hidden_from(&ids, ids.len() - 1)?;
-    ensure!(logits.len() == oracle.len(), "vocab {} != {}", logits.len(), oracle.len());
+    ensure!(
+        logits.len() == oracle.len(),
+        "vocab {} != {}",
+        logits.len(),
+        oracle.len()
+    );
     let (mut num, mut den, mut max_abs) = (0.0f64, 0.0f64, 0.0f64);
     for (&g, &o) in logits.iter().zip(&oracle) {
         let d = g as f64 - o;
@@ -414,7 +435,11 @@ fn idxr_oracle_compare() -> Result<()> {
         den += o * o;
         max_abs = max_abs.max(d.abs());
     }
-    let argmax = |v: &dyn Fn(usize) -> f64| (0..oracle.len()).max_by(|&a, &b| v(a).partial_cmp(&v(b)).unwrap()).unwrap();
+    let argmax = |v: &dyn Fn(usize) -> f64| {
+        (0..oracle.len())
+            .max_by(|&a, &b| v(a).partial_cmp(&v(b)).unwrap())
+            .unwrap()
+    };
     let top_gpu = argmax(&|i| logits[i] as f64);
     let top_oracle = argmax(&|i| oracle[i]);
     let row = serde_json::json!({
@@ -453,8 +478,14 @@ fn bf16_ulp(v: f64) -> f64 {
 #[ignore = "requires the aligned pack, Metal GPU and pack lock; f64 oracle on CPU (~15 min)"]
 fn idxr_layer_teacher_forced() -> Result<()> {
     use model::oracle64::{dequant::Linear64, gdn, hc, moe, ple, qsa};
-    let n: usize = std::env::var("LLMH_IDXR_TF_TOKENS").ok().and_then(|v| v.parse().ok()).unwrap_or(2048);
-    let max_layer: usize = std::env::var("LLMH_IDXR_TF_LAYERS").ok().and_then(|v| v.parse().ok()).unwrap_or(40);
+    let n: usize = std::env::var("LLMH_IDXR_TF_TOKENS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(2048);
+    let max_layer: usize = std::env::var("LLMH_IDXR_TF_LAYERS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(40);
     set_env("LLMH_IDXR_OUT_UNUSED", "1");
     let (name, ids) = {
         set_env("LLMH_IDXR_ORACLE_TOKENS", &n.to_string());
@@ -476,25 +507,45 @@ fn idxr_layer_teacher_forced() -> Result<()> {
         }
     }
     ensure!(x.len() == n * FLAT && HIDDEN * 4 == FLAT, "embedding");
-    let arms: [(&str, usize, bool); 4] =
-        [("c1024", 1024, false), ("c1024_l12", 1024, true), ("c2048", 2048, false), ("c2048_l12", 2048, true)];
+    let arms: [(&str, usize, bool); 4] = [
+        ("c1024", 1024, false),
+        ("c1024_l12", 1024, true),
+        ("c2048", 2048, false),
+        ("c2048_l12", 2048, true),
+    ];
     let mut layers_out = Vec::new();
     for layer in 0..max_layer {
         let started = Instant::now();
         // Oráculo f64 (mesma composição do `Layer64::forward`).
         let has_ple = gpu_pack
-            .tensor(&format!("language_model.model.layers.{layer}.ple.key_proj.weight"))
+            .tensor(&format!(
+                "language_model.model.layers.{layer}.ple.key_proj.weight"
+            ))
             .is_some();
         let is_qsa = gpu_pack
-            .tensor(&format!("language_model.model.layers.{layer}.self_attn.q_proj.weight"))
+            .tensor(&format!(
+                "language_model.model.layers.{layer}.self_attn.q_proj.weight"
+            ))
             .is_some();
         let attn_hc = hc::Hc64::load(&cpu_pack, layer, "attn")?;
         let mlp_hc = hc::Hc64::load(&cpu_pack, layer, "mlp")?;
         let moe64 = moe::Moe64::load(&cpu_pack, layer)?;
-        let ple64 = if has_ple { Some(ple::Ple64::load(&cpu_pack, layer)?) } else { None };
+        let ple64 = if has_ple {
+            Some(ple::Ple64::load(&cpu_pack, layer)?)
+        } else {
+            None
+        };
         let mut ple_state = ple::PleState64::default();
-        let gdn64 = if is_qsa { None } else { Some(gdn::Gdn64::load(&cpu_pack, layer)?) };
-        let qsa64 = if is_qsa { Some(qsa::Qsa64::load(&cpu_pack, layer)?) } else { None };
+        let gdn64 = if is_qsa {
+            None
+        } else {
+            Some(gdn::Gdn64::load(&cpu_pack, layer)?)
+        };
+        let qsa64 = if is_qsa {
+            Some(qsa::Qsa64::load(&cpu_pack, layer)?)
+        } else {
+            None
+        };
         let mut gdn_state = gdn::GdnState64::default();
         let mut qsa_state = qsa::QsaState64::default();
         let mut y: Vec<f64> = Vec::with_capacity(n * FLAT);
@@ -524,7 +575,9 @@ fn idxr_layer_teacher_forced() -> Result<()> {
         for (arm, chunk, flags) in arms {
             set_env("LLMH_IDXR_MOE_BF16", if flags { "1" } else { "0" });
             set_env("LLMH_IDXR_GDN_SCAN", if flags { "1" } else { "0" });
-            let g = gpu::prefill::idxr_layer_chunked(&ctx, &pipelines, &cpu_pack, &gpu_pack, layer, &input32, &ids, chunk)?;
+            let g = gpu::prefill::idxr_layer_chunked(
+                &ctx, &pipelines, &cpu_pack, &gpu_pack, layer, &input32, &ids, chunk,
+            )?;
             let (mut num, mut den, mut ulp_sum) = (0.0f64, 0.0f64, 0.0f64);
             for (&gv, &ov) in g.iter().zip(&y) {
                 let d = gv as f64 - ov;
@@ -555,11 +608,17 @@ fn idxr_layer_teacher_forced() -> Result<()> {
         .filter(|r| r["c2048_rel_l2"].as_f64() > r["c1024_rel_l2"].as_f64())
         .map(|r| r["layer"].as_u64().unwrap() as usize)
         .collect();
-    println!("IDXr tf prompt={name} tokens={n} layers={} c2048_farther_than_c1024={farther:?}", layers_out.len());
+    println!(
+        "IDXr tf prompt={name} tokens={n} layers={} c2048_farther_than_c1024={farther:?}",
+        layers_out.len()
+    );
     if let Ok(out) = std::env::var("LLMH_IDXR_OUT") {
-        fs::write(out, serde_json::to_string_pretty(&serde_json::json!({
+        fs::write(
+            out,
+            serde_json::to_string_pretty(&serde_json::json!({
             "test": "IDXr.layer_teacher_forced", "prompt": name, "tokens": n,
-            "c2048_farther_layers": farther, "layers": layers_out}))?)?;
+            "c2048_farther_layers": farther, "layers": layers_out}))?,
+        )?;
     }
     Ok(())
 }

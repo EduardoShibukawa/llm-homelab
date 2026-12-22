@@ -13,7 +13,12 @@ impl MetalEngine {
     /// linhas de visão injetadas no buffer de embeddings compartilhado após
     /// materializar o embedding de texto; a cauda curta (< `MIN_BATCH_ROWS`)
     /// permanece no decode `M=1` já validado via `vision_embed_next`.
-    pub fn prefill_vision(&mut self, ids: &[u32], image_token_id: u32, image_embeds: &[f32]) -> Result<Vec<f32>> {
+    pub fn prefill_vision(
+        &mut self,
+        ids: &[u32],
+        image_token_id: u32,
+        image_embeds: &[f32],
+    ) -> Result<Vec<f32>> {
         self.settle_restore()?;
         validate_prefill_ids(ids, self.vocab_size)?;
         self.reset();
@@ -33,7 +38,12 @@ impl MetalEngine {
                 for (row, &id) in chunk.iter().enumerate() {
                     if id == image_token_id {
                         let end = img_offset + GDN_HIDDEN;
-                        ensure!(end <= image_embeds.len(), "vision embeddings too short: need {} have {}", end, image_embeds.len());
+                        ensure!(
+                            end <= image_embeds.len(),
+                            "vision embeddings too short: need {} have {}",
+                            end,
+                            image_embeds.len()
+                        );
                         patches.push((row, &image_embeds[img_offset..end]));
                         img_offset = end;
                     }
@@ -52,7 +62,12 @@ impl MetalEngine {
         for &id in &ids[offset..] {
             if id == image_token_id {
                 let end = img_offset + GDN_HIDDEN;
-                ensure!(end <= image_embeds.len(), "vision embeddings too short: need {} have {}", end, image_embeds.len());
+                ensure!(
+                    end <= image_embeds.len(),
+                    "vision embeddings too short: need {} have {}",
+                    end,
+                    image_embeds.len()
+                );
                 self.vision_embed_next = Some(image_embeds[img_offset..end].to_vec());
                 img_offset = end;
             }
@@ -62,7 +77,12 @@ impl MetalEngine {
         }
         self.encode_mode = saved_mode;
         self.sync_qsa_cache_lengths();
-        ensure!(img_offset == image_embeds.len(), "unused vision embeddings: used {} of {}", img_offset, image_embeds.len());
+        ensure!(
+            img_offset == image_embeds.len(),
+            "unused vision embeddings: used {} of {}",
+            img_offset,
+            image_embeds.len()
+        );
         Ok(result)
     }
 
@@ -99,11 +119,7 @@ impl MetalEngine {
         while ids.len() - offset >= crate::prefill::MIN_BATCH_ROWS {
             let rows = self.next_chunk_rows(ids.len() - offset, workspace.capacity);
             let chunk = &ids[offset..offset + rows];
-            logits = self.prefill_batched_chunk(
-                chunk,
-                &mut workspace,
-                &mut scratch_arena,
-            )?;
+            logits = self.prefill_batched_chunk(chunk, &mut workspace, &mut scratch_arena)?;
             self.history.extend_from_slice(chunk);
             offset += rows;
         }
@@ -180,14 +196,19 @@ impl MetalEngine {
         if remaining <= capacity {
             return remaining;
         }
-        if matches!(self.prefill_cfg.chunk, crate::prefill::PrefillChunkStrategy::MemoryAdaptive { .. }) {
+        if matches!(
+            self.prefill_cfg.chunk,
+            crate::prefill::PrefillChunkStrategy::MemoryAdaptive { .. }
+        ) {
             use objc2_metal::MTLDevice as _;
             let allocated = self.ctx.device.currentAllocatedSize() as u64;
             let recommended = self.ctx.device.recommendedMaxWorkingSetSize() as u64;
-            let rows = self
-                .prefill_cfg
-                .chunk
-                .pick_with_headroom(remaining, capacity, allocated, recommended);
+            let rows = self.prefill_cfg.chunk.pick_with_headroom(
+                remaining,
+                capacity,
+                allocated,
+                recommended,
+            );
             eprintln!(
                 "prefill_chunk_adaptive: rows={} remaining={} cap={} alloc_mb={:.0} rec_mb={:.0}",
                 rows,
@@ -347,27 +368,34 @@ impl MetalEngine {
             &mut arena,
             crate::prefill::workspace_capacity(rows),
         )?;
-        let mut hyper = crate::prefill::slice_f32(
-            &workspace.hyper,
-            0,
-            rows * DECODER_FLAT_HIDDEN,
-        )?;
+        let mut hyper = crate::prefill::slice_f32(&workspace.hyper, 0, rows * DECODER_FLAT_HIDDEN)?;
         hyper.fill_f32(input);
         let block_out = crate::prefill::slice_f32(&workspace.block_out, 0, rows * GDN_HIDDEN)?;
         let has_hc = layer_has_hc(&self.gpu_pack, layer_index);
         let attn_hc_weights = if has_hc {
-            Some(crate::prefill::HcWeights::open(&self.gpu_pack, layer_index, true)?)
+            Some(crate::prefill::HcWeights::open(
+                &self.gpu_pack,
+                layer_index,
+                true,
+            )?)
         } else {
             None
         };
         let mlp_hc_weights = if has_hc {
-            Some(crate::prefill::HcWeights::open(&self.gpu_pack, layer_index, false)?)
+            Some(crate::prefill::HcWeights::open(
+                &self.gpu_pack,
+                layer_index,
+                false,
+            )?)
         } else {
             None
         };
         let mut rec = Recorder::new(&self.ctx, &self.pipelines);
         rec.begin_step()?;
-        let layer = self.layers.get_mut(layer_index).context("camada V12 inválida")?;
+        let layer = self
+            .layers
+            .get_mut(layer_index)
+            .context("camada V12 inválida")?;
         if layer.ple.is_some() {
             let ple_output = crate::prefill::ple_layer(
                 &mut rec,
@@ -382,11 +410,7 @@ impl MetalEngine {
             k_elem::add_rp(&mut rec, &hyper, &ple_output, &hyper)?;
         }
         let hc_outputs = HcOutputs {
-            mixed: crate::prefill::slice_f32(
-                &workspace.hc_outputs.mixed,
-                0,
-                rows * GDN_HIDDEN,
-            )?,
+            mixed: crate::prefill::slice_f32(&workspace.hc_outputs.mixed, 0, rows * GDN_HIDDEN)?,
             inject: crate::prefill::slice_f32(&workspace.hc_outputs.inject, 0, rows * 4)?,
         };
         let attn_in = if let Some(attn_hc_weights) = attn_hc_weights.as_ref() {
@@ -514,12 +538,8 @@ impl MetalEngine {
         scratch_arena: &mut Arena,
         vision_patches: &[(usize, &[f32])],
     ) -> Result<Vec<f32>> {
-        let encoded = self.prefill_batched_chunk_encode(
-            ids,
-            workspace,
-            scratch_arena,
-            Some(vision_patches),
-        )?;
+        let encoded =
+            self.prefill_batched_chunk_encode(ids, workspace, scratch_arena, Some(vision_patches))?;
         let in_flight = encoded.buffer.commit();
         let logits = self.prefill_batched_chunk_finish(
             ids.len(),
@@ -579,7 +599,11 @@ impl MetalEngine {
                 let chunk = &ids[*offset..*offset + rows];
                 workspace.tokens = tokens[parity].clone();
                 workspace.qsa_workspace.rope_tables = rope[parity].clone();
-                let scratch = if parity == 0 { &mut *scratch_arena } else { &mut scratch_b };
+                let scratch = if parity == 0 {
+                    &mut *scratch_arena
+                } else {
+                    &mut scratch_b
+                };
                 let encoded = self.prefill_batched_chunk_encode(chunk, workspace, scratch, None)?;
                 let mut pending = Some(encoded.buffer);
                 if let Some(prev) = running.take() {
@@ -589,8 +613,13 @@ impl MetalEngine {
                         // Nothing to read from `prev`: queue this chunk behind it.
                         let in_flight = pending.take().expect("pending chunk").commit();
                         self.prefill_batched_chunk_finish(
-                            prev.rows, workspace, prev.in_flight, prev.stats, prev.started,
-                            prev.encode_s, prev_last,
+                            prev.rows,
+                            workspace,
+                            prev.in_flight,
+                            prev.stats,
+                            prev.started,
+                            prev.encode_s,
+                            prev_last,
                         )?;
                         running = Some(Running {
                             in_flight,
@@ -603,8 +632,13 @@ impl MetalEngine {
                         });
                     } else {
                         self.prefill_batched_chunk_finish(
-                            prev.rows, workspace, prev.in_flight, prev.stats, prev.started,
-                            prev.encode_s, prev_last,
+                            prev.rows,
+                            workspace,
+                            prev.in_flight,
+                            prev.stats,
+                            prev.started,
+                            prev.encode_s,
+                            prev_last,
                         )?;
                         let skip = hidden_from.saturating_sub(prev.offset);
                         hiddens.extend_from_slice(
@@ -635,8 +669,13 @@ impl MetalEngine {
             }
             if let Some(prev) = running.take() {
                 logits = self.prefill_batched_chunk_finish(
-                    prev.rows, workspace, prev.in_flight, prev.stats, prev.started,
-                    prev.encode_s, true,
+                    prev.rows,
+                    workspace,
+                    prev.in_flight,
+                    prev.stats,
+                    prev.started,
+                    prev.encode_s,
+                    true,
                 )?;
                 if prev.offset + prev.rows > hidden_from {
                     let skip = hidden_from.saturating_sub(prev.offset);
@@ -752,11 +791,7 @@ impl MetalEngine {
                     0,
                     rows * GDN_HIDDEN,
                 )?,
-                inject: crate::prefill::slice_f32(
-                    &workspace.hc_outputs.inject,
-                    0,
-                    rows * 4,
-                )?,
+                inject: crate::prefill::slice_f32(&workspace.hc_outputs.inject, 0, rows * 4)?,
             };
             let attn_in = if let Some(hc) = prefill_weights.hc[layer_index].as_ref() {
                 crate::prefill::hc_read(
@@ -853,7 +888,10 @@ impl MetalEngine {
             }
             if profile_layers {
                 rec.commit_and_wait()?;
-                eprintln!("V12 layer {layer_index} attn: {:.3}s", stage_started.elapsed().as_secs_f64());
+                eprintln!(
+                    "V12 layer {layer_index} attn: {:.3}s",
+                    stage_started.elapsed().as_secs_f64()
+                );
                 rec = Recorder::new(&self.ctx, &self.pipelines);
                 rec.begin_step()?;
             }
@@ -897,7 +935,10 @@ impl MetalEngine {
             }
             if profile_layers {
                 rec.commit_and_wait()?;
-                eprintln!("V12 layer {layer_index} moe: {:.3}s", stage_started.elapsed().as_secs_f64());
+                eprintln!(
+                    "V12 layer {layer_index} moe: {:.3}s",
+                    stage_started.elapsed().as_secs_f64()
+                );
                 rec = Recorder::new(&self.ctx, &self.pipelines);
                 rec.begin_step()?;
             }

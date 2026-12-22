@@ -21,8 +21,8 @@ use objc2::runtime::ProtocolObject;
 use objc2_foundation::NSRange;
 use objc2_metal::{
     MTLBarrierScope, MTLBuffer, MTLCommandBuffer, MTLCommandBufferStatus, MTLCommandEncoder,
-    MTLCommandQueue, MTLComputeCommandEncoder, MTLComputePipelineState, MTLDevice,
-    MTLDispatchType, MTLEvent, MTLSharedEvent,
+    MTLCommandQueue, MTLComputeCommandEncoder, MTLComputePipelineState, MTLDevice, MTLDispatchType,
+    MTLEvent, MTLSharedEvent,
 };
 
 use crate::{DispatchShape, MetalContext, PipelineCache, PipelineKey};
@@ -197,7 +197,9 @@ impl UncommittedCommandBuffer {
     /// Commit it to its queue (after every buffer committed before).
     pub fn commit(self) -> InFlightCommandBuffer {
         self.buffer.commit();
-        InFlightCommandBuffer { buffer: self.buffer }
+        InFlightCommandBuffer {
+            buffer: self.buffer,
+        }
     }
 }
 
@@ -407,7 +409,8 @@ impl<'a> Recorder<'a> {
         }
         if !buffers.is_empty() {
             if buffers.len() <= STACK_BUFFER_BATCH {
-                let mut ptrs = [std::ptr::null::<ProtocolObject<dyn MTLBuffer>>(); STACK_BUFFER_BATCH];
+                let mut ptrs =
+                    [std::ptr::null::<ProtocolObject<dyn MTLBuffer>>(); STACK_BUFFER_BATCH];
                 let mut offsets = [0usize; STACK_BUFFER_BATCH];
                 for (index, &(buffer, offset)) in buffers.iter().enumerate() {
                     ptrs[index] = buffer as *const ProtocolObject<dyn MTLBuffer>;
@@ -480,10 +483,8 @@ impl<'a> Recorder<'a> {
                     // SAFETY: invariants upheld by caller; see surrounding context.
                     unsafe {
                         encoder.setBuffers_offsets_withRange(
-                            NonNull::new_unchecked(
-                                dispatch.buffer_ptrs.as_ptr()
-                                    as *mut *const ProtocolObject<dyn MTLBuffer>,
-                            ),
+                            NonNull::new_unchecked(dispatch.buffer_ptrs.as_ptr()
+                                as *mut *const ProtocolObject<dyn MTLBuffer>),
                             NonNull::new_unchecked(dispatch.buffer_offsets.as_ptr() as *mut usize),
                             NSRange::new(0, n_bufs),
                         );
@@ -552,10 +553,8 @@ impl<'a> Recorder<'a> {
                     // SAFETY: invariants upheld by caller; see surrounding context.
                     unsafe {
                         encoder.setBuffers_offsets_withRange(
-                            NonNull::new_unchecked(
-                                dispatch.buffer_ptrs.as_ptr()
-                                    as *mut *const ProtocolObject<dyn MTLBuffer>,
-                            ),
+                            NonNull::new_unchecked(dispatch.buffer_ptrs.as_ptr()
+                                as *mut *const ProtocolObject<dyn MTLBuffer>),
                             NonNull::new_unchecked(dispatch.buffer_offsets.as_ptr() as *mut usize),
                             NSRange::new(0, n_bufs),
                         );
@@ -564,9 +563,8 @@ impl<'a> Recorder<'a> {
                 }
                 let first_param = dispatch.first_param_index;
                 for (offset, value) in dispatch.params.iter().enumerate() {
-                    if let Some(&(_, _, buffer, buf_offset)) = overrides
-                        .iter()
-                        .find(|o| o.0 == idx && o.1 == offset)
+                    if let Some(&(_, _, buffer, buf_offset)) =
+                        overrides.iter().find(|o| o.0 == idx && o.1 == offset)
                     {
                         // SAFETY: invariants upheld by caller; see surrounding context.
                         unsafe {
@@ -628,10 +626,8 @@ impl<'a> Recorder<'a> {
                 // SAFETY: invariants upheld by caller; see surrounding context.
                 unsafe {
                     encoder.setBuffers_offsets_withRange(
-                        NonNull::new_unchecked(
-                            dispatch.buffer_ptrs.as_ptr()
-                                as *mut *const ProtocolObject<dyn MTLBuffer>,
-                        ),
+                        NonNull::new_unchecked(dispatch.buffer_ptrs.as_ptr()
+                            as *mut *const ProtocolObject<dyn MTLBuffer>),
                         NonNull::new_unchecked(dispatch.buffer_offsets.as_ptr() as *mut usize),
                         NSRange::new(0, n_bufs),
                     );

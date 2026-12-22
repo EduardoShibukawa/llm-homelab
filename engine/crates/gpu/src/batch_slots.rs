@@ -111,7 +111,10 @@ const SPLITK_GQA_DEFAULT: bool = true;
 /// KL/top1 gate before promotion).
 pub fn splitk_small_enabled() -> bool {
     matches!(
-        std::env::var("LLMH_BATCH_SPLITK_SMALL").ok().map(|v| v.trim().to_ascii_lowercase()).as_deref(),
+        std::env::var("LLMH_BATCH_SPLITK_SMALL")
+            .ok()
+            .map(|v| v.trim().to_ascii_lowercase())
+            .as_deref(),
         Some("1" | "true" | "on" | "yes")
     )
 }
@@ -124,7 +127,11 @@ pub fn splitk_used_for_cap(cap_tokens: usize) -> bool {
 
 /// Split-K partial sizes `(part_o_elems, part_ml_elems)` for `rows` query rows
 /// at `cap_tokens`, or `None` when the pool uses the original 2048 fast path.
-pub fn splitk_partial_elems(rows: usize, heads: usize, cap_tokens: usize) -> Option<(usize, usize)> {
+pub fn splitk_partial_elems(
+    rows: usize,
+    heads: usize,
+    cap_tokens: usize,
+) -> Option<(usize, usize)> {
     if !splitk_used_for_cap(cap_tokens) {
         return None;
     }
@@ -147,15 +154,31 @@ pub fn ple_conv1d_packed_key() -> PipelineKey {
 
 fn shape_2d(tg_x: usize, tg_y: usize, tpg_x: usize) -> DispatchShape {
     DispatchShape {
-        threadgroups: MTLSize { width: tg_x, height: tg_y, depth: 1 },
-        threads_per_threadgroup: MTLSize { width: tpg_x, height: 1, depth: 1 },
+        threadgroups: MTLSize {
+            width: tg_x,
+            height: tg_y,
+            depth: 1,
+        },
+        threads_per_threadgroup: MTLSize {
+            width: tpg_x,
+            height: 1,
+            depth: 1,
+        },
     }
 }
 
 fn shape_3d(tg_x: usize, tg_y: usize, tg_z: usize, tpg_x: usize) -> DispatchShape {
     DispatchShape {
-        threadgroups: MTLSize { width: tg_x, height: tg_y, depth: tg_z },
-        threads_per_threadgroup: MTLSize { width: tpg_x, height: 1, depth: 1 },
+        threadgroups: MTLSize {
+            width: tg_x,
+            height: tg_y,
+            depth: tg_z,
+        },
+        threads_per_threadgroup: MTLSize {
+            width: tpg_x,
+            height: 1,
+            depth: 1,
+        },
     }
 }
 
@@ -170,8 +193,14 @@ pub fn gdn_conv1d(
     rows: usize,
 ) -> Result<()> {
     ensure!(rows > 0, "batch gdn_conv1d: rows must be > 0");
-    ensure!(qkv.elements() == rows * GDN_CONV_DIM, "batch gdn_conv1d: qkv shape mismatch");
-    ensure!(out.elements() == rows * GDN_CONV_DIM, "batch gdn_conv1d: out shape mismatch");
+    ensure!(
+        qkv.elements() == rows * GDN_CONV_DIM,
+        "batch gdn_conv1d: qkv shape mismatch"
+    );
+    ensure!(
+        out.elements() == rows * GDN_CONV_DIM,
+        "batch gdn_conv1d: out shape mismatch"
+    );
     rec.dispatch(
         &gdn_conv1d_key(),
         &[
@@ -201,10 +230,22 @@ pub fn gdn_recurrence(
     rows: usize,
 ) -> Result<()> {
     ensure!(rows > 0, "batch gdn_recurrence: rows must be > 0");
-    ensure!(q.elements() == rows * GDN_KEY_DIM, "batch gdn_recurrence: q shape mismatch");
-    ensure!(k.elements() == rows * GDN_KEY_DIM, "batch gdn_recurrence: k shape mismatch");
-    ensure!(v.elements() == rows * GDN_VALUE_DIM, "batch gdn_recurrence: v shape mismatch");
-    ensure!(y.elements() == rows * GDN_VALUE_DIM, "batch gdn_recurrence: y shape mismatch");
+    ensure!(
+        q.elements() == rows * GDN_KEY_DIM,
+        "batch gdn_recurrence: q shape mismatch"
+    );
+    ensure!(
+        k.elements() == rows * GDN_KEY_DIM,
+        "batch gdn_recurrence: k shape mismatch"
+    );
+    ensure!(
+        v.elements() == rows * GDN_VALUE_DIM,
+        "batch gdn_recurrence: v shape mismatch"
+    );
+    ensure!(
+        y.elements() == rows * GDN_VALUE_DIM,
+        "batch gdn_recurrence: y shape mismatch"
+    );
     rec.dispatch(
         &gdn_recurrence_key(),
         &[
@@ -234,7 +275,10 @@ pub fn ple_conv1d(
     rows: usize,
 ) -> Result<()> {
     ensure!(rows > 0, "batch ple_conv1d: rows must be > 0");
-    ensure!(normed.elements() == rows * PLE_FLAT, "batch ple_conv1d: normed shape mismatch");
+    ensure!(
+        normed.elements() == rows * PLE_FLAT,
+        "batch ple_conv1d: normed shape mismatch"
+    );
     ensure!(
         convolution.elements() == rows * PLE_FLAT,
         "batch ple_conv1d: convolution shape mismatch"
@@ -270,12 +314,30 @@ pub fn gdn_conv1d_packed(
     num_active_slots: usize,
     total_rows: usize,
 ) -> Result<()> {
-    ensure!(num_active_slots > 0, "batch gdn_conv1d_packed: num_active_slots must be > 0");
-    ensure!(qkv.elements() == total_rows * GDN_CONV_DIM, "batch gdn_conv1d_packed: qkv shape mismatch");
-    ensure!(out.elements() == total_rows * GDN_CONV_DIM, "batch gdn_conv1d_packed: out shape mismatch");
-    ensure!(slot_ids_u32.elements() >= num_active_slots, "batch gdn_conv1d_packed: slot_ids too short");
-    ensure!(row_starts_u32.elements() >= num_active_slots, "batch gdn_conv1d_packed: row_starts too short");
-    ensure!(row_lens_u32.elements() >= num_active_slots, "batch gdn_conv1d_packed: row_lens too short");
+    ensure!(
+        num_active_slots > 0,
+        "batch gdn_conv1d_packed: num_active_slots must be > 0"
+    );
+    ensure!(
+        qkv.elements() == total_rows * GDN_CONV_DIM,
+        "batch gdn_conv1d_packed: qkv shape mismatch"
+    );
+    ensure!(
+        out.elements() == total_rows * GDN_CONV_DIM,
+        "batch gdn_conv1d_packed: out shape mismatch"
+    );
+    ensure!(
+        slot_ids_u32.elements() >= num_active_slots,
+        "batch gdn_conv1d_packed: slot_ids too short"
+    );
+    ensure!(
+        row_starts_u32.elements() >= num_active_slots,
+        "batch gdn_conv1d_packed: row_starts too short"
+    );
+    ensure!(
+        row_lens_u32.elements() >= num_active_slots,
+        "batch gdn_conv1d_packed: row_lens too short"
+    );
     rec.dispatch(
         &gdn_conv1d_packed_key(),
         &[
@@ -289,7 +351,11 @@ pub fn gdn_conv1d_packed(
         ],
         &[],
         0,
-        shape_2d(GDN_CONV_DIM.div_ceil(ELEM_THREADS), num_active_slots, ELEM_THREADS),
+        shape_2d(
+            GDN_CONV_DIM.div_ceil(ELEM_THREADS),
+            num_active_slots,
+            ELEM_THREADS,
+        ),
     )
 }
 
@@ -311,14 +377,38 @@ pub fn gdn_recurrence_packed(
     num_active_slots: usize,
     total_rows: usize,
 ) -> Result<()> {
-    ensure!(num_active_slots > 0, "batch gdn_recurrence_packed: num_active_slots must be > 0");
-    ensure!(q.elements() == total_rows * GDN_KEY_DIM, "batch gdn_recurrence_packed: q shape mismatch");
-    ensure!(k.elements() == total_rows * GDN_KEY_DIM, "batch gdn_recurrence_packed: k shape mismatch");
-    ensure!(v.elements() == total_rows * GDN_VALUE_DIM, "batch gdn_recurrence_packed: v shape mismatch");
-    ensure!(y.elements() == total_rows * GDN_VALUE_DIM, "batch gdn_recurrence_packed: y shape mismatch");
-    ensure!(slot_ids_u32.elements() >= num_active_slots, "batch gdn_recurrence_packed: slot_ids too short");
-    ensure!(row_starts_u32.elements() >= num_active_slots, "batch gdn_recurrence_packed: row_starts too short");
-    ensure!(row_lens_u32.elements() >= num_active_slots, "batch gdn_recurrence_packed: row_lens too short");
+    ensure!(
+        num_active_slots > 0,
+        "batch gdn_recurrence_packed: num_active_slots must be > 0"
+    );
+    ensure!(
+        q.elements() == total_rows * GDN_KEY_DIM,
+        "batch gdn_recurrence_packed: q shape mismatch"
+    );
+    ensure!(
+        k.elements() == total_rows * GDN_KEY_DIM,
+        "batch gdn_recurrence_packed: k shape mismatch"
+    );
+    ensure!(
+        v.elements() == total_rows * GDN_VALUE_DIM,
+        "batch gdn_recurrence_packed: v shape mismatch"
+    );
+    ensure!(
+        y.elements() == total_rows * GDN_VALUE_DIM,
+        "batch gdn_recurrence_packed: y shape mismatch"
+    );
+    ensure!(
+        slot_ids_u32.elements() >= num_active_slots,
+        "batch gdn_recurrence_packed: slot_ids too short"
+    );
+    ensure!(
+        row_starts_u32.elements() >= num_active_slots,
+        "batch gdn_recurrence_packed: row_starts too short"
+    );
+    ensure!(
+        row_lens_u32.elements() >= num_active_slots,
+        "batch gdn_recurrence_packed: row_lens too short"
+    );
     rec.dispatch(
         &gdn_recurrence_packed_key(),
         &[
@@ -335,7 +425,11 @@ pub fn gdn_recurrence_packed(
         ],
         &[],
         0,
-        shape_2d(GDN_VALUE_HEADS * GDN_HEAD_DIM, num_active_slots, SIMD_THREADS),
+        shape_2d(
+            GDN_VALUE_HEADS * GDN_HEAD_DIM,
+            num_active_slots,
+            SIMD_THREADS,
+        ),
     )
 }
 
@@ -354,15 +448,30 @@ pub fn ple_conv1d_packed(
     num_active_slots: usize,
     total_rows: usize,
 ) -> Result<()> {
-    ensure!(num_active_slots > 0, "batch ple_conv1d_packed: num_active_slots must be > 0");
-    ensure!(normed.elements() == total_rows * PLE_FLAT, "batch ple_conv1d_packed: normed shape mismatch");
+    ensure!(
+        num_active_slots > 0,
+        "batch ple_conv1d_packed: num_active_slots must be > 0"
+    );
+    ensure!(
+        normed.elements() == total_rows * PLE_FLAT,
+        "batch ple_conv1d_packed: normed shape mismatch"
+    );
     ensure!(
         convolution.elements() == total_rows * PLE_FLAT,
         "batch ple_conv1d_packed: convolution shape mismatch"
     );
-    ensure!(slot_ids_u32.elements() >= num_active_slots, "batch ple_conv1d_packed: slot_ids too short");
-    ensure!(row_starts_u32.elements() >= num_active_slots, "batch ple_conv1d_packed: row_starts too short");
-    ensure!(row_lens_u32.elements() >= num_active_slots, "batch ple_conv1d_packed: row_lens too short");
+    ensure!(
+        slot_ids_u32.elements() >= num_active_slots,
+        "batch ple_conv1d_packed: slot_ids too short"
+    );
+    ensure!(
+        row_starts_u32.elements() >= num_active_slots,
+        "batch ple_conv1d_packed: row_starts too short"
+    );
+    ensure!(
+        row_lens_u32.elements() >= num_active_slots,
+        "batch ple_conv1d_packed: row_lens too short"
+    );
     rec.dispatch(
         &ple_conv1d_packed_key(),
         &[
@@ -376,7 +485,11 @@ pub fn ple_conv1d_packed(
         ],
         &[],
         0,
-        shape_2d(PLE_FLAT.div_ceil(ELEM_THREADS), num_active_slots, ELEM_THREADS),
+        shape_2d(
+            PLE_FLAT.div_ceil(ELEM_THREADS),
+            num_active_slots,
+            ELEM_THREADS,
+        ),
     )
 }
 
@@ -393,7 +506,10 @@ pub fn kv_append(
     cap_tokens: usize,
     rows: usize,
 ) -> Result<()> {
-    ensure!(rows > 0 && kv_heads > 0 && cap_tokens > 0, "batch kv_append: invalid dims");
+    ensure!(
+        rows > 0 && kv_heads > 0 && cap_tokens > 0,
+        "batch kv_append: invalid dims"
+    );
     let per_token_w = (kv_heads * QSA_HEAD_DIM) / 2;
     let slot_stride_w = cap_tokens * per_token_w;
     rec.dispatch(
@@ -428,7 +544,10 @@ pub fn sdpa_vector(
     scale: f32,
     rows: usize,
 ) -> Result<()> {
-    ensure!(rows > 0 && cap_tokens <= QSA_MAX_KEYS, "batch sdpa_vector: invalid dims");
+    ensure!(
+        rows > 0 && cap_tokens <= QSA_MAX_KEYS,
+        "batch sdpa_vector: invalid dims"
+    );
     let per_token_w = (kv_heads * QSA_HEAD_DIM) / 2;
     let slot_stride_w = cap_tokens * per_token_w;
     let scale_bits = scale.to_bits();
@@ -442,7 +561,12 @@ pub fn sdpa_vector(
             (slot_ids_u32.buffer(), slot_ids_u32.offset()),
             (positions_u32.buffer(), positions_u32.offset()),
         ],
-        &[heads as u32, kv_heads as u32, slot_stride_w as u32, scale_bits],
+        &[
+            heads as u32,
+            kv_heads as u32,
+            slot_stride_w as u32,
+            scale_bits,
+        ],
         6,
         shape_2d(heads, rows, ELEM_THREADS),
     )
@@ -471,7 +595,10 @@ pub fn sdpa_vector_splitk(
     rows: usize,
     gqa_fused: bool,
 ) -> Result<()> {
-    ensure!(rows > 0 && heads > 0 && cap_tokens > 0, "batch sdpa_vector_splitk: invalid dims");
+    ensure!(
+        rows > 0 && heads > 0 && cap_tokens > 0,
+        "batch sdpa_vector_splitk: invalid dims"
+    );
     ensure!(
         !gqa_fused || heads == kv_heads * QSA_SPLIT_GQA,
         "batch sdpa_vector_splitk: gqa_fused needs heads {heads} == kv_heads {kv_heads} * {QSA_SPLIT_GQA}"
@@ -499,7 +626,11 @@ pub fn sdpa_vector_splitk(
     let per_token_w = (kv_heads * QSA_HEAD_DIM) / 2;
     let slot_stride_w = cap_tokens * per_token_w;
     let scale_bits = scale.to_bits();
-    let (split_1, tg_x) = if gqa_fused { (sdpa_split_1_gqa_key(), kv_heads) } else { (sdpa_split_1_key(), heads) };
+    let (split_1, tg_x) = if gqa_fused {
+        (sdpa_split_1_gqa_key(), kv_heads)
+    } else {
+        (sdpa_split_1_key(), heads)
+    };
     rec.dispatch(
         &split_1,
         &[
@@ -511,7 +642,13 @@ pub fn sdpa_vector_splitk(
             (slot_ids_u32.buffer(), slot_ids_u32.offset()),
             (positions_u32.buffer(), positions_u32.offset()),
         ],
-        &[heads as u32, kv_heads as u32, slot_stride_w as u32, scale_bits, max_chunks as u32],
+        &[
+            heads as u32,
+            kv_heads as u32,
+            slot_stride_w as u32,
+            scale_bits,
+            max_chunks as u32,
+        ],
         7,
         shape_3d(tg_x, rows, n_z, ELEM_THREADS),
     )?;
@@ -564,7 +701,9 @@ mod tests {
         // --- GDN conv1d parity ---
         let mut gdn_qkv = arena.alloc_f32(rows * GDN_CONV_DIM).expect("qkv");
         let mut gdn_w = arena.alloc_bf16(GDN_CONV_DIM * GDN_CONV_KERNEL).expect("w");
-        let mut gdn_states = arena.alloc_f32(num_slots * GDN_CONV_STATE_LEN).expect("states");
+        let mut gdn_states = arena
+            .alloc_f32(num_slots * GDN_CONV_STATE_LEN)
+            .expect("states");
         let gdn_out = arena.alloc_f32(rows * GDN_CONV_DIM).expect("out");
         let mut slot_buf = arena.alloc_f32(rows).expect("slots");
         write_u32_slice(&mut slot_buf, &active_slots);
@@ -593,8 +732,16 @@ mod tests {
         let cache = PipelineCache::new(&ctx, KERNEL_SOURCE).expect("cache");
         let mut rec = Recorder::new(&ctx, &cache);
         rec.begin_step().expect("begin");
-        gdn_conv1d(&mut rec, &gdn_qkv, &gdn_w, &gdn_states, &gdn_out, &slot_buf, rows)
-            .expect("dispatch gdn_conv1d");
+        gdn_conv1d(
+            &mut rec,
+            &gdn_qkv,
+            &gdn_w,
+            &gdn_states,
+            &gdn_out,
+            &slot_buf,
+            rows,
+        )
+        .expect("dispatch gdn_conv1d");
         rec.commit_and_wait().expect("wait");
 
         // Verify every active slot output + untouched slot 1 state
@@ -667,10 +814,15 @@ mod tests {
         let cache = PipelineCache::new(&ctx, KERNEL_SOURCE).expect("cache");
         let mut rec = Recorder::new(&ctx, &cache);
         rec.begin_step().expect("begin");
-        kv_append(&mut rec, &k, &v, &kcache, &vcache, &slot_buf, &pos_buf, kv_heads, cap_tokens, rows)
-            .expect("kv_append");
-        sdpa_vector(&mut rec, &q, &kcache, &vcache, &out, &slot_buf, &pos_buf, heads, kv_heads, cap_tokens, scale, rows)
-            .expect("sdpa_vector");
+        kv_append(
+            &mut rec, &k, &v, &kcache, &vcache, &slot_buf, &pos_buf, kv_heads, cap_tokens, rows,
+        )
+        .expect("kv_append");
+        sdpa_vector(
+            &mut rec, &q, &kcache, &vcache, &out, &slot_buf, &pos_buf, heads, kv_heads, cap_tokens,
+            scale, rows,
+        )
+        .expect("sdpa_vector");
         rec.commit_and_wait().expect("wait");
 
         // Row 1 is slot=0, pos=0 -> only its own single token (val = 0.5) is visible!
@@ -714,7 +866,9 @@ mod tests {
         for (i, w) in gdn_w_f32.iter_mut().enumerate() {
             *w = round_bf16(((i % 11) as f32 - 5.0) * 0.07);
         }
-        let mut gdn_w = arena.alloc_bf16(GDN_CONV_DIM * GDN_CONV_KERNEL).expect("gw");
+        let mut gdn_w = arena
+            .alloc_bf16(GDN_CONV_DIM * GDN_CONV_KERNEL)
+            .expect("gw");
         gdn_w.as_bytes_mut().copy_from_slice(
             &gdn_w_f32
                 .iter()
@@ -751,10 +905,18 @@ mod tests {
         let cache = PipelineCache::new(&ctx, KERNEL_SOURCE).expect("cache");
 
         // --- One packed dispatch over all 5 rows ---
-        let mut gdn_states_packed = arena.alloc_f32(num_slots * GDN_CONV_STATE_LEN).expect("gsp");
-        gdn_states_packed.as_f32_mut().copy_from_slice(&gdn_states_init);
-        let mut ple_states_packed = arena.alloc_f32(num_slots * PLE_CONV_BUFFER_LEN).expect("psp");
-        ple_states_packed.as_f32_mut().copy_from_slice(&ple_states_init);
+        let mut gdn_states_packed = arena
+            .alloc_f32(num_slots * GDN_CONV_STATE_LEN)
+            .expect("gsp");
+        gdn_states_packed
+            .as_f32_mut()
+            .copy_from_slice(&gdn_states_init);
+        let mut ple_states_packed = arena
+            .alloc_f32(num_slots * PLE_CONV_BUFFER_LEN)
+            .expect("psp");
+        ple_states_packed
+            .as_f32_mut()
+            .copy_from_slice(&ple_states_init);
         let gdn_out = arena.alloc_f32(total_rows * GDN_CONV_DIM).expect("gout");
         let ple_conv = arena.alloc_f32(total_rows * PLE_FLAT).expect("pconv");
 
@@ -789,10 +951,18 @@ mod tests {
         rec_packed.commit_and_wait().expect("wait packed");
 
         // --- Sequential 1-token dispatches: slot 3 rows 0..3, then slot 0 rows 3..5 ---
-        let mut gdn_states_seq = arena.alloc_f32(num_slots * GDN_CONV_STATE_LEN).expect("gss");
-        gdn_states_seq.as_f32_mut().copy_from_slice(&gdn_states_init);
-        let mut ple_states_seq = arena.alloc_f32(num_slots * PLE_CONV_BUFFER_LEN).expect("pss");
-        ple_states_seq.as_f32_mut().copy_from_slice(&ple_states_init);
+        let mut gdn_states_seq = arena
+            .alloc_f32(num_slots * GDN_CONV_STATE_LEN)
+            .expect("gss");
+        gdn_states_seq
+            .as_f32_mut()
+            .copy_from_slice(&gdn_states_init);
+        let mut ple_states_seq = arena
+            .alloc_f32(num_slots * PLE_CONV_BUFFER_LEN)
+            .expect("pss");
+        ple_states_seq
+            .as_f32_mut()
+            .copy_from_slice(&ple_states_init);
 
         let mut rec_seq = Recorder::new(&ctx, &cache);
         rec_seq.begin_step().expect("begin seq");
@@ -806,18 +976,34 @@ mod tests {
                     &gdn_qkv.as_f32()[row * GDN_CONV_DIM..(row + 1) * GDN_CONV_DIM],
                 );
                 let mut normed_row = arena.alloc_f32(PLE_FLAT).expect("nrow");
-                normed_row.as_f32_mut().copy_from_slice(
-                    &ple_normed.as_f32()[row * PLE_FLAT..(row + 1) * PLE_FLAT],
-                );
+                normed_row
+                    .as_f32_mut()
+                    .copy_from_slice(&ple_normed.as_f32()[row * PLE_FLAT..(row + 1) * PLE_FLAT]);
                 let out_row = arena.alloc_f32(GDN_CONV_DIM).expect("orow");
                 let conv_row = arena.alloc_f32(PLE_FLAT).expect("crow");
                 let mut slot1 = arena.alloc_f32(1).expect("slot1");
                 write_u32_slice(&mut slot1, &[slot]);
 
-                gdn_conv1d(&mut rec_seq, &qkv_row, &gdn_w, &gdn_states_seq, &out_row, &slot1, 1)
-                    .expect("seq gdn_conv1d");
-                ple_conv1d(&mut rec_seq, &normed_row, &ple_w, &ple_states_seq, &conv_row, &slot1, 1)
-                    .expect("seq ple_conv1d");
+                gdn_conv1d(
+                    &mut rec_seq,
+                    &qkv_row,
+                    &gdn_w,
+                    &gdn_states_seq,
+                    &out_row,
+                    &slot1,
+                    1,
+                )
+                .expect("seq gdn_conv1d");
+                ple_conv1d(
+                    &mut rec_seq,
+                    &normed_row,
+                    &ple_w,
+                    &ple_states_seq,
+                    &conv_row,
+                    &slot1,
+                    1,
+                )
+                .expect("seq ple_conv1d");
                 gdn_rows.push(out_row);
                 ple_rows.push(conv_row);
             }
@@ -857,13 +1043,21 @@ mod tests {
         }
         for &slot in &active_slots {
             let s = slot as usize;
-            assert_eq!(gdn_range(gdn_p, s), gdn_range(gdn_s, s), "gdn state mismatch at slot={slot}");
+            assert_eq!(
+                gdn_range(gdn_p, s),
+                gdn_range(gdn_s, s),
+                "gdn state mismatch at slot={slot}"
+            );
             assert_ne!(
                 gdn_range(gdn_p, s),
                 gdn_range(&gdn_states_init, s),
                 "gdn slot {slot} state should have advanced"
             );
-            assert_eq!(ple_range(ple_p, s), ple_range(ple_s, s), "ple state mismatch at slot={slot}");
+            assert_eq!(
+                ple_range(ple_p, s),
+                ple_range(ple_s, s),
+                "ple state mismatch at slot={slot}"
+            );
             assert_ne!(
                 ple_range(ple_p, s),
                 ple_range(&ple_states_init, s),
@@ -874,13 +1068,28 @@ mod tests {
         // --- Inactive slots 1 and 2 completely untouched in both runs ---
         for &slot in &[1u32, 2u32] {
             let s = slot as usize;
-            assert_eq!(gdn_range(gdn_p, s), gdn_range(&gdn_states_init, s), "gdn inactive slot {slot} mutated (packed)");
-            assert_eq!(gdn_range(gdn_s, s), gdn_range(&gdn_states_init, s), "gdn inactive slot {slot} mutated (sequential)");
-            assert_eq!(ple_range(ple_p, s), ple_range(&ple_states_init, s), "ple inactive slot {slot} mutated (packed)");
-            assert_eq!(ple_range(ple_s, s), ple_range(&ple_states_init, s), "ple inactive slot {slot} mutated (sequential)");
+            assert_eq!(
+                gdn_range(gdn_p, s),
+                gdn_range(&gdn_states_init, s),
+                "gdn inactive slot {slot} mutated (packed)"
+            );
+            assert_eq!(
+                gdn_range(gdn_s, s),
+                gdn_range(&gdn_states_init, s),
+                "gdn inactive slot {slot} mutated (sequential)"
+            );
+            assert_eq!(
+                ple_range(ple_p, s),
+                ple_range(&ple_states_init, s),
+                "ple inactive slot {slot} mutated (packed)"
+            );
+            assert_eq!(
+                ple_range(ple_s, s),
+                ple_range(&ple_states_init, s),
+                "ple inactive slot {slot} mutated (sequential)"
+            );
         }
     }
-
 
     #[test]
     fn splitk_gqa_flag_parsing_defaults_on() {
@@ -906,7 +1115,9 @@ mod tests {
 
     /// Deterministic pseudo-random in [-1, 1).
     fn lcg_unit(state: &mut u64) -> f32 {
-        *state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        *state = state
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
         ((*state >> 40) as f32 / (1u64 << 24) as f32) * 2.0 - 1.0
     }
 
@@ -928,8 +1139,14 @@ mod tests {
         let mut kw = vec![0u32; words];
         let mut vw = vec![0u32; words];
         for w in 0..words {
-            let (k0, k1) = (f32_to_bf16_bits(lcg_unit(&mut st)), f32_to_bf16_bits(lcg_unit(&mut st)));
-            let (v0, v1) = (f32_to_bf16_bits(lcg_unit(&mut st)), f32_to_bf16_bits(lcg_unit(&mut st)));
+            let (k0, k1) = (
+                f32_to_bf16_bits(lcg_unit(&mut st)),
+                f32_to_bf16_bits(lcg_unit(&mut st)),
+            );
+            let (v0, v1) = (
+                f32_to_bf16_bits(lcg_unit(&mut st)),
+                f32_to_bf16_bits(lcg_unit(&mut st)),
+            );
             kw[w] = u32::from(k0) | (u32::from(k1) << 16);
             vw[w] = u32::from(v0) | (u32::from(v1) << 16);
             kf[2 * w] = bf16_bits_to_f32(u32::from(k0));
@@ -954,11 +1171,14 @@ mod tests {
             for h in 0..heads {
                 let kvh = h * kv_heads / heads;
                 let qb = (row * heads + h) * QSA_HEAD_DIM;
-                let base = |t: usize| (slot as usize * cap_tokens + t) * per_token + kvh * QSA_HEAD_DIM;
+                let base =
+                    |t: usize| (slot as usize * cap_tokens + t) * per_token + kvh * QSA_HEAD_DIM;
                 let scores: Vec<f64> = (0..visible)
                     .map(|t| {
                         let kb = base(t);
-                        let dot: f64 = (0..QSA_HEAD_DIM).map(|d| f64::from(q[qb + d]) * f64::from(kf[kb + d])).sum();
+                        let dot: f64 = (0..QSA_HEAD_DIM)
+                            .map(|d| f64::from(q[qb + d]) * f64::from(kf[kb + d]))
+                            .sum();
                         dot * f64::from(scale)
                     })
                     .collect();
@@ -966,7 +1186,9 @@ mod tests {
                 let e: Vec<f64> = scores.iter().map(|&s| (s - m).exp()).collect();
                 let l: f64 = e.iter().sum();
                 for d in 0..QSA_HEAD_DIM {
-                    let acc: f64 = (0..visible).map(|t| e[t] * f64::from(vf[base(t) + d])).sum();
+                    let acc: f64 = (0..visible)
+                        .map(|t| e[t] * f64::from(vf[base(t) + d]))
+                        .sum();
                     out[qb + d] = (acc / l) as f32;
                 }
             }
@@ -978,7 +1200,11 @@ mod tests {
     fn bf16_ulps(a: f32, b: f32) -> u32 {
         let key = |x: f32| {
             let bits = (x.to_bits() >> 16) as i32;
-            if bits & 0x8000 != 0 { -(bits & 0x7FFF) } else { bits }
+            if bits & 0x8000 != 0 {
+                -(bits & 0x7FFF)
+            } else {
+                bits
+            }
         };
         (key(a) - key(b)).unsigned_abs()
     }
@@ -1016,8 +1242,12 @@ mod tests {
         let mut vcache = arena.alloc_f32(words).expect("vcache");
         let out = arena.alloc_f32(rows * T_HEADS * QSA_HEAD_DIM).expect("out");
         let chunks = case.cap_tokens.div_ceil(QSA_SPLIT_CHUNK);
-        let part_o = arena.alloc_f32(rows * T_HEADS * chunks * QSA_HEAD_DIM).expect("part_o");
-        let part_ml = arena.alloc_f32(rows * T_HEADS * chunks * 2).expect("part_ml");
+        let part_o = arena
+            .alloc_f32(rows * T_HEADS * chunks * QSA_HEAD_DIM)
+            .expect("part_o");
+        let part_ml = arena
+            .alloc_f32(rows * T_HEADS * chunks * 2)
+            .expect("part_ml");
         let mut slot_buf = arena.alloc_f32(rows).expect("slots");
         let mut pos_buf = arena.alloc_f32(rows).expect("pos");
         write_u32_slice(&mut slot_buf, &case.slots);
@@ -1025,9 +1255,23 @@ mod tests {
         let (kf, vf) = fill_kv_cache(&mut kcache, &mut vcache, words, seed);
         // q * 8 => score std ~2.7 after scale: a peaked, non-uniform softmax.
         let mut st = seed ^ 0x9E37_79B9_7F4A_7C15;
-        let q_host: Vec<f32> = (0..rows * T_HEADS * QSA_HEAD_DIM).map(|_| lcg_unit(&mut st) * 8.0).collect();
+        let q_host: Vec<f32> = (0..rows * T_HEADS * QSA_HEAD_DIM)
+            .map(|_| lcg_unit(&mut st) * 8.0)
+            .collect();
         q.as_f32_mut().copy_from_slice(&q_host);
-        SdpaBufs { q, kcache, vcache, out, part_o, part_ml, slot_buf, pos_buf, q_host, kf, vf }
+        SdpaBufs {
+            q,
+            kcache,
+            vcache,
+            out,
+            part_o,
+            part_ml,
+            slot_buf,
+            pos_buf,
+            q_host,
+            kf,
+            vf,
+        }
     }
 
     fn run_splitk(
@@ -1038,24 +1282,59 @@ mod tests {
         scale: f32,
         gqa_fused: bool,
     ) -> Vec<f32> {
-        let max_visible = case.positions.iter().map(|&p| p as usize + 1).max().expect("rows");
+        let max_visible = case
+            .positions
+            .iter()
+            .map(|&p| p as usize + 1)
+            .max()
+            .expect("rows");
         let mut rec = Recorder::new(ctx, cache);
         rec.begin_step().expect("begin");
         sdpa_vector_splitk(
-            &mut rec, &b.q, &b.kcache, &b.vcache, &b.out, &b.part_o, &b.part_ml, &b.slot_buf, &b.pos_buf,
-            T_HEADS, T_KV_HEADS, case.cap_tokens, max_visible, scale, case.slots.len(), gqa_fused,
+            &mut rec,
+            &b.q,
+            &b.kcache,
+            &b.vcache,
+            &b.out,
+            &b.part_o,
+            &b.part_ml,
+            &b.slot_buf,
+            &b.pos_buf,
+            T_HEADS,
+            T_KV_HEADS,
+            case.cap_tokens,
+            max_visible,
+            scale,
+            case.slots.len(),
+            gqa_fused,
         )
         .expect("splitk");
         rec.commit_and_wait().expect("wait");
         b.out.as_f32().to_vec()
     }
 
-    fn run_fast(ctx: &MetalContext, cache: &PipelineCache, b: &SdpaBufs, case: &SdpaCase, scale: f32) -> Vec<f32> {
+    fn run_fast(
+        ctx: &MetalContext,
+        cache: &PipelineCache,
+        b: &SdpaBufs,
+        case: &SdpaCase,
+        scale: f32,
+    ) -> Vec<f32> {
         let mut rec = Recorder::new(ctx, cache);
         rec.begin_step().expect("begin");
         sdpa_vector(
-            &mut rec, &b.q, &b.kcache, &b.vcache, &b.out, &b.slot_buf, &b.pos_buf,
-            T_HEADS, T_KV_HEADS, case.cap_tokens, scale, case.slots.len(),
+            &mut rec,
+            &b.q,
+            &b.kcache,
+            &b.vcache,
+            &b.out,
+            &b.slot_buf,
+            &b.pos_buf,
+            T_HEADS,
+            T_KV_HEADS,
+            case.cap_tokens,
+            scale,
+            case.slots.len(),
         )
         .expect("sdpa_vector");
         rec.commit_and_wait().expect("wait");
@@ -1098,16 +1377,35 @@ mod tests {
         let fast = run_fast(&ctx, &cache, &b, &case_a, scale);
         let split = run_splitk(&ctx, &cache, &b, &case_a, scale, false);
         let split_gqa = run_splitk(&ctx, &cache, &b, &case_a, scale, true);
-        assert_eq!(split, split_gqa, "GQA-fused split-K must be bit-identical to per-head split-K (cap 2048)");
-        let max_ulps = fast.iter().zip(&split).map(|(&f, &s)| bf16_ulps(f, s)).max().unwrap_or(0);
+        assert_eq!(
+            split, split_gqa,
+            "GQA-fused split-K must be bit-identical to per-head split-K (cap 2048)"
+        );
+        let max_ulps = fast
+            .iter()
+            .zip(&split)
+            .map(|(&f, &s)| bf16_ulps(f, s))
+            .max()
+            .unwrap_or(0);
         let exact = fast.iter().zip(&split).filter(|(f, s)| f == s).count();
-        eprintln!("splitk cap2048 vs fast path: exact {exact}/{} max_ulps {max_ulps}", fast.len());
-        assert!(max_ulps <= 1, "split-K vs fast path differs by {max_ulps} bf16 ulps");
+        eprintln!(
+            "splitk cap2048 vs fast path: exact {exact}/{} max_ulps {max_ulps}",
+            fast.len()
+        );
+        assert!(
+            max_ulps <= 1,
+            "split-K vs fast path differs by {max_ulps} bf16 ulps"
+        );
         let oracle_a = sdpa_oracle(&b, &case_a, scale);
         let (rel_fast, over_fast) = compare_to_oracle(&fast, &oracle_a);
         let (rel_split, over_split) = compare_to_oracle(&split, &oracle_a);
-        eprintln!("cap2048 vs oracle: fast rel {rel_fast:.3e} (>1ulp {over_fast}), split rel {rel_split:.3e} (>1ulp {over_split})");
-        assert_eq!(over_split, 0, "split-K exceeds 1 bf16 ulp vs oracle at cap 2048");
+        eprintln!(
+            "cap2048 vs oracle: fast rel {rel_fast:.3e} (>1ulp {over_fast}), split rel {rel_split:.3e} (>1ulp {over_split})"
+        );
+        assert_eq!(
+            over_split, 0,
+            "split-K exceeds 1 bf16 ulp vs oracle at cap 2048"
+        );
 
         // (b) cap 16384, rows (6) > num_slots (2): the shape packed/spec steps use.
         let case_b = SdpaCase {
@@ -1120,7 +1418,10 @@ mod tests {
         let b = sdpa_bufs(&mut arena, &case_b, 0xB0B);
         let split = run_splitk(&ctx, &cache, &b, &case_b, scale, false);
         let split_gqa = run_splitk(&ctx, &cache, &b, &case_b, scale, true);
-        assert_eq!(split, split_gqa, "GQA-fused split-K must be bit-identical to per-head split-K (cap 16384)");
+        assert_eq!(
+            split, split_gqa,
+            "GQA-fused split-K must be bit-identical to per-head split-K (cap 16384)"
+        );
         let oracle_b = sdpa_oracle(&b, &case_b, scale);
         let (rel, over) = compare_to_oracle(&split, &oracle_b);
         eprintln!("cap16384 split vs oracle: rel {rel:.3e} (>1ulp {over})");
@@ -1131,7 +1432,11 @@ mod tests {
             let kvh = h * T_KV_HEADS / T_HEADS;
             for d in 0..QSA_HEAD_DIM {
                 let want = b.vf[case_b.cap_tokens * per_token + kvh * QSA_HEAD_DIM + d];
-                assert_eq!(split[(4 * T_HEADS + h) * QSA_HEAD_DIM + d], want, "1-key row h={h} d={d}");
+                assert_eq!(
+                    split[(4 * T_HEADS + h) * QSA_HEAD_DIM + d],
+                    want,
+                    "1-key row h={h} d={d}"
+                );
             }
         }
     }
@@ -1150,26 +1455,57 @@ mod tests {
         const ITERS: usize = 200;
         let kv_bytes = |case: &SdpaCase| -> f64 {
             // Unique K+V bytes read per call (bf16, all kv heads of each row).
-            case.positions.iter().map(|&p| (p as f64 + 1.0) * (T_KV_HEADS * QSA_HEAD_DIM * 2 * 2) as f64).sum()
+            case.positions
+                .iter()
+                .map(|&p| (p as f64 + 1.0) * (T_KV_HEADS * QSA_HEAD_DIM * 2 * 2) as f64)
+                .sum()
         };
         // variant: 0 = original fast path, 1 = split-K per head, 2 = split-K GQA-fused.
         let time = |b: &SdpaBufs, case: &SdpaCase, variant: u8| -> f64 {
-            let max_visible = case.positions.iter().map(|&p| p as usize + 1).max().expect("rows");
+            let max_visible = case
+                .positions
+                .iter()
+                .map(|&p| p as usize + 1)
+                .max()
+                .expect("rows");
             let run = |iters: usize| {
                 let mut rec = Recorder::new(&ctx, &cache);
                 rec.begin_step().expect("begin");
                 for _ in 0..iters {
                     if variant > 0 {
                         sdpa_vector_splitk(
-                            &mut rec, &b.q, &b.kcache, &b.vcache, &b.out, &b.part_o, &b.part_ml, &b.slot_buf,
-                            &b.pos_buf, T_HEADS, T_KV_HEADS, case.cap_tokens, max_visible, scale, case.slots.len(),
+                            &mut rec,
+                            &b.q,
+                            &b.kcache,
+                            &b.vcache,
+                            &b.out,
+                            &b.part_o,
+                            &b.part_ml,
+                            &b.slot_buf,
+                            &b.pos_buf,
+                            T_HEADS,
+                            T_KV_HEADS,
+                            case.cap_tokens,
+                            max_visible,
+                            scale,
+                            case.slots.len(),
                             variant == 2,
                         )
                         .expect("splitk");
                     } else {
                         sdpa_vector(
-                            &mut rec, &b.q, &b.kcache, &b.vcache, &b.out, &b.slot_buf, &b.pos_buf, T_HEADS,
-                            T_KV_HEADS, case.cap_tokens, scale, case.slots.len(),
+                            &mut rec,
+                            &b.q,
+                            &b.kcache,
+                            &b.vcache,
+                            &b.out,
+                            &b.slot_buf,
+                            &b.pos_buf,
+                            T_HEADS,
+                            T_KV_HEADS,
+                            case.cap_tokens,
+                            scale,
+                            case.slots.len(),
                         )
                         .expect("fast");
                     }
@@ -1191,11 +1527,17 @@ mod tests {
             );
         };
         for rows_per_slot in [1usize, 2] {
-            let slots: Vec<u32> = (0..4u32).flat_map(|s| std::iter::repeat_n(s, rows_per_slot)).collect();
+            let slots: Vec<u32> = (0..4u32)
+                .flat_map(|s| std::iter::repeat_n(s, rows_per_slot))
+                .collect();
             let case = SdpaCase {
                 num_slots: 4,
                 cap_tokens: QSA_MAX_KEYS,
-                positions: slots.iter().enumerate().map(|(i, _)| 2000 + (i % rows_per_slot) as u32).collect(),
+                positions: slots
+                    .iter()
+                    .enumerate()
+                    .map(|(i, _)| 2000 + (i % rows_per_slot) as u32)
+                    .collect(),
                 slots,
             };
             let mut arena = Arena::new(&ctx.device);
@@ -1209,7 +1551,11 @@ mod tests {
             let case = SdpaCase {
                 num_slots: 4,
                 cap_tokens: cap,
-                positions: slots.iter().enumerate().map(|(i, _)| pos + (i % 2) as u32).collect(),
+                positions: slots
+                    .iter()
+                    .enumerate()
+                    .map(|(i, _)| pos + (i % 2) as u32)
+                    .collect(),
                 slots,
             };
             let mut arena = Arena::new(&ctx.device);

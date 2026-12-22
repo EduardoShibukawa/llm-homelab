@@ -275,7 +275,10 @@ pub fn topk_rows(
     k: usize,
 ) -> Result<()> {
     ensure!(rows >= 1, "topk: rows deve ser >= 1");
-    ensure!((1..=MAX_TOPK).contains(&k), "topk: k={k} fora de 1..={MAX_TOPK}");
+    ensure!(
+        (1..=MAX_TOPK).contains(&k),
+        "topk: k={k} fora de 1..={MAX_TOPK}"
+    );
     let chunks = argmax_chunks(vocab);
     ensure!(
         scratch.chunks() == chunks && scratch.vocab() == vocab && scratch.k() == k,
@@ -450,8 +453,7 @@ impl TopHead {
     ) -> Result<()> {
         ensure!(rows >= 1, "{}: lm_head exige rows >= 1", LM_HEAD_BASE);
         ensure!(
-            x.elements() == rows * self.lm_head.input
-                && y.elements() == rows * self.lm_head.out,
+            x.elements() == rows * self.lm_head.input && y.elements() == rows * self.lm_head.out,
             "{}: x/y com {}/{} elementos, esperado {}/{} para rows={rows}",
             LM_HEAD_BASE,
             x.elements(),
@@ -529,12 +531,7 @@ pub struct TopOutputs {
 }
 
 impl TopOutputs {
-    pub fn new(
-        arena: &mut Arena,
-        capacity: usize,
-        hidden: usize,
-        vocab: usize,
-    ) -> Result<Self> {
+    pub fn new(arena: &mut Arena, capacity: usize, hidden: usize, vocab: usize) -> Result<Self> {
         ensure!(
             capacity >= 1 && hidden >= 1 && vocab >= 1,
             "TopOutputs: geometria degenerada"
@@ -628,7 +625,10 @@ mod tests {
             k_attn::KERNEL_QSA_QMM,
             crate::k_elem::KERNEL_MEAN_STREAMS,
         ] {
-            assert!(source.contains(kernel), "kernel {kernel} ausente do combinado");
+            assert!(
+                source.contains(kernel),
+                "kernel {kernel} ausente do combinado"
+            );
             assert_eq!(
                 source.matches(&format!("kernel void {kernel}(")).count(),
                 1,
@@ -742,8 +742,15 @@ mod tests {
             Tier::T0,
             "V4b.argmax_synthetic",
             format!("argmax [{rows}, {vocab}]"),
-            &expected_tokens.iter().map(|&t| t as f32).collect::<Vec<_>>(),
-            &tokens.as_u32().iter().map(|&t| t as f32).collect::<Vec<_>>(),
+            &expected_tokens
+                .iter()
+                .map(|&t| t as f32)
+                .collect::<Vec<_>>(),
+            &tokens
+                .as_u32()
+                .iter()
+                .map(|&t| t as f32)
+                .collect::<Vec<_>>(),
         );
         assert!(tokens_row.pass, "argmax diverge: {tokens_row:?}");
         // Compara max_val nas linhas finitas (0..3) em T0 e valida NaN nas
@@ -872,7 +879,10 @@ mod tests {
         // Linha 1: todos -1.5 -> índices 0, 1, 2, ... k-1.
         assert_eq!(expected_idxs[k..2 * k], (0..k as u32).collect::<Vec<_>>());
         // Linha 3: todos NaN -> mapeados para -inf, empatados -> índices 0, 1, ..., k-1.
-        assert_eq!(expected_idxs[3 * k..4 * k], (0..k as u32).collect::<Vec<_>>());
+        assert_eq!(
+            expected_idxs[3 * k..4 * k],
+            (0..k as u32).collect::<Vec<_>>()
+        );
         for slot in 0..k {
             assert!(expected_vals[3 * k + slot].is_infinite());
             assert!(expected_vals[3 * k + slot] < 0.0);
@@ -924,7 +934,11 @@ mod tests {
             "V4b.topk_idx_synthetic",
             format!("topk índices [{rows}, {vocab}] k={k}"),
             &expected_idxs.iter().map(|&i| i as f32).collect::<Vec<_>>(),
-            &out_idxs.as_u32().iter().map(|&i| i as f32).collect::<Vec<_>>(),
+            &out_idxs
+                .as_u32()
+                .iter()
+                .map(|&i| i as f32)
+                .collect::<Vec<_>>(),
         );
         assert!(idx_row.pass, "índice do top-k diverge: {idx_row:?}");
 

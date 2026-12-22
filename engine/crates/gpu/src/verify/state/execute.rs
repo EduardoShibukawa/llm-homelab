@@ -20,7 +20,14 @@ impl VerifyState {
         rope_cache: &[[f32; QSA_ROTARY_DIM]],
         ple_embedding_values: Option<&[f32]>,
     ) -> Result<VerifyResult> {
-        self.execute_with_logits_copy(ctx, tokens, pos0, rope_cache, ple_embedding_values, crate::verify::CopyLogits::Yes)
+        self.execute_with_logits_copy(
+            ctx,
+            tokens,
+            pos0,
+            rope_cache,
+            ple_embedding_values,
+            crate::verify::CopyLogits::Yes,
+        )
     }
 
     /// Execute one speculative verification pass, optionally skipping the
@@ -37,7 +44,14 @@ impl VerifyState {
     ) -> Result<VerifyResult> {
         let mut provide = || Ok((tokens.to_vec(), ple_embedding_values.map(<[f32]>::to_vec)));
         Ok(self
-            .execute_encode_first(ctx, tokens.len(), pos0, rope_cache, copy_logits, &mut provide)?
+            .execute_encode_first(
+                ctx,
+                tokens.len(),
+                pos0,
+                rope_cache,
+                copy_logits,
+                &mut provide,
+            )?
             .0)
     }
 
@@ -58,7 +72,15 @@ impl VerifyState {
         copy_logits: crate::verify::CopyLogits,
         inputs: &mut dyn FnMut() -> Result<(Vec<u32>, Option<Vec<f32>>)>,
     ) -> Result<(VerifyResult, Vec<u32>)> {
-        self.execute_encode_first_opts(ctx, rows, pos0, rope_cache, copy_logits, crate::verify::KeepSlot0::Yes, inputs)
+        self.execute_encode_first_opts(
+            ctx,
+            rows,
+            pos0,
+            rope_cache,
+            copy_logits,
+            crate::verify::KeepSlot0::Yes,
+            inputs,
+        )
     }
 
     /// [`Self::execute_encode_first`] with IDXj `keep_slot0`: `false` skips
@@ -237,7 +259,9 @@ impl VerifyState {
             Vec::new()
         };
         let argmax_tokens: Vec<u32> = self.top_tokens.as_bytes()[..rows * 4]
-            .as_chunks::<4>().0.iter()
+            .as_chunks::<4>()
+            .0
+            .iter()
             .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
             .collect();
         let argmax_vals = self.top_max_vals.as_f32()[..rows].to_vec();
@@ -286,7 +310,10 @@ impl VerifyState {
         rope_cache: &[[f32; QSA_ROTARY_DIM]],
         keep_slot0: crate::verify::KeepSlot0,
         last: u32,
-        draft_srcs: &[(&objc2::runtime::ProtocolObject<dyn objc2_metal::MTLBuffer>, usize)],
+        draft_srcs: &[(
+            &objc2::runtime::ProtocolObject<dyn objc2_metal::MTLBuffer>,
+            usize,
+        )],
         event: &backend::SharedEvent,
         value: u64,
         inputs: &mut dyn FnMut() -> Result<(Vec<u32>, Option<Vec<f32>>)>,
@@ -300,7 +327,10 @@ impl VerifyState {
             "verify position {pos0} + {rows} exceeds RoPE table {}",
             rope_cache.len()
         );
-        ensure!(self.has_chained_plans(), "IDXo chained verify plans were not built");
+        ensure!(
+            self.has_chained_plans(),
+            "IDXo chained verify plans were not built"
+        );
         ensure!(
             draft_srcs.len() == rows - 1,
             "chained verify needs {} draft token buffers, got {}",
@@ -443,7 +473,9 @@ impl VerifyState {
         self.last_rows = rows;
         let readback_started = Instant::now();
         let argmax_tokens: Vec<u32> = self.top_tokens.as_bytes()[..rows * 4]
-            .as_chunks::<4>().0.iter()
+            .as_chunks::<4>()
+            .0
+            .iter()
             .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
             .collect();
         let argmax_vals = self.top_max_vals.as_f32()[..rows].to_vec();
@@ -495,34 +527,35 @@ impl VerifyState {
         let total4 = GDN_CHECKPOINT_LEN / 4;
         let shape = DispatchShape::linear(total4.div_ceil(256), 256);
 
-        let in_flight = autoreleasepool(|_| -> Result<Option<backend::recorder::InFlightCommandBuffer>> {
-            let mut rec = Recorder::new_concurrent(ctx, &self.pipelines);
-            rec.set_unretained_references(true);
-            rec.begin_step()?;
-            for ((_, ckpt), state) in self.gdn_ckpts.iter().zip(gdn_states.iter()) {
-                rec.dispatch(
-                    &key,
-                    &[
-                        (ckpt.buffer(), ckpt.offset()),
-                        (state.conv.buffer(), state.conv.offset()),
-                        (state.rec.buffer(), state.rec.offset()),
-                    ],
-                    &[n_accept as u32, GDN_CHECKPOINT_LEN as u32],
-                    3,
-                    shape,
-                )?;
-            }
-            // IDXk: `defer` leaves the buffer in flight; the single queue orders
-            // it before the next trunk command buffer (caller settles host reads).
-            if defer {
-                return Ok(Some(rec.commit_in_flight()?));
-            }
-            rec.commit_and_wait()?;
-            Ok(None)
-        })?;
+        let in_flight = autoreleasepool(
+            |_| -> Result<Option<backend::recorder::InFlightCommandBuffer>> {
+                let mut rec = Recorder::new_concurrent(ctx, &self.pipelines);
+                rec.set_unretained_references(true);
+                rec.begin_step()?;
+                for ((_, ckpt), state) in self.gdn_ckpts.iter().zip(gdn_states.iter()) {
+                    rec.dispatch(
+                        &key,
+                        &[
+                            (ckpt.buffer(), ckpt.offset()),
+                            (state.conv.buffer(), state.conv.offset()),
+                            (state.rec.buffer(), state.rec.offset()),
+                        ],
+                        &[n_accept as u32, GDN_CHECKPOINT_LEN as u32],
+                        3,
+                        shape,
+                    )?;
+                }
+                // IDXk: `defer` leaves the buffer in flight; the single queue orders
+                // it before the next trunk command buffer (caller settles host reads).
+                if defer {
+                    return Ok(Some(rec.commit_in_flight()?));
+                }
+                rec.commit_and_wait()?;
+                Ok(None)
+            },
+        )?;
 
-        if let (Some(dst), Some(ckpt)) = (ple_conv_state, self.ple_conv_ckpt.as_ref())
-        {
+        if let (Some(dst), Some(ckpt)) = (ple_conv_state, self.ple_conv_ckpt.as_ref()) {
             let elems = PLE_CONV_STATE_LEN * PLE_FLAT;
             let src = &ckpt.as_f32()[n_accept * elems..(n_accept + 1) * elems];
             dst.as_f32_mut().copy_from_slice(src);
@@ -540,12 +573,17 @@ impl VerifyState {
     /// Read back the routed expert indices (`[rows * TOP_K]` per layer) from the
     /// latest `verify()` pass (used to measure `U(r)` with zero runtime overhead).
     pub fn last_routed_experts(&self) -> Result<Vec<Vec<u32>>> {
-        ensure!(self.last_rows >= MIN_VERIFY_ROWS, "no verify pass recorded yet");
+        ensure!(
+            self.last_rows >= MIN_VERIFY_ROWS,
+            "no verify pass recorded yet"
+        );
         let pairs = self.last_rows * TOP_K;
         let mut out = Vec::with_capacity(self.moe_idx_asc.len());
         for view in &self.moe_idx_asc {
             let ids: Vec<u32> = view.as_bytes()[..pairs * 4]
-                .as_chunks::<4>().0.iter()
+                .as_chunks::<4>()
+                .0
+                .iter()
                 .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
                 .collect();
             out.push(ids);
@@ -561,7 +599,10 @@ impl VerifyState {
         pos0: usize,
         reps: usize,
     ) -> Result<(f64, Vec<(String, usize, f64)>)> {
-        ensure!((MIN_VERIFY_ROWS..=MAX_VERIFY_ROWS).contains(&rows), "bad rows {rows}");
+        ensure!(
+            (MIN_VERIFY_ROWS..=MAX_VERIFY_ROWS).contains(&rows),
+            "bad rows {rows}"
+        );
         let plan_idx = rows - MIN_VERIFY_ROWS;
         let two_pass = pos0 + rows >= k_attn::SDPA_2PASS_MIN_KEYS;
         let plan = if two_pass {

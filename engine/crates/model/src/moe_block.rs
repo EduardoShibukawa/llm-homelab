@@ -18,12 +18,12 @@
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result, bail};
 use loader::Pack;
 
-use crate::precision::{round_bf16, rp, Precision};
 use crate::mlx_emu::emu;
 use crate::mlx_emu::qk::{self, QMat};
+use crate::precision::{Precision, round_bf16, rp};
 use crate::qlinear::QLinear;
 
 /// Grupo de quantização do trunk MoE (4-bit experts e 8-bit roteador/shared, todos g64).
@@ -247,12 +247,8 @@ impl<'a> MoeLinear<'a> {
     ) -> Vec<f32> {
         if precision == Precision::Bf16Emu {
             match &self.matrix {
-                MoeMat::Group64(matrix) => {
-                    qk::gather(matrix, x, rows, total_pairs, NUM_EXPERTS)
-                }
-                MoeMat::Grouped(matrix) => {
-                    matrix.gather(x, rows, total_pairs, NUM_EXPERTS)
-                }
+                MoeMat::Group64(matrix) => qk::gather(matrix, x, rows, total_pairs, NUM_EXPERTS),
+                MoeMat::Grouped(matrix) => matrix.gather(x, rows, total_pairs, NUM_EXPERTS),
             }
         } else {
             self.base.forward(x, rows)
@@ -583,27 +579,12 @@ impl<'a> MoeWeights<'a> {
         }
         let pack = self.pack;
         for (expert, members) in by_expert {
-            let gate = expert_linear(
-                pack,
-                &self.expert_gate_base,
-                expert,
-                self.expert_group_size,
-            )
-            .with_context(|| format!("expert {expert} gate"))?;
-            let up = expert_linear(
-                pack,
-                &self.expert_up_base,
-                expert,
-                self.expert_group_size,
-            )
-            .with_context(|| format!("expert {expert} up"))?;
-            let down = expert_linear(
-                pack,
-                &self.expert_down_base,
-                expert,
-                self.expert_group_size,
-            )
-            .with_context(|| format!("expert {expert} down"))?;
+            let gate = expert_linear(pack, &self.expert_gate_base, expert, self.expert_group_size)
+                .with_context(|| format!("expert {expert} gate"))?;
+            let up = expert_linear(pack, &self.expert_up_base, expert, self.expert_group_size)
+                .with_context(|| format!("expert {expert} up"))?;
+            let down = expert_linear(pack, &self.expert_down_base, expert, self.expert_group_size)
+                .with_context(|| format!("expert {expert} down"))?;
             let batch_rows = members.len();
             let mut batch = vec![0.0f32; batch_rows * HIDDEN];
             for (local, &(row, _, _)) in members.iter().enumerate() {

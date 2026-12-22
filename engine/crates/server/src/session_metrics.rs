@@ -110,9 +110,7 @@ impl SessionState {
             last_error: self.last_error.clone(),
             last_started_at_unix_ms: self.last_started_at_unix_ms,
             last_updated_at_unix_ms: self.last_updated_at_unix_ms,
-            ms_since_last_token: self
-                .last_token_at
-                .map(|t| t.elapsed().as_millis() as u64),
+            ms_since_last_token: self.last_token_at.map(|t| t.elapsed().as_millis() as u64),
         }
     }
 }

@@ -494,12 +494,7 @@ fn mtp_output_gate_key() -> PipelineKey {
     PipelineKey::new(KERNEL_MTP_OUTPUT_GATE)
 }
 
-fn mtp_project_qsa(
-    rec: &mut Recorder<'_>,
-    mat: &Qmat,
-    x: &BufView,
-    y: &BufView,
-) -> Result<()> {
+fn mtp_project_qsa(rec: &mut Recorder<'_>, mat: &Qmat, x: &BufView, y: &BufView) -> Result<()> {
     if mat.bits == 4 && mat.is_fast() {
         ensure!(
             mat.input.is_multiple_of(mat.group_size) && mat.group_size.is_multiple_of(16),
@@ -532,12 +527,7 @@ fn mtp_project_qsa(
     project(rec, mat, x, y, 1)
 }
 
-fn mtp_qmv_q8(
-    rec: &mut Recorder<'_>,
-    mat: &Qmat,
-    x: &BufView,
-    y: &BufView,
-) -> Result<()> {
+fn mtp_qmv_q8(rec: &mut Recorder<'_>, mat: &Qmat, x: &BufView, y: &BufView) -> Result<()> {
     if mat.bits == 8 && mat.is_fast() {
         ensure!(
             mat.input.is_multiple_of(mat.group_size) && mat.group_size.is_multiple_of(8),
@@ -976,13 +966,19 @@ impl MtpHead {
 
         let qsa = MtpQsa::open(&ctx, &gpu_pack, DEFAULT_KV_CAP).context("open MTP QSA")?;
         let attn_base = format!("{MTP_LAYER_PREFIX}.attn_hyper_connection");
-        let attn_hc = if gpu_pack.tensor(&format!("{attn_base}.hc_norm.weight")).is_some() {
+        let attn_hc = if gpu_pack
+            .tensor(&format!("{attn_base}.hc_norm.weight"))
+            .is_some()
+        {
             Some(HcBlock::open(&gpu_pack, &attn_base, true)?)
         } else {
             None
         };
         let mlp_base = format!("{MTP_LAYER_PREFIX}.mlp_hyper_connection");
-        let mlp_hc = if gpu_pack.tensor(&format!("{mlp_base}.hc_norm.weight")).is_some() {
+        let mlp_hc = if gpu_pack
+            .tensor(&format!("{mlp_base}.hc_norm.weight"))
+            .is_some()
+        {
             Some(HcBlock::open(&gpu_pack, &mlp_base, true)?)
         } else {
             None
@@ -994,7 +990,10 @@ impl MtpHead {
             MTP_DENSE_GROUP_SIZE,
         )?;
         let moe_workspace = moe.workspace(&mut arena, TOP_K)?;
-        let mixer = if gpu_pack.tensor(&format!("{MTP_MIXER_PREFIX}.hc_norm.weight")).is_some() {
+        let mixer = if gpu_pack
+            .tensor(&format!("{MTP_MIXER_PREFIX}.hc_norm.weight"))
+            .is_some()
+        {
             Some(HcBlock::open(&gpu_pack, MTP_MIXER_PREFIX, false)?)
         } else {
             None
@@ -1214,12 +1213,7 @@ impl MtpHead {
         } else {
             &self.hyper
         };
-        mtp_qmv_q8(
-            &mut rec,
-            &self.lm_head,
-            lm_in,
-            &self.logits,
-        )?;
+        mtp_qmv_q8(&mut rec, &self.lm_head, lm_in, &self.logits)?;
         let (stats, gpu_seconds) = finish_recorder(rec)?;
         self.last_stats = stats;
         self.last_gpu_seconds = gpu_seconds;

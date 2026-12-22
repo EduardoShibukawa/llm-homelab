@@ -92,8 +92,7 @@ impl BufView {
 
     pub fn as_f32(&self) -> &[f32] {
         assert_eq!(
-            self.element_size,
-            4,
+            self.element_size, 4,
             "as_f32 needs an f32 view (got {} B elements)",
             self.element_size
         );
@@ -104,8 +103,7 @@ impl BufView {
 
     pub fn as_f32_mut(&mut self) -> &mut [f32] {
         assert_eq!(
-            self.element_size,
-            4,
+            self.element_size, 4,
             "as_f32_mut needs an f32 view (got {} B elements)",
             self.element_size
         );
@@ -168,7 +166,8 @@ impl BufView {
         assert_eq!(self.element_size, 2, "fill_bf16 needs a bf16 view");
         let data = self.contents() as *mut u16;
         // SAFETY: pointer/len come from a live buffer mapping validated at allocation/load time.
-        let out = unsafe { std::slice::from_raw_parts_mut(data.add(self.offset / 2), self.elements) };
+        let out =
+            unsafe { std::slice::from_raw_parts_mut(data.add(self.offset / 2), self.elements) };
         for (slot, value) in out.iter_mut().zip(values) {
             *slot = crate::harness::bf16_bits(*value);
         }

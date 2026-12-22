@@ -29,7 +29,10 @@ impl DiskTierConfig {
     /// to parse, leaving the cold tier disabled.
     pub fn from_env() -> Option<Self> {
         let dir = std::env::var("LLMH_PREFIX_DISK_DIR").ok()?;
-        let max_mb: u64 = std::env::var("LLMH_PREFIX_DISK_MAX_MB").ok()?.parse().ok()?;
+        let max_mb: u64 = std::env::var("LLMH_PREFIX_DISK_MAX_MB")
+            .ok()?
+            .parse()
+            .ok()?;
         Some(Self {
             dir: PathBuf::from(dir),
             max_bytes: max_mb.saturating_mul(1024 * 1024),
@@ -219,7 +222,7 @@ impl DiskTierStore {
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicU64, Ordering};
-    use std::time::{UNIX_EPOCH};
+    use std::time::UNIX_EPOCH;
 
     fn temp_dir(name: &str) -> PathBuf {
         static COUNTER: AtomicU64 = AtomicU64::new(0);

@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use anyhow::Result;
 use harness_io::npy::read_npy_f32;
 use loader::Pack;
-use model::mlx_emu::dense::{dense_kernel, matmul, DenseMat};
+use model::mlx_emu::dense::{DenseMat, dense_kernel, matmul};
 use model::mlx_emu::emu;
 use model::precision::round_bf16;
 
@@ -66,18 +66,30 @@ fn hc_stages_against_mlx() -> Result<()> {
                 let down = DenseMat::from_pack(&pack, &format!("{base}.input_mix_weight_down"))?;
                 let up = DenseMat::from_pack(&pack, &format!("{base}.input_mix_weight_up"))?;
                 let inj = DenseMat::from_pack(&pack, &format!("{base}.block_inject_weight"))?;
-                println!("  kernels: down {:?} up {:?} inject {:?}",
-                    dense_kernel(rows, 256, 8192), dense_kernel(rows, 8192, 256), dense_kernel(rows, 4, 8192));
+                println!(
+                    "  kernels: down {:?} up {:?} inject {:?}",
+                    dense_kernel(rows, 256, 8192),
+                    dense_kernel(rows, 8192, 256),
+                    dense_kernel(rows, 4, 8192)
+                );
                 report("down matmul", &load("down")?, &matmul(&down, &normed, rows));
                 let div: Vec<f32> = load("down")?.iter().map(|v| round_bf16(v / 4.0)).collect();
                 report("div 4", &load("div")?, &div);
                 let silu: Vec<f32> = load("div")?.iter().map(|&v| emu::silu_bf16(v)).collect();
                 report("silu", &load("silu")?, &silu);
-                report("up matmul", &load("up")?, &matmul(&up, &load("silu")?, rows));
+                report(
+                    "up matmul",
+                    &load("up")?,
+                    &matmul(&up, &load("silu")?, rows),
+                );
                 let sig: Vec<f32> = load("up")?.iter().map(|&v| emu::sigmoid_bf16(v)).collect();
                 report("sigmoid", &load("sig")?, &sig);
                 let s = load("sig")?;
-                let prod: Vec<f32> = s.iter().zip(&normed).map(|(a, b)| round_bf16(a * b)).collect();
+                let prod: Vec<f32> = s
+                    .iter()
+                    .zip(&normed)
+                    .map(|(a, b)| round_bf16(a * b))
+                    .collect();
                 report("prod", &load("prod")?, &prod);
                 let p = load("prod")?;
                 let mut mean = Vec::new();
@@ -85,8 +97,15 @@ fn hc_stages_against_mlx() -> Result<()> {
                     mean.extend(emu::mean_streams(row, 4, 2048));
                 }
                 report("mean", &load("mean")?, &mean);
-                report("inject logits", &load("logits")?, &matmul(&inj, &normed, rows));
-                let l4: Vec<f32> = load("logits")?.iter().map(|v| round_bf16(v / 4.0)).collect();
+                report(
+                    "inject logits",
+                    &load("logits")?,
+                    &matmul(&inj, &normed, rows),
+                );
+                let l4: Vec<f32> = load("logits")?
+                    .iter()
+                    .map(|v| round_bf16(v / 4.0))
+                    .collect();
                 report("logits/4", &load("lg4")?, &l4);
                 let ls: Vec<f32> = load("lg4")?.iter().map(|&v| emu::sigmoid_bf16(v)).collect();
                 report("sigmoid(l/4)", &load("lsig")?, &ls);

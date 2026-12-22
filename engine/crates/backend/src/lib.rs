@@ -11,7 +11,7 @@ pub use caps::{DeviceCaps, DeviceFamily, PreferredKvDtype};
 pub use metal::{DispatchShape, MetalContext, Pipeline};
 pub use nocopy::{BufferHandle, MACOS_PAGE_SIZE, NoCopyRegion, page_size};
 pub use pipeline::{ConstValue, PipelineCache, PipelineKey};
-pub use recorder::{SharedEvent, Recorder, RecorderStats};
+pub use recorder::{Recorder, RecorderStats, SharedEvent};
 
 pub fn scaffold_ready() -> bool {
     true

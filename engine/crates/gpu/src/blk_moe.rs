@@ -216,16 +216,28 @@ impl MoeBlock {
             (gate, up)
         } else {
             // HF fused gate_up_proj: [E, 2*INTERMEDIATE, HIDDEN]
-            let fused = GatherMat::open(pack, &format!("{prefix}.experts.gate_up_proj"), expert_group_size)
-                .with_context(|| format!("{prefix}: HF fused experts.gate_up_proj"))?;
+            let fused = GatherMat::open(
+                pack,
+                &format!("{prefix}.experts.gate_up_proj"),
+                expert_group_size,
+            )
+            .with_context(|| format!("{prefix}: HF fused experts.gate_up_proj"))?;
             ensure!(
                 fused.out == INTERMEDIATE * 2 && fused.input == HIDDEN,
                 "{prefix}: fused gate_up_proj shape inesperado {}x{} (esperado {}x{})",
-                fused.out, fused.input, INTERMEDIATE * 2, HIDDEN
+                fused.out,
+                fused.input,
+                INTERMEDIATE * 2,
+                HIDDEN
             );
-            fused.split_gate_up().with_context(|| format!("{prefix}: split gate_up_proj"))?
+            fused
+                .split_gate_up()
+                .with_context(|| format!("{prefix}: split gate_up_proj"))?
         };
-        let expert_down = if pack.tensor(&format!("{prefix}.switch_mlp.down_proj.weight")).is_some() {
+        let expert_down = if pack
+            .tensor(&format!("{prefix}.switch_mlp.down_proj.weight"))
+            .is_some()
+        {
             open_gather!(
                 pack,
                 &format!("{prefix}.switch_mlp.down_proj"),

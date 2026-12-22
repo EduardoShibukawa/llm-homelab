@@ -15,7 +15,9 @@ type BlitCopy<'a> = (
 
 fn slice_f32(view: &BufView, start: usize, elements: usize) -> Result<BufView> {
     ensure!(
-        start.checked_add(elements).is_some_and(|end| end <= view.elements()),
+        start
+            .checked_add(elements)
+            .is_some_and(|end| end <= view.elements()),
         "batch slice out of bounds: {start} + {elements} > {}",
         view.elements()
     );
@@ -35,7 +37,10 @@ fn fill_u32(view: &mut BufView, vals: &[u32]) -> Result<()> {
 
 fn fill_rope_tables(view: &mut BufView, positions: &[u32]) -> Result<()> {
     let half = QSA_ROTARY_DIM / 2;
-    ensure!(view.elements() >= positions.len() * QSA_ROTARY_DIM, "rope table overflow");
+    ensure!(
+        view.elements() >= positions.len() * QSA_ROTARY_DIM,
+        "rope table overflow"
+    );
     let out = view.as_f32_mut();
     for (row, &pos) in positions.iter().enumerate() {
         let base = row * QSA_ROTARY_DIM;
@@ -122,8 +127,10 @@ impl BatchEngine {
         let mut layers = Vec::with_capacity(num_layers);
         for layer in 0..num_layers {
             let base = format!("language_model.model.layers.{layer}");
-            let attn_hc = VerifyHcWeights::open(gpu_pack, &format!("{base}.attn_hyper_connection"), true)?;
-            let mlp_hc = VerifyHcWeights::open(gpu_pack, &format!("{base}.mlp_hyper_connection"), true)?;
+            let attn_hc =
+                VerifyHcWeights::open(gpu_pack, &format!("{base}.attn_hyper_connection"), true)?;
+            let mlp_hc =
+                VerifyHcWeights::open(gpu_pack, &format!("{base}.mlp_hyper_connection"), true)?;
             let is_gdn = gpu_pack
                 .tensor(&format!("{base}.linear_attn.in_proj_qkv.weight"))
                 .is_some();
@@ -392,13 +399,17 @@ impl BatchEngine {
         // engine's preallocated snapshot buffers across waves (zero heap
         // allocation after the first wave).
         if self.spec_snap_pool.len() < rows {
-            self.spec_snap_pool.resize_with(rows, SlotStateSnapshot::empty);
+            self.spec_snap_pool
+                .resize_with(rows, SlotStateSnapshot::empty);
         }
         let mut saved: Vec<Option<usize>> = Vec::with_capacity(rows);
         let mut snap_idx = 0usize;
         for i in 0..rows {
             if drafts[i].len() < max_draft || !drafts[i].is_empty() {
-                pool.snapshot_slot_state_into(slot_ids[i] as usize, &mut self.spec_snap_pool[snap_idx])?;
+                pool.snapshot_slot_state_into(
+                    slot_ids[i] as usize,
+                    &mut self.spec_snap_pool[snap_idx],
+                )?;
                 saved.push(Some(snap_idx));
                 snap_idx += 1;
             } else {
@@ -413,7 +424,10 @@ impl BatchEngine {
                     if step_idx == 0 {
                         last_tokens[i]
                     } else {
-                        drafts[i].get(step_idx - 1).copied().unwrap_or(last_tokens[i])
+                        drafts[i]
+                            .get(step_idx - 1)
+                            .copied()
+                            .unwrap_or(last_tokens[i])
                     }
                 })
                 .collect();
@@ -432,7 +446,9 @@ impl BatchEngine {
         // fully accepted full-length draft with rollback == 0 stays advanced.
         for (i, outcome) in outcomes.iter().enumerate() {
             let ran_dummy = drafts[i].len() < max_draft;
-            if (ran_dummy || outcome.rollback > 0) && let Some(idx) = saved[i] {
+            if (ran_dummy || outcome.rollback > 0)
+                && let Some(idx) = saved[i]
+            {
                 pool.restore_slot_state(&self.spec_snap_pool[idx])?;
             }
         }
@@ -519,7 +535,8 @@ impl BatchEngine {
         // the tiny scalar state (position + ple_history) is captured on CPU.
         pool.ensure_spec_backup(&self.ctx)?;
         let backup = pool.spec_backup.as_ref().expect("spec backup ensured");
-        let mut draft_scalars: Vec<Option<(u32, [i64; PLE_CONTEXT_LEN])>> = Vec::with_capacity(rows);
+        let mut draft_scalars: Vec<Option<(u32, [i64; PLE_CONTEXT_LEN])>> =
+            Vec::with_capacity(rows);
         let mut snapshot_copies: Vec<BlitCopy<'_>> = Vec::new();
         for i in 0..rows {
             if drafts[i].is_empty() {
@@ -546,7 +563,9 @@ impl BatchEngine {
                     GDN_REC_STATE_LEN * 4,
                 ));
             }
-            if let (Some((_, view)), Some(backup_ple)) = (pool.ple_layer.as_ref(), backup.ple_conv.as_ref()) {
+            if let (Some((_, view)), Some(backup_ple)) =
+                (pool.ple_layer.as_ref(), backup.ple_conv.as_ref())
+            {
                 snapshot_copies.push((
                     view.buffer(),
                     view.offset() + slot * PLE_CONV_BUFFER_LEN * 4,
@@ -628,7 +647,9 @@ impl BatchEngine {
                         GDN_REC_STATE_LEN * 4,
                     ));
                 }
-                if let (Some((_, view)), Some(backup_ple)) = (pool.ple_layer.as_ref(), backup.ple_conv.as_ref()) {
+                if let (Some((_, view)), Some(backup_ple)) =
+                    (pool.ple_layer.as_ref(), backup.ple_conv.as_ref())
+                {
                     restore_copies.push((
                         &**backup_ple,
                         slot * PLE_CONV_BUFFER_LEN * 4,
@@ -677,13 +698,18 @@ impl BatchEngine {
     ) -> Result<()> {
         let rows = slot_ids.len();
         ensure!(
-            rows == token_ids.len() && (MIN_BATCH_DECODE_ROWS..=MAX_BATCH_DECODE_ROWS).contains(&rows),
+            rows == token_ids.len()
+                && (MIN_BATCH_DECODE_ROWS..=MAX_BATCH_DECODE_ROWS).contains(&rows),
             "BatchEngine::step: rows {rows} must be in {MIN_BATCH_DECODE_ROWS}..={MAX_BATCH_DECODE_ROWS}"
         );
         let mut positions = Vec::with_capacity(rows);
         for &s in slot_ids {
             let si = s as usize;
-            ensure!(si < pool.num_slots, "slot {s} out of range {}", pool.num_slots);
+            ensure!(
+                si < pool.num_slots,
+                "slot {s} out of range {}",
+                pool.num_slots
+            );
             let pos = pool.positions[si];
             ensure!(
                 (pos as usize) < pool.cap_tokens,
@@ -759,7 +785,12 @@ impl BatchEngine {
         if pool.ple_layer.is_some() {
             let dst = &mut self.ws.ple_emb.as_f32_mut()[..rows * PLE_EMBED_DIM];
             if let Some(src) = ple_embeds {
-                ensure!(src.len() == rows * PLE_EMBED_DIM, "ple_embeds len {} != {}", src.len(), rows * PLE_EMBED_DIM);
+                ensure!(
+                    src.len() == rows * PLE_EMBED_DIM,
+                    "ple_embeds len {} != {}",
+                    src.len(),
+                    rows * PLE_EMBED_DIM
+                );
                 dst.copy_from_slice(src);
             } else {
                 dst.fill(0.0);
@@ -866,17 +897,63 @@ impl BatchEngine {
 
         for (layer_idx, lw) in self.layers.iter().enumerate() {
             // 1. Optional PLE
-            if let (Some(ple_w), Some((ple_lid, ple_states))) = (lw.ple.as_ref(), pool.ple_layer.as_ref()) {
+            if let (Some(ple_w), Some((ple_lid, ple_states))) =
+                (lw.ple.as_ref(), pool.ple_layer.as_ref())
+            {
                 if *ple_lid == layer_idx {
-                    dispatch_dense_gemv_bn1(&mut rec, &ple_w.key_proj, &ple_emb_v, &ple_key_v, rows)?;
-                    dispatch_dense_gemv_bn1(&mut rec, &ple_w.value_proj, &ple_emb_v, &ple_val_v, rows)?;
-                    k_elem::grouped_rms_norm(&mut rec, &ple_key_v, &ple_w.norm_key, &ple_kn_v, PLE_HIDDEN, blk_ple::RMS_EPS)?;
-                    k_elem::grouped_rms_norm(&mut rec, &hyper_v, &ple_w.norm_query, &ple_qn_v, PLE_HIDDEN, blk_ple::RMS_EPS)?;
+                    dispatch_dense_gemv_bn1(
+                        &mut rec,
+                        &ple_w.key_proj,
+                        &ple_emb_v,
+                        &ple_key_v,
+                        rows,
+                    )?;
+                    dispatch_dense_gemv_bn1(
+                        &mut rec,
+                        &ple_w.value_proj,
+                        &ple_emb_v,
+                        &ple_val_v,
+                        rows,
+                    )?;
+                    k_elem::grouped_rms_norm(
+                        &mut rec,
+                        &ple_key_v,
+                        &ple_w.norm_key,
+                        &ple_kn_v,
+                        PLE_HIDDEN,
+                        blk_ple::RMS_EPS,
+                    )?;
+                    k_elem::grouped_rms_norm(
+                        &mut rec,
+                        &hyper_v,
+                        &ple_w.norm_query,
+                        &ple_qn_v,
+                        PLE_HIDDEN,
+                        blk_ple::RMS_EPS,
+                    )?;
                     // Verify's `blk_ple::gate` expects single-row slices (`PLE_HIDDEN` for value).
-                    blk_ple::gate(&mut rec, &ple_kn_v, &ple_qn_v, &ple_val_v, &ple_gated_v, &ple_gates_v)?;
-                    k_elem::grouped_rms_norm(&mut rec, &ple_gated_v, &ple_w.norm_conv, &ple_norm_v, PLE_HIDDEN, blk_ple::RMS_EPS)?;
+                    blk_ple::gate(
+                        &mut rec,
+                        &ple_kn_v,
+                        &ple_qn_v,
+                        &ple_val_v,
+                        &ple_gated_v,
+                        &ple_gates_v,
+                    )?;
+                    k_elem::grouped_rms_norm(
+                        &mut rec,
+                        &ple_gated_v,
+                        &ple_w.norm_conv,
+                        &ple_norm_v,
+                        PLE_HIDDEN,
+                        blk_ple::RMS_EPS,
+                    )?;
                     let conv_w_view = gpu_tensor_as_bufview(&ple_w.conv_weight);
-                    match (active_slots_v.as_ref(), row_starts_v.as_ref(), row_lens_v.as_ref()) {
+                    match (
+                        active_slots_v.as_ref(),
+                        row_starts_v.as_ref(),
+                        row_lens_v.as_ref(),
+                    ) {
                         (Some(a_v), Some(s_v), Some(l_v)) => {
                             batch_slots::ple_conv1d_packed(
                                 &mut rec,
@@ -892,7 +969,15 @@ impl BatchEngine {
                             )?;
                         }
                         _ => {
-                            batch_slots::ple_conv1d(&mut rec, &ple_norm_v, &conv_w_view, ple_states, &ple_conv_v, &slots_v, rows)?;
+                            batch_slots::ple_conv1d(
+                                &mut rec,
+                                &ple_norm_v,
+                                &conv_w_view,
+                                ple_states,
+                                &ple_conv_v,
+                                &slots_v,
+                                rows,
+                            )?;
                         }
                     }
                     k_elem::silu(&mut rec, &ple_conv_v, &ple_act_v)?;
@@ -924,7 +1009,11 @@ impl BatchEngine {
                 dispatch_qmv_wide(&mut rec, &gw.in_proj_b, &hc_mixed_v, &gdn_b_v, rows)?;
                 dispatch_qmv_wide(&mut rec, &gw.in_proj_a, &hc_mixed_v, &gdn_a_v, rows)?;
                 let conv_w_view = gpu_tensor_as_bufview(&gw.conv_weight);
-                match (active_slots_v.as_ref(), row_starts_v.as_ref(), row_lens_v.as_ref()) {
+                match (
+                    active_slots_v.as_ref(),
+                    row_starts_v.as_ref(),
+                    row_lens_v.as_ref(),
+                ) {
                     (Some(a_v), Some(s_v), Some(l_v)) => {
                         batch_slots::gdn_conv1d_packed(
                             &mut rec,
@@ -940,14 +1029,44 @@ impl BatchEngine {
                         )?;
                     }
                     _ => {
-                        batch_slots::gdn_conv1d(&mut rec, &gdn_qkv_v, &conv_w_view, &pool.gdn_conv[gidx], &gdn_conv_v, &slots_v, rows)?;
+                        batch_slots::gdn_conv1d(
+                            &mut rec,
+                            &gdn_qkv_v,
+                            &conv_w_view,
+                            &pool.gdn_conv[gidx],
+                            &gdn_conv_v,
+                            &slots_v,
+                            rows,
+                        )?;
                     }
                 }
                 k_elem::silu(&mut rec, &gdn_conv_v, &gdn_act_v)?;
-                blk_gdn::l2norm_precise(&mut rec, &gdn_act_v, &gdn_q_l2_v, &gdn_q_v, &gdn_k_v, &gdn_v_v, rows)?;
-                k_gdn::gates(&mut rec, &gdn_a_v, &gdn_b_v, &gw.a_log, &gw.dt_bias, &gdn_g_v, &gdn_beta_v, &gdn_aplus_v, &gdn_sp_v)?;
+                blk_gdn::l2norm_precise(
+                    &mut rec,
+                    &gdn_act_v,
+                    &gdn_q_l2_v,
+                    &gdn_q_v,
+                    &gdn_k_v,
+                    &gdn_v_v,
+                    rows,
+                )?;
+                k_gdn::gates(
+                    &mut rec,
+                    &gdn_a_v,
+                    &gdn_b_v,
+                    &gw.a_log,
+                    &gw.dt_bias,
+                    &gdn_g_v,
+                    &gdn_beta_v,
+                    &gdn_aplus_v,
+                    &gdn_sp_v,
+                )?;
                 blk_gdn::compute_g_precise(&mut rec, &gdn_sp_v, &gw.a_log, &gdn_g_v)?;
-                match (active_slots_v.as_ref(), row_starts_v.as_ref(), row_lens_v.as_ref()) {
+                match (
+                    active_slots_v.as_ref(),
+                    row_starts_v.as_ref(),
+                    row_lens_v.as_ref(),
+                ) {
                     (Some(a_v), Some(s_v), Some(l_v)) => {
                         batch_slots::gdn_recurrence_packed(
                             &mut rec,
@@ -966,7 +1085,18 @@ impl BatchEngine {
                         )?;
                     }
                     _ => {
-                        batch_slots::gdn_recurrence(&mut rec, &gdn_q_v, &gdn_k_v, &gdn_v_v, &gdn_g_v, &gdn_beta_v, &pool.gdn_rec[gidx], &gdn_y_v, &slots_v, rows)?;
+                        batch_slots::gdn_recurrence(
+                            &mut rec,
+                            &gdn_q_v,
+                            &gdn_k_v,
+                            &gdn_v_v,
+                            &gdn_g_v,
+                            &gdn_beta_v,
+                            &pool.gdn_rec[gidx],
+                            &gdn_y_v,
+                            &slots_v,
+                            rows,
+                        )?;
                     }
                 }
                 rec.dispatch(
@@ -988,8 +1118,24 @@ impl BatchEngine {
                 dispatch_qmv_wide(&mut rec, &qw.k_proj, &hc_mixed_v, &qsa_kr_v, rows)?;
                 dispatch_qmv_wide(&mut rec, &qw.v_proj, &hc_mixed_v, &qsa_v_v, rows)?;
                 k_attn::split_q_gate(&mut rec, &qsa_qp_v, &qsa_qr_v, &qsa_gate_v, QSA_HEADS)?;
-                k_attn::norm_rope_partial(&mut rec, &qsa_qr_v, &qw.q_norm, &qsa_qpost_v, &rope_v, QSA_HEADS, RMS_NORM_EPS)?;
-                k_attn::norm_rope_partial(&mut rec, &qsa_kr_v, &qw.k_norm, &qsa_kpost_v, &rope_v, QSA_KV_HEADS, RMS_NORM_EPS)?;
+                k_attn::norm_rope_partial(
+                    &mut rec,
+                    &qsa_qr_v,
+                    &qw.q_norm,
+                    &qsa_qpost_v,
+                    &rope_v,
+                    QSA_HEADS,
+                    RMS_NORM_EPS,
+                )?;
+                k_attn::norm_rope_partial(
+                    &mut rec,
+                    &qsa_kr_v,
+                    &qw.k_norm,
+                    &qsa_kpost_v,
+                    &rope_v,
+                    QSA_KV_HEADS,
+                    RMS_NORM_EPS,
+                )?;
                 batch_slots::kv_append(
                     &mut rec,
                     &qsa_kpost_v,
@@ -1076,7 +1222,11 @@ impl BatchEngine {
                 {
                     // Split-K (flash-decoding): caps > 2048, or <= 2048 with
                     // LLMH_BATCH_SPLITK_SMALL=1 (partials allocated by the pool).
-                    let max_visible = positions_exp.iter().map(|&p| p as usize + 1).max().unwrap_or(1);
+                    let max_visible = positions_exp
+                        .iter()
+                        .map(|&p| p as usize + 1)
+                        .max()
+                        .unwrap_or(1);
                     batch_slots::sdpa_vector_splitk(
                         &mut rec,
                         &qsa_qpost_v,
@@ -1117,7 +1267,16 @@ impl BatchEngine {
             }
 
             // 4. Attention HC write
-            blk_hc::hc_write(&mut rec, &hyper_v, &block_out_v, &hc_inj_v, &hyper_v, PLE_FLAT, GDN_HIDDEN, HC_STREAMS)?;
+            blk_hc::hc_write(
+                &mut rec,
+                &hyper_v,
+                &block_out_v,
+                &hc_inj_v,
+                &hyper_v,
+                PLE_FLAT,
+                GDN_HIDDEN,
+                HC_STREAMS,
+            )?;
 
             // 5. MLP HC read
             dispatch_hc_read(
@@ -1164,11 +1323,24 @@ impl BatchEngine {
                     (self.ws.moe_uniq.buffer(), self.ws.moe_uniq.offset()),
                     (moe_hid_v.buffer(), moe_hid_v.offset()),
                 ],
-                &[MOE_HIDDEN as u32, MOE_INTERMEDIATE as u32, mw.expert_gate.group_size as u32, TOP_K as u32],
+                &[
+                    MOE_HIDDEN as u32,
+                    MOE_INTERMEDIATE as u32,
+                    mw.expert_gate.group_size as u32,
+                    TOP_K as u32,
+                ],
                 9,
                 DispatchShape {
-                    threadgroups: MTLSize { width: pairs, height: MOE_INTERMEDIATE.div_ceil(4), depth: 1 },
-                    threads_per_threadgroup: MTLSize { width: 64, height: 1, depth: 1 },
+                    threadgroups: MTLSize {
+                        width: pairs,
+                        height: MOE_INTERMEDIATE.div_ceil(4),
+                        depth: 1,
+                    },
+                    threads_per_threadgroup: MTLSize {
+                        width: 64,
+                        height: 1,
+                        depth: 1,
+                    },
                 },
             )?;
             rec.dispatch(
@@ -1181,11 +1353,23 @@ impl BatchEngine {
                     (self.ws.moe_uniq.buffer(), self.ws.moe_uniq.offset()),
                     (moe_eout_v.buffer(), moe_eout_v.offset()),
                 ],
-                &[MOE_INTERMEDIATE as u32, MOE_HIDDEN as u32, mw.expert_down.group_size as u32],
+                &[
+                    MOE_INTERMEDIATE as u32,
+                    MOE_HIDDEN as u32,
+                    mw.expert_down.group_size as u32,
+                ],
                 6,
                 DispatchShape {
-                    threadgroups: MTLSize { width: pairs, height: MOE_HIDDEN.div_ceil(8), depth: 1 },
-                    threads_per_threadgroup: MTLSize { width: 64, height: 1, depth: 1 },
+                    threadgroups: MTLSize {
+                        width: pairs,
+                        height: MOE_HIDDEN.div_ceil(8),
+                        depth: 1,
+                    },
+                    threads_per_threadgroup: MTLSize {
+                        width: 64,
+                        height: 1,
+                        depth: 1,
+                    },
                 },
             )?;
             let shared_kernel = match rows {
@@ -1216,17 +1400,38 @@ impl BatchEngine {
                     (mw.shared_up.weight.buffer(), mw.shared_up.weight.offset),
                     (mw.shared_up.scales.buffer(), mw.shared_up.scales.offset),
                     (mw.shared_up.biases.buffer(), mw.shared_up.biases.offset),
-                    (mw.shared_switch.weight.buffer(), mw.shared_switch.weight.offset),
-                    (mw.shared_switch.scales.buffer(), mw.shared_switch.scales.offset),
-                    (mw.shared_switch.biases.buffer(), mw.shared_switch.biases.offset),
+                    (
+                        mw.shared_switch.weight.buffer(),
+                        mw.shared_switch.weight.offset,
+                    ),
+                    (
+                        mw.shared_switch.scales.buffer(),
+                        mw.shared_switch.scales.offset,
+                    ),
+                    (
+                        mw.shared_switch.biases.buffer(),
+                        mw.shared_switch.biases.offset,
+                    ),
                     (moe_shid_v.buffer(), moe_shid_v.offset()),
                     (moe_sgain_v.buffer(), moe_sgain_v.offset()),
                 ],
-                &[MOE_HIDDEN as u32, MOE_INTERMEDIATE as u32, mw.shared_gate.group_size as u32],
+                &[
+                    MOE_HIDDEN as u32,
+                    MOE_INTERMEDIATE as u32,
+                    mw.shared_gate.group_size as u32,
+                ],
                 12,
                 DispatchShape {
-                    threadgroups: MTLSize { width: 1, height: MOE_INTERMEDIATE.div_ceil(4) + 1, depth: 1 },
-                    threads_per_threadgroup: MTLSize { width: 64, height: 1, depth: 1 },
+                    threadgroups: MTLSize {
+                        width: 1,
+                        height: MOE_INTERMEDIATE.div_ceil(4) + 1,
+                        depth: 1,
+                    },
+                    threads_per_threadgroup: MTLSize {
+                        width: 64,
+                        height: 1,
+                        depth: 1,
+                    },
                 },
             )?;
             dispatch_qmv_wide(&mut rec, &mw.shared_down, &moe_shid_v, &moe_sout_v, rows)?;
@@ -1242,13 +1447,30 @@ impl BatchEngine {
                 &[TOP_K as u32, MOE_HIDDEN as u32],
                 5,
                 DispatchShape {
-                    threadgroups: MTLSize { width: MOE_HIDDEN.div_ceil(256), height: rows, depth: 1 },
-                    threads_per_threadgroup: MTLSize { width: 256, height: 1, depth: 1 },
+                    threadgroups: MTLSize {
+                        width: MOE_HIDDEN.div_ceil(256),
+                        height: rows,
+                        depth: 1,
+                    },
+                    threads_per_threadgroup: MTLSize {
+                        width: 256,
+                        height: 1,
+                        depth: 1,
+                    },
                 },
             )?;
 
             // 7. MLP HC write
-            blk_hc::hc_write(&mut rec, &hyper_v, &block_out_v, &hc_inj_v, &hyper_v, PLE_FLAT, GDN_HIDDEN, HC_STREAMS)?;
+            blk_hc::hc_write(
+                &mut rec,
+                &hyper_v,
+                &block_out_v,
+                &hc_inj_v,
+                &hyper_v,
+                PLE_FLAT,
+                GDN_HIDDEN,
+                HC_STREAMS,
+            )?;
         }
 
         // 8. Top head: mixer + wide lm_head + argmax
@@ -1266,7 +1488,15 @@ impl BatchEngine {
             rows,
         )?;
         dispatch_qmv_wide(&mut rec, &self.lm_head, &top_mixed_v, &top_logits_v, rows)?;
-        blk_top::argmax(&mut rec, &top_logits_v, &self.ws.top_argmax, &top_tok_v, &top_max_v, self.vocab, rows)?;
+        blk_top::argmax(
+            &mut rec,
+            &top_logits_v,
+            &self.ws.top_argmax,
+            &top_tok_v,
+            &top_max_v,
+            self.vocab,
+            rows,
+        )?;
 
         rec.commit_and_wait()?;
 

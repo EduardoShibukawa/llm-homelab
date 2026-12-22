@@ -98,6 +98,12 @@ can check the numbers without re-running on GPU. Names, pinning and what must st
 
 ---
 
+### 2.7 Formatting
+
+Run `cd engine && cargo fmt --all` before every commit. CI (`engine-linux`) runs `cargo fmt --check` with the
+rustfmt from `engine/rust-toolchain.toml` and fails on any unformatted file; `mise run fmt:check` (also the first
+step of `mise run verify`) runs the same check locally.
+
 ## 3. Commit & report conventions
 
 - Everything in git and on GitHub is English: code, docs, commits, PR titles and bodies, reviews, PR artifacts.
