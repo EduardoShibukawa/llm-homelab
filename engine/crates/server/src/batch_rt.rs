@@ -5,8 +5,10 @@
 //! `crate::detok`, `crate::prefix_cache`, tipos internos de `crate::engine_thread`.
 //! Testes: coberto pelos testes do servidor e `cargo test --release -p server --lib`.
 
+use std::collections::VecDeque;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, mpsc};
+use std::time::Instant;
 
 use anyhow::{Result, anyhow};
 use model::sampler::Sampler;
@@ -58,6 +60,183 @@ impl PrefillBudget {
             remaining_tokens.min(self.chunk_tokens)
         }
     }
+}
+
+/// Decode-wave steps between chunk advances of an interleaved admission
+/// (`LLMH_BATCH_ADMISSION_STRIDE`, default 4, clamped to [1, 64]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct AdmissionScheduler {
+    stride: usize,
+    steps_since_chunk: usize,
+}
+
+impl AdmissionScheduler {
+    pub(crate) fn new(stride: usize) -> Self {
+        Self { stride: stride.clamp(1, 64), steps_since_chunk: 0 }
+    }
+
+    /// `None` when the budget is blocking (`chunk_tokens == 0`): the wave
+    /// keeps the legacy single-shot blocking admission path.
+    pub(crate) fn from_budget(budget: PrefillBudget) -> Option<Self> {
+        budget.is_interleaved().then(|| Self::new(admission_stride()))
+    }
+
+    /// Call once per completed decode wave step; returns `true` every
+    /// `stride`-th step (the step that advances one prefill chunk).
+    pub(crate) fn on_decode_step(&mut self) -> bool {
+        self.steps_since_chunk += 1;
+        if self.steps_since_chunk >= self.stride {
+            self.steps_since_chunk = 0;
+            true
+        } else {
+            false
+        }
+    }
+}
+
+fn admission_stride() -> usize {
+    std::env::var("LLMH_BATCH_ADMISSION_STRIDE")
+        .ok()
+        .and_then(|s| s.trim().parse::<usize>().ok())
+        .filter(|&n| n > 0)
+        .unwrap_or(4)
+        .clamp(1, 64)
+}
+
+/// Pure chunk slicing for one pending admission (GPU-free, unit-testable).
+/// `chunk_tokens == 0` yields the whole prompt in a single slice (legacy
+/// blocking behaviour); otherwise the next `chunk_tokens`-sized window.
+fn next_prefill_slice(
+    budget: PrefillBudget,
+    prompt_len: usize,
+    prefilled: usize,
+) -> Option<(usize, usize)> {
+    if prefilled >= prompt_len {
+        return None;
+    }
+    let end = prefilled + budget.next_chunk(prompt_len - prefilled);
+    Some((prefilled, end))
+}
+
+fn p95_ms(samples: &[f64]) -> f64 {
+    if samples.is_empty() {
+        return -1.0;
+    }
+    let mut sorted: Vec<f64> = samples.to_vec();
+    sorted.sort_by(f64::total_cmp);
+    // ceil(0.95 * n) - 1, integer-safe.
+    let idx = ((sorted.len() * 95 + 99) / 100).saturating_sub(1).min(sorted.len() - 1);
+    sorted[idx]
+}
+
+/// A text job waiting for chunked (interleaved) admission. Holds a slot
+/// reserved from the free pool while its prompt prefill advances one chunk
+/// per `stride` decode steps instead of blocking the wave.
+pub(crate) struct PendingAdmission {
+    slot: u32,
+    job: Option<EngineJob>,
+    prefilled: usize,
+    arrived: Instant,
+}
+
+impl PendingAdmission {
+    fn new(slot: u32, job: EngineJob) -> Self {
+        Self { slot, job: Some(job), prefilled: 0, arrived: Instant::now() }
+    }
+
+    fn is_complete(&self) -> bool {
+        self.job
+            .as_ref()
+            .is_none_or(|job| self.prefilled >= job.request.prompt_ids.len())
+    }
+}
+
+/// Result of advancing one chunk of a [`PendingAdmission`].
+pub(crate) enum PendingAdvance {
+    /// Chunk applied; the job is still mid-prefill.
+    Partial,
+    /// Prefill finished; ready for snapshot import + first-token sampling.
+    Complete(CompletedAdmission),
+}
+
+pub(crate) struct CompletedAdmission {
+    slot: u32,
+    job: EngineJob,
+    logits: Vec<f32>,
+    arrived: Instant,
+}
+
+/// Applies the next prefill chunk of `pending` on the trunk (first chunk
+/// resets via `prefill`, later chunks extend via `prefill_continue`). The
+/// trunk KV is independent from the batch decode pool, so this runs between
+/// decode steps without corrupting in-flight slots. Returns
+/// [`PendingAdvance::Complete`] once the whole prompt is prefilled.
+///
+/// Interleaved admission bypasses the prefix cache (cached_tokens = 0): the
+/// chunked path trades cache reuse for decode non-blocking. Speculative MTP
+/// history is re-seeded by `prefill_continue` and rebuilt during decode.
+fn advance_pending_admission(
+    engine: &mut EngineSlot,
+    pending: &mut PendingAdmission,
+    budget: PrefillBudget,
+) -> Result<PendingAdvance> {
+    let prompt_len = pending
+        .job
+        .as_ref()
+        .ok_or_else(|| anyhow!("advance_pending_admission: job already taken"))?
+        .request
+        .prompt_ids
+        .len();
+    let Some((start, end)) =
+        next_prefill_slice(budget, prompt_len, pending.prefilled)
+    else {
+        return Ok(PendingAdvance::Partial);
+    };
+    let chunk = {
+        let job = pending.job.as_ref().expect("checked above");
+        &job.request.prompt_ids[start..end]
+    };
+    let logits = if pending.prefilled == 0 {
+        match engine {
+            EngineSlot::Plain(lm) => lm.prefill(chunk)?,
+            EngineSlot::Spec(spec) => spec.prefill(chunk)?,
+        }
+    } else {
+        match engine {
+            EngineSlot::Plain(lm) => lm.prefill_continue(chunk)?,
+            EngineSlot::Spec(spec) => spec.prefill_continue(chunk)?,
+        }
+    };
+    pending.prefilled = end;
+    if !pending.is_complete() {
+        return Ok(PendingAdvance::Partial);
+    }
+    let Some(job) = pending.job.take() else {
+        return Ok(PendingAdvance::Partial);
+    };
+    Ok(PendingAdvance::Complete(CompletedAdmission {
+        slot: pending.slot,
+        arrived: pending.arrived,
+        job,
+        logits,
+    }))
+}
+
+fn log_admit_telemetry(
+    mode: &str,
+    slot: u32,
+    prompt_tokens: usize,
+    arrived: Instant,
+    step_times: &[f64],
+) {
+    eprintln!(
+        "batch_rt: admit ttft_admit_ms={:.1} tpot_p95_ms={:.1} prompt_tokens={} slot={} mode={}",
+        arrived.elapsed().as_secs_f64() * 1000.0,
+        p95_ms(step_times),
+        prompt_tokens,
+        slot,
+        mode
+    );
 }
 
 pub(crate) fn batch_decode_enabled() -> bool {
@@ -184,6 +363,19 @@ pub(crate) fn admit_batch_slot(
             return None;
         }
     };
+    finalize_batch_admission(engine, slot, job, logits, cached_tokens)
+}
+
+/// Post-prefill tail of admission shared by the blocking and the
+/// interleaved (chunked) paths: snapshot import into the batch slot, spec
+/// state re-seed, sampler/detok setup and first-token sampling.
+fn finalize_batch_admission(
+    engine: &mut EngineSlot,
+    slot: u32,
+    job: EngineJob,
+    logits: Vec<f32>,
+    cached_tokens: usize,
+) -> Option<ActiveBatchSlot> {
     let cached_tokens = cached_tokens.min(job.request.prompt_ids.len());
     let snap = match engine {
         EngineSlot::Plain(lm) => lm.take_full_prefix_snapshot(),
@@ -275,20 +467,28 @@ pub(crate) fn run_batch_wave(
     prefix_cache: &mut PrefixCache,
 ) {
     let budget = PrefillBudget::from_env();
-    if budget.is_interleaved() {
+    let interleaved = budget.is_interleaved();
+    let mut scheduler = AdmissionScheduler::from_budget(budget);
+    if interleaved {
         eprintln!(
-            "batch_rt: prefill_budget={} interleaved admission enabled (IP1; chunk state machine lands in IP2) probe_chunk_1024={}",
+            "batch_rt: prefill_budget={} interleaved admission enabled stride={} (IP2 chunked admission)",
             budget.chunk_tokens,
-            budget.next_chunk(1024)
+            admission_stride()
         );
     }
 
     let mut free_slots: Vec<u32> = (0..MAX_BATCH_SLOTS as u32).rev().collect();
     let mut active: Vec<ActiveBatchSlot> = Vec::with_capacity(MAX_BATCH_SLOTS);
+    // Interleaved admissions waiting for their turn to advance a chunk.
+    let mut pending: VecDeque<PendingAdmission> = VecDeque::new();
     let wave_started = std::time::Instant::now();
     let mut total_batch_steps = 0usize;
     let mut total_batch_toks = 0usize;
+    // Per-step decode latencies (ms) feeding `tpot_p95_ms` admission telemetry.
+    let mut step_times: Vec<f64> = Vec::new();
 
+    // Initial jobs predate the wave (no decode peers yet): keep the legacy
+    // blocking admission so the wave always starts with a populated batch.
     for job in initial_jobs {
         if let Some(slot_id) = free_slots.pop() {
             if let Some(slot_state) =
@@ -306,9 +506,9 @@ pub(crate) fn run_batch_wave(
         }
     }
 
-    eprintln!("batch_rt: wave_start active={}", active.len());
+    eprintln!("batch_rt: wave_start active={} interleaved={}", active.len(), interleaved);
 
-    while !active.is_empty() {
+    while !active.is_empty() || (interleaved && !pending.is_empty()) {
         // Continuously admit waiting text jobs into any free slots.
         while !free_slots.is_empty() {
             match receiver.try_recv() {
@@ -321,6 +521,17 @@ pub(crate) fn run_batch_wave(
                         continue;
                     }
                     let slot_id = free_slots.pop().expect("non-empty");
+                    let within_cap = next.request.prompt_ids.len()
+                        + next.request.max_tokens
+                        <= batch_cap;
+                    if interleaved && within_cap {
+                        // Chunked admission: reserve the slot now, advance
+                        // the prompt one chunk per `stride` decode steps.
+                        pending.push_back(PendingAdmission::new(slot_id, next));
+                        continue;
+                    }
+                    let arrived = Instant::now();
+                    let slots_decoding = !active.is_empty();
                     if let Some(slot_state) =
                         admit_batch_slot(engine, slot_id, next, prefix_cache, batch_cap)
                     {
@@ -328,6 +539,15 @@ pub(crate) fn run_batch_wave(
                             finish_batch_slot(slot_state);
                             free_slots.push(slot_id);
                         } else {
+                            if slots_decoding {
+                                log_admit_telemetry(
+                                    "blocking",
+                                    slot_id,
+                                    slot_state.job.request.prompt_ids.len(),
+                                    arrived,
+                                    &step_times,
+                                );
+                            }
                             active.push(slot_state);
                         }
                     } else {
@@ -338,8 +558,11 @@ pub(crate) fn run_batch_wave(
             }
         }
 
-        if active.len() == 1 {
+        if active.len() == 1 && pending.is_empty() {
             // Drain final remaining slot using single-slot decode on trunk.
+            // Skipped while a chunked admission is in flight: the trunk is
+            // needed for its prefill chunks, so the lone slot keeps decoding
+            // through the batch pool path below.
             let mut s = active.pop().expect("len==1");
             if let Some(snap) = engine.batch_export_snapshot(s.slot as usize) {
                 let restore_res = match engine {
@@ -381,6 +604,60 @@ pub(crate) fn run_batch_wave(
             break;
         }
 
+        if active.is_empty() {
+            // No decode peers left: finish the pending admission(s) chunk by
+            // chunk back-to-back instead of dropping them on the floor.
+            loop {
+                if pending.is_empty() {
+                    break;
+                }
+                let outcome = {
+                    let p = pending.front_mut().expect("non-empty");
+                    advance_pending_admission(engine, p, budget)
+                };
+                match outcome {
+                    Ok(PendingAdvance::Partial) => continue,
+                    Ok(PendingAdvance::Complete(completed)) => {
+                        pending.pop_front();
+                        let prompt_tokens = completed.job.request.prompt_ids.len();
+                        match finalize_batch_admission(
+                            engine,
+                            completed.slot,
+                            completed.job,
+                            completed.logits,
+                            0,
+                        ) {
+                            Some(s) => {
+                                log_admit_telemetry(
+                                    "interleaved",
+                                    completed.slot,
+                                    prompt_tokens,
+                                    completed.arrived,
+                                    &step_times,
+                                );
+                                if s.done {
+                                    finish_batch_slot(s);
+                                    free_slots.push(completed.slot);
+                                } else {
+                                    active.push(s);
+                                }
+                            }
+                            None => free_slots.push(completed.slot),
+                        }
+                    }
+                    Err(e) => {
+                        let msg = e.to_string();
+                        let p = pending.pop_front().expect("non-empty");
+                        if let Some(job) = p.job {
+                            let _ = job.events.blocking_send(EngineEvent::Error(msg));
+                        }
+                        free_slots.push(p.slot);
+                    }
+                }
+            }
+            continue;
+        }
+
         let slot_ids: Vec<u32> = active.iter().map(|s| s.slot).collect();
         let token_ids: Vec<u32> = active.iter().map(|s| s.last_token).collect();
         let all_greedy = active.iter().all(|s| s.greedy);
@@ -390,6 +667,7 @@ pub(crate) fn run_batch_wave(
         // than one token per slot). Default (flag unset or `0`) keeps the
         // exact existing `batch_step_argmax` / `batch_step_logits` path with
         // 1 token per slot.
+        let step_t0 = Instant::now();
         let next_waves: Result<Vec<Vec<u32>>> =
             if all_greedy && gpu::batch_spec::batch_spec_packed_enabled() {
                 engine.batch_step_spec_verify(&slot_ids, &token_ids, 2)
@@ -413,6 +691,9 @@ pub(crate) fn run_batch_wave(
                             .collect()
                     })
             };
+        if step_times.len() < 4096 {
+            step_times.push(step_t0.elapsed().as_secs_f64() * 1000.0);
+        }
 
         let next_waves = match next_waves {
             Ok(t) => t,
@@ -454,6 +735,58 @@ pub(crate) fn run_batch_wave(
             }
         }
         active = remaining;
+
+        // IP2: advance ONE chunk of the head pending admission every
+        // `stride` decode steps (alternated with decode), instead of a
+        // blocking full prefill. `chunk_tokens == 0` leaves `scheduler` as
+        // `None` and this branch never runs (legacy behaviour intact).
+        if let Some(sched) = scheduler.as_mut() {
+            if sched.on_decode_step() && !pending.is_empty() {
+                let outcome = {
+                    let p = pending.front_mut().expect("non-empty");
+                    advance_pending_admission(engine, p, budget)
+                };
+                match outcome {
+                    Ok(PendingAdvance::Partial) => {}
+                    Ok(PendingAdvance::Complete(completed)) => {
+                        pending.pop_front();
+                            let prompt_tokens = completed.job.request.prompt_ids.len();
+                            match finalize_batch_admission(
+                                engine,
+                                completed.slot,
+                                completed.job,
+                                completed.logits,
+                                0,
+                            ) {
+                                Some(s) => {
+                                    log_admit_telemetry(
+                                        "interleaved",
+                                        completed.slot,
+                                        prompt_tokens,
+                                        completed.arrived,
+                                        &step_times,
+                                    );
+                                    if s.done {
+                                        finish_batch_slot(s);
+                                        free_slots.push(completed.slot);
+                                    } else {
+                                        active.push(s);
+                                    }
+                                }
+                                None => free_slots.push(completed.slot),
+                            }
+                        }
+                    Err(e) => {
+                        let msg = e.to_string();
+                        let p = pending.pop_front().expect("non-empty");
+                        if let Some(job) = p.job {
+                            let _ = job.events.blocking_send(EngineEvent::Error(msg));
+                        }
+                        free_slots.push(p.slot);
+                    }
+                }
+            }
+        }
     }
 
     let wall_ms = wave_started.elapsed().as_secs_f64() * 1000.0;
@@ -464,7 +797,7 @@ pub(crate) fn run_batch_wave(
 
 #[cfg(test)]
 mod tests {
-    use super::PrefillBudget;
+    use super::{AdmissionScheduler, PrefillBudget, next_prefill_slice, p95_ms};
 
     #[test]
     fn prefill_budget_defaults_to_blocking_zero() {
@@ -495,5 +828,76 @@ mod tests {
         assert_eq!(b.next_chunk(0), 0);
         let blocking = PrefillBudget { chunk_tokens: 0 };
         assert_eq!(blocking.next_chunk(1000), 1000);
+    }
+
+    #[test]
+    fn blocking_budget_keeps_scheduler_disabled() {
+        // `LLMH_BATCH_PREFILL_CHUNK=0` (default) must keep the legacy
+        // single-shot blocking admission: no scheduler, one full slice.
+        let blocking = PrefillBudget::parse(Some("0"));
+        assert!(AdmissionScheduler::from_budget(blocking).is_none());
+        assert_eq!(next_prefill_slice(blocking, 69_000, 0), Some((0, 69_000)));
+        assert_eq!(next_prefill_slice(blocking, 69_000, 69_000), None);
+    }
+
+    #[test]
+    fn interleaved_budget_advances_one_chunk_per_wave_step() {
+        // Simulates the wave loop: one decode step per iteration, one chunk
+        // advanced per `stride` steps. A 1000-token prompt with 256-token
+        // chunks and stride 1 finishes in exactly 4 steps (ceil(1000/256)).
+        let budget = PrefillBudget { chunk_tokens: 256 };
+        let mut sched = AdmissionScheduler::new(1);
+        let mut prefilled = 0usize;
+        let mut chunks = 0usize;
+        for _ in 0..16 {
+            if !sched.on_decode_step() {
+                continue;
+            }
+            let Some((_, end)) = next_prefill_slice(budget, 1000, prefilled) else {
+                break;
+            };
+            prefilled = end;
+            chunks += 1;
+        }
+        assert_eq!(chunks, 4);
+        assert_eq!(prefilled, 1000);
+        assert_eq!(next_prefill_slice(budget, 1000, 1000), None);
+    }
+
+    #[test]
+    fn interleaved_scheduler_gates_chunks_by_stride() {
+        // With stride 4, only every 4th decode step advances a chunk.
+        let mut sched = AdmissionScheduler::new(4);
+        let mut advances = 0;
+        for _ in 0..12 {
+            if sched.on_decode_step() {
+                advances += 1;
+            }
+        }
+        assert_eq!(advances, 3);
+        // Stride is clamped to a sane range.
+        assert_eq!(AdmissionScheduler::new(0).stride, 1);
+        assert_eq!(AdmissionScheduler::new(10_000).stride, 64);
+    }
+
+    #[test]
+    fn interleaved_slice_bounds_are_monotonic_and_bounded() {
+        // Chunked slices tile the prompt exactly, last chunk may be short.
+        let budget = PrefillBudget { chunk_tokens: 64 };
+        let mut prefilled = 0usize;
+        let mut bounds = Vec::new();
+        while let Some((start, end)) = next_prefill_slice(budget, 200, prefilled) {
+            bounds.push((start, end));
+            prefilled = end;
+        }
+        assert_eq!(bounds, vec![(0, 64), (64, 128), (128, 192), (192, 200)]);
+    }
+
+    #[test]
+    fn p95_picks_the_95th_percentile_sample() {
+        assert_eq!(p95_ms(&[]), -1.0);
+        let samples: Vec<f64> = (1..=100).map(|v| v as f64).collect();
+        assert_eq!(p95_ms(&samples), 95.0);
+        assert_eq!(p95_ms(&[5.0]), 5.0);
     }
 }
