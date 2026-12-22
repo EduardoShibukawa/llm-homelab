@@ -114,11 +114,15 @@ Actionable work breakdown, verification steps, and task prerequisites.
 
 ---
 
+### 6b. Work queue
+- [../intents/README.md](../intents/README.md) — the repo's work queue: INTENT, SPEC and DRAFT aligned with the owner; only a SPEC the owner approved runs (format and executor in agent-harness).
+
+---
+
 ### 7. Reviews, Audits & Model Validations
 Rigorous validation gates, peer review cycles, and factual verification records.
 
 #### PR Review Rubric
-- [../intents/README.md](../intents/README.md) — Fila de trabalho: INTENT, SPEC e DRAFT alinhados com o owner; só SPEC aprovada por ele roda (formato e executor no agent-harness).
 - [review/RUBRIC.md](review/RUBRIC.md) — Rubrica v2 da auditoria diária e da revisão de PR, com a referência de cada critério; registros por PR em `reviews/AAAA-MM-DD-pr-<n>.md`.
 
 #### Engine Plan Validation Cycles (Opus & Validators)
