@@ -4,7 +4,7 @@ id: LH-I001-S03
 intent: LH-I001
 milestone: M2b
 title: "Prefix cache inside the KV budget, sharing pages instead of copying them"
-state: aligned         # draft | aligned | approved | running | blocked | done | dropped
+state: judging         # draft | questions | judging | aligned | approved | running | blocked | done | dropped
 priority: 1
 depends_on: [LH-I001-S02]
 needs_mac: true
