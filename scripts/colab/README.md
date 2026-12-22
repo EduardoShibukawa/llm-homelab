@@ -8,9 +8,40 @@ conta grátis basta) e devolve um relatório JSON. Plano completo em
 |---|---|---|
 | `validate_cuda.ipynb` | Colab, aberto direto do GitHub | lê o token dos Secrets do Colab, baixa o script e roda tudo; **não precisa do Mac** |
 | `validate_cuda.py` | dentro do runtime | confere GPU e NVRTC, pega o código (clone do GitHub ou `.tgz` enviado), instala o Rust do `rust-toolchain.toml`, roda `cargo test -p cuda --features cuda` e grava o relatório |
-| `run.sh` | Mac (ou qualquer máquina com o Colab CLI) | alternativa por linha de comando: cria o runtime, envia o código, roda, baixa o relatório e para o runtime |
+| `run.sh` | Mac, à mão ou pelo workflow `cuda (Colab T4)` | cria o runtime pelo Colab CLI, envia o código, roda, baixa o relatório e para o runtime |
+| `../../.github/workflows/cuda-colab.yml` | runner self-hosted do Mac | chama o `run.sh` quando o PR recebe o label `cuda-colab` ou por *Run workflow* |
 
-## Uso pelo próprio Colab (recomendado)
+## Pelo runner do Mac, sem clicar no Colab
+
+O workflow `cuda (Colab T4)` roda no runner self-hosted do Mac
+([setup do runner](../../docs/ci-self-hosted-runner.md)) e chama o `run.sh`. Não usa a
+GPU do Mac. Só roda sob pedido: label `cuda-colab` no PR (tirar e pôr de novo
+repete) ou *Actions → cuda (Colab T4) → Run workflow*.
+
+Configuração no Mac, uma vez, no mesmo usuário que roda o serviço do runner:
+
+1. Instale o CLI: `uv tool install google-colab-cli` (o `uv` vem por `brew install uv`).
+2. Faça o login: rode `colab usage` e aceite o OAuth no navegador com a conta Google
+   do Colab. Se o CLI pedir o arquivo `~/.colab-cli-oauth-config.json` em vez de abrir
+   o navegador, use o login do gcloud:
+
+   ```bash
+   gcloud auth application-default login \
+     --scopes=openid,https://www.googleapis.com/auth/cloud-platform,https://www.googleapis.com/auth/userinfo.email,https://www.googleapis.com/auth/colaboratory
+   ```
+
+   e crie no GitHub a *variable* (não secret) `LLMH_COLAB_AUTH` = `adc` em
+   *Settings → Secrets and variables → Actions → Variables*.
+3. Teste à mão: `scripts/colab/run.sh`. É esse teste que confirma se a conta grátis
+   recebe T4 pelo CLI.
+4. Se o job disser que não achou o `colab`, acrescente `~/.local/bin` no arquivo `.path`
+   da pasta do runner e reinicie o serviço (`./svc.sh stop` e `./svc.sh start`).
+
+A credencial fica só no Mac. A saída do CLI passa por um filtro que troca e-mails e o
+caminho da home por marcadores antes de chegar ao log do job, e o relatório vai para a
+pasta temporária do runner e para o resumo do job, não para o git.
+
+## Pelo próprio Colab, com Run all
 
 O Colab abre notebooks de repositórios privados pela aba **GitHub** de
 *File → Open notebook* (marque "Include private repos" e autorize o GitHub).
@@ -31,7 +62,7 @@ O Colab grátis não agenda execuções sozinho: agendamento é do Colab Enterpr
 pago no Google Cloud ([docs](https://docs.cloud.google.com/colab/docs/schedule-notebook-run)).
 Então alguém precisa apertar *Run all*.
 
-## Uso pelo Colab CLI oficial
+## Pelo Colab CLI, à mão
 
 Uma vez, no Mac:
 
