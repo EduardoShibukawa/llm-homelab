@@ -160,6 +160,7 @@ Empirical measurement reports, benchmarking protocols, and raw telemetry dataset
 - [benchmarks/2026-12-10-decode-preliminar.md](benchmarks/2026-12-10-decode-preliminar.md) — Medição preliminar v2 com servidor quente
 - [benchmarks/2026-12-10-effort-check.md](benchmarks/2026-12-10-effort-check.md) — Validação de propagação e mapeamento de `--thinking` effort
 - [benchmarks/2026-12-10-ninfer-revisao-viabilidade.md](benchmarks/2026-12-10-ninfer-revisao-viabilidade.md) — Análise de viabilidade do `ninfer` como braço de referência alternativo
+- [benchmarks/2026-12-22-qwen4-t4-references-and-research.md](benchmarks/2026-12-22-qwen4-t4-references-and-research.md) — Qwen4 on a free Colab T4: published numbers, reference engines and research (input to LH-I002)
 
 #### Raw Execution Telemetry (JSON)
 - [benchmarks/decode_bench_20261210T094156Z_referencia-mtplx.json](benchmarks/decode_bench_20261210T094156Z_referencia-mtplx.json)

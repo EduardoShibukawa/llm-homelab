@@ -3,7 +3,7 @@ kind: intent
 id: LH-I002
 title: "Qwen4-35B-A3B on the free Colab T4, as optimized as we can make it"
 state: active          # open | aligning | active | done | dropped
-priority: 2            # proposed; question 5
+priority: 2            # owner, question 5
 requested_at: 2026-12-22
 source: "owner chat, 2026-12-22 (cmsg_01UxSukBWj4nVfUtqr2oC2zETS9B4vskp86a7BPUmGRZq7, cmsg_01UxSukBWj4nVfUtqr2oC2zEE2K3bPgxrYvP5E99xVncgw, cmsg_01UxSukBWj4nVfUtqr2oC2zEAkWq5hxXb66NVmEstJiWTg, cmsg_01UxSukBWj4nVfUtqr2oC2zEMW7G6g9oLo3BT3LAQzHPHU, cmsg_01UxSukBWj4nVfUtqr2oC2zEADMGVUTKrNhXJvfHZj5y5E)"
 milestones:            # only group SPECs, for progress summaries
@@ -50,7 +50,7 @@ second backend that keeps the engine honest about its design.
 
 - **CUDA backend started.** C0 (Linux build, #8) is on `main`; C2 (crate `cuda`, NVRTC, the
   4-bit GEMV at 0 ULP on a real T4, the `cuda (Colab T4)` workflow that the Mac runner uses
-  to drive the official Colab CLI) is PR #10. Plan:
+  to drive the official Colab CLI) merged in #10 (2026-12-22). Plan:
   [CUDA spec](../../docs/specs/2026-12-22-cuda-backend-colab-validation-spec.md).
 - **That spec says the full model does not fit the free T4** (§1, §3.4) and puts end-to-end
   decode on a ≥ 24 GB paid GPU (C5, C6). This INTENT replaces that: the research shows two
@@ -105,9 +105,9 @@ second backend that keeps the engine honest about its design.
 | Gate | Command or job | Where | Limit |
 |---|---|---|---|
 | Box probe | `cuda (Colab T4)`, `job=probe` | Colab via Mac runner | all fields measured |
-| References R1 (Strata), R2 (llama.cpp) | `cuda (Colab T4)`, `job=ref` | Colab via Mac runner | 3 reps, spread ≤ 5% |
+| References R1 (Strata), R2 (llama.cpp) | `cuda (Colab T4)`, `job=ref-strata`, `job=ref-llamacpp` | Colab via Mac runner | 3 reps, spread ≤ 5% |
 | Kernel and block parity | `cuda (Colab T4)`, `job=parity` | Colab via Mac runner | T0/T1/T2 tiers vs the CPU oracle |
-| Quality | perplexity + top-1 agreement (S05 defines the job) | Colab + Mac runner | ≥ R1 |
+| Quality | perplexity + top-1 agreement (S05 defines the job) | Colab + Mac runner | perplexity ≤ R2; top-1 agreement ≥ R1 and R2 where measured |
 | Speed A/B | `cuda (Colab T4)`, `job=bench`, A and B alternated in one session | Colab via Mac runner | SPEC rule, 3 reps |
 | CI | `engine-linux`, `secret-scan` | cloud | green |
 
@@ -175,7 +175,7 @@ second backend that keeps the engine honest about its design.
 | LH-I002-S02 | T4 pack: weights that fit (expert bits and residency), built from the source chosen in question 1; loader into VRAM, pinned host RAM and disk | sketch | S01 |
 | LH-I002-S03 | CUDA kernels for every block, synthetic data, at their tiers (CUDA spec C3) | sketch | S01 |
 | LH-I002-S04 | Real-layer parity on the T4 with layers from the T4 pack (CUDA spec C4) | sketch | S02, S03 |
-| LH-I002-S05 | First tokens: end-to-end greedy decode and prefill, quality gate vs R1 | sketch | S04 |
+| LH-I002-S05 | First tokens: end-to-end greedy decode and prefill, quality gate vs R1 and R2 | sketch | S04 |
 | LH-I002-S06 | Refactor: move the backend-neutral speculative logic (`gpu/src/spec/` `policy`, `depth`, `math`, `lookup`) to a neutral crate that `gpu` and `cuda` both use. Gates: Metal identity hashes (`idxk_spec_identity`, `idxj_verify_identity`) unchanged, `engine (Mac GPU)` green, `llmh bench` decode and TTFT A/B vs `main` within 2%, 3 reps | sketch | S05 |
 | LH-I002-S07 | Decode speed loop: CUDA Graphs, expert residency and prefetch, MTP depth for the T4, engram reads | sketch | S06 |
 | LH-I002-S08 | Prefill speed loop: FP16/INT8 tensor-core GEMMs, tiled QSA attention for `sm_75`, chunked GDN | sketch | S05 |

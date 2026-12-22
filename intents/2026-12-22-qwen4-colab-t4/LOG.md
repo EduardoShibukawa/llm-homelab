@@ -13,4 +13,4 @@ benchmark JSON stays out of git.
 - Decision: promote | keep behind the flag | discard; what comes next.
 ```
 
-No entries yet: S01 is waiting for the owner's approval.
+No entries yet: S01 is approved and waits for the executor.
