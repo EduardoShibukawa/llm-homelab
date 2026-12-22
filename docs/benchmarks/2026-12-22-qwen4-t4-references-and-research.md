@@ -68,7 +68,32 @@ bandwidth ceiling is ~94 tok/s. MTP raised decode 1.7–2.3× on the Mac
 ([2026-12-20 report](2026-12-20-qwen4-hf-p0-p2.md) §1), so the room above llama.cpp is real
 but has to be measured.
 
-### 3.2 Other GPUs (for scale, not for gates)
+### 3.2 Strata (the owner's first target)
+
+Strata is a C++/CUDA engine (MIT) built for large MoE models on small GPUs; the repo already
+uses it as a reference ([analysis](../reference/strata-analysis.md)). Its README lists the
+NVIDIA RTX 20 series among supported cards and ships three Qwen4-35B-A3B packs: Compact
+11.49 GB (12 GiB card), Balanced 22.64 GB (24 GiB), Ultra 28.08 GB (32 GiB); "every pack
+starts on a 6 GiB graphics card or a Mac with 16 GiB"
+([README](https://raw.githubusercontent.com/Niko1221/Strata/main/README.md)). Its community
+benchmarks have no T4 row; the Qwen4 rows on 16 GB cards
+([COMMUNITY_BENCHMARKS](https://raw.githubusercontent.com/Niko1221/Strata/main/docs/COMMUNITY_BENCHMARKS.md)):
+
+| Card, host RAM | Quant | Prefill | Decode |
+|---|---|---|---|
+| Radeon VII 16 GB, 126 GiB | UD-IQ3_XXS, native-experts pack | 478.9 tok/s (4K), 515.1 (16K) | 49.9 tok/s short chat |
+| RX 9070 XT 16 GB, 31.6 GB | UD-IQ3_XXS + BF16 MTP sidecar | 2,268 tok/s median at 30K | 142–146 tok/s |
+| RX 6900 XT 16 GB, 64 GB | Q6_K derivative | 2,105.5 (4K) | 103.8 chat |
+
+Turing rows exist for other models: 2× TITAN RTX 24 GB (`sm_75`), Flash-Next IQ3_S, 70.9 tok/s
+decode and 868.9 tok/s prefill at 4K. How Strata gets there (from its docs, via our
+analysis): expert tiers GPU/RAM/file with an adaptive expert cache, misses computed on the
+CPU, the PLE table on SSD with direct 4 KiB reads overlapped with layer 0, prefill in large
+chunks with the next layer's experts streamed over PCIe, and MTP plus prompt-lookup drafts
+chosen by a cost model. Every row above had far more host RAM than the free Colab, so S01
+measures Strata on the free T4 itself.
+
+### 3.3 Other GPUs (for scale, not for gates)
 
 | Engine, setup | Prefill | Decode | Source |
 |---|---|---|---|
@@ -85,7 +110,7 @@ GPUs", with a separate `flash-attention-turing` project for a core subset
 ([flash-attention README](https://github.com/dao-ailab/flash-attention)). On the free T4,
 llama.cpp is the engine to beat.
 
-### 3.3 How llama.cpp gets its T4 number
+### 3.4 How llama.cpp gets its T4 number
 
 From the sources above: weight-only low-bit GGUF quants (IQ2/IQ3 for experts); the engram
 kept off the GPU and read from mmap on demand (`-ot per_layer_token_embd=CPU`,
@@ -118,8 +143,9 @@ which removed per-kernel launch gaps (up to 1.2× on small models and fast GPUs;
 1. The free T4 can hold Qwen4 only if the experts drop to ~2–3 bits, or part of them live
    in host RAM with a GPU cache, and the engram stays on disk. Which one wins depends on host
    RAM, PCIe and disk numbers nobody has published for the free tier: S01 measures them.
-2. The bar is llama.cpp on the same free T4, measured by us with the same prompts and the
-   same text for perplexity. Speed only counts at equal or better quality.
+2. The bar is Strata (first, by the owner's choice) and llama.cpp, both measured by us on
+   the same free T4 with the same prompts; then the T4 ceiling (bandwidth for decode, FP16
+   tensor-core throughput for prefill). Speed only counts at equal or better quality.
 3. The levers, in the order the sources suggest: weights that fit (expert bits, residency
    policy), CUDA Graphs for the decode step, MTP depth tuned for the T4, engram reads from
    disk, then prefill kernels on the FP16/INT8 tensor cores with a tiled attention for `sm_75`.
