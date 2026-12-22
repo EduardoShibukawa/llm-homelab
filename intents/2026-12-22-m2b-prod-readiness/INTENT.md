@@ -50,12 +50,29 @@ O owner, usando o pi com a LLM local (`serve` do llm-homelab) no dia a dia.
   subir. O turno 8 vazio pode ser um erro no meio do stream que o bench ignora. O runner do
   Mac ficou com 72% de swap depois do último job.
 
+## Targets and the real session scenario (from S01; targets confirmed by the owner, 2026-12-22)
+
+The S01 report has the baseline of `main` on the runner, the target table (each target
+next to its reference and, where the hardware sets a limit, the reason) and the `pi-real`
+scenario: [`docs/benchmarks/2026-12-22-m2b-s01-baseline.md`](../../docs/benchmarks/2026-12-22-m2b-s01-baseline.md).
+In short:
+
+- **Real sessions (`pi-real`):** 3 sessions at once as the gate and 8 as the stretch, each
+  growing from 8K to 64K (74K stretch) with +800 tokens per turn and a warm prefix cache.
+- **Targets:** single-session decode >= 96 tok/s (0.95 x MTPLX); cold prefill >= 1,150
+  tok/s at 8K and >= 900 tok/s at 44K; warm TTFT <= 1.0 s for +1K tokens; >= 40 tok/s per
+  slot at 3 slots; 8x8k <= 80 s (80K prompt tokens at the reference prefill rate is about
+  70 s, the hardware floor); no swap growth with 3 x 64K sessions; 0 OOM and 0 stream errors.
+- **What the baseline showed:** the 8x8k wall (median 178 s) is 98% prefill at about
+  450 tok/s, not KV memory (the batch pool is 3.1 GB); the empty turn 8 was a correct 400
+  above the bench's cap of 16,384.
+
 ## Critérios de pronto
 
 - [ ] Sessões reais do pi com agentes locais (o cenário de sessão real definido na S01)
       estáveis: nenhum 400 indevido, sem OOM, sem swap descontrolado, TTFT e decode dentro
       da tabela de metas. *(S02, S03, S04)*
-- [ ] Tabela de metas o mais perto possível dos benchmarks de referência que já estão no
+- [x] Tabela de metas o mais perto possível dos benchmarks de referência que já estão no
       repo; cada limite que o hardware impõe fica escrito com o motivo. *(S01; owner,
       2026-12-22)*
 - [ ] 8x8k e 44k como benches de regressão: não pioram, e o limite de sessões fica
@@ -65,7 +82,7 @@ O owner, usando o pi com a LLM local (`serve` do llm-homelab) no dia a dia.
       e telemetria do `/metrics`. *(S04)*
 - [ ] C estrutural: KV paginado sob demanda e preempt/retract ligado ao orçamento global de
       KV, não só à flag de swap. *(S02)*
-- [ ] Causa do turno 8 vazio conhecida e corrigida ou documentada. *(S01)*
+- [x] Causa do turno 8 vazio conhecida e corrigida ou documentada. *(S01; documented in [the S01 baseline](../../docs/benchmarks/2026-12-22-m2b-s01-baseline.md))*
 
 ## Gates
 
@@ -111,7 +128,7 @@ O owner, usando o pi com a LLM local (`serve` do llm-homelab) no dia a dia.
 
 | SPEC | Título | Estado | Depende de |
 |---|---|---|---|
-| [LH-I001-S01](S01-medir-antes.spec.md) | Medir antes de mexer (bench no runner, erros e picos, baseline, metas, sessão real) | running ([#14](https://github.com/EduardoShibukawa/llm-homelab/pull/14)) | — |
+| [LH-I001-S01](S01-medir-antes.spec.md) | Medir antes de mexer (bench no runner, erros e picos, baseline, metas, sessão real) | done ([#14](https://github.com/EduardoShibukawa/llm-homelab/pull/14), [#19](https://github.com/EduardoShibukawa/llm-homelab/pull/19), [#20](https://github.com/EduardoShibukawa/llm-homelab/pull/20): baseline report, targets confirmed by the owner) | — |
 | [LH-I001-S05](S05-concurrent-prefill.spec.md) | Prefill throughput when several sessions start at once (added from the S01 numbers) | aligned (blocking questions answered); waits for the judge and the owner's approval; runs first (owner, 2026-12-22) | S01 |
 | [LH-I001-S02](S02-kv-sob-demanda.spec.md) | One KV budget: on-demand paged KV and a preempt that requeues | aligned (blocking questions answered); waits for the judge and the owner's approval | S01 |
 | [LH-I001-S03](S03-prefix-cache-no-orcamento.spec.md) | Prefix cache inside the KV budget, sharing pages instead of copying them | aligned (blocking questions answered); waits for the judge and the owner's approval | S02 |

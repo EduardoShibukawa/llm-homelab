@@ -12,5 +12,5 @@ updated: 2026-12-22
 | 2 | Prefill metrics: tok/s per mode, decode steps lost, first decoded token per slot | fields present; unit tests on the wave summary | cloud | — |
 | 3 | Adaptive chunk while no slot decodes (`LLMH_PREFILL_ADAPTIVE_CHUNK=1`) | identity test; lib tests | cloud, mac | 1, Q2 |
 | 4 | Batched multi-prompt prefill (`LLMH_PREFILL_MULTI=1`), only if 1 and 3 fall short | identity test; lib tests | mac | 3 |
-| 5 | Fair first-token order among pending prompts | `server` unit test with a fake engine | cloud | Q3 |
+| 5 | Fair first-token order among pending prompts; until Q3 is answered, the default is a bounded wait for the first token of each prompt, then shortest-first | `server` unit test with a fake engine | cloud | — |
 | 6 | A/B 3x per scenario and decision | rules of "Done when"; table in the PR | mac | 1–5 |
