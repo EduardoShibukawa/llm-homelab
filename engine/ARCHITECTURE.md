@@ -15,6 +15,11 @@
 > `gpu/src/prefill.rs` → `gpu/src/prefill/`; `gpu/src/metal_engine.rs` → `gpu/src/metal_engine/` (`forward.rs`, `lm_impl.rs`, `prefill_api.rs`, `snapshot.rs`).
 > As referências `arquivo:linha` desses cinco arquivos valem para o commit-base `88cb74d`, não para o HEAD.
 >
+> **Update 2026-12-22 (second audit):** the workspace now has eight crates. `cuda` (CUDA backend, PRs #4 and #10)
+> compiles empty unless its `cuda` feature is on and depends only on `harness-io`. Since PR #8 the whole workspace builds on Linux:
+> the Metal crates (`backend`, `gpu`) compile empty there, and the CPU tests (`loader`, `model`, `tokenizer`, `harness-io`) run.
+> The "sete crates" below is the count at the baseline.
+>
 > Autoridade: [ADR 006 — runtime em camadas](../docs/ADRs/006-engine-layered-runtime.md).
 > Backlog de correção: [TASK-004](../docs/tasks/TASK-004-estruturacao.md).
 
