@@ -3,6 +3,9 @@
 Guia curto para qualquer agente (Claude, Codex, pi, OpenCode, Orca) que vai
 trabalhar neste repositório. Os detalhes ficam nos documentos apontados aqui.
 
+**Leia primeiro: [`docs/INTENT.md`](docs/INTENT.md)** — a direção do owner. Toda rotina e
+tarefa lê esse arquivo antes de agir; quando o trabalho contradiz o intent, para e pergunta.
+
 ## O que é
 
 Inference engine próprio em Rust + Metal/MSL para Qwen4-35B-A3B num MacBook Pro
