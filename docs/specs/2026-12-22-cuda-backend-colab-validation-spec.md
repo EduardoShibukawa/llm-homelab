@@ -2,7 +2,7 @@
 id: SPEC-CUDA-BACKEND-COLAB
 title: "Backend CUDA do engine e validação na GPU grátis do Google Colab"
 type: spec
-status: proposed
+status: accepted
 layer: "5. Technical Specifications (Specs)"
 updated: 2026-12-22
 ---
@@ -11,7 +11,7 @@ updated: 2026-12-22
 
 Base: [`docs/specs/2026-12-21-extensible-engine-refactor-spec.md`](2026-12-21-extensible-engine-refactor-spec.md) (§6, "Como adicionar um novo backend"), [`docs/ADRs/004-metal-backend.md`](../ADRs/004-metal-backend.md), [`docs/ADRs/006-engine-layered-runtime.md`](../ADRs/006-engine-layered-runtime.md), [`engine/ARCHITECTURE.md`](../../engine/ARCHITECTURE.md).
 
-Commit lido: `0c340c2` (`main`, 2026-12-22). Esta spec **não implementa nada**: é o plano para decidir se, como e em que ordem o engine ganha um backend CUDA e um fluxo de validação na GPU grátis do Colab.
+Commit lido: `0c340c2` (`main`, 2026-12-22). Esta spec é o plano de como e em que ordem o engine ganha um backend CUDA e um fluxo de validação na GPU grátis do Colab. As decisões em aberto foram tomadas em 2026-12-22 (§7), e a implementação começou em #8 (C0) e #10 (C2).
 
 ## 1. Objetivo e não-objetivos
 
@@ -58,8 +58,8 @@ Fontes primárias lidas em 2026-12-22:
 
 | Via | Como dispara | Como coleta | Avaliação |
 |---|---|---|---|
-| **A. CLI oficial a partir do Mac** | `colab run --gpu T4 scripts/colab/validate_cuda.py -- --ref <sha>` | stdout + `colab download` do JSON | **Recomendada.** Script, sem UI, oficial. Login OAuth uma vez no Mac. |
-| B. Notebook manual | Abre `notebooks/validate_cuda.ipynb` no Colab, faz upload do `.tgz` gerado por `git archive` e clica Run all (repo privado: o "Open in Colab" pelo GitHub pede autorizar o GitHub no Colab) | Célula final grava o JSON no Drive dele ou imprime | Mais claramente "interativo"; serve de reserva se a via A não der GPU no grátis. |
+| **A. Notebook aberto do GitHub** | *File → Open notebook → GitHub* (com repos privados) abre `scripts/colab/validate_cuda.ipynb`; o notebook lê um token de leitura dos Secrets do Colab, busca o código e roda tudo; ele clica *Run all* | Célula final imprime o resumo; `/content/llmh_report.json` | **Recomendada.** O próprio Colab faz tudo, sem o Mac, e é uso interativo, o que o grátis prioriza. |
+| B. CLI oficial a partir do Mac | `scripts/colab/run.sh <ref>` (`colab new/upload/exec/download/stop`) | `~/.cache/llm-homelab/colab-runs/<sha>.json` | Alternativa por linha de comando. Falta confirmar se a conta grátis recebe T4 pelo CLI. |
 | C. Extensão do Colab para VS Code | Conecta o editor a um runtime T4 ([extensão oficial, nov/2025](https://pasqualepillitteri.it/news/2733/google-colab-vs-code-estensione-gpu-gratis)) | Interativo | Bom para depurar kernel à mão, não para automação. |
 | D. GitHub Actions → Colab | Secret com credencial Google | Artefato do Actions | **Não recomendada** no grátis (§2.2, item 3). |
 | E. CLIs de terceiros (`MurphyLo/colab-cli` etc.) | OAuth via navegador | `--json` | Sem vantagem sobre o oficial e sem garantia de estar autorizado. |
@@ -179,92 +179,95 @@ O trabalho mais pesado não é o `backend`: são os 37 arquivos do `gpu` que toc
   1. **sintéticos** (já existem testes não-ignorados assim, como `synthetic_qmv_matches_the_cpu_oracle_in_both_paths` em `v1_qmv.rs`): cabem em qualquer GPU e não precisam do pack;
   2. **tensores reais de 1–2 camadas**: um subconjunto do pack (centenas de MB), não o modelo inteiro.
 - Determinismo: duas execuções bit-idênticas, como no Metal.
+- Invariância ao batch: quando um kernel aceita M > 1, o mesmo vetor dá o mesmo resultado com M = 1 e com M = N, ou a diferença fica medida e declarada no tier ([Thinking Machines, 2025](https://thinkingmachines.ai/blog/defeating-nondeterminism-in-llm-inference/)). Sugestão da revisão do #4.
 
 ## 5. Script de validação no Colab
 
-### 5.1 Arquivos propostos (não criados neste PR)
+### 5.1 Arquivos (em #10)
 
 ```text
-scripts/colab/validate_cuda.py   # roda DENTRO do Colab
-scripts/colab/run.sh             # roda no Mac: dispara e coleta
-notebooks/validate_cuda.ipynb    # reserva manual (via B)
-bench/colab-runs/<sha>.json      # relatórios versionados
+scripts/colab/validate_cuda.ipynb  # caminho principal: abre do GitHub no Colab, roda tudo
+scripts/colab/validate_cuda.py     # roda DENTRO do runtime (chamado pelo notebook ou pelo run.sh)
+scripts/colab/run.sh               # alternativa: dispara pelo Colab CLI a partir do Mac
+scripts/colab/README.md            # uso e regras do Colab grátis
 ```
+
+O relatório **não** entra no git (`CONTRIBUTING.md` §2.6): fica em
+`/content/llmh_report.json` no runtime, ou em `~/.cache/llm-homelab/colab-runs/<sha>.json`
+quando vem pelo `run.sh`. No PR vai só o resumo impresso.
 
 ### 5.2 `validate_cuda.py` (dentro do runtime)
 
-1. `nvidia-smi --query-gpu=name,memory.total,driver_version,compute_cap --format=csv`; falha cedo se não houver GPU.
-2. Confere `libnvrtc` e a versão do CUDA; falha cedo com mensagem clara.
-3. Instala Rust na versão do `rust-toolchain.toml` (`rustup`), com cache em `/content` só durante a sessão.
-4. Desempacota o código que o `run.sh` enviou (`git archive` do `--ref` pedido). O repositório é **privado**, então o runtime não clona do GitHub: assim nenhum token do GitHub vai parar no Colab.
-5. `cargo test --release -p gpu --no-default-features --features cuda --test <lista>` com `-- --format json` (ou captura do stdout dos testes `compare_*.json` já produzidos pelo harness).
-6. Opcional, nível 2: baixa só os tensores das camadas pedidas (ver decisão sobre onde hospedar o subconjunto, §7).
-7. Grava `report.json`:
+1. `nvidia-smi` (nome, memória, driver, compute capability); falha cedo sem GPU.
+2. Procura a `libnvrtc` e o `nvcc` (o cudarc usa o `nvcc` para escolher os bindings da versão instalada).
+3. Pega o código: desempacota `/content/llmh_src.tgz` se existir (via `run.sh`), senão faz `git fetch --depth 1` do `ref` pedido. O token de leitura (`LLMH_GH_TOKEN`) vai por `http.extraheader` em variável de ambiente: não aparece no log nem fica no `.git/config`.
+4. Instala o Rust do `engine/rust-toolchain.toml` com `rustup`.
+5. `cargo test --release -p cuda --features cuda --lib`, depois cada teste pedido (padrão `nvrtc_compile` e `v0_infra`); com `cpu: true` também os testes de CPU do workspace.
+6. Recolhe as linhas `DEVICE {...}` e `PARITY {...}` que os testes imprimem e grava o relatório, também impresso como `LLMH_REPORT {json}`.
 
-```json
-{
-  "sha": "0c340c2…", "ref": "feat/cuda-v1",
-  "gpu": {"name": "Tesla T4", "compute_cap": "7.5", "mem_mib": 15360, "driver": "…", "cuda": "…"},
-  "tests": [{"name": "v1_qmv::synthetic…", "status": "pass", "tier": "T0",
-             "mismatch_frac": 0.0, "max_ulp_bf16": 0, "rel_l2": 0.0}],
-  "timing_ms": {"informativo": true},
-  "duration_s": 0
-}
-```
-
-### 5.3 `run.sh` (no Mac)
-
-```bash
-# uso: scripts/colab/run.sh <ref> [testes...]
-sha=$(git rev-parse --short "$1")
-git archive --format=tar.gz -o "/tmp/llmh-$sha.tgz" "$1" engine   # inclui engine/rust-toolchain.toml
-colab new -s "llmh-$sha" --gpu T4
-colab upload -s "llmh-$sha" "/tmp/llmh-$sha.tgz" /content/src.tgz
-colab upload -s "llmh-$sha" scripts/colab/validate_cuda.py /content/validate_cuda.py
-colab exec -s "llmh-$sha" -f scripts/colab/exec_entry.py   # chama validate_cuda.py com --ref/--tests
-colab download -s "llmh-$sha" /content/report.json "bench/colab-runs/$sha.json"
-colab stop -s "llmh-$sha"                                    # sempre, também em erro (trap)
-```
-
-- Uma rodada por chamada; a VM é parada no fim (`trap` garante o `colab stop` mesmo em falha), sem sessão parada esperando.
-- Como o código precisa subir antes de rodar, usa `new`/`upload`/`exec`/`download`/`stop` em vez de `colab run`. Os nomes exatos de flags devem ser conferidos contra o `colab --help` da versão instalada.
-- Se o `colab run` recusar GPU (fila cheia ou conta grátis sem T4 pelo CLI), o script avisa e sugere a via B.
-
-### 5.4 Fluxo com a sessão no Mac
+### 5.3 Fluxo
 
 ```text
 mudança em kernel Metal   → valida no Mac (gates atuais)
-mudança em kernel CUDA    → scripts/colab/run.sh <sha> <testes>  (T4)
-mudança compartilhada     → os dois; o relatório do Colab vai junto no PR
+mudança em kernel CUDA    → notebook no Colab (T4) com REF = branch do PR
+mudança compartilhada     → os dois; o resumo do Colab vai no PR
+sempre                    → CI engine-linux: check, testes de CPU, código Metal com
+                            --target aarch64-apple-darwin, kernels .cu no NVRTC
 ```
 
-A sessão do Claude no Mac pode chamar `run.sh` e ler o JSON. Não há servidor, túnel ou SSH no Colab.
+Não há servidor, túnel ou SSH no Colab, e o Colab grátis não agenda execuções
+sozinho (agendamento é do Colab Enterprise, pago).
 
-## 6. Fases propostas
+## 6. Fases
 
 Cada fase fecha com gate verificável. Tamanho medido em arquivos, não em tempo.
+A ordem mudou depois da revisão do #4: a C1 vem só depois de o CUDA ter kernels
+provados, para não criar uma fronteira neutra com um backend só.
 
-| Fase | Entrega | Gate | Onde valida |
-|---|---|---|---|
-| **C0** | Workspace compila no Linux com `--no-default-features`: deps `objc2`/`mach2` por alvo, `cfg` em `metrics.rs`, `BenchGuard`, teste de page size | `cargo check --workspace --no-default-features` e `cargo test -p model -p loader -p tokenizer -p harness-io` no Linux | Linux sem GPU (pode virar CI em Ubuntu) |
-| **C1** | `gpu` sem `objc2` direto: tipos neutros do §4.2, ainda só Metal | Todos os gates atuais bit-idênticos (hashes de identidade iguais) | Mac |
-| **C2** | `backend/src/cuda.rs`: contexto, buffers, NVRTC, launch, eventos; `v0_infra` em CUDA | `v0_infra` T0 | Colab T4 |
-| **C3** | Kernels por ordem do §4.3, só sintéticos | Cada `v*` sintético no seu tier | Colab T4 |
-| **C4** | Blocos com tensores reais de 1–2 camadas | P1/P2 por camada contra o oráculo | Colab T4 |
-| **C5** | Plano/replay com CUDA Graphs e decode E2E | E1, greedy, duas execuções bit-idênticas | GPU ≥ 24 GB (decisão) |
-| **C6** | `server` no Linux (`LLMH_BACKEND=cuda`) | `qwen4_text_smoke` | GPU ≥ 24 GB |
+| Fase | Entrega | Gate | Onde valida | Estado |
+|---|---|---|---|---|
+| **C0** | Workspace compila no Linux: deps `objc2`/`mach2` por alvo, crates Metal vazios fora do macOS, `serve` com stub, CI `engine-linux` | `cargo check --release --workspace --tests` e `cargo test --release --workspace` no Linux; `cargo check --target aarch64-apple-darwin -p backend -p gpu --tests` | CI Linux | #8 |
+| **C2** | Crate `cuda` (feature `cuda`): contexto cudarc + NVRTC, porta da V0b, tiers, scripts do Colab | `nvrtc_compile` no CI; `v0_infra` (scale T0, GEMVs T1, determinismo) na GPU | CI + Colab T4 | #10, falta rodar na T4 |
+| **C3** | Kernels por ordem do §4.3, só sintéticos, no crate `cuda` | Cada `v*` sintético no seu tier | Colab T4 | — |
+| **C4** | Blocos com tensores reais de 1–2 camadas | P1/P2 por camada contra o oráculo | Colab T4 | — |
+| **C1** | Fronteira comum (`BackendContext`, `BufferRegion`, `CompiledPlan`) e `gpu` sem `objc2` direto; `parity` sobe para `harness-io` | Gates Metal bit-idênticos (hashes de identidade iguais) | Mac | depois de C3 |
+| **C5** | Plano/replay com CUDA Graphs e decode E2E | E1, greedy, duas execuções bit-idênticas | GPU ≥ 24 GB | depende de gasto (§7) |
+| **C6** | `server` no Linux (`LLMH_BACKEND=cuda`) | `qwen4_text_smoke` | GPU ≥ 24 GB | depende de gasto (§7) |
 
-C0 e C1 têm valor mesmo que o CUDA nunca saia: C0 permite CI no Linux para a parte de CPU, e C1 limpa a fronteira prevista no ADR 006.
+## 7. Decisões (2026-12-22)
 
-## 7. O que fica para decidir
+O Shibuka pediu que as escolhas técnicas abertas fossem decididas aqui, com o
+motivo registrado, e que ele ajusta o rumo pelo `docs/INTENT.md` (ainda em
+proposta no #6). Gastar dinheiro continua sendo decisão dele.
 
-1. **Prioridade.** Vale abrir C0/C1 agora, ou o roadmap do Metal vem primeiro? C1 toca os mesmos arquivos do `gpu` que outras fatias editam.
-2. **Via de disparo.** CLI oficial no Mac (precisa de um teste real para confirmar T4 na conta grátis e um login OAuth no Mac) ou notebook manual.
-3. **GPU maior para E2E.** Ficar só em kernel e bloco na T4 grátis, ou comprar compute units para L4/A100 nas fases C5/C6.
-4. **NVRTC (`cudarc`) ou `nvcc` no `build.rs`.** A recomendação é NVRTC (§4.1).
-5. **Onde hospedar o subconjunto de tensores reais** para o nível 2 (Drive dele, um dataset privado no Hugging Face, ou baixar o checkpoint de origem e recortar no Colab). Depende de o checkpoint de origem estar acessível publicamente, o que não foi confirmado.
-6. **Código no Colab.** O repositório é privado. A proposta envia um `git archive` a partir do Mac; a alternativa seria um token do GitHub de escopo mínimo nos Secrets do Colab, que eu não recomendo.
-7. **Tier aceito no CUDA.** Confirmar que CUDA é julgado só contra o oráculo CPU (T0/T1/T2), não contra os hashes do Metal.
+1. **Prioridade: C0 e C2 agora; C1 depois de C3.** C0 é pequena, não muda nada
+   no macOS e já dá CI no Linux. C2 vive num crate novo (`engine/crates/cuda`)
+   e não toca em `backend` nem `gpu`, então não conflita com as fatias Metal
+   abertas (#3, #5, #7). C1 mexe nos 37 arquivos do `gpu` e só se valida no Mac,
+   e a revisão do #4 apontou que fazê-la antes criaria abstração para um backend
+   só (ADR 006).
+2. **Disparo: notebook aberto do GitHub no próprio Colab.** É o caminho que mais
+   claramente cabe no grátis (uso interativo) e não depende do Mac. O `run.sh`
+   pelo Colab CLI fica como alternativa, porque ainda não está confirmado se a
+   conta grátis recebe T4 pelo CLI.
+3. **GPU: só a T4 grátis.** C5 e C6 (modelo inteiro) precisam de GPU com 24 GB
+   ou mais, o que custa compute units. Isso fica parado até ele decidir gastar.
+4. **NVRTC via `cudarc` 0.19**, com `dynamic-loading`. Espelha o Metal
+   (compilação no processo), compila sem toolkit instalado e deixa o CI checar
+   os kernels com a `libnvrtc` do pip, sem GPU. A versão dos bindings vem do
+   `nvcc` do runtime (`cuda-version-from-build-system`, com `fallback-latest`
+   onde não há `nvcc`).
+5. **Tensores reais (C4): adiado.** C3 usa só dados sintéticos. Na C4, a opção
+   preferida é recortar 1–2 camadas do pack no Mac e guardar no Drive dele; vai
+   precisar dele para enviar, porque o pack não está num lugar público.
+6. **Código no Colab:** no notebook, por um *fine-grained token* só de leitura,
+   de um repositório, com expiração, guardado nos Secrets do Colab. Quem cria o
+   token é ele. No `run.sh`, por `git archive`, sem token.
+7. **Tier do CUDA:** julgado só contra o oráculo CPU (T0/T1/T2). Os hashes de
+   identidade do Metal não se aplicam ao CUDA.
+8. **Onde fica o código:** crate próprio `engine/crates/cuda`, em vez de
+   `backend/src/cuda.rs` como o §4.1 propunha, pelo motivo do item 1. Os tiers
+   ficam copiados em `cuda::parity` até a C1 levá-los para `harness-io`.
 
 ## 8. Fontes
 
@@ -274,3 +277,5 @@ C0 e C1 têm valor mesmo que o CUDA nunca saia: C0 permite CI no Linux para a pa
 - [Colab GPUs Features & Pricing (McCormick)](https://mccormickml.com/2024/04/23/colab-gpus-features-and-pricing/) — T4 com 15 GB utilizáveis, sem bf16.
 - [Colab na extensão do VS Code (2026-05-18)](https://pasqualepillitteri.it/news/2733/google-colab-vs-code-estensione-gpu-gratis) — RAM, ociosidade, sessão.
 - [cudarc no docs.rs](https://docs.rs/crate/cudarc/latest).
+- [Colab Enterprise: agendar execução de notebook](https://docs.cloud.google.com/colab/docs/schedule-notebook-run) — agendamento é recurso pago do Google Cloud.
+- [Tokens fine-grained do GitHub](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens).
