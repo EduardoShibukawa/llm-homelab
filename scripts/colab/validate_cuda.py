@@ -25,6 +25,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import threading
 import time
 
 CONTENT = "/content"
@@ -40,15 +41,48 @@ def log(message):
     print(f"[validate_cuda] {message}", flush=True)
 
 
+class Result:
+    def __init__(self, returncode, stdout):
+        self.returncode = returncode
+        self.stdout = stdout
+        self.stderr = ""
+
+
 def run(cmd, cwd=None, env=None, check=True):
+    """Roda `cmd` e repassa a saída linha a linha.
+
+    O Colab CLI desiste se o kernel ficar 30 s sem mandar nada (`colab exec`),
+    e um `cargo build` pode passar disso calado. Por isso a saída é repassada
+    na hora, e uma linha de vida sai a cada 15 s de silêncio.
+    """
     log("$ " + " ".join(cmd))
-    proc = subprocess.run(cmd, cwd=cwd, env=env, text=True, capture_output=True)
-    sys.stdout.write(proc.stdout)
-    sys.stdout.write(proc.stderr)
-    sys.stdout.flush()
+    proc = subprocess.Popen(
+        cmd, cwd=cwd, env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, bufsize=1
+    )
+    started = time.time()
+    last = [time.time()]
+    done = threading.Event()
+
+    def heartbeat():
+        while not done.wait(5):
+            if time.time() - last[0] >= 15:
+                log(f"... ainda rodando ({int(time.time() - started)} s)")
+                last[0] = time.time()
+
+    beat = threading.Thread(target=heartbeat, daemon=True)
+    beat.start()
+    lines = []
+    for line in proc.stdout:
+        sys.stdout.write(line)
+        sys.stdout.flush()
+        lines.append(line)
+        last[0] = time.time()
+    proc.wait()
+    done.set()
+    beat.join()
     if check and proc.returncode != 0:
         raise RuntimeError(f"falhou ({proc.returncode}): {' '.join(cmd)}")
-    return proc
+    return Result(proc.returncode, "".join(lines))
 
 
 def gpu_info():
@@ -135,7 +169,7 @@ def parse_lines(output):
 
 def cargo_test(env, args):
     proc = run(["cargo", "test", "--release", *args], cwd=os.path.join(WORKDIR, "engine"), env=env, check=False)
-    output = proc.stdout + proc.stderr
+    output = proc.stdout
     summary = [line for line in output.splitlines() if line.startswith("test result:")]
     return proc.returncode == 0, output, summary
 
