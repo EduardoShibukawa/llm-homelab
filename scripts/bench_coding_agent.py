@@ -790,7 +790,7 @@ def run_batch(base: str, args, sources) -> dict:
         per_request = [f.result() for f in futures]
     batch_wall = time.perf_counter() - batch_t0
     per_request.sort(key=lambda r: r["request"])
-    ok = [r for r in per_request if "error" not in r]
+    ok = [r for r in per_request if not r.get("error")]
     total_tokens = sum(r.get("completion_tokens", 0) or 0 for r in ok)
     agg_tok_s = round(total_tokens / batch_wall, 2) if batch_wall > 0 else 0.0
     lat_p95 = percentile([r.get("wall_s") for r in ok], 0.95)
@@ -805,7 +805,7 @@ def run_batch(base: str, args, sources) -> dict:
     tpot_p95 = percentile(tpot_ms, 0.95)
     ttft_admit_p95 = percentile(ttft_admit_ms, 0.95)
     for rec in per_request:
-        if "error" in rec:
+        if rec.get("error"):
             print(f"batch request{rec['request']} ERROR {rec['error']}", flush=True)
         else:
             print(

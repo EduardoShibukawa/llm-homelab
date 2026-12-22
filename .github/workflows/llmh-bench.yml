@@ -13,12 +13,13 @@
 # scripts/bench_ab.py (any branch based on main after this workflow landed).
 # Setup and machine rules: docs/ci-self-hosted-runner.md.
 name: llmh bench (Mac GPU)
+run-name: llmh bench ${{ inputs.scenario }} (${{ inputs.label }})
 
 on:
   workflow_dispatch:
     inputs:
       ref:
-        description: "Branch, tag or SHA of this repo to build and bench"
+        description: "Branch of this repo to build and bench (no SHA, no pull/ refs)"
         required: true
         default: main
       scenario:
@@ -82,10 +83,16 @@ jobs:
         run: |
           [[ "$BENCH_LABEL" =~ ^[A-Za-z0-9_-]{1,40}$ ]] || { echo "::error::bad label"; exit 1; }
           [[ "$BENCH_REPS" =~ ^[1-9]$ ]] || { echo "::error::reps must be 1..9"; exit 1; }
+          # The repo is public: only branches of this repo run on the Mac, never a
+          # fork's commit reachable by SHA or a pull/ ref.
+          [[ "$BENCH_REF" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$ ]] || { echo "::error::bad ref"; exit 1; }
+          case "$BENCH_REF" in *..*|refs/*|pull/*|*.lock|*/) echo "::error::ref must be a plain branch name"; exit 1 ;; esac
+          git ls-remote --exit-code --heads "https://github.com/${GITHUB_REPOSITORY}" "refs/heads/$BENCH_REF" >/dev/null \
+            || { echo "::error::branch $BENCH_REF not found"; exit 1; }
 
       - uses: actions/checkout@v5
         with:
-          ref: ${{ inputs.ref }}
+          ref: refs/heads/${{ inputs.ref }}
           persist-credentials: false
 
       # Waits (up to 20 min) for AC power, no serve, no listener on 8000/8011,
@@ -115,6 +122,18 @@ jobs:
       - name: Machine state (after)
         if: always()
         run: .github/scripts/machine_state.sh post
+
+      # One annotation with the summary, so a cloud session can read the result
+      # through the check-run annotations API (it cannot download the artifact).
+      - name: Summary annotation
+        if: always()
+        run: |
+          f="$BENCH_OUT/summary.json"
+          if [ -f "$f" ]; then
+            echo "::notice title=LLMH_BENCH_SUMMARY::$(tr -d '\n' < "$f" | sed "s#$HOME#~#g" | head -c 60000)"
+          else
+            echo "::notice title=LLMH_BENCH_SUMMARY::{\"scenario\":\"$BENCH_SCENARIO\",\"error\":\"no summary.json\"}"
+          fi
 
       - name: Upload results
         if: always()

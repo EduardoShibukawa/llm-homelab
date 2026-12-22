@@ -4,7 +4,7 @@ id: LH-I001-S01
 intent: LH-I001
 milestone: M2b
 title: "Medir antes de mexer: bench no runner, erros e picos, baseline e metas"
-state: approved       # draft | aligned | approved | running | blocked | done | dropped
+state: running        # draft | aligned | approved | running | blocked | done | dropped
 priority: 1
 depends_on: []
 needs_mac: true
