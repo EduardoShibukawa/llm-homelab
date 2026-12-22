@@ -14,14 +14,16 @@ Como uma SPEC aprovada vira PR com evidência sem o owner acompanhar. O formato 
 4. O owner aprova a SPEC. A sessão que ouviu grava o bloco `approval` (id da mensagem e as
    palavras dele, mais o `spec_hash`) e muda `state: approved`. Esse commit entra no
    `main` como qualquer mudança (PR e regra de merge do intent geral).
-5. A sessão que gravou a aprovação dispara a rotina do executor na hora, para a SPEC começar
-   sem esperar o próximo horário.
+5. A sessão que gravou a aprovação pede ao canal uma rodada do executor na hora, para a SPEC
+   começar sem esperar o próximo horário.
 
 **Nada executa a partir de um INTENT sem SPEC aprovada pelo owner.**
 
 ## Uma rodada do executor
 
-Repete para cada repo (`agent-harness`, `llm-homelab`).
+Uma rotina do canal dispara a rodada em horário fixo; o canal entrega a rodada a uma tarefa
+com acesso ao GitHub, que segue os passos abaixo. A rodada repete para cada repo
+(`agent-harness`, `llm-homelab`).
 
 1. **Ler as regras.** Intent geral do repo (`docs/intent.md` no agent-harness,
    `docs/INTENT.md` no llm-homelab), `AGENTS.md`, este arquivo e o README. Com
