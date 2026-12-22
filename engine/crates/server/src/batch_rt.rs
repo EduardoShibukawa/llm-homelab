@@ -19,7 +19,7 @@ use crate::engine_thread::{
 };
 use crate::prefix_cache::{
     MIN_SYSTEM_CHECKPOINT_TOKENS, PrefixCache, PrefixCachePolicy, PrefixCacheSlot,
-    capture_spec_snapshot, prefill_with_cache, try_spec_prefix_cache_hit,
+    capture_spec_snapshot, prefill_with_cache, restore_cached_prefix, try_spec_prefix_cache_hit,
 };
 
 pub(crate) const MAX_BATCH_SLOTS: usize = 8;
@@ -163,6 +163,24 @@ impl PendingAdmission {
             .as_ref()
             .is_none_or(|job| self.prefilled >= job.request.prompt_ids.len())
     }
+
+    /// Prompt tokens still to prefill (0 once the job was taken).
+    fn remaining(&self) -> usize {
+        self.job
+            .as_ref()
+            .map_or(0, |job| job.request.prompt_ids.len())
+            .saturating_sub(self.prefilled)
+    }
+}
+
+/// SRPT admission (E3): index of the pending admission with the fewest prompt
+/// tokens left to prefill. Ties keep arrival order; an empty queue gives 0.
+fn srpt_pending_index(pending: &VecDeque<PendingAdmission>) -> usize {
+    pending
+        .iter()
+        .enumerate()
+        .min_by_key(|(_, p)| p.remaining())
+        .map_or(0, |(i, _)| i)
 }
 
 /// Result of advancing one chunk of a [`PendingAdmission`].
@@ -186,9 +204,10 @@ pub(crate) struct CompletedAdmission {
 /// decode steps without corrupting in-flight slots. Returns
 /// [`PendingAdvance::Complete`] once the whole prompt is prefilled.
 ///
-/// Interleaved admission bypasses the prefix cache (cached_tokens = 0): the
-/// chunked path trades cache reuse for decode non-blocking. Speculative MTP
-/// history is re-seeded by `prefill_continue` and rebuilt during decode.
+/// On the first step the longest cached prefix is restored (no prefill); the
+/// chunks then cover only the remaining delta, so a hit never prefills a
+/// token twice and a miss never blocks on a whole-prompt prefill. Speculative
+/// MTP history is re-seeded by `prefill_continue` and rebuilt during decode.
 fn advance_pending_admission(
     engine: &mut EngineSlot,
     pending: &mut PendingAdmission,
@@ -203,32 +222,34 @@ fn advance_pending_admission(
         .prompt_ids
         .len();
 
-    // E2: try prefix cache on first step (interleaved admission used to bypass cache).
+    // E2: on the first step, restore the longest cached prefix (restore only,
+    // no prefill) and prefill just the remaining delta in chunks below.
     if pending.prefilled == 0 {
-        let (prompt_ids, checkpoint) = {
-            let job = pending.job.as_ref().expect("checked above");
-            (
-                job.request.prompt_ids.clone(),
-                job.request.prefix_checkpoint_len,
-            )
-        };
-        let cache_try = match engine {
+        let prompt_ids = pending
+            .job
+            .as_ref()
+            .map(|job| job.request.prompt_ids.clone())
+            .unwrap_or_default();
+        let hit = match engine {
             EngineSlot::Plain(lm) => {
-                prefill_with_cache(&mut **lm, &prompt_ids, checkpoint, prefix_cache)
+                restore_cached_prefix(&prompt_ids, prefix_cache, &mut |snap| {
+                    lm.restore_prefix_snapshot(snap)
+                })
             }
             EngineSlot::Spec(spec) => {
-                let policy = PrefixCachePolicy::from_env();
-                match try_spec_prefix_cache_hit(&mut **spec, &prompt_ids, prefix_cache, policy) {
-                    Ok(Some((l, cached))) => Ok((l, cached)),
-                    Ok(None) => Err(anyhow!("__NO_CACHE__")),
-                    Err(e) => Err(e),
+                // The speculative path keeps Exact-policy semantics (RX2b).
+                if prefix_cache.policy() == PrefixCachePolicy::Exact {
+                    restore_cached_prefix(&prompt_ids, prefix_cache, &mut |snap| {
+                        spec.spec_restore_prefix_snapshot(snap)
+                    })
+                } else {
+                    Ok(None)
                 }
             }
         };
-        if let Ok((logits, cached_tokens)) = cache_try {
-            let cached = cached_tokens.min(prompt_len);
-            if cached > 0 {
-                pending.prefilled = cached;
+        match hit {
+            Ok(Some((logits, cached))) => {
+                pending.prefilled = cached.min(prompt_len);
                 if pending.is_complete() {
                     let Some(job) = pending.job.take() else {
                         return Ok(PendingAdvance::Partial);
@@ -240,10 +261,12 @@ fn advance_pending_admission(
                         logits,
                     }));
                 }
-                // cache restored prefix; continue with chunked prefill of the delta
             }
+            Ok(None) => {}
+            // A failed restore may leave the trunk half-written; the chunked
+            // path below starts with `prefill`, which resets it.
+            Err(e) => eprintln!("batch_rt: prefix cache restore failed, prefilling cold: {e}"),
         }
-        // cache miss: fall through to normal chunked prefill from current prefilled
     }
 
     let Some((start, end)) = next_prefill_slice(budget, prompt_len, pending.prefilled) else {
@@ -1048,19 +1071,7 @@ pub(crate) fn run_batch_wave(
                     break;
                 }
                 let chunk_t0 = Instant::now();
-                let best = pending
-                    .iter()
-                    .enumerate()
-                    .min_by_key(|(_, p)| {
-                        let len = p
-                            .job
-                            .as_ref()
-                            .map(|j| j.request.prompt_ids.len())
-                            .unwrap_or(0);
-                        len.saturating_sub(p.prefilled)
-                    })
-                    .map(|(i, _)| i)
-                    .unwrap_or(0);
+                let best = srpt_pending_index(&pending);
                 let outcome = {
                     let p = pending.get_mut(best).expect("non-empty");
                     advance_pending_admission(engine, p, budget, prefix_cache)
@@ -1197,19 +1208,7 @@ pub(crate) fn run_batch_wave(
         if let Some(sched) = scheduler.as_mut() {
             if sched.on_decode_step() && !pending.is_empty() {
                 let chunk_t0 = Instant::now();
-                let best = pending
-                    .iter()
-                    .enumerate()
-                    .min_by_key(|(_, p)| {
-                        let len = p
-                            .job
-                            .as_ref()
-                            .map(|j| j.request.prompt_ids.len())
-                            .unwrap_or(0);
-                        len.saturating_sub(p.prefilled)
-                    })
-                    .map(|(i, _)| i)
-                    .unwrap_or(0);
+                let best = srpt_pending_index(&pending);
                 let outcome = {
                     let p = pending.get_mut(best).expect("non-empty");
                     advance_pending_admission(engine, p, budget, prefix_cache)
@@ -1278,6 +1277,10 @@ pub(crate) fn run_batch_wave(
     );
     crate::metrics::RuntimeMetrics::global().set_slots(0, max_slots as u64, max_slots as u64);
 }
+
+#[cfg(test)]
+#[path = "batch_rt_admission_tests.rs"]
+mod admission_tests;
 
 #[cfg(test)]
 mod tests {

@@ -140,6 +140,27 @@ pub(crate) struct PrefixCache {
 }
 
 impl PrefixCache {
+    pub(crate) fn policy(&self) -> PrefixCachePolicy {
+        self.policy
+    }
+
+    /// Test-only cache: 4 slots, 1 MiB, no disk tier, the given policy.
+    #[cfg(test)]
+    pub(crate) fn for_test(policy: PrefixCachePolicy) -> Self {
+        Self {
+            slots: Vec::new(),
+            max_slots: 4,
+            max_bytes: 1024 * 1024,
+            watermark_bytes: 0,
+            total_bytes: 0,
+            clock: 0,
+            policy,
+            radix: RadixPrefixIndex::new(1024 * 1024),
+            disk_tier: None,
+            disk_index: Vec::new(),
+        }
+    }
+
     pub(crate) fn from_env() -> Self {
         let max_slots = std::env::var("LLMH_PREFIX_CACHE_SLOTS")
             .ok()
@@ -837,6 +858,52 @@ pub(crate) fn prefill_with_cache<E: LmEngine + ?Sized>(
         crate::metrics::RuntimeMetrics::global().record_cache_state(0, 0);
     }
     Ok((logits, 0))
+}
+
+/// Restore-only lookup for chunked (interleaved) admission. Restores the
+/// longest cached prefix of `prompt_ids` through `restore` (RAM exact, RAM
+/// longest prefix, then the disk tier) and prefills nothing, so the caller
+/// prefills the remaining delta in chunks.
+///
+/// Returns the cached slot's logits and the restored prefix length. The
+/// logits belong to the prompt only when the length equals
+/// `prompt_ids.len()`. `Ok(None)` on a miss or when the policy is `Off`.
+pub(crate) fn restore_cached_prefix(
+    prompt_ids: &[u32],
+    cache: &mut PrefixCache,
+    restore: &mut dyn FnMut(&dyn std::any::Any) -> Result<()>,
+) -> Result<Option<(Vec<f32>, usize)>> {
+    if cache.policy == PrefixCachePolicy::Off {
+        return Ok(None);
+    }
+    let metrics = crate::metrics::RuntimeMetrics::global();
+    let ram_hit = cache
+        .find_exact_idx(prompt_ids)
+        .or_else(|| cache.find_longest_prefix_idx(prompt_ids));
+    if let Some(idx) = ram_hit {
+        cache.touch(idx);
+        let slot = &cache.slots[idx];
+        restore(slot.snapshot.as_ref())?;
+        let prefix_len = slot.prompt_ids.len().min(prompt_ids.len());
+        eprintln!("ttft_prof: prefix_cache=restore_hit tier=ram prefix_tokens={prefix_len}");
+        metrics.record_cache_ram_hit();
+        return Ok(Some((slot.logits.clone(), prefix_len)));
+    }
+    metrics.record_cache_ram_miss();
+    let disk_hit = match cache.disk_find_exact_key(prompt_ids) {
+        Some(key) => Some((key, prompt_ids.len())),
+        None => cache.disk_find_longest_prefix(prompt_ids),
+    };
+    if let Some((key, prefix_len)) = disk_hit
+        && let Some((logits, snap)) = cache.disk_read(key)
+    {
+        restore(snap.as_ref())?;
+        eprintln!("ttft_prof: prefix_cache=restore_hit tier=disk prefix_tokens={prefix_len}");
+        metrics.record_cache_disk_hit();
+        return Ok(Some((logits, prefix_len)));
+    }
+    metrics.record_cache_disk_miss();
+    Ok(None)
 }
 
 pub(crate) fn try_spec_prefix_cache_hit(

@@ -533,6 +533,42 @@ pub(crate) struct EngineJob {
     _busy: BusyPermit,
 }
 
+#[cfg(test)]
+impl EngineJob {
+    /// Test-only job around `prompt_ids`. The event receiver is dropped, so
+    /// events sent to the job are discarded.
+    pub(crate) fn for_test(prompt_ids: Vec<u32>) -> Self {
+        struct NoCodec;
+        impl ChatCodec for NoCodec {
+            fn encode_chat(&self, _request: &crate::ChatCompletionRequest) -> Result<Vec<u32>> {
+                Ok(Vec::new())
+            }
+            fn decode_token(&self, _token: u32) -> Result<Vec<u8>> {
+                Ok(Vec::new())
+            }
+        }
+        let (events, _receiver) = tokio_mpsc::channel(1);
+        Self {
+            request: GenerationRequest {
+                prompt_ids,
+                max_tokens: 1,
+                sampler: SamplerConfig::default(),
+                stop_token_ids: BTreeSet::new(),
+                codec: Arc::new(NoCodec),
+                vision: None,
+                prefix_checkpoint_len: None,
+                logprobs: false,
+                top_logprobs: 0,
+            },
+            events,
+            enqueued_at: std::time::Instant::now(),
+            _busy: BusyPermit {
+                busy: Arc::new(AtomicBool::new(true)),
+            },
+        }
+    }
+}
+
 fn max_queue_from_env() -> usize {
     std::env::var("LLMH_MAX_QUEUE")
         .ok()
