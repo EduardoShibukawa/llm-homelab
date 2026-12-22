@@ -1,0 +1,47 @@
+# Engine no Linux (fase C0 da spec do backend CUDA).
+#
+# Roda num runner Ubuntu, sem GPU:
+# - compila o workspace inteiro e roda os testes da parte de CPU
+#   (loader, model/oráculo, tokenizer, harness-io); os crates Metal compilam vazios;
+# - confere que o código Metal (backend, gpu) ainda compila para macOS
+#   com `cargo check --target aarch64-apple-darwin`, sem precisar de runner macOS.
+name: engine-linux
+
+on:
+  pull_request:
+    paths:
+      - "engine/**"
+      - ".github/workflows/engine-linux.yml"
+  push:
+    branches: [main]
+    paths:
+      - "engine/**"
+      - ".github/workflows/engine-linux.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: engine-linux-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: engine
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain de engine/rust-toolchain.toml
+        run: |
+          rustup toolchain install
+          rustup target add aarch64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: engine
+      - name: cargo check (workspace, testes incluídos)
+        run: cargo check --release --workspace --tests
+      - name: cargo test (parte de CPU)
+        run: cargo test --release --workspace
+      - name: cargo check do código Metal para macOS
+        run: cargo check --target aarch64-apple-darwin -p backend -p gpu --tests
