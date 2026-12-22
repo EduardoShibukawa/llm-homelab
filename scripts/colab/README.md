@@ -8,8 +8,25 @@ conta grátis basta) e devolve um relatório JSON. Plano completo em
 |---|---|---|
 | `validate_cuda.ipynb` | Colab, aberto direto do GitHub | lê o token dos Secrets do Colab, baixa o script e roda tudo; **não precisa do Mac** |
 | `validate_cuda.py` | dentro do runtime | confere GPU e NVRTC, pega o código (clone do GitHub ou `.tgz` enviado), instala o Rust do `rust-toolchain.toml`, roda `cargo test -p cuda --features cuda` e grava o relatório |
+| `colab_job.py`, `probe.py`, `common.py` | inside the runtime | LH-I002 measurement jobs (section below) |
 | `run.sh` | Mac, à mão ou pelo workflow `cuda (Colab T4)` | cria o runtime pelo Colab CLI, envia o código, roda, baixa o relatório e para o runtime |
 | `../../.github/workflows/cuda-colab.yml` | runner self-hosted do Mac | chama o `run.sh` quando o PR recebe o label `cuda-colab` ou por *Run workflow* |
+
+## Measurement jobs (LH-I002-S01)
+
+The `job` input of `cuda (Colab T4)` (and `LLMH_COLAB_JOB` for `run.sh`) runs a
+measurement job instead of the CUDA tests. `run.sh` sends `engine/` and `scripts/`,
+`colab_job.py` runs the job inside the runtime, and the job's result comes back as one
+`LLMH_COLAB_RESULT {json}` line in the log, as a job annotation and in the job summary.
+
+| Job | Script | What it measures |
+|---|---|---|
+| `probe` | `probe.py` | GPU, host RAM, disk, vCPUs, PCIe and device bandwidth, FP16 GEMM, disk read, checkpoint download and `hf2pack` time |
+| `ref-strata` | `ref_strata.py` | reference R1 (Strata) |
+| `ref-llamacpp` | `ref_llamacpp.py` | reference R2 (llama.cpp) |
+
+Unit tests, with the GPU, network and cargo faked:
+`python3 -m unittest discover -s scripts/colab -p 'test_*.py'`.
 
 ## Pelo runner do Mac, sem clicar no Colab
 

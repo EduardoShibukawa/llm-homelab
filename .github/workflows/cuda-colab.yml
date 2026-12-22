@@ -11,7 +11,16 @@
 # interativo):
 # - label `cuda-colab` posta num PR deste repo (tirar e pôr de novo repete);
 # - Actions > "cuda (Colab T4)" > Run workflow.
+#
+# The `job` input (LH-I002-S01) picks what runs in the runtime: `tests` (the
+# default, the CUDA crate tests above) or a measurement job (`probe`,
+# `ref-strata`, `ref-llamacpp`) that prints one `LLMH_COLAB_RESULT {json}` line
+# in the log and as a job annotation, read by a cloud session through the API.
+# Dispatch from an executor round, with the SPEC branch as the ref:
+#   gh api -X POST repos/<owner>/llm-homelab/actions/workflows/cuda-colab.yml/dispatches \
+#     -f ref=spec/lh-i002-s01 -f 'inputs[job]=probe' -f 'inputs[label]=lh-i002-s01-probe1'
 name: cuda (Colab T4)
+run-name: cuda (Colab T4) ${{ inputs.job || 'tests' }} (${{ inputs.label || github.ref_name }})
 
 on:
   pull_request:
@@ -22,6 +31,20 @@ on:
         description: "Testes de engine/crates/cuda/tests, separados por espaço"
         required: false
         default: "nvrtc_compile v0_infra"
+      job:
+        description: "What runs in the runtime: tests (CUDA crate tests) or a LH-I002 measurement job"
+        required: true
+        default: tests
+        type: choice
+        options:
+          - tests
+          - probe
+          - ref-strata
+          - ref-llamacpp
+      label:
+        description: "Run label for the run name (letters, digits, - and _)"
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -40,9 +63,11 @@ jobs:
        github.event.pull_request.head.repo.full_name == github.repository &&
        contains(fromJSON('["EduardoShibukawa", "claude[bot]"]'), github.event.pull_request.user.login))
     runs-on: [self-hosted, macOS, ARM64, llmh-gpu]
-    timeout-minutes: 60
+    # Per job: the reference jobs build an engine and download 11-29 GB of weights.
+    timeout-minutes: ${{ fromJSON('{"tests":60,"probe":60,"ref-strata":150,"ref-llamacpp":240}')[inputs.job || 'tests'] }}
     env:
       TESTS: ${{ github.event.inputs.tests || 'nvrtc_compile v0_infra' }}
+      LLMH_COLAB_JOB: ${{ inputs.job || 'tests' }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -74,7 +99,7 @@ jobs:
             exit 1
           fi
 
-      - name: Validar na T4
+      - name: Validar na T4 (job ${{ inputs.job || 'tests' }})
         run: |
           # shellcheck disable=SC2086 # TESTS é uma lista separada por espaço
           scripts/colab/run.sh HEAD $TESTS
