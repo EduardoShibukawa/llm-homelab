@@ -13,11 +13,12 @@ plus a local dashboard and the lab's knowledge base.
 
 | Path | What it is |
 |---|---|
-| `engine/` | Rust workspace with 7 crates: `backend`, `loader`, `model` (CPU oracle), `gpu`, `harness_io`, `tokenizer`, `server`. Map in [`engine/ARCHITECTURE.md`](engine/ARCHITECTURE.md). Runs on macOS (Apple Silicon); on Linux it builds, the CPU tests (`loader`, `model`, `tokenizer`, `harness-io`) run and the Metal crates build empty. |
+| `engine/` | Rust workspace with 8 crates: `backend`, `loader`, `model` (CPU oracle), `gpu`, `cuda` (CUDA backend, built with the `cuda` feature), `harness_io`, `tokenizer`, `server`. Map in [`engine/ARCHITECTURE.md`](engine/ARCHITECTURE.md). Runs on macOS (Apple Silicon); on Linux it builds, the CPU tests (`loader`, `model`, `tokenizer`, `harness-io`) run and the Metal crates build empty. |
 | `ui/` | Dashboard (Bun + Hono + Vite + React 19). Runs on any OS. |
 | `docs/` | Vision, ADRs, ASRs, PRDs, specs, tasks, benchmarks, reviews. Index in [`docs/README.md`](docs/README.md). |
 | `bench/`, `scripts/` | Benchmarks, A/B, quality gate and `serve.ts`. |
 | `.claude/skills/` | `llmh-*` skills (below). |
+| `intents/` | Work queue: INTENT, SPEC and DRAFT; only a SPEC the owner approved runs. Format in [`intents/README.md`](intents/README.md). |
 
 `.gitignore` is an allowlist (`/*` then `!/engine/`, `!/docs/` ...). A new file at the
 root only enters git with a `!/<name>` line in `.gitignore`.
