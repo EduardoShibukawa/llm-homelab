@@ -16,7 +16,7 @@ approval:
   spec_hash: d031b88a835a7dc1ed0dc5371ad75618f6f425693fddf7d61577db06fe2bb8be
   evidence: chat:cmsg_01UxSukBWj4nVfUtqr2oC2zEQWPMjGLgtxmPqheANUXydb
   quote: "Sim, vale para as duas"   # reply to "Esse \"ok para tudo\" vale também para as outras duas: ... e \"aprovo a S01\" do qwen4 (#18)?" (cmsg_01UxSukBWj4nVfUtqr2oC2zEWSssVags2K3LiNK1gcf3yb), which followed the owner's "Ok para tudo" (cmsg_01UxSukBWj4nVfUtqr2oC2zEQ92mcGpnDp6PbEkCxHS3ZP)
-pr: null
+pr: https://github.com/EduardoShibukawa/llm-homelab/pull/26
 updated: 2026-12-22
 ---
 
