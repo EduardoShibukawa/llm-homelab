@@ -61,10 +61,10 @@ concurrency:
 env:
   # Pinned defaults: the judge model on NVIDIA's OpenAI-compatible API (not a
   # Claude model, so the judge's family differs from the author's) and the
-  # codex version. Same defaults as AH-I006-S01 (agent-harness #78, Scope 5).
-  AH_SPEC_JUDGE_MODEL: openai/gpt-oss-120b
+  # codex version. Same defaults as the agent-harness Spec judge (#110, self-test green).
+  AH_SPEC_JUDGE_MODEL: nvidia/nemotron-3-ultra-550b-a55b
   AH_SPEC_JUDGE_BASE_URL: https://integrate.api.nvidia.com/v1
-  CODEX_VERSION: 0.179.0
+  CODEX_VERSION: 0.94.0
   BUN_VERSION: 1.4.4
   GITLEAKS_VERSION: 8.30.1
 
