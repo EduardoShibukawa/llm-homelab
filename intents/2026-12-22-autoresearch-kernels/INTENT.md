@@ -2,7 +2,7 @@
 kind: intent
 id: LH-I003
 title: "Autoresearch on one kernel file at a time, on the Mac runner, keep or revert"
-state: open            # open | aligning | active | done | dropped
+state: aligning        # open | aligning | active | done | dropped
 priority: 4            # uses the Mac runner, so it always yields to M2b (LH-I001) and LH-I002
 requested_at: 2026-12-22
 source: "owner draft INTENT pasted in the chat on 2026-12-22 (cmsg_01UxSukBWj4nVfUtqr2oC2zEFYxD84Jm3H7vuGmf9wuuTw), with 'nao assuma como verdade e sim intents e se fazem sentido' (cmsg_01UxSukBWj4nVfUtqr2oC2zELJfWD4Q1M45ypgFX1iYTMa) and 'ambos intents sao para os 2 repos' (cmsg_01UxSukBWj4nVfUtqr2oC2zECqTLgPoosAxiN28Aesi5LL); checked against the repo and narrowed by Claude for the owner to confirm"
@@ -49,12 +49,17 @@ with the ledger, under the same parity and ratchet rules as any kernel change.
   mandatory gate list per area is in `.claude/skills/llmh-kernel-parity`. Pack gates do not
   run on the runner today (`docs/INTENT.md`, Merge): the runner runs the lib tests only.
 - **Benches.** `llmh bench (Mac GPU)` (`scripts/bench_ab.py`) compares two env presets on
-  **one** binary, alternating A and B; it cannot compare two builds yet. Noise on decode:
+  **one** binary, alternating A and B; it cannot compare two builds. Locally, `make ab
+  REF_BASE=<ref> REF_NEW=<ref> CTX=<ctx>` does: it builds both refs into separate target dirs
+  and runs `bench/decode_bench/run_decode.py` in ABBA order with paired nonces (greedy, 64
+  tokens). Noise on decode:
   ±8% per request, clocks between 948 and 1276 MHz across servers; only paired A/B separated
   effects of 1.5–2% ([idxo](../../docs/benchmarks/2026-12-17-idxo-decode.md),
   [idxp](../../docs/benchmarks/2026-12-17-idxp-decode-ttft.md)).
 - **Machine checks.** `.github/scripts/machine_state.sh pre` already waits for AC power, a free
-  lock, no `serve`, memory pressure below critical and swap below 90%. No thermal check exists.
+  lock, no `serve`, memory pressure below critical and swap below 90%. No job checks thermal
+  state, but readers without `sudo` exist: `bench/tools/gpufreq.py` samples GPU clock and power,
+  and `bench/tools/ab_v14d.py` records `pmset -g therm`.
 - **Overlap with M2b.** LH-I001 is changing the engine now; it has priority on the runner and
   on any file it touches.
 
@@ -122,24 +127,25 @@ architecture decisions. These are those recommendations; the owner can change an
 
 | # | Topic | Decision |
 |---|---|---|
-| D1 | First metric | `session.summary.decode_tok_s_median` of the `session8k` scenario, because decode is the firm V1 target (`docs/INTENT.md`, How we measure) |
+| D1 | First metric | `decode_tok_s` of `bench/decode_bench` at 1K context through `make ab` (paired nonces, greedy, fixed length), because decode is the firm V1 target (`docs/INTENT.md`, How we measure) and `session8k` decode moved 49 / 49 / 40 tok/s across three runner runs of the same `main` ([M2b S01 baseline](../../docs/benchmarks/2026-12-22-m2b-s01-baseline.md)); S01 confirms it with an A/A |
 | D2 | First targets | decode-path files of at most 15 KB not touched by an open LH-I001 PR; S01 lists them with their mandatory gates |
 | D3 | Branch and PR | `autoresearch/<slug>-<date>`, committed by a cloud session from the job's patch series, opened as a draft with the ledger as an artifact |
 | D4 | Confirmation | a fresh run of the S02 job, `main` vs the branch head, before anything goes to `ratchet_pending` |
+| D5 | Gates per target | the full `make gates-pack` list for every target until S01 shows which gates exercise which kernel file; a narrower map needs its evidence in the S01 report |
 
 ## Open questions
 
 | # | Question | Blocking | Recommendation | Answer |
 |---|---|---|---|---|
-| Q1 | Merge of `autoresearch/*` PRs. Today a non-draft Claude PR merges by itself after review, and kernel PRs merge without the pack gates in CI (`docs/INTENT.md`, Merge). Should these PRs merge only by the owner, after the confirmation run? | yes, for S03 | Yes: a line in `docs/INTENT.md`, Merge, saying `autoresearch/*` PRs are merged by the owner only | |
+| Q1 | Merge of `autoresearch/*` PRs. Today a non-draft Claude PR merges by itself after review, and kernel PRs merge without the pack gates in CI (`docs/INTENT.md`, Merge). Should these PRs merge only by the owner, after the confirmation run? | yes, for S03 | Yes: a line in `docs/INTENT.md`, Merge, saying `autoresearch/*` PRs are merged by the owner only | Yes (owner, 2026-12-22, chat:cmsg_01UxSukBWj4nVfUtqr2oC2zETBxKxRyn8hxXKNTScMdx2c, "4. Sim"); the line is drafted in `docs/INTENT.md` in this PR for the owner to read |
 
-AH-I011 Q2 (proposer and bench on the same GPU) and Q3 (job scheduling) also block this
-INTENT.
+AH-I011 Q2 (proposer and bench on the same GPU) and Q3 (job scheduling) were answered yes in
+the same message.
 
 ## SPECs
 
 | SPEC | Title | State | Depends on |
 |---|---|---|---|
-| LH-I003-S01 | A/A noise floor, clock or thermal reader, iteration time, target list with mandatory gates | sketch | runner free of LH-I001 work |
-| LH-I003-S02 | `autoresearch (Mac GPU)` workflow: two-binary paired bench, pack gates, decision rule, replay check | sketch | S01, AH-I011-S01, AH-I011 Q3 |
+| [LH-I003-S01](S01-calibrate.spec.md) | A/A noise floor, clock and thermal reading per rep, iteration time, target list with mandatory gates | draft | — |
+| LH-I003-S02 | `autoresearch (Mac GPU)` workflow: two-binary paired bench, pack gates, decision rule, replay check | sketch | S01, AH-I011-S01 |
 | LH-I003-S03 | First run with the local model as proposer, confirmation run, draft PR | sketch | S02, AH-I011-S02, AH-I008 entry gate, Q1 |
