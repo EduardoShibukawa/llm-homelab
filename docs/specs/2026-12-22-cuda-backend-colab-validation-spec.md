@@ -227,7 +227,7 @@ neutra com um backend só.
 | Fase | Entrega | Gate | Onde valida | Estado |
 |---|---|---|---|---|
 | **C0** | Workspace compila no Linux: deps `objc2`/`mach2` por alvo, crates Metal vazios fora do macOS, `serve` com stub, CI `engine-linux` | `cargo check --release --workspace --tests` e `cargo test --release --workspace` no Linux; `cargo check --target aarch64-apple-darwin -p backend -p gpu --tests` | CI Linux | #8 |
-| **C2** | Crate `cuda` (feature `cuda`): contexto cudarc + NVRTC, porta da V0b, tiers, scripts do Colab | `nvrtc_compile` no CI; `v0_infra` (scale T0, GEMVs T1, determinismo) na GPU | CI + Colab T4 | #10, falta rodar na T4 |
+| **C2** | Crate `cuda` (feature `cuda`): contexto cudarc + NVRTC, porta da V0b, tiers, scripts do Colab | `nvrtc_compile` no CI; `v0_infra` (scale T0, GEMVs T1, determinismo) na GPU | CI + Colab T4 | #10: passou na T4 em 2026-12-22 (Tesla T4, cc 7.5): scale T0, GEMVs com 0 ULP BF16 contra o oráculo, determinismo ok |
 | **C3** | Kernels por ordem do §4.3, só sintéticos, no crate `cuda` | Cada `v*` sintético no seu tier | Colab T4 | — |
 | **C4** | Blocos com tensores reais de 1–2 camadas | P1/P2 por camada contra o oráculo | Colab T4 | — |
 | **C1** | Fronteira comum (`BackendContext`, `BufferRegion`, `CompiledPlan`) e `gpu` sem `objc2` direto; `parity` sobe para `harness-io` | Gates Metal bit-idênticos (hashes de identidade iguais) | Mac | depois de C3 |
@@ -246,10 +246,12 @@ proposta no #6). Gastar dinheiro continua sendo decisão dele.
    abertas (#3, #5, #7). C1 mexe nos 37 arquivos do `gpu` e só se valida no Mac,
    e a revisão do #4 apontou que fazê-la antes criaria abstração para um backend
    só (ADR 006).
-2. **Disparo: notebook aberto do GitHub no próprio Colab.** É o caminho que mais
-   claramente cabe no grátis (uso interativo) e não depende do Mac. O `run.sh`
-   pelo Colab CLI fica como alternativa, porque ainda não está confirmado se a
-   conta grátis recebe T4 pelo CLI.
+2. **Disparo: workflow `cuda (Colab T4)` no runner do Mac (atualizado em
+   2026-12-22).** O owner escolheu o Colab CLI no runner self-hosted, disparado
+   pelo label `cuda-colab` ou por *Run workflow*, nunca a cada push. O login é
+   por ADC do gcloud, porque o serviço do runner não lê o chaveiro do macOS. A
+   conta grátis recebeu a T4 pelo CLI. O notebook aberto do GitHub continua
+   como caminho manual.
 3. **GPU: só a T4 grátis.** C5 e C6 (modelo inteiro) precisam de GPU com 24 GB
    ou mais, o que custa compute units. Isso fica parado até ele decidir gastar.
 4. **NVRTC via `cudarc` 0.19**, com `dynamic-loading`. Espelha o Metal
