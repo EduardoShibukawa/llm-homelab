@@ -9,7 +9,7 @@ source: "handoff M2b / prod readiness do owner, chat de 2026-12-22"
 milestones:
   - id: M2b
     title: "pronto para prod"
-    specs: [LH-I001-S01, LH-I001-S02, LH-I001-S03, LH-I001-S05, LH-I001-S04]
+    specs: [LH-I001-S01, LH-I001-S05, LH-I001-S02, LH-I001-S03, LH-I001-S04]
 updated: 2026-12-22
 ---
 
@@ -112,7 +112,7 @@ O owner, usando o pi com a LLM local (`serve` do llm-homelab) no dia a dia.
 | SPEC | Título | Estado | Depende de |
 |---|---|---|---|
 | [LH-I001-S01](S01-medir-antes.spec.md) | Medir antes de mexer (bench no runner, erros e picos, baseline, metas, sessão real) | running ([#14](https://github.com/EduardoShibukawa/llm-homelab/pull/14)) | — |
-| [LH-I001-S02](S02-kv-sob-demanda.spec.md) | One KV budget: on-demand paged KV and a preempt that requeues | draft, full text; questions Q1–Q5 open | S01 |
-| [LH-I001-S03](S03-prefix-cache-no-orcamento.spec.md) | Prefix cache inside the KV budget, sharing pages instead of copying them | draft, full text; questions Q1–Q2 open | S02 |
-| [LH-I001-S05](S05-concurrent-prefill.spec.md) | Prefill throughput when several sessions start at once (added from the S01 numbers) | draft, full text; questions Q1–Q3 open | S01 |
-| [LH-I001-S04](S04-ab-final-e-gates.spec.md) | Real pi sessions: final A/B, the AGENTS.md gates and the decision | draft, full text; questions Q1–Q2 open | S02, S03, S05 |
+| [LH-I001-S05](S05-concurrent-prefill.spec.md) | Prefill throughput when several sessions start at once (added from the S01 numbers) | aligned (blocking questions answered); waits for the judge and the owner's approval; runs first (owner, 2026-12-22) | S01 |
+| [LH-I001-S02](S02-kv-sob-demanda.spec.md) | One KV budget: on-demand paged KV and a preempt that requeues | aligned (blocking questions answered); waits for the judge and the owner's approval | S01 |
+| [LH-I001-S03](S03-prefix-cache-no-orcamento.spec.md) | Prefix cache inside the KV budget, sharing pages instead of copying them | aligned (blocking questions answered); waits for the judge and the owner's approval | S02 |
+| [LH-I001-S04](S04-ab-final-e-gates.spec.md) | Real pi sessions: final A/B, the AGENTS.md gates and the decision | aligned (blocking questions answered); waits for the judge and the owner's approval | S02, S03, S05 |

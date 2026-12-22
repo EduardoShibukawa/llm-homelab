@@ -4,7 +4,7 @@ id: LH-I001-S02
 intent: LH-I001
 milestone: M2b
 title: "One KV budget: on-demand paged KV and a preempt that requeues"
-state: draft           # draft | aligned | approved | running | blocked | done | dropped
+state: aligned         # draft | aligned | approved | running | blocked | done | dropped
 priority: 1
 depends_on: [LH-I001-S01]
 needs_mac: true
@@ -127,8 +127,8 @@ but decode per slot or warm TTFT drops beyond noise, keep the flags off and reco
 
 | # | Question | Blocking | Answer |
 |---|---|---|---|
-| Q1 | How much memory should stay free for macOS and your other apps while `serve` runs? Today the pool budget keeps 12 GiB and uses 80% of the rest. | yes | — |
-| Q2 | With batch decode on, can the single-stream path drop its 262K context and follow the batch cap (65,536 for `pi-real`)? Longer single requests would get a 400. | yes | — |
+| Q1 | How much memory should stay free for macOS and your other apps while `serve` runs? Today the pool budget keeps 12 GiB and uses 80% of the rest. | yes | Keep today's rule: 12 GiB stay free and the budget uses 80% of the rest (owner, 2026-12-22, "Ok para tudo" in the project chat, 16:29 UTC, to the list of questions; no option was proposed, so the current default stands) |
+| Q2 | With batch decode on, can the single-stream path drop its 262K context and follow the batch cap (65,536 for `pi-real`)? Longer single requests would get a 400. | yes | Yes (owner, 2026-12-22, "Ok para tudo" in the project chat, 16:29 UTC, to the list of questions; yes/no question) |
 | Q3 | When a request is preempted, should it resume silently, or should the stream tell the client that it waited? | no | — |
-| Q4 | Is "peak footprint at least 5 GB lower on `pi-real3`" the right bar, or do you prefer "fits 8 x 64K without swap growth"? | yes | — |
+| Q4 | Is "peak footprint at least 5 GB lower on `pi-real3`" the right bar, or do you prefer "fits 8 x 64K without swap growth"? | yes | Peak footprint at least 5 GB lower on `pi-real3` is the gate; 8 x 64K without swap growth is reported as the stretch (owner, 2026-12-22, "Ok para tudo" in the project chat, 16:29 UTC, to the list of questions; the first option, as written in "Done when") |
 | Q5 | Should the budget and page allocator move to a backend-neutral crate now, so the CUDA backend shares them, or stay in the Metal crate until CUDA needs them? | no | — |

@@ -4,7 +4,7 @@ id: LH-I001-S03
 intent: LH-I001
 milestone: M2b
 title: "Prefix cache inside the KV budget, sharing pages instead of copying them"
-state: draft           # draft | aligned | approved | running | blocked | done | dropped
+state: aligned         # draft | aligned | approved | running | blocked | done | dropped
 priority: 1
 depends_on: [LH-I001-S02]
 needs_mac: true
@@ -89,5 +89,5 @@ worse beyond the margin, keep it off and record why.
 
 | # | Question | Blocking | Answer |
 |---|---|---|---|
-| Q1 | How much warm TTFT may a turn lose for lower memory: none, or up to 10%? | yes | — |
+| Q1 | How much warm TTFT may a turn lose for lower memory: none, or up to 10%? | yes | None beyond run-to-run noise (owner, 2026-12-22, "Ok para tudo" in the project chat, 16:29 UTC, to the list of questions; the stricter option) |
 | Q2 | May idle sessions' prefixes go to SSD (a few hundred MB to 2 GB each), or should they stay in RAM only? | no | — |

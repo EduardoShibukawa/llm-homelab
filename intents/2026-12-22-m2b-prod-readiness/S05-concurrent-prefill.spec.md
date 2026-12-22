@@ -4,7 +4,7 @@ id: LH-I001-S05
 intent: LH-I001
 milestone: M2b
 title: "Prefill throughput when several sessions start at once"
-state: draft           # draft | aligned | approved | running | blocked | done | dropped
+state: aligned         # draft | aligned | approved | running | blocked | done | dropped
 priority: 1
 depends_on: [LH-I001-S01]
 needs_mac: true
@@ -32,7 +32,7 @@ runs at about 850 to 900 tok/s and the MTPLX reference reaches about 1,150 tok/s
 Admitted slots barely decode meanwhile (0.2 to 2 tok/s), so clients see their first token
 near the end of the wave, and the wall varies 3x between runs (100 to 293 s).
 
-The target table proposed in S01 sets 8x8k at <= 80 s (80K prompt tokens at the reference
+The target table from S01, confirmed by the owner on 2026-12-22, sets 8x8k at <= 80 s (80K prompt tokens at the reference
 rate is about 70 s, the hardware floor) and cold prefill at >= 1,150 tok/s at 8K. Sarathi-
 Serve ([arXiv:2403.02310](https://arxiv.org/abs/2403.02310)) is the reference for chunked
 prefill mixed with decode: chunks large enough to keep the GPU busy, scheduled so that
@@ -100,6 +100,6 @@ fall short.
 
 | # | Question | Blocking | Answer |
 |---|---|---|---|
-| Q1 | Should this SPEC go before S02 (it is what makes 8x8k and cold starts slow), or after it? | yes | — |
-| Q2 | How much may an already running session slow down while others prefill: time between tokens up to 100 ms, or another bound? | yes | — |
+| Q1 | Should this SPEC go before S02 (it is what makes 8x8k and cold starts slow), or after it? | yes | Yes: S05 runs before S02 (owner, 2026-12-22, "Ok para tudo" in the project chat, 16:29 UTC, to the list of questions; the order this SPEC recommends) |
+| Q2 | How much may an already running session slow down while others prefill: time between tokens up to 100 ms, or another bound? | yes | Yes: time between tokens of a running session up to 100 ms while others prefill (owner, 2026-12-22, "Ok para tudo" in the project chat, 16:29 UTC, to the list of questions; the bound proposed in the question) |
 | Q3 | With several sessions starting together, is it more important that each gets its first token soon, or that the whole batch finishes first? | no | — |

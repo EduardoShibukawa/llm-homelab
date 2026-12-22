@@ -4,7 +4,7 @@ id: LH-I001-S04
 intent: LH-I001
 milestone: M2b
 title: "Real pi sessions: final A/B, the AGENTS.md gates and the decision"
-state: draft           # draft | aligned | approved | running | blocked | done | dropped
+state: aligned         # draft | aligned | approved | running | blocked | done | dropped
 priority: 1
 depends_on: [LH-I001-S02, LH-I001-S03, LH-I001-S05]
 needs_mac: true
@@ -25,7 +25,7 @@ updated: 2026-12-22
 
 S02, S03 and S05 each promote or reject their own flags. M2b is ready for production only
 when the combination holds on the scenario the owner cares about (`pi-real`, from S01) and
-on the AGENTS.md gates, against the target table that S01 proposed and the owner confirms.
+on the AGENTS.md gates, against the target table from S01, which the owner confirmed on 2026-12-22.
 This SPEC runs that final check, writes the session limit the budget enforces, and decides.
 
 ## Scope
@@ -85,5 +85,5 @@ Ready when every gate passes and `pi-real3` meets its targets. If only the stret
 
 | # | Question | Blocking | Answer |
 |---|---|---|---|
-| Q1 | May `bench/run_llmh.py` and its task files be versioned so the runner can run the 20-task gate, or does that gate stay manual on your Mac? | yes | — |
-| Q2 | If `pi-real8` misses its targets but `pi-real3` meets them, is M2b ready with "3 sessions at 64K" as the documented limit? | yes | — |
+| Q1 | May `bench/run_llmh.py` and its task files be versioned so the runner can run the 20-task gate, or does that gate stay manual on your Mac? | yes | Yes: version `bench/run_llmh.py` and its task files so the runner runs the 20-task gate (owner, 2026-12-22, "Ok para tudo" in the project chat, 16:29 UTC, to the list of questions; yes/no question) |
+| Q2 | If `pi-real8` misses its targets but `pi-real3` meets them, is M2b ready with "3 sessions at 64K" as the documented limit? | yes | Yes: M2b is ready with "3 sessions at 64K" as the documented limit if only `pi-real8` misses (owner, 2026-12-22, "Ok para tudo" in the project chat, 16:29 UTC, to the list of questions; yes/no question) |
