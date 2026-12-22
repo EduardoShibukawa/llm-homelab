@@ -36,6 +36,7 @@
 //! --workspace` (skip apenas se não houver device Metal).
 
 #![allow(clippy::too_many_arguments)]
+#![cfg(target_os = "macos")]
 
 use std::collections::BTreeMap;
 use std::fs::File;

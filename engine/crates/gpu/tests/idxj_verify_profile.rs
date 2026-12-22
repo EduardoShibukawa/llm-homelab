@@ -6,6 +6,7 @@
 //! ```
 //! Variáveis: `LLMH_IDXJ_PROMPT` (padrão `decode_1k`; também `prefill_8k`,
 //! `prefill_32k`), `LLMH_IDXJ_ITERS` (padrão 24).
+#![cfg(target_os = "macos")]
 
 use std::collections::{BTreeSet, HashMap};
 use std::fs;

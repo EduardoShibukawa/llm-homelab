@@ -3,6 +3,9 @@
 Guia curto para qualquer agente (Claude, Codex, pi, OpenCode, Orca) que vai
 trabalhar neste repositório. Os detalhes ficam nos documentos apontados aqui.
 
+**Leia primeiro: [`docs/INTENT.md`](docs/INTENT.md)** — a direção do owner. Toda rotina e
+tarefa lê esse arquivo antes de agir; quando o trabalho contradiz o intent, para e pergunta.
+
 ## O que é
 
 Inference engine próprio em Rust + Metal/MSL para Qwen4-35B-A3B num MacBook Pro
@@ -10,7 +13,7 @@ M3 Max, mais um dashboard local e a base de conhecimento do laboratório.
 
 | Caminho | O que é |
 |---|---|
-| `engine/` | Workspace Rust com 7 crates: `backend`, `loader`, `model` (oráculo CPU), `gpu`, `harness_io`, `tokenizer`, `server`. Mapa em [`engine/ARCHITECTURE.md`](engine/ARCHITECTURE.md). **Só compila em macOS (Apple Silicon).** |
+| `engine/` | Workspace Rust com 7 crates: `backend`, `loader`, `model` (oráculo CPU), `gpu`, `harness_io`, `tokenizer`, `server`. Mapa em [`engine/ARCHITECTURE.md`](engine/ARCHITECTURE.md). Roda em macOS (Apple Silicon); no Linux compila, os testes de CPU (`loader`, `model`, `tokenizer`, `harness-io`) rodam e os crates Metal compilam vazios. |
 | `ui/` | Dashboard (Bun + Hono + Vite + React 19). Roda em qualquer SO. |
 | `docs/` | Visão, ADRs, ASRs, PRDs, specs, tasks, benchmarks, reviews. Índice em [`docs/README.md`](docs/README.md). |
 | `bench/`, `scripts/` | Benchmarks, A/B, quality gate e `serve.ts`. |
@@ -42,7 +45,7 @@ cd ui && bun install --frozen-lockfile && bun test server src && bunx tsc --noEm
 ```
 
 `justfile` e `Makefile` chamam o mesmo runner (`docs/tasks/_runner/arq0c.py`).
-Fora do macOS, só os comandos da UI funcionam.
+Fora do macOS: `cd engine && cargo test --release --workspace` (testes de CPU, como o job `engine-linux`) e os comandos da UI; os gates de GPU só no Mac.
 
 ## Regras
 
@@ -64,6 +67,10 @@ Fora do macOS, só os comandos da UI funcionam.
 7. **Workers não comitam nem fazem push.** O coordenador integra (skill
    `llmh-orchestrate`). Comite com a sua identidade real de git, não `Test`.
 8. **Não rode `cargo clean`** (o build release do workspace é caro).
+9. **Sem segredo nem infraestrutura do homelab no git ou nos logs** (regra do
+   owner para qualquer repo, mesmo privado): nada de chave, token ou senha no código
+   ou no histórico; nada de IP, hostname ou porta de máquina real do homelab nos
+   arquivos nem nos logs dos jobs (`localhost`/`127.0.0.1` com porta pode). Segredo que vazar é revogado primeiro; veja `docs/INTENT.md`.
 
 ## Estado
 

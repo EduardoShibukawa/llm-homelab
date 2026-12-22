@@ -23,6 +23,7 @@
 //! lockf -k /tmp/llmh-pack.lock cargo test --release -p gpu --test idxm_prefill \
 //!     -- --ignored --nocapture --test-threads=1
 //! ```
+#![cfg(target_os = "macos")]
 
 use std::collections::{BTreeSet, HashMap};
 use std::fs;

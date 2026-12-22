@@ -1,3 +1,6 @@
+// Só macOS (Metal): fora dele o crate compila vazio. Ver a fase C0 de
+// docs/specs/2026-12-22-cuda-backend-colab-validation-spec.md.
+#![cfg(target_os = "macos")]
 use std::collections::BTreeSet;
 use std::convert::Infallible;
 use std::path::{Path, PathBuf};
