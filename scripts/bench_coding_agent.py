@@ -36,6 +36,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -448,6 +449,78 @@ def stop_server(proc, label: str) -> None:
     print(f"stopped {label}", flush=True)
 
 
+# Fields of the server /metrics snapshot whose run peak is recorded.
+METRICS_PEAK_FIELDS = (
+    "rss_mb", "swap_used_mb", "mem_wired_mb", "mem_compressed_mb",
+    "memory_pressure_level", "gpu_busy_pct",
+)
+METRICS_RUNTIME_PEAK_FIELDS = ("active_slots", "queue_depth")
+
+
+class MetricsPoller:
+    """Poll ``/metrics`` in a background thread and keep per-field peaks.
+
+    Memory and swap are the signals that decide the multi-session A/B (swap
+    runaway, preempts), and the bench's own ``sysctl`` before/after snapshot
+    misses the peak in the middle of a wave.
+    """
+
+    def __init__(self, host: str, port: int, interval_s: float):
+        self.url = f"http://{host}:{port}/metrics"
+        self.interval_s = interval_s
+        self.samples = 0
+        self.errors = 0
+        self.peak: dict = {}
+        self.last = None
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._run, name="metrics-poller", daemon=True)
+
+    def start(self) -> "MetricsPoller":
+        self._thread.start()
+        return self
+
+    def _sample(self) -> None:
+        try:
+            with urllib.request.urlopen(self.url, timeout=2) as resp:
+                snap = json.loads(resp.read().decode("utf-8", "replace"))
+        except Exception:
+            self.errors += 1
+            return
+        self.samples += 1
+        self.last = snap
+        runtime = snap.get("runtime") or {}
+        values = {k: snap.get(k) for k in METRICS_PEAK_FIELDS}
+        values.update({f"runtime.{k}": runtime.get(k) for k in METRICS_RUNTIME_PEAK_FIELDS})
+        cache = runtime.get("cache") or {}
+        values["runtime.cache.cache_mb"] = cache.get("cache_mb")
+        for key, val in values.items():
+            if isinstance(val, (int, float)):
+                prev = self.peak.get(key)
+                self.peak[key] = val if prev is None else max(prev, val)
+
+    def _run(self) -> None:
+        while not self._stop.is_set():
+            self._sample()
+            self._stop.wait(self.interval_s)
+
+    def stop(self) -> dict:
+        self._stop.set()
+        self._thread.join(timeout=5)
+        self._sample()
+        last = self.last or {}
+        runtime = last.get("runtime") or {}
+        return {
+            "interval_s": self.interval_s,
+            "samples": self.samples,
+            "errors": self.errors,
+            "peak": {k: round(v, 2) for k, v in sorted(self.peak.items())},
+            "final_admission": runtime.get("admission"),
+            "final_waves": runtime.get("waves"),
+            "final_cache": runtime.get("cache"),
+            "final_cap": runtime.get("cap"),
+        }
+
+
 def stream_chat(base: str, model: str, messages, max_tokens: int,
                 timeout: float = 900.0) -> dict:
     """Stream one /v1/chat/completions request and return timing/usage metrics."""
@@ -469,7 +542,14 @@ def stream_chat(base: str, model: str, messages, max_tokens: int,
     text_parts = []
     delta_count = 0
     usage = None
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    error = None
+    try:
+        resp = urllib.request.urlopen(req, timeout=timeout)
+    except urllib.error.HTTPError as exc:
+        # Structured 4xx/5xx before the stream starts (over-cap, backpressure).
+        error = server_error_from_body(exc.read(), exc.code)
+        resp = None
+    with (resp if resp is not None else _NullStream()) as resp:
         for raw in resp:
             line = raw.decode("utf-8", "replace").strip()
             if not line.startswith("data:"):
@@ -481,6 +561,11 @@ def stream_chat(base: str, model: str, messages, max_tokens: int,
                 obj = json.loads(payload)
             except Exception:
                 continue
+            if obj.get("error") is not None and error is None:
+                # Mid-stream structured error (e.g. context_budget_too_small,
+                # preempt_memory_pressure). Without this the turn looked like
+                # an empty completion.
+                error = server_error_from_obj(obj["error"], None)
             if obj.get("usage"):
                 usage = obj["usage"]
             choices = obj.get("choices") or []
@@ -528,7 +613,38 @@ def stream_chat(base: str, model: str, messages, max_tokens: int,
         "wall_s": round(wall, 4),
         "text": "".join(text_parts),
         "delta_chunks": delta_count,
+        "error": error,
     }
+
+
+class _NullStream:
+    """Empty context-managed iterable used when the request failed before streaming."""
+
+    def __enter__(self):
+        return iter(())
+
+    def __exit__(self, *exc):
+        return False
+
+
+def server_error_from_obj(err, status):
+    if isinstance(err, dict):
+        return {
+            "status": status,
+            "code": err.get("code"),
+            "type": err.get("type"),
+            "message": str(err.get("message", ""))[:500],
+        }
+    return {"status": status, "code": None, "type": None, "message": str(err)[:500]}
+
+
+def server_error_from_body(body: bytes, status: int):
+    try:
+        obj = json.loads(body.decode("utf-8", "replace"))
+    except Exception:
+        return {"status": status, "code": None, "type": None,
+                "message": body.decode("utf-8", "replace")[:500]}
+    return server_error_from_obj(obj.get("error", obj) if isinstance(obj, dict) else obj, status)
 
 
 def public_metrics(raw: dict) -> dict:
@@ -539,6 +655,7 @@ def public_metrics(raw: dict) -> dict:
         "prompt_tokens": raw["prompt_tokens"],
         "cached_tokens": raw["cached_tokens"],
         "wall_s": raw["wall_s"],
+        "error": raw.get("error"),
     }
 
 
@@ -590,7 +707,8 @@ def run_session(base: str, args, sources) -> dict:
             f"session turn{turn} warm={rec['warm']} ttft={rec['ttft_s']:.3f}s "
             f"decode={rec['decode_tok_s']:.1f}tok/s out={rec['completion_tokens']} "
             f"prompt={rec['prompt_tokens']} cached={rec['cached_tokens']} "
-            f"hit={rec['cache_hit_ratio']}",
+            f"hit={rec['cache_hit_ratio']}"
+            + (f" ERROR={rec['error']}" if rec.get("error") else ""),
             flush=True,
         )
     return {"mode": "session", "turns": turns, "summary": None}
@@ -626,7 +744,7 @@ def summarize_session(turns, swap_delta_mb):
 
 def run_batch(base: str, args, sources) -> dict:
     concurrency = max(1, args.concurrency)
-    max_tokens = 128
+    max_tokens = max(1, args.batch_max_tokens)
     print(f"batch: concurrency={concurrency} base_tokens={args.base_tokens} "
           f"max_tokens={max_tokens}", flush=True)
     system_prompt = build_system_prompt()
@@ -655,6 +773,9 @@ def run_batch(base: str, args, sources) -> dict:
         t0 = time.perf_counter()
         try:
             raw = stream_chat(base, args.model, prompts[idx], max_tokens)
+            if raw.get("error"):
+                return {"request": idx, "error": f"server: {raw['error']}",
+                        "server_error": raw["error"], "wall_s": raw["wall_s"]}
             rec = {"request": idx, **public_metrics(raw),
                    "cache_hit_ratio": cache_ratio(raw),
                    "output_chars": len(raw["text"])}
@@ -822,6 +943,11 @@ def parse_args(argv=None):
                     help="use realistic per-turn output budget schedule matching agentsview pi usage")
     ap.add_argument("--concurrency", type=int, default=4,
                     help="parallel requests for batch mode")
+    ap.add_argument("--batch-max-tokens", type=int, default=128,
+                    help="completion budget per request in batch mode")
+    ap.add_argument("--metrics-poll-s", type=float, default=0.0,
+                    help="poll the server /metrics every N seconds during the run and "
+                         "record peaks (0 = off)")
     return ap.parse_args(argv)
 
 
@@ -837,6 +963,7 @@ def main(argv=None) -> None:
     }
     started = time.perf_counter()
     proc = None
+    poller = None
     try:
         if not args.no_start:
             proc = start_server(args)
@@ -844,6 +971,8 @@ def main(argv=None) -> None:
         else:
             result["server_started"] = False
             print(f"using existing server at {base}", flush=True)
+        if args.metrics_poll_s > 0:
+            poller = MetricsPoller(args.host, args.port, args.metrics_poll_s).start()
         sources = load_rust_sources()
         result["source_files_loaded"] = len(sources)
         modes = ["session", "batch", "quality"] if args.mode == "all" else [args.mode]
@@ -870,6 +999,8 @@ def main(argv=None) -> None:
         )
         result["swap_delta_mb"] = swap_delta_mb
         result["duration_s"] = round(time.perf_counter() - started, 3)
+        if poller is not None:
+            result["metrics"] = poller.stop()
         if "session" in result:
             result["session"]["summary"] = summarize_session(
                 result["session"].get("turns", []), swap_delta_mb)
