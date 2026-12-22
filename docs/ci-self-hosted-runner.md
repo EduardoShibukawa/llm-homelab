@@ -128,10 +128,14 @@ numbers and fight for memory.
   `agent-harness`, each in its own folder. The folder name must start with
   `actions-runner-light` (the bench guard below finds the light jobs by it):
   `~/actions-runner-light-llmh` and `~/actions-runner-light-ah`, with
-  `--name llmh-m3max-light` / `ah-m3max-light` so the hostname stays out of the logs.
+  `--name llmh-m3max-light` / `ah-m3max-light`, so the runner name does not repeat the Mac's
+  name (the `Machine name` line still shows it; owner exception in `docs/INTENT.md`).
 - **Jobs:** agent-harness `ci.yml` > `sandbox-real` (Seatbelt suite) and this repo's
-  `engine.yml` > `clippy (macOS)`. Never a GPU test, a bench or anything that takes
+  `engine.yml` > `clippy (macOS)` (added by #3, not on `main` yet). Never a GPU test, a bench or anything that takes
   `/tmp/llmh-pack.lock`; those keep `llmh-gpu`.
+- **Before the switch:** check that Settings > Actions > General says "Require approval for
+  all external contributors" in both repos. The `runs-on` guards only route jobs; a fork PR
+  can edit them, so that setting is what keeps fork code off the Mac.
 - **Switch:** each repo reads the Actions variable `MAC_LIGHT_RUNNER`. `self` sends the
   jobs to `mac-light`; unset (or any other value) keeps them on hosted macOS, as
   before. Delete the variable to go back.
