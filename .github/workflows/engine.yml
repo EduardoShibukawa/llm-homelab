@@ -1,0 +1,65 @@
+# Engine CI: format, clippy and the pure lib tests on a macOS runner.
+#
+# GPU/pack gates (#[ignore], LLMH_PACK, lockf) and the ratchet stay local:
+# the runner has no 21 GB pack and no M3 Max. See AGENTS.md.
+#
+# macOS minutes count 10x against the plan on a private repo, so this runs
+# only when engine/ or this file changes, and a newer push cancels an older run.
+name: engine
+
+on:
+  pull_request:
+    paths:
+      - "engine/**"
+      - ".github/workflows/engine.yml"
+  push:
+    branches: [main]
+    paths:
+      - "engine/**"
+      - ".github/workflows/engine.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: engine-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  engine:
+    name: fmt, clippy, lib tests (macOS)
+    runs-on: macos-15
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: engine
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install the pinned toolchain (engine/rust-toolchain.toml)
+        run: |
+          rustup toolchain install
+          rustc --version
+          cargo --version
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: engine
+
+      - name: cargo fmt --check
+        run: cargo fmt --all -- --check
+
+      # Warnings are reported but do not fail the job yet: the audit counted
+      # ~86 clippy warnings. Add `-- -D warnings` once they are fixed.
+      - name: cargo clippy
+        run: cargo clippy --workspace --all-targets
+
+      # Same command as `mise run test` without `--skip ignored`: `--lib` does
+      # not run #[ignore] tests, and the skip only filters names containing
+      # "ignored". GPU/pack gates are #[ignore] and stay local.
+      - name: cargo test --lib (release)
+        run: cargo test --workspace --release --lib
