@@ -26,5 +26,8 @@ Loop obrigatório para qualquer mudança de desempenho/concorrência. Sem delta 
 ## Métricas mínimas (caso batch/real)
 `decode_tok_s`, `accept_rate`, `rollbacks`, `prefill_ms` (e tok/s), `queue_wait_ms`/`queue_depth`, `active/free_slots`, `cache_hit` ram/disk, `disk_spill_count`, `cache_mb/%`, `ms_since_last_token`, `wave_wall_ms` com `batch_toks==0`, `swap_used/pressure`, `rss_mb`, `gpu_oom_errors`.
 
-## Regra de ouro
-Benchmark de GPU só com dono único (`lockf`), fila drenada, AC — mede, não compete. Carga real multi-agente é o gate definitivo.
+## Regras inegociáveis
+- **Documentar sempre**: cada change de perf registra DECISÃO + PORQUÊ + RESULTADO (números/delta) + teoria. Sem isso, regressão vira invisível.
+- **Toggle primeiro**: mudança incerta entra atrás de flag (`LLMH_*`/toggle), default preservando o comportamento atual; mede A/B. Depois de validada, **remover o toggle** se não houver motivo pra manter.
+- **Nunca aceitar regressão**: se piorou, não promover. Iterar/otimizar até atingir o nível alvo (como nos loops anteriores). Regressão só com decisão explícita do owner.
+- **Regra de ouro**: benchmark de GPU só com dono único (`lockf`), fila drenada, AC — mede, não compete. Carga real multi-agente é o gate definitivo.
