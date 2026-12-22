@@ -33,6 +33,7 @@ Defines the north star, evolutionary milestones, success criteria, and engineeri
 
 | Document | Description | Target / Milestone |
 |---|---|---|
+| [INTENT.md](INTENT.md) | **Intent do owner** — direção, prioridade e não-objetivos; toda rotina e tarefa lê primeiro | Direção atual |
 | [PLANO_ENGINE.md](PLANO_ENGINE.md) | **Master Plan: Inference Engine Próprio** — arquitetura global, phases, trade-offs (Zig/Rust + Metal), mitigação de riscos | Roadmap Geral |
 | [vision/MVP.md](vision/MVP.md) | **Visão MVP** — inferência básica Qwen4-35B-A3B no Apple Silicon com correção numérica e baseline neutro | ≥ 40 tok/s decode |
 | [vision/V1.md](vision/V1.md) | **Visão V1** — speculative decoding, KV cache otimizado, suporte a tools | ≥ MTPLX (ε = 5%) |
@@ -96,6 +97,9 @@ Actionable work breakdown, verification steps, and task prerequisites.
 
 ### 7. Reviews, Audits & Model Validations
 Rigorous validation gates, peer review cycles, and factual verification records.
+
+#### PR Review Rubric
+- [review/RUBRIC.md](review/RUBRIC.md) — Rubrica v2 da auditoria diária e da revisão de PR, com a referência de cada critério; registros por PR em `review/`.
 
 #### Engine Plan Validation Cycles (Opus & Validators)
 Iterative audits validating consistency across PLANO_ENGINE, ADRs, ASRs, PRDs, and Specs:
