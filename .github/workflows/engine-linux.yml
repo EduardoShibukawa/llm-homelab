@@ -19,6 +19,9 @@ on:
       - ".github/workflows/engine-linux.yml"
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency:
   group: engine-linux-${{ github.ref }}
   cancel-in-progress: true
