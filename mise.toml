@@ -8,4 +8,22 @@ bun = "1.4.4"
 "serve:restart" = "bun run scripts/serve.ts restart"
 "serve:logs" = "bun run scripts/serve.ts logs"
 "check" = "cargo check --manifest-path engine/Cargo.toml --release --workspace --tests"
-"test" = "cargo test --manifest-path engine/Cargo.toml --release --workspace --lib -- --skip ignored"
+# Lib tests of backend, gpu and server use the Metal GPU, so they take the GPU lock (AGENTS.md rule 1).
+"test" = "lockf -k /tmp/llmh-pack.lock cargo test --manifest-path engine/Cargo.toml --release --workspace --lib"
+"fmt:check" = "cargo fmt --manifest-path engine/Cargo.toml --all -- --check"
+
+[tasks."ui:check"]
+description = "UI tests and type check (any OS)"
+dir = "ui"
+run = "bun install --frozen-lockfile && bun test server src && bunx tsc --noEmit"
+
+# One pass/fail command for agents and humans (macOS; the engine needs Metal).
+# Stops at the first failing step.
+[tasks.verify]
+description = "fmt check, cargo check (with tests), engine lib tests and UI checks"
+run = [
+  "mise run fmt:check",
+  "mise run check",
+  "mise run test",
+  "mise run ui:check",
+]

@@ -64,7 +64,7 @@ jobs:
       - name: cargo test --lib (release, whole workspace)
         run: |
           lockf -k /tmp/llmh-pack.lock \
-            cargo test --manifest-path engine/Cargo.toml --release --workspace --lib -- --skip ignored
+            cargo test --manifest-path engine/Cargo.toml --release --workspace --lib
 
       - name: Machine state (after)
         if: always()
