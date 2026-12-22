@@ -170,7 +170,7 @@ impl BatchSlotPool {
     /// Supported batch KV caps (kernel+pool real). 2048 = original fast path;
     /// >2048 = split-K kernels `k_batch_sdpa_split_1/2` (no scores[cap] in TG).
     pub fn supported_caps() -> &'static [usize] {
-        &[2048, 4096, 8192, 16384, 32768]
+        &[2048, 4096, 8192, 16384, 32768, 65536]
     }
 
     /// Max cap supported by the split-K kernels (QSA_SPLIT_MAX_CHUNKS * QSA_SPLIT_CHUNK).

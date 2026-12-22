@@ -311,7 +311,7 @@ kernel void k_batch_sdpa_vector(
 }
 
 constant constexpr uint BS_QSA_SPLIT_CHUNK = 256;     // 1 key/thread
-constant constexpr uint BS_QSA_SPLIT_MAX_CHUNKS = 128; // 32768 / 256
+constant constexpr uint BS_QSA_SPLIT_MAX_CHUNKS = 256; // 65536 / 256
 
 /// Split-K pass 1: grid (heads, rows, n_chunks), 256 thr/TG.
 /// Each TG runs the original k_batch_sdpa_vector algorithm over one chunk of
