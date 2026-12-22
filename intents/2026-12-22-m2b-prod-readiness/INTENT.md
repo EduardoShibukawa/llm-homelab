@@ -111,7 +111,7 @@ O owner, usando o pi com a LLM local (`serve` do llm-homelab) no dia a dia.
 
 | SPEC | Título | Estado | Depende de |
 |---|---|---|---|
-| [LH-I001-S01](S01-medir-antes.spec.md) | Medir antes de mexer (bench no runner, erros e picos, baseline, metas, sessão real) | approved | — |
+| [LH-I001-S01](S01-medir-antes.spec.md) | Medir antes de mexer (bench no runner, erros e picos, baseline, metas, sessão real) | running ([#14](https://github.com/EduardoShibukawa/llm-homelab/pull/14)) | — |
 | [LH-I001-S02](S02-kv-sob-demanda.spec.md) | KV sob demanda com orçamento global e preempt que devolve à fila | draft (esboço) | S01 |
 | [LH-I001-S03](S03-prefix-cache-no-orcamento.spec.md) | Prefix cache no mesmo orçamento | draft (esboço) | S02 |
 | [LH-I001-S04](S04-ab-final-e-gates.spec.md) | A/B 8x8k e 44k, gates formais do AGENTS.md, decisão | draft (esboço) | S02, S03 |

@@ -4,7 +4,7 @@ id: LH-I001-S01
 intent: LH-I001
 milestone: M2b
 title: "Medir antes de mexer: bench no runner, erros e picos, baseline e metas"
-state: approved       # draft | aligned | approved | running | blocked | done | dropped
+state: running        # draft | aligned | approved | running | blocked | done | dropped
 priority: 1
 depends_on: []
 needs_mac: true
@@ -15,7 +15,7 @@ approval:
   spec_hash: d42c716d8b06bc71c6f5c6337832115ce362270ea9e99fe468e79b7413291c7c
   evidence: chat:cmsg_01UxSukBWj4nVfUtqr2oC2zEDqRvjWzSprzNRPRu3BHxFy
   quote: "4. Sim"   # resposta a "SPEC S01 do M2b: você confirma o texto com os itens 7 e 8, que entraram depois da sua aprovação?" (cmsg_01UxSukBWj4nVfUtqr2oC2zE3jW5yhBQGtHbkJEkTZggfZ); confirma a aprovação anterior ("3. Sim pode ser", cmsg_01UxSukBWj4nVfUtqr2oC2zEJ8nDYLzVjcaXpczF3CKQCb) com o texto atual
-pr: null
+pr: https://github.com/EduardoShibukawa/llm-homelab/pull/14
 updated: 2026-12-22
 ---
 
