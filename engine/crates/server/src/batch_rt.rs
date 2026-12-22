@@ -1336,7 +1336,7 @@ mod tests {
         assert!(c.clamped);
         let c = resolve_batch_cap_from(Some(99999));
         assert_eq!(c.requested, 99999);
-        assert_eq!(c.effective, 32768);
+        assert_eq!(c.effective, 65536);
         assert!(c.clamped);
         let c = resolve_batch_cap_from(Some(1));
         assert_eq!(c.requested, 1);
@@ -1361,7 +1361,8 @@ mod tests {
         assert!(payload.get("retry_after_s").is_none());
         let caps = supported_batch_caps();
         assert!(caps.contains(&2048));
-        assert!(*caps.last().unwrap() >= 32768);
+        assert!(caps.contains(&65536));
+        assert!(*caps.last().unwrap() >= 65536);
     }
 
     #[test]
