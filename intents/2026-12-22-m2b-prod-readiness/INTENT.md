@@ -72,7 +72,7 @@ In short:
 - [ ] Sessões reais do pi com agentes locais (o cenário de sessão real definido na S01)
       estáveis: nenhum 400 indevido, sem OOM, sem swap descontrolado, TTFT e decode dentro
       da tabela de metas. *(S02, S03, S04)*
-- [ ] Tabela de metas o mais perto possível dos benchmarks de referência que já estão no
+- [x] Tabela de metas o mais perto possível dos benchmarks de referência que já estão no
       repo; cada limite que o hardware impõe fica escrito com o motivo. *(S01; owner,
       2026-12-22)*
 - [ ] 8x8k e 44k como benches de regressão: não pioram, e o limite de sessões fica
@@ -82,7 +82,7 @@ In short:
       e telemetria do `/metrics`. *(S04)*
 - [ ] C estrutural: KV paginado sob demanda e preempt/retract ligado ao orçamento global de
       KV, não só à flag de swap. *(S02)*
-- [ ] Causa do turno 8 vazio conhecida e corrigida ou documentada. *(S01)*
+- [x] Causa do turno 8 vazio conhecida e corrigida ou documentada. *(S01; documented in [the S01 baseline](../../docs/benchmarks/2026-12-22-m2b-s01-baseline.md))*
 
 ## Gates
 
