@@ -9,7 +9,8 @@
 #   LLMH_COLAB_GPU=T4      GPU pedida (padrão T4, a da conta grátis)
 #   LLMH_COLAB_CPU=1       roda também os testes de CPU do workspace
 #   LLMH_COLAB_AUTH=adc    usa as credenciais do gcloud (ADC) em vez do OAuth2 padrão do CLI
-#   LLMH_COLAB_OUT=<dir>   onde gravar o relatório (padrão ~/.cache/llm-homelab/colab-runs)
+#   LLMH_COLAB_OUT=<dir>   onde gravar o relatório (padrão: $RUNNER_TEMP no CI,
+#                          senão ~/.cache/llm-homelab/colab-runs)
 #
 # Uma rodada por chamada: cria o runtime, envia o código, roda, baixa o
 # relatório e para o runtime, inclusive em erro. Sem SSH, túnel ou servidor.
@@ -29,7 +30,13 @@ shift || true
 sha=$(git rev-parse --short=12 "$ref")
 gpu=${LLMH_COLAB_GPU:-T4}
 cpu=${LLMH_COLAB_CPU:-0}
-out_dir=${LLMH_COLAB_OUT:-${XDG_CACHE_HOME:-$HOME/.cache}/llm-homelab/colab-runs}
+if [ -n "${LLMH_COLAB_OUT:-}" ]; then
+  out_dir=$LLMH_COLAB_OUT
+elif [ -n "${RUNNER_TEMP:-}" ]; then
+  out_dir=$RUNNER_TEMP/colab-runs   # no runner: some com a pasta temporária do job
+else
+  out_dir=${XDG_CACHE_HOME:-$HOME/.cache}/llm-homelab/colab-runs
+fi
 session="llmh-$sha"
 auth=()
 [ -n "${LLMH_COLAB_AUTH:-}" ] && auth=(--auth "$LLMH_COLAB_AUTH")

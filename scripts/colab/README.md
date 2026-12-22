@@ -21,18 +21,21 @@ repete) ou *Actions → cuda (Colab T4) → Run workflow*.
 Configuração no Mac, uma vez, no mesmo usuário que roda o serviço do runner:
 
 1. Instale o CLI: `uv tool install google-colab-cli` (o `uv` vem por `brew install uv`).
-2. Faça o login: rode `colab usage` e aceite o OAuth no navegador com a conta Google
-   do Colab. Se o CLI pedir o arquivo `~/.colab-cli-oauth-config.json` em vez de abrir
-   o navegador, use o login do gcloud:
+2. Faça o login pelo gcloud (Application Default Credentials). O OAuth padrão do CLI
+   guarda o token no chaveiro do macOS, e o serviço do runner não consegue ler o
+   chaveiro (erro -25308 no primeiro teste, em 2026-12-22). As credenciais do gcloud
+   ficam num arquivo, que o serviço lê:
 
    ```bash
+   brew install --cask google-cloud-sdk
    gcloud auth application-default login \
      --scopes=openid,https://www.googleapis.com/auth/cloud-platform,https://www.googleapis.com/auth/userinfo.email,https://www.googleapis.com/auth/colaboratory
    ```
 
-   e crie no GitHub a *variable* (não secret) `LLMH_COLAB_AUTH` = `adc` em
-   *Settings → Secrets and variables → Actions → Variables*.
-3. Teste à mão: `scripts/colab/run.sh`. É esse teste que confirma se a conta grátis
+   O workflow detecta esse arquivo e usa `--auth adc` sozinho. A *variable*
+   `LLMH_COLAB_AUTH` (*Settings → Secrets and variables → Actions → Variables*) só
+   serve para forçar `oauth2` ou `adc`.
+3. Teste à mão: `LLMH_COLAB_AUTH=adc scripts/colab/run.sh`. É esse teste que confirma se a conta grátis
    recebe T4 pelo CLI.
 4. Se o job disser que não achou o `colab`, acrescente `~/.local/bin` no arquivo `.path`
    da pasta do runner e reinicie o serviço (`./svc.sh stop` e `./svc.sh start`).
