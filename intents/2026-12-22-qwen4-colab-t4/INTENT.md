@@ -15,7 +15,7 @@ milestones:            # only group SPECs, for progress summaries
     specs: [LH-I002-S02, LH-I002-S03, LH-I002-S04, LH-I002-S05]
   - id: M3
     title: "beat the reference"
-    specs: [LH-I002-S06, LH-I002-S07]
+    specs: [LH-I002-S06, LH-I002-S07, LH-I002-S08]
 updated: 2026-12-22
 ---
 
@@ -33,6 +33,9 @@ research papers, and use them to solve the engine's problems. *(owner, 2026-12-2
 Develop it the way we already work: one step at a time, each iteration measured and checked
 against the previous one, writing down the intent, the result and the why. The architecture
 is good today; refactor when needed and consider design patterns. *(owner, 2026-12-22)*
+
+It has to move in parallel with M2b (LH-I001); if the code does not allow that, refactor it
+without losing performance. *(owner, 2026-12-22)*
 
 ## For whom
 
@@ -69,9 +72,12 @@ second backend that keeps the engine honest about its design.
       with our Mac engine on a fixed prompt set ≥ R1's agreement. Speed only counts with this
       met. *(S05; question 2)*
 - [ ] **Beats R1:** decode ≥ 1.1× R1 and prefill (4K prompt) ≥ 1.1× R1, medians of 3, same
-      prompts, same session. Stretch: decode ≥ 1.5× R1. *(S06, S07; question 3)*
+      prompts, same session. Stretch: decode ≥ 1.5× R1. *(S07, S08; question 3)*
 - [ ] **Every iteration recorded:** intent (hypothesis and source), change, result (numbers,
       run link), why, decision, in [`LOG.md`](LOG.md) and the PR's Decision section.
+- [ ] **Parallel with M2b:** no LH-I002 PR edits a file that an open M2b PR edits; where
+      the CUDA engine needs code that lives in the Metal crate, it is moved out first, with
+      the Mac's identity hashes unchanged and decode not slower. *(S01 map, S06)*
 - [ ] **Architecture decided on purpose:** an ADR for how the CUDA engine sits next to the
       Metal one, with the patterns used and why; later refactors cite it. *(S01, then as
       needed)*
@@ -101,8 +107,17 @@ second backend that keeps the engine honest about its design.
 - **Architecture** (owner): the current layering ([ADR 006](../../docs/ADRs/006-engine-layered-runtime.md))
   stays; refactor when a SPEC needs it, with the reason and the pattern written down. No
   abstraction for one user.
+- **Parallel with M2b** (owner). Each LH-I002 SPEC lists the paths it may edit. Today the
+  split is clean: M2b edits `engine/crates/gpu` (KV, batch, paged KV) and
+  `engine/crates/server` (admission, prefix cache, metrics) and the bench scripts; S01–S05
+  edit `engine/crates/cuda`, `scripts/colab/`, the `cuda (Colab T4)` workflow,
+  `scripts/byte_budget.py` and the `hf2pack` binary, and only read `model`, `loader` and
+  `tokenizer`. The one overlap ahead is S07: MTP on the T4 needs the backend-neutral logic in
+  `gpu/src/spec/` (`policy`, `depth`, `math`, `lookup`, ~1,900 lines that never touch
+  Metal but only compile on macOS). S06 moves it to a neutral crate first, when no M2b PR
+  touches those files.
 - **Metal stays untouched** unless a SPEC says otherwise; any shared change is bit-identical
-  on the Mac.
+  on the Mac and does not slow it down.
 - No secrets, IPs, hostnames, ports or home paths in files, PRs or job logs; weights and
   benchmark JSON stay out of git.
 
@@ -125,9 +140,9 @@ second backend that keeps the engine honest about its design.
 |---|---|---|---|
 | 1 | Where do the weights come from in each Colab session? (a) the official HF checkpoint, converted in the session; (b) a T4 pack we build once and keep in a Hugging Face repo of yours (needs your account and a token in Colab Secrets); (c) Google Drive (15 GB free: main weights fit, the engram does not). S01 measures download and conversion time and recommends one. | yes for S02 | — |
 | 2 | Quality bar: our perplexity ≤ R1's and top-1 agreement with the Mac engine ≥ R1's. OK? | yes for S05 | — |
-| 3 | Speed bar: firm ≥ 1.1× R1 on decode and 4K prefill; stretch 1.5× on decode. OK? | yes for S06 | — |
+| 3 | Speed bar: firm ≥ 1.1× R1 on decode and 4K prefill; stretch 1.5× on decode. OK? | yes for S07 | — |
 | 4 | Scope: text only, batch 1, up to 32K tokens. OK, or do you want longer context or more slots? | no | — |
-| 5 | Priority 2, after M2b (LH-I001)? Colab jobs do not use the Mac GPU, but they share the runner queue. | no | — |
+| 5 | Priority 2, in parallel with M2b (LH-I001), as you asked? Colab jobs do not use the Mac GPU, but they share the runner queue (one job at a time). | no | — |
 | 6 | This INTENT replaces the CUDA spec's "full model does not fit the free T4" and the ≥ 24 GB plan for C5/C6. S01 updates that spec to point here. OK? | yes for S01 | — |
 | 7 | Free Colab budget: one session per iteration (A and B in the same session), at most 4 sessions a day, stop for the day on a quota error. OK? | no | — |
 
@@ -140,5 +155,6 @@ second backend that keeps the engine honest about its design.
 | LH-I002-S03 | CUDA kernels for every block, synthetic data, at their tiers (CUDA spec C3) | sketch | S01 |
 | LH-I002-S04 | Real-layer parity on the T4 with layers from the T4 pack (CUDA spec C4) | sketch | S02, S03 |
 | LH-I002-S05 | First tokens: end-to-end greedy decode and prefill, quality gate vs R1 | sketch | S04 |
-| LH-I002-S06 | Decode speed loop: CUDA Graphs, expert residency and prefetch, MTP depth for the T4, engram reads | sketch | S05 |
-| LH-I002-S07 | Prefill speed loop: FP16/INT8 tensor-core GEMMs, tiled QSA attention for `sm_75`, chunked GDN | sketch | S05 |
+| LH-I002-S06 | Refactor: move the backend-neutral speculative logic (`gpu/src/spec/` `policy`, `depth`, `math`, `lookup`) to a neutral crate that `gpu` and `cuda` both use. Gates: Metal identity hashes (`idxk_spec_identity`, `idxj_verify_identity`) unchanged, `engine (Mac GPU)` green, `llmh bench` decode and TTFT A/B vs `main` within 2%, 3 reps | sketch | S05 |
+| LH-I002-S07 | Decode speed loop: CUDA Graphs, expert residency and prefetch, MTP depth for the T4, engram reads | sketch | S06 |
+| LH-I002-S08 | Prefill speed loop: FP16/INT8 tensor-core GEMMs, tiled QSA attention for `sm_75`, chunked GDN | sketch | S05 |

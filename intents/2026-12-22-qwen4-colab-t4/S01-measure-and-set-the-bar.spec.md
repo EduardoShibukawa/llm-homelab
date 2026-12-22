@@ -104,7 +104,8 @@ on the Mac (S05).
       with its log excerpt; R1 named with its prefill, decode, perplexity and peaks. *(G2)*
 - [ ] Results doc `docs/benchmarks/<date>-colab-t4-baseline.md` with the probe, R1, the fit
       table F1/F2/F3, the weight-source times and the S02 recommendation. *(G3)*
-- [ ] ADR 007 `proposed`, with options, patterns, recommendation. *(review)*
+- [ ] ADR 007 `proposed`, with options, patterns, recommendation and the contention map
+      with M2b. *(review)*
 - [ ] `LOG.md` entries for every run. *(review)*
 - [ ] CI green; no secret, host, IP, port, e-mail or home path in files or job logs. *(G4)*
 
@@ -119,7 +120,7 @@ on the Mac (S05).
 
 ## Decision (A/B)
 
-No A/B here. R1 becomes the A side for every speed SPEC of LH-I002 (S06, S07). The
+No A/B here. R1 becomes the A side for every speed SPEC of LH-I002 (S07, S08). The
 iteration rule for those SPECs, from the owner: one hypothesis per iteration behind an
 `LLMH_*` flag; A (previous best) and B alternated 3 times in the same Colab session, because
 different sessions can land on different hosts; median per side; promote only with a gain
