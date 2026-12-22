@@ -51,14 +51,24 @@ Os gates de identidade e paridade com o pack (`--ignored`) continuam locais.
 
 ## Cuidados
 
-- **Forks:** em Settings > Actions > General, deixe desmarcado "Run workflows from fork
-  pull requests". O repo é privado; o workflow também recusa PRs de fork.
+- **Forks:** o repo é público, então PR de fork sempre pode disparar workflow, e o fork
+  pode editar o próprio YAML e tirar o filtro do job. A trava que vale é a do repo:
+  Settings > Actions > General > "Require approval for all external contributors"
+  (`approval_policy=all_external_contributors`, já ligado). Nunca aprove um run de
+  fork neste workflow, nunca troque para `pull_request_target` e não ponha secrets nele.
 - **PATH do serviço:** o serviço não lê o `~/.zshrc`. O workflow já põe
   `~/.cargo/bin` no PATH; se `cargo` ou `rustup` não forem achados, acrescente o
   caminho no arquivo `.path` da pasta do runner e rode `./svc.sh stop` e
   `./svc.sh start`.
-- **GPU compartilhada:** os testes usam a mesma GPU do servidor local. O lock evita
-  colisão com gates e benches; com o servidor de modelos rodando, os testes ficam
-  mais lentos.
+- **Uma execução por vez:** só existe um runner com o label `llmh-gpu`, e ele roda um
+  job por vez; jobs de PRs diferentes esperam na fila (não são cancelados). Push novo
+  no mesmo PR substitui o run antigo. Benchmarks e gates com pack (`--ignored`) não
+  rodam aqui: continuam manuais, com `lockf`.
+- **Estado da máquina:** `.github/scripts/machine_state.sh pre` espera até 20 min (e
+  falha depois) enquanto houver `serve` rodando, algo ouvindo em 8000/8011, o lock
+  `/tmp/llmh-pack.lock` ocupado, pressão de memória crítica, swap ≥ 90% ou bateria.
+  O passo `post` registra o estado depois e falha se o job deixou `serve` ou dono do
+  lock vivo. As duas tabelas aparecem no resumo do job. Para rodar os testes, pare o
+  `serve` (`mise run serve:stop`) e suba de novo depois.
 - **Desligar:** `./svc.sh stop`. Para remover: `./svc.sh uninstall` e depois
   `./config.sh remove --token <TOKEN>` (token da mesma página do GitHub).
