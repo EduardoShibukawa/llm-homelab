@@ -819,6 +819,11 @@ pub fn swap_used_mb_now() -> Option<f64> {
     probe_swap_usage_mb().1
 }
 
+/// Current macOS memory pressure level (1=normal,2=warn,4=critical).
+pub fn memory_pressure_level_now() -> Option<i32> {
+    sysctl_value::<i32>("kern.memorystatus_vm_pressure_level").and_then(parse_memory_pressure_level)
+}
+
 fn probe_swap_usage_mb() -> (Option<f64>, Option<f64>, Option<f64>) {
     if let Some(xsw) = sysctl_value::<XswUsage>("vm.swapusage") {
         return parse_xsw_usage_mb(xsw);
