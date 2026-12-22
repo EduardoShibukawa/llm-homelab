@@ -179,6 +179,7 @@ fn advance_pending_admission(
     engine: &mut EngineSlot,
     pending: &mut PendingAdmission,
     budget: PrefillBudget,
+    prefix_cache: &mut PrefixCache,
 ) -> Result<PendingAdvance> {
     let prompt_len = pending
         .job
@@ -187,6 +188,43 @@ fn advance_pending_admission(
         .request
         .prompt_ids
         .len();
+
+    // E2: try prefix cache on first step (interleaved admission used to bypass cache).
+    if pending.prefilled == 0 {
+        let (prompt_ids, checkpoint) = {
+            let job = pending.job.as_ref().expect("checked above");
+            (job.request.prompt_ids.clone(), job.request.prefix_checkpoint_len)
+        };
+        let cache_try = match engine {
+            EngineSlot::Plain(lm) => prefill_with_cache(&mut **lm, &prompt_ids, checkpoint, prefix_cache),
+            EngineSlot::Spec(spec) => {
+                let policy = PrefixCachePolicy::from_env();
+                match try_spec_prefix_cache_hit(&mut **spec, &prompt_ids, prefix_cache, policy) {
+                    Ok(Some((l, cached))) => Ok((l, cached)),
+                    Ok(None) => Err(anyhow!("__NO_CACHE__")),
+                    Err(e) => Err(e),
+                }
+            }
+        };
+        if let Ok((logits, cached_tokens)) = cache_try {
+            let cached = cached_tokens.min(prompt_len);
+            if cached > 0 {
+                pending.prefilled = cached;
+                if pending.is_complete() {
+                    let Some(job) = pending.job.take() else { return Ok(PendingAdvance::Partial); };
+                    return Ok(PendingAdvance::Complete(CompletedAdmission {
+                        slot: pending.slot,
+                        arrived: pending.arrived,
+                        job,
+                        logits,
+                    }));
+                }
+                // cache restored prefix; continue with chunked prefill of the delta
+            }
+        }
+        // cache miss: fall through to normal chunked prefill from current prefilled
+    }
+
     let Some((start, end)) =
         next_prefill_slice(budget, prompt_len, pending.prefilled)
     else {
@@ -938,7 +976,7 @@ pub(crate) fn run_batch_wave(
                 let chunk_t0 = Instant::now();
                 let outcome = {
                     let p = pending.front_mut().expect("non-empty");
-                    advance_pending_admission(engine, p, budget)
+                    advance_pending_admission(engine, p, budget, prefix_cache)
                 };
                 prefill_ms_total += chunk_t0.elapsed().as_secs_f64() * 1000.0;
                 match outcome {
@@ -1073,7 +1111,7 @@ pub(crate) fn run_batch_wave(
                 let chunk_t0 = Instant::now();
                 let outcome = {
                     let p = pending.front_mut().expect("non-empty");
-                    advance_pending_admission(engine, p, budget)
+                    advance_pending_admission(engine, p, budget, prefix_cache)
                 };
                 prefill_ms_total += chunk_t0.elapsed().as_secs_f64() * 1000.0;
                 match outcome {
