@@ -842,3 +842,14 @@ select.pg-input {
   .drawer-body { padding: 10px 12px; }
   .session-metrics { grid-template-columns: 1fr 1fr; }
 }
+
+/* V3.4 insights */
+.insights-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin-top: 8px; }
+.insight { border: 1px solid var(--border); border-radius: 10px; padding: 12px; background: rgba(255,255,255,0.02); }
+.insight-ok { border-left: 3px solid var(--good); }
+.insight-warn { border-left: 3px solid var(--warn); }
+.insight-bad { border-left: 3px solid var(--bad); }
+.insight-head { display:flex; align-items:center; gap:8px; margin-bottom: 6px; }
+.insight-body { font-size: 13px; margin-bottom: 6px; line-height: 1.45; }
+.insight-action { font-size: 13px; line-height: 1.45; margin-bottom: 6px; }
+.insight-evidence { font-size: 11px; font-family: var(--mono); }

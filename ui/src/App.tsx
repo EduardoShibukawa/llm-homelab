@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { BenchmarksTab } from "./BenchmarksTab";
 import { fmt, fmtMb } from "./format";
+import { InsightsTab } from "./InsightsTab";
 import { LogTail } from "./LogTail";
 import { MetricsTab } from "./MetricsTab";
 import { PlaygroundTab } from "./PlaygroundTab";
@@ -276,13 +277,7 @@ export default function App() {
       )}
 
       {tab === "insights" && (
-        <div className="panel">
-          <h2>Insights</h2>
-          <p className="dim">
-            Em construção (V3.4): análise determinística + explicação pelo modelo local (<code>:8011</code>), com prompt bounded,
-            fila drenada, rótulo “sugestão (pode errar)”, nunca auto-aplicar.
-          </p>
-        </div>
+        <InsightsTab snap={snap} engineMetrics={engineMetrics} online={online} />
       )}
     </div>
   );
