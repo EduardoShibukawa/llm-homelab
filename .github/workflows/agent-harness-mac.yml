@@ -19,7 +19,8 @@
 #   starts Ollama.
 #
 # Results: artifact ah-mac-<job>-<label>-<run id> (logs with $HOME as "~",
-# result.json, goal.json and the diff for dogfood), the job summary, and one
+# result.json; for dogfood also goal.json, worker_result.json and the patch,
+# which is printed to the log too, base64 between AH_PATCH_BEGIN/END), the job summary, and one
 # AH_MAC_RESULT {json} line in the log and as a job annotation, which a cloud
 # session can read through the check-run annotations API.
 #
