@@ -14,17 +14,37 @@ programação e trabalho de agente — medindo qualidade, latência, uso de GPU 
 limitações — e documentar o uso diário (cheat-sheet) e o próximo ciclo de
 experimentos.
 
-## Estrutura
+## Estrutura (o que está versionado)
 
-| Diretório | O que é |
+O `.gitignore` usa allowlist (`/*` e depois `!/engine/`, `!/docs/`, `!/ui/` ...). O
+laboratório local tem mais pastas (`models/`, `train/`, `research_notes/`, `reports/`,
+venvs), mas elas **não estão no git**.
+
+| Caminho | O que é |
 |---|---|
-| `docs/` | Validação ponta-a-ponta de modelos locais no T3/Orca (GPU, tool-call, latência, limitações). **O núcleo de conhecimento.** |
-| `bench/` | Baterias de benchmark: tarefas TDD, inferência (`run*.py`), avaliação de planejamento (`plan/`), EvalPlus (`evalplus_*`), app kanban (`kanban/`). Sintese em `bench/REPORT.md`. |
-| `research_notes/` | Estudos citados: SLMs, fine-tuning (LoRA), quantização (oMLX), speculative decoding (MTP). |
-| `train/` | Experimento de LoRA em bases Qwen2.5-Coder (0.5B/1.5B) com mlx. Base já fundida (`fused_*`) + checkpoints. |
-| `models/` | Pesos GGUF (Ollama/llama.cpp) + safetensors (treino). **Ignorado pelo git.** |
-| `scripts/` | `orca-local.sh` — wrapper versionado para lançar agente no modelo local ( workaround p/ falta de flag de modelo no CLI do Orca). |
-| `reports/` | Síntese estratégica: próximos experimentos. |
+| `engine/` | Inference engine próprio em Rust + Metal/MSL para Qwen4-35B-A3B no M3 Max (workspace com 7 crates: `backend`, `loader`, `model`, `gpu`, `harness_io`, `tokenizer`, `server`). Mapa em [`engine/ARCHITECTURE.md`](engine/ARCHITECTURE.md). Só compila em macOS (Apple Silicon). |
+| `ui/` | Dashboard local (Bun + Hono + Vite + React 19): sessões, métricas, benchmarks, playground. |
+| `docs/` | Base de conhecimento (OKF): visão, ADRs, ASRs, PRDs, specs, tasks, benchmarks, reviews. Índice em [`docs/README.md`](docs/README.md). |
+| `bench/` | Benchmarks versionados: `decode_bench/`, `greenfield/`, `tools/`. |
+| `scripts/` | Scripts de bench, A/B, quality gate e `serve.ts` (start/stop do servidor). |
+| `.claude/skills/` | Skills para agentes: `llmh-orchestrate`, `llmh-pr-verify`, `llmh-kernel-parity`, `llmh-bench`. |
+| `Makefile`, `justfile`, `mise.toml` | Comandos nomeados (testes, gates de GPU, bench, ratchet, serve). |
+| `HANDOFF.md`, `CONTRIBUTING.md` | Estado do plano do engine (snapshot de 2026-12-10 a 12-14) e checklist de PR. |
+
+## Comandos do engine e da UI
+
+```bash
+mise run check          # cargo check do workspace (release, com testes)
+mise run test           # testes de lib do workspace
+make test               # suíte completa do workspace (serial, release)
+make gate TEST=<teste>  # um gate de GPU (precisa do pack, AC e do lock da GPU)
+make ratchet            # confere métricas contra docs/benchmarks/ratchet.json
+mise run serve:start    # sobe o servidor local (scripts/serve.ts)
+cd ui && bun install && bun test && bun run dev
+```
+
+Os gates de GPU exigem o pack de pesos local, energia na tomada e
+`lockf -k /tmp/llmh-pack.lock`; veja [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
 ## Uso diário (local)
 
@@ -33,6 +53,7 @@ experimentos.
 curl -s localhost:11434/api/ps | jq '.models[] | {name, size_vram}'
 
 # Lançar agente opencode no local (35B)
+# scripts/orca-local.sh não está versionado (fica só na máquina local)
 ./scripts/orca-local.sh "Explique o módulo de auth"
 
 # Ou na UI (chat)

@@ -235,7 +235,7 @@ abaixo. Nenhuma das vias exige editar o `.db`.
 
 ### Workaround versionado (usado aqui)
 
-[`scripts/orca-local.sh`](../scripts/orca-local.sh) — preflight do Ollama, aviso de
+`scripts/orca-local.sh` (não versionado; fica só na máquina local) — preflight do Ollama, aviso de
 modelo já carregado, e `--model` fixo:
 
 ```bash
