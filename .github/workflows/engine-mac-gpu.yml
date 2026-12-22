@@ -6,8 +6,9 @@
 #
 # Security: this job runs PR code on the owner's machine. It runs only for
 # pull requests opened from a branch of this repo (never from a fork) by the
-# owner's account or the Claude GitHub App. The repo is private; keep
-# "Run workflows from fork pull requests" off in Settings > Actions.
+# owner's account or the Claude GitHub App. The repo is public, so the lock
+# is "Require approval for all external contributors" in Settings > Actions;
+# this guard only routes jobs, because a fork PR can edit this file.
 name: engine (Mac GPU)
 
 on:
