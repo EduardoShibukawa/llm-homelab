@@ -4,7 +4,9 @@
 # every run starts its own `serve` under the GPU lock and stops only that
 # process group. Results (bench JSONs, serve logs with $HOME replaced by "~",
 # summary.json/md) are uploaded as an artifact; the summary is also in the job
-# summary and printed as one `LLMH_BENCH_SUMMARY {json}` line in the log.
+# summary and printed as one `LLMH_BENCH_SUMMARY {json}` line in the log; the
+# machine state goes in an `LLMH_MACHINE_STATE` annotation. A session renders
+# both into the PR's Bench A-B artifact with scripts/bench_report.py.
 #
 # Trigger: Actions > "llmh bench (Mac GPU)" > Run workflow, or
 #   gh api -X POST repos/<owner>/llm-homelab/actions/workflows/llmh-bench.yml/dispatches \
@@ -83,6 +85,9 @@ jobs:
           # Outside the checkout, and not under "..": upload-artifact refuses
           # relative segments. The job-level env cannot read the runner context.
           echo "BENCH_OUT=$RUNNER_TEMP/llmh-bench-out" >> "$GITHUB_ENV"
+          # machine_state.sh appends one categorical JSON line per check here.
+          echo "LLMH_CI_STATE_OUT=$RUNNER_TEMP/llmh-machine-state.jsonl" >> "$GITHUB_ENV"
+          rm -f "$RUNNER_TEMP/llmh-machine-state.jsonl"
           [[ "$BENCH_LABEL" =~ ^[A-Za-z0-9_-]{1,40}$ ]] || { echo "::error::bad label"; exit 1; }
           [[ "$BENCH_REPS" =~ ^[1-9]$ ]] || { echo "::error::reps must be 1..9"; exit 1; }
           # The repo is public: only branches of this repo run on the Mac, never a
@@ -130,11 +135,17 @@ jobs:
         if: always()
         run: .github/scripts/machine_state.sh post
 
-      # One annotation with the summary, so a cloud session can read the result
-      # through the check-run annotations API (it cannot download the artifact).
+      # One annotation with the summary and one with the machine state, so a
+      # cloud session can read the result through the check-run annotations API
+      # (it cannot download the artifact) and render the Bench A-B PR artifact
+      # with scripts/bench_report.py.
       - name: Summary annotation
         if: always()
         run: |
+          if [ -f "$LLMH_CI_STATE_OUT" ]; then
+            mkdir -p "$BENCH_OUT" && cp "$LLMH_CI_STATE_OUT" "$BENCH_OUT/machine_state.jsonl"
+            echo "::notice title=LLMH_MACHINE_STATE::$(tr '\n' ' ' < "$LLMH_CI_STATE_OUT")"
+          fi
           f="$BENCH_OUT/summary.json"
           if [ -f "$f" ]; then
             echo "::notice title=LLMH_BENCH_SUMMARY::$(tr -d '\n' < "$f" | sed "s#$HOME#~#g" | head -c 60000)"
