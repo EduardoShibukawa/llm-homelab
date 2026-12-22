@@ -4,18 +4,18 @@ id: LH-I002-S01
 intent: LH-I002
 milestone: M1
 title: "Measure the free T4 and its ceiling, set the bar with Strata and llama.cpp, decide fit and architecture"
-state: aligned         # draft | aligned | approved | running | blocked | done | dropped
+state: approved        # draft | aligned | approved | running | blocked | done | dropped
 priority: 2
-depends_on: []         # outside the queue: PR #10 (workflow `cuda (Colab T4)` and run.sh) on main
+depends_on: []         # PR #10 (workflow `cuda (Colab T4)` and run.sh) merged 2026-12-22
 needs_mac: true        # Colab jobs are dispatched by the Mac runner; the Mac GPU is not used
 draft: S01-measure-and-set-the-bar.draft.md
 source: null
-approval:              # only the owner fills this, or a session copies the owner's message
-  by: null
-  at: null
-  spec_hash: null
-  evidence: null
-  quote: null
+approval:
+  by: owner
+  at: 2026-12-22T16:30:17Z
+  spec_hash: d031b88a835a7dc1ed0dc5371ad75618f6f425693fddf7d61577db06fe2bb8be
+  evidence: chat:cmsg_01UxSukBWj4nVfUtqr2oC2zEQWPMjGLgtxmPqheANUXydb
+  quote: "Sim, vale para as duas"   # reply to "Esse \"ok para tudo\" vale também para as outras duas: ... e \"aprovo a S01\" do qwen4 (#18)?" (cmsg_01UxSukBWj4nVfUtqr2oC2zEWSssVags2K3LiNK1gcf3yb), which followed the owner's "Ok para tudo" (cmsg_01UxSukBWj4nVfUtqr2oC2zEQ92mcGpnDp6PbEkCxHS3ZP)
 pr: null
 updated: 2026-12-22
 ---

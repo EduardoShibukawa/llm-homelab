@@ -2,7 +2,7 @@
 kind: intent
 id: LH-I002
 title: "Qwen4-35B-A3B on the free Colab T4, as optimized as we can make it"
-state: aligning        # open | aligning | active | done | dropped
+state: active          # open | aligning | active | done | dropped
 priority: 2            # proposed; question 5
 requested_at: 2026-12-22
 source: "owner chat, 2026-12-22 (cmsg_01UxSukBWj4nVfUtqr2oC2zETS9B4vskp86a7BPUmGRZq7, cmsg_01UxSukBWj4nVfUtqr2oC2zEE2K3bPgxrYvP5E99xVncgw, cmsg_01UxSukBWj4nVfUtqr2oC2zEAkWq5hxXb66NVmEstJiWTg, cmsg_01UxSukBWj4nVfUtqr2oC2zEMW7G6g9oLo3BT3LAQzHPHU, cmsg_01UxSukBWj4nVfUtqr2oC2zEADMGVUTKrNhXJvfHZj5y5E)"
@@ -162,16 +162,16 @@ second backend that keeps the engine honest about its design.
 | 1 | Where do the weights come from in each Colab session? (a) the official HF checkpoint, converted in the session; (b) a T4 pack we build once and keep in a Hugging Face repo of yours (needs your account and a token in Colab Secrets); (c) Google Drive (15 GB free: main weights fit, the engram does not). S01 measures download and conversion time and recommends one. | yes for S02 | Same as on the Mac: the official checkpoint converted with `hf2pack` in the session. *(owner, 2026-12-22, cmsg_01UxSukBWj4nVfUtqr2oC2zEADMGVUTKrNhXJvfHZj5y5E)* If S01 finds it too slow or too big for the free disk, this comes back to you with the numbers. |
 | 2 | Quality bar: our perplexity ≤ the reference's and top-1 agreement with the Mac engine ≥ the reference's. OK? | yes for S05 | OK. *(owner, 2026-12-22, same message)* |
 | 3 | Speed bar: firm ≥ 1.1× the reference on decode and 4K prefill; stretch 1.5× on decode. OK? | yes for S07 | OK; Strata's metrics are the first target, then optimize until the T4's ceiling. *(owner, 2026-12-22, same message)* |
-| 4 | Scope: text only, batch 1, up to 32K tokens. OK, or do you want longer context or more slots? | no | — |
+| 4 | Scope: text only, batch 1, up to 32K tokens. OK, or do you want longer context or more slots? | no | OK. *(owner, 2026-12-22, "Ok para tudo", cmsg_01UxSukBWj4nVfUtqr2oC2zEQ92mcGpnDp6PbEkCxHS3ZP, confirmed for this INTENT in cmsg_01UxSukBWj4nVfUtqr2oC2zEQWPMjGLgtxmPqheANUXydb)* |
 | 5 | Priority 2, in parallel with M2b (LH-I001), as you asked? Colab jobs do not use the Mac GPU, but they share the runner queue (one job at a time). | no | Parallel OK. *(owner, 2026-12-22, same message; cmsg_01UxSukBWj4nVfUtqr2oC2zEAkWq5hxXb66NVmEstJiWTg, cmsg_01UxSukBWj4nVfUtqr2oC2zEMW7G6g9oLo3BT3LAQzHPHU)* |
 | 6 | This INTENT replaces the CUDA spec's "full model does not fit the free T4" and the ≥ 24 GB plan for C5/C6. S01 updates that spec to point here. OK? | yes for S01 | OK. *(owner, 2026-12-22, same message)* |
-| 7 | Free Colab budget: one session per iteration (A and B in the same session), at most 4 sessions a day, stop for the day on a quota error. OK? | no | — |
+| 7 | Free Colab budget: one session per iteration (A and B in the same session), at most 4 sessions a day, stop for the day on a quota error. OK? | no | OK. *(owner, 2026-12-22, same messages as question 4)* |
 
 ## SPECs
 
 | SPEC | Title | State | Depends on |
 |---|---|---|---|
-| [LH-I002-S01](S01-measure-and-set-the-bar.spec.md) | Measure the free T4 and its ceiling, set the bar with Strata and llama.cpp, decide fit and architecture | aligned | — |
+| [LH-I002-S01](S01-measure-and-set-the-bar.spec.md) | Measure the free T4 and its ceiling, set the bar with Strata and llama.cpp, decide fit and architecture | approved | — |
 | LH-I002-S02 | T4 pack: weights that fit (expert bits and residency), built from the source chosen in question 1; loader into VRAM, pinned host RAM and disk | sketch | S01 |
 | LH-I002-S03 | CUDA kernels for every block, synthetic data, at their tiers (CUDA spec C3) | sketch | S01 |
 | LH-I002-S04 | Real-layer parity on the T4 with layers from the T4 pack (CUDA spec C4) | sketch | S02, S03 |
