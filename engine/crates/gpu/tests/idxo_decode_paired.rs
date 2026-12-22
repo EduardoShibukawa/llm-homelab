@@ -15,6 +15,7 @@
 //! que anula a deriva de clock. Também reporta ms/token por variante e
 //! confere que os tokens são os mesmos em todas as rodadas.
 //! `LLMH_IDXO_AA=1`: controle A/A (B igual a A).
+#![cfg(target_os = "macos")]
 
 use std::collections::{BTreeSet, HashMap};
 use std::fs;

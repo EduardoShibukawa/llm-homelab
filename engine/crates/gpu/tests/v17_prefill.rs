@@ -4,6 +4,7 @@
 //! em largura `LLMH_V17_ROWS` (padrão = `PREFILL_CHUNK`). Cada operação roda
 //! em um command buffer isolado, 3 vezes, e reporta o melhor tempo de GPU.
 //! Só diagnóstico: as asserções de corretude continuam em `v12_prefill`.
+#![cfg(target_os = "macos")]
 
 use std::path::PathBuf;
 use std::time::Instant;

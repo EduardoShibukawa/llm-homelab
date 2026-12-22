@@ -14,6 +14,7 @@
 //! `spec_step_decomposition`: tok/s de parede e ms/passo decompostos
 //! (draft parede/GPU, verify parede/GPU, aceite, commit) com a configuração
 //! de produção (adaptativo), `LLMH_IDXK_REPS` repetições por prompt.
+#![cfg(target_os = "macos")]
 
 use std::collections::{BTreeSet, HashMap};
 use std::fs;

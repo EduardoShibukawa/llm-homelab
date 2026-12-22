@@ -31,6 +31,7 @@
 //! CPU, sem pack real.
 
 #![allow(clippy::too_many_arguments)]
+#![cfg(target_os = "macos")]
 
 use std::fs::File;
 use std::io::Write;
