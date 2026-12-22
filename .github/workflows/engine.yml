@@ -1,4 +1,5 @@
-# Engine clippy on a hosted macOS runner.
+# Engine clippy on macOS: hosted macOS, or the owner's light Mac runner
+# (label mac-light) when the repo variable MAC_LIGHT_RUNNER is "self".
 #
 # On Linux the Metal crates (backend, gpu, server) compile empty, so clippy
 # only sees their code when it builds for macOS. Formatting, the Linux
@@ -31,8 +32,13 @@ env:
 jobs:
   clippy:
     name: clippy (macOS)
-    runs-on: macos-15
-    timeout-minutes: 45
+    # The light runner is used only when MAC_LIGHT_RUNNER is "self" and the run
+    # is not a fork PR (same rule as engine-mac-gpu.yml). Everything else stays
+    # on hosted macOS. It never takes llmh-gpu: benches and GPU tests keep that
+    # runner alone. Rules: docs/ci-self-hosted-runner.md ("Light runner").
+    runs-on: ${{ (vars.MAC_LIGHT_RUNNER == 'self' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && contains(fromJSON('["EduardoShibukawa", "claude[bot]"]'), github.event.pull_request.user.login)))) && fromJSON('["self-hosted", "macOS", "ARM64", "mac-light"]') || 'macos-15' }}
+    # 45 min of work plus up to 60 min waiting for a bench on the Mac.
+    timeout-minutes: 105
     defaults:
       run:
         working-directory: engine
@@ -41,12 +47,36 @@ jobs:
         with:
           persist-credentials: false
 
+      # On the Mac nothing is installed beyond what rustup pins, and the build
+      # stays in one folder between runs instead of the Actions cache.
+      - name: Toolchain on PATH (light Mac runner)
+        if: runner.environment == 'self-hosted'
+        run: |
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          echo "CARGO_TARGET_DIR=$HOME/.cache/llmh-light-runner/target" >> "$GITHUB_ENV"
+
+      # A bench measures the whole Mac, so clippy does not start while one runs
+      # (docs/ci-self-hosted-runner.md, "Bench guard").
+      - name: Wait while a benchmark runs on the Mac (light Mac runner)
+        if: runner.environment == 'self-hosted'
+        env:
+          BENCH_PATTERN: 'bench_[a-z0-9_]+[.]py|decode_bench'
+        run: |
+          for i in $(seq 1 120); do
+            pgrep -f "$BENCH_PATTERN" >/dev/null || exit 0
+            [ "$i" = 1 ] && echo "a benchmark is running on this Mac; waiting up to 60 min"
+            sleep 30
+          done
+          echo "::error::a benchmark was still running after 60 min; re-run this job when it ends"
+          exit 1
+
       - name: Install the pinned toolchain (engine/rust-toolchain.toml)
         run: |
           rustup toolchain install
           rustc --version
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: runner.environment == 'github-hosted'
         with:
           workspaces: engine
 
