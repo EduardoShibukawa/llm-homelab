@@ -15,6 +15,250 @@ use std::time::Instant;
 use gpu::host_prof;
 use serde::Serialize;
 
+/// Recent prefill latency window (ms), race-free snapshot.
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct PrefillRecentSnapshot {
+    pub count: u64,
+    pub last_ms: Option<f64>,
+    pub avg_ms: Option<f64>,
+    pub p95_ms: Option<f64>,
+    pub max_ms: Option<f64>,
+}
+
+/// Recent decode/spec aggregates (best-effort, updated at request/wave end).
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct DecodeRecentSnapshot {
+    pub decode_tok_s_last: Option<f64>,
+    pub decode_tok_s_avg_recent: Option<f64>,
+    pub accept_rate_last: Option<f64>,
+    pub accept_rate_avg_recent: Option<f64>,
+    pub rollbacks_last: Option<u64>,
+    pub rollbacks_total: u64,
+    pub spec_steps_total: u64,
+}
+
+/// Batch wave / scheduler counters (critical for 0-tok wave diagnosis).
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct WaveSnapshot {
+    pub waves_total: u64,
+    pub waves_zero_tok_total: u64,
+    pub last_wave_wall_ms: Option<f64>,
+    pub last_wave_batch_toks: Option<u64>,
+    pub last_wave_steps: Option<u64>,
+    /// The last observed 0-tok wave wall time (ms) — critical signal.
+    pub last_zero_tok_wave_wall_ms: Option<f64>,
+}
+
+/// Cache counters snapshot.
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct CacheSnapshot {
+    pub ram_hits: u64,
+    pub disk_hits: u64,
+    pub disk_spill_count: u64,
+    pub cache_bytes: u64,
+    pub cache_max_bytes: u64,
+    pub cache_mb: f64,
+    pub cache_pct: Option<f64>,
+}
+
+/// Runtime/batch structured counters exposed under `/metrics.runtime`.
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct RuntimeSnapshot {
+    pub queue_depth: u64,
+    pub active_slots: u64,
+    pub free_slots: u64,
+    pub max_batch_slots: u64,
+    pub cache: CacheSnapshot,
+    pub prefill_ms_recent: Option<PrefillRecentSnapshot>,
+    pub decode_recent: Option<DecodeRecentSnapshot>,
+    pub waves: WaveSnapshot,
+}
+
+const RECENT_WINDOW: usize = 32;
+
+#[derive(Debug, Default)]
+struct RecentWindow {
+    vals: std::collections::VecDeque<f64>,
+}
+
+impl RecentWindow {
+    fn push(&mut self, v: f64) {
+        if self.vals.len() >= RECENT_WINDOW {
+            self.vals.pop_front();
+        }
+        self.vals.push_back(v);
+    }
+    fn avg(&self) -> Option<f64> {
+        if self.vals.is_empty() { None } else { Some(self.vals.iter().sum::<f64>() / self.vals.len() as f64) }
+    }
+    fn last(&self) -> Option<f64> { self.vals.back().copied() }
+    fn max(&self) -> Option<f64> { self.vals.iter().copied().fold(None, |a, b| Some(a.map_or(b, |a| a.max(b)))) }
+    fn p95(&self) -> Option<f64> {
+        if self.vals.is_empty() { return None; }
+        let mut s: Vec<f64> = self.vals.iter().copied().collect();
+        s.sort_by(|a,b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+        let idx = ((s.len() as f64) * 0.95).ceil() as usize;
+        s.get(idx.saturating_sub(1).min(s.len()-1)).copied()
+    }
+    fn len(&self) -> u64 { self.vals.len() as u64 }
+}
+
+#[derive(Debug, Default)]
+struct RuntimeState {
+    queue_depth: u64,
+    active_slots: u64,
+    free_slots: u64,
+    max_batch_slots: u64,
+    cache_ram_hits: u64,
+    cache_disk_hits: u64,
+    disk_spill_count: u64,
+    cache_bytes: u64,
+    cache_max_bytes: u64,
+    prefill_ms: RecentWindow,
+    decode_tok_s: RecentWindow,
+    accept_rate: RecentWindow,
+    last_accept_rate: Option<f64>,
+    last_decode_tok_s: Option<f64>,
+    last_rollbacks: Option<u64>,
+    rollbacks_total: u64,
+    spec_steps_total: u64,
+    waves_total: u64,
+    waves_zero_tok_total: u64,
+    last_wave_wall_ms: Option<f64>,
+    last_wave_batch_toks: Option<u64>,
+    last_wave_steps: Option<u64>,
+    last_zero_tok_wave_wall_ms: Option<f64>,
+}
+
+/// Global runtime metrics (batch/cache/decode) updated by server hot/cold paths.
+/// Updates use atomics or a short mutex; snapshot is race-free (copies under lock).
+pub struct RuntimeMetrics {
+    inner: Mutex<RuntimeState>,
+}
+
+impl Default for RuntimeMetrics {
+    fn default() -> Self { Self { inner: Mutex::new(RuntimeState::default()) } }
+}
+
+impl RuntimeMetrics {
+    pub fn global() -> &'static Self {
+        static G: OnceLock<RuntimeMetrics> = OnceLock::new();
+        G.get_or_init(Self::default)
+    }
+
+    pub fn set_queue_depth(&self, depth: u64) {
+        let mut st = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        st.queue_depth = depth;
+    }
+    pub fn set_slots(&self, active: u64, free: u64, max_batch: u64) {
+        let mut st = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        st.active_slots = active;
+        st.free_slots = free;
+        st.max_batch_slots = max_batch;
+    }
+    pub fn record_cache_ram_hit(&self) {
+        let mut st = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        st.cache_ram_hits += 1;
+    }
+    pub fn record_cache_disk_hit(&self) {
+        let mut st = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        st.cache_disk_hits += 1;
+    }
+    pub fn record_disk_spill(&self) {
+        let mut st = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        st.disk_spill_count += 1;
+    }
+    pub fn record_cache_state(&self, bytes: u64, max_bytes: u64) {
+        let mut st = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        st.cache_bytes = bytes;
+        st.cache_max_bytes = max_bytes;
+    }
+    pub fn record_prefill_ms(&self, ms: f64) {
+        if !ms.is_finite() || ms < 0.0 { return; }
+        let mut st = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        st.prefill_ms.push(ms);
+    }
+    pub fn record_decode_tok_s(&self, tok_s: f64) {
+        if !tok_s.is_finite() || tok_s < 0.0 { return; }
+        let mut st = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        st.last_decode_tok_s = Some(tok_s);
+        st.decode_tok_s.push(tok_s);
+    }
+    pub fn record_spec_stats(&self, accept_rate: f64, rollbacks: u64, steps: u64) {
+        let mut st = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        if accept_rate.is_finite() {
+            st.last_accept_rate = Some(accept_rate);
+            st.accept_rate.push(accept_rate);
+        }
+        st.last_rollbacks = Some(rollbacks);
+        st.rollbacks_total = st.rollbacks_total.saturating_add(rollbacks);
+        st.spec_steps_total = st.spec_steps_total.saturating_add(steps);
+    }
+    pub fn record_wave(&self, wall_ms: f64, batch_toks: u64, steps: u64) {
+        let mut st = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        st.waves_total += 1;
+        st.last_wave_wall_ms = Some(wall_ms);
+        st.last_wave_batch_toks = Some(batch_toks);
+        st.last_wave_steps = Some(steps);
+        if batch_toks == 0 {
+            st.waves_zero_tok_total += 1;
+            st.last_zero_tok_wave_wall_ms = Some(wall_ms);
+        }
+    }
+
+    pub fn snapshot(&self) -> RuntimeSnapshot {
+        let st = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let cache_pct = if st.cache_max_bytes > 0 {
+            Some((st.cache_bytes as f64 / st.cache_max_bytes as f64) * 100.0)
+        } else { None };
+        let prefill = if st.prefill_ms.len() > 0 {
+            Some(PrefillRecentSnapshot {
+                count: st.prefill_ms.len(),
+                last_ms: st.prefill_ms.last(),
+                avg_ms: st.prefill_ms.avg(),
+                p95_ms: st.prefill_ms.p95(),
+                max_ms: st.prefill_ms.max(),
+            })
+        } else { None };
+        let decode_recent = if st.last_decode_tok_s.is_some() || st.last_accept_rate.is_some() || st.rollbacks_total > 0 || st.spec_steps_total > 0 {
+            Some(DecodeRecentSnapshot {
+                decode_tok_s_last: st.last_decode_tok_s,
+                decode_tok_s_avg_recent: st.decode_tok_s.avg(),
+                accept_rate_last: st.last_accept_rate,
+                accept_rate_avg_recent: st.accept_rate.avg(),
+                rollbacks_last: st.last_rollbacks,
+                rollbacks_total: st.rollbacks_total,
+                spec_steps_total: st.spec_steps_total,
+            })
+        } else { None };
+        RuntimeSnapshot {
+            queue_depth: st.queue_depth,
+            active_slots: st.active_slots,
+            free_slots: st.free_slots,
+            max_batch_slots: st.max_batch_slots,
+            cache: CacheSnapshot {
+                ram_hits: st.cache_ram_hits,
+                disk_hits: st.cache_disk_hits,
+                disk_spill_count: st.disk_spill_count,
+                cache_bytes: st.cache_bytes,
+                cache_max_bytes: st.cache_max_bytes,
+                cache_mb: st.cache_bytes as f64 / (1024.0 * 1024.0),
+                cache_pct,
+            },
+            prefill_ms_recent: prefill,
+            decode_recent,
+            waves: WaveSnapshot {
+                waves_total: st.waves_total,
+                waves_zero_tok_total: st.waves_zero_tok_total,
+                last_wave_wall_ms: st.last_wave_wall_ms,
+                last_wave_batch_toks: st.last_wave_batch_toks,
+                last_wave_steps: st.last_wave_steps,
+                last_zero_tok_wave_wall_ms: st.last_zero_tok_wave_wall_ms,
+            },
+        }
+    }
+}
+
 /// JSON payload returned by `GET /metrics`.
 #[derive(Debug, Clone, Serialize)]
 pub struct MetricsSnapshot {
@@ -49,6 +293,8 @@ pub struct MetricsSnapshot {
     pub requests_ok: u64,
     pub requests_err: u64,
     pub gpu_oom_errors: u64,
+    /// Structured runtime counters (queue/slots/cache/prefill/decode/waves).
+    pub runtime: RuntimeSnapshot,
 }
 
 /// Process-local atomic counters and startup timestamp for `/metrics`.
@@ -192,6 +438,7 @@ impl MetricsRegistry {
             requests_ok: self.requests_ok.load(Ordering::Relaxed),
             requests_err: self.requests_err.load(Ordering::Relaxed),
             gpu_oom_errors: self.gpu_oom_errors.load(Ordering::Relaxed),
+            runtime: RuntimeMetrics::global().snapshot(),
         }
     }
 }

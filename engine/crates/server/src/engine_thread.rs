@@ -586,6 +586,7 @@ impl EngineHandle {
                     };
                     let wait_ms = first_job.enqueued_at.elapsed().as_secs_f64() * 1000.0;
                     eprintln!("ttft_prof: queue_wait_ms={wait_ms:.2} queue_depth={depth}");
+                    crate::metrics::RuntimeMetrics::global().set_queue_depth(depth as u64);
                     if !batch_ready || first_job.request.vision.is_some() {
                         run_job(&mut engine, first_job, &mut prefix_cache);
                         continue;
@@ -668,7 +669,8 @@ impl EngineHandle {
                 busy: Arc::clone(&self.busy),
             }
         } else {
-            self.queued.fetch_add(1, Ordering::AcqRel);
+            let q = self.queued.fetch_add(1, Ordering::AcqRel) + 1;
+            crate::metrics::RuntimeMetrics::global().set_queue_depth(q as u64);
             BusyPermit {
                 busy: Arc::clone(&self.busy),
             }
@@ -684,14 +686,16 @@ impl EngineHandle {
             Ok(()) => Ok(event_receiver),
             Err(mpsc::TrySendError::Full(job)) => {
                 if self.max_queue > 0 {
-                    self.queued.fetch_sub(1, Ordering::AcqRel);
+                    let q = self.queued.fetch_sub(1, Ordering::AcqRel).saturating_sub(1);
+                    crate::metrics::RuntimeMetrics::global().set_queue_depth(q as u64);
                 }
                 drop(job);
                 Err(SubmitError::Busy)
             }
             Err(mpsc::TrySendError::Disconnected(job)) => {
                 if self.max_queue > 0 {
-                    self.queued.fetch_sub(1, Ordering::AcqRel);
+                    let q = self.queued.fetch_sub(1, Ordering::AcqRel).saturating_sub(1);
+                    crate::metrics::RuntimeMetrics::global().set_queue_depth(q as u64);
                 }
                 drop(job);
                 Err(SubmitError::Shutdown)
@@ -786,11 +790,13 @@ fn generate(
             vision.image_token_id,
             &vision.embeds,
         )?;
+        let prefill_ms = prefill_started.elapsed().as_secs_f64() * 1000.0;
         eprintln!(
             "ttft_prof: vision_prefill_ms={:.2} prompt_tokens={}",
-            prefill_started.elapsed().as_secs_f64() * 1000.0,
+            prefill_ms,
             request.prompt_ids.len()
         );
+        crate::metrics::RuntimeMetrics::global().record_prefill_ms(prefill_ms);
         (l, 0)
     } else {
         prefill_with_cache(engine, &request.prompt_ids, request.prefix_checkpoint_len, prefix_cache)?
@@ -906,7 +912,9 @@ fn generate_spec(
             } else {
                 engine.prefill(&request.prompt_ids)?
             };
-            eprintln!("ttft_prof: prefill_ms={:.2} prompt_tokens={}", prefill_started.elapsed().as_secs_f64()*1000.0, request.prompt_ids.len());
+            let prefill_ms = prefill_started.elapsed().as_secs_f64() * 1000.0;
+            eprintln!("ttft_prof: prefill_ms={:.2} prompt_tokens={}", prefill_ms, request.prompt_ids.len());
+            crate::metrics::RuntimeMetrics::global().record_prefill_ms(prefill_ms);
             if policy_cache == PrefixCachePolicy::Exact {
                 if let Some((snapshot, byte_size, has_kv)) = capture_spec_snapshot(engine, prefix_cache) {
                     prefix_cache.store_after_reset(PrefixCacheSlot {
@@ -1028,6 +1036,12 @@ fn generate_spec(
             st.rollbacks,
             st.fallback_ar_steps,
         );
+        crate::metrics::RuntimeMetrics::global().record_spec_stats(
+            st.acceptance_rate() as f64,
+            st.rollbacks as u64,
+            st.steps as u64,
+        );
+        crate::metrics::RuntimeMetrics::global().record_decode_tok_s(st.decode_tok_s() as f64);
     }
     let output = GenerationOutput {
         prompt_tokens: request.prompt_ids.len(),

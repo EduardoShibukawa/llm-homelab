@@ -282,6 +282,7 @@ impl PrefixCache {
                     slot.prompt_ids.len(),
                     store.used_bytes() as f64 / (1024.0 * 1024.0)
                 );
+                crate::metrics::RuntimeMetrics::global().record_disk_spill();
             }
             Ok(false) => {}
             Err(e) => {
@@ -451,12 +452,15 @@ fn radix_subprefix_hit<E: LmEngine + ?Sized>(
     let delta = &prompt_ids[prefix_len..];
     let prefill_started = std::time::Instant::now();
     let logits = engine.prefill_continue(delta)?;
+    let prefill_ms = prefill_started.elapsed().as_secs_f64() * 1000.0;
     eprintln!(
         "ttft_prof: prefix_cache=radix_hit prefix_tokens={} delta_tokens={} prefill_ms={:.2}",
         prefix_len,
         delta.len(),
-        prefill_started.elapsed().as_secs_f64() * 1000.0
+        prefill_ms
     );
+    crate::metrics::RuntimeMetrics::global().record_cache_ram_hit();
+    crate::metrics::RuntimeMetrics::global().record_prefill_ms(prefill_ms);
     if let Some((snapshot, byte_size, has_kv)) = capture_lm_snapshot(engine, cache) {
         cache.store_checkpoint(PrefixCacheSlot {
             prompt_ids: prompt_ids.to_vec(),
@@ -474,6 +478,7 @@ fn radix_subprefix_hit<E: LmEngine + ?Sized>(
             cache.total_bytes as f64 / (1024.0 * 1024.0)
         );
     }
+    crate::metrics::RuntimeMetrics::global().record_cache_state(cache.total_bytes as u64, cache.max_bytes as u64);
     Ok(Some((logits, prefix_len.min(prompt_ids.len()))))
 }
 
@@ -567,6 +572,8 @@ pub(crate) fn prefill_with_cache<E: LmEngine + ?Sized>(
             let s = &cache.slots[idx];
             engine.restore_prefix_snapshot(s.snapshot.as_ref())?;
             eprintln!("ttft_prof: prefix_cache=exact_hit prefix_tokens={}", s.prompt_ids.len());
+            crate::metrics::RuntimeMetrics::global().record_cache_ram_hit();
+            crate::metrics::RuntimeMetrics::global().record_cache_state(cache.total_bytes as u64, cache.max_bytes as u64);
             return Ok((s.logits.clone(), s.prompt_ids.len().min(prompt_ids.len())));
         }
         if let Some(idx) = cache.find_longest_prefix_idx(prompt_ids) {
@@ -576,12 +583,15 @@ pub(crate) fn prefill_with_cache<E: LmEngine + ?Sized>(
             let delta = &prompt_ids[prefix_len..];
             let prefill_started = std::time::Instant::now();
             let logits = engine.prefill_continue(delta)?;
+            let prefill_ms = prefill_started.elapsed().as_secs_f64() * 1000.0;
             eprintln!(
                 "ttft_prof: prefix_cache=extend_hit prefix_tokens={} delta_tokens={} prefill_ms={:.2}",
                 prefix_len,
                 delta.len(),
-                prefill_started.elapsed().as_secs_f64() * 1000.0
+                prefill_ms
             );
+            crate::metrics::RuntimeMetrics::global().record_cache_ram_hit();
+            crate::metrics::RuntimeMetrics::global().record_prefill_ms(prefill_ms);
             if let Some((snapshot, byte_size, has_kv)) = capture_lm_snapshot(engine, cache) {
                 cache.store_checkpoint(PrefixCacheSlot {
                     prompt_ids: prompt_ids.to_vec(),
@@ -599,6 +609,7 @@ pub(crate) fn prefill_with_cache<E: LmEngine + ?Sized>(
                     cache.total_bytes as f64 / (1024.0 * 1024.0)
                 );
             }
+            crate::metrics::RuntimeMetrics::global().record_cache_state(cache.total_bytes as u64, cache.max_bytes as u64);
             return Ok((logits, prefix_len.min(prompt_ids.len())));
         }
         // SSD cold tier: restore an exact or longest-prefix match that was
@@ -612,6 +623,8 @@ pub(crate) fn prefill_with_cache<E: LmEngine + ?Sized>(
                 prompt_ids.len(),
                 cache.disk_tier_mb()
             );
+            crate::metrics::RuntimeMetrics::global().record_cache_disk_hit();
+            crate::metrics::RuntimeMetrics::global().record_cache_state(cache.total_bytes as u64, cache.max_bytes as u64);
             return Ok((logits, prompt_ids.len()));
         }
         if let Some((key, prefix_len)) = cache.disk_find_longest_prefix(prompt_ids)
@@ -621,12 +634,15 @@ pub(crate) fn prefill_with_cache<E: LmEngine + ?Sized>(
             let delta = &prompt_ids[prefix_len..];
             let prefill_started = std::time::Instant::now();
             let logits = engine.prefill_continue(delta)?;
+            let prefill_ms = prefill_started.elapsed().as_secs_f64() * 1000.0;
             eprintln!(
                 "ttft_prof: prefix_cache=disk_hit prefix_tokens={prefix_len} delta_tokens={} prefill_ms={:.2} disk_mb={:.1}",
                 delta.len(),
-                prefill_started.elapsed().as_secs_f64() * 1000.0,
+                prefill_ms,
                 cache.disk_tier_mb()
             );
+            crate::metrics::RuntimeMetrics::global().record_cache_disk_hit();
+            crate::metrics::RuntimeMetrics::global().record_prefill_ms(prefill_ms);
             if let Some((snapshot, byte_size, has_kv)) = capture_lm_snapshot(engine, cache) {
                 cache.store_checkpoint(PrefixCacheSlot {
                     prompt_ids: prompt_ids.to_vec(),
@@ -644,6 +660,7 @@ pub(crate) fn prefill_with_cache<E: LmEngine + ?Sized>(
                     cache.total_bytes as f64 / (1024.0 * 1024.0)
                 );
             }
+            crate::metrics::RuntimeMetrics::global().record_cache_state(cache.total_bytes as u64, cache.max_bytes as u64);
             return Ok((logits, prefix_len.min(prompt_ids.len())));
         }
     }
@@ -675,7 +692,9 @@ pub(crate) fn prefill_with_cache<E: LmEngine + ?Sized>(
     } else {
         engine.prefill(prompt_ids)?
     };
-    eprintln!("ttft_prof: prefill_ms={:.2} prompt_tokens={}", prefill_started.elapsed().as_secs_f64()*1000.0, prompt_ids.len());
+    let prefill_ms = prefill_started.elapsed().as_secs_f64() * 1000.0;
+    eprintln!("ttft_prof: prefill_ms={:.2} prompt_tokens={}", prefill_ms, prompt_ids.len());
+    crate::metrics::RuntimeMetrics::global().record_prefill_ms(prefill_ms);
     if cache_enabled {
         if let Some((snapshot, byte_size, has_kv)) = capture_lm_snapshot(engine, cache) {
             cache.store_after_reset(PrefixCacheSlot {
@@ -694,8 +713,13 @@ pub(crate) fn prefill_with_cache<E: LmEngine + ?Sized>(
                 cache.total_bytes as f64 / (1024.0 * 1024.0)
             );
         }
+        crate::metrics::RuntimeMetrics::global().record_cache_state(
+            cache.total_bytes as u64,
+            cache.max_bytes as u64,
+        );
     } else {
         cache.clear();
+        crate::metrics::RuntimeMetrics::global().record_cache_state(0, 0);
     }
     Ok((logits, 0))
 }
@@ -717,6 +741,8 @@ pub(crate) fn try_spec_prefix_cache_hit(
         let s = &cache.slots[idx];
         engine.spec_restore_prefix_snapshot(s.snapshot.as_ref())?;
         eprintln!("ttft_prof: prefix_cache=exact_hit prefix_tokens={}", s.prompt_ids.len());
+        crate::metrics::RuntimeMetrics::global().record_cache_ram_hit();
+        crate::metrics::RuntimeMetrics::global().record_cache_state(cache.total_bytes as u64, cache.max_bytes as u64);
         return Ok(Some((s.logits.clone(), s.prompt_ids.len().min(prompt_ids.len()))));
     }
 
@@ -730,6 +756,8 @@ pub(crate) fn try_spec_prefix_cache_hit(
             prompt_ids.len(),
             cache.disk_tier_mb()
         );
+        crate::metrics::RuntimeMetrics::global().record_cache_disk_hit();
+        crate::metrics::RuntimeMetrics::global().record_cache_state(cache.total_bytes as u64, cache.max_bytes as u64);
         return Ok(Some((logits, prompt_ids.len())));
     }
 
@@ -740,12 +768,15 @@ pub(crate) fn try_spec_prefix_cache_hit(
         let delta = &prompt_ids[prefix_len..];
         let t0 = std::time::Instant::now();
         let logits = engine.spec_prefill_continue(delta)?;
+        let prefill_ms = t0.elapsed().as_secs_f64() * 1000.0;
         eprintln!(
             "ttft_prof: prefix_cache=extend_hit prefix_tokens={} delta_tokens={} prefill_ms={:.2}",
             prefix_len,
             delta.len(),
-            t0.elapsed().as_secs_f64() * 1000.0
+            prefill_ms
         );
+        crate::metrics::RuntimeMetrics::global().record_cache_ram_hit();
+        crate::metrics::RuntimeMetrics::global().record_prefill_ms(prefill_ms);
         if let Some((snapshot, byte_size, has_kv)) = capture_spec_snapshot(engine, cache) {
             cache.store_checkpoint(PrefixCacheSlot {
                 prompt_ids: prompt_ids.to_vec(),
@@ -763,6 +794,7 @@ pub(crate) fn try_spec_prefix_cache_hit(
                 cache.total_bytes as f64 / (1024.0 * 1024.0)
             );
         }
+        crate::metrics::RuntimeMetrics::global().record_cache_state(cache.total_bytes as u64, cache.max_bytes as u64);
         return Ok(Some((logits, prefix_len.min(prompt_ids.len()))));
     }
 
@@ -774,12 +806,15 @@ pub(crate) fn try_spec_prefix_cache_hit(
         let delta = &prompt_ids[prefix_len..];
         let t0 = std::time::Instant::now();
         let logits = engine.spec_prefill_continue(delta)?;
+        let prefill_ms = t0.elapsed().as_secs_f64() * 1000.0;
         eprintln!(
             "ttft_prof: prefix_cache=disk_hit prefix_tokens={prefix_len} delta_tokens={} prefill_ms={:.2} disk_mb={:.1}",
             delta.len(),
-            t0.elapsed().as_secs_f64() * 1000.0,
+            prefill_ms,
             cache.disk_tier_mb()
         );
+        crate::metrics::RuntimeMetrics::global().record_cache_disk_hit();
+        crate::metrics::RuntimeMetrics::global().record_prefill_ms(prefill_ms);
         if let Some((snapshot, byte_size, has_kv)) = capture_spec_snapshot(engine, cache) {
             cache.store_checkpoint(PrefixCacheSlot {
                 prompt_ids: prompt_ids.to_vec(),
@@ -797,6 +832,7 @@ pub(crate) fn try_spec_prefix_cache_hit(
                 cache.total_bytes as f64 / (1024.0 * 1024.0)
             );
         }
+        crate::metrics::RuntimeMetrics::global().record_cache_state(cache.total_bytes as u64, cache.max_bytes as u64);
         return Ok(Some((logits, prefix_len.min(prompt_ids.len()))));
     }
 

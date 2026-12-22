@@ -331,11 +331,13 @@ pub(crate) fn admit_batch_slot(
                         spec.prefill(&job.request.prompt_ids)
                     };
                     if let Ok(ref ok_l) = l {
+                        let prefill_ms = t0.elapsed().as_secs_f64() * 1000.0;
                         eprintln!(
                             "ttft_prof: prefill_ms={:.2} prompt_tokens={}",
-                            t0.elapsed().as_secs_f64() * 1000.0,
+                            prefill_ms,
                             job.request.prompt_ids.len()
                         );
+                        crate::metrics::RuntimeMetrics::global().record_prefill_ms(prefill_ms);
                         if policy == PrefixCachePolicy::Exact
                             && let Some((snapshot, byte_size, has_kv)) =
                                 capture_spec_snapshot(&**spec, prefix_cache)
@@ -507,8 +509,16 @@ pub(crate) fn run_batch_wave(
     }
 
     eprintln!("batch_rt: wave_start active={} interleaved={}", active.len(), interleaved);
+    crate::metrics::RuntimeMetrics::global().set_slots(active.len() as u64, free_slots.len() as u64, MAX_BATCH_SLOTS as u64);
 
     while !active.is_empty() || (interleaved && !pending.is_empty()) {
+        crate::metrics::RuntimeMetrics::global().set_slots(
+            active.len() as u64,
+            free_slots.len() as u64,
+            MAX_BATCH_SLOTS as u64,
+        );
+        crate::metrics::RuntimeMetrics::global()
+            .set_queue_depth(worker_queued.load(Ordering::Relaxed) as u64);
         // Continuously admit waiting text jobs into any free slots.
         while !free_slots.is_empty() {
             match receiver.try_recv() {
@@ -793,6 +803,8 @@ pub(crate) fn run_batch_wave(
     eprintln!(
         "batch_rt: wave_done steps={total_batch_steps} batch_toks={total_batch_toks} wall_ms={wall_ms:.1}"
     );
+    crate::metrics::RuntimeMetrics::global().record_wave(wall_ms, total_batch_toks as u64, total_batch_steps as u64);
+    crate::metrics::RuntimeMetrics::global().set_slots(0, MAX_BATCH_SLOTS as u64, MAX_BATCH_SLOTS as u64);
 }
 
 #[cfg(test)]
