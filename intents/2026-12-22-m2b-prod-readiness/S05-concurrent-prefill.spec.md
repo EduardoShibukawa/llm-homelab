@@ -74,6 +74,15 @@ In:
    prefills one sequence at a time).
 5. **Fair first token:** with several pending prompts, each gets its first token within a
    bounded wait, then the rest go shortest-first (Q3).
+6. **Interleaved admission keeps the prefix cache.** Since llm-homelab #5 (on `main`
+   2026-12-22), a prompt admitted in chunks (`advance_pending_admission` in
+   `server/src/batch_rt.rs`) restores a cached prefix but never stores one: a cache miss that
+   arrives while other sessions decode leaves nothing for its next turn, unlike the blocking
+   path (`prefill_with_cache`). The chunked path stores the prompt's prefix at the same
+   checkpoint lengths as the blocking path (`choose_checkpoint_len`, `store_checkpoint`,
+   `capture_lm_snapshot`/`capture_spec_snapshot` in `server/src/prefix_cache.rs`). This
+   comes before the sweep, because its 256-token chunk runs this path, so warm-cache numbers
+   would otherwise measure the gap.
 
 Out: KV memory (S02, S03); decode speed per slot; changes to the prefill kernels themselves.
 
@@ -101,6 +110,9 @@ Out: KV memory (S02, S03); decode speed per slot; changes to the prefill kernels
 - [ ] **AC-8** batch4x8k, batch8x2k and quality, A/B 3x: wall, aggregate tok/s and p95 time
       between tokens no worse than the noise, p95 time between tokens at most 100 ms (Q2), and
       quality passed not lower.
+- [ ] **AC-9** A prompt admitted in chunks after a cache miss stores its prefix like the
+      blocking path, and the same session's next turn restores it instead of prefilling it
+      again (fake engine).
 - [ ] **BC-1** Boundary check, real GPU and pack: the greedy tokens of a prompt prefilled
       through each new path (adaptive chunk; multi-prompt if built) equal the
       single-stream prefill, byte for byte, in the pack gate job on the runner.
@@ -147,10 +159,11 @@ TMPDIR=$t python3 -m unittest -v scripts/test_ab_gate.py > "$t/u.log" 2>&1 || ex
 ran "$t/u.log" test_passes_good_summary test_fails_run_not_ok test_fails_missing_rep \
   test_fails_missing_metric test_fails_bound test_fails_worse_than_noise test_fails_delta \
   test_fails_spread test_fails_against_baseline test_fails_other_commit || exit 1
-# AC-2 AC-3
+# AC-2 AC-3 AC-9
 (cd engine && TMPDIR=$t cargo test --release -p server --lib) > "$t/s.log" 2>&1 || exit 1
 ran "$t/s.log" wave_summary_reports_prefill_rate_per_mode wave_summary_reports_lost_decode_steps \
-  wave_summary_reports_first_token_per_slot pending_order_bounds_first_token_wait || exit 1
+  wave_summary_reports_first_token_per_slot pending_order_bounds_first_token_wait \
+  interleaved_admission_stores_prefix_checkpoint interleaved_next_turn_restores_stored_prefix || exit 1
 # AC-4: the sweep runs measured `main` before the code changes
 f=docs/benchmarks/2026-12-22-m2b-s01-baseline.md
 [ "$(grep -c '^| sweep |.*run:[0-9]\+' "$f")" -ge 21 ] || exit 1
@@ -187,6 +200,7 @@ pack "$RUN_GATE_ADAPTIVE" prefill_identity_adaptive_chunk LLMH_PREFILL_ADAPTIVE_
 | Gate tools | `python3 -m unittest -v scripts/test_ab_gate.py` (`bench-scripts` CI) | cloud | AC-1 tests pass |
 | Config sweep | `llmh bench (Mac GPU)` with `--env-a`/`--env-b` per setting | mac | AC-4 |
 | Prefill identity | `engine pack gate (Mac GPU)`, one run per new path | mac | BC-1 |
+| Server unit tests | `cargo test --release -p server --lib` | cloud | AC-2, AC-3, AC-9 |
 | Lib tests | `engine (Mac GPU)` | mac | AC-5 |
 | A/B | `llmh bench (Mac GPU)`, 3 reps per scenario | mac | AC-6 to AC-8 |
 
@@ -213,7 +227,7 @@ Front matter: depends_on: LH-I001-S01; needs_mac: true; priority: 1.
 ## Size and risk
 
 - Risk class: **high (engine prefill path and a new runner workflow; behind flags)**.
-- 9 slices, the largest about 280 diff lines (limit 300, tests included). A slice that grows
+- 10 slices, the largest about 280 diff lines (limit 300, tests included). A slice that grows
   past 300 is split, not squeezed.
 
 Touch files:
@@ -243,7 +257,11 @@ decode path.
   adaptive chunk bounds it; Q2 sets the bound.
 - Multi-prompt prefill touches the trunk engine's prefill plan, which the CUDA work may also
   touch; it stays behind its flag and in `engine/crates/gpu`.
-- Rollback: the flags and the preset.
+- Item 6 has no flag: interleaved admissions now fill the prefix cache like blocking ones,
+  so the cache holds more under concurrent load. Its byte limit
+  (`LLMH_PREFIX_CACHE_MAX_MB`) and LRU eviction still bound it; the sweep and the A/B record
+  the peak memory.
+- Rollback: the flags and the preset; slice 3 is one revert.
 
 ## Questions for the owner
 
