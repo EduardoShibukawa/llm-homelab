@@ -55,6 +55,7 @@ Thumbs.db
 !/engine/
 !/docs/
 !/ui/
+!/intents/
 /engine/target/
 /ui/dist/
 /ui/e2e/artifacts/
