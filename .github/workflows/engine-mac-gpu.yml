@@ -41,6 +41,10 @@ jobs:
     runs-on: [self-hosted, macOS, ARM64, llmh-gpu]
     timeout-minutes: 90
     steps:
+      # The repo is public: from here on, the runner's home path shows as *** in
+      # this job's log (checkout, env blocks, cargo and serve output).
+      - name: Mask the home path in the log
+        run: echo "::add-mask::$HOME"
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
