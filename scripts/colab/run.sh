@@ -53,7 +53,7 @@ scrub() {
 colab_() { colab ${auth[@]+"${auth[@]}"} "$@" 2>&1 | scrub; return "${PIPESTATUS[0]}"; }
 
 if [ "$#" -gt 0 ]; then
-  tests=$(printf '"%s",' "$@"); tests="[${tests%,}]"
+  tests=$(python3 -c 'import json,sys; print(json.dumps(sys.argv[1:]))' "$@")
 else
   tests='["nvrtc_compile","v0_infra"]'
 fi

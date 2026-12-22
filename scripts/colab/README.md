@@ -46,9 +46,9 @@ pasta temporária do runner e para o resumo do job, não para o git.
 
 ## Pelo próprio Colab, com Run all
 
-O Colab abre notebooks de repositórios privados pela aba **GitHub** de
-*File → Open notebook* (marque "Include private repos" e autorize o GitHub).
-Abra `scripts/colab/validate_cuda.ipynb` e siga a primeira célula:
+O repositório é público: abra `scripts/colab/validate_cuda.ipynb` pela aba
+**GitHub** de *File → Open notebook* (ou pela URL do arquivo no GitHub) e siga a
+primeira célula:
 
 1. Uma vez: crie no GitHub um *fine-grained personal access token* só para este
    repositório, com **Contents: Read-only** e data de expiração, e guarde-o nos
@@ -110,9 +110,9 @@ Fontes: [FAQ do Colab](https://research.google.com/colaboratory/faq.html) e
   Colab grátis a um CI que dispara a cada push: o grátis prioriza uso
   interativo, e a credencial Google pessoal não deve ir para secrets de CI.
 - Uma conta só. O runtime é parado no fim de cada rodada (`trap` no `run.sh`).
-- O repositório é privado. No notebook, o código vem por um token só de
-  leitura, de um repositório, com expiração, guardado nos Secrets do Colab. No
-  `run.sh` e no upload manual, vem por `git archive`, sem token nenhum.
+- O repositório é público. O notebook clona sem token; o `run.sh` e o upload
+  manual usam `git archive`. O token dos Secrets do Colab só volta a ser
+  necessário se o repositório ficar privado.
 
 ## Limites da T4
 
