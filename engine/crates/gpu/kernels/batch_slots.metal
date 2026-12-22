@@ -310,6 +310,286 @@ kernel void k_batch_sdpa_vector(
     out[q_base + tid] = bs_round_bf16(out_acc);
 }
 
+constant constexpr uint BS_QSA_SPLIT_CHUNK = 256;     // 1 key/thread
+constant constexpr uint BS_QSA_SPLIT_MAX_CHUNKS = 128; // 32768 / 256
+
+/// Split-K pass 1: grid (heads, rows, n_chunks), 256 thr/TG.
+/// Each TG runs the original k_batch_sdpa_vector algorithm over one chunk of
+/// 256 keys: exact sequential dot, simd_max/simd_sum reductions, 1 exp/key,
+/// sequential P*V over <=256. Writes unnormalized O and (m,l).
+kernel void k_batch_sdpa_split_1(
+    device const float*    q             [[buffer(0)]],
+    device const uint32_t* kcache        [[buffer(1)]],
+    device const uint32_t* vcache        [[buffer(2)]],
+    device float*          part_o        [[buffer(3)]],   // [rows*heads*max_chunks*256]
+    device float*          part_ml       [[buffer(4)]],   // [rows*heads*max_chunks*2]
+    device const uint32_t* slot_ids      [[buffer(5)]],
+    device const uint32_t* positions     [[buffer(6)]],
+    constant uint&         heads         [[buffer(7)]],
+    constant uint&         kv_heads      [[buffer(8)]],
+    constant uint&         slot_stride_w [[buffer(9)]],
+    constant float&        scale         [[buffer(10)]],
+    constant uint&         max_chunks    [[buffer(11)]],
+    uint3 tgid [[threadgroup_position_in_grid]],
+    uint  sgid [[simdgroup_index_in_threadgroup]],
+    uint  lane [[thread_index_in_simdgroup]])
+{
+    const uint head = tgid.x;
+    const uint row = tgid.y;
+    const uint chunk = tgid.z;
+    const uint visible = positions[row] + 1u;
+    const uint start = chunk * BS_QSA_SPLIT_CHUNK;
+    if (start >= visible) return;
+    const uint len = min(BS_QSA_SPLIT_CHUNK, visible - start);
+
+    const uint tid = sgid * BS_QSA_SIMD + lane;
+    const uint slot = slot_ids[row];
+    const uint kv_head = (head * kv_heads) / heads;
+    const uint q_base = (row * heads + head) * BS_QSA_HEAD_DIM;
+    const uint kv_stride_w = (kv_heads * BS_QSA_HEAD_DIM) >> 1;
+    const uint kv_offset_w = (kv_head * BS_QSA_HEAD_DIM) >> 1;
+    device const uint32_t* slot_k = kcache + slot * slot_stride_w;
+    device const uint32_t* slot_v = vcache + slot * slot_stride_w;
+
+    threadgroup float q_shared[BS_QSA_HEAD_DIM];
+    threadgroup float probs[BS_QSA_SPLIT_CHUNK];
+    threadgroup float sg_max[BS_QSA_ATTN_SG];
+    threadgroup float sg_sum[BS_QSA_ATTN_SG];
+
+    q_shared[tid] = q[q_base + tid];
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+
+    float s = -INFINITY;
+    if (tid < len) {
+        device const uint4* kvec = reinterpret_cast<device const uint4*>(
+            slot_k + (start + tid) * kv_stride_w + kv_offset_w);
+        float acc = 0.0f;
+        for (uint g = 0u; g < BS_QSA_HEAD_DIM / 8u; ++g) {
+            const uint4 w = kvec[g];
+            const uint d = g * 8u;
+            acc += q_shared[d + 0u] * as_type<float>(w.x << 16);
+            acc += q_shared[d + 1u] * as_type<float>(w.x & 0xFFFF0000u);
+            acc += q_shared[d + 2u] * as_type<float>(w.y << 16);
+            acc += q_shared[d + 3u] * as_type<float>(w.y & 0xFFFF0000u);
+            acc += q_shared[d + 4u] * as_type<float>(w.z << 16);
+            acc += q_shared[d + 5u] * as_type<float>(w.z & 0xFFFF0000u);
+            acc += q_shared[d + 6u] * as_type<float>(w.w << 16);
+            acc += q_shared[d + 7u] * as_type<float>(w.w & 0xFFFF0000u);
+        }
+        s = acc * scale;
+    }
+
+    const float sm = simd_max(s);
+    if (lane == 0u) sg_max[sgid] = sm;
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    float m = -INFINITY;
+    for (uint i = 0u; i < BS_QSA_ATTN_SG; ++i) m = max(m, sg_max[i]);
+
+    const float e = (tid < len) ? exp(s - m) : 0.0f;
+    probs[tid] = e;
+    const float ss = simd_sum(e);
+    if (lane == 0u) sg_sum[sgid] = ss;
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    float l = 0.0f;
+    for (uint i = 0u; i < BS_QSA_ATTN_SG; ++i) l += sg_sum[i];
+
+    float o = 0.0f;
+    uint vw_idx = start * kv_stride_w + kv_offset_w + (tid >> 1);
+    const bool hi = (tid & 1u) != 0u;
+    for (uint t = 0u; t < len; ++t) {
+        const uint w = slot_v[vw_idx];
+        o += probs[t] * (hi ? as_type<float>(w & 0xFFFF0000u) : as_type<float>(w << 16));
+        vw_idx += kv_stride_w;
+    }
+
+    const uint p = (row * heads + head) * max_chunks + chunk;
+    part_o[p * BS_QSA_HEAD_DIM + tid] = o;
+    if (tid == 0u) {
+        part_ml[2u * p + 0u] = m;
+        part_ml[2u * p + 1u] = l;
+    }
+}
+
+/// GQA query heads per KV head handled by one `k_batch_sdpa_split_1_gqa` TG
+/// (Qwen4 QSA: 16 q heads / 2 kv heads). Host enforces heads == kv_heads * 8.
+constant constexpr uint BS_QSA_SPLIT_GQA = 8;
+
+/// Split-K pass 1, GQA-fused: grid (kv_heads, rows, n_chunks), 256 thr/TG.
+/// Same algorithm and per-head accumulation order as `k_batch_sdpa_split_1`
+/// (outputs are bit-identical), but one TG serves all BS_QSA_SPLIT_GQA query
+/// heads sharing a KV head, so each K row / V row of the chunk is loaded once
+/// instead of once per query head (8x less K/V traffic). Writes the same
+/// partial layout, so `k_batch_sdpa_split_2` combines it unchanged.
+kernel void k_batch_sdpa_split_1_gqa(
+    device const float*    q             [[buffer(0)]],
+    device const uint32_t* kcache        [[buffer(1)]],
+    device const uint32_t* vcache        [[buffer(2)]],
+    device float*          part_o        [[buffer(3)]],   // [rows*heads*max_chunks*256]
+    device float*          part_ml       [[buffer(4)]],   // [rows*heads*max_chunks*2]
+    device const uint32_t* slot_ids      [[buffer(5)]],
+    device const uint32_t* positions     [[buffer(6)]],
+    constant uint&         heads         [[buffer(7)]],
+    constant uint&         kv_heads      [[buffer(8)]],
+    constant uint&         slot_stride_w [[buffer(9)]],
+    constant float&        scale         [[buffer(10)]],
+    constant uint&         max_chunks    [[buffer(11)]],
+    uint3 tgid [[threadgroup_position_in_grid]],
+    uint  sgid [[simdgroup_index_in_threadgroup]],
+    uint  lane [[thread_index_in_simdgroup]])
+{
+    const uint kv_head = tgid.x;
+    const uint row = tgid.y;
+    const uint chunk = tgid.z;
+    const uint visible = positions[row] + 1u;
+    const uint start = chunk * BS_QSA_SPLIT_CHUNK;
+    if (start >= visible) return;   // uniform per TG: safe before barriers
+    const uint len = min(BS_QSA_SPLIT_CHUNK, visible - start);
+
+    const uint tid = sgid * BS_QSA_SIMD + lane;
+    const uint slot = slot_ids[row];
+    const uint head0 = kv_head * BS_QSA_SPLIT_GQA;
+    const uint kv_stride_w = (kv_heads * BS_QSA_HEAD_DIM) >> 1;
+    const uint kv_offset_w = (kv_head * BS_QSA_HEAD_DIM) >> 1;
+    device const uint32_t* slot_k = kcache + slot * slot_stride_w;
+    device const uint32_t* slot_v = vcache + slot * slot_stride_w;
+
+    threadgroup float q_shared[BS_QSA_SPLIT_GQA * BS_QSA_HEAD_DIM];   // 8 KB
+    threadgroup float probs[BS_QSA_SPLIT_GQA * BS_QSA_SPLIT_CHUNK];  // 8 KB
+    threadgroup float sg_max[BS_QSA_SPLIT_GQA * BS_QSA_ATTN_SG];
+    threadgroup float sg_sum[BS_QSA_SPLIT_GQA * BS_QSA_ATTN_SG];
+
+    for (uint h = 0u; h < BS_QSA_SPLIT_GQA; ++h) {
+        q_shared[h * BS_QSA_HEAD_DIM + tid] = q[(row * heads + head0 + h) * BS_QSA_HEAD_DIM + tid];
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+
+    // Phase A: 1 key per thread, K row loaded once, 8 exact sequential dots.
+    float s[BS_QSA_SPLIT_GQA];
+    for (uint h = 0u; h < BS_QSA_SPLIT_GQA; ++h) s[h] = -INFINITY;
+    if (tid < len) {
+        device const uint4* kvec = reinterpret_cast<device const uint4*>(
+            slot_k + (start + tid) * kv_stride_w + kv_offset_w);
+        float acc[BS_QSA_SPLIT_GQA];
+        for (uint h = 0u; h < BS_QSA_SPLIT_GQA; ++h) acc[h] = 0.0f;
+        for (uint g = 0u; g < BS_QSA_HEAD_DIM / 8u; ++g) {
+            const uint4 w = kvec[g];
+            const float k0 = as_type<float>(w.x << 16);
+            const float k1 = as_type<float>(w.x & 0xFFFF0000u);
+            const float k2 = as_type<float>(w.y << 16);
+            const float k3 = as_type<float>(w.y & 0xFFFF0000u);
+            const float k4 = as_type<float>(w.z << 16);
+            const float k5 = as_type<float>(w.z & 0xFFFF0000u);
+            const float k6 = as_type<float>(w.w << 16);
+            const float k7 = as_type<float>(w.w & 0xFFFF0000u);
+            const uint d = g * 8u;
+            for (uint h = 0u; h < BS_QSA_SPLIT_GQA; ++h) {
+                threadgroup const float* qh = q_shared + h * BS_QSA_HEAD_DIM + d;
+                float a = acc[h];
+                a += qh[0] * k0;
+                a += qh[1] * k1;
+                a += qh[2] * k2;
+                a += qh[3] * k3;
+                a += qh[4] * k4;
+                a += qh[5] * k5;
+                a += qh[6] * k6;
+                a += qh[7] * k7;
+                acc[h] = a;
+            }
+        }
+        for (uint h = 0u; h < BS_QSA_SPLIT_GQA; ++h) s[h] = acc[h] * scale;
+    }
+
+    // Phase B: per-head chunk max/sum (1 exp per key per head).
+    for (uint h = 0u; h < BS_QSA_SPLIT_GQA; ++h) {
+        const float sm = simd_max(s[h]);
+        if (lane == 0u) sg_max[h * BS_QSA_ATTN_SG + sgid] = sm;
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    float m[BS_QSA_SPLIT_GQA];
+    for (uint h = 0u; h < BS_QSA_SPLIT_GQA; ++h) {
+        float mh = -INFINITY;
+        for (uint i = 0u; i < BS_QSA_ATTN_SG; ++i) mh = max(mh, sg_max[h * BS_QSA_ATTN_SG + i]);
+        m[h] = mh;
+        const float e = (tid < len) ? exp(s[h] - mh) : 0.0f;
+        probs[h * BS_QSA_SPLIT_CHUNK + tid] = e;
+        const float ss = simd_sum(e);
+        if (lane == 0u) sg_sum[h * BS_QSA_ATTN_SG + sgid] = ss;
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);   // covers probs[] and sg_sum[]
+
+    // Phase C: P*V, V row loaded once per key for all 8 heads.
+    float o[BS_QSA_SPLIT_GQA];
+    for (uint h = 0u; h < BS_QSA_SPLIT_GQA; ++h) o[h] = 0.0f;
+    uint vw_idx = start * kv_stride_w + kv_offset_w + (tid >> 1);
+    const bool hi = (tid & 1u) != 0u;
+    for (uint t = 0u; t < len; ++t) {
+        const uint w = slot_v[vw_idx];
+        const float val = hi ? as_type<float>(w & 0xFFFF0000u) : as_type<float>(w << 16);
+        for (uint h = 0u; h < BS_QSA_SPLIT_GQA; ++h) {
+            o[h] += probs[h * BS_QSA_SPLIT_CHUNK + t] * val;
+        }
+        vw_idx += kv_stride_w;
+    }
+
+    for (uint h = 0u; h < BS_QSA_SPLIT_GQA; ++h) {
+        const uint p = (row * heads + head0 + h) * max_chunks + chunk;
+        part_o[p * BS_QSA_HEAD_DIM + tid] = o[h];
+        if (tid == 0u) {
+            float l = 0.0f;
+            for (uint i = 0u; i < BS_QSA_ATTN_SG; ++i) l += sg_sum[h * BS_QSA_ATTN_SG + i];
+            part_ml[2u * p + 0u] = m[h];
+            part_ml[2u * p + 1u] = l;
+        }
+    }
+}
+
+/// Split-K pass 2 (combine): grid (heads, rows), 256 thr/TG.
+kernel void k_batch_sdpa_split_2(
+    device const float*    part_o     [[buffer(0)]],
+    device const float*    part_ml    [[buffer(1)]],
+    device float*          out        [[buffer(2)]],
+    device const uint32_t* positions  [[buffer(3)]],
+    constant uint&         heads      [[buffer(4)]],
+    constant uint&         max_chunks [[buffer(5)]],
+    uint2 tgid [[threadgroup_position_in_grid]],
+    uint  sgid [[simdgroup_index_in_threadgroup]],
+    uint  lane [[thread_index_in_simdgroup]])
+{
+    const uint head = tgid.x;
+    const uint row = tgid.y;
+    const uint tid = sgid * BS_QSA_SIMD + lane;
+    const uint visible = positions[row] + 1u;
+    const uint n = (visible + BS_QSA_SPLIT_CHUNK - 1u) / BS_QSA_SPLIT_CHUNK;
+    const uint base = (row * heads + head) * max_chunks;
+
+    threadgroup float wts[BS_QSA_SPLIT_MAX_CHUNKS];
+    threadgroup float sg_max[BS_QSA_ATTN_SG];
+    threadgroup float sg_sum[BS_QSA_ATTN_SG];
+
+    const float mc = (tid < n) ? part_ml[2u * (base + tid)] : -INFINITY;
+    const float sm = simd_max(mc);
+    if (lane == 0u) sg_max[sgid] = sm;
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    float M = -INFINITY;
+    for (uint i = 0u; i < BS_QSA_ATTN_SG; ++i) M = max(M, sg_max[i]);
+
+    const float w = (tid < n) ? exp(mc - M) : 0.0f;
+    if (tid < n) wts[tid] = w;
+    const float lw = (tid < n) ? part_ml[2u * (base + tid) + 1u] * w : 0.0f;
+    const float ss = simd_sum(lw);
+    if (lane == 0u) sg_sum[sgid] = ss;
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    float L = 0.0f;
+    for (uint i = 0u; i < BS_QSA_ATTN_SG; ++i) L += sg_sum[i];
+
+    float acc = 0.0f;
+    device const float* po = part_o + base * BS_QSA_HEAD_DIM + tid;
+    for (uint c = 0u; c < n; ++c) {
+        acc += po[c * BS_QSA_HEAD_DIM] * wts[c];
+    }
+    out[(row * heads + head) * BS_QSA_HEAD_DIM + tid] = bs_round_bf16(acc / L);
+}
+
 // ---------------------------------------------------------------------------
 // Packed variants: K consecutive tokens of one slot share a single dispatch.
 //

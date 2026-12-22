@@ -860,6 +860,9 @@ impl BatchEngine {
         k_elem::tile_embed(&mut rec, &embedded_v, &hyper_v, GDN_HIDDEN, HC_STREAMS)?;
 
         let qsa_scale = 1.0f32 / (QSA_HEAD_DIM as f32).sqrt();
+        // Split-K pass-1 variant (read once per step; only used when the pool
+        // allocated split-K partials).
+        let splitk_gqa = pool.qsa_split_o.is_some() && batch_slots::splitk_gqa_enabled();
 
         for (layer_idx, lw) in self.layers.iter().enumerate() {
             // 1. Optional PLE
@@ -1068,7 +1071,32 @@ impl BatchEngine {
                             )?;
                         }
                     }
+                } else if let (Some(split_o), Some(split_ml)) =
+                    (pool.qsa_split_o.as_ref(), pool.qsa_split_ml.as_ref())
+                {
+                    // Split-K (flash-decoding): caps > 2048, or <= 2048 with
+                    // LLMH_BATCH_SPLITK_SMALL=1 (partials allocated by the pool).
+                    let max_visible = positions_exp.iter().map(|&p| p as usize + 1).max().unwrap_or(1);
+                    batch_slots::sdpa_vector_splitk(
+                        &mut rec,
+                        &qsa_qpost_v,
+                        &pool.qsa_kcache[qidx],
+                        &pool.qsa_vcache[qidx],
+                        &qsa_att_v,
+                        split_o,
+                        split_ml,
+                        &slots_v,
+                        &pos_v,
+                        QSA_HEADS,
+                        QSA_KV_HEADS,
+                        pool.cap_tokens,
+                        max_visible,
+                        qsa_scale,
+                        rows,
+                        splitk_gqa,
+                    )?;
                 } else {
+                    // Fast path (cap <= 2048): original kernel, bit-identical.
                     batch_slots::sdpa_vector(
                         &mut rec,
                         &qsa_qpost_v,

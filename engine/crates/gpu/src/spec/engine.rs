@@ -59,6 +59,8 @@ pub trait SpecLmEngine: LmEngine {
     /// Audit #2: reset per-slot speculative lookup state on batch admission
     /// (delegates to [`LmEngine::batch_reset_spec_slot`] by default).
     fn spec_batch_reset_spec_slot(&mut self, slot: usize, prompt_tokens: &[u32]) { self.batch_reset_spec_slot(slot, prompt_tokens) }
+    fn spec_batch_pool_cap_tokens(&self) -> Option<usize> { self.batch_pool_cap_tokens() }
+    fn spec_batch_pool_num_slots(&self) -> Option<usize> { self.batch_pool_num_slots() }
     fn spec_restore_prefix_snapshot(&mut self, snap: &dyn std::any::Any) -> Result<()> { self.restore_prefix_snapshot(snap) }
     fn spec_prefill_continue(&mut self, ids: &[u32]) -> Result<Vec<f32>> { LmEngine::prefill_continue(self, ids) }
     fn spec_prefill_vision(
@@ -689,6 +691,14 @@ impl LmEngine for SpecMetalEngine {
 
     fn batch_import_snapshot(&mut self, slot: usize, snap: &dyn std::any::Any) -> Result<()> {
         self.trunk.batch_import_snapshot(slot, snap)
+    }
+
+    fn batch_pool_cap_tokens(&self) -> Option<usize> {
+        self.trunk.batch_pool_cap_tokens()
+    }
+
+    fn batch_pool_num_slots(&self) -> Option<usize> {
+        self.trunk.batch_pool_num_slots()
     }
 
     fn batch_export_snapshot(&self, slot: usize) -> Option<Box<dyn std::any::Any + Send>> {

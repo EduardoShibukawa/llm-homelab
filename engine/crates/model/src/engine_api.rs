@@ -58,6 +58,14 @@ pub trait LmEngine: Send {
     fn batch_step_argmax(&mut self, _slot_ids: &[u32], _token_ids: &[u32]) -> Result<Vec<u32>> {
         bail!("batch decode not supported by this engine")
     }
+    /// Effective cap of the initialized batch pool (if any).
+    fn batch_pool_cap_tokens(&self) -> Option<usize> {
+        None
+    }
+    /// Effective number of slots in the initialized batch pool (if any).
+    fn batch_pool_num_slots(&self) -> Option<usize> {
+        None
+    }
     /// Optional single-pass packed speculative verify wave for greedy batch
     /// slots (audit #2, gated by `LLMH_BATCH_SPEC_PACKED=1`). Default falls
     /// back to `batch_step_argmax` returning 1 token per slot.

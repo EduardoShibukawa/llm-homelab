@@ -25,6 +25,16 @@ pub struct PrefillRecentSnapshot {
     pub max_ms: Option<f64>,
 }
 
+/// Recent queue-wait window (ms), race-free snapshot.
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct QueueWaitRecentSnapshot {
+    pub count: u64,
+    pub last_ms: Option<f64>,
+    pub avg_ms: Option<f64>,
+    pub p95_ms: Option<f64>,
+    pub max_ms: Option<f64>,
+}
+
 /// Recent decode/spec aggregates (best-effort, updated at request/wave end).
 #[derive(Debug, Clone, Serialize, Default)]
 pub struct DecodeRecentSnapshot {
@@ -41,24 +51,85 @@ pub struct DecodeRecentSnapshot {
 #[derive(Debug, Clone, Serialize, Default)]
 pub struct WaveSnapshot {
     pub waves_total: u64,
+    /// Count of scheduler waves that produced 0 tokens.
+    ///
+    /// A 0-tok wave means the wave ran (and cost wall time) without emitting
+    /// any token — typically a cancelled/aborted request or an empty batch.
+    /// A rising count with non-trivial wall time points at wasted GPU work,
+    /// so it is a key signal when diagnosing batch-mode throughput.
     pub waves_zero_tok_total: u64,
     pub last_wave_wall_ms: Option<f64>,
     pub last_wave_batch_toks: Option<u64>,
     pub last_wave_steps: Option<u64>,
-    /// The last observed 0-tok wave wall time (ms) — critical signal.
+    /// Wall time (ms) of the most recent 0-tok wave.
+    ///
+    /// Pairs with `waves_zero_tok_total`: it quantifies how much time the
+    /// last wasted wave consumed, distinguishing a cheap no-op wave from one
+    /// that burned a full wave budget for nothing.
     pub last_zero_tok_wave_wall_ms: Option<f64>,
+    /// Admission/prefill time (ms) of the most recent wave: total time spent
+    /// in `admit_batch_slot` and chunked prefill during the wave.
+    ///
+    /// Pairs with `last_wave_steps` to disambiguate 0-tok waves: high
+    /// prefill with 0 steps means the wave burned time on admission without
+    /// decoding (cancelled requests, immediate completions, single-slot
+    /// drains), not on a decode stall.
+    pub last_wave_prefill_ms: Option<f64>,
+    /// Slots successfully admitted during the most recent wave.
+    pub last_wave_admitted: Option<u64>,
+    /// Subset of `waves_zero_tok_total`: 0-tok waves with 0 decode steps
+    /// that still did admission/prefill work (`admitted > 0` or
+    /// `prefill_ms > 0`). Separates "prefill-only" waves from truly empty
+    /// waves (no jobs at all) and from decode anomalies (steps > 0 with
+    /// 0 tokens). Waves that decoded off the batch path (legacy fallback or
+    /// single-slot drain) are excluded: their decode is visible via
+    /// `last_wave_legacy_toks` / `last_wave_drain_toks`.
+    pub waves_prefill_only_total: u64,
+    /// Completion tokens produced during the most recent wave by jobs that
+    /// ran through the legacy single-job path instead of the batch pool
+    /// (over-cap or vision jobs executed by `run_job`). Non-zero means the
+    /// wave did decode work even when `last_wave_batch_toks` is 0.
+    pub last_wave_legacy_toks: Option<u64>,
+    /// Tokens produced during the most recent wave by the single-slot drain
+    /// path (trunk AR decode of the last remaining slot), which does not use
+    /// `batch_step` and is therefore invisible to `last_wave_steps`.
+    pub last_wave_drain_toks: Option<u64>,
 }
 
 /// Cache counters snapshot.
 #[derive(Debug, Clone, Serialize, Default)]
 pub struct CacheSnapshot {
     pub ram_hits: u64,
+    pub ram_misses: u64,
     pub disk_hits: u64,
+    pub disk_misses: u64,
     pub disk_spill_count: u64,
     pub cache_bytes: u64,
     pub cache_max_bytes: u64,
     pub cache_mb: f64,
     pub cache_pct: Option<f64>,
+}
+
+/// Admission/rejection counters (batch_rt admission path).
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct AdmissionSnapshot {
+    pub admit_ok: u64,
+    pub reject_over_cap: u64,
+    pub reject_budget: u64,
+    pub reject_swap: u64,
+    pub legacy_fallback_text: u64,
+    pub legacy_fallback_vision: u64,
+    pub max_tokens_clamped: u64,
+    pub reject_budget_too_small: u64,
+}
+
+/// Batch cap resolution (requested vs effective) exposed for observability.
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct CapSnapshot {
+    pub cap_requested: u64,
+    pub cap_effective: u64,
+    pub cap_clamped: bool,
+    pub supported_caps: Vec<u64>,
 }
 
 /// Runtime/batch structured counters exposed under `/metrics.runtime`.
@@ -70,8 +141,11 @@ pub struct RuntimeSnapshot {
     pub max_batch_slots: u64,
     pub cache: CacheSnapshot,
     pub prefill_ms_recent: Option<PrefillRecentSnapshot>,
+    pub queue_wait_ms_recent: Option<QueueWaitRecentSnapshot>,
     pub decode_recent: Option<DecodeRecentSnapshot>,
     pub waves: WaveSnapshot,
+    pub admission: AdmissionSnapshot,
+    pub cap: CapSnapshot,
 }
 
 const RECENT_WINDOW: usize = 32;
@@ -110,11 +184,25 @@ struct RuntimeState {
     free_slots: u64,
     max_batch_slots: u64,
     cache_ram_hits: u64,
+    cache_ram_misses: u64,
     cache_disk_hits: u64,
+    cache_disk_misses: u64,
     disk_spill_count: u64,
+    admit_ok: u64,
+    reject_over_cap: u64,
+    reject_budget: u64,
+    reject_swap: u64,
+    legacy_fallback_text: u64,
+    legacy_fallback_vision: u64,
+    max_tokens_clamped: u64,
+    reject_budget_too_small: u64,
+    cap_requested: u64,
+    cap_effective: u64,
+    cap_clamped: bool,
     cache_bytes: u64,
     cache_max_bytes: u64,
     prefill_ms: RecentWindow,
+    queue_wait_ms: RecentWindow,
     decode_tok_s: RecentWindow,
     accept_rate: RecentWindow,
     last_accept_rate: Option<f64>,
@@ -128,6 +216,11 @@ struct RuntimeState {
     last_wave_batch_toks: Option<u64>,
     last_wave_steps: Option<u64>,
     last_zero_tok_wave_wall_ms: Option<f64>,
+    last_wave_prefill_ms: Option<f64>,
+    last_wave_admitted: Option<u64>,
+    waves_prefill_only_total: u64,
+    last_wave_legacy_toks: Option<u64>,
+    last_wave_drain_toks: Option<u64>,
 }
 
 /// Global runtime metrics (batch/cache/decode) updated by server hot/cold paths.
@@ -160,9 +253,17 @@ impl RuntimeMetrics {
         let mut st = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         st.cache_ram_hits += 1;
     }
+    pub fn record_cache_ram_miss(&self) {
+        let mut st = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        st.cache_ram_misses += 1;
+    }
     pub fn record_cache_disk_hit(&self) {
         let mut st = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         st.cache_disk_hits += 1;
+    }
+    pub fn record_cache_disk_miss(&self) {
+        let mut st = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        st.cache_disk_misses += 1;
     }
     pub fn record_disk_spill(&self) {
         let mut st = self.inner.lock().unwrap_or_else(|e| e.into_inner());
@@ -173,10 +274,55 @@ impl RuntimeMetrics {
         st.cache_bytes = bytes;
         st.cache_max_bytes = max_bytes;
     }
+    pub fn record_admit_ok(&self) {
+        let mut st = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        st.admit_ok += 1;
+    }
+    pub fn record_reject_over_cap(&self) {
+        let mut st = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        st.reject_over_cap += 1;
+    }
+    pub fn record_reject_budget(&self) {
+        let mut st = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        st.reject_budget += 1;
+    }
+    pub fn record_reject_swap(&self) {
+        let mut st = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        st.reject_swap += 1;
+    }
+    pub fn record_legacy_fallback_text(&self) {
+        let mut st = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        st.legacy_fallback_text += 1;
+    }
+    pub fn record_legacy_fallback_vision(&self) {
+        let mut st = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        st.legacy_fallback_vision += 1;
+    }
+
+    pub fn record_max_tokens_clamped(&self) {
+        let mut st = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        st.max_tokens_clamped += 1;
+    }
+
+    pub fn record_reject_budget_too_small(&self) {
+        let mut st = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        st.reject_budget_too_small += 1;
+    }
+    pub fn record_cap_config(&self, requested: usize, effective: usize, clamped: bool) {
+        let mut st = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        st.cap_requested = requested as u64;
+        st.cap_effective = effective as u64;
+        st.cap_clamped = clamped;
+    }
     pub fn record_prefill_ms(&self, ms: f64) {
         if !ms.is_finite() || ms < 0.0 { return; }
         let mut st = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         st.prefill_ms.push(ms);
+    }
+    pub fn record_queue_wait_ms(&self, ms: f64) {
+        if !ms.is_finite() || ms < 0.0 { return; }
+        let mut st = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        st.queue_wait_ms.push(ms);
     }
     pub fn record_decode_tok_s(&self, tok_s: f64) {
         if !tok_s.is_finite() || tok_s < 0.0 { return; }
@@ -194,15 +340,44 @@ impl RuntimeMetrics {
         st.rollbacks_total = st.rollbacks_total.saturating_add(rollbacks);
         st.spec_steps_total = st.spec_steps_total.saturating_add(steps);
     }
-    pub fn record_wave(&self, wall_ms: f64, batch_toks: u64, steps: u64) {
+    pub fn record_wave(
+        &self,
+        wall_ms: f64,
+        batch_toks: u64,
+        steps: u64,
+        prefill_ms: f64,
+        admitted: u64,
+        legacy_toks: u64,
+        drain_toks: u64,
+    ) {
         let mut st = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         st.waves_total += 1;
         st.last_wave_wall_ms = Some(wall_ms);
         st.last_wave_batch_toks = Some(batch_toks);
         st.last_wave_steps = Some(steps);
+        st.last_wave_prefill_ms = Some(prefill_ms);
+        st.last_wave_admitted = Some(admitted);
+        st.last_wave_legacy_toks = Some(legacy_toks);
+        st.last_wave_drain_toks = Some(drain_toks);
         if batch_toks == 0 {
             st.waves_zero_tok_total += 1;
             st.last_zero_tok_wave_wall_ms = Some(wall_ms);
+        }
+        // 0-tok disambiguation criterion: a wave counts as "prefill-only"
+        // when it emitted 0 tokens on every path (batch, legacy fallback and
+        // single-slot drain), ran 0 decode steps, and still did
+        // admission/prefill work (admitted > 0 or prefill_ms > 0). Truly
+        // empty waves (nothing admitted, no prefill) and decode anomalies
+        // (steps > 0 with 0 tokens) are excluded, as are waves whose decode
+        // ran off the batch path (legacy_toks/drain_toks > 0): those are not
+        // prefill-only, the decode simply happened outside `batch_step`.
+        if batch_toks == 0
+            && steps == 0
+            && legacy_toks == 0
+            && drain_toks == 0
+            && (admitted > 0 || prefill_ms > 0.0)
+        {
+            st.waves_prefill_only_total += 1;
         }
     }
 
@@ -218,6 +393,15 @@ impl RuntimeMetrics {
                 avg_ms: st.prefill_ms.avg(),
                 p95_ms: st.prefill_ms.p95(),
                 max_ms: st.prefill_ms.max(),
+            })
+        } else { None };
+        let queue_wait = if st.queue_wait_ms.len() > 0 {
+            Some(QueueWaitRecentSnapshot {
+                count: st.queue_wait_ms.len(),
+                last_ms: st.queue_wait_ms.last(),
+                avg_ms: st.queue_wait_ms.avg(),
+                p95_ms: st.queue_wait_ms.p95(),
+                max_ms: st.queue_wait_ms.max(),
             })
         } else { None };
         let decode_recent = if st.last_decode_tok_s.is_some() || st.last_accept_rate.is_some() || st.rollbacks_total > 0 || st.spec_steps_total > 0 {
@@ -238,7 +422,9 @@ impl RuntimeMetrics {
             max_batch_slots: st.max_batch_slots,
             cache: CacheSnapshot {
                 ram_hits: st.cache_ram_hits,
+                ram_misses: st.cache_ram_misses,
                 disk_hits: st.cache_disk_hits,
+                disk_misses: st.cache_disk_misses,
                 disk_spill_count: st.disk_spill_count,
                 cache_bytes: st.cache_bytes,
                 cache_max_bytes: st.cache_max_bytes,
@@ -246,6 +432,7 @@ impl RuntimeMetrics {
                 cache_pct,
             },
             prefill_ms_recent: prefill,
+            queue_wait_ms_recent: queue_wait,
             decode_recent,
             waves: WaveSnapshot {
                 waves_total: st.waves_total,
@@ -254,6 +441,30 @@ impl RuntimeMetrics {
                 last_wave_batch_toks: st.last_wave_batch_toks,
                 last_wave_steps: st.last_wave_steps,
                 last_zero_tok_wave_wall_ms: st.last_zero_tok_wave_wall_ms,
+                last_wave_prefill_ms: st.last_wave_prefill_ms,
+                last_wave_admitted: st.last_wave_admitted,
+                waves_prefill_only_total: st.waves_prefill_only_total,
+                last_wave_legacy_toks: st.last_wave_legacy_toks,
+                last_wave_drain_toks: st.last_wave_drain_toks,
+            },
+            admission: AdmissionSnapshot {
+                admit_ok: st.admit_ok,
+                reject_over_cap: st.reject_over_cap,
+                reject_budget: st.reject_budget,
+                reject_swap: st.reject_swap,
+                legacy_fallback_text: st.legacy_fallback_text,
+                legacy_fallback_vision: st.legacy_fallback_vision,
+                max_tokens_clamped: st.max_tokens_clamped,
+                reject_budget_too_small: st.reject_budget_too_small,
+            },
+            cap: CapSnapshot {
+                cap_requested: st.cap_requested,
+                cap_effective: st.cap_effective,
+                cap_clamped: st.cap_clamped,
+                supported_caps: gpu::batch_engine::BatchSlotPool::supported_caps()
+                    .iter()
+                    .map(|&v| v as u64)
+                    .collect(),
             },
         }
     }
@@ -595,6 +806,11 @@ struct XswUsage {
     xsu_encrypted: i32,
 }
 
+/// Current swap used (MB), for admission guards. Returns None if unavailable.
+pub fn swap_used_mb_now() -> Option<f64> {
+    probe_swap_usage_mb().1
+}
+
 fn probe_swap_usage_mb() -> (Option<f64>, Option<f64>, Option<f64>) {
     if let Some(xsw) = sysctl_value::<XswUsage>("vm.swapusage") {
         return parse_xsw_usage_mb(xsw);
@@ -770,6 +986,54 @@ mod tests {
         assert_eq!(snap.requests_ok, 1);
         assert_eq!(snap.requests_err, 4);
         assert_eq!(snap.gpu_oom_errors, 3);
+    }
+
+    #[test]
+    fn record_wave_tracks_prefill_only_waves() {
+        let m = RuntimeMetrics::default();
+
+        // Prefill-only 0-tok wave: admitted slots but no decode steps.
+        m.record_wave(120.0, 0, 0, 95.0, 2, 0, 0);
+        // Truly empty wave: nothing admitted, no steps, no prefill.
+        m.record_wave(1.0, 0, 0, 0.0, 0, 0, 0);
+        // Normal wave that emitted tokens.
+        m.record_wave(50.0, 16, 8, 10.0, 2, 0, 0);
+        // 0-tok wave WITH decode steps: decode anomaly, not prefill-only.
+        m.record_wave(30.0, 0, 5, 5.0, 1, 0, 0);
+
+        let snap = m.snapshot();
+        assert_eq!(snap.waves.waves_total, 4);
+        assert_eq!(snap.waves.waves_zero_tok_total, 3);
+        assert_eq!(snap.waves.waves_prefill_only_total, 1);
+        assert_eq!(snap.waves.last_wave_prefill_ms, Some(5.0));
+        assert_eq!(snap.waves.last_wave_admitted, Some(1));
+        assert_eq!(snap.waves.last_wave_steps, Some(5));
+    }
+
+    #[test]
+    fn record_wave_excludes_off_batch_decode_from_prefill_only() {
+        let m = RuntimeMetrics::default();
+
+        // 4x8192-style wave: no batch tokens/steps, but 3 over-cap jobs
+        // decoded 192 tokens through the legacy single-job path. The wave did
+        // decode work, so it must not count as prefill-only.
+        m.record_wave(38777.0, 0, 0, 38777.0, 0, 192, 0);
+        let snap = m.snapshot();
+        assert_eq!(snap.waves.waves_prefill_only_total, 0);
+        assert_eq!(snap.waves.last_wave_legacy_toks, Some(192));
+
+        // Single-slot drain emitted tokens outside batch_step: also decode
+        // work, not prefill-only.
+        m.record_wave(1200.0, 0, 0, 300.0, 1, 0, 64);
+        let snap = m.snapshot();
+        assert_eq!(snap.waves.waves_prefill_only_total, 0);
+        assert_eq!(snap.waves.last_wave_drain_toks, Some(64));
+
+        // Still prefill-only: admitted + prefill work, zero tokens anywhere.
+        m.record_wave(900.0, 0, 0, 850.0, 2, 0, 0);
+        let snap = m.snapshot();
+        assert_eq!(snap.waves.waves_total, 3);
+        assert_eq!(snap.waves.waves_prefill_only_total, 1);
     }
 
     #[test]

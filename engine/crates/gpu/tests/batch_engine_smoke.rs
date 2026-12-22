@@ -964,3 +964,186 @@ fn batch_engine_packed_verify_smoke() {
     println!("packed_B4xK3: packed={pk_ms_d:.1}ms ({pk_agg_d:.1} tok/s) exact={matches_d}/12");
     assert_eq!(matches_d, 12, "Case D (B4xK3): packed must match sequential exactly on all 12 rows");
 }
+
+/// Deterministic synthetic prompt of `len` tokens: chat header + a natural
+/// sentence repeated, interleaved with pseudo-random ordinary-vocab tokens.
+fn long_prompt(len: usize, seed: u64) -> Vec<u32> {
+    let sentence = [3838u32, 374, 279, 6722, 315, 9625, 30, 9707, 11, 1246, 525, 498, 30, 198];
+    let mut st = seed;
+    let mut out = vec![151644u32, 872, 198];
+    while out.len() < len {
+        st = st.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        if (st >> 60) < 4 {
+            out.push(1000 + ((st >> 33) % 49000) as u32);
+        } else {
+            out.push(sentence[out.len() % sentence.len()]);
+        }
+    }
+    out.truncate(len);
+    out
+}
+
+fn kl_and_max_abs(reference: &[f32], got: &[f32]) -> (f64, f32) {
+    let lse = |l: &[f32]| {
+        let m = l.iter().copied().fold(f32::NEG_INFINITY, f32::max) as f64;
+        m + l.iter().map(|&x| (x as f64 - m).exp()).sum::<f64>().ln()
+    };
+    let (lr, lg) = (lse(reference), lse(got));
+    let mut kl = 0.0f64;
+    let mut max_abs = 0.0f32;
+    for (&r, &g) in reference.iter().zip(got) {
+        let (lpr, lpg) = (r as f64 - lr, g as f64 - lg);
+        kl += lpr.exp() * (lpr - lpg);
+        max_abs = max_abs.max((r - g).abs());
+    }
+    (kl, max_abs)
+}
+
+/// Split-K batch SDPA (caps > 2048) vs the single-stream engine (independent
+/// attention path) at contexts that cross the 2048 fast-path limit, plus real
+/// B=4 decode step time at ~10k context. Variant via `LLMH_BATCH_SPLITK_GQA`
+/// (default on; `=0` = per-head split-K). Run:
+/// `SMOKE_PACK=~/.cache/llm-homelab/qwen4-hf-q4pack lockf -k /tmp/llmh-pack.lock cargo test --release -p gpu --test batch_engine_smoke batch_engine_splitk_long_ctx -- --ignored --nocapture --test-threads=1`
+#[test]
+#[ignore]
+fn batch_engine_splitk_long_ctx_parity_and_step_time() {
+    let pack_dir = std::env::var("SMOKE_PACK")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| {
+            let home = std::env::var("HOME").expect("HOME");
+            PathBuf::from(home).join(".cache/llm-homelab/qwen4-hf-q4pack")
+        });
+    assert!(pack_dir.exists(), "pack dir not found: {}", pack_dir.display());
+    let mut engine = MetalEngine::open(&pack_dir).expect("MetalEngine::open");
+    let (mut batch, mut pool) = engine.open_batch_engine(4, 16384).expect("open_batch_engine");
+    assert_eq!(pool.cap_tokens, 16384, "cap must not be clamped for this test");
+    println!(
+        "splitk_gqa={} pool slots={} cap={} mem={:.1}MB",
+        gpu::batch_slots::splitk_gqa_enabled(),
+        pool.num_slots,
+        pool.cap_tokens,
+        pool.memory_bytes() as f64 / (1024.0 * 1024.0)
+    );
+
+    // 1. Parity, teacher-forced, 8 steps: prompts crossing 2048 (multi-chunk;
+    //    single-stream reference is sparse with LLMH_QSA_INDEXER=1) and a
+    //    1500-token prompt where both sides are dense. The same 1500 prompt on
+    //    the original cap-2048 fast path gives the pre-existing batch-vs-single
+    //    baseline that split-K must not exceed.
+    let prompts = [long_prompt(4100, 1), long_prompt(2600, 2), long_prompt(1500, 5)];
+    let split = batch_parity(&mut engine, &mut batch, &mut pool, &prompts);
+    let (mut batch2k, mut pool2k) = engine.open_batch_engine(4, 2048).expect("open_batch_engine 2048");
+    // Batch steps need >= 2 rows: run the 1500 prompt in two slots.
+    let fast = batch_parity(&mut engine, &mut batch2k, &mut pool2k, &[prompts[2].clone(), prompts[2].clone()]);
+    for (p, (top1, kl, ma)) in prompts.iter().zip(&split) {
+        println!("splitk len={}: top1 {top1}/8 kl={kl:.3e} max_abs={ma:.4}", p.len());
+    }
+    let (fast_top1, fast_kl, fast_ma) = fast[0];
+    println!("fast2048 len=1500: top1 {fast_top1}/8 kl={fast_kl:.3e} max_abs={fast_ma:.4}");
+    for (p, &(top1, _, _)) in prompts.iter().zip(&split) {
+        assert!(top1 >= 7, "split-K top1 agreement too low at len {}: {top1}/8", p.len());
+    }
+    let split_dense_kl = split[2].1;
+    assert!(
+        split_dense_kl <= 2.0 * fast_kl + 1e-4,
+        "split-K dense KL {split_dense_kl:.3e} exceeds fast-path baseline {fast_kl:.3e}"
+    );
+
+    // 2. Real B=4 decode step time at ~10k context (all 4 slots, same snapshot).
+    let long = long_prompt(10149, 3);
+    engine.reset();
+    let logits = engine.prefill(&long).expect("prefill 10k");
+    let snap = engine.prefix_snapshot_full();
+    for s in 0..4 {
+        pool.import_snapshot(s, &snap).expect("import 10k");
+    }
+    let ms_per_step = time_b4_steps(&engine, &mut batch, &mut pool, argmax(&logits));
+    println!("batch_B4_ctx10k_cap16384: {ms_per_step:.2}ms/step, {:.1} tok/s/slot", 1000.0 / ms_per_step);
+
+    // 3. Reference: B=4 at ~2000 context on the original cap-2048 fast path.
+    let short = long_prompt(2000, 4);
+    engine.reset();
+    let logits = engine.prefill(&short).expect("prefill 2k");
+    let snap = engine.prefix_snapshot_full();
+    for s in 0..4 {
+        pool2k.import_snapshot(s, &snap).expect("import 2k");
+    }
+    let ms_per_step = time_b4_steps(&engine, &mut batch2k, &mut pool2k, argmax(&logits));
+    println!(
+        "batch_B4_ctx2k_cap2048 (splitk_small={}): {ms_per_step:.2}ms/step, {:.1} tok/s/slot",
+        gpu::batch_slots::splitk_small_enabled(),
+        1000.0 / ms_per_step
+    );
+}
+
+/// Teacher-forced parity of `batch.step` vs single-stream `engine.decode` for
+/// up to 4 prompts (slots 0..n), 8 steps. Returns per prompt
+/// `(top1 matches of 8, worst KL, worst max |logit diff|)`.
+fn batch_parity(
+    engine: &mut MetalEngine,
+    batch: &mut gpu::batch_engine::BatchEngine,
+    pool: &mut gpu::batch_engine::BatchSlotPool,
+    prompts: &[Vec<u32>],
+) -> Vec<(usize, f64, f32)> {
+    let steps = 8usize;
+    let slots: Vec<u32> = (0..prompts.len() as u32).collect();
+    let mut ref_logits: Vec<Vec<Vec<f32>>> = Vec::new();
+    let mut ref_seqs: Vec<Vec<u32>> = Vec::new();
+    for (i, p) in prompts.iter().enumerate() {
+        engine.reset();
+        let logits = engine.prefill(p).expect("prefill");
+        pool.import_snapshot(i, &engine.prefix_snapshot_full()).expect("import");
+        let mut next = argmax(&logits);
+        let mut seq = vec![next];
+        let mut ls = Vec::new();
+        for _ in 0..steps {
+            let l = engine.decode(next).expect("decode");
+            next = argmax(&l);
+            seq.push(next);
+            ls.push(l);
+        }
+        ref_logits.push(ls);
+        ref_seqs.push(seq);
+    }
+    let mut cur: Vec<u32> = ref_seqs.iter().map(|s| s[0]).collect();
+    let mut stats = vec![(0usize, 0.0f64, 0.0f32); prompts.len()];
+    for step in 0..steps {
+        let hists: Vec<_> = slots.iter().map(|&s| pool.ple_histories[s as usize]).collect();
+        let ple = engine.gather_ple_for_batch(&cur, &hists).expect("ple");
+        let logits = batch.step(pool, &slots, &cur, ple.as_deref()).expect("batch step");
+        for i in 0..prompts.len() {
+            let (kl, ma) = kl_and_max_abs(&ref_logits[i][step], &logits[i]);
+            stats[i].1 = stats[i].1.max(kl);
+            stats[i].2 = stats[i].2.max(ma);
+            if argmax(&logits[i]) == ref_seqs[i][step + 1] {
+                stats[i].0 += 1;
+            }
+            // Teacher-force the reference token so every step sees the same context.
+            cur[i] = ref_seqs[i][step + 1];
+        }
+    }
+    stats
+}
+
+/// Mean ms per B=4 greedy decode step (2 warmup + 32 timed) over slots 0..4.
+fn time_b4_steps(
+    engine: &MetalEngine,
+    batch: &mut gpu::batch_engine::BatchEngine,
+    pool: &mut gpu::batch_engine::BatchSlotPool,
+    first: u32,
+) -> f64 {
+    let slots = [0u32, 1, 2, 3];
+    let mut toks = vec![first; 4];
+    let mut run = |n: usize| {
+        let t0 = Instant::now();
+        for _ in 0..n {
+            let hists: Vec<_> = slots.iter().map(|&s| pool.ple_histories[s as usize]).collect();
+            let ple = engine.gather_ple_for_batch(&toks, &hists).expect("ple");
+            toks = batch.step_argmax(pool, &slots, &toks, ple.as_deref()).expect("step");
+        }
+        t0.elapsed().as_secs_f64() * 1000.0
+    };
+    run(2);
+    let nsteps = 32usize;
+    run(nsteps) / nsteps as f64
+}

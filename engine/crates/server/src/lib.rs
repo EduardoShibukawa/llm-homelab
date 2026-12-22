@@ -573,6 +573,37 @@ fn error_response(
         .into_response()
 }
 
+const BATCH_ERR_PREFIX: &str = "__BATCH_ERR__:";
+
+/// Maps structured batch-admission errors (encoded as JSON with prefix in EngineEvent::Error)
+/// to explicit HTTP responses (400/429) with stable code/type and optional Retry-After.
+fn structured_engine_error_response(message: &str) -> Option<Response> {
+    let payload = message.strip_prefix(BATCH_ERR_PREFIX)?;
+    let v: serde_json::Value = serde_json::from_str(payload).ok()?;
+    let status_code = v.get("status").and_then(|x| x.as_u64()).unwrap_or(500) as u16;
+    let status = axum::http::StatusCode::from_u16(status_code)
+        .unwrap_or(axum::http::StatusCode::INTERNAL_SERVER_ERROR);
+    let retry_after_s = v.get("retry_after_s").and_then(|x| x.as_u64());
+    let mut err = serde_json::Map::new();
+    err.insert("message".to_string(), v.get("message").cloned().unwrap_or_else(|| json!(message)));
+    err.insert("type".to_string(), v.get("type").cloned().unwrap_or_else(|| json!("server_error")));
+    err.insert("code".to_string(), v.get("code").cloned().unwrap_or(serde_json::Value::Null));
+    if let Some(cap) = v.get("cap_effective") { err.insert("cap_effective".to_string(), cap.clone()); }
+    if let Some(needed) = v.get("needed") { err.insert("needed".to_string(), needed.clone()); }
+    if let Some(caps) = v.get("supported_caps") { err.insert("supported_caps".to_string(), caps.clone()); }
+    if let Some(ra) = retry_after_s { err.insert("retry_after_s".to_string(), json!(ra)); }
+    let body = Json(json!({"error": err}));
+    if let Some(ra) = retry_after_s {
+        let mut resp = (status, body).into_response();
+        if let Ok(hv) = axum::http::HeaderValue::from_str(&ra.to_string()) {
+            resp.headers_mut().insert(axum::http::header::RETRY_AFTER, hv);
+        }
+        Some(resp)
+    } else {
+        Some((status, body).into_response())
+    }
+}
+
 fn chunk(meta: &ResponseMeta, delta: Value, finish_reason: Option<&str>) -> Value {
     json!({
         "id": meta.id,
@@ -1076,6 +1107,9 @@ async fn chat_completions(
                 EngineEvent::Error(message) => {
                     metrics.record_err(&message);
                     sess_reg.finish_error(&session_id, &message, request_started.elapsed().as_secs_f64() * 1000.0);
+                    if let Some(resp) = structured_engine_error_response(&message) {
+                        return resp;
+                    }
                     return error_response(
                         axum::http::StatusCode::INTERNAL_SERVER_ERROR,
                         message,
@@ -1205,6 +1239,21 @@ async fn chat_completions(
                 EngineEvent::Error(message) => {
                     metrics.record_err(&message);
                     sess_reg.finish_error(&session_id, &message, request_started.elapsed().as_secs_f64() * 1000.0);
+                    if let Some(payload) = message.strip_prefix(BATCH_ERR_PREFIX) {
+                        if let Ok(v) = serde_json::from_str::<serde_json::Value>(payload) {
+                            let mut err = serde_json::Map::new();
+                            err.insert("message".to_string(), v.get("message").cloned().unwrap_or_else(|| json!(message)));
+                            err.insert("type".to_string(), v.get("type").cloned().unwrap_or_else(|| json!("server_error")));
+                            err.insert("code".to_string(), v.get("code").cloned().unwrap_or(serde_json::Value::Null));
+                            for k in ["cap_effective","needed","supported_caps","retry_after_s"] {
+                                if let Some(val) = v.get(k) { err.insert(k.to_string(), val.clone()); }
+                            }
+                            yield Ok(Event::default().data(json!({"error": err}).to_string()));
+                            yield Ok(Event::default().data("[DONE]"));
+                            terminated = true;
+                            break;
+                        }
+                    }
                     yield Ok(Event::default().data(json!({
                         "error": {"message": message, "type": "server_error"}
                     }).to_string()));

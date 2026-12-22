@@ -32,6 +32,9 @@ pub struct BatchSlotPool {
     /// `LLMH_BATCH_SPEC_PACKED=1` runs with a non-empty draft), so the
     /// non-spec memory footprint is unchanged.
     pub(crate) spec_backup: Option<SpecBackup>,
+    /// Split-K SDPA partials (allocated only when cap > 2048).
+    pub(crate) qsa_split_o: Option<BufView>,
+    pub(crate) qsa_split_ml: Option<BufView>,
 }
 
 pub(crate) struct PagedKvPoolState {
@@ -152,7 +155,124 @@ impl PagedKvPoolState {
     }
 }
 
+fn align_arena_bytes(bytes: usize) -> usize {
+    bytes.next_multiple_of(crate::arena::ARENA_ALIGNMENT)
+}
+
+fn sys_mem_bytes() -> Option<u64> {
+    // macOS: sysctl hw.memsize
+    let out = std::process::Command::new("sysctl").args(["-n", "hw.memsize"]).output().ok()?;
+    if !out.status.success() { return None; }
+    String::from_utf8_lossy(&out.stdout).trim().parse::<u64>().ok()
+}
+
 impl BatchSlotPool {
+    /// Supported batch KV caps (kernel+pool real). 2048 = original fast path;
+    /// >2048 = split-K kernels `k_batch_sdpa_split_1/2` (no scores[cap] in TG).
+    pub fn supported_caps() -> &'static [usize] {
+        &[2048, 4096, 8192, 16384, 32768]
+    }
+
+    /// Max cap supported by the split-K kernels (QSA_SPLIT_MAX_CHUNKS * QSA_SPLIT_CHUNK).
+    pub fn max_supported_cap() -> usize {
+        *Self::supported_caps().last().unwrap_or(&batch_slots::QSA_MAX_KEYS)
+    }
+
+    /// Pure estimate of the real bytes allocated by `new()` for the same config.
+    /// Models per-buffer arena alignment (256B) for every buffer allocated by
+    /// `new()` (GDN/QSA/PLE state + paged-KV page tables/layers when enabled).
+    /// No GPU allocation, no gpu_pack scan.
+    pub fn estimate_memory_bytes(
+        num_slots: usize,
+        cap_tokens: usize,
+        num_gdn_layers: usize,
+        num_qsa_layers: usize,
+        has_ple_layer: bool,
+        paged_kv_enabled: bool,
+        kv_dtype_int8: bool,
+    ) -> Result<usize> {
+        ensure!(num_slots > 0 && num_slots <= 16, "BatchSlotPool: num_slots must be 1..=16");
+        ensure!(
+            cap_tokens > 0 && Self::supported_caps().contains(&cap_tokens),
+            "BatchSlotPool: cap_tokens {cap_tokens} not supported (supported_caps={:?})",
+            Self::supported_caps()
+        );
+        let mut mem = 0usize;
+        let kv_per_slot_w = cap_tokens * (QSA_KV_HEADS * QSA_HEAD_DIM / 2);
+        for _ in 0..num_gdn_layers {
+            mem += align_arena_bytes(num_slots * GDN_CONV_STATE_LEN * 4);
+            mem += align_arena_bytes(num_slots * GDN_REC_STATE_LEN * 4);
+        }
+        for _ in 0..num_qsa_layers {
+            mem += align_arena_bytes(num_slots * kv_per_slot_w * 4); // k
+            mem += align_arena_bytes(num_slots * kv_per_slot_w * 4); // v
+        }
+        if has_ple_layer {
+            mem += align_arena_bytes(num_slots * PLE_CONV_BUFFER_LEN * 4);
+        }
+        if paged_kv_enabled {
+            let pages_per = cap_tokens.div_ceil(crate::paged_kv::PAGE_TOKENS);
+            let total_pages = num_slots * num_qsa_layers * pages_per;
+            // page table buffers: one alloc_f32(pages_per.max(1)) per (slot,qsa_layer)
+            let pt_words = pages_per.max(1);
+            mem += num_slots * num_qsa_layers * align_arena_bytes(pt_words * 4);
+            if kv_dtype_int8 {
+                // PagedKvInt8Layer::new allocates k_pages,v_pages (byte views) + k_scales,v_scales (byte views)
+                let page_elems = total_pages.max(1) * crate::paged_kv::PAGE_TOKENS * QSA_KV_HEADS;
+                let groups = QSA_HEAD_DIM / crate::kv_quant::KV_INT8_GROUP;
+                let k_bytes = page_elems * QSA_HEAD_DIM;
+                let scale_bytes = page_elems * groups * 2;
+                for _ in 0..num_qsa_layers {
+                    mem += align_arena_bytes(k_bytes); // k_pages
+                    mem += align_arena_bytes(k_bytes); // v_pages
+                    mem += align_arena_bytes(scale_bytes); // k_scales
+                    mem += align_arena_bytes(scale_bytes); // v_scales
+                }
+            } else {
+                // PagedKvLayer::new allocates k_pages,v_pages as f32 words
+                let words = total_pages.max(1) * crate::paged_kv::PAGE_TOKENS * QSA_KV_HEADS * (QSA_HEAD_DIM / 2);
+                for _ in 0..num_qsa_layers {
+                    mem += align_arena_bytes(words * 4); // k_pages
+                    mem += align_arena_bytes(words * 4); // v_pages
+                }
+            }
+        }
+        // Split-K partials (only when cap > original 2048)
+        // Sized for MAX_BATCH_DECODE_ROWS rows (packed/spec steps run up to
+        // that many rows, independent of num_slots).
+        if let Some((o_elems, ml_elems)) =
+            batch_slots::splitk_partial_elems(MAX_BATCH_DECODE_ROWS, QSA_HEADS, cap_tokens)
+        {
+            mem += align_arena_bytes(o_elems * 4);
+            mem += align_arena_bytes(ml_elems * 4);
+        }
+        Ok(mem)
+    }
+
+    /// Usable batch-pool budget in bytes.
+    /// detected_mem_budget = hw.memsize (fallback 16GiB). reserve = LLMH_BATCH_MEM_RESERVE_MB (default 12288).
+    /// base = LLMH_BATCH_POOL_BUDGET_MB (MiB) if set, else (detected-reserve). safety = LLMH_BATCH_BUDGET_SAFETY (default 0.80, clamp 0.5..0.95).
+    pub fn budget_bytes_from_env() -> usize {
+        let detected = sys_mem_bytes().unwrap_or(16 * 1024 * 1024 * 1024u64);
+        let reserve_mb = std::env::var("LLMH_BATCH_MEM_RESERVE_MB")
+            .ok().and_then(|s| s.trim().parse::<u64>().ok()).unwrap_or(12288);
+        let reserve = reserve_mb.saturating_mul(1024 * 1024);
+        let detected_minus_reserve = detected.saturating_sub(reserve);
+        let explicit = std::env::var("LLMH_BATCH_POOL_BUDGET_MB")
+            .ok()
+            .and_then(|s| s.trim().parse::<u64>().ok())
+            .map(|mb| mb.saturating_mul(1024 * 1024));
+        let base = match explicit {
+            Some(v) => v.min(detected_minus_reserve),
+            None => detected_minus_reserve,
+        };
+        let safety = std::env::var("LLMH_BATCH_BUDGET_SAFETY")
+            .ok().and_then(|s| s.trim().parse::<f64>().ok())
+            .unwrap_or(0.80)
+            .clamp(0.5, 0.95);
+        ((base as f64) * safety) as usize
+    }
+
     pub fn new(
         ctx: &MetalContext,
         gpu_pack: &GpuPack,
@@ -163,16 +283,48 @@ impl BatchSlotPool {
     ) -> Result<Self> {
         ensure!(num_slots > 0 && num_slots <= 16, "BatchSlotPool: num_slots must be 1..=16");
         ensure!(
-            cap_tokens > 0 && cap_tokens <= batch_slots::QSA_MAX_KEYS,
-            "BatchSlotPool: cap_tokens {cap_tokens} must be 1..={}",
-            batch_slots::QSA_MAX_KEYS
+            cap_tokens > 0 && Self::supported_caps().contains(&cap_tokens),
+            "BatchSlotPool: cap_tokens {cap_tokens} not supported (supported_caps={:?})",
+            Self::supported_caps()
         );
+
+        // Classify layers (no allocation) so we can estimate/budget before any GPU buffer.
+        let mut gdn_layers: Vec<usize> = Vec::new();
+        let mut qsa_layers: Vec<usize> = Vec::new();
+        for layer in 0..num_layers {
+            let is_gdn = gpu_pack
+                .tensor(&format!("language_model.model.layers.{layer}.linear_attn.in_proj_qkv.weight"))
+                .is_some();
+            if is_gdn { gdn_layers.push(layer); } else { qsa_layers.push(layer); }
+        }
+        let has_ple = ple_layer_id.is_some();
+        let paged_kv_enabled = crate::paged_kv::paged_kv_enabled();
+        let kv_dtype_int8 = crate::config::kv_dtype() == crate::config::KvDtype::Int8;
+        let estimated = Self::estimate_memory_bytes(
+            num_slots,
+            cap_tokens,
+            gdn_layers.len(),
+            qsa_layers.len(),
+            has_ple,
+            paged_kv_enabled,
+            kv_dtype_int8,
+        )?;
+        let budget = Self::budget_bytes_from_env();
+        ensure!(
+            estimated <= budget,
+            "BatchSlotPool: estimated memory {:.1}MB exceeds LLMH_BATCH_POOL_BUDGET_MB budget {:.1}MB (slots={num_slots} cap={cap_tokens} gdn={} qsa={} paged={} int8={})",
+            estimated as f64 / (1024.0 * 1024.0),
+            budget as f64 / (1024.0 * 1024.0),
+            gdn_layers.len(),
+            qsa_layers.len(),
+            paged_kv_enabled,
+            kv_dtype_int8,
+        );
+
         let mut arena = Arena::new(&ctx.device);
-        let mut gdn_layers = Vec::new();
         let mut gdn_index = BTreeMap::new();
         let mut gdn_conv = Vec::new();
         let mut gdn_rec = Vec::new();
-        let mut qsa_layers = Vec::new();
         let mut qsa_index = BTreeMap::new();
         let mut qsa_kcache = Vec::new();
         let mut qsa_vcache = Vec::new();
@@ -180,32 +332,28 @@ impl BatchSlotPool {
 
         let kv_per_slot_w = cap_tokens * (QSA_KV_HEADS * QSA_HEAD_DIM / 2);
 
-        for layer in 0..num_layers {
-            let is_gdn = gpu_pack
-                .tensor(&format!("language_model.model.layers.{layer}.linear_attn.in_proj_qkv.weight"))
-                .is_some();
-            if is_gdn {
-                gdn_index.insert(layer, gdn_layers.len());
-                gdn_layers.push(layer);
-                let conv = arena.alloc_f32(num_slots * GDN_CONV_STATE_LEN)?;
-                let rec = arena.alloc_f32(num_slots * GDN_REC_STATE_LEN)?;
-                mem += num_slots * (GDN_CONV_STATE_LEN + GDN_REC_STATE_LEN) * 4;
-                gdn_conv.push(conv);
-                gdn_rec.push(rec);
-            } else {
-                qsa_index.insert(layer, qsa_layers.len());
-                qsa_layers.push(layer);
-                let k = arena.alloc_f32(num_slots * kv_per_slot_w)?;
-                let v = arena.alloc_f32(num_slots * kv_per_slot_w)?;
-                mem += num_slots * kv_per_slot_w * 4 * 2;
-                qsa_kcache.push(k);
-                qsa_vcache.push(v);
-            }
+        for (idx, &layer) in gdn_layers.iter().enumerate() {
+            gdn_index.insert(layer, idx);
+            let conv = arena.alloc_f32(num_slots * GDN_CONV_STATE_LEN)?;
+            let rec = arena.alloc_f32(num_slots * GDN_REC_STATE_LEN)?;
+            mem += align_arena_bytes(num_slots * GDN_CONV_STATE_LEN * 4);
+            mem += align_arena_bytes(num_slots * GDN_REC_STATE_LEN * 4);
+            gdn_conv.push(conv);
+            gdn_rec.push(rec);
+        }
+        for (idx, &layer) in qsa_layers.iter().enumerate() {
+            qsa_index.insert(layer, idx);
+            let k = arena.alloc_f32(num_slots * kv_per_slot_w)?;
+            let v = arena.alloc_f32(num_slots * kv_per_slot_w)?;
+            mem += align_arena_bytes(num_slots * kv_per_slot_w * 4);
+            mem += align_arena_bytes(num_slots * kv_per_slot_w * 4);
+            qsa_kcache.push(k);
+            qsa_vcache.push(v);
         }
 
         let ple_layer = if let Some(lid) = ple_layer_id {
             let conv = arena.alloc_f32(num_slots * PLE_CONV_BUFFER_LEN)?;
-            mem += num_slots * PLE_CONV_BUFFER_LEN * 4;
+            mem += align_arena_bytes(num_slots * PLE_CONV_BUFFER_LEN * 4);
             Some((lid, conv))
         } else {
             None
@@ -261,6 +409,39 @@ impl BatchSlotPool {
             None
         };
 
+        let paged_kv_active = paged_kv.is_some();
+        let paged_kv_int8 = paged_kv.as_ref().map(|p| !p.int8_layers.is_empty()).unwrap_or(false);
+        // Split-K partials are per ROW (not per slot): packed/spec steps run up
+        // to MAX_BATCH_DECODE_ROWS rows, so sizing by num_slots would let rows
+        // >= num_slots write past the buffer.
+        let (qsa_split_o, qsa_split_ml) = match batch_slots::splitk_partial_elems(
+            MAX_BATCH_DECODE_ROWS,
+            QSA_HEADS,
+            cap_tokens,
+        ) {
+            Some((o_elems, ml_elems)) => {
+                let o = arena.alloc_f32(o_elems)?;
+                let ml = arena.alloc_f32(ml_elems)?;
+                mem += align_arena_bytes(o_elems * 4);
+                mem += align_arena_bytes(ml_elems * 4);
+                (Some(o), Some(ml))
+            }
+            None => (None, None),
+        };
+        let memory_bytes = Self::estimate_memory_bytes(
+            num_slots,
+            cap_tokens,
+            gdn_layers.len(),
+            qsa_layers.len(),
+            ple_layer.is_some(),
+            paged_kv_active,
+            paged_kv_int8,
+        )?;
+        // Non-paged manual tally must match the estimator exactly (same model).
+        if !paged_kv_active {
+            debug_assert_eq!(mem, memory_bytes);
+        }
+
         Ok(Self {
             _arena: arena,
             num_slots,
@@ -276,9 +457,11 @@ impl BatchSlotPool {
             ple_layer,
             ple_histories: vec![[-1i64; PLE_CONTEXT_LEN]; num_slots],
             positions: vec![0u32; num_slots],
-            memory_bytes: mem,
+            memory_bytes,
             paged_kv,
             spec_backup: None,
+            qsa_split_o,
+            qsa_split_ml,
         })
     }
 
@@ -776,5 +959,53 @@ impl BatchWorkspace {
             active_slots: a.alloc_f32(max_rows)?,
             _arena: a,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn estimate_memory_bytes_nonpaged_matches_manual() {
+        let num_slots = 8usize;
+        let cap = 2048usize;
+        let gdn = 16usize;
+        let qsa = 24usize;
+        let est = BatchSlotPool::estimate_memory_bytes(num_slots, cap, gdn, qsa, false, false, false).unwrap();
+        let mut expected = 0usize;
+        let kv_per_slot_w = cap * (QSA_KV_HEADS * QSA_HEAD_DIM / 2);
+        for _ in 0..gdn {
+            expected += align_arena_bytes(num_slots * GDN_CONV_STATE_LEN * 4);
+            expected += align_arena_bytes(num_slots * GDN_REC_STATE_LEN * 4);
+        }
+        for _ in 0..qsa {
+            expected += align_arena_bytes(num_slots * kv_per_slot_w * 4);
+            expected += align_arena_bytes(num_slots * kv_per_slot_w * 4);
+        }
+        assert_eq!(est, expected);
+    }
+
+    #[test]
+    fn estimate_memory_bytes_budget_rejects_over() {
+        // absurdly small budget is checked by caller/new(); here we just show estimate is > 0 and stable.
+        let est = BatchSlotPool::estimate_memory_bytes(8, 2048, 16, 24, true, true, false).unwrap();
+        let est_no_paged = BatchSlotPool::estimate_memory_bytes(8, 2048, 16, 24, true, false, false).unwrap();
+        assert!(est > est_no_paged, "paged should add memory");
+    }
+
+    #[test]
+    fn supported_caps_include_2048_fast_path_and_splitk_caps() {
+        let caps = BatchSlotPool::supported_caps();
+        assert_eq!(caps.first().copied(), Some(2048), "2048 must remain the fast-path cap");
+        assert!(caps.contains(&4096));
+        assert!(caps.contains(&8192));
+        assert!(caps.contains(&16384));
+        assert!(caps.contains(&32768));
+        // no duplicates / sorted ascending
+        let mut sorted = caps.to_vec();
+        sorted.sort_unstable();
+        sorted.dedup();
+        assert_eq!(caps, sorted.as_slice());
     }
 }

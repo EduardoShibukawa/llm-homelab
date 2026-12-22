@@ -108,10 +108,69 @@ impl LmEngine for MetalEngine {
         if self.batch_rt.is_some() {
             return Ok(true);
         }
-        let (be, pool) = self.open_batch_engine(num_slots, cap_tokens)?;
+        let ple_layer_id = self.layers.iter().position(|l| l.ple.is_some());
+        let num_layers = self.layers.len();
+        let mut num_gdn_layers = 0usize;
+        let mut num_qsa_layers = 0usize;
+        for layer in 0..num_layers {
+            let is_gdn = self.gpu_pack
+                .tensor(&format!("language_model.model.layers.{layer}.linear_attn.in_proj_qkv.weight"))
+                .is_some();
+            if is_gdn { num_gdn_layers += 1; } else { num_qsa_layers += 1; }
+        }
+        let paged_kv_enabled = crate::paged_kv::paged_kv_enabled();
+        let kv_dtype_int8 = crate::config::kv_dtype() == crate::config::KvDtype::Int8;
+        let budget = crate::batch_engine::BatchSlotPool::budget_bytes_from_env();
+        let supported = crate::batch_engine::BatchSlotPool::supported_caps();
+        // Spec: keep cap if it fits; else reduce slots (min 1) keeping cap; else clamp cap down (slots min 1).
+        let mut chosen: Option<(usize, usize)> = None; // (cap, slots)
+        let mut caps_desc: Vec<usize> = supported.to_vec();
+        caps_desc.sort_unstable_by(|a,b| b.cmp(a));
+        // First try requested cap (or largest <= requested) with decreasing slots.
+        for &cap in &caps_desc {
+            if cap > cap_tokens { continue; }
+            let mut s = num_slots;
+            loop {
+                let est = crate::batch_engine::BatchSlotPool::estimate_memory_bytes(
+                    s, cap, num_gdn_layers, num_qsa_layers, ple_layer_id.is_some(), paged_kv_enabled, kv_dtype_int8,
+                )?;
+                if est <= budget {
+                    chosen = Some((cap, s));
+                    break;
+                }
+                eprintln!(
+                    "batch_rt: cap_budget_reject cap={} est_mb={:.1} budget_mb={:.1} slots={} gdn={} qsa={} paged={} int8={}",
+                    cap, est as f64/(1024.0*1024.0), budget as f64/(1024.0*1024.0),
+                    s, num_gdn_layers, num_qsa_layers, paged_kv_enabled, kv_dtype_int8
+                );
+                if s <= 1 { break; }
+                s -= 1;
+            }
+            if chosen.is_some() { break; }
+        }
+        let (cap, slots_eff) = chosen.ok_or_else(|| anyhow::anyhow!(
+            "no supported batch cap fits budget (requested_cap={cap_tokens} budget_mb={:.1} supported_caps={:?})",
+            budget as f64/(1024.0*1024.0), supported
+        ))?;
+        if cap != cap_tokens || slots_eff != num_slots {
+            eprintln!("batch_rt: cap_clamped_by_budget requested_cap={} effective_cap={} requested_slots={} effective_slots={} budget_mb={:.1}", cap_tokens, cap, num_slots, slots_eff, budget as f64/(1024.0*1024.0));
+        }
+        let (be, pool) = self.open_batch_engine(slots_eff, cap)?;
+        let kernel_variant = match (
+            crate::batch_slots::splitk_used_for_cap(cap),
+            crate::batch_slots::splitk_gqa_enabled(),
+        ) {
+            (false, _) => "sdpa_vector",
+            (true, true) => "sdpa_split_k_gqa",
+            (true, false) => "sdpa_split_k",
+        };
         eprintln!(
-            "batch_rt: initialized BatchSlotPool slots={num_slots} cap={cap_tokens} mem={:.1}MB",
-            pool.memory_bytes() as f64 / (1024.0 * 1024.0)
+            "batch_rt: initialized BatchSlotPool slots={} cap={} kernel_variant={} mem={:.1}MB budget_mb={:.1}",
+            pool.num_slots,
+            cap,
+            kernel_variant,
+            pool.memory_bytes() as f64 / (1024.0 * 1024.0),
+            budget as f64 / (1024.0 * 1024.0)
         );
         self.batch_rt = Some((be, pool));
         Ok(true)
@@ -146,6 +205,14 @@ impl LmEngine for MetalEngine {
             .batch_spec_state
             .get_or_insert_with(|| crate::batch_spec::BatchSpecState::new(pool.num_slots));
         spec_state.reset_slot(slot, prompt_tokens);
+    }
+
+    fn batch_pool_cap_tokens(&self) -> Option<usize> {
+        self.batch_rt.as_ref().map(|(_, pool)| pool.cap_tokens)
+    }
+
+    fn batch_pool_num_slots(&self) -> Option<usize> {
+        self.batch_rt.as_ref().map(|(_, pool)| pool.num_slots)
     }
 
     fn batch_export_snapshot(&self, slot: usize) -> Option<Box<dyn std::any::Any + Send>> {

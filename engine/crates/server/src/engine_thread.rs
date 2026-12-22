@@ -13,7 +13,7 @@ use thiserror::Error;
 use tokio::sync::mpsc as tokio_mpsc;
 
 use crate::ChatCodec;
-use crate::batch_rt::{MAX_BATCH_SLOTS, batch_decode_cap, batch_decode_enabled, run_batch_wave};
+use crate::batch_rt::{MAX_BATCH_SLOTS, batch_decode_enabled, max_batch_slots, run_batch_wave};
 use crate::detok::IncrementalDetok;
 use crate::prefix_cache::{
     PrefixCache, PrefixCachePolicy, PrefixCacheSlot, capture_spec_snapshot, choose_checkpoint_len,
@@ -332,6 +332,20 @@ impl EngineSlot {
         }
     }
 
+    fn batch_pool_cap_tokens(&self) -> Option<usize> {
+        match self {
+            Self::Plain(e) => e.batch_pool_cap_tokens(),
+            Self::Spec(e) => e.spec_batch_pool_cap_tokens(),
+        }
+    }
+
+    fn batch_pool_num_slots(&self) -> Option<usize> {
+        match self {
+            Self::Plain(e) => e.batch_pool_num_slots(),
+            Self::Spec(e) => e.spec_batch_pool_num_slots(),
+        }
+    }
+
     pub(crate) fn batch_import_snapshot(&mut self, slot: usize, snap: &dyn std::any::Any) -> Result<()> {
         match self {
             Self::Plain(e) => e.batch_import_snapshot(slot, snap),
@@ -562,19 +576,47 @@ impl EngineHandle {
                 raise_engine_thread_qos();
                 let mut prefix_cache = PrefixCache::from_env();
                 let batch_enabled = batch_decode_enabled();
-                let batch_cap = batch_decode_cap();
+                let cap_cfg = crate::batch_rt::resolve_batch_cap();
+                let mut batch_cap = cap_cfg.effective;
                 let mut batch_ready = false;
+                let mut batch_slots_effective = max_batch_slots();
                 if batch_enabled {
                     match engine.ensure_batch_pool(MAX_BATCH_SLOTS, batch_cap) {
                         Ok(true) => {
+                            let actual_cap = engine.batch_pool_cap_tokens().unwrap_or(batch_cap);
+                            let actual_slots = engine.batch_pool_num_slots().unwrap_or(MAX_BATCH_SLOTS);
+                            if actual_cap != batch_cap {
+                                eprintln!(
+                                    "batch_rt: cap_clamped_by_budget_runtime requested={} actual={} (budget selection in pool)",
+                                    batch_cap, actual_cap
+                                );
+                                crate::metrics::RuntimeMetrics::global().record_cap_config(cap_cfg.requested, actual_cap, true);
+                            }
+                            batch_cap = actual_cap;
+                            batch_slots_effective = actual_slots.min(max_batch_slots());
                             batch_ready = true;
-                            eprintln!("batch_rt: enabled LLMH_BATCH_DECODE=1 slots={MAX_BATCH_SLOTS} cap={batch_cap}");
+                            let kernel_variant = match (
+                                gpu::batch_slots::splitk_used_for_cap(batch_cap),
+                                gpu::batch_slots::splitk_gqa_enabled(),
+                            ) {
+                                (false, _) => "sdpa_vector",
+                                (true, true) => "sdpa_split_k_gqa",
+                                (true, false) => "sdpa_split_k",
+                            };
+                            eprintln!(
+                                "batch_rt: enabled LLMH_BATCH_DECODE=1 slots_pool={} slots_effective={} cap_requested={} cap_effective={} cap_clamped={} kernel_variant={}",
+                                actual_slots, batch_slots_effective, cap_cfg.requested, batch_cap, batch_cap != cap_cfg.requested, kernel_variant
+                            );
                         }
                         Ok(false) => {
                             eprintln!("batch_rt: engine does not support batch decode; falling back to queue");
                         }
                         Err(e) => {
-                            eprintln!("batch_rt: failed to init batch pool ({e}); falling back to queue");
+                            let msg = e.to_string();
+                            if msg.contains("BATCH_POOL_BUDGET_MB") || msg.contains("budget") {
+                                crate::metrics::RuntimeMetrics::global().record_reject_budget();
+                            }
+                            eprintln!("batch_rt: failed to init batch pool ({msg}); falling back to queue");
                         }
                     }
                 }
@@ -586,24 +628,58 @@ impl EngineHandle {
                     };
                     let wait_ms = first_job.enqueued_at.elapsed().as_secs_f64() * 1000.0;
                     eprintln!("ttft_prof: queue_wait_ms={wait_ms:.2} queue_depth={depth}");
+                    crate::metrics::RuntimeMetrics::global().record_queue_wait_ms(wait_ms);
                     crate::metrics::RuntimeMetrics::global().set_queue_depth(depth as u64);
                     if !batch_ready || first_job.request.vision.is_some() {
+                        // P1 invariant: over-cap prompt is ALWAYS rejected explicitly (never silent run_job),
+                        // even when batch pool is unavailable (budget/init failure fallback).
+                        let mut first_job = first_job;
+                        match crate::batch_rt::reject_or_clamp_for_cap(&mut first_job, batch_cap) {
+                            crate::batch_rt::CapDecision::RejectedPromptTooLarge
+                            | crate::batch_rt::CapDecision::RejectedBudgetTooSmall { .. } => continue,
+                            crate::batch_rt::CapDecision::Clamped { .. } => {
+                                crate::metrics::RuntimeMetrics::global().record_max_tokens_clamped();
+                            }
+                            crate::batch_rt::CapDecision::Ok => {}
+                        }
                         run_job(&mut engine, first_job, &mut prefix_cache);
                         continue;
                     }
                     // Brief coalescing drain: pick up immediately waiting text jobs for row-batching.
                     let mut jobs = vec![first_job];
-                    while jobs.len() < MAX_BATCH_SLOTS {
+                    let max_slots = if batch_ready { batch_slots_effective } else { max_batch_slots() };
+                    while jobs.len() < max_slots {
                         match receiver.try_recv() {
-                            Ok(next) => {
+                            Ok(mut next) => {
                                 if max_queue > 0 {
                                     worker_queued.fetch_sub(1, Ordering::AcqRel);
                                 }
                                 let nw = next.enqueued_at.elapsed().as_secs_f64() * 1000.0;
                                 eprintln!("ttft_prof: queue_wait_ms={nw:.2} batch_coalesce=1");
+                                crate::metrics::RuntimeMetrics::global().record_queue_wait_ms(nw);
                                 if next.request.vision.is_some() {
-                                    run_job(&mut engine, next, &mut prefix_cache);
+                                    let mut rejected = false;
+                                    match crate::batch_rt::reject_or_clamp_for_cap(&mut next, batch_cap) {
+                                        crate::batch_rt::CapDecision::RejectedPromptTooLarge
+                                        | crate::batch_rt::CapDecision::RejectedBudgetTooSmall { .. } => { rejected = true; }
+                                        crate::batch_rt::CapDecision::Clamped { .. } => {
+                                            crate::metrics::RuntimeMetrics::global().record_max_tokens_clamped();
+                                        }
+                                        crate::batch_rt::CapDecision::Ok => {}
+                                    }
+                                    if !rejected {
+                                        run_job(&mut engine, next, &mut prefix_cache);
+                                    }
                                 } else {
+                                    // clamp/prompt-check for batch text jobs too (before coalescing)
+                                    match crate::batch_rt::reject_or_clamp_for_cap(&mut next, batch_cap) {
+                                        crate::batch_rt::CapDecision::RejectedPromptTooLarge
+                                        | crate::batch_rt::CapDecision::RejectedBudgetTooSmall { .. } => { continue; }
+                                        crate::batch_rt::CapDecision::Clamped { .. } => {
+                                            crate::metrics::RuntimeMetrics::global().record_max_tokens_clamped();
+                                        }
+                                        crate::batch_rt::CapDecision::Ok => {}
+                                    }
                                     jobs.push(next);
                                 }
                             }
@@ -611,9 +687,21 @@ impl EngineHandle {
                         }
                     }
                     if jobs.len() == 1 {
-                        run_job(&mut engine, jobs.pop().expect("len==1"), &mut prefix_cache);
+                        let mut job = jobs.pop().expect("len==1");
+                        let mut rejected = false;
+                        match crate::batch_rt::reject_or_clamp_for_cap(&mut job, batch_cap) {
+                            crate::batch_rt::CapDecision::RejectedPromptTooLarge
+                            | crate::batch_rt::CapDecision::RejectedBudgetTooSmall { .. } => { rejected = true; }
+                            crate::batch_rt::CapDecision::Clamped { .. } => {
+                                crate::metrics::RuntimeMetrics::global().record_max_tokens_clamped();
+                            }
+                            crate::batch_rt::CapDecision::Ok => {}
+                        }
+                        if !rejected {
+                            run_job(&mut engine, job, &mut prefix_cache);
+                        }
                     } else {
-                        run_batch_wave(&mut engine, jobs, &receiver, &worker_queued, max_queue, batch_cap, &mut prefix_cache);
+                        run_batch_wave(&mut engine, jobs, &receiver, &worker_queued, max_queue, batch_cap, batch_slots_effective, &mut prefix_cache);
                     }
                 }
             })?;
@@ -704,7 +792,16 @@ impl EngineHandle {
     }
 }
 
-pub(crate) fn run_job(engine: &mut EngineSlot, job: EngineJob, prefix_cache: &mut PrefixCache) {
+/// Runs one job through the legacy single-job path (trunk prefill + decode).
+///
+/// Returns the completion-token count produced (0 on error — the error event
+/// is already sent to the job) so callers such as `run_batch_wave` can count
+/// work done outside the batch pool without inflating `batch_toks`.
+pub(crate) fn run_job(
+    engine: &mut EngineSlot,
+    job: EngineJob,
+    prefix_cache: &mut PrefixCache,
+) -> usize {
     let EngineJob {
         request,
         events,
@@ -721,10 +818,14 @@ pub(crate) fn run_job(engine: &mut EngineSlot, job: EngineJob, prefix_cache: &mu
             generate_spec(&mut **spec, &request, &events, prefix_cache)
         }
     };
-    if let Err(error) = result {
-        // If the receiver disconnected, generation has already been cancelled
-        // by backpressure/send failure and this second send is harmless.
-        let _ = events.blocking_send(EngineEvent::Error(error.to_string()));
+    match result {
+        Ok(tokens) => tokens,
+        Err(error) => {
+            // If the receiver disconnected, generation has already been cancelled
+            // by backpressure/send failure and this second send is harmless.
+            let _ = events.blocking_send(EngineEvent::Error(error.to_string()));
+            0
+        }
     }
 }
 
@@ -780,7 +881,7 @@ fn generate(
     request: &GenerationRequest,
     events: &tokio_mpsc::Sender<EngineEvent>,
     prefix_cache: &mut PrefixCache,
-) -> Result<()> {
+) -> Result<usize> {
     let (mut logits, cached_tokens) = if let Some(vision) = request.vision.as_ref() {
         prefix_cache.clear();
         engine.reset();
@@ -843,9 +944,10 @@ fn generate(
 
     detok.finish()?;
     report_host_prof("ar", generated_ids.len(), decode_started);
+    let completion_tokens = generated_ids.len();
     let output = GenerationOutput {
         prompt_tokens: request.prompt_ids.len(),
-        completion_tokens: generated_ids.len(),
+        completion_tokens,
         generated_ids,
         finish_reason,
         cached_tokens,
@@ -853,7 +955,7 @@ fn generate(
     events
         .blocking_send(EngineEvent::Finished(output))
         .map_err(|_| anyhow!("stream receiver disconnected"))?;
-    Ok(())
+    Ok(completion_tokens)
 }
 
 fn generate_spec(
@@ -861,7 +963,7 @@ fn generate_spec(
     request: &GenerationRequest,
     events: &tokio_mpsc::Sender<EngineEvent>,
     prefix_cache: &mut PrefixCache,
-) -> Result<()> {
+) -> Result<usize> {
     if request.vision.is_some() {
         // Vision prefill seeds trunk hidden/KV via legacy serial path without
         // populating the MTP draft window; decode safely via AR on the trunk.
@@ -1043,9 +1145,10 @@ fn generate_spec(
         );
         crate::metrics::RuntimeMetrics::global().record_decode_tok_s(st.decode_tok_s() as f64);
     }
+    let completion_tokens = generated_ids.len();
     let output = GenerationOutput {
         prompt_tokens: request.prompt_ids.len(),
-        completion_tokens: generated_ids.len(),
+        completion_tokens,
         generated_ids,
         finish_reason,
         cached_tokens,
@@ -1053,7 +1156,7 @@ fn generate_spec(
     events
         .blocking_send(EngineEvent::Finished(output))
         .map_err(|_| anyhow!("stream receiver disconnected"))?;
-    Ok(())
+    Ok(completion_tokens)
 }
 
 #[cfg(test)]

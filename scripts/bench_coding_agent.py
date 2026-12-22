@@ -673,6 +673,16 @@ def run_batch(base: str, args, sources) -> dict:
     total_tokens = sum(r.get("completion_tokens", 0) or 0 for r in ok)
     agg_tok_s = round(total_tokens / batch_wall, 2) if batch_wall > 0 else 0.0
     lat_p95 = percentile([r.get("wall_s") for r in ok], 0.95)
+    # IP2 admission telemetry (client-side proxies for the server-side
+    # `batch_rt: admit ttft_admit_ms=... tpot_p95_ms=...` log line): per-request
+    # TPOT from decode throughput, and TTFT p95 as the admission-inclusive
+    # latency a late agent observes while peers are already decoding.
+    tpot_ms = [
+        1000.0 / r["decode_tok_s"] for r in ok if r.get("decode_tok_s")
+    ]
+    ttft_admit_ms = [r["ttft_s"] * 1000.0 for r in ok if r.get("ttft_s") is not None]
+    tpot_p95 = percentile(tpot_ms, 0.95)
+    ttft_admit_p95 = percentile(ttft_admit_ms, 0.95)
     for rec in per_request:
         if "error" in rec:
             print(f"batch request{rec['request']} ERROR {rec['error']}", flush=True)
@@ -684,7 +694,8 @@ def run_batch(base: str, args, sources) -> dict:
                 flush=True,
             )
     print(f"batch agg_tok_s={agg_tok_s} wall={batch_wall:.3f}s "
-          f"latency_p95={lat_p95}", flush=True)
+          f"latency_p95={lat_p95} tpot_p95_ms={tpot_p95} "
+          f"ttft_admit_p95_ms={ttft_admit_p95}", flush=True)
     return {
         "mode": "batch",
         "concurrency": concurrency,
@@ -693,6 +704,10 @@ def run_batch(base: str, args, sources) -> dict:
         "batch_wall_s": round(batch_wall, 4),
         "agg_tok_s": agg_tok_s,
         "turn_latency_p95_s": round(lat_p95, 4) if lat_p95 is not None else None,
+        "tpot_p95_ms": round(tpot_p95, 3) if tpot_p95 is not None else None,
+        "ttft_admit_p95_ms": (
+            round(ttft_admit_p95, 3) if ttft_admit_p95 is not None else None
+        ),
         "total_completion_tokens": total_tokens,
         "successes": len(ok),
         "errors": concurrency - len(ok),

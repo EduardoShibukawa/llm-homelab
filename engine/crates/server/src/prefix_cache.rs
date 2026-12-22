@@ -116,6 +116,12 @@ pub(crate) struct PrefixCache {
     pub(crate) slots: Vec<PrefixCacheSlot>,
     max_slots: usize,
     max_bytes: usize,
+    /// Proactive spill watermark in bytes (0 = disabled). When > 0 and a disk
+    /// tier is configured, LRU slots are spilled to SSD before the hard
+    /// `max_bytes` limit once `total_bytes >= watermark_bytes`.
+    /// Configured via `LLMH_PREFIX_CACHE_WATERMARK_PCT` (percent of
+    /// `LLMH_PREFIX_CACHE_MAX_MB`; default 0 = disabled).
+    watermark_bytes: usize,
     pub(crate) total_bytes: usize,
     clock: u64,
     /// Policy resolved once at construction (`LLMH_PREFIX_CACHE`); the hit
@@ -162,10 +168,20 @@ impl PrefixCache {
             }
         });
         let max_bytes = max_mb.saturating_mul(1024 * 1024);
+        let watermark_pct = std::env::var("LLMH_PREFIX_CACHE_WATERMARK_PCT")
+            .ok()
+            .and_then(|s| s.trim().parse::<usize>().ok())
+            .unwrap_or(0);
+        let watermark_bytes = if watermark_pct == 0 || max_bytes == 0 {
+            0
+        } else {
+            max_bytes.saturating_mul(watermark_pct.min(100)) / 100
+        };
         Self {
             slots: Vec::with_capacity(max_slots),
             max_slots,
             max_bytes,
+            watermark_bytes,
             total_bytes: 0,
             clock: 0,
             policy: PrefixCachePolicy::from_env(),
@@ -230,7 +246,22 @@ impl PrefixCache {
         }
     }
 
+    /// Rebuild the radix index from live RAM slots. Used after eviction paths
+    /// that remove RAM slots without going through `remove_exact` (which only
+    /// removes a single exact slot). Cheap: eviction is rare and slot count is
+    /// bounded by `max_slots`.
+    fn rebuild_radix_from_slots(&mut self) {
+        if self.policy != PrefixCachePolicy::Radix {
+            return;
+        }
+        self.radix = RadixPrefixIndex::new(self.radix.max_bytes());
+        for slot in &self.slots {
+            self.radix.insert(&slot.prompt_ids, slot.prompt_ids.clone(), slot.byte_size);
+        }
+    }
+
     fn evict_lru_until(&mut self, incoming_bytes: usize) {
+        let mut evicted_any = false;
         while !self.slots.is_empty()
             && (self.slots.len() >= self.max_slots
                 || self.total_bytes.saturating_add(incoming_bytes) > self.max_bytes)
@@ -245,8 +276,58 @@ impl PrefixCache {
             let removed = self.slots.remove(evict_idx);
             // Spill the evicted portable snapshot to the SSD cold tier (no-op
             // when `LLMH_PREFIX_DISK_DIR` is unset) so a later miss can restore it.
-            self.spill_to_disk(&removed);
+            // Hard-limit eviction must still free RAM even if spill fails.
+            let _spilled = Self::spill_slot_to_disk(&mut self.disk_tier, &mut self.disk_index, &removed);
             self.total_bytes = self.total_bytes.saturating_sub(removed.byte_size);
+            evicted_any = true;
+        }
+        if evicted_any {
+            // Keep radix consistent with live RAM slots (stale entries would be
+            // harmless on lookup but would leak index memory).
+            self.rebuild_radix_from_slots();
+        }
+    }
+
+    /// Proactively spill LRU RAM slots to the SSD cold tier when usage reaches
+    /// the configured watermark (`LLMH_PREFIX_CACHE_WATERMARK_PCT`). Disabled
+    /// by default (pct=0) and a no-op without a disk tier, so default behavior
+    /// is unchanged.
+    fn spill_to_watermark(&mut self) {
+        if self.watermark_bytes == 0 || self.disk_tier.is_none() {
+            return;
+        }
+        let mut evicted_any = false;
+        while self.total_bytes >= self.watermark_bytes && !self.slots.is_empty() {
+            let Some(evict_idx) = self
+                .slots
+                .iter()
+                .enumerate()
+                .min_by_key(|(_, s)| s.last_used)
+                .map(|(i, _)| i)
+            else {
+                break;
+            };
+            // Proactive spill: if the disk write fails/does not fit, keep the
+            // RAM slot (do not discard) and stop the watermark loop.
+            if !Self::spill_slot_to_disk(&mut self.disk_tier, &mut self.disk_index, &self.slots[evict_idx]) {
+                eprintln!(
+                    "ttft_prof: prefix_cache=watermark_spill_skip prefix_tokens={} reason=spill_failed",
+                    self.slots[evict_idx].prompt_ids.len()
+                );
+                break;
+            }
+            let removed = self.slots.remove(evict_idx);
+            self.total_bytes = self.total_bytes.saturating_sub(removed.byte_size);
+            evicted_any = true;
+            eprintln!(
+                "ttft_prof: prefix_cache=watermark_spill prefix_tokens={} cache_mb={:.1} watermark_mb={:.1}",
+                removed.prompt_ids.len(),
+                self.total_bytes as f64 / (1024.0 * 1024.0),
+                self.watermark_bytes as f64 / (1024.0 * 1024.0)
+            );
+        }
+        if evicted_any {
+            self.rebuild_radix_from_slots();
         }
     }
 
@@ -258,24 +339,29 @@ impl PrefixCache {
             .unwrap_or(0.0)
     }
 
-    /// Serialize an evicted slot and write it under its FNV-1a key. Silently
-    /// skips non-portable snapshots, unsupported types and entries too large
-    /// for the disk budget.
-    fn spill_to_disk(&mut self, slot: &PrefixCacheSlot) {
-        let Some(store) = self.disk_tier.as_mut() else {
-            return;
+    /// Serialize an evicted slot and write it under its FNV-1a key. Returns
+    /// `true` only when the snapshot was actually written to disk. Skips
+    /// non-portable snapshots, unsupported types and entries too large for the
+    /// disk budget (returns `false`).
+    fn spill_slot_to_disk(
+        disk_tier: &mut Option<DiskTierStore>,
+        disk_index: &mut Vec<(u64, Vec<u32>, usize)>,
+        slot: &PrefixCacheSlot,
+    ) -> bool {
+        let Some(store) = disk_tier.as_mut() else {
+            return false;
         };
         if !slot.has_kv {
-            return;
+            return false;
         }
         let Some(blob) = encode_disk_entry(&slot.logits, slot.snapshot.as_ref()) else {
-            return;
+            return false;
         };
         let key = fnv1a64(&slot.prompt_ids);
         match store.put(key, &blob) {
             Ok(true) => {
-                self.disk_index.retain(|(k, _, _)| *k != key);
-                self.disk_index
+                disk_index.retain(|(k, _, _)| *k != key);
+                disk_index
                     .push((key, slot.prompt_ids.clone(), blob.len()));
                 eprintln!(
                     "ttft_prof: prefix_cache=disk_spill prefix_tokens={} disk_mb={:.1}",
@@ -283,10 +369,12 @@ impl PrefixCache {
                     store.used_bytes() as f64 / (1024.0 * 1024.0)
                 );
                 crate::metrics::RuntimeMetrics::global().record_disk_spill();
+                true
             }
-            Ok(false) => {}
+            Ok(false) => false,
             Err(e) => {
                 eprintln!("ttft_prof: prefix_cache=disk_spill_error err={e}");
+                false
             }
         }
     }
@@ -343,6 +431,7 @@ impl PrefixCache {
             self.total_bytes = self.total_bytes.saturating_add(slot.byte_size);
             self.radix_insert(&slot);
             self.slots.push(slot);
+            self.spill_to_watermark();
         } else {
             self.slots.clear();
             self.total_bytes = slot.byte_size;
@@ -362,6 +451,7 @@ impl PrefixCache {
             self.total_bytes = self.total_bytes.saturating_add(slot.byte_size);
             self.radix_insert(&slot);
             self.slots.push(slot);
+            self.spill_to_watermark();
         } else {
             // Retain only checkpoints that remain valid prefixes of the extended KV cache.
             self.slots.retain(|s| {
@@ -612,6 +702,8 @@ pub(crate) fn prefill_with_cache<E: LmEngine + ?Sized>(
             crate::metrics::RuntimeMetrics::global().record_cache_state(cache.total_bytes as u64, cache.max_bytes as u64);
             return Ok((logits, prefix_len.min(prompt_ids.len())));
         }
+        // RAM lookup exhausted (radix/exact/extend) with no hit.
+        crate::metrics::RuntimeMetrics::global().record_cache_ram_miss();
         // SSD cold tier: restore an exact or longest-prefix match that was
         // evicted from RAM without paying a full cold prefill.
         if let Some(key) = cache.disk_find_exact_key(prompt_ids)
@@ -663,6 +755,8 @@ pub(crate) fn prefill_with_cache<E: LmEngine + ?Sized>(
             crate::metrics::RuntimeMetrics::global().record_cache_state(cache.total_bytes as u64, cache.max_bytes as u64);
             return Ok((logits, prefix_len.min(prompt_ids.len())));
         }
+        // Disk tier lookup exhausted with no hit.
+        crate::metrics::RuntimeMetrics::global().record_cache_disk_miss();
     }
     engine.reset();
     let prefill_started = std::time::Instant::now();
@@ -756,12 +850,16 @@ pub(crate) fn try_spec_prefix_cache_hit(
             prompt_ids.len(),
             cache.disk_tier_mb()
         );
+        // RAM exact missed before this disk hit (RAM extend not checked on this path).
+        crate::metrics::RuntimeMetrics::global().record_cache_ram_miss();
         crate::metrics::RuntimeMetrics::global().record_cache_disk_hit();
         crate::metrics::RuntimeMetrics::global().record_cache_state(cache.total_bytes as u64, cache.max_bytes as u64);
         return Ok(Some((logits, prompt_ids.len())));
     }
 
     if let Some(idx) = cache.find_longest_prefix_idx(prompt_ids) {
+        // Disk exact was consulted above and missed; RAM extend hit here.
+        crate::metrics::RuntimeMetrics::global().record_cache_disk_miss();
         cache.touch(idx);
         let prefix_len = cache.slots[idx].prompt_ids.len();
         engine.spec_restore_prefix_snapshot(cache.slots[idx].snapshot.as_ref())?;
@@ -813,6 +911,8 @@ pub(crate) fn try_spec_prefix_cache_hit(
             prefill_ms,
             cache.disk_tier_mb()
         );
+        // No RAM hit on this lookup cycle (exact+extend both missed).
+        crate::metrics::RuntimeMetrics::global().record_cache_ram_miss();
         crate::metrics::RuntimeMetrics::global().record_cache_disk_hit();
         crate::metrics::RuntimeMetrics::global().record_prefill_ms(prefill_ms);
         if let Some((snapshot, byte_size, has_kv)) = capture_spec_snapshot(engine, cache) {
@@ -836,6 +936,9 @@ pub(crate) fn try_spec_prefix_cache_hit(
         return Ok(Some((logits, prefix_len.min(prompt_ids.len()))));
     }
 
+    // Full lookup cycle: no RAM hit and no disk hit.
+    crate::metrics::RuntimeMetrics::global().record_cache_ram_miss();
+    crate::metrics::RuntimeMetrics::global().record_cache_disk_miss();
     Ok(None)
 }
 
@@ -880,6 +983,7 @@ mod tests {
                 .collect(),
             max_slots: 8,
             max_bytes: 0,
+            watermark_bytes: 0,
             total_bytes: 0,
             clock: 0,
             policy: PrefixCachePolicy::Exact,
@@ -953,6 +1057,7 @@ mod tests {
             slots: Vec::new(),
             max_slots: 3,
             max_bytes: 250,
+            watermark_bytes: 0,
             total_bytes: 0,
             clock: 0,
             policy: PrefixCachePolicy::Exact,
@@ -982,6 +1087,7 @@ mod tests {
             slots: Vec::new(),
             max_slots: 4,
             max_bytes: 0,
+            watermark_bytes: 0,
             total_bytes: 0,
             clock: 0,
             policy: PrefixCachePolicy::Exact,
@@ -1041,6 +1147,7 @@ mod tests {
             slots: Vec::new(),
             max_slots: 2,
             max_bytes: 1024 * 1024,
+            watermark_bytes: 0,
             total_bytes: 0,
             clock: 0,
             policy: PrefixCachePolicy::Exact,
@@ -1086,6 +1193,136 @@ mod tests {
     }
 
     #[test]
+    fn watermark_keeps_ram_slot_when_disk_spill_fails() {
+        // If the disk tier cannot accept the spill (e.g. entry too large for its
+        // budget), proactive watermark must NOT discard the RAM slot; it should
+        // keep it and stop the watermark loop (no data loss for a proactive path).
+        let dir = temp_dir("watermark-spill-fail");
+        let store = DiskTierStore::open(DiskTierConfig {
+            dir: dir.clone(),
+            max_bytes: 1, // too small for any real entry
+        })
+        .unwrap();
+        let mut cache = PrefixCache {
+            slots: Vec::new(),
+            max_slots: 10,
+            max_bytes: 1024 * 1024,
+            watermark_bytes: 150,
+            total_bytes: 0,
+            clock: 0,
+            policy: PrefixCachePolicy::Exact,
+            radix: RadixPrefixIndex::new(1024 * 1024),
+            disk_tier: Some(store),
+            disk_index: Vec::new(),
+        };
+
+        cache.store_after_reset(disk_slot(&[1, 2, 3], sample_prefix_snapshot(&[1, 2, 3]), vec![0.1]));
+        cache.store_after_reset(disk_slot(&[4, 5, 6], sample_prefix_snapshot(&[4, 5, 6]), vec![0.2]));
+        // Third insert crosses watermark (300 >= 150) but disk spill cannot fit:
+        // RAM slots must be preserved (no silent discard).
+        cache.store_after_reset(disk_slot(&[7, 8, 9], sample_prefix_snapshot(&[7, 8, 9]), vec![0.3]));
+        assert_eq!(cache.slots.len(), 3, "no RAM slot should be discarded when spill fails");
+        assert_eq!(cache.total_bytes, 300);
+        assert!(cache.find_exact_idx(&[1, 2, 3]).is_some());
+        assert!(cache.find_exact_idx(&[4, 5, 6]).is_some());
+        assert!(cache.find_exact_idx(&[7, 8, 9]).is_some());
+        // Nothing should have landed on disk.
+        assert!(cache.disk_find_exact_key(&[1, 2, 3]).is_none());
+        assert!(cache.disk_find_exact_key(&[4, 5, 6]).is_none());
+        assert!(cache.disk_find_exact_key(&[7, 8, 9]).is_none());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn watermark_spills_to_disk_before_hard_max_and_default_zero_is_unchanged() {
+        // Watermark enabled: spill LRU RAM slots to disk when total_bytes reaches
+        // watermark, before the hard max_bytes limit is hit.
+        let dir = temp_dir("watermark-spill");
+        let store = DiskTierStore::open(DiskTierConfig {
+            dir: dir.clone(),
+            max_bytes: 1024 * 1024,
+        })
+        .unwrap();
+        let mut cache = PrefixCache {
+            slots: Vec::new(),
+            max_slots: 10,
+            max_bytes: 1024 * 1024,
+            watermark_bytes: 250,
+            total_bytes: 0,
+            clock: 0,
+            policy: PrefixCachePolicy::Exact,
+            radix: RadixPrefixIndex::new(1024 * 1024),
+            disk_tier: Some(store),
+            disk_index: Vec::new(),
+        };
+
+        cache.store_after_reset(disk_slot(&[1, 2, 3], sample_prefix_snapshot(&[1, 2, 3]), vec![0.1]));
+        assert_eq!(cache.total_bytes, 100);
+        assert_eq!(cache.slots.len(), 1);
+
+        cache.store_after_reset(disk_slot(&[4, 5, 6], sample_prefix_snapshot(&[4, 5, 6]), vec![0.2]));
+        assert_eq!(cache.total_bytes, 200);
+        assert_eq!(cache.slots.len(), 2);
+
+        // Third insert pushes total to 300 >= watermark (250): proactive spill
+        // must evict LRU slots to disk until RAM drops below watermark, without
+        // hitting the hard max_bytes limit (1024*1024).
+        cache.store_after_reset(disk_slot(&[7, 8, 9], sample_prefix_snapshot(&[7, 8, 9]), vec![0.3]));
+        assert!(
+            cache.total_bytes < cache.watermark_bytes,
+            "ram bytes {} should be below watermark {}",
+            cache.total_bytes,
+            cache.watermark_bytes
+        );
+        // Only the oldest LRU slot needed to spill to get below watermark (300 -> 200).
+        assert_eq!(cache.total_bytes, 200);
+        assert_eq!(cache.slots.len(), 2);
+        assert!(cache.find_exact_idx(&[1, 2, 3]).is_none());
+        assert!(cache.find_exact_idx(&[4, 5, 6]).is_some());
+        assert!(cache.find_exact_idx(&[7, 8, 9]).is_some());
+        assert!(cache.disk_find_exact_key(&[1, 2, 3]).is_some());
+        assert!(cache.disk_find_exact_key(&[4, 5, 6]).is_none());
+        assert!(cache.disk_find_exact_key(&[7, 8, 9]).is_none());
+
+        let _ = std::fs::remove_dir_all(&dir);
+
+        // Watermark pct 0 (default): no proactive spill, behavior unchanged.
+        let dir2 = temp_dir("watermark-default");
+        let store2 = DiskTierStore::open(DiskTierConfig {
+            dir: dir2.clone(),
+            max_bytes: 1024 * 1024,
+        })
+        .unwrap();
+        let mut no_watermark = PrefixCache {
+            slots: Vec::new(),
+            max_slots: 10,
+            max_bytes: 1024 * 1024,
+            watermark_bytes: 0,
+            total_bytes: 0,
+            clock: 0,
+            policy: PrefixCachePolicy::Exact,
+            radix: RadixPrefixIndex::new(1024 * 1024),
+            disk_tier: Some(store2),
+            disk_index: Vec::new(),
+        };
+
+        no_watermark.store_after_reset(disk_slot(&[1, 2, 3], sample_prefix_snapshot(&[1, 2, 3]), vec![0.1]));
+        no_watermark.store_after_reset(disk_slot(&[4, 5, 6], sample_prefix_snapshot(&[4, 5, 6]), vec![0.2]));
+        no_watermark.store_after_reset(disk_slot(&[7, 8, 9], sample_prefix_snapshot(&[7, 8, 9]), vec![0.3]));
+        assert_eq!(no_watermark.total_bytes, 300);
+        assert_eq!(no_watermark.slots.len(), 3);
+        assert!(no_watermark.find_exact_idx(&[1, 2, 3]).is_some());
+        assert!(no_watermark.find_exact_idx(&[4, 5, 6]).is_some());
+        assert!(no_watermark.find_exact_idx(&[7, 8, 9]).is_some());
+        assert!(no_watermark.disk_find_exact_key(&[1, 2, 3]).is_none());
+        assert!(no_watermark.disk_find_exact_key(&[4, 5, 6]).is_none());
+        assert!(no_watermark.disk_find_exact_key(&[7, 8, 9]).is_none());
+
+        let _ = std::fs::remove_dir_all(&dir2);
+    }
+
+    #[test]
     fn disk_entry_roundtrip_and_rejects_corruption() {
         let snap = sample_prefix_snapshot(&[1, 2, 3]);
         let blob = encode_disk_entry(&[0.5, -1.0], &snap).expect("encode");
@@ -1112,6 +1349,7 @@ mod tests {
             slots: Vec::new(),
             max_slots: 4,
             max_bytes: 1024 * 1024,
+            watermark_bytes: 0,
             total_bytes: 0,
             clock: 0,
             policy,
