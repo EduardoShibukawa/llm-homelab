@@ -50,7 +50,7 @@ O owner, usando o pi com a LLM local (`serve` do llm-homelab) no dia a dia.
   subir. O turno 8 vazio pode ser um erro no meio do stream que o bench ignora. O runner do
   Mac ficou com 72% de swap depois do último job.
 
-## Targets and the real session scenario (from S01, proposed, waiting for the owner)
+## Targets and the real session scenario (from S01; targets confirmed by the owner, 2026-12-22)
 
 The S01 report has the baseline of `main` on the runner, the target table (each target
 next to its reference and, where the hardware sets a limit, the reason) and the `pi-real`
@@ -128,7 +128,7 @@ In short:
 
 | SPEC | Título | Estado | Depende de |
 |---|---|---|---|
-| [LH-I001-S01](S01-medir-antes.spec.md) | Medir antes de mexer (bench no runner, erros e picos, baseline, metas, sessão real) | running ([#14](https://github.com/EduardoShibukawa/llm-homelab/pull/14) merged; report waits for the owner to confirm the targets) | — |
+| [LH-I001-S01](S01-medir-antes.spec.md) | Medir antes de mexer (bench no runner, erros e picos, baseline, metas, sessão real) | running ([#14](https://github.com/EduardoShibukawa/llm-homelab/pull/14) merged; report and confirmed targets in #20) | — |
 | [LH-I001-S02](S02-kv-sob-demanda.spec.md) | KV sob demanda com orçamento global e preempt que devolve à fila | draft (esboço) | S01 |
 | [LH-I001-S03](S03-prefix-cache-no-orcamento.spec.md) | Prefix cache no mesmo orçamento | draft (esboço) | S02 |
 | [LH-I001-S04](S04-ab-final-e-gates.spec.md) | A/B 8x8k e 44k, gates formais do AGENTS.md, decisão | draft (esboço) | S02, S03 |
