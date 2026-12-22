@@ -71,8 +71,9 @@ uma fila só. Todo job:
 - usa a GPU só sob `lockf -k /tmp/llmh-pack.lock`; **nunca sobe um segundo server**: se um
   `serve` saudável já responde em `127.0.0.1:8000`, o job de dogfood usa esse; se não, sobe
   um sob o lock e derruba só o que subiu;
-- sobe os resultados como artefato e escreve um resumo de uma linha
-  (`<NOME>_RESULT {json}`) no log e como aviso (annotation) do job.
+- sobe os resultados como artefato e escreve um resumo de uma linha no log e como aviso
+  (annotation) do job: `AH_MAC_RESULT {json}` no agent-harness, `LLMH_BENCH_SUMMARY {json}`
+  no bench.
 
 | Workflow (no llm-homelab) | Para | Disparo |
 |---|---|---|
