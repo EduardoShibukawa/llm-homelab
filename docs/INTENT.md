@@ -36,6 +36,16 @@ updated: 2026-12-22
 - Ideia em estudo: separar o engine num repo público, `choro`, com docs educacionais.
   *([plano do split](specs/2026-12-21-choro-repo-split-and-readme-plan.md), rascunho)*
 
+## Prioridade agora (decisão do owner, 2026-12-22)
+
+- **As frentes andam em paralelo:** M2b, qwen4 no Colab (backend CUDA) e dogfood do
+  agent-harness no runner avançam ao mesmo tempo.
+- **O M2b é a prioridade 1** ([LH-I001](../intents/2026-12-22-m2b-prod-readiness/INTENT.md)):
+  ela só decide quando as frentes disputam a mesma coisa, como a fila do runner do Mac (um
+  job por vez) ou o mesmo trecho do engine.
+- **Se o engine não deixa trabalhar em paralelo sem conflito, é sinal de que ele precisa
+  ser refatorado**, sem perder performance (medido como em "Como medimos").
+
 ## Como medimos
 
 - Decode: ≥ MTPLX no `decode_bench` (meta firme da V1); ≥ 130 tok/s sem thinking é a meta
@@ -57,6 +67,9 @@ updated: 2026-12-22
   arquivos nem nos logs dos jobs. `localhost` e `127.0.0.1` com porta ficam de fora, porque
   não revelam nada da rede. Segredo que vazar é revogado primeiro; reescrever o histórico
   não apaga as cópias em clones e forks.
+  **Exceção decidida pelo owner (2026-12-22, no chat):** o runner self-hosted grava a
+  linha `Machine name` com o nome real do Mac nos logs dos jobs, que são públicos; fica
+  assim. Vale só para essa linha do runner.
 
 ## Merge (decisão do owner, 2026-12-22)
 
@@ -75,8 +88,8 @@ updated: 2026-12-22
 
 ## Em aberto para o owner decidir aqui
 
-1. **Prioridade entre frentes.** Hoje há specs abertos para batching e cache (`choro`), UI
-   (`palco`), split do repo e backend CUDA (PR #4). Qual vem primeiro?
+1. **Ordem entre as outras frentes.** O M2b decide as disputas (seção "Prioridade agora");
+   a ordem entre as demais frentes, quando disputarem algo, fica para o owner.
 2. **Kernels sem gate de GPU no CI.** Pela regra acima, um PR de kernel entra sem rodar a
    paridade. Se quiser, uma linha aqui exige o gate rodado no Mac antes do merge desses PRs.
 3. **O que mais você quer que toda rotina saiba antes de agir.**

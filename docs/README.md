@@ -114,6 +114,11 @@ Actionable work breakdown, verification steps, and task prerequisites.
 
 ---
 
+### 6b. Work queue
+- [../intents/README.md](../intents/README.md) — the repo's work queue: INTENT, SPEC and DRAFT aligned with the owner; only a SPEC the owner approved runs (format and executor in agent-harness).
+
+---
+
 ### 7. Reviews, Audits & Model Validations
 Rigorous validation gates, peer review cycles, and factual verification records.
 
