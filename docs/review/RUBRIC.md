@@ -212,12 +212,13 @@ Nota geral **<x.x>** · CI `<estado no SHA>`
 ### Fixes e decisões
 - Nesta revisão: nenhum. Quando houver: o fix, o porquê e o critério.
 
-Registro: `docs/review/<data>-pr-<n>.md`
+Registro: `docs/reviews/<data>-pr-<n>.md`
 ```
 
-## 5. Registro em `docs/review/`
+## 5. Registro em `docs/reviews/`
 
-O mesmo texto do comentário vai para `docs/review/AAAA-MM-DD-pr-<n>.md`, com frontmatter
+O mesmo texto do comentário vai para `docs/reviews/AAAA-MM-DD-pr-<n>.md`, a pasta de
+revisões que o repo já usa, com frontmatter
 `pr`, `sha`, `rubric_version`, `nota_geral` e `veredito`. Uma nova rodada do mesmo PR vira
 um arquivo novo com outra data, para o histórico ficar no git.
 
@@ -240,14 +241,13 @@ um arquivo novo com outra data, para o histórico ficar no git.
 - [`docs/INTENT.md`](../INTENT.md) como referência de visão (V1) e de alinhamento de PR (E4).
 - A referência externa de cada critério (seções 2, 3 e 7).
 - A Parte B como lista única de critérios de PR, com as quatro perguntas de subtração.
-- O formato do comentário e o registro em `docs/review/`.
+- O formato do comentário e o registro em `docs/reviews/`.
 
 ### 6.3 O que sugiro mudar no que existe
 
-1. **Pasta.** O repo já tem `docs/reviews/` (validações e a auditoria). Segui o caminho
-   combinado, `docs/review/`, mas duas pastas quase iguais confundem quem procura
-   ([Diátaxis](https://diataxis.fr/), D5). Sugiro escolher uma: mover a rubrica e os
-   registros para `docs/reviews/pr/`, ou mover a auditoria para cá.
+1. **Pasta.** Os registros de cada PR ficam em `docs/reviews/`, com as validações e a
+   auditoria. Só esta rubrica fica em `docs/review/`, o caminho que as rotinas leem, igual
+   ao `agent-harness`.
 2. **Referências sem link.** O
    [`anti-slop-and-architecture-references.md`](../reference/anti-slop-and-architecture-references.md)
    cita TigerStyle, Ousterhout, "Parse, Don't Validate", Horace He, vLLM e o guia de Metal
