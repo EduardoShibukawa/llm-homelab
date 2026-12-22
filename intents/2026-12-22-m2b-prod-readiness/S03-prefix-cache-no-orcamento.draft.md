@@ -17,7 +17,7 @@ and one or more commits.
 | 4 | A/B 3x (`pi-real3`, `pi-real8` reported, session8k at cap 65536, quality), pack gate; run ids and the `pi-real8` row in the PR body | AC-5, AC-6, AC-7, BC-1 | ~20 | mac | 1–3 |
 | 5 | Decision recorded in the INTENT | flag promoted or the reason it stays off | ~20 | cloud | 4 |
 
-The SSD spill is not a slice while Q2 is open or answered "RAM only".
+The SSD spill is not a slice (Q2: RAM only).
 
 ## Touch files per task
 

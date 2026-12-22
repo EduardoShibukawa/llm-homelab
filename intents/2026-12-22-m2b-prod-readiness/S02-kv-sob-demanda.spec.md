@@ -64,6 +64,8 @@ In:
    `gpu/src/batch_engine/pool.rs`) applied to the whole budget: 12 GiB stay free for macOS
    and other apps (`LLMH_BATCH_MEM_RESERVE_MB`, 12,288), the budget uses 80% of the rest
    (`LLMH_BATCH_BUDGET_SAFETY`, 0.80), and the measured weight footprint comes out of it.
+   The budget and the page allocator stay in `engine/crates/gpu` until the CUDA backend
+   needs them (Q5).
 4. **Trunk KV sized to what it serves.** With batch decode on, the trunk only prefills
    prompts up to the batch cap; its KV cap follows `LLMH_BATCH_CAP` instead of 262,144
    (Q2). Behind `LLMH_TRUNK_KV_FOLLOWS_BATCH=1`.
@@ -78,7 +80,7 @@ In:
    victim (most remaining work; never the only active slot), free its pages, and put its
    request back at the head of the queue with its prompt plus the tokens already streamed,
    so it resumes through the prefix cache. The client's stream stays open and resumes
-   without an extra event; `/metrics` counts the requeue (Q3, open). 429 stays only for a
+   without an extra event; `/metrics` counts the requeue (Q3). 429 stays only for a
    full queue.
 8. **Error message fix found in S01.** `context_cap_exceeded` says "prompt+max_tokens"
    even when the prompt alone exceeds the cap; it states the prompt size and the cap.
@@ -227,7 +229,7 @@ Front matter: depends_on: LH-I001-S01; needs_mac: true; priority: 1.
 - **S03** depends on this SPEC (shared pages need the budget and the page pool).
 - **S04** checks the flags this SPEC promotes.
 - **CUDA front:** this SPEC changes `engine/crates/gpu` and `engine/crates/server`, never
-  `engine/crates/cuda`; Q5 asks whether the allocator moves to a backend-neutral crate.
+  `engine/crates/cuda`; the allocator stays in `engine/crates/gpu` (Q5).
 - **Runner:** the A/B and the pack gate queue behind S05's runs (one GPU job at a time).
 
 ## Size and risk
@@ -252,10 +254,6 @@ Touch files:
 - `intents/2026-12-22-m2b-prod-readiness/INTENT.md` (decision line only)
 - `intents/2026-12-22-m2b-prod-readiness/S02-kv-sob-demanda.spec.md` (state and closing commit only)
 
-If Q5 is answered "move now", slice 5 also adds a backend-neutral crate under
-`engine/crates/` and its `Cargo.toml` entry; that changes this list and the text goes back
-to judging.
-
 What was left out on purpose: 4-bit or 2-bit KV, a new kernel for the contiguous path, a
 second preempt policy.
 
@@ -274,12 +272,12 @@ second preempt policy.
 
 ## Questions for the owner
 
-The owner answered Q1, Q2 and Q4 on 2026-12-22. Q3 and Q5 were not in that list and are still open; the pre-check fails until each has an owner answer with evidence.
+The owner answered Q1, Q2 and Q4 on 2026-12-22. Q3 and Q5 were not in that list; they take the recommendation under the owner's standing instruction of the same day. No question is open.
 
 | # | Question | Options | Recommendation | Answer | Evidence | Incorporated in |
 |---|---|---|---|---|---|---|
 | Q1 | How much memory should stay free for macOS and your other apps while `serve` runs? Today the pool budget keeps 12 GiB and uses 80% of the rest. | Free answer; none were proposed when asked | — (none was proposed when asked) | Keep today's rule: 12 GiB stay free and the budget uses 80% of the rest | chat:cmsg_01UxSukBWj4nVfUtqr2oC2zEQ92mcGpnDp6PbEkCxHS3ZP, "Ok para tudo" (2026-12-22 16:29 UTC, reply to the numbered list in chat:cmsg_01UxSukBWj4nVfUtqr2oC2zEW8zeg1wHKAan6wW3okGe39, item 3; no option was proposed, so the current default stands) | Scope 3, AC-5 |
 | Q2 | With batch decode on, can the single-stream path drop its 262K context and follow the batch cap (65,536 for `pi-real`)? Longer single requests would get a 400. | (a) yes, follow the batch cap; (b) no, keep 262K | (a): with batch decode on, the trunk only prefills prompts up to the batch cap | Yes | chat:cmsg_01UxSukBWj4nVfUtqr2oC2zEQ92mcGpnDp6PbEkCxHS3ZP, "Ok para tudo" (2026-12-22 16:29 UTC, reply to the numbered list in chat:cmsg_01UxSukBWj4nVfUtqr2oC2zEW8zeg1wHKAan6wW3okGe39, item 4; yes/no question) | Scope 4, AC-6 |
-| Q3 | Non-blocking. When a request is preempted, should it resume silently, or should the stream tell the client that it waited? | (a) resume silently, and `/metrics` counts the requeue; (b) the stream sends a comment line saying it waited | (a): `pi` and `opencode` do not read extra stream events, and the wait is visible in `/metrics` | — | Not shown to the owner yet: it was not in the list answered on 2026-12-22 | — (Scope 7 is written for (a)) |
+| Q3 | Non-blocking. When a request is preempted, should it resume silently, or should the stream tell the client that it waited? | (a) resume silently, and `/metrics` counts the requeue; (b) the stream sends a comment line saying it waited | (a): `pi` and `opencode` do not read extra stream events, and the wait is visible in `/metrics` | (a) resume silently, and `/metrics` counts the requeue | chat:cmsg_01UxSukBWj4nVfUtqr2oC2zEMtwiDaWYccN2eckFNtyUwK, "Vamos com suas sugestõe sempre, nao me pergunte coisa que não tem haver com blocker real, ou decisões arquiteturais" (2026-12-22 17:15 UTC), and chat:cmsg_01UxSukBWj4nVfUtqr2oC2zEV1KaGBY2LZW8YTDRqpk659, "responda tudo nao precisa de mim" (17:22 UTC); a standing instruction, not an answer to this question shown to the owner: the answer is the recommendation, for the owner to check at the final approval | Scope 7, DRAFT slice 10 |
 | Q4 | Is "peak footprint at least 5 GB lower on `pi-real3`" the right bar, or do you prefer "fits 8 x 64K without swap growth"? | (a) peak footprint at least 5 GB lower on `pi-real3`; (b) fits 8 x 64K without swap growth | (a), with (b) reported as the stretch | Peak footprint at least 5 GB lower on `pi-real3` is the gate; 8 x 64K without swap growth is reported as the stretch | chat:cmsg_01UxSukBWj4nVfUtqr2oC2zEQ92mcGpnDp6PbEkCxHS3ZP, "Ok para tudo" (2026-12-22 16:29 UTC, reply to the numbered list in chat:cmsg_01UxSukBWj4nVfUtqr2oC2zEW8zeg1wHKAan6wW3okGe39, item 5; the first option, as written in "Done when") | AC-9, AC-10 |
-| Q5 | Non-blocking. Should the budget and page allocator move to a backend-neutral crate now, so the CUDA backend shares them, or stay in the Metal crate until CUDA needs them? | (a) stay in `engine/crates/gpu` until CUDA needs them; (b) move now to a backend-neutral crate | (a): they are plain CPU code in `gpu/src/paged_kv.rs`, the CUDA front does not touch them today, and moving them later is a small change | — | Not shown to the owner yet: it was not in the list answered on 2026-12-22 | — (DRAFT slice 5 is written for (a); Size and risk says what (b) adds) |
+| Q5 | Non-blocking. Should the budget and page allocator move to a backend-neutral crate now, so the CUDA backend shares them, or stay in the Metal crate until CUDA needs them? | (a) stay in `engine/crates/gpu` until CUDA needs them; (b) move now to a backend-neutral crate | (a): they are plain CPU code in `gpu/src/paged_kv.rs`, the CUDA front does not touch them today, and moving them later is a small change | (a) stay in `engine/crates/gpu` until CUDA needs them | chat:cmsg_01UxSukBWj4nVfUtqr2oC2zEMtwiDaWYccN2eckFNtyUwK, "Vamos com suas sugestõe sempre, nao me pergunte coisa que não tem haver com blocker real, ou decisões arquiteturais" (2026-12-22 17:15 UTC), and chat:cmsg_01UxSukBWj4nVfUtqr2oC2zEV1KaGBY2LZW8YTDRqpk659, "responda tudo nao precisa de mim" (17:22 UTC); a standing instruction, not an answer to this question shown to the owner: the answer is the recommendation, for the owner to check at the final approval | Scope 3, DRAFT slice 5 |

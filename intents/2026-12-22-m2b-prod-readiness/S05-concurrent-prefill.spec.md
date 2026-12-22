@@ -72,8 +72,8 @@ In:
    prefills chunks of up to N pending prompts together, so the MoE experts see more tokens
    per weight read; needs a multi-sequence prefill entry in the engine (today the trunk
    prefills one sequence at a time).
-5. **Fair first token:** with several pending prompts, the order gives each its first token
-   within a bounded wait instead of shortest-first only (Q3).
+5. **Fair first token:** with several pending prompts, each gets its first token within a
+   bounded wait, then the rest go shortest-first (Q3).
 
 Out: KV memory (S02, S03); decode speed per slot; changes to the prefill kernels themselves.
 
@@ -247,10 +247,10 @@ decode path.
 
 ## Questions for the owner
 
-The owner answered Q1 and Q2 on 2026-12-22. Q3 was not in that list and is still open; the pre-check fails until it has an owner answer with evidence.
+The owner answered Q1 and Q2 on 2026-12-22. Q3 was not in that list; it takes the recommendation under the owner's standing instruction of the same day. No question is open.
 
 | # | Question | Options | Recommendation | Answer | Evidence | Incorporated in |
 |---|---|---|---|---|---|---|
 | Q1 | Should this SPEC go before S02 (it is what makes 8x8k and cold starts slow), or after it? | (a) before S02; (b) after S02 | (a): prefill is 98% of the 8x8k wave, so it moves the most targets first | Yes: S05 runs before S02 | chat:cmsg_01UxSukBWj4nVfUtqr2oC2zEQ92mcGpnDp6PbEkCxHS3ZP, "Ok para tudo" (2026-12-22 16:29 UTC, reply to the numbered list in chat:cmsg_01UxSukBWj4nVfUtqr2oC2zEW8zeg1wHKAan6wW3okGe39, item 2; the order this SPEC recommends) | Dependencies and order |
 | Q2 | How much may an already running session slow down while others prefill: time between tokens up to 100 ms, or another bound? | (a) up to 100 ms; (b) another bound the owner names | (a) | Yes: time between tokens of a running session up to 100 ms while others prefill | chat:cmsg_01UxSukBWj4nVfUtqr2oC2zEQ92mcGpnDp6PbEkCxHS3ZP, "Ok para tudo" (2026-12-22 16:29 UTC, reply to the numbered list in chat:cmsg_01UxSukBWj4nVfUtqr2oC2zEW8zeg1wHKAan6wW3okGe39, item 7; the bound proposed in the question) | Scope 3, AC-6, AC-8 |
-| Q3 | Non-blocking. With several sessions starting together, is it more important that each gets its first token soon, or that the whole batch finishes first? | (a) each gets its first token within a bounded wait; (b) the whole batch finishes first (shortest-first, as today) | (a): an agent client waits on its first token, and the confirmed targets have TTFT rows | — | Not shown to the owner yet: it was not in the list answered on 2026-12-22 | — (Scope 5 and AC-3 are written for (a)) |
+| Q3 | Non-blocking. With several sessions starting together, is it more important that each gets its first token soon, or that the whole batch finishes first? | (a) each gets its first token within a bounded wait; (b) the whole batch finishes first (shortest-first, as today) | (a): an agent client waits on its first token, and the confirmed targets have TTFT rows | (a) each gets its first token within a bounded wait | chat:cmsg_01UxSukBWj4nVfUtqr2oC2zEMtwiDaWYccN2eckFNtyUwK, "Vamos com suas sugestõe sempre, nao me pergunte coisa que não tem haver com blocker real, ou decisões arquiteturais" (2026-12-22 17:15 UTC), and chat:cmsg_01UxSukBWj4nVfUtqr2oC2zEV1KaGBY2LZW8YTDRqpk659, "responda tudo nao precisa de mim" (17:22 UTC); a standing instruction, not an answer to this question shown to the owner: the answer is the recommendation, for the owner to check at the final approval | Scope 5, AC-3 |

@@ -48,15 +48,14 @@ In:
 2. **Cache inside the budget:** the cache holds pages only from the budget's free part;
    when a running slot needs pages, the least recently used cached prefixes go first,
    before any preempt.
-3. **Spill before drop** (Q2, open): an evicted prefix goes to the existing cold tier on
-   SSD (`LLMH_PAGED_KV_COLD_DIR`) and comes back on the next turn of that session. This text
-   is written for the recommended answer, RAM only: the item is out, and a yes adds a slice
-   and an AC before judging.
+3. **No spill to SSD** (Q2: RAM only): an evicted prefix is dropped, not written to the
+   cold tier (`LLMH_PAGED_KV_COLD_DIR`); a spill can be a follow-up if `pi-real8` misses
+   because of evictions.
 4. **Metrics:** cache pages, hits by kind (shared pages, host copy, SSD), evictions caused
    by running slots.
 
-Out: changing the cache key or the radix matching; lossy KV compression; the SSD spill of
-item 3 unless Q2 says yes.
+Out: changing the cache key or the radix matching; lossy KV compression; the SSD spill
+(Q2).
 
 ## Done when
 
@@ -198,9 +197,9 @@ one that exists.
 
 ## Questions for the owner
 
-The owner answered Q1 on 2026-12-22. Q2 was not in that list and is still open; the pre-check fails until it has an owner answer with evidence.
+The owner answered Q1 on 2026-12-22. Q2 was not in that list; it takes the recommendation under the owner's standing instruction of the same day. No question is open.
 
 | # | Question | Options | Recommendation | Answer | Evidence | Incorporated in |
 |---|---|---|---|---|---|---|
 | Q1 | How much warm TTFT may a turn lose for lower memory: none, or up to 10%? | (a) none beyond run-to-run noise; (b) up to 10% | — (both were offered; the record does not name a recommendation) | None beyond run-to-run noise | chat:cmsg_01UxSukBWj4nVfUtqr2oC2zEQ92mcGpnDp6PbEkCxHS3ZP, "Ok para tudo" (2026-12-22 16:29 UTC, reply to the numbered list in chat:cmsg_01UxSukBWj4nVfUtqr2oC2zEW8zeg1wHKAan6wW3okGe39, item 6; the stricter option) | AC-5 |
-| Q2 | Non-blocking. May idle sessions' prefixes go to SSD (a few hundred MB to 2 GB each), or should they stay in RAM only? | (a) spill to the SSD cold tier; (b) RAM only | (b): it keeps this SPEC small and avoids SSD writes; a spill can follow if `pi-real8` misses because of evictions | — | Not shown to the owner yet: it was not in the list answered on 2026-12-22 | — (Scope 3 and Out are written for (b)) |
+| Q2 | Non-blocking. May idle sessions' prefixes go to SSD (a few hundred MB to 2 GB each), or should they stay in RAM only? | (a) spill to the SSD cold tier; (b) RAM only | (b): it keeps this SPEC small and avoids SSD writes; a spill can follow if `pi-real8` misses because of evictions | (b) RAM only | chat:cmsg_01UxSukBWj4nVfUtqr2oC2zEMtwiDaWYccN2eckFNtyUwK, "Vamos com suas sugestõe sempre, nao me pergunte coisa que não tem haver com blocker real, ou decisões arquiteturais" (2026-12-22 17:15 UTC), and chat:cmsg_01UxSukBWj4nVfUtqr2oC2zEV1KaGBY2LZW8YTDRqpk659, "responda tudo nao precisa de mim" (17:22 UTC); a standing instruction, not an answer to this question shown to the owner: the answer is the recommendation, for the owner to check at the final approval | Scope 3, Out |

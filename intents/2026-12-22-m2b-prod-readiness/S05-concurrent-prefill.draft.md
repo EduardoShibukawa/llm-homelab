@@ -18,7 +18,7 @@ run the GPU tests). One slice is one worker brief and one or more commits.
 | 5 | Adaptive chunk while no slot decodes (`LLMH_PREFILL_ADAPTIVE_CHUNK=1`), bounded by 100 ms between tokens (Q2), with its lib tests and the `prefill_identity_adaptive_chunk` pack test | AC-5, BC-1 | ~260 | cloud, mac | 2, 3 |
 | 6 | Multi-sequence prefill entry in the trunk engine (`prefill_api.rs`, `prefill/pipeline.rs`), only if 3 and 5 fall short | lib tests | ~280 | mac | 5 |
 | 7 | `LLMH_PREFILL_MULTI=1` scheduling of up to N pending prompts on that entry, with the `prefill_identity_multi_prompt` pack test | AC-5, BC-1 | ~200 | cloud, mac | 6 |
-| 8 | Fair first-token order among pending prompts (Q3) | AC-3 | ~150 | cloud | Q3 |
+| 8 | Fair first-token order among pending prompts: a bounded wait for the first token of each prompt, then shortest-first (Q3) | AC-3 | ~150 | cloud | — |
 | 9 | A/B 3x per scenario, run ids in the PR body, decision in the INTENT | AC-6, AC-7, AC-8 | ~40 | mac | 1–8 |
 
 If item 3 or item 5 already meets AC-6 to AC-8, slices 6 and 7 are not built and the PR says
