@@ -154,8 +154,6 @@ fn interleaved_admission_falls_back_to_chunked_prefill_when_restore_fails() {
 }
 
 #[test]
-#[ignore = "known bug (5df9f65): on a cache miss prefill_with_cache runs a full blocking cold \
-            prefill, then the chunked path prefills the whole prompt again"]
 fn interleaved_admission_cache_miss_prefills_each_token_once() {
     let prompt: Vec<u32> = (1..=200).collect();
     let mut cache = PrefixCache::for_test(PrefixCachePolicy::Exact);
@@ -178,8 +176,6 @@ fn interleaved_admission_cache_miss_prefills_each_token_once() {
 }
 
 #[test]
-#[ignore = "known bug (5df9f65): on an extend hit prefill_with_cache already prefills the \
-            delta, and the chunked path appends the delta a second time"]
 fn interleaved_admission_extend_hit_prefills_only_the_delta_once() {
     let sys: Vec<u32> = (1..=128).collect();
     let prompt: Vec<u32> = sys.iter().copied().chain(500..564).collect();
