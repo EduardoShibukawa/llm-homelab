@@ -4,17 +4,17 @@ id: LH-I001-S01
 intent: LH-I001
 milestone: M2b
 title: "Medir antes de mexer: bench no runner, erros e picos, baseline e metas"
-state: aligned         # draft | aligned | approved | running | blocked | done | dropped
+state: approved       # draft | aligned | approved | running | blocked | done | dropped
 priority: 1
 depends_on: []
 needs_mac: true
 draft: S01-medir-antes.draft.md
 approval:
-  by: null
-  at: null
-  spec_commit: null
-  evidence: null
-  quote: null
+  by: owner
+  at: 2026-12-22T13:38:30Z
+  spec_commit: 65311788802ba3efeda1cf99a5dfc6b80202de93
+  evidence: chat:cmsg_01UxSukBWj4nVfUtqr2oC2zEJ8nDYLzVjcaXpczF3CKQCb
+  quote: "3. Sim pode ser"   # resposta à pergunta "S01 [...] Você aprova?" (cmsg_01UxSukBWj4nVfUtqr2oC2zEHHcc2wvoyTfU7Pp1tBvQHk); itens 7 e 8 do escopo vêm das respostas 1 e 2 da mesma mensagem
 pr: null
 updated: 2026-12-22
 ---
