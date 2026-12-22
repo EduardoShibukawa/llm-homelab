@@ -69,8 +69,9 @@ updated: 2026-12-22
   voltar para `pause: false`.
 - "Aberto por Claude" = commits com autoria ou coautoria de Claude e descrição com a marca
   do Claude Code (todo PR aparece com a conta do owner no GitHub).
-- Este repo ainda não roda os gates de GPU no CI: um PR de kernel pode entrar sozinho com
-  só fmt, clippy e os testes de lib verdes. Os gates de paridade ficam para o Mac.
+- Os testes de lib do engine rodam no Mac pelo runner self-hosted (`engine (Mac GPU)`,
+  só para PRs que mexem em `engine/**`), mas os gates de paridade com pack ainda não rodam
+  no CI: um PR de kernel pode entrar sozinho sem eles. Os gates de paridade ficam para o Mac.
 
 ## Em aberto para o owner decidir aqui
 
