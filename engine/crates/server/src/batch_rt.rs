@@ -974,15 +974,19 @@ pub(crate) fn run_batch_wave(
                     break;
                 }
                 let chunk_t0 = Instant::now();
+                let best = pending.iter().enumerate().min_by_key(|(_, p)| {
+                    let len = p.job.as_ref().map(|j| j.request.prompt_ids.len()).unwrap_or(0);
+                    len.saturating_sub(p.prefilled)
+                }).map(|(i,_)| i).unwrap_or(0);
                 let outcome = {
-                    let p = pending.front_mut().expect("non-empty");
+                    let p = pending.get_mut(best).expect("non-empty");
                     advance_pending_admission(engine, p, budget, prefix_cache)
                 };
                 prefill_ms_total += chunk_t0.elapsed().as_secs_f64() * 1000.0;
                 match outcome {
                     Ok(PendingAdvance::Partial) => continue,
                     Ok(PendingAdvance::Complete(completed)) => {
-                        pending.pop_front();
+                        pending.remove(best);
                         let prompt_tokens = completed.job.request.prompt_ids.len();
                         match finalize_batch_admission(
                             engine,
@@ -1013,11 +1017,12 @@ pub(crate) fn run_batch_wave(
                     }
                     Err(e) => {
                         let msg = e.to_string();
-                        let p = pending.pop_front().expect("non-empty");
-                        if let Some(job) = p.job {
-                            let _ = job.events.blocking_send(EngineEvent::Error(msg));
+                        if let Some(p) = pending.remove(best) {
+                            if let Some(job) = p.job {
+                                let _ = job.events.blocking_send(EngineEvent::Error(msg));
+                            }
+                            free_slots.push(p.slot);
                         }
-                        free_slots.push(p.slot);
                     }
                 }
             }
@@ -1109,15 +1114,19 @@ pub(crate) fn run_batch_wave(
         if let Some(sched) = scheduler.as_mut() {
             if sched.on_decode_step() && !pending.is_empty() {
                 let chunk_t0 = Instant::now();
+                let best = pending.iter().enumerate().min_by_key(|(_, p)| {
+                    let len = p.job.as_ref().map(|j| j.request.prompt_ids.len()).unwrap_or(0);
+                    len.saturating_sub(p.prefilled)
+                }).map(|(i,_)| i).unwrap_or(0);
                 let outcome = {
-                    let p = pending.front_mut().expect("non-empty");
+                    let p = pending.get_mut(best).expect("non-empty");
                     advance_pending_admission(engine, p, budget, prefix_cache)
                 };
                 prefill_ms_total += chunk_t0.elapsed().as_secs_f64() * 1000.0;
                 match outcome {
                     Ok(PendingAdvance::Partial) => {}
                     Ok(PendingAdvance::Complete(completed)) => {
-                        pending.pop_front();
+                        pending.remove(best);
                             let prompt_tokens = completed.job.request.prompt_ids.len();
                             match finalize_batch_admission(
                                 engine,
@@ -1148,11 +1157,12 @@ pub(crate) fn run_batch_wave(
                         }
                     Err(e) => {
                         let msg = e.to_string();
-                        let p = pending.pop_front().expect("non-empty");
-                        if let Some(job) = p.job {
-                            let _ = job.events.blocking_send(EngineEvent::Error(msg));
+                        if let Some(p) = pending.remove(best) {
+                            if let Some(job) = p.job {
+                                let _ = job.events.blocking_send(EngineEvent::Error(msg));
+                            }
+                            free_slots.push(p.slot);
                         }
-                        free_slots.push(p.slot);
                     }
                 }
             }
