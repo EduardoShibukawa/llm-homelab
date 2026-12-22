@@ -13,7 +13,9 @@
 # LLMH_CI_WAIT_LIGHT=1 (the bench sets it) "free" also means that no light
 # runner (folder ~/actions-runner-light*, label mac-light) is running a job:
 # a compile next to a bench skews its numbers.
-# Each call appends a table to $GITHUB_STEP_SUMMARY when it is set.
+# Each call appends a table to $GITHUB_STEP_SUMMARY when it is set, and one JSON
+# line of categorical fields (no pids, no names) to $LLMH_CI_STATE_OUT when it is
+# set; scripts/bench_report.py shows those lines in the Bench A-B PR artifact.
 set -euo pipefail
 
 MODE="${1:?usage: machine_state.sh pre|post}"
@@ -77,6 +79,17 @@ report() {
     echo "| verdict | $verdict |"
     echo
   } | tee -a "$SUMMARY"
+  [ -z "${LLMH_CI_STATE_OUT:-}" ] || state_json "$title" "$verdict" >> "$LLMH_CI_STATE_OUT"
+}
+
+# The public PR artifact gets categories only: no pid, process or host name.
+state_json() {
+  local lock=free light=none kind
+  [ -z "$HOLDERS" ] || lock=held
+  case "$LIGHT" in "not checked") light="not checked" ;; "") ;; *) light=running ;; esac
+  case "$2" in free*) kind=free ;; clean) kind=clean ;; BUSY*) kind=busy ;; LEFTOVER*) kind=leftover ;; *) kind=other ;; esac
+  printf '{"when":"%s","power":"%s","pressure":"%s","swap_pct":%d,"gpu_lock":"%s","light_jobs":"%s","verdict":"%s"}\n' \
+    "$1" "$POWER" "$PRESSURE" "${SWAP_PCT:-0}" "$lock" "$light" "$kind"
 }
 
 # Echoes the reason the GPU is not free, or nothing.
