@@ -127,6 +127,7 @@ Rigorous validation gates, peer review cycles, and factual verification records.
 
 #### Engine Plan Validation Cycles (Opus & Validators)
 Iterative audits validating consistency across PLANO_ENGINE, ADRs, ASRs, PRDs, and Specs:
+- [audit/HISTORY.md](audit/HISTORY.md) — Daily repo audits: one report per round in `audit/YYYY-MM-DD.md`, the six scores of every round in the history; latest [audit/2026-12-22.md](audit/2026-12-22.md)
 - [reviews/2026-12-22-repo-audit.md](reviews/2026-12-22-repo-audit.md) — Auditoria do repositório (notas 0–10 por dimensão, evidências e sugestões)
 - [reviews/2026-12-09-validacao-plano-engine.md](reviews/2026-12-09-validacao-plano-engine.md) — Validação v1
 - [reviews/2026-12-09-validacao-plano-engine-v2.md](reviews/2026-12-09-validacao-plano-engine-v2.md) — Validação v2
