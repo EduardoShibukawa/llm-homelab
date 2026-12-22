@@ -58,7 +58,7 @@ Fontes primárias lidas em 2026-12-22:
 
 | Via | Como dispara | Como coleta | Avaliação |
 |---|---|---|---|
-| **A. Notebook aberto do GitHub** | *File → Open notebook → GitHub* (com repos privados) abre `scripts/colab/validate_cuda.ipynb`; o notebook lê um token de leitura dos Secrets do Colab, busca o código e roda tudo; ele clica *Run all* | Célula final imprime o resumo; `/content/llmh_report.json` | **Recomendada.** O próprio Colab faz tudo, sem o Mac, e é uso interativo, o que o grátis prioriza. |
+| **A. Notebook aberto do GitHub** | *File → Open notebook → GitHub* abre `scripts/colab/validate_cuda.ipynb`; o notebook (com token dos Secrets do Colab só se o repo for privado) busca o código e roda tudo; ele clica *Run all* | Célula final imprime o resumo; `/content/llmh_report.json` | **Recomendada.** O próprio Colab faz tudo, sem o Mac, e é uso interativo, o que o grátis prioriza. |
 | B. CLI oficial a partir do Mac | `scripts/colab/run.sh <ref>` (`colab new/upload/exec/download/stop`) | `~/.cache/llm-homelab/colab-runs/<sha>.json` | Alternativa por linha de comando. Falta confirmar se a conta grátis recebe T4 pelo CLI. |
 | C. Extensão do Colab para VS Code | Conecta o editor a um runtime T4 ([extensão oficial, nov/2025](https://pasqualepillitteri.it/news/2733/google-colab-vs-code-estensione-gpu-gratis)) | Interativo | Bom para depurar kernel à mão, não para automação. |
 | D. GitHub Actions → Colab | Secret com credencial Google | Artefato do Actions | **Não recomendada** no grátis (§2.2, item 3). |
@@ -179,7 +179,7 @@ O trabalho mais pesado não é o `backend`: são os 37 arquivos do `gpu` que toc
   1. **sintéticos** (já existem testes não-ignorados assim, como `synthetic_qmv_matches_the_cpu_oracle_in_both_paths` em `v1_qmv.rs`): cabem em qualquer GPU e não precisam do pack;
   2. **tensores reais de 1–2 camadas**: um subconjunto do pack (centenas de MB), não o modelo inteiro.
 - Determinismo: duas execuções bit-idênticas, como no Metal.
-- Invariância ao batch: quando um kernel aceita M > 1, o mesmo vetor dá o mesmo resultado com M = 1 e com M = N, ou a diferença fica medida e declarada no tier ([Thinking Machines, 2025](https://thinkingmachines.ai/blog/defeating-nondeterminism-in-llm-inference/)). Sugestão da revisão do #4.
+- Invariância ao batch: quando um kernel aceita M > 1, o mesmo vetor dá o mesmo resultado com M = 1 e com M = N, ou a diferença fica medida e declarada no tier ([Thinking Machines, 2025](https://thinkingmachines.ai/blog/defeating-nondeterminism-in-llm-inference/)).
 
 ## 5. Script de validação no Colab
 
@@ -200,7 +200,7 @@ quando vem pelo `run.sh`. No PR vai só o resumo impresso.
 
 1. `nvidia-smi` (nome, memória, driver, compute capability); falha cedo sem GPU.
 2. Procura a `libnvrtc` e o `nvcc` (o cudarc usa o `nvcc` para escolher os bindings da versão instalada).
-3. Pega o código: desempacota `/content/llmh_src.tgz` se existir (via `run.sh`), senão faz `git fetch --depth 1` do `ref` pedido. O token de leitura (`LLMH_GH_TOKEN`) vai por `http.extraheader` em variável de ambiente: não aparece no log nem fica no `.git/config`.
+3. Pega o código: desempacota `/content/llmh_src.tgz` se existir (via `run.sh`), senão faz `git fetch --depth 1` do `ref` pedido. Com o repo público não precisa de token; se ele for privado, o token de leitura (`LLMH_GH_TOKEN`) vai por `http.extraheader` em variável de ambiente: não aparece no log nem fica no `.git/config`.
 4. Instala o Rust do `engine/rust-toolchain.toml` com `rustup`.
 5. `cargo test --release -p cuda --features cuda --lib`, depois cada teste pedido (padrão `nvrtc_compile` e `v0_infra`); com `cpu: true` também os testes de CPU do workspace.
 6. Recolhe as linhas `DEVICE {...}` e `PARITY {...}` que os testes imprimem e grava o relatório, também impresso como `LLMH_REPORT {json}`.
@@ -221,8 +221,8 @@ sozinho (agendamento é do Colab Enterprise, pago).
 ## 6. Fases
 
 Cada fase fecha com gate verificável. Tamanho medido em arquivos, não em tempo.
-A ordem mudou depois da revisão do #4: a C1 vem só depois de o CUDA ter kernels
-provados, para não criar uma fronteira neutra com um backend só.
+A C1 vem só depois de o CUDA ter kernels provados, para não criar uma fronteira
+neutra com um backend só.
 
 | Fase | Entrega | Gate | Onde valida | Estado |
 |---|---|---|---|---|
@@ -260,9 +260,11 @@ proposta no #6). Gastar dinheiro continua sendo decisão dele.
 5. **Tensores reais (C4): adiado.** C3 usa só dados sintéticos. Na C4, a opção
    preferida é recortar 1–2 camadas do pack no Mac e guardar no Drive dele; vai
    precisar dele para enviar, porque o pack não está num lugar público.
-6. **Código no Colab:** no notebook, por um *fine-grained token* só de leitura,
-   de um repositório, com expiração, guardado nos Secrets do Colab. Quem cria o
-   token é ele. No `run.sh`, por `git archive`, sem token.
+6. **Código no Colab:** o repositório é público no GitHub (conferido em 2026-12-22),
+   então o notebook busca o código com `git fetch` sem credencial. Só se o repo
+   voltar a ser privado entra um *fine-grained token* só de leitura, de um
+   repositório, com expiração, guardado nos Secrets do Colab, criado por ele. No
+   `run.sh`, por `git archive`, sem token.
 7. **Tier do CUDA:** julgado só contra o oráculo CPU (T0/T1/T2). Os hashes de
    identidade do Metal não se aplicam ao CUDA.
 8. **Onde fica o código:** crate próprio `engine/crates/cuda`, em vez de
