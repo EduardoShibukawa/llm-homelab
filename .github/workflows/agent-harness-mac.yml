@@ -1,32 +1,7 @@
-# agent-harness jobs on the owner's Mac (self-hosted runner, label llmh-gpu).
-#
-# The runner is registered to this repo only (a personal account cannot share
-# a runner between repos), so agent-harness jobs live here and check out
-# EduardoShibukawa/agent-harness (public, no token). One runner, one queue:
-# these jobs wait behind engine and bench jobs and never overlap them.
-#
-#   verify   hkit verify --diff --ratchet --layer all (built from the branch)
-#   doctor   hkit doctor
-#   dogfood  mix workshop.goal on a local model, in a throwaway worktree
-#
-# GPU rules (docs/ci-self-hosted-runner.md, CONTRIBUTING.md 2.4):
-# - verify/doctor wait for a free machine and hold /tmp/llmh-pack.lock.
-# - dogfood never starts a second LLM server. llm=local reuses a healthy serve
-#   on 127.0.0.1:8000; if none is up it waits for a free machine, starts one
-#   under the lock (serve.ts) and stops only that one. llm=orca uses the Ollama
-#   that Orca drives on 127.0.0.1:11434, only while no serve is running, holds
-#   the lock for the run and unloads the model at the end; the job never
-#   starts Ollama.
-#
-# Results: artifact ah-mac-<job>-<label>-<run id> (logs with $HOME as "~",
-# result.json; for dogfood also goal.json, worker_result.json and the patch,
-# which is printed to the log too, base64 between AH_PATCH_BEGIN/END), the job summary, and one
-# AH_MAC_RESULT {json} line in the log and as a job annotation, which a cloud
-# session can read through the check-run annotations API.
-#
-# Trigger (write access only): Actions > "agent-harness (Mac)" > Run workflow,
-# or the API call in intents/EXECUTOR.md. Only branches of agent-harness are
-# accepted (no SHAs, no pull/ refs), so code from forks never runs here.
+# agent-harness jobs (verify, doctor, dogfood) on the owner's Mac, on the
+# llmh-gpu runner, in the same queue and under the same GPU lock as the engine
+# jobs. Rules, trust boundary and what ends up public:
+# docs/ci-self-hosted-runner.md ("Jobs do agent-harness no mesmo runner").
 name: agent-harness (Mac)
 run-name: agent-harness ${{ inputs.job }} (${{ inputs.label }})
 
@@ -47,12 +22,6 @@ on:
         description: "Run label, used to find the run (letters, digits, . - _)"
         required: true
         default: manual
-      llm:
-        description: "dogfood: local = llm-homelab serve, orca = Orca's Ollama"
-        required: false
-        default: local
-        type: choice
-        options: [local, orca]
       model:
         description: "dogfood: model name on that server"
         required: false
@@ -73,11 +42,8 @@ on:
 permissions:
   contents: read
 
-# Runs with different labels queue on the single llmh-gpu runner; the same
-# label twice is kept in order, never cancelled.
-concurrency:
-  group: agent-harness-mac-${{ inputs.label }}
-  cancel-in-progress: false
+# No concurrency group: the single llmh-gpu runner takes one job at a time and
+# queues the rest (a group would keep only one pending run and cancel others).
 
 jobs:
   run:
@@ -88,7 +54,6 @@ jobs:
       AH_REF: ${{ inputs.ref }}
       AH_JOB: ${{ inputs.job }}
       AH_LABEL: ${{ inputs.label }}
-      AH_LLM: ${{ inputs.llm }}
       AH_MODEL_NAME: ${{ inputs.model }}
       AH_GOAL: ${{ inputs.goal }}
       AH_VERIFY: ${{ inputs.verify }}
@@ -107,13 +72,13 @@ jobs:
           if [ "$AH_JOB" = dogfood ] && [ -z "${AH_GOAL// }" ]; then echo "::error::dogfood needs a goal"; exit 1; fi
 
       - name: Checkout llm-homelab (machine state, serve)
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           path: llmh
           persist-credentials: false
 
       - name: Checkout agent-harness
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           repository: EduardoShibukawa/agent-harness
           ref: refs/heads/${{ inputs.ref }}
@@ -121,7 +86,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Toolchain on PATH (nothing is installed)
+      - name: Toolchain on PATH (no tool is installed)
         run: |
           for d in "$HOME/.cargo/bin" "$HOME/.bun/bin" "$HOME/.local/share/mise/shims" /opt/homebrew/bin; do
             [ -d "$d" ] && echo "$d" >> "$GITHUB_PATH"
@@ -130,7 +95,7 @@ jobs:
           echo "AH_OUT=$RUNNER_TEMP/ah-out" >> "$GITHUB_ENV"
 
       - name: Machine state (before)
-        if: inputs.job != 'dogfood' || inputs.llm == 'orca'
+        if: inputs.job != 'dogfood'
         run: llmh/.github/scripts/machine_state.sh pre
 
       - name: verify / doctor (under the GPU lock)
@@ -140,7 +105,7 @@ jobs:
 
       - name: LLM server for dogfood (reuse, never a second one)
         id: llm
-        if: inputs.job == 'dogfood' && inputs.llm == 'local'
+        if: inputs.job == 'dogfood'
         env:
           SERVE_PID: ${{ runner.temp }}/ah-serve.pid
           SERVE_LOG: ${{ runner.temp }}/ah-serve.log
@@ -156,24 +121,12 @@ jobs:
           (cd llmh && bun run scripts/serve.ts start)
           echo "started=true" >> "$GITHUB_OUTPUT"
 
-      - name: Ollama check for dogfood (Orca)
-        if: inputs.job == 'dogfood' && inputs.llm == 'orca'
-        run: |
-          curl -sf --max-time 3 http://127.0.0.1:11434/api/version >/dev/null \
-            || { echo "::error::Ollama is not up on 127.0.0.1:11434; this job never starts it"; exit 1; }
-
       - name: dogfood
         if: inputs.job == 'dogfood'
         working-directory: ah
-        run: |
-          export AH_MODEL="local/$AH_MODEL_NAME"
-          if [ "$AH_LLM" = orca ]; then
-            export CAVACO_LOCAL_BASE_URL=http://127.0.0.1:11434/v1
-            lockf -k "$PACK_LOCK" bun scripts/mac_runner_job.ts dogfood "$AH_OUT"
-          else
-            export CAVACO_LOCAL_BASE_URL=http://127.0.0.1:8000/v1
-            bun scripts/mac_runner_job.ts dogfood "$AH_OUT"
-          fi
+        env:
+          CAVACO_LOCAL_BASE_URL: http://127.0.0.1:8000/v1
+        run: AH_MODEL="local/$AH_MODEL_NAME" bun scripts/mac_runner_job.ts dogfood "$AH_OUT"
 
       - name: Stop the serve this job started
         if: always() && steps.llm.outputs.started == 'true'
@@ -184,12 +137,6 @@ jobs:
           mkdir -p "$AH_OUT"
           sed "s#$HOME#~#g" "$SERVE_LOG" > "$AH_OUT/serve.log" 2>/dev/null || true
           cd llmh && bun run scripts/serve.ts stop
-
-      - name: Unload the Ollama model
-        if: always() && inputs.job == 'dogfood' && inputs.llm == 'orca'
-        run: |
-          curl -s --max-time 30 http://127.0.0.1:11434/api/generate \
-            -d "{\"model\":\"$AH_MODEL_NAME\",\"keep_alive\":0}" >/dev/null || true
 
       - name: Machine state (after)
         if: always()
@@ -209,7 +156,7 @@ jobs:
 
       - name: Upload results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ah-mac-${{ inputs.job }}-${{ inputs.label }}-${{ github.run_id }}
           path: ${{ runner.temp }}/ah-out

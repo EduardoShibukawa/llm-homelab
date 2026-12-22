@@ -118,6 +118,7 @@ Actionable work breakdown, verification steps, and task prerequisites.
 Rigorous validation gates, peer review cycles, and factual verification records.
 
 #### PR Review Rubric
+- [../intents/README.md](../intents/README.md) — Fila de trabalho: INTENT, SPEC e DRAFT alinhados com o owner; só SPEC aprovada por ele roda (formato e executor no agent-harness).
 - [review/RUBRIC.md](review/RUBRIC.md) — Rubrica v2 da auditoria diária e da revisão de PR, com a referência de cada critério; registros por PR em `reviews/AAAA-MM-DD-pr-<n>.md`.
 
 #### Engine Plan Validation Cycles (Opus & Validators)

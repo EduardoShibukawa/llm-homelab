@@ -77,27 +77,39 @@ Os gates de identidade e paridade com o pack (`--ignored`) continuam locais.
 
 O runner é registrado só neste repo (conta pessoal não compartilha runner entre repos).
 Por isso o workflow `.github/workflows/agent-harness-mac.yml` ("agent-harness (Mac)") mora
-aqui e faz checkout do `agent-harness` (público, sem token). É a mesma fila: um job por vez
-no runner `llmh-gpu`, atrás dos jobs de engine e de bench.
+aqui e faz checkout do `agent-harness` (público). É a mesma fila: um job por vez no runner
+`llmh-gpu`, atrás dos jobs de engine e de bench. Este é o único lugar com estas regras; o
+workflow e o `intents/EXECUTOR.md` do agent-harness apontam para cá.
 
 - **Disparo:** só manual (`workflow_dispatch`), por quem tem escrita neste repo. Aceita só
-  nome de branch do `agent-harness` (nada de SHA ou `pull/...`), então código de fork não
-  roda no Mac.
+  nome de branch do `agent-harness`, conferido com `git ls-remote` (nada de SHA ou
+  `pull/...`), então código de fork não roda no Mac. Essa validação não protege contra quem
+  tem escrita, porque o dispatch roda o YAML do branch escolhido: a fronteira real é quem
+  tem escrita aqui e no agent-harness (o owner e as sessões de Claude).
+- **Token:** o checkout usa o `GITHUB_TOKEN` do run, só leitura (`contents: read`) e não
+  persistido (`persist-credentials: false`); o código do agent-harness não recebe token nem
+  secret.
+- **O que roda no Mac:** `cargo build` do `hkit` (baixa crates e roda `build.rs` das
+  dependências), `hkit verify`/`hkit doctor`, e no dogfood `mix deps.get` (baixa pacotes
+  Hex), `mix workshop.goal` e o verificador do goal, que rodam o código do branch e o que o
+  modelo escrever, como o usuário do runner, com acesso à home e a `127.0.0.1`. O job não
+  instala ferramenta (só acrescenta ao PATH o que já existe e roda o mise sem instalar);
+  como no workflow de engine, o `rustup` pode baixar o toolchain fixado no repo.
 - **verify / doctor:** espera o Mac livre (`machine_state.sh pre`) e roda sob o lock de GPU.
   O `hkit` é compilado do branch em `~/.cache/ah-mac-runner/target`.
-- **dogfood:** roda o `mix workshop.goal` num worktree descartável, com modelo
-  `local/<modelo>`. Com `llm=local`, usa o `serve` que já estiver saudável em
-  `127.0.0.1:8000`; se não houver, espera o Mac livre, sobe um sob o lock e derruba só esse.
-  Com `llm=orca`, usa o Ollama que o Orca usa em `127.0.0.1:11434`, só sem `serve` rodando,
-  segura o lock durante o job e descarrega o modelo no fim. **O job nunca sobe um segundo
-  servidor e nunca liga o Ollama.**
-- **Nada é instalado:** o job só acrescenta ao PATH o que já existe (`~/.cargo/bin`,
-  `~/.bun/bin`, shims do mise, Homebrew) e roda o mise sem instalar ferramenta faltando.
-  Exceção herdada do workflow de engine: o `rustup` pode baixar o toolchain fixado no repo.
+- **dogfood:** `mix workshop.goal` numa worktree descartável, com modelo `local/<modelo>` no
+  `serve` do llm-homelab. Se um `serve` saudável já responde em `127.0.0.1:8000`, o job usa
+  esse, sem pegar o lock (o lock é do `serve`), e divide o servidor com quem estiver usando,
+  inclusive o pi. Se não houver, espera o Mac livre, sobe um sob o lock e derruba só esse.
+  **O job nunca sobe um segundo servidor.**
 - **Resultado:** artefato `ah-mac-<job>-<label>-<run>` (logs com a home trocada por `~`,
-  `result.json`; no dogfood também `goal.json`, `worker_result.json` e `dogfood.patch`), o resumo do job e uma linha
-  `AH_MAC_RESULT {json}` no log e como aviso do job. No dogfood, o log traz também
-  `AH_WORKER_RESULT {json}` e o patch em base64 entre `AH_PATCH_BEGIN` e `AH_PATCH_END`. A
-  sessão na nuvem lê o aviso e o log pela API, porque não consegue baixar o zip do artefato.
-- O fluxo inteiro (quem dispara, quando, como a decisão fica no PR) está em
-  [`intents/EXECUTOR.md`](../intents/EXECUTOR.md).
+  `result.json`; no dogfood também `goal.json`, `worker_result.json` e `dogfood.patch`), o
+  resumo do job e uma linha `AH_MAC_RESULT {json}` no log e como aviso do job. No dogfood, o
+  log traz também `AH_WORKER_RESULT {json}` e o patch em base64 entre `AH_PATCH_BEGIN` e
+  `AH_PATCH_END`. A sessão na nuvem lê o aviso e o log pela API, porque não consegue baixar
+  o zip do artefato.
+- **Público:** o repo é público, então logs e artefatos de Actions são legíveis por qualquer
+  conta logada no GitHub. Só a home é trocada por `~`; o resto (incluindo a linha
+  `Machine name` que o runner grava) aparece como está.
+- **Ordem:** o workflow só pode ser disparado depois de estar no `main`, e o script que ele
+  chama (`scripts/mac_runner_job.ts`) precisa estar no branch do agent-harness escolhido.
