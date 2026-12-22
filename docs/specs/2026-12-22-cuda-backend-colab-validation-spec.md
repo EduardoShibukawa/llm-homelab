@@ -26,6 +26,11 @@ Commit lido: `0c340c2` (`main`, 2026-12-22). Esta spec é o plano de como e em q
 - Paridade bit a bit com os hashes de identidade do Metal (`idxk_spec_identity`, `idxj_verify_identity` etc.). Esses hashes são do Metal; o CUDA tem os próprios gates contra o oráculo CPU (§5.4).
 - Desempenho comparável ao M3 Max na T4. Na T4 os tempos são só informativos.
 - Rodar o Qwen4-35B-A3B inteiro na T4 grátis. Não cabe (§3.2).
+
+> **Superseded for the full model (owner, 2026-12-22):** running the whole Qwen4-35B-A3B on
+> the free T4 is now the goal of [LH-I002](../../intents/2026-12-22-qwen4-colab-t4/INTENT.md)
+> (low-bit experts, GPU expert cache, offload). This spec still covers the kernel and block
+> validation path.
 - Trocar o Metal como backend de produção no Mac.
 
 ## 2. Pesquisa: Colab grátis, termos e formas de disparar
@@ -233,6 +238,10 @@ neutra com um backend só.
 | **C1** | Fronteira comum (`BackendContext`, `BufferRegion`, `CompiledPlan`) e `gpu` sem `objc2` direto; `parity` sobe para `harness-io` | Gates Metal bit-idênticos (hashes de identidade iguais) | Mac | depois de C3 |
 | **C5** | Plano/replay com CUDA Graphs e decode E2E | E1, greedy, duas execuções bit-idênticas | GPU ≥ 24 GB | depende de gasto (§7) |
 | **C6** | `server` no Linux (`LLMH_BACKEND=cuda`) | `qwen4_text_smoke` | GPU ≥ 24 GB | depende de gasto (§7) |
+
+> **Superseded for C5/C6 (owner, 2026-12-22):** the "GPU ≥ 24 GB" plan for C5 and C6 is
+> replaced by [LH-I002](../../intents/2026-12-22-qwen4-colab-t4/INTENT.md), which brings the
+> full model and the decode E2E to the free T4; its SPECs own those steps.
 
 ## 7. Decisões (2026-12-22)
 

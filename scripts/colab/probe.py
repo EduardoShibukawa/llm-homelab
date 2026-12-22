@@ -215,6 +215,11 @@ def weight_source(repo, scratch=SCRATCH, sh=run, opener=urllib.request.urlopen, 
     os.makedirs(hf_dir)
     try:
         download(repo, "config.json", os.path.join(hf_dir, "config.json"), opener)
+        try:  # kept for byte_budget.py (DRAFT task 7); main() moves it out of the probe fields
+            with open(os.path.join(hf_dir, "config.json")) as handle:
+                out["config"] = json.load(handle)
+        except ValueError:
+            out["config"] = None
         size, seconds = download(repo, shard[0], os.path.join(hf_dir, os.path.basename(shard[0])), opener)
         out["shard"] = {"name": shard[0], "bytes": size, "download_s": round(seconds, 1)}
         out["download_mbs"] = round(size / seconds / 1e6, 1)
@@ -272,10 +277,12 @@ def main(job, torch_module=None):
     specs["disk"] = guarded("disk", lambda: disk_speed(os.path.join(SCRATCH, "disk.bin")), errors)
     log("probe: weight source")
     specs["weights"] = guarded("weights", lambda: weight_source(job.get("hf_repo") or HF_REPO), errors)
+    config = specs["weights"].pop("config", None) if specs["weights"] else None
     missing = missing_fields(specs)
     return {
         "ok": not missing and not errors,
         "probe": specs,
+        "config": config,
         "started_at": started,
         "missing": missing,
         "errors": errors,

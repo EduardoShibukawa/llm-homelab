@@ -1,0 +1,249 @@
+Summarize the document below for an engineer who has not read it, in five short paragraphs.
+
+---
+id: BENCH-2026-12-22-QWEN4-T4-REFS
+title: "Qwen4-35B-A3B on a free Colab T4: reference engines, published numbers and research"
+type: benchmark
+status: draft
+layer: "8. Benchmarks & Empirical Performance"
+updated: 2026-12-22
+---
+
+# Qwen4-35B-A3B on a free Colab T4: references and research
+
+Input for [LH-I002](../../intents/2026-12-22-qwen4-colab-t4/INTENT.md). Every number below
+is copied from the source linked next to it, read on 2026-12-22. Nothing here was measured
+by us; the first measurement on our own free T4 is [LH-I002-S01](../../intents/2026-12-22-qwen4-colab-t4/S01-measure-and-set-the-bar.spec.md).
+Lines marked **estimate** are our arithmetic, not a source.
+
+## 1. The box
+
+| Item | Value | Source |
+|---|---|---|
+| GPU | Tesla T4 (Turing, `sm_75`), 16 GB GDDR6, 320+ GB/s, 65 TFLOPS FP16 (tensor), 130 TOPS INT8, 260 TOPS INT4, 8.1 TFLOPS FP32, PCIe Gen3 x16, 70 W | [NVIDIA T4 page](https://www.nvidia.com/en-gb/data-center/tesla-t4) |
+| Usable VRAM | ~15 GB (ECC), no native bf16 | [CUDA spec §2.1](../specs/2026-12-22-cuda-backend-colab-validation-spec.md) |
+| Host RAM | "standard system memory profile" on the free tier; no number published. The CUDA spec cites ~12 GB. | [Colab FAQ](https://research.google.com/colaboratory/faq.html) |
+| Disk | Not published | [Colab FAQ](https://research.google.com/colaboratory/faq.html) |
+| Session | at most 12 h, idle timeout, limits not published and variable | [Colab FAQ](https://research.google.com/colaboratory/faq.html) |
+
+Consequence: RAM, disk, PCIe and download throughput are unknown on our account. S01
+measures them before any design choice depends on them.
+
+## 2. The model
+
+From the [Hugging Face release post](https://raw.githubusercontent.com/huggingface/blog/main/qwen4.md):
+~35B main parameters, ~3.8B active per token, plus ~20.5B parameters in the per-layer n-gram
+embedding (PLE / "engram"); 40 layers in a 4-layer pattern (3 Gated DeltaNet, 1 Qwen Sparse
+Attention); 256 routed experts, top-8 plus one shared expert; hidden size 2048 with four
+residual streams; 1M context; MTP drafter; Apache-2.0; BF16 and FP8 checkpoints released.
+
+From our own Mac measurements ([2026-12-20 report](2026-12-20-qwen4-hf-p0-p2.md) §5): with the
+q4/g64 pack, a decode step reads ~3.05 GB of dense trunk plus ~0.58 GB of routed experts
+(top-8 × 40 layers), ~1.8 GB of experts at verify width 4; the monolithic pack is 21.6 GB and
+the PLE sidecar 12.8 GB (CPU mmap, 0.1–0.2 ms per step).
+
+From the [Unsloth GGUF page](https://unsloth.ai/docs/models/qwen4-35b-a3b): the engram alone is
+41.0 GB in BF16, 21.8 GB in Q8_0, 15.4 GB in Q5_1, 11.5 GB in IQ4_NL; whole downloads with an
+IQ4_NL engram go from 21.3 GB (UD-IQ1_S) through 23.4 (UD-IQ2_XXS), 26.6 (UD-IQ2_M),
+28.7 (UD-IQ3_XXS) to 35.2 GB (UD-Q4_K_M). So the main weights (without the engram) are about
+12 GB at ~2 bits and about 24 GB at ~4 bits (**estimate**: download minus 11.5 GB).
+
+## 3. Reference engines and their published numbers
+
+### 3.1 On a T4
+
+| Engine, setup | Prefill | Decode | Source |
+|---|---|---|---|
+| llama.cpp, Qwen4-35B-A3B UD-IQ3_XXS, T4 **High-RAM (~51 GB RAM)**, `cpu-moe` + 8.7 GB GPU expert cache, engram on CPU (mmap, lazy), MTP draft 2, q8_0 KV, FA on, 128K ctx | 273 tok/s (short turn); 190–275 (72–77K ctx) | 41.96 tok/s (1024-token synthetic, solo); 41.5–43.8 (~3K ctx); 29.2–33.5 (72–77K ctx); VRAM 14.2/15.0 GiB | [FakhriF/qwen4-35b-colab-t4-optimized](https://github.com/FakhriF/qwen4-35b-colab-t4-optimized) |
+| llama.cpp, Llama 2 7B Q4_0 (3.6 GB of weights), T4 | pp512 1219 (no FA), 1310 (FA) | tg128 46.4 (no FA), 44.0 (FA) | [llama.cpp discussion #15013](https://github.com/ggml-org/llama.cpp/discussions/15013) |
+| llama.cpp b11699, Gemma 4 E2B, T4 | not reported | Q4_0 93.6, Q4_K_M 84.1, Q8_0 64.3, BF16 40.0 tok/s | [AWS builder article](https://builder.aws.com/content/3LN86FouUu7Hk2R7IjgUQoLyJzM/performance-vs-quality-gemma-4-e2b-quantization-on-an-nvidia-l4-and-a-tesla-t4) |
+| Mixtral-8x7B offloading (LRU expert cache + speculative expert loading, HQQ 4-bit attention, 2-bit experts), free Colab T4 | — | 2.09 tok/s (naive offload 0.66) | [Eliseev & Mazur, arXiv 2312.17238](https://arxiv.org/html/2312.17238v1), Table 2 |
+
+The only published Qwen4-on-T4 number needs ~51 GB of host RAM, which the free profile does
+not have (that README itself warns against the 12 GB option). No published number exists for
+Qwen4 on the free T4. S01 measures llama.cpp there; that run, not the table above, is the bar.
+
+**Estimate.** llama.cpp's 46.4 tok/s on 3.6 GB per token means ~167 GB/s, about 52% of the
+T4's 320 GB/s. Our decode step reads ~3.4 GB if the trunk stays q4/q8 and the experts drop to
+~2.5 bits (3.05 + 0.58 × 2.5/4.5). At 52% of peak that is ~49 tok/s; at 70% ~66 tok/s; the
+bandwidth ceiling is ~94 tok/s. MTP raised decode 1.7–2.3× on the Mac
+([2026-12-20 report](2026-12-20-qwen4-hf-p0-p2.md) §1), so the room above llama.cpp is real
+but has to be measured.
+
+### 3.2 Strata (the owner's first target)
+
+Strata is a C++/CUDA engine (MIT) built for large MoE models on small GPUs; the repo already
+uses it as a reference ([analysis](../reference/strata-analysis.md)). Its README lists the
+NVIDIA RTX 20 series among supported cards and ships three Qwen4-35B-A3B packs: Compact
+11.49 GB (12 GiB card), Balanced 22.64 GB (24 GiB), Ultra 28.08 GB (32 GiB); "every pack
+starts on a 6 GiB graphics card or a Mac with 16 GiB"
+([README](https://raw.githubusercontent.com/Niko1221/Strata/main/README.md)). Its community
+benchmarks have no T4 row; the Qwen4 rows on 16 GB cards
+([COMMUNITY_BENCHMARKS](https://raw.githubusercontent.com/Niko1221/Strata/main/docs/COMMUNITY_BENCHMARKS.md)):
+
+| Card, host RAM | Quant | Prefill | Decode |
+|---|---|---|---|
+| Radeon VII 16 GB, 126 GiB | UD-IQ3_XXS, native-experts pack | 478.9 tok/s (4K), 515.1 (16K) | 49.9 tok/s short chat |
+| RX 9070 XT 16 GB, 31.6 GB | UD-IQ3_XXS + BF16 MTP sidecar | 2,268 tok/s median at 30K | 142–146 tok/s |
+| RX 6900 XT 16 GB, 64 GB | Q6_K derivative | 2,105.5 (4K) | 103.8 chat |
+
+Turing rows exist for other models: 2× TITAN RTX 24 GB (`sm_75`), Flash-Next IQ3_S, 70.9 tok/s
+decode and 868.9 tok/s prefill at 4K. How Strata gets there (from its docs, via our
+analysis): expert tiers GPU/RAM/file with an adaptive expert cache, misses computed on the
+CPU, the PLE table on SSD with direct 4 KiB reads overlapped with layer 0, prefill in large
+chunks with the next layer's experts streamed over PCIe, and MTP plus prompt-lookup drafts
+chosen by a cost model. Every row above had far more host RAM than the free Colab, so S01
+measures Strata on the free T4 itself.
+
+### 3.3 Other GPUs (for scale, not for gates)
+
+| Engine, setup | Prefill | Decode | Source |
+|---|---|---|---|
+| llama.cpp, UD-Q3_K_XL, RTX 4060 Ti 16 GB, `n-cpu-moe 25`, 1.5 GB expert cache, MTP 2 | ~650 tok/s | ~46 tok/s at 48K ctx, ~42 at 86K | [HF discussion #43](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/discussions/43) |
+| llama.cpp, UD-Q4_K_XL, RTX 5090 | — | 174.9 tok/s; 224.0 with MTP depth 1 | [Unsloth](https://unsloth.ai/docs/models/qwen4-35b-a3b) |
+| llama.cpp expert cache (`--moe-cache-mib`), 16 GB VRAM | — | 127 tok/s with the cache, 70 without | [Unsloth](https://unsloth.ai/docs/models/qwen4-35b-a3b) |
+| vLLM, BF16, MTP 2, one H200 141 GB | ~90 ms TTFT | ~330 tok/s single request | [HF release post](https://raw.githubusercontent.com/huggingface/blog/main/qwen4.md) |
+| SGLang, same setup | ~80 ms TTFT | ~260 tok/s single request | [HF release post](https://raw.githubusercontent.com/huggingface/blog/main/qwen4.md) |
+| Our engine, Metal, q4 pack, M3 Max | ~690 tok/s (471 tokens) | 65.8 AR; 137.6 MTP3 adaptive; 150.8 with lookup draft | [2026-12-20 report](2026-12-20-qwen4-hf-p0-p2.md) |
+
+vLLM and SGLang do not fit Qwen4 into 15 GB (no BF16/FP8 fit, no expert offload in the
+published recipes), and FlashAttention-2 does not support Turing: "Ampere, Ada, or Hopper
+GPUs", with a separate `flash-attention-turing` project for a core subset
+([flash-attention README](https://github.com/dao-ailab/flash-attention)). On the free T4,
+llama.cpp is the engine to beat.
+
+### 3.4 How llama.cpp gets its T4 number
+
+From the sources above: weight-only low-bit GGUF quants (IQ2/IQ3 for experts); the engram
+kept off the GPU and read from mmap on demand (`-ot per_layer_token_embd=CPU`,
+`--lazy-mode on`); a GPU cache of hot experts with the rest on the CPU (`--moe-cache-mib`,
+`--n-cpu-moe`); MTP drafts; q8_0 KV; FlashAttention on; and CUDA Graphs for batch-1 decode,
+which removed per-kernel launch gaps (up to 1.2× on small models and fast GPUs;
+[NVIDIA blog](https://developer.nvidia.com/blog/optimizing-llama-cpp-ai-inference-with-cuda-graphs)).
+
+## 4. Research that maps to our problems
+
+| Problem in the engine | Paper (opened) | Claim | Condition | How it maps to the T4 |
+|---|---|---|---|---|
+| Model larger than VRAM | Eliseev & Mazur, "Fast Inference of MoE LMs with Offloading" ([arXiv 2312.17238](https://arxiv.org/html/2312.17238v1)) | LRU expert cache + loading next-layer experts early; 3.2× over naive offload on a Colab T4 | batch 1, PCIe-bound | expert residency policy; prefetch with the next layer's router on the current hidden state |
+| Same | Pre-gated MoE ([arXiv 2308.12066](https://arxiv.org/abs/2308.12066)) | a gate that picks the next block's experts hides the transfer; ~1.5× over on-demand | needs fine-tuning of the pre-gate | only the idea (predict one layer ahead); we do not retrain |
+| Same | Fiddler ([arXiv 2402.07033](https://arxiv.org/abs/2402.07033)) | run missing experts on the CPU instead of copying them; 1.26× single batch | strong host CPU | Colab has few vCPUs (S01 measures); likely loses to PCIe copy, test only if S01 says so |
+| Same | HOBBIT ([arXiv 2411.01433](https://www.arxiv.org/abs/2411.01433)) | load a low-precision copy of a cache-miss expert; up to 9.93× over offloading systems | built on llama.cpp, edge devices | mixed precision: hot experts higher-bit in VRAM, cold experts low-bit |
+| Same | Survey of MoE inference ([arXiv 2412.14219](https://arxiv.org/pdf/2412.14219)) | taxonomy: offloading, prefetching, caching (LRU/LFU/mixed precision), CPU assist, quantization | — | checklist of options; also AdapMoE, EdgeMoE, ProMoE, MoE-Infinity, SiDA |
+| How low expert weights can go | MoQE ([arXiv 2310.02410](https://arxiv.org/html/2310.02410v1)) | expert weights hold to 3-bit without training (−0.3 BLEU) and lose 1.8 BLEU at 2-bit PTQ; dense FFN collapses at 3-bit | a 5.3B MT model, not an LLM | experts lower than the trunk; keep the trunk at 4/8 bits |
+| Low-bit weight quality | AWQ ([arXiv 2306.00978](https://arxiv.org/abs/2306.00978)) | protect ~1% salient channels via activation-aware scaling; 4-bit at >3× FP16 speed | calibration data | scaling before quantizing experts |
+| Same, below 3 bits | AQLM ([arXiv 2401.06118](https://arxiv.org/abs/2401.06118)) | additive quantization, Pareto-optimal below 3 bits, GPU kernels match FP16 speed | codebook lookup cost | candidate if plain 2-bit loses too much quality |
+| Disk-resident weights (engram) | LLM in a flash ([arXiv 2312.11514](https://arxiv.org/abs/2312.11514)) | windowing + row-column bundling; 20–25× over naive GPU loading for models twice the DRAM | flash storage, sparse access | engram rows read from disk with large contiguous reads and a reuse window |
+| Attention IO | FlashAttention ([arXiv 2205.14135](https://arxiv.org/abs/2205.14135)) | IO-aware tiling, exact; up to 3× on GPT-2 | — | tiled QSA prefill kernel written for `sm_75` (FA2 does not support Turing) |
+| Linear attention layers | Gated DeltaNet ([arXiv 2412.06464](https://arxiv.org/abs/2412.06464), ICLR 2025) | gating + delta rule; hardware-efficient parallel training algorithm | — | 30 of 40 layers; chunked prefill for GDN, fixed-size state in decode |
+| KV memory | PagedAttention ([arXiv 2309.06180](https://arxiv.org/abs/2309.06180), SOSP 2023) | paged KV, 2–4× serving throughput | concurrency | later, if we serve more than one slot on the T4 |
+| Same | KIVI ([arXiv 2402.02750](https://arxiv.org/abs/2402.02750)) | 2-bit KV (per-channel K, per-token V), 2.6× less peak memory | — | only 10 QSA layers keep KV; matters at long context |
+| Decode passes | Speculative decoding ([arXiv 2211.17192](https://arxiv.org/abs/2211.17192), ICML 2023) | 2–3× with the same output distribution | good draft acceptance | MTP already in the engine; on the T4, verify width raises the experts read per pass, so depth is a measured trade-off |
+
+## 5. What this means for LH-I002
+
+1. The free T4 can hold Qwen4 only if the experts drop to ~2–3 bits, or part of them live
+   in host RAM with a GPU cache, and the engram stays on disk. Which one wins depends on host
+   RAM, PCIe and disk numbers nobody has published for the free tier: S01 measures them.
+2. The bar is Strata (first, by the owner's choice) and llama.cpp, both measured by us on
+   the same free T4 with the same prompts; then the T4 ceiling (bandwidth for decode, FP16
+   tensor-core throughput for prefill). Speed only counts at equal or better quality.
+3. The levers, in the order the sources suggest: weights that fit (expert bits, residency
+   policy), CUDA Graphs for the decode step, MTP depth tuned for the T4, engram reads from
+   disk, then prefill kernels on the FP16/INT8 tensor cores with a tiled attention for `sm_75`.
+
+
+---
+id: REF-ANTI-SLOP
+type: research
+status: active
+layer: "Layer 10 - Research, Explorations & Tooling References"
+updated: 2026-12-10
+---
+
+# Anti-Slop Engineering Discipline & Systems Architecture References
+
+Authoritative engineering references and architectural principles to prevent AI-generated complexity ("slop"), shallow abstractions, and performance regressions in our native Apple Silicon LLM inference engine (Rust/Zig + Metal/MSL).
+
+---
+
+## 1. Anti-Slop & Systems Discipline
+
+### TigerStyle (TigerBeetle Systems Guild)
+- **Explicit Limits Everywhere**: Every dynamic dimension must have a hard compile-time or startup bound (`MAX_BATCH_SIZE`, `MAX_SEQ_LEN`, bounded ring buffers). Unbounded dynamic collections (`Vec::new()`, resizing buffers, heap-allocated maps) are strictly forbidden in hot paths.
+- **Aggressive Assertions on Invariants**: Document and verify all assumptions at runtime (`assert!`, `debug_assert!`). Crash immediately upon invariant violation rather than allowing silent memory corruption or numerical drift:
+  ```rust
+  debug_assert!(kv_len < MAX_SEQ_LEN, "KV cache overflow: {kv_len} >= {MAX_SEQ_LEN}");
+  debug_assert_eq!(dim % 32, 0, "Dimension must align with Metal simdgroup width");
+  ```
+- **Zero Hidden Allocations**: All weights, intermediate activations, KV caches, and scratchpads are preallocated during engine initialization. Per-token forward passes must perform zero allocations (`malloc`, `free`, `realloc`, hidden cloning, string formatting).
+- **Pairing Allocation & Deallocation**: Every allocation must have an explicit, symmetrical deallocation or statically verified lifetime scope (e.g., arena lifetimes, RAII guards, or explicit free pairing):
+  ```zig
+  // Arena scratchpad discipline: reset offset per token without heap round-trips
+  scratch_arena.reset(.retain_capacity);
+  ```
+- **Simplicity Over Cleverness**: Prefer flat structs, static dispatch, and linear control flow over deeply nested trait hierarchies, macro DSLs, and speculative extensibility hooks.
+
+### A Philosophy of Software Design (John Ousterhout)
+- **Deep Modules**: Strive for modules that present a minimal, ergonomic interface while hiding massive implementation complexity. For example, an opaque `EngineContext` or `KVCache` interface exposes simple `step(token) -> Token` or `append(layer, k, v)` methods, entirely concealing Metal encoders, buffer ring offsets, and residency sets.
+- **Eliminate Shallow Wrapper Slop**: Reject "pass-through" structs, single-method trait indirection, and trivial adapter classes that merely forward arguments. Every abstraction layer must pull its cognitive weight.
+- **Define Errors Out of Existence**: Structure APIs and internal state representations such that error conditions are impossible to represent, rather than littering every inner function with boilerplate error branching.
+
+### Parse, Don't Validate (Alexis King)
+- **Type-Safe Domain Boundaries**: Ingest untrusted input at API boundaries (`SPEC-001` HTTP JSON payloads, CLI arguments) and parse immediately into validated algebraic types:
+  ```rust
+  pub enum SamplingConfig {
+      Greedy,
+      Stochastic { temperature: PositiveF32, top_p: UnitInterval, top_k: NonZeroU32 },
+  }
+  ```
+- **Infallible Inner Core**: Once data passes the boundary, downstream tensor engines, samplers, and Metal dispatchers operate solely on valid domain types—eliminating defensive assertions, fallback unwraps, and boolean flag proliferation in performance-critical code.
+
+---
+
+## 2. Inference Engine & GPU Architecture References
+
+### Making Deep Learning Go Brrrr (Horace He)
+- **Execution Regimes**:
+  - *Compute-Bound*: Arithmetic intensity (FLOPs/byte) is high enough to saturate GPU ALUs (e.g., prompt prefill at large batch sizes).
+  - *Memory-Bandwidth-Bound*: Arithmetic intensity is low; throughput is throttled by memory bus transfer speed (e.g., single-batch autoregressive decode, reading 35B model weights per token).
+  - *Overhead-Bound*: Execution is dominated by CPU driver encode latency, kernel launch overhead, or OS thread scheduling.
+- **Apple Silicon Decode Reality**: Single-stream decode on M3 Max (300–400 GB/s unified memory) is fundamentally bandwidth-bound. Any CPU-side driver overhead, excessive command buffer commits, or synchronization blocks will push the engine into the overhead-bound regime, severely degrading tok/s.
+
+### llama.cpp (Metal Backend) & Apple MLX
+- **Quantized GEMV Kernels**: Matrix-vector operations read block-quantized weights (Q4_0, Q4_K, Q8_0) directly into GPU simdgroups, dequantizing on-the-fly in registers to maximize memory bus saturation.
+- **Aggressive Kernel Fusion**: Combine sequential memory-bandwidth-bound operations (e.g., RMSNorm + QKV projection + RoPE; SwiGLU activation + elementwise scaling) into single fused MSL kernels to avoid intermediate round-trips to VRAM.
+- **Unified Memory Architecture (UMA) Zero-Copy**: Leverage `MTLStorageModeShared` with `memmap2`. Weights mapped from disk are directly accessible by both CPU and Metal GPU without host-to-device PCIe copies or duplicate buffer allocations.
+
+### vLLM & PagedAttention (Kwon et al.)
+- **Paged KV Management**: Allocate KV caches in fixed-size physical blocks (e.g., 16 or 32 tokens) rather than contiguous memory chunks, preventing memory fragmentation and out-of-memory stalls.
+- **Prefix-Cache Isolation & Virtual Mapping**: Map logical sequence positions to physical block IDs through a block table. Enables zero-copy prompt sharing across concurrent streams, clean prefix cache reuse, and trivial rollbacks for speculative decoding.
+
+---
+
+## 3. Rust & Metal Best Practices
+
+### Rust API Guidelines & The Rustonomicon
+- **Minimal, Audited `unsafe` Surface**: Encapsulate all raw FFI pointers and Objective-C runtimes (`objc2-metal`, `objc2-foundation`) behind safe, sound interfaces. Every `unsafe` block must state clear preconditions via explicit `// SAFETY:` invariant annotations.
+- **Sound `Send`/`Sync` Engine Threading**: Objective-C objects like `Retained<MTLCommandQueue>` must be isolated on a dedicated OS worker thread or wrapped in sound synchronization abstractions, avoiding raw pointer leaking across Tokio async task boundaries:
+  ```rust
+  // Confine non-Send/Sync Metal handles to a dedicated engine thread
+  pub struct MetalWorkerHandle {
+      tx: tokio::sync::mpsc::Sender<StepCommand>,
+  }
+  ```
+- **Enforced Usage with `#[must_use]`**: Tag all command tokens, allocation receipts, and `Result` types with `#[must_use]` so callers cannot inadvertently discard GPU synchronization status or buffer ownership.
+
+### Apple Metal Best Practices Guide
+- **Explicit Resource Residency**: Pre-register model weights and persistent activation heaps using `useResource:usage:` or Metal Heaps (`MTLHeap`). Avoid creating or releasing `MTLBuffer` instances inside the decode loop.
+- **Command Buffer Batching**: Encode all layers of a transformer forward pass into a single `MTLCommandBuffer` per token. Minimize encoder switches and avoid splitting passes across multiple separate command buffers.
+- **Zero CPU-GPU Synchronization Stalls**: Never call `waitUntilCompleted()` synchronously in the decode loop. Employ double-buffering or triple-buffering rings for output logits/tokens and register asynchronous completion callbacks (`addCompletedHandler:`) to overlap CPU sampling with GPU forward execution.
+
+---
+
+## 4. Anti-Slop Checklist for Agents & Reviewers (Opus 5.5)
+
+Before submitting or approving code changes, verify against this strict quality rubric:
+
+| Dimension | Audit Question | Gate Criteria |
+|---|---|---|

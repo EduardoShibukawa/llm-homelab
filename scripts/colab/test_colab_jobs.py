@@ -39,6 +39,8 @@ def fake_opener(files):
     def opener(url):
         if "/api/models/" in url:
             return FakeResponse(json.dumps(tree).encode())
+        if url.endswith("/config.json"):
+            return FakeResponse(json.dumps({"hidden_size": 2048, "rope_scaling": None}).encode())
         name = url.rsplit("/resolve/main/", 1)[1]
         size = dict(files).get(name, 64)
         return FakeResponse(b"\0" * min(size, 4096))
@@ -105,6 +107,7 @@ class ProbeTest(unittest.TestCase):
         self.assertEqual(out["shard"]["name"], "model-00001-of-00002.safetensors")
         self.assertEqual(out["hf2pack"]["out_bytes"], 1000)
         self.assertTrue(any("hf2pack" in " ".join(c) and "--quant" in c for c in calls))
+        self.assertEqual(out.pop("config")["hidden_size"], 2048)
         self.assertEqual(common.missing_fields(out), [])
 
     def test_main_reports_missing_and_errors(self):
@@ -127,6 +130,23 @@ class ProbeTest(unittest.TestCase):
         self.assertIn("weights", result["missing"])
         self.assertIn("gated repo", result["errors"]["weights"])
         json.dumps(result)  # the result must be JSON
+
+
+class PromptsTest(unittest.TestCase):
+    def test_manifest_matches_the_prompt_files(self):
+        import hashlib
+
+        folder = os.path.join(os.path.dirname(os.path.abspath(__file__)), "prompts")
+        with open(os.path.join(folder, "manifest.json")) as handle:
+            manifest = json.load(handle)
+        self.assertEqual(set(manifest["prompts"]), {"code_edit_512", "code_edit_4096", "prose_512", "prose_4096"})
+        for name, entry in manifest["prompts"].items():
+            with open(os.path.join(folder, entry["file"]), "rb") as handle:
+                data = handle.read()
+            self.assertEqual(hashlib.sha256(data).hexdigest(), entry["sha256"], name)
+            self.assertEqual(len(data.decode()), entry["chars"], name)
+            # at least ~3.5 characters per wanted token, so the text never runs short
+            self.assertGreaterEqual(entry["chars"], 3.5 * entry["min_tokens"], name)
 
 
 class ColabJobTest(unittest.TestCase):
