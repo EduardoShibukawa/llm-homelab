@@ -149,6 +149,24 @@ impl PendingAdmission {
             .as_ref()
             .is_none_or(|job| self.prefilled >= job.request.prompt_ids.len())
     }
+
+    /// Prompt tokens still to prefill (0 once the job was taken).
+    fn remaining(&self) -> usize {
+        self.job
+            .as_ref()
+            .map_or(0, |job| job.request.prompt_ids.len())
+            .saturating_sub(self.prefilled)
+    }
+}
+
+/// SRPT admission (E3): index of the pending admission with the fewest prompt
+/// tokens left to prefill. Ties keep arrival order; an empty queue gives 0.
+fn srpt_pending_index(pending: &VecDeque<PendingAdmission>) -> usize {
+    pending
+        .iter()
+        .enumerate()
+        .min_by_key(|(_, p)| p.remaining())
+        .map_or(0, |(i, _)| i)
 }
 
 /// Result of advancing one chunk of a [`PendingAdmission`].
@@ -990,10 +1008,7 @@ pub(crate) fn run_batch_wave(
                     break;
                 }
                 let chunk_t0 = Instant::now();
-                let best = pending.iter().enumerate().min_by_key(|(_, p)| {
-                    let len = p.job.as_ref().map(|j| j.request.prompt_ids.len()).unwrap_or(0);
-                    len.saturating_sub(p.prefilled)
-                }).map(|(i,_)| i).unwrap_or(0);
+                let best = srpt_pending_index(&pending);
                 let outcome = {
                     let p = pending.get_mut(best).expect("non-empty");
                     advance_pending_admission(engine, p, budget, prefix_cache)
@@ -1130,10 +1145,7 @@ pub(crate) fn run_batch_wave(
         if let Some(sched) = scheduler.as_mut() {
             if sched.on_decode_step() && !pending.is_empty() {
                 let chunk_t0 = Instant::now();
-                let best = pending.iter().enumerate().min_by_key(|(_, p)| {
-                    let len = p.job.as_ref().map(|j| j.request.prompt_ids.len()).unwrap_or(0);
-                    len.saturating_sub(p.prefilled)
-                }).map(|(i,_)| i).unwrap_or(0);
+                let best = srpt_pending_index(&pending);
                 let outcome = {
                     let p = pending.get_mut(best).expect("non-empty");
                     advance_pending_admission(engine, p, budget, prefix_cache)
@@ -1202,6 +1214,10 @@ pub(crate) fn run_batch_wave(
     );
     crate::metrics::RuntimeMetrics::global().set_slots(0, max_slots as u64, max_slots as u64);
 }
+
+#[cfg(test)]
+#[path = "batch_rt_admission_tests.rs"]
+mod admission_tests;
 
 #[cfg(test)]
 mod tests {

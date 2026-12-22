@@ -140,6 +140,23 @@ pub(crate) struct PrefixCache {
 }
 
 impl PrefixCache {
+    /// Test-only cache: 4 slots, 1 MiB, no disk tier, the given policy.
+    #[cfg(test)]
+    pub(crate) fn for_test(policy: PrefixCachePolicy) -> Self {
+        Self {
+            slots: Vec::new(),
+            max_slots: 4,
+            max_bytes: 1024 * 1024,
+            watermark_bytes: 0,
+            total_bytes: 0,
+            clock: 0,
+            policy,
+            radix: RadixPrefixIndex::new(1024 * 1024),
+            disk_tier: None,
+            disk_index: Vec::new(),
+        }
+    }
+
     pub(crate) fn from_env() -> Self {
         let max_slots = std::env::var("LLMH_PREFIX_CACHE_SLOTS")
             .ok()
