@@ -7,6 +7,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context as _, Result, bail};
 use axum::extract::State;
+use axum::http::HeaderMap;
 use axum::response::sse::{Event, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -37,6 +38,7 @@ pub(crate) mod batch_rt;
 pub mod detok;
 pub mod engine_thread;
 pub mod metrics;
+pub mod session_metrics;
 pub(crate) mod prefix_cache;
 pub mod prefix_disk_tier;
 pub mod radix_cache;
@@ -370,6 +372,10 @@ async fn health(State(state): State<AppState>) -> Json<HealthResponse> {
 
 async fn metrics_handler() -> Json<metrics::MetricsSnapshot> {
     Json(metrics::MetricsRegistry::global().snapshot())
+}
+
+async fn metrics_sessions_handler() -> Json<session_metrics::SessionMetricsSnapshot> {
+    Json(session_metrics::SessionMetricsRegistry::global().snapshot())
 }
 
 /// Whitelisted `LLMH_*` environment variables exposed by `GET /config`.
@@ -800,10 +806,22 @@ fn extract_json_content(raw: &str) -> Option<String> {
 
 async fn chat_completions(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Json(mut request): Json<ChatCompletionRequest>,
 ) -> Response {
     let metrics = metrics::MetricsRegistry::global();
     metrics.record_request();
+    let session_id = headers
+        .get("x-llmh-session")
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned)
+        .unwrap_or_else(|| {
+            static ANON: AtomicU64 = AtomicU64::new(1);
+            format!("anon-{}", ANON.fetch_add(1, Ordering::Relaxed))
+        });
+    let request_started = std::time::Instant::now();
     let image_urls = extract_image_urls(&mut request);
     let mut vision_input: Option<VisionInput> = None;
     let mut vision_counts: Vec<usize> = Vec::new();
@@ -912,6 +930,8 @@ async fn chat_completions(
     sampler.seed = request.seed;
 
     let model = request.model.clone().unwrap_or_else(|| state.model.clone());
+    let is_stream = request.stream;
+    session_metrics::SessionMetricsRegistry::global().start_request(&session_id, &model, is_stream);
     let meta = ResponseMeta::new(model);
     let include_usage = request
         .stream_options
@@ -963,6 +983,11 @@ async fn chat_completions(
             };
             let msg = error.to_string();
             metrics.record_err(&msg);
+            session_metrics::SessionMetricsRegistry::global().finish_error(
+                &session_id,
+                &msg,
+                request_started.elapsed().as_secs_f64() * 1000.0,
+            );
             return error_response(status, msg, error_type);
         }
     };
@@ -972,9 +997,17 @@ async fn chat_completions(
         let mut content_ids = Vec::new();
         let mut reasoning_content = String::new();
         let mut logprob_entries: Vec<Value> = Vec::new();
+        let mut first_token_seen = false;
+        let sess_reg = session_metrics::SessionMetricsRegistry::global();
         while let Some(event) = receiver.recv().await {
             match event {
                 EngineEvent::Token(token) => {
+                    if !first_token_seen {
+                        first_token_seen = true;
+                        sess_reg.record_first_token(&session_id, request_started.elapsed().as_secs_f64() * 1000.0);
+                    } else {
+                        sess_reg.record_token(&session_id);
+                    }
                     if logprobs_requested
                         && let Some(logprob) = token.logprob.as_ref()
                         && let Ok(entry) = serde_json::to_value(logprob)
@@ -995,6 +1028,7 @@ async fn chat_completions(
                             Err(error) => {
                                 let msg = format!("failed to parse assistant tool calls: {error}");
                                 metrics.record_err(&msg);
+                                sess_reg.finish_error(&session_id, &msg, request_started.elapsed().as_secs_f64() * 1000.0);
                                 return error_response(
                                     axum::http::StatusCode::INTERNAL_SERVER_ERROR,
                                     msg,
@@ -1014,7 +1048,20 @@ async fn chat_completions(
                         usage_details_requested,
                         splitter.reasoning_tokens(),
                     );
+                    let finish_reason = if !tool_calls.is_empty() {
+                        TOOL_CALLS_FINISH_REASON
+                    } else {
+                        output.finish_reason.as_str()
+                    };
                     metrics.record_ok();
+                    sess_reg.finish_request(
+                        &session_id,
+                        output.prompt_tokens,
+                        output.completion_tokens,
+                        output.cached_tokens,
+                        finish_reason,
+                        request_started.elapsed().as_secs_f64() * 1000.0,
+                    );
                     return Json(non_stream_chunk(
                         &meta,
                         content,
@@ -1028,6 +1075,7 @@ async fn chat_completions(
                 }
                 EngineEvent::Error(message) => {
                     metrics.record_err(&message);
+                    sess_reg.finish_error(&session_id, &message, request_started.elapsed().as_secs_f64() * 1000.0);
                     return error_response(
                         axum::http::StatusCode::INTERNAL_SERVER_ERROR,
                         message,
@@ -1038,6 +1086,7 @@ async fn chat_completions(
         }
         let msg = "engine thread ended without a completion response";
         metrics.record_err(msg);
+        sess_reg.finish_error(&session_id, msg, request_started.elapsed().as_secs_f64() * 1000.0);
         return error_response(
             axum::http::StatusCode::INTERNAL_SERVER_ERROR,
             msg,
@@ -1063,9 +1112,17 @@ async fn chat_completions(
             chunk(&meta, json!({"role": "assistant"}), None).to_string()
         ));
         let mut terminated = false;
+        let mut first_token_seen = false;
+        let sess_reg = session_metrics::SessionMetricsRegistry::global();
         while let Some(event) = receiver.recv().await {
             match event {
                 EngineEvent::Token(token) => {
+                    if !first_token_seen {
+                        first_token_seen = true;
+                        sess_reg.record_first_token(&session_id, request_started.elapsed().as_secs_f64() * 1000.0);
+                    } else {
+                        sess_reg.record_token(&session_id);
+                    }
                     let logprob_entry = if logprobs_requested {
                         token
                             .logprob
@@ -1134,11 +1191,20 @@ async fn chat_completions(
                     }
                     yield Ok(Event::default().data("[DONE]"));
                     metrics.record_ok();
+                    sess_reg.finish_request(
+                        &session_id,
+                        output.prompt_tokens,
+                        output.completion_tokens,
+                        output.cached_tokens,
+                        finish_reason,
+                        request_started.elapsed().as_secs_f64() * 1000.0,
+                    );
                     terminated = true;
                     break;
                 }
                 EngineEvent::Error(message) => {
                     metrics.record_err(&message);
+                    sess_reg.finish_error(&session_id, &message, request_started.elapsed().as_secs_f64() * 1000.0);
                     yield Ok(Event::default().data(json!({
                         "error": {"message": message, "type": "server_error"}
                     }).to_string()));
@@ -1151,6 +1217,7 @@ async fn chat_completions(
         if !terminated {
             let msg = "engine thread ended without a completion response";
             metrics.record_err(msg);
+            sess_reg.finish_error(&session_id, msg, request_started.elapsed().as_secs_f64() * 1000.0);
             yield Ok(Event::default().data(json!({
                 "error": {
                     "message": msg,
@@ -1185,6 +1252,7 @@ pub fn app_with_config(
     Ok(Router::new()
         .route("/health", get(health))
         .route("/metrics", get(metrics_handler))
+        .route("/metrics/sessions", get(metrics_sessions_handler))
         .route("/config", get(config_handler))
         .route("/v1/models", get(models))
         .route("/v1/chat/completions", post(chat_completions))

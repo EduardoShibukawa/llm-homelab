@@ -58,10 +58,12 @@ pub struct MetricsRegistry {
     requests_ok: AtomicU64,
     requests_err: AtomicU64,
     gpu_oom_errors: AtomicU64,
-    /// `(wall_instant, cpu_time_s)` of the previous snapshot, for `cpu_percent`.
-    prev_cpu: Mutex<Option<(Instant, f64)>>,
-    /// `(wall_instant, gpu_busy_ns)` of the previous snapshot, for `gpu_busy_pct`.
-    prev_gpu: Mutex<Option<(Instant, u64)>>,
+    /// `(wall_instant, cpu_time_s, last_pct)` of the previous snapshot, for `cpu_percent`.
+    /// The baseline advances only when a new delta is computed, so two concurrent
+    /// pollers don't steal each other's interval (logical race on the delta).
+    prev_cpu: Mutex<Option<(Instant, f64, Option<f64>)>>,
+    /// `(wall_instant, gpu_busy_ns, last_pct)` of the previous snapshot, for `gpu_busy_pct`.
+    prev_gpu: Mutex<Option<(Instant, u64, Option<f64>)>>,
 }
 
 impl Default for MetricsRegistry {
@@ -117,26 +119,45 @@ impl MetricsRegistry {
         let cpu_time_s = process_cpu_time_s();
         let cpu_percent = {
             let mut prev = self.prev_cpu.lock().unwrap_or_else(|e| e.into_inner());
-            let pct = prev
-                .map(|(wall, cpu)| {
+            let (pct, next) = match *prev {
+                Some((wall, cpu, last_pct)) => {
                     let wall_delta = now.duration_since(wall).as_secs_f64();
-                    let cpu_delta = cpu_time_s - cpu;
-                    (wall_delta > 0.0).then(|| (cpu_delta / wall_delta) * 100.0)
-                })
-                .flatten();
-            *prev = Some((now, cpu_time_s));
+                    // Avoid logical race when two pollers interleave: reuse the last
+                    // computed percent for sub-250ms samples instead of shrinking the
+                    // baseline window and stealing the next poller's delta. Always
+                    // compute the first real pct (last_pct == None) to establish baseline.
+                    if wall_delta < 0.25 && last_pct.is_some() {
+                        (last_pct, Some((wall, cpu, last_pct)))
+                    } else {
+                        let cpu_delta = cpu_time_s - cpu;
+                        let pct = (wall_delta > 0.0).then(|| (cpu_delta / wall_delta) * 100.0);
+                        (pct, Some((now, cpu_time_s, pct)))
+                    }
+                }
+                None => (None, Some((now, cpu_time_s, None))),
+            };
+            *prev = next;
             pct
         };
 
         let gpu_busy_ns = host_prof::gpu_busy_ns();
         let gpu_busy_pct = {
             let mut prev = self.prev_gpu.lock().unwrap_or_else(|e| e.into_inner());
-            let pct = prev.and_then(|(wall, ns)| {
-                let wall_delta = now.duration_since(wall).as_secs_f64();
-                let ns_delta = gpu_busy_ns.saturating_sub(ns) as f64;
-                (wall_delta > 0.0).then_some((ns_delta / (wall_delta * 1e9)) * 100.0)
-            });
-            *prev = Some((now, gpu_busy_ns));
+            let (pct, next) = match *prev {
+                Some((wall, ns, last_pct)) => {
+                    let wall_delta = now.duration_since(wall).as_secs_f64();
+                    // Same as cpu_percent: always compute the first real pct.
+                    if wall_delta < 0.25 && last_pct.is_some() {
+                        (last_pct, Some((wall, ns, last_pct)))
+                    } else {
+                        let ns_delta = gpu_busy_ns.saturating_sub(ns) as f64;
+                        let pct = (wall_delta > 0.0).then_some((ns_delta / (wall_delta * 1e9)) * 100.0);
+                        (pct, Some((now, gpu_busy_ns, pct)))
+                    }
+                }
+                None => (None, Some((now, gpu_busy_ns, None))),
+            };
+            *prev = next;
             pct
         };
 
