@@ -43,15 +43,31 @@ Not in the INTENT's original SPEC list; added from the S01 numbers (Q1).
 ## Scope
 
 In:
+0. **Gate tools used by every M2b SPEC** (this SPEC runs first, Q1):
+   - `scripts/ab_gate.py <summary.json> --sha <commit> [rules]` reads a `llmh bench`
+     summary and exits 0 only when every rule holds; it prints one line
+     `LLMH_AB_GATE {json}`. Rules: `--reps N` (each side has N reps), `--all-ok` (every run
+     is ok), `--max METRIC=V` / `--min METRIC=V` (bound on the median of side B, or of side
+     A when the run has no B), `--max-spread METRIC=PCT` (max minus min over the median of
+     that side's reps), `--no-worse METRIC` (B is not worse than A by more than the noise), `--max-delta METRIC=V`
+     (B minus A at most V), and `--baseline FILE` (compare side A of this run with side A of
+     a baseline run, such as `main`, instead of with side B).
+     **Noise** is the spread of side A's reps in the same run. A missing metric, a summary
+     of another commit or a bad rule is a failure, never a pass.
+   - An `engine pack gate (Mac GPU)` job (`workflow_dispatch`: branch, test target, test
+     filter, `LLMH_*` env) that runs one pack test with `--ignored` and the pack under the
+     GPU lock, and prints `LLMH_PACK_GATE {"sha":...,"test":...,"filter":...,"env":...}`.
 1. **Config sweep first, no code change:** A/B on the runner of `LLMH_BATCH_PREFILL_CHUNK`
    (0 = blocking, 256, 1024, 2048) and `LLMH_BATCH_ADMISSION_STRIDE` (1, 4) on batch8x8k,
    batch4x8k and session8k at cap 65536, 3 reps each. If a setting meets the targets with
    no regression, it becomes the preset and the code items below shrink.
 2. **Prefill metrics:** tokens per second per mode (blocking, interleaved), decode steps
-   lost to prefill, and the first decoded token per slot in the wave summary (S01 gaps 3, 4).
+   lost to prefill, and the first decoded token per slot in the wave summary (S01 gaps 3, 4);
+   the bench records the wave's prefill rate as `batch.prefill_tok_s`.
 3. **Larger chunks when nobody decodes** (behind `LLMH_PREFILL_ADAPTIVE_CHUNK=1`): while no
    slot is decoding, pending prompts prefill in chunks of up to the full prompt; once a slot
-   decodes, chunks drop back to the size that keeps its step time under a target (Q2).
+   decodes, chunks drop back to the size that keeps the time between its tokens at or under
+   100 ms (Q2).
 4. **Batched prefill of several pending prompts** (behind `LLMH_PREFILL_MULTI=1`): one step
    prefills chunks of up to N pending prompts together, so the MoE experts see more tokens
    per weight read; needs a multi-sequence prefill entry in the engine (today the trunk
@@ -63,30 +79,163 @@ Out: KV memory (S02, S03); decode speed per slot; changes to the prefill kernels
 
 ## Done when
 
-- [ ] Item 1 done and its table in the S01 report's follow-up, with the decision.
-- [ ] Engine lib tests green on the Mac runner; 0 warnings; outputs of a prefilled prompt
-      byte-identical to the single-stream prefill (greedy) for each new path.
-- [ ] A/B 3x, same commit, flags off against on, on the runner:
-      - batch8x8k: wall median <= 80 s and spread <= 20%, or the gap to it explained with
-        the measured prefill rate; 8/8 ok;
-      - session8k at cap 65536: cold TTFT for 10K <= 8.5 s; warm TTFT and decode no worse
-        than noise;
-      - batch4x8k, batch8x2k, quality: no regression.
+- [ ] **AC-1** `ab_gate.py` passes a good summary and fails, naming the rule, on: a run not
+      ok, a missing rep, a missing metric, a bound crossed, a B worse than A beyond the
+      noise, a delta over the limit, a spread over the limit, a regression against a
+      baseline run, and a summary of another commit.
+- [ ] **AC-2** The wave summary and `/metrics` report prefill tokens per second per mode,
+      decode steps lost to prefill and the first decoded token per slot.
+- [ ] **AC-3** With several pending prompts, no prompt waits more than the bound for its
+      first token while shorter prompts keep arriving (fake engine).
+- [ ] **AC-4** The config sweep (item 1) is in the S01 report's follow-up: one row per
+      scenario and setting, 21 rows, each with its `run:<id>`, and the decision. Every listed
+      run passes `ab_gate.py --reps 3 --all-ok`.
+- [ ] **AC-5** Engine lib tests green on the Mac runner at the PR head, including the named
+      tests of the adaptive chunk and, if built, the multi-prompt prefill; 0 warnings.
+- [ ] **AC-6** batch8x8k, A/B 3x, flags off against on: 8 of 8 ok in every rep, p95 time
+      between tokens at most 100 ms while others prefill (Q2), and either
+      the wall median is at most 80 s with a spread of at most 20%, or the measured prefill
+      rate is at least 1,150 tok/s (the hardware floor, so the gap is the hardware).
+- [ ] **AC-7** session8k at cap 65536, A/B 3x: cold TTFT for 10K at most 8.5 s; warm TTFT
+      and decode no worse than the noise.
+- [ ] **AC-8** batch4x8k, batch8x2k and quality, A/B 3x: wall, aggregate tok/s and p95 time
+      between tokens no worse than the noise, p95 time between tokens at most 100 ms (Q2), and
+      quality passed not lower.
+- [ ] **BC-1** Boundary check, real GPU and pack: the greedy tokens of a prompt prefilled
+      through each new path (adaptive chunk; multi-prompt if built) equal the
+      single-stream prefill, byte for byte, in the pack gate job on the runner.
+
+## Verifier
+
+Run from the repo root in bash, on the PR head. Every command must exit 0. A missing run id,
+a run of another commit, a skipped or missing named test, or an AC with no named test that
+ran is a failure. Run ids are recorded in the PR body as the variables used below; bench
+artifacts last 14 days, so the verifier runs within 14 days of the last bench. This SPEC
+builds `scripts/ab_gate.py` and the `engine pack gate (Mac GPU)` job (slices 1 and 2).
+
+```sh
+head=$(git rev-parse HEAD)
+t=$(mktemp -d)
+# ran <log> <test>...: each named Rust or unittest test ran and passed
+ran() { f=$1; shift; for n in "$@"; do
+  grep -Eq "^test (.*::)?$n \.\.\. ok\$|^$n \(.*\) \.\.\. ok\$" "$f" || return 1; done; }
+# job <run id> <workflow name>: the run succeeded; prints the path of its private log
+job() { d=$(mktemp -d); gh run view "$1" --json conclusion,workflowName \
+  -q "select(.conclusion==\"success\" and .workflowName==\"$2\") | \"ok\"" | grep -qx ok || return 1
+  gh run view "$1" --log > "$d/log" && echo "$d/log"; }
+# lib <run id> <test>...: `engine (Mac GPU)` passed on the PR head, ran the named tests, no warning
+lib() { r=$1; shift; l=$(job "$r" "engine (Mac GPU)") || return 1
+  gh run view "$r" --json headSha -q .headSha | grep -qx "$head" || return 1
+  ! grep -q 'warning: ' "$l" || return 1; ran "$l" "$@"; }
+# summary <run id>: download a llmh bench run; prints the path of its summary.json
+summary() { job "$1" "llmh bench (Mac GPU)" >/dev/null || return 1; d=$(mktemp -d)
+  gh run download "$1" -D "$d" >/dev/null || return 1; find "$d" -name summary.json | head -1; }
+# ab <run id> <rules>: a llmh bench run of this commit passes ab_gate.py
+ab() { f=$(summary "$1") || return 1; shift
+  python3 scripts/ab_gate.py "$f" --sha "$head" "$@"; }
+# ab_main <run id> <rules>: a run of an ancestor of this commit (a baseline of `main`)
+ab_main() { f=$(summary "$1") || return 1; shift
+  s=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["git_sha"])' "$f")
+  git merge-base --is-ancestor "$s" "$head" || return 1
+  python3 scripts/ab_gate.py "$f" --sha "$s" "$@"; }
+# pack <run id> <test> <env>: the pack gate ran this test with this env on this commit
+pack() { l=$(job "$1" "engine pack gate (Mac GPU)") || return 1
+  grep -q "LLMH_PACK_GATE {\"sha\":\"$head\",\"test\":\"[a-z0-9_]*\",\"filter\":\"$2\",\"env\":\"$3\"}" "$l" \
+    && ran "$l" "$2"; }
+# AC-1
+TMPDIR=$t python3 -m unittest -v scripts/test_ab_gate.py > "$t/u.log" 2>&1 || exit 1
+ran "$t/u.log" test_passes_good_summary test_fails_run_not_ok test_fails_missing_rep \
+  test_fails_missing_metric test_fails_bound test_fails_worse_than_noise test_fails_delta \
+  test_fails_spread test_fails_against_baseline test_fails_other_commit || exit 1
+# AC-2 AC-3
+(cd engine && TMPDIR=$t cargo test --release -p server --lib) > "$t/s.log" 2>&1 || exit 1
+ran "$t/s.log" wave_summary_reports_prefill_rate_per_mode wave_summary_reports_lost_decode_steps \
+  wave_summary_reports_first_token_per_slot pending_order_bounds_first_token_wait || exit 1
+# AC-4: the sweep runs measured `main` before the code changes
+f=docs/benchmarks/2026-12-22-m2b-s01-baseline.md
+[ "$(grep -c '^| sweep |.*run:[0-9]\+' "$f")" -ge 21 ] || exit 1
+for r in $(grep '^| sweep |' "$f" | grep -o 'run:[0-9]\+' | cut -d: -f2); do
+  ab_main "$r" --reps 3 --all-ok || exit 1; done
+grep -q '^Sweep decision: ' "$f" || exit 1
+# AC-5
+lib "$RUN_LIB" adaptive_chunk_grows_while_no_slot_decodes adaptive_chunk_bounds_step_time || exit 1
+# AC-6
+ab "$RUN_AB_8X8K" --reps 3 --all-ok --min batch.successes=8 --max batch.errors=0 \
+  --max batch.tpot_p95_ms=100 \
+  && { ab "$RUN_AB_8X8K" --max batch.batch_wall_s=80 --max-spread batch.batch_wall_s=20 \
+       || ab "$RUN_AB_8X8K" --min batch.prefill_tok_s=1150; } || exit 1
+# AC-7
+ab "$RUN_AB_S8K" --reps 3 --all-ok --max session.summary.cold_t1_ttft_s=8.5 \
+  --no-worse session.summary.warm_ttft_s_median --no-worse session.summary.decode_tok_s_median \
+  || exit 1
+# AC-8
+for r in "$RUN_AB_4X8K" "$RUN_AB_8X2K"; do
+  ab "$r" --reps 3 --all-ok --no-worse batch.batch_wall_s --no-worse batch.tpot_p95_ms \
+    --no-worse batch.agg_tok_s --max batch.tpot_p95_ms=100 || exit 1; done
+ab "$RUN_AB_QUALITY" --reps 3 --all-ok --no-worse quality.passed || exit 1
+# BC-1: one pack gate run per new path, with its flag on
+pack "$RUN_GATE_ADAPTIVE" prefill_identity_adaptive_chunk LLMH_PREFILL_ADAPTIVE_CHUNK=1 || exit 1
+[ -z "${RUN_GATE_MULTI:-}" ] \
+  || pack "$RUN_GATE_MULTI" prefill_identity_multi_prompt LLMH_PREFILL_MULTI=1 || exit 1
+```
 
 ## Gates
 
 | Gate | Command or job | Where | Passes when |
 |---|---|---|---|
-| Config sweep | `llmh bench (Mac GPU)` with `--env-a`/`--env-b` per setting | mac | table recorded |
-| Prefill identity | pack test: greedy tokens of a prefilled prompt equal the single-stream ones | mac | byte-identical |
-| Lib tests | `engine (Mac GPU)` | mac | all pass |
-| A/B | `llmh bench (Mac GPU)`, 3 reps per scenario | mac | rules above |
+| AC verifier | block above | cloud | every command exits 0 |
+| Gate tools | `python3 -m unittest -v scripts/test_ab_gate.py` (`bench-scripts` CI) | cloud | AC-1 tests pass |
+| Config sweep | `llmh bench (Mac GPU)` with `--env-a`/`--env-b` per setting | mac | AC-4 |
+| Prefill identity | `engine pack gate (Mac GPU)`, one run per new path | mac | BC-1 |
+| Lib tests | `engine (Mac GPU)` | mac | AC-5 |
+| A/B | `llmh bench (Mac GPU)`, 3 reps per scenario | mac | AC-6 to AC-8 |
 
 ## Decision (A/B)
 
 Take the simplest change that meets the targets: a preset change from item 1 if it is
 enough; otherwise the adaptive chunk; the batched multi-prompt prefill only if the others
 fall short.
+
+## Dependencies and order
+
+Front matter: depends_on: LH-I001-S01; needs_mac: true; priority: 1.
+
+- **S01** (`running`, report in #20) gives the scenarios, the bench job and the targets.
+- **Order (Q1):** this SPEC runs before S02. S02 does not list it in `depends_on`, so S02
+  can start once this one is approved and started; the owner approves this one first.
+- **Gate tools for S02, S03 and S04:** item 0 (`ab_gate.py`, the pack gate job) is slice 1
+  and 2 of this SPEC; their verifiers call it, so it reaches `main` before their A/B.
+- **Runner:** one GPU job at a time on the Mac; the sweep (21 runs) and the A/B queue there
+  with S02's work and the qwen4 front, and M2b decides conflicts (`docs/INTENT.md`).
+- **CUDA front:** item 4 touches the trunk engine's prefill plan in `engine/crates/gpu`,
+  never `engine/crates/cuda`.
+
+## Size and risk
+
+- Risk class: **high (engine prefill path and a new runner workflow; behind flags)**.
+- 9 slices, the largest about 280 diff lines (limit 300, tests included). A slice that grows
+  past 300 is split, not squeezed.
+
+Touch files:
+
+- `scripts/ab_gate.py`
+- `scripts/test_ab_gate.py`
+- `.github/workflows/bench-scripts.yml`
+- `.github/workflows/engine-pack-gate.yml`
+- `scripts/bench_ab.py`
+- `scripts/bench_coding_agent.py`
+- `engine/crates/server/src/batch_rt.rs`
+- `engine/crates/server/src/metrics.rs`
+- `engine/crates/gpu/src/metal_engine/prefill_api.rs`
+- `engine/crates/gpu/src/prefill/pipeline.rs`
+- `engine/crates/gpu/tests/batch_engine_smoke.rs`
+- `scripts/serve.ts` (preset, only if item 1 changes it)
+- `docs/benchmarks/2026-12-22-m2b-s01-baseline.md`
+- `intents/2026-12-22-m2b-prod-readiness/INTENT.md` (decision line only)
+- `intents/2026-12-22-m2b-prod-readiness/S05-concurrent-prefill.spec.md` (state and closing commit only)
+
+What was left out on purpose: no new bench scenario, no new prefill kernel, no change to the
+decode path.
 
 ## Risks and rollback
 
@@ -98,8 +247,10 @@ fall short.
 
 ## Questions for the owner
 
-| # | Question | Blocking | Answer |
-|---|---|---|---|
-| Q1 | Should this SPEC go before S02 (it is what makes 8x8k and cold starts slow), or after it? | yes | Yes: S05 runs before S02 (owner, 2026-12-22, "Ok para tudo" in the project chat, 16:29 UTC, to the list of questions; the order this SPEC recommends) |
-| Q2 | How much may an already running session slow down while others prefill: time between tokens up to 100 ms, or another bound? | yes | Yes: time between tokens of a running session up to 100 ms while others prefill (owner, 2026-12-22, "Ok para tudo" in the project chat, 16:29 UTC, to the list of questions; the bound proposed in the question) |
-| Q3 | With several sessions starting together, is it more important that each gets its first token soon, or that the whole batch finishes first? | no | — |
+The owner answered Q1 and Q2 on 2026-12-22. Q3 was not in that list and is still open; the pre-check fails until it has an owner answer with evidence.
+
+| # | Question | Options | Recommendation | Answer | Evidence | Incorporated in |
+|---|---|---|---|---|---|---|
+| Q1 | Should this SPEC go before S02 (it is what makes 8x8k and cold starts slow), or after it? | (a) before S02; (b) after S02 | (a): prefill is 98% of the 8x8k wave, so it moves the most targets first | Yes: S05 runs before S02 | chat:cmsg_01UxSukBWj4nVfUtqr2oC2zEQ92mcGpnDp6PbEkCxHS3ZP, "Ok para tudo" (2026-12-22 16:29 UTC, reply to the numbered list in chat:cmsg_01UxSukBWj4nVfUtqr2oC2zEW8zeg1wHKAan6wW3okGe39, item 2; the order this SPEC recommends) | Dependencies and order |
+| Q2 | How much may an already running session slow down while others prefill: time between tokens up to 100 ms, or another bound? | (a) up to 100 ms; (b) another bound the owner names | (a) | Yes: time between tokens of a running session up to 100 ms while others prefill | chat:cmsg_01UxSukBWj4nVfUtqr2oC2zEQ92mcGpnDp6PbEkCxHS3ZP, "Ok para tudo" (2026-12-22 16:29 UTC, reply to the numbered list in chat:cmsg_01UxSukBWj4nVfUtqr2oC2zEW8zeg1wHKAan6wW3okGe39, item 7; the bound proposed in the question) | Scope 3, AC-6, AC-8 |
+| Q3 | Non-blocking. With several sessions starting together, is it more important that each gets its first token soon, or that the whole batch finishes first? | (a) each gets its first token within a bounded wait; (b) the whole batch finishes first (shortest-first, as today) | (a): an agent client waits on its first token, and the confirmed targets have TTFT rows | — | Not shown to the owner yet: it was not in the list answered on 2026-12-22 | — (Scope 5 and AC-3 are written for (a)) |

@@ -31,17 +31,31 @@ This SPEC runs that final check, writes the session limit the budget enforces, a
 ## Scope
 
 In:
-1. **Final A/B on the runner**, `main` before S02 against `main` with the promoted flags,
-   3 reps: `pi-real3` (gate), `pi-real8` (stretch), session8k and session32k at cap 65536,
+1. **Final A/B on the runner**, on `main` after S02, S03 and S05: side A with their flags
+   off (the behavior before them), side B with the promoted flags, 3 reps: `pi-real3` (gate), `pi-real8` (stretch), session8k and session32k at cap 65536,
    batch8x8k, batch4x8k, batch8x2k, long44k, long44kx2, quality. Each row against the
-   confirmed target table.
+   confirmed target table, which this SPEC writes as bench rules:
+
+   | Scenario | Target (side B) | `ab_gate.py` rules |
+   |---|---|---|
+   | session8k at cap 65536 | decode 96 tok/s; cold TTFT for 10K 8.5 s; warm TTFT 1 s | `--min session.summary.decode_tok_s_median=96 --max session.summary.cold_t1_ttft_s=8.5 --max session.summary.warm_ttft_s_median=1` |
+   | `pi-real3` | 40 tok/s per session; no stream error; no 400 under the cap; swap stable; pressure normal | `--min sessions.summary.decode_tok_s_median=40 --max sessions.summary.stream_errors=0 --max sessions.summary.http_400_under_cap=0 --max swap_delta_mb=0 --max metrics.peak.memory_pressure_level=1` |
+   | `pi-real8` (stretch, Q2) | 150 tok/s in total | `--min sessions.summary.agg_tok_s=150` |
+   | batch8x8k | wall 80 s, spread up to 20%; 8 of 8 ok | `--max batch.batch_wall_s=80 --max-spread batch.batch_wall_s=20 --min batch.successes=8` |
+   | long44k | TTFT 49 s | `--max batch.ttft_admit_p95_ms=49000` |
+   | session32k, batch4x8k, batch8x2k, long44kx2, quality | no errors; no metric worse than side A beyond the noise | `--max batch.errors=0` (batch rows), `--no-worse` on each metric of the row |
 2. **AGENTS.md gates** on the runner: session 8192 and 32768 and quality (through
    `bench_ab.py`); 20-task coding run (`bench/run_llmh.py`, Q1); greenfield web with local
    vision (`scripts/greenfield_visual.py`, Q1); cold TTFT micro A/B (`scripts/ab_ttft.py`);
    `/metrics` telemetry checked against the bench (requests, admissions, memory ledger).
+   The 20-task run, the greenfield run, the TTFT micro A/B and the telemetry check run in one
+   new runner job, `llmh agent gates (Mac GPU)`, which prints
+   `LLMH_AGENT_GATE {"gate":...,"sha":...,"passed":...}` per gate, and
+   `LLMH_AGENT_GATE_SERVE preset=production fake=false` when it starts the real `serve`.
 3. **The session limit:** how many `pi-real` sessions at 64K run without swap growth, and
    the budget setting that enforces it (new sessions wait in the queue instead of pushing
-   the machine into swap). Written in the INTENT and in `docs/`.
+   the machine into swap). Written in the INTENT and in `docs/`. The bench records the
+   sessions that waited as `metrics.final_admission.queued_total`.
 4. **Production preset:** `scripts/serve.ts` and the `bench_ab.py` base preset get the
    promoted flags; one source for the preset if the review of #14 still asks for it.
 5. **Report and decision:** `docs/benchmarks/` report with every row, the INTENT's criteria
@@ -51,39 +65,176 @@ Out: new engine features; any change that has not passed its own SPEC.
 
 ## Done when
 
-- [ ] Every row of item 1 meets the confirmed target, or the gap is written with the
-      measured reason (hardware limit with its arithmetic, or a follow-up SPEC).
-- [ ] Every AGENTS.md gate in item 2 green on the runner.
-- [ ] Session limit measured, enforced by the budget, and written down.
-- [ ] Production preset updated; `pi` with the preset gets no 400 under the cap, no OOM
-      and no stream error over the `pi-real3` run.
-- [ ] INTENT LH-I001 criteria checked; M2b marked done or its gap recorded.
+- [ ] **AC-1** Every scenario of item 1 has a row `| final | <scenario> | run:<id> | met |`
+      or `| final | <scenario> | run:<id> | gap: <reason> |` in the report. A `met` row
+      passes the rules of its scenario in the table above. A `gap` row names a hardware limit
+      with its arithmetic (`gap: hardware: ...`) or a follow-up SPEC (`gap: follow-up
+      LH-Innn-Snn`); `pi-real8` is the only row that may miss without one of those (Q2).
+- [ ] **AC-2** `llmh agent gates (Mac GPU)` passes at the PR head for the 20-task run, the
+      greenfield run, the TTFT micro A/B and the telemetry check.
+- [ ] **AC-3** The session limit is enforced by the budget: with one more session than the
+      limit, new sessions queue (fake engine, and on the runner) and swap does not grow;
+      the limit is written as `Session limit: <N> sessions at 64K` in the INTENT and in the
+      report.
+- [ ] **AC-4** `scripts/serve.ts` and the `bench_ab.py` base preset carry the promoted
+      flags; `pi-real3` with the base preset alone has no 400 under the cap, no OOM and no
+      stream error.
+- [ ] **AC-5** Engine lib tests green on the Mac runner at the PR head; 0 warnings.
+- [ ] **AC-6** The INTENT's criteria are checked and it carries `M2b decision: ready` or
+      `M2b decision: gap`, with the report link.
+- [ ] **BC-1** Boundary check, real model and agent: the 20-task coding run of AC-2 drives
+      the real `serve` with the production preset on the runner, not a fake server.
+
+## Verifier
+
+Run from the repo root in bash, on the PR head. Every command must exit 0. A missing run id,
+a run of another commit, a skipped or missing named test, or an AC with no named test that
+ran is a failure. Run ids are recorded in the PR body as the variables used below; bench
+artifacts last 14 days, so the verifier runs within 14 days of the last bench. The tools
+`scripts/ab_gate.py` and the `engine pack gate (Mac GPU)` job come from S05 (slices 1 and 2).
+
+```sh
+head=$(git rev-parse HEAD)
+t=$(mktemp -d)
+# ran <log> <test>...: each named Rust or unittest test ran and passed
+ran() { f=$1; shift; for n in "$@"; do
+  grep -Eq "^test (.*::)?$n \.\.\. ok\$|^$n \(.*\) \.\.\. ok\$" "$f" || return 1; done; }
+# job <run id> <workflow name>: the run succeeded; prints the path of its private log
+job() { d=$(mktemp -d); gh run view "$1" --json conclusion,workflowName \
+  -q "select(.conclusion==\"success\" and .workflowName==\"$2\") | \"ok\"" | grep -qx ok || return 1
+  gh run view "$1" --log > "$d/log" && echo "$d/log"; }
+# lib <run id> <test>...: `engine (Mac GPU)` passed on the PR head, ran the named tests, no warning
+lib() { r=$1; shift; l=$(job "$r" "engine (Mac GPU)") || return 1
+  gh run view "$r" --json headSha -q .headSha | grep -qx "$head" || return 1
+  ! grep -q 'warning: ' "$l" || return 1; ran "$l" "$@"; }
+# summary <run id>: download a llmh bench run; prints the path of its summary.json
+summary() { job "$1" "llmh bench (Mac GPU)" >/dev/null || return 1; d=$(mktemp -d)
+  gh run download "$1" -D "$d" >/dev/null || return 1; find "$d" -name summary.json | head -1; }
+# ab <run id> <rules>: a llmh bench run of this commit passes ab_gate.py
+ab() { f=$(summary "$1") || return 1; shift
+  python3 scripts/ab_gate.py "$f" --sha "$head" "$@"; }
+# ab_main <run id> <rules>: a run of an ancestor of this commit (a baseline of `main`)
+ab_main() { f=$(summary "$1") || return 1; shift
+  s=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["git_sha"])' "$f")
+  git merge-base --is-ancestor "$s" "$head" || return 1
+  python3 scripts/ab_gate.py "$f" --sha "$s" "$@"; }
+# pack <run id> <test> <env>: the pack gate ran this test with this env on this commit
+pack() { l=$(job "$1" "engine pack gate (Mac GPU)") || return 1
+  grep -q "LLMH_PACK_GATE {\"sha\":\"$head\",\"test\":\"[a-z0-9_]*\",\"filter\":\"$2\",\"env\":\"$3\"}" "$l" \
+    && ran "$l" "$2"; }
+rep=$(ls docs/benchmarks/*-m2b-s04-final.md) || exit 1
+intent=intents/2026-12-22-m2b-prod-readiness/INTENT.md
+# AC-1: rules per scenario, as in the Scope table
+declare -A R=(
+  [session8k]="--min session.summary.decode_tok_s_median=96 --max session.summary.cold_t1_ttft_s=8.5 --max session.summary.warm_ttft_s_median=1"
+  [pi-real3]="--min sessions.summary.decode_tok_s_median=40 --max sessions.summary.stream_errors=0 --max sessions.summary.http_400_under_cap=0 --max swap_delta_mb=0 --max metrics.peak.memory_pressure_level=1"
+  [pi-real8]="--min sessions.summary.agg_tok_s=150"
+  [batch8x8k]="--max batch.batch_wall_s=80 --max-spread batch.batch_wall_s=20 --min batch.successes=8"
+  [long44k]="--max batch.ttft_admit_p95_ms=49000"
+  [session32k]="--no-worse session.summary.warm_ttft_s_median --no-worse session.summary.decode_tok_s_median"
+  [batch4x8k]="--max batch.errors=0 --no-worse batch.batch_wall_s --no-worse batch.agg_tok_s"
+  [batch8x2k]="--max batch.errors=0 --no-worse batch.batch_wall_s --no-worse batch.agg_tok_s"
+  [long44kx2]="--max batch.errors=0 --no-worse batch.ttft_admit_p95_ms"
+  [quality]="--no-worse quality.passed")
+for sc in "${!R[@]}"; do
+  row=$(grep "^| final | $sc | run:[0-9]* | " "$rep") || exit 1
+  r=$(echo "$row" | grep -o 'run:[0-9]*' | cut -d: -f2)
+  case $row in
+    *"| met |"*) ab "$r" --reps 3 --all-ok ${R[$sc]} || exit 1 ;;
+    *"| gap: hardware: "*|*"| gap: follow-up LH-I"[0-9][0-9][0-9]-S[0-9][0-9]*) ab "$r" --reps 3 || exit 1 ;;
+    *"| gap: "*) [ "$sc" = pi-real8 ] && ab "$r" --reps 3 || exit 1 ;;
+    *) exit 1 ;;
+  esac
+done
+# AC-2 BC-1: one dispatch per gate at the PR head
+for g in run_llmh greenfield ab_ttft telemetry; do
+  v=RUN_GATE_$(echo "$g" | tr a-z A-Z)
+  l=$(job "${!v}" "llmh agent gates (Mac GPU)") || exit 1
+  grep -q "LLMH_AGENT_GATE {\"gate\":\"$g\",\"sha\":\"$head\",\"passed\":true" "$l" || exit 1
+done
+grep -q 'LLMH_AGENT_GATE_SERVE preset=production fake=false' "$(job "$RUN_GATE_RUN_LLMH" "llmh agent gates (Mac GPU)")" || exit 1
+# AC-3 AC-4
+(cd engine && TMPDIR=$t cargo test --release -p server --lib) > "$t/s.log" 2>&1 || exit 1
+ran "$t/s.log" session_limit_queues_new_sessions || exit 1
+ab "$RUN_LIMIT" --reps 3 --all-ok --max swap_delta_mb=0 --min metrics.final_admission.queued_total=1 || exit 1
+grep -Eq '^Session limit: [0-9]+ sessions at 64K' "$intent" || exit 1
+grep -Eq '^Session limit: [0-9]+ sessions at 64K' "$rep" || exit 1
+TMPDIR=$t python3 -m unittest -v scripts/test_bench_ab.py > "$t/u.log" 2>&1 || exit 1
+ran "$t/u.log" test_base_preset_has_promoted_flags || exit 1
+ab "$RUN_PRESET_PIREAL3" --reps 3 --all-ok --max sessions.summary.stream_errors=0 \
+  --max sessions.summary.http_400_under_cap=0 || exit 1
+# AC-5
+lib "$RUN_LIB" session_limit_queues_new_sessions || exit 1
+# AC-6
+grep -Eq '^M2b decision: (ready|gap)' "$intent" || exit 1
+grep -q "$(basename "$rep")" "$intent" || exit 1
+```
+
+`RUN_LIMIT` runs `pi-real8` with the limit set to fewer sessions; the report says which.
 
 ## Gates
 
 | Gate | Command or job | Where | Passes when |
 |---|---|---|---|
-| Final A/B | `llmh bench (Mac GPU)`, scenarios of item 1, 3 reps | mac | targets met or gaps explained |
-| AGENTS.md gates | item 2 commands, as runner jobs | mac | all green |
-| Lib tests | `engine (Mac GPU)` | mac | all pass |
+| AC verifier | block above | cloud | every command exits 0 |
+| Final A/B | `llmh bench (Mac GPU)`, scenarios of item 1, 3 reps | mac | AC-1 |
+| AGENTS.md gates | `llmh agent gates (Mac GPU)`, one dispatch per gate | mac | AC-2, BC-1 |
+| Session limit and preset | `llmh bench (Mac GPU)`, `pi-real8` over the limit and `pi-real3` with the base preset | mac | AC-3, AC-4 |
+| Lib tests | `engine (Mac GPU)` | mac | AC-5 |
 
 ## Decision (A/B)
 
 Ready when every gate passes and `pi-real3` meets its targets. If only the stretch
 (`pi-real8`) misses, M2b is ready with the documented limit of sessions.
 
+## Dependencies and order
+
+Front matter: depends_on: LH-I001-S02, LH-I001-S03, LH-I001-S05; needs_mac: true; priority: 1.
+
+- **S02, S03 and S05** must be `done`: this SPEC measures the flags they promoted.
+- **S05** slices 1 and 2 give `ab_gate.py` and the pack gate job.
+- **Q1** lets slice 1 version `bench/run_llmh.py`; the file is on the owner's Mac, so slice 1
+  runs there or the owner pushes it.
+- **Runner:** the final A/B is about 11 runs of 3 reps per side; it queues behind any other
+  GPU job (one at a time), and M2b decides conflicts with the qwen4 front.
+
+## Size and risk
+
+- Risk class: **high (a new runner workflow, the production preset and the session limit)**.
+- 7 slices, the largest about 280 diff lines (limit 300, tests included); slice 1 splits by
+  file if the versioned script passes 300 lines.
+
+Touch files:
+
+- `bench/run_llmh.py`
+- `bench/run_llmh/` (task files, names known once read on the Mac)
+- `.gitignore` (`!/bench/`, because the allowlist does not cover `bench/`)
+- `.github/workflows/llmh-agent-gates.yml`
+- `scripts/serve.ts`
+- `scripts/bench_ab.py`
+- `scripts/test_bench_ab.py`
+- `engine/crates/server/src/batch_rt.rs`
+- `docs/benchmarks/2026-12-XX-m2b-s04-final.md` (date of the run)
+- `intents/2026-12-22-m2b-prod-readiness/INTENT.md`
+- `intents/2026-12-22-m2b-prod-readiness/S04-ab-final-e-gates.spec.md` (state and closing commit only)
+
+What was left out on purpose: new engine features; any flag that has not passed its own SPEC.
+
 ## Risks and rollback
 
 - `bench/run_llmh.py` is not in the repo today (only `scripts/ab_ttft.py` and
-  `scripts/greenfield_visual.py` are), so the runner cannot run the 20-task gate until it
-  is versioned (Q1).
+  `scripts/greenfield_visual.py` are). Slice 1 versions it with its task files (Q1); its size
+  is known only once the file is read on the Mac, so slice 1 splits by file if it passes 300
+  lines.
 - The greenfield gate needs the local vision model on the Mac; the job checks for it and
   fails with a clear message when it is missing.
 - Rollback: the preset change is one commit; the flags stay switchable.
 
 ## Questions for the owner
 
-| # | Question | Blocking | Answer |
-|---|---|---|---|
-| Q1 | May `bench/run_llmh.py` and its task files be versioned so the runner can run the 20-task gate, or does that gate stay manual on your Mac? | yes | Yes: version `bench/run_llmh.py` and its task files so the runner runs the 20-task gate (owner, 2026-12-22, "Ok para tudo" in the project chat, 16:29 UTC, to the list of questions; yes/no question) |
-| Q2 | If `pi-real8` misses its targets but `pi-real3` meets them, is M2b ready with "3 sessions at 64K" as the documented limit? | yes | Yes: M2b is ready with "3 sessions at 64K" as the documented limit if only `pi-real8` misses (owner, 2026-12-22, "Ok para tudo" in the project chat, 16:29 UTC, to the list of questions; yes/no question) |
+The owner answered Q1 and Q2 on 2026-12-22. No question is open.
+
+| # | Question | Options | Recommendation | Answer | Evidence | Incorporated in |
+|---|---|---|---|---|---|---|
+| Q1 | May `bench/run_llmh.py` and its task files be versioned so the runner can run the 20-task gate, or does that gate stay manual on your Mac? | (a) version them, and the runner runs the gate; (b) the gate stays manual on the Mac | (a): the gate then runs with evidence and without the owner at the Mac | Yes: version `bench/run_llmh.py` and its task files so the runner runs the 20-task gate | chat:cmsg_01UxSukBWj4nVfUtqr2oC2zEQ92mcGpnDp6PbEkCxHS3ZP, "Ok para tudo" (2026-12-22 16:29 UTC, reply to the numbered list in chat:cmsg_01UxSukBWj4nVfUtqr2oC2zEW8zeg1wHKAan6wW3okGe39, item 8; yes/no question) | Scope 2, AC-2, DRAFT slice 1 |
+| Q2 | If `pi-real8` misses its targets but `pi-real3` meets them, is M2b ready with "3 sessions at 64K" as the documented limit? | (a) yes, ready with that documented limit; (b) no, M2b waits for `pi-real8` | (a) | Yes: M2b is ready with "3 sessions at 64K" as the documented limit if only `pi-real8` misses | chat:cmsg_01UxSukBWj4nVfUtqr2oC2zEQ92mcGpnDp6PbEkCxHS3ZP, "Ok para tudo" (2026-12-22 16:29 UTC, reply to the numbered list in chat:cmsg_01UxSukBWj4nVfUtqr2oC2zEW8zeg1wHKAan6wW3okGe39, item 9; yes/no question) | Decision (A/B), AC-1 |
