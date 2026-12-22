@@ -6,6 +6,7 @@ mid-stream structured error on every third request, which the bench must
 record as an error instead of an empty answer.
 """
 
+import importlib.util
 import json
 import subprocess
 import sys
@@ -22,6 +23,7 @@ BENCH_AB = ROOT / "scripts" / "bench_ab.py"
 class FakeServe(BaseHTTPRequestHandler):
     calls = 0
     lock = threading.Lock()
+    reject_all = False  # answer every chat request with a 503 before any stream
 
     def log_message(self, *args):  # keep the test output quiet
         pass
@@ -51,6 +53,9 @@ class FakeServe(BaseHTTPRequestHandler):
         with FakeServe.lock:
             FakeServe.calls += 1
             n = FakeServe.calls
+        if FakeServe.reject_all:
+            self._json({"error": {"code": "backpressure", "message": "fake"}}, 503)
+            return
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.end_headers()
@@ -71,6 +76,7 @@ class FakeServe(BaseHTTPRequestHandler):
 class BenchAbFakeServer(unittest.TestCase):
     def setUp(self):
         FakeServe.calls = 0
+        FakeServe.reject_all = False
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), FakeServe)
         self.port = self.server.server_address[1]
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
@@ -85,6 +91,30 @@ class BenchAbFakeServer(unittest.TestCase):
                              capture_output=True, text=True, timeout=60)
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertIn("batch8x8k", out.stdout)
+
+    def run_ab(self, tmp, scenario, reps="1"):
+        out = subprocess.run(
+            [sys.executable, str(BENCH_AB), "--scenario", scenario, "--label", "fake",
+             "--reps", reps, "--env-b", "", "--out-dir", tmp, "--port", str(self.port),
+             "--no-start", "--cooldown-s", "0", "--metrics-poll-s", "0.2"],
+            capture_output=True, text=True, timeout=300)
+        line = next((l for l in out.stdout.splitlines() if l.startswith("LLMH_BENCH_SUMMARY ")), None)
+        self.assertIsNotNone(line, out.stdout[-2000:] + out.stderr[-2000:])
+        return out, json.loads(line.split(" ", 1)[1])
+
+    def test_reps_alternate_the_order_of_a_and_b(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            _, summary = self.run_ab(tmp, "batch8x2k", reps="2")
+            order = [(r["rep"], r["side"]) for r in summary["runs"]]
+            self.assertEqual(order, [(1, "A"), (1, "B"), (2, "B"), (2, "A")])
+
+    def test_errors_before_the_stream_count_as_errors(self):
+        FakeServe.reject_all = True
+        with tempfile.TemporaryDirectory() as tmp:
+            _, summary = self.run_ab(tmp, "batch8x2k")
+            metrics = {m["metric"]: m for m in summary["metrics"]}
+            self.assertEqual(metrics["batch.errors"]["A"], 8)
+            self.assertEqual(metrics["batch.successes"]["A"], 0)
 
     def test_batch_run_against_fake_server_writes_summary_and_counts_errors(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -120,6 +150,25 @@ class BenchAbFakeServer(unittest.TestCase):
             metrics = {m["metric"]: m for m in json.loads(line.split(" ", 1)[1])["metrics"]}
             # Before the fix an error in the middle of the stream looked like an empty turn.
             self.assertGreater(metrics["session.summary.turn_errors"]["A"], 0)
+
+
+class ParseEnv(unittest.TestCase):
+    """parse_env is the input filter of the job on the Mac runner."""
+
+    @classmethod
+    def setUpClass(cls):
+        spec = importlib.util.spec_from_file_location("bench_ab", BENCH_AB)
+        cls.mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.mod)
+
+    def test_accepts_plain_llmh_values(self):
+        self.assertEqual(self.mod.parse_env("LLMH_A=1 LLMH_B=x,y"), {"LLMH_A": "1", "LLMH_B": "x,y"})
+
+    def test_refuses_other_keys_reserved_keys_and_shell_values(self):
+        for bad in ("PATH=x", "DYLD_INSERT_LIBRARIES=x", "LLMH_BIND=x", "LLMH_A=$(id)",
+                    "LLMH_A=a;b", "llmh_a=1"):
+            with self.subTest(bad=bad), self.assertRaises(SystemExit):
+                self.mod.parse_env(bad)
 
 
 if __name__ == "__main__":

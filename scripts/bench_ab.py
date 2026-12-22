@@ -248,7 +248,9 @@ def summarize(args, runs: list[dict], env_a: dict, env_b: dict | None) -> dict:
         "scenario": args.scenario,
         "label": args.label,
         "reps": args.reps,
-        "git_sha": os.environ.get("GITHUB_SHA") or git_sha(),
+        # The checked-out commit is the one measured. GITHUB_SHA is the commit the
+        # dispatch ran from (main), not the branch in the `ref` input.
+        "git_sha": git_sha(),
         "env_a": env_a,
         "env_b": env_b,
         "runs": [{k: r[k] for k in ("label", "side", "rep", "rc", "wall_s", "status", "error")}

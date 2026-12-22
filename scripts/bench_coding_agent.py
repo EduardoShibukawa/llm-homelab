@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import contextlib
 import json
 import math
 import os
@@ -549,7 +550,8 @@ def stream_chat(base: str, model: str, messages, max_tokens: int,
         # Structured 4xx/5xx before the stream starts (over-cap, backpressure).
         error = server_error_from_body(exc.read(), exc.code)
         resp = None
-    with (resp if resp is not None else _NullStream()) as resp:
+    # No body to stream when the request failed before streaming.
+    with (resp if resp is not None else contextlib.nullcontext(())) as resp:
         for raw in resp:
             line = raw.decode("utf-8", "replace").strip()
             if not line.startswith("data:"):
@@ -615,16 +617,6 @@ def stream_chat(base: str, model: str, messages, max_tokens: int,
         "delta_chunks": delta_count,
         "error": error,
     }
-
-
-class _NullStream:
-    """Empty context-managed iterable used when the request failed before streaming."""
-
-    def __enter__(self):
-        return iter(())
-
-    def __exit__(self, *exc):
-        return False
 
 
 def server_error_from_obj(err, status):
