@@ -98,6 +98,26 @@ na nuvem não consegue baixar o zip.
 
 Um workflow novo só pode ser disparado depois de estar no `main`.
 
+## Dogfood: worker local pelo runner (AH-I001)
+
+Uma fatia de SPEC pode ir para um worker com modelo local no Mac em vez de ser escrita na
+nuvem:
+
+1. A rodada monta o brief (`templates/worker_brief.md` do agent-harness): 1–2 arquivos, o
+   objetivo, e um verificador com um assert por critério de aceite.
+2. Dispara `agent-harness (Mac)` com `job=dogfood`, `llm=local` (o `serve` do llm-homelab),
+   `goal` = o brief, `verify` = o verificador, `ref` = o branch da SPEC.
+3. Lê o log do job pela API (`repos/.../actions/jobs/<id>/logs`): `AH_WORKER_RESULT {json}`
+   (schema `worker_result/1`) e o patch em base64 entre `AH_PATCH_BEGIN` e `AH_PATCH_END`.
+   Turnos, tempo e tokens vêm do `goal.json` e do git, nunca do que o modelo diz.
+4. Confere o patch antes de aplicar: nada fora dos arquivos da fatia, nenhum teste removido
+   ou pulado, nenhum verificador enfraquecido, nenhum aviso mascarado (`#[allow]`, skip). Se
+   falhar, descarta e anota no PR.
+5. Aplica o patch no branch da SPEC num commit próprio, com o `task_id` e o modelo na
+   mensagem, e deixa o CI julgar. A tabela de medidas da rodada vai para o PR.
+
+Sem LLM local no ar, o job falha em segundos (`llm-health`) e a fatia volta para a fila.
+
 ## O que a rodada nunca faz
 
 - Aprovar SPEC, mudar `approval`, ou rodar SPEC que não está `approved`.

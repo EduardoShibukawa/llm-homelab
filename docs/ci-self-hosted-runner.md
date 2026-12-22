@@ -95,8 +95,9 @@ no runner `llmh-gpu`, atrás dos jobs de engine e de bench.
   `~/.bun/bin`, shims do mise, Homebrew) e roda o mise sem instalar ferramenta faltando.
   Exceção herdada do workflow de engine: o `rustup` pode baixar o toolchain fixado no repo.
 - **Resultado:** artefato `ah-mac-<job>-<label>-<run>` (logs com a home trocada por `~`,
-  `result.json`; no dogfood também `goal.json` e o diff), o resumo do job e uma linha
-  `AH_MAC_RESULT {json}` no log e como aviso do job. A sessão na nuvem lê o aviso pela API
-  de annotations, porque não consegue baixar o zip do artefato.
+  `result.json`; no dogfood também `goal.json`, `worker_result.json` e `dogfood.patch`), o resumo do job e uma linha
+  `AH_MAC_RESULT {json}` no log e como aviso do job. No dogfood, o log traz também
+  `AH_WORKER_RESULT {json}` e o patch em base64 entre `AH_PATCH_BEGIN` e `AH_PATCH_END`. A
+  sessão na nuvem lê o aviso e o log pela API, porque não consegue baixar o zip do artefato.
 - O fluxo inteiro (quem dispara, quando, como a decisão fica no PR) está em
   [`intents/EXECUTOR.md`](../intents/EXECUTOR.md).
