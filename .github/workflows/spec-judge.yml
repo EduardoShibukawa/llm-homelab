@@ -148,12 +148,15 @@ jobs:
         working-directory: harness
         env:
           SPEC: ${{ inputs.spec }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          # spec_check.ts reads <root>/.gitleaks.toml; this repo keeps its rules in .github/.
-          if [ ! -f "$GITHUB_WORKSPACE/subject/.gitleaks.toml" ]; then
-            cp "$GITHUB_WORKSPACE/subject/.github/gitleaks.toml" "$GITHUB_WORKSPACE/subject/.gitleaks.toml"
-          fi
+          # spec_check.ts reads <root>/.gitleaks.toml; this repo keeps its rules in
+          # .github/. Take them from the commit this workflow runs on (main), never
+          # from the PR under review, so a PR cannot loosen its own scan.
+          gh api -H "Accept: application/vnd.github.raw" \
+            "repos/$GITHUB_REPOSITORY/contents/.github/gitleaks.toml?ref=$GITHUB_SHA" \
+            > "$GITHUB_WORKSPACE/subject/.gitleaks.toml"
           args=()
           for id in $ATTEST_IDS; do args+=(--attest "$id"); done
           bun scripts/spec_check.ts --root "$GITHUB_WORKSPACE/subject" "$SPEC" "${args[@]}"
