@@ -110,9 +110,11 @@ workflow e o `intents/EXECUTOR.md` do agent-harness apontam para cá.
   log traz também `AH_WORKER_RESULT {json}` e o patch em base64 entre `AH_PATCH_BEGIN` e
   `AH_PATCH_END`. A sessão na nuvem lê o aviso e o log pela API, porque não consegue baixar
   o zip do artefato.
-- **Público:** o repo é público, então logs e artefatos de Actions são legíveis por qualquer
-  conta logada no GitHub. Só a home é trocada por `~`; o resto (incluindo a linha
-  `Machine name` que o runner grava) aparece como está.
+- **Public:** the repo is public, so Actions logs and artifacts can be read by any GitHub
+  account. Every Mac job starts with a step that masks `$HOME` (`::add-mask::`), so the home
+  path shows as `***` in the rest of its log; artifacts replace it with `~`. Lines the runner
+  prints before the first step, such as `Machine name` (owner exception in `docs/INTENT.md`),
+  are not masked.
 - **Ordem:** o workflow só pode ser disparado depois de estar no `main`, e o script que ele
   chama (`scripts/mac_runner_job.ts`) precisa estar no branch do agent-harness escolhido.
 
@@ -131,7 +133,7 @@ numbers and fight for memory.
   `--name llmh-m3max-light` / `ah-m3max-light`, so the runner name does not repeat the Mac's
   name (the `Machine name` line still shows it; owner exception in `docs/INTENT.md`).
 - **Jobs:** agent-harness `ci.yml` > `sandbox-real` (Seatbelt suite) and this repo's
-  `engine.yml` > `clippy (macOS)` (added by #3, not on `main` yet). Never a GPU test, a bench or anything that takes
+  `engine.yml` > `clippy (macOS)` (#3, #28). Never a GPU test, a bench or anything that takes
   `/tmp/llmh-pack.lock`; those keep `llmh-gpu`.
 - **Before the switch:** check that Settings > Actions > General says "Require approval for
   all external contributors" in both repos. The `runs-on` guards only route jobs; a fork PR

@@ -80,6 +80,10 @@ jobs:
       BENCH_ENV_B: ${{ inputs.env_b }}
       BENCH_SIDES: ${{ inputs.sides }}
     steps:
+      # The repo is public: from here on, the runner's home path shows as *** in
+      # this job's log (checkout, env blocks, cargo and serve output).
+      - name: Mask the home path in the log
+        run: echo "::add-mask::$HOME"
       - name: Validate inputs
         run: |
           # Outside the checkout, and not under "..": upload-artifact refuses
