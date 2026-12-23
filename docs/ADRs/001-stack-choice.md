@@ -1,75 +1,75 @@
 ---
 id: ADR-001
-title: "ADR 001: Escolha de Stack"
+title: "ADR 001: Stack Choice"
 type: adr
 status: proposed
 layer: "2. Architectural Decision Records (ADRs)"
 updated: 2026-12-10
 ---
 
-# ADR 001: Escolha de Stack
+# ADR 001: Stack Choice
 
 ## Status
-Proposto (corrigido após validação Opus 5.5)
+Proposed (corrected after Opus 5.5 validation)
 
-## Contexto
-Precisamos escolher a stack para o inference engine. Analisamos:
-- MTPLX (fork local, Apache 2.0, kernels Metal otimizados, camada sobre MLX)
-- oMLX (open-source, Apache 2.0, sampling nativo, 25k+ stars)
-- Strata (MIT, multi-plataforma, KV quantization, expert cache, session files, commits não verificados)
-- vLLM (Linux only, não roda no Mac)
-- llama.cpp (C++, rápido, Metal kernels, GGUF)
+## Context
+We need to choose the stack for the inference engine. We analyzed:
+- MTPLX (local fork, Apache 2.0, optimized Metal kernels, a layer on top of MLX)
+- oMLX (open-source, Apache 2.0, native sampling, 25k+ stars)
+- Strata (MIT, multi-platform, KV quantization, expert cache, session files, unverified commits)
+- vLLM (Linux only, does not run on the Mac)
+- llama.cpp (C++, fast, Metal kernels, GGUF)
 - Rust + Metal (candle, mistral.rs, uzu)
-- mlx-c (API C oficial do MLX)
-- Zig + Metal (zig-objc para interop ObjC)
+- mlx-c (official MLX C API)
+- Zig + Metal (zig-objc for ObjC interop)
 
-## Decisão
-- **Runtime**: A decidir após Fase -1 (Spike de decisão) — Zig ou Rust
-- **Compute**: Metal (shaders MSL) + linguagem escolhida
-- **Base de código**: Rota híbrida (engine próprio sobre mlx-c) OU do zero (a decidir no spike)
-- **API**: OpenAI-compatible (linguagem escolhida)
+## Decision
+- **Runtime**: To be decided after Phase -1 (decision spike): Zig or Rust
+- **Compute**: Metal (MSL shaders) + the chosen language
+- **Code base**: Hybrid route (own engine on top of mlx-c) OR from scratch (to be decided in the spike)
+- **API**: OpenAI-compatible (chosen language)
 - **Model format**: Safetensors (mmap, zero-copy)
-- **Tokenizer**: tiktoken BPE (Qwen4 usa tiktoken) + encoder de chat (814 + 351 = 1.165 linhas de Python → portar para Zig/Rust, com golden tests)
-- **Speculative decoding**: MTP head (portar do MTPLX, com rollback de GDN + PLE + QSA + cabeça MTP)
-- **KV cache**: Paged (linguagem escolhida), com snapshot de GDN + PLE + QSA + cabeça MTP para prefix cache
+- **Tokenizer**: tiktoken BPE (Qwen4 uses tiktoken) + chat encoder (814 + 351 = 1,165 lines of Python → port to Zig/Rust, with golden tests)
+- **Speculative decoding**: MTP head (port from MTPLX, with rollback of GDN + PLE + QSA + MTP head)
+- **KV cache**: Paged (chosen language), with a snapshot of GDN + PLE + QSA + MTP head for the prefix cache
 
-## Justificativa
+## Rationale
 
-1. **Modelo híbrido**: Qwen4-35B-A3B usa GDN (linear attention) + QSA (sparse attention) + PLE (per-layer embeddings) + HC (hyper-connections) + MoE (256 experts, top-8). Isso exige snapshot/rollback de estado recorrente (GDN, conv, QSA cache) para MTP e prefix cache.
-2. **Kernels Metal**: Não são "portáveis" diretamente do MTPLX. Os 184 metal_kernel do MTPLX dependem do layout de buffers e do formato de quantização do MLX. Ao sair do MLX, reescrevemos dispatch, gestão de memória e command buffers.
-3. **Rota híbrida (mlx-c)**: Engine próprio (scheduler, KV/GDN state, MTP, API, policy) sobre mlx-c. Permite MVP em semanas e troca de compute depois.
-4. **Fase -1 (Spike)**: Medir GEMV 4-bit + dispatch Metal em Zig e Rust contra MLX. Decidir por evidência.
-5. **Licença MTPLX**: Apache 2.0 (não proprietário). Portar código é permitido, mas exige manter aviso e NOTICE.
+1. **Hybrid model**: Qwen4-35B-A3B uses GDN (linear attention) + QSA (sparse attention) + PLE (per-layer embeddings) + HC (hyper-connections) + MoE (256 experts, top-8). This requires snapshot/rollback of recurrent state (GDN, conv, QSA cache) for MTP and the prefix cache.
+2. **Metal kernels**: They are not directly "portable" from MTPLX. MTPLX's 184 metal_kernel depend on MLX's buffer layout and quantization format. Once we leave MLX, we rewrite dispatch, memory management and command buffers.
+3. **Hybrid route (mlx-c)**: Own engine (scheduler, KV/GDN state, MTP, API, policy) on top of mlx-c. Allows an MVP in weeks and swapping the compute later.
+4. **Phase -1 (Spike)**: Measure 4-bit GEMV + Metal dispatch in Zig and Rust against MLX. Decide on evidence.
+5. **MTPLX license**: Apache 2.0 (not proprietary). Porting code is allowed, but requires keeping the notice and NOTICE.
 
-## Consequências
+## Consequences
 
-- Positivas: decisão baseada em evidência (spike), rota híbrida permite MVP rápido
-- Negativas: mais tempo de decisão (1-1.5 semanas de spike), mais complexidade (mlx-c + kernels próprios)
-- Riscos: kernels próprios podem ser 2-5x mais lentos que MLX por meses
+- Positive: evidence-based decision (spike), the hybrid route allows a fast MVP
+- Negative: more decision time (1-1.5 weeks of spike), more complexity (mlx-c + own kernels)
+- Risks: own kernels may be 2-5x slower than MLX for months
 
-## Alternativas consideradas
+## Alternatives considered
 
-- **Zig/Rust puro do zero**: máxima performance, mas 20-30 semanas (MVP), IA gera Zig com dificuldade
-- **Rust + candle/mistral.rs**: safety, ecossistema ML, IA gera bem, mas FFI para Metal (mesmo custo que Zig)
-- **Python + MLX (oMLX)**: rápido, 98 tok/s, mas dependência de Python e MLX
-- **mlx-c (rota híbrida)**: engine próprio sobre mlx-c, MVP em semanas, troca compute depois
-- **llama.cpp (GGUF)**: máximo suporte de hardware, mas não MLX-native
+- **Pure Zig/Rust from scratch**: maximum performance, but 20-30 weeks (MVP), AI generates Zig with difficulty
+- **Rust + candle/mistral.rs**: safety, ML ecosystem, AI generates it well, but FFI to Metal (same cost as Zig)
+- **Python + MLX (oMLX)**: fast, 98 tok/s, but depends on Python and MLX
+- **mlx-c (hybrid route)**: own engine on top of mlx-c, MVP in weeks, swap compute later
+- **llama.cpp (GGUF)**: maximum hardware support, but not MLX-native
 
-## Nota sobre linguagem
+## Note on language
 
-A decisão final de linguagem (Zig vs Rust) será tomada após a Fase -1 (Spike de decisão), com base em medições reais de GEMV 4-bit + dispatch Metal.
+The final language decision (Zig vs Rust) will be made after Phase -1 (decision spike), based on real measurements of 4-bit GEMV + Metal dispatch.
 
-## Regra de rota (decisão)
+## Route rule (decision)
 
-- mlx-c como padrão para chegar ao MVP.
-- Do zero só se mlx-c inviável: falta metal_kernel ou gather_qmm na API C, ou overhead de dispatch > 2×.
+- mlx-c as the default to reach the MVP.
+- From scratch only if mlx-c is unviable: missing metal_kernel or gather_qmm in the C API, or dispatch overhead > 2×.
 
-## Referências
+## References
 
-- MTPLX: /Users/shibuka/Projetos/mtplx (Apache 2.0, kernels Metal, GDN state-capture)
-- oMLX: /Users/shibuka/Projetos/omlx (Apache 2.0, sampling nativo)
-- mlx-c: API C oficial do MLX
+- MTPLX: ~/Projetos/mtplx (Apache 2.0, Metal kernels, GDN state-capture)
+- oMLX: ~/Projetos/omlx (Apache 2.0, native sampling)
+- mlx-c: official MLX C API
 - candle: Rust + Metal backend
 - mistral.rs: Rust LLM inference
-- uzu: Rust inference para Apple Silicon
+- uzu: Rust inference for Apple Silicon
 - llama.cpp: ggml-metal kernels

@@ -1,79 +1,79 @@
 ---
 id: ASR-002
-title: "ASR-002: Correção Numérica"
+title: "ASR-002: Numerical Correctness"
 type: asr
 status: approved
 layer: "3. Architecturally Significant Requirements (ASRs)"
 updated: 2026-12-10
 ---
 
-# ASR-002: Correção Numérica
+# ASR-002: Numerical Correctness
 
-## Referência
+## Reference
 
-- **Primária**: MTPLX (`qwen4_exp.py` com fusões desligadas, flags listadas na TASK-000 item 2)
-- Nunca comparar com o checkpoint bf16 original (ruído da quantização é ordens de grandeza maior que as tolerâncias)
-- **Secundária**: HF `qwen4_moe` camada a camada (pesos desquantizados, entrada capturada do dump) — não o modelo inteiro em bf16 (~70 GB, não cabe)
-- **mlx-lm**: apenas para blocos `qwen3_5`/`qwen3_next` (não tem Qwen4)
+- **Primary**: MTPLX (`qwen4_exp.py` with fusions off, flags listed in TASK-000 item 2)
+- Never compare with the original bf16 checkpoint (quantization noise is orders of magnitude larger than the tolerances)
+- **Secondary**: HF `qwen4_moe` layer by layer (dequantized weights, input captured from the dump) — not the whole model in bf16 (~70 GB, does not fit)
+- **mlx-lm**: only for `qwen3_5`/`qwen3_next` blocks (it has no Qwen4)
 
-## Tolerâncias (corrigidas)
+## Tolerances (corrected)
 
-### Por camada
-- Erro relativo ‖Δ‖/‖ref‖ < 1e-2 (bf16)
-- Entrada: teacher-forced da referência
+### Per layer
+- Relative error ‖Δ‖/‖ref‖ < 1e-2 (bf16)
+- Input: teacher-forced from the reference
 
 ### Logits
-- KL(ref‖engine) < 1e-3 por token
-- Concordância de top-1 ≥ 99.5% em teacher forcing
+- KL(ref‖engine) < 1e-3 per token
+- Top-1 agreement ≥ 99.5% under teacher forcing
 
 ### Greedy decode
-- Idêntico até a primeira posição em que a margem top1−top2 da referência for < ε
-- Conta-se a divergência só fora de quase-empates
-- "Bit-exato" fica só para o próprio engine: MTP × AR no mesmo caminho e determinismo run a run
-- Tolerância para divergência por ordem de redução: removida (bit-exato é no mesmo caminho, não há divergência a tolerar)
+- Identical up to the first position where the reference's top1−top2 margin is < ε
+- Divergence is counted only outside near-ties
+- "Bit-exact" applies only to the engine itself: MTP × AR on the same path and run-to-run determinism
+- Tolerance for divergence due to reduction order: removed (bit-exact is on the same path, so there is no divergence to tolerate)
 
 ### Tokenizer
-- Golden tests: encode/decode byte a byte contra Python
-- Gerados automaticamente a partir de centenas de conversas
+- Golden tests: encode/decode byte by byte against Python
+- Generated automatically from hundreds of conversations
 
-### Encoder de chat
-- Golden tests: output byte a byte contra Python (814 + 351 = 1.165 linhas)
-- Inclui parser de tool calls
-- Reasoning levels: xhigh, high, low, off (não medium)
+### Chat encoder
+- Golden tests: output byte by byte against Python (814 + 351 = 1,165 lines)
+- Includes the tool call parser
+- Reasoning levels: xhigh, high, low, off (not medium)
 
-### Estado GDN
-- Snapshot/restore/rollback: paridade de estado após aceitar/rejeitar tokens
-- Golden tests para estado GDN (2 slots; 4 na camada da PLE: conv, recorrente, PLE conv, histórico de n-gramas)
+### GDN state
+- Snapshot/restore/rollback: state parity after accepting/rejecting tokens
+- Golden tests for GDN state (2 slots; 4 in the PLE layer: conv, recurrent, PLE conv, n-gram history)
 
-### Estado PLE
-- Snapshot/restore/rollback: conv dilatada (9 posições) + histórico de n-gramas
-- Golden tests para PLE (conv dilatada + histórico de n-gramas)
+### PLE state
+- Snapshot/restore/rollback: dilated conv (9 positions) + n-gram history
+- Golden tests for PLE (dilated conv + n-gram history)
 
-### Estado QSA (cache do indexer)
-- Snapshot/restore/rollback: KV + raw_keys + pooled (invariante posicional)
-- Golden tests para QSA (incluindo meio de bloco, restore de sub-prefixo)
+### QSA state (indexer cache)
+- Snapshot/restore/rollback: KV + raw_keys + pooled (positional invariant)
+- Golden tests for QSA (including mid-block, sub-prefix restore)
 
-### Estado cabeça MTP
-- Snapshot/restore/rollback: QSACache próprio
-- Golden tests para cabeça MTP
+### MTP head state
+- Snapshot/restore/rollback: its own QSACache
+- Golden tests for the MTP head
 
 ### Speculative decoding (MTP)
-- Para greedy: bit-exato MTP × AR no mesmo caminho
-- Para sampling: rejection sampling preserva a distribuição (não "output idêntico")
+- For greedy: bit-exact MTP × AR on the same path
+- For sampling: rejection sampling preserves the distribution (not "identical output")
 
 
-## Como medir
+## How to measure
 
-1. Dump teacher-forced por camada (referência: MTPLX)
-2. Comparar erro relativo por camada
-3. Comparar KL e top-1 dos logits
-4. Greedy decode em N prompts fixos, comparar token a token (com quase-empates)
-5. Golden tests do tokenizer e encoder (gerados do Python)
-6. Golden tests do estado GDN, PLE, QSA e cabeça MTP (snapshot/restore/rollback)
+1. Teacher-forced dump per layer (reference: MTPLX)
+2. Compare relative error per layer
+3. Compare KL and top-1 of the logits
+4. Greedy decode on N fixed prompts, compare token by token (with near-ties)
+5. Golden tests for the tokenizer and encoder (generated from Python)
+6. Golden tests for GDN, PLE, QSA and MTP head state (snapshot/restore/rollback)
 
-## Configuração de benchmark
+## Benchmark configuration
 
-- Contexto fixo
-- Na tomada
-- Nenhum outro servidor rodando
-- Memória medida com contexto definido (ASR-001)
+- Fixed context
+- On AC power
+- No other server running
+- Memory measured with a defined context (ASR-001)
