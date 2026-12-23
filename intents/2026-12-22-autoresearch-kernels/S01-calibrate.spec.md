@@ -4,18 +4,18 @@ id: LH-I003-S01
 intent: LH-I003
 milestone: K1
 title: "Calibrate the autoresearch loop on the runner: A/A noise, clock per sample, rebuild and gate times, target list"
-state: aligned
+state: approved
 priority: 4
 depends_on: []
 needs_mac: true
 draft: S01-calibrate.draft.md
 source: null
 approval:
-  by: null
-  at: null
-  spec_hash: null
-  evidence: null
-  quote: null
+  by: owner
+  at: 2026-12-23T20:02:39Z
+  spec_hash: 726fa98e05ec8ad3cc1c1941fafe4d95ff4568b8d08087f4ffdb796eeed09885
+  evidence: chat:cmsg_01UxSukBWj4nVfUtqr2oC2zEPwSd7hjf4fsfUQDJ6ytjib
+  quote: "Aprovo a LH-I003-S01"
 judge:
   verdict: ready
   family: nvidia

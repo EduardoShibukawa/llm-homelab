@@ -2,7 +2,7 @@
 kind: intent
 id: LH-I003
 title: "Autoresearch on one kernel file at a time, on the Mac runner, keep or revert"
-state: aligning        # open | aligning | active | done | dropped
+state: active          # open | aligning | active | done | dropped
 priority: 4            # uses the Mac runner, so it always yields to M2b (LH-I001) and LH-I002
 requested_at: 2026-12-22
 source: "owner draft INTENT pasted in the chat on 2026-12-22 (cmsg_01UxSukBWj4nVfUtqr2oC2zEFYxD84Jm3H7vuGmf9wuuTw), with 'nao assuma como verdade e sim intents e se fazem sentido' (cmsg_01UxSukBWj4nVfUtqr2oC2zELJfWD4Q1M45ypgFX1iYTMa) and 'ambos intents sao para os 2 repos' (cmsg_01UxSukBWj4nVfUtqr2oC2zECqTLgPoosAxiN28Aesi5LL); checked against the repo and narrowed by Claude for the owner to confirm"
@@ -146,6 +146,6 @@ the same message.
 
 | SPEC | Title | State | Depends on |
 |---|---|---|---|
-| [LH-I003-S01](S01-calibrate.spec.md) | A/A noise floor, clock and thermal reading per rep, iteration time, target list with mandatory gates | aligned (judge ready 20/20; waits for the owner's approval) | — |
+| [LH-I003-S01](S01-calibrate.spec.md) | A/A noise floor, clock and thermal reading per rep, iteration time, target list with mandatory gates | approved (judge ready 20/20; owner approved on 2026-12-23) | — |
 | LH-I003-S02 | `autoresearch (Mac GPU)` workflow: two-binary paired bench, pack gates, decision rule, replay check | sketch | S01, AH-I011-S01 |
 | LH-I003-S03 | First run with the local model as proposer, confirmation run, draft PR | sketch | S02, AH-I011-S02, AH-I011-S04 (sandbox without network or credential reads, required before any model-written code runs), AH-I008 entry gate, Q1 |
