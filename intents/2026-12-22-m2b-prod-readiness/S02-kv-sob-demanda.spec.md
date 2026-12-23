@@ -100,7 +100,7 @@ the AGENTS.md gates (S04); 4-bit or 2-bit KV; the CUDA backend.
       alone exceeds the cap.
 - [ ] **AC-5** The budget counts the trunk KV and the batch pages, and its default keeps
       12 GiB free and uses 80% of the rest, minus the weights (Q1).
-- [ ] **AC-6** On the Mac runner, at the PR head: the paged split-K kernel is bit-identical
+- [ ] **AC-6** On the Mac runner, on the PR's code: the paged split-K kernel is bit-identical
       to the contiguous split-K kernel on the same K/V, the batched paged append equals the
       per-row append, and with `LLMH_TRUNK_KV_FOLLOWS_BATCH=1` the ledger shows the trunk KV
       at the batch cap (Q2); every engine lib test passes, 0 warnings, and the diff adds no
@@ -120,7 +120,10 @@ the AGENTS.md gates (S04); 4-bit or 2-bit KV; the CUDA backend.
 
 ## Verifier
 
-Run from the repo root in bash, on the PR head. Every command must exit 0. A missing run id,
+Run from the repo root in bash, on the PR head. Every command must exit 0. A Mac run counts
+for "the PR's code" when it ran the head or an earlier commit of the PR whose `engine/`,
+`scripts/`, `bench/` and `.github/` equal the head's (`same_code`), so a later commit that only
+touches docs or intents, like the closing one, does not void the runs. A missing run id,
 a run of another commit, a skipped or missing named test, or an AC with no named test that
 ran is a failure. Run ids are recorded in the PR body as the variables used below; bench
 artifacts last 14 days, so the verifier runs within 14 days of the last bench. The tools
@@ -136,28 +139,34 @@ ran() { f=$1; shift; for n in "$@"; do
 job() { d=$(mktemp -d); gh run view "$1" --json conclusion,workflowName \
   -q "select(.conclusion==\"success\" and .workflowName==\"$2\") | \"ok\"" | grep -qx ok || return 1
   gh run view "$1" --log > "$d/log" && echo "$d/log"; }
-# lib <run id> <test>...: `engine (Mac GPU)` passed on the PR head, ran the named tests, no warning
+# same_code <sha>: <sha> is this commit, or an ancestor whose engine, scripts, bench and CI
+# code equal this commit's (later commits only touched docs or intents, like the closing one)
+same_code() { git merge-base --is-ancestor "$1" "$head" \
+  && git diff --quiet "$1" "$head" -- engine scripts bench .github; }
+# lib <run id> <test>...: `engine (Mac GPU)` passed on this code, ran the named tests, no warning
 lib() { r=$1; shift; l=$(job "$r" "engine (Mac GPU)") || return 1
-  gh run view "$r" --json headSha -q .headSha | grep -qx "$head" || return 1
+  same_code "$(gh run view "$r" --json headSha -q .headSha)" || return 1
   ! grep -q 'warning: ' "$l" || return 1; ran "$l" "$@"; }
 # summary <run id>: download a llmh bench run; prints the path of its summary.json
 summary() { job "$1" "llmh bench (Mac GPU)" >/dev/null || return 1; d=$(mktemp -d)
   gh run download "$1" -D "$d" >/dev/null || return 1; find "$d" -name summary.json | head -1; }
-# ab <run id> <rules>: a llmh bench run of this commit passes ab_gate.py
+# ab <run id> <rules>: a llmh bench run of this code passes ab_gate.py
 ab() { f=$(summary "$1") || return 1; shift
-  python3 scripts/ab_gate.py "$f" --sha "$head" "$@"; }
+  s=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["git_sha"])' "$f")
+  same_code "$s" || return 1
+  python3 scripts/ab_gate.py "$f" --sha "$s" "$@"; }
 # ab_main <run id> <rules>: a run of an ancestor of this commit (a baseline of `main`)
 ab_main() { f=$(summary "$1") || return 1; shift
   s=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["git_sha"])' "$f")
   git merge-base --is-ancestor "$s" "$head" || return 1
   python3 scripts/ab_gate.py "$f" --sha "$s" "$@"; }
-# pack <run id> <test> <env>: the pack gate ran this test with this env on this commit
+# pack <run id> <test> <env>: the pack gate ran this test with this env on this code
 pack() { l=$(job "$1" "engine pack gate (Mac GPU)") || return 1
-  grep -q "LLMH_PACK_GATE {\"sha\":\"$head\",\"test\":\"[a-z0-9_]*\",\"filter\":\"$2\",\"env\":\"$3\"}" "$l" \
-    && ran "$l" "$2"; }
-# AC-1 AC-4 AC-5 AC-7
-(cd engine && TMPDIR=$t cargo test --release -p server -p gpu --lib) > "$t/c.log" 2>&1 || exit 1
-ran "$t/c.log" metrics_reports_phys_footprint memory_ledger_sums_its_stores \
+  s=$(grep -o "LLMH_PACK_GATE {\"sha\":\"[0-9a-f]*\",\"test\":\"[a-z0-9_]*\",\"filter\":\"$2\",\"env\":\"$3\"}" "$l" \
+    | head -n 1 | sed 's/.*"sha":"\([0-9a-f]*\)".*/\1/')
+  [ -n "$s" ] && same_code "$s" && ran "$l" "$2"; }
+# AC-1 AC-4 AC-5 AC-7: `server` and `gpu` compile empty on Linux, so their tests run on the Mac
+lib "$RUN_LIB" metrics_reports_phys_footprint memory_ledger_sums_its_stores \
   context_cap_exceeded_states_prompt_size_and_cap kv_budget_counts_trunk_and_pages \
   kv_budget_default_keeps_12gib_and_80pct preempt_requeues_with_two_page_budget \
   no_429_while_queue_has_room || exit 1
@@ -208,7 +217,8 @@ pack "$RUN_GATE_SPLITK" batch_engine_splitk_long_ctx LLMH_KV_ONDEMAND=1 || exit 
 | Gate | Command or job | Where | Passes when |
 |---|---|---|---|
 | AC verifier | block above | cloud | every command exits 0 |
-| Unit tests | `cargo test --release -p server -p gpu --lib` (CPU parts), `python3 -m unittest -v scripts/test_bench_ab.py` | cloud | AC-1, AC-2, AC-4, AC-5, AC-7 |
+| Bench unit tests | `python3 -m unittest -v scripts/test_bench_ab.py` | cloud | AC-1, AC-2 |
+| Server and gpu unit tests | `engine (Mac GPU)` (`server` and `gpu` compile empty on Linux) | mac | AC-1, AC-4, AC-5, AC-7 |
 | Kernel parity and lib tests | `engine (Mac GPU)` | mac | AC-6 |
 | Pack parity | `engine pack gate (Mac GPU)`, `batch_engine_splitk_long_ctx` with `LLMH_KV_ONDEMAND=1` | mac | BC-1 |
 | Baseline and A/B | `llmh bench (Mac GPU)`, `--env-b "LLMH_KV_ONDEMAND=1 LLMH_TRUNK_KV_FOLLOWS_BATCH=1"`, 3 reps | mac | AC-3, AC-8 to AC-10 |
