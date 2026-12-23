@@ -1,6 +1,6 @@
 # Probes S5a Bf16Emu (MLX 0.32.2, M3 Max)
 
-Todos sob `lockf -k /tmp/llmh-pack.lock` com `/Users/shibuka/Projetos/mtplx/.venv/bin/python`.
+Todos sob `lockf -k /tmp/llmh-pack.lock` com `~/Projetos/mtplx/.venv/bin/python`.
 Os probes gravam intermediários MLX em um diretório de saída (variável `OUT` no topo;
 originalmente o scratchpad da sessão) e os testes `engine/crates/model/tests/bf16emu_*.rs`
 os comparam bit a bit com a emulação Rust:

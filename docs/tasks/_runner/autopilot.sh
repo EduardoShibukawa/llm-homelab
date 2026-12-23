@@ -4,7 +4,7 @@
 # Para, gravando "<data> AUTOPILOT HALT <motivo>" no status, quando algo exige decisão:
 #   2 FAIL de juiz na mesma fatia, PASS do juiz com ratchet vermelho, ou worker sem relatório.
 # Fim normal: "<data> AUTOPILOT DONE". A V16a com PASS grava também "<data> V1 COMPLETE".
-ROOT=/Users/shibuka/Projetos/llm-homelab; T=$ROOT/docs/tasks; R=$T/_runner; ST=$R/status.txt
+ROOT=~/Projetos/llm-homelab; T=$ROOT/docs/tasks; R=$T/_runner; ST=$R/status.txt
 log(){ echo "$(date '+%m-%d %H:%M') $*" >> $ST; }
 halt(){ log "AUTOPILOT HALT $*"; exit 1; }
 gitc(){ (cd $ROOT && git add -A && git commit -q -m "$1

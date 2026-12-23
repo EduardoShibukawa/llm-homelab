@@ -33,7 +33,7 @@ Nada fora da minha lista foi editado. (`model/**`, `capture_mtp`, `ratchet.json`
 ## 2. Comandos do gate (executados na íntegra)
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine
+cd ~/Projetos/llm-homelab/engine
 cargo test --workspace                                   # tudo verde (0 failed)
 export LLMH_PACK=$HOME/.cache/llm-homelab/pack-aligned LLMH_DUMPS=$HOME/.cache/llm-homelab/dumps/v2
 lockf -k /tmp/llmh-pack.lock cargo test --release -p gpu --test v0_infra -- --ignored --nocapture

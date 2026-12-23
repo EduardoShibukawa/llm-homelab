@@ -3,7 +3,7 @@
 Modelo juiz: nvidia/minimaxai/minimax-m3.1-flash
 
 Data: 2026-12-12 · Máquina: Apple M3 Max, 48 GB, `05f31e0b530b`, na tomada (`pmset -g batt` = `AC Power`).  
-Raiz: `/Users/shibuka/Projetos/llm-homelab`.
+Raiz: `~/Projetos/llm-homelab`.
 
 ## 1. Escopo e materiais lidos
 
@@ -86,8 +86,8 @@ lockf -k /tmp/llmh-pack.lock \
 **Primeira execução — exit code 0:**
 
 ```text
-pack  : /Users/shibuka/.cache/llm-homelab/pack-aligned
-dumps : /Users/shibuka/.cache/llm-homelab/dumps/v2
+pack  : ~/.cache/llm-homelab/pack-aligned
+dumps : ~/.cache/llm-homelab/dumps/v2
 device: Apple M3 Max
 pack mapeado: 6 arquivos, 2116 tensores, 21652324352 B
 ...

@@ -68,7 +68,7 @@ Comandos (todos sob `lockf -k /tmp/llmh-pack.lock`, `--release`, com
 `LLMH_PACK=$HOME/.cache/llm-homelab/pack-aligned` e `LLMH_DUMPS=$HOME/.cache/llm-homelab/dumps/v2`):
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine
+cd ~/Projetos/llm-homelab/engine
 cargo test --workspace                                   # verde exceto um teste da V5b em edição (ver §5)
 lockf -k /tmp/llmh-pack.lock cargo test --release -p gpu --test v4b_hc_top -- --ignored --nocapture
 cd .. && python3 docs/tasks/_runner/ratchet.py check
@@ -280,13 +280,13 @@ de `docs/tasks/_worker_specs/V4b.md`.
 
 ```bash
 pmset -g batt                                           # AC Power
-cd /Users/shibuka/Projetos/llm-homelab/engine
+cd ~/Projetos/llm-homelab/engine
 export LLMH_PACK="$HOME/.cache/llm-homelab/pack-aligned"
 export LLMH_DUMPS="$HOME/.cache/llm-homelab/dumps/v2"
 lockf -k /tmp/llmh-pack.lock cargo test --release -p gpu --test v4b_hc_top -- --ignored --nocapture
 cargo test --workspace
 cargo test --workspace -- --skip blk_gdn::tests::source_contains_every_stage_and_keeps_state_f32
-cd /Users/shibuka/Projetos/llm-homelab && python3 docs/tasks/_runner/ratchet.py check
+cd ~/Projetos/llm-homelab && python3 docs/tasks/_runner/ratchet.py check
 ```
 
 Saída do gate da V4b (`exit 0`):

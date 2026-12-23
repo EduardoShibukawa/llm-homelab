@@ -22,7 +22,7 @@ Esta task **não** declara forward/paridade de modelo pronta; ela entrega a base
 ## Alvo (fonte de verdade)
 
 - Modelo/pack: `~/.mtplx/models/Youssofal--Qwen4-35B-A3B-MTPLX-Bare-Speed` (pack MTPLX; `resolved_sha fb6fbb53…`; q4/g64 com q8 misto, MTP/n-gram q4/g32 conforme config/header).
-- Referência de comportamento: `/Users/shibuka/Projetos/mtplx` @ `3e6782b2`. **Dumps/goldens devem sair de extração limpa de `3e6782b2`** (`git archive`), não do working tree sujo (4 arquivos modificados localmente; um patch troca cache GDN/PLE). Registrar `git diff --stat`/hash se árvore suja for usada.
+- Referência de comportamento: `~/Projetos/mtplx` @ `3e6782b2`. **Dumps/goldens devem sair de extração limpa de `3e6782b2`** (`git archive`), não do working tree sujo (4 arquivos modificados localmente; um patch troca cache GDN/PLE). Registrar `git diff --stat`/hash se árvore suja for usada.
 - Inventário de trabalho Fase 0: 91 ops + 4 integrações = 95 unidades (Fase 4 separada: 24 kernels fundidos). Fonte: `docs/tasks/TASK-000-artifacts/op_inventory_qwen4_exp.json` / `phase0_reestimate_by_route.md`.
 - Referência de paridade numérica: **MTPLX no mesmo pack quantizado** (não HF bf16; HF bf16 só sanidade qualitativa — `mtplx_runtime.json` mede top-1 94,53% / KL 0,045 vs bf16).
 
@@ -42,7 +42,7 @@ Esta task **não** declara forward/paridade de modelo pronta; ela entrega a base
 
 ### C3 — Dependências de ambiente/artefatos
 - Pack local presente (verificado): `~/.mtplx/models/Youssofal--Qwen4-35B-A3B-MTPLX-Bare-Speed` (33 GB; trunk 5 shards + `model-vision.safetensors` + `mtp.safetensors` + `ngram-table.safetensors`).
-- MTPLX local `/Users/shibuka/Projetos/mtplx` @ `3e6782b2` como referência; venv com `tiktoken 0.14.0`, `transformers 5.26.0`, `xgrammar` ok (verificado). `AutoTokenizer(trust_remote_code=True, local_files_only=True)` no pack retorna `Qwen4Tokenizer` (verificado).
+- MTPLX local `~/Projetos/mtplx` @ `3e6782b2` como referência; venv com `tiktoken 0.14.0`, `transformers 5.26.0`, `xgrammar` ok (verificado). `AutoTokenizer(trust_remote_code=True, local_files_only=True)` no pack retorna `Qwen4Tokenizer` (verificado).
 - `local.mtplx.qwen4` (launchd, porta 8010) está parado por decisão operacional; não religar sem necessidade. Benchmarks/capturas GPU em série, um processo de modelo por vez.
 - M3 Max 48 GB: pack 33 GB não cabe junto com outro processo de modelo. Captura de referência **offline** (MTPLX roda, grava dump, sai; depois Rust compara). Sem Ollama/llama-server durante captura.
 

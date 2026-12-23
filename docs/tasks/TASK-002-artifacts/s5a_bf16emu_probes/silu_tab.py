@@ -21,7 +21,7 @@ def bf(a):
 e=bf(np.exp(np.abs(x32.astype(np.float64))).astype(np.float32))
 den=bf(1+e); r=bf(1/den); s=np.where(x32<0,r,bf(1-r))
 print("eager sigmoid emu mismatches:", np.sum((s!=sig)&~(np.isnan(s)&np.isnan(sig))))
-np.save("/private/tmp/claude-501/-Users-shibuka-Projetos-llm-homelab/0c176275-fbc1-4d93-aa08-958655c009e5/scratchpad/silu_tab.npy", np.stack([x32,comp,eag,sig,sigc]))
+np.save("/private/tmp/<session>/0c176275-fbc1-4d93-aa08-958655c009e5/scratchpad/silu_tab.npy", np.stack([x32,comp,eag,sig,sigc]))
 # compiled: maybe sigmoid in float without intermediate rounding?
 sf=(1/(1+np.exp(-x32.astype(np.float64)))).astype(np.float32)
 for name,cand in [("bf(x*bf(sf))",bf(x32*bf(sf))),("bf(x*sf)",bf(x32*sf)),("bf(x*s_eager)",bf(x32*s))]:

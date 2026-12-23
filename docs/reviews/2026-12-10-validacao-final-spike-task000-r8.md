@@ -7,7 +7,7 @@ updated: 2026-12-10
 
 # Validação final (judge): Spike Fase −1 e TASK-000, r8
 
-Esta é uma auditoria independente. Não editei código nem artefatos. Rodei os comandos de verificação e conferi o conteúdo contra o MTPLX em `/Users/shibuka/Projetos/mtplx`, commit `3e6782b2` (HEAD). Para isso usei `git show 3e6782b2:<path>`, porque o working tree tem modificações locais, de 14:23, em `graphbank.py`, `models/qwen4_exp.py`, `server/openai.py` e `server/request_policy.py`.
+Esta é uma auditoria independente. Não editei código nem artefatos. Rodei os comandos de verificação e conferi o conteúdo contra o MTPLX em `~/Projetos/mtplx`, commit `3e6782b2` (HEAD). Para isso usei `git show 3e6782b2:<path>`, porque o working tree tem modificações locais, de 14:23, em `graphbank.py`, `models/qwen4_exp.py`, `server/openai.py` e `server/request_policy.py`.
 
 Também testei o MTPLX **limpo**. Extraí `git archive 3e6782b2 mtplx tests` para o scratchpad e apontei o `PYTHONPATH` para essa cópia. Confirmei que `mtplx.__file__` resolvia para ela.
 
@@ -181,7 +181,7 @@ Também chequei por script todos os `arquivo:linha` de `default_source` e `defau
 ## 4. Golden smoke
 
 ```
-$ PYTHONPATH=/Users/shibuka/Projetos/mtplx /Users/shibuka/Projetos/mtplx/.venv/bin/python \
+$ PYTHONPATH=~/Projetos/mtplx ~/Projetos/mtplx/.venv/bin/python \
     docs/tasks/TASK-000-artifacts/golden_tests_task000_7_12.py --test
 … 18 linhas ✓ …
 ALL SMOKE TESTS PASSED!

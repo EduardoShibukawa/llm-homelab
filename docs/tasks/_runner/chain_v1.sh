@@ -1,7 +1,7 @@
 #!/bin/bash
 # Runs a sequential chain of V1 slices outside driver_v1 (same run_slice semantics as driver_v1.sh).
 # usage: chain_v1.sh SLICE [SLICE...]   e.g. chain_v1.sh V11a V11b
-ROOT=/Users/shibuka/Projetos/llm-homelab; T=$ROOT/docs/tasks; R=$T/_runner
+ROOT=~/Projetos/llm-homelab; T=$ROOT/docs/tasks; R=$T/_runner
 ST=$R/status.txt; touch $ST
 log(){ echo "$(date '+%m-%d %H:%M') $*" >> $ST; }
 gitc(){ (cd $ROOT && git add -A && git commit -q -m "$1

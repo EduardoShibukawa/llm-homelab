@@ -171,7 +171,7 @@ A meta global de >=95 tok/s em 1K/8K da seção “Critérios de sucesso” do S
 
 ## Fidelidade à referência MTPLX e procurar trapaças
 
-- A referência read-only indicada em `/tmp/mtplx-clean-v2/mtplx` **não existe nesta máquina** (`No such file or directory`); não foi usada a árvore proibida em `/Users/shibuka/Projetos/mtplx`.
+- A referência read-only indicada em `/tmp/mtplx-clean-v2/mtplx` **não existe nesta máquina** (`No such file or directory`); não foi usada a árvore proibida em `~/Projetos/mtplx`.
 - O delta próprio atribuído à IDXe muda `8192 -> 32768` em `LONG_CONTEXT`/`MAX_KV_CAP` e ajusta o teste do plano/cap; ele não introduz nem copia uma fórmula MTPLX.
 - Os pontos relevantes da tabela de arquitetura foram verificados pelos artefatos executáveis: `top_k=512`, `ratio=4`, regime denso-esparso preservado nos testes do oráculo CPU, 8192 blocos no caso máximo e paridade esparsa×densa no pack real (`3.632e-3`).
 - O teste de 32K foi end-to-end no motor real: não é cópia da referência, não é um stub e não retorna uma saída hard-coded.

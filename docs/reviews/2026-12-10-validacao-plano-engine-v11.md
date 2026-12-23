@@ -23,7 +23,7 @@ Não fiz nenhum request HTTP ao MTPLX, nem mesmo `GET /health`. Não reiniciei o
 - **O bloco XML do ASR-001 (L120–173) confere com o plist e com o `launchctl`.** Comparei por script (`plistlib` e regex):
   - `ProgramArguments` é igual nos três, com 37 strings.
   - `EnvironmentVariables` é igual, com 9 chaves. O `launchctl` só acrescenta `OSLogRateLimit` e `XPC_SERVICE_NAME`.
-  - `WorkingDirectory` é `/Users/shibuka/Projetos/MTPLX`.
+  - `WorkingDirectory` é `~/Projetos/MTPLX`.
   - O serviço continua no PID 84202, com `state = running` e `keepalive | runatload`.
 - **O commit e o diff conferem.** O HEAD é `3e6782b28173969eeedf4de7210e49edbb83d4b5`. O diff mexe em `openai.py` (+6/−3) e `request_policy.py` (+1/−1). O sha256 do diff é `9191a744…fcb64bf` ✅. Os `mtime` não mudaram (22:52:46 e 22:52:58 de 2026-12-09).
 - **O binário nativo confere.** O sha256 do `_engine.cpython-313-darwin.so` é `ce972b42…b1c1635` ✅.

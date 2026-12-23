@@ -5,7 +5,7 @@
 > (o mais novo: `2026-12-21-choro-master-execution-plan.md`) e em `docs/specs/2026-12-21-*`.
 
 **Data:** 2026-12-10
-**Projeto:** llm-homelab (`/Users/shibuka/Projetos/llm-homelab`)
+**Projeto:** llm-homelab (`~/Projetos/llm-homelab`)
 **Status:** **V1-decode CONCLUÍDA em 2026-12-14** (gate V16a PASS; tag `v1`), ver seção "V1" abaixo; Fase −1 **DECISÃO DE LINGUAGEM FECHADA; ROTA MLX-C COMO HIPÓTESE PADRÃO** (2026-12-10), TASK-000 itens 15–16, 21–25 concluídos (1–14, 17–20 pendentes); Fase 0 bloqueada até execução dos itens pendentes da TASK-000 E validação da rota mlx-c no início da Fase 0.
 
 ## V1 (2026-12-14) — decode Metal+MTP contra MTPLX, gate V16a PASS

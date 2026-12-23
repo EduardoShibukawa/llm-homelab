@@ -62,7 +62,7 @@ Destaques BF16: `k_post_rope` prefill/decode ficou exato nas duas camadas; `q_po
 ### Unitários da fatia
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine
+cd ~/Projetos/llm-homelab/engine
 cargo test --release -p model --lib qsa::tests
 ```
 
@@ -77,7 +77,7 @@ O teste de dispatch cobre limites 13/15, split-K 2/32/8 e a redução para uma p
 ### Paridade real
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine
+cd ~/Projetos/llm-homelab/engine
 lockf -k /tmp/llmh-pack.lock cargo test --release -p model --test parity_s4b_qsa -- --ignored --nocapture
 ```
 
@@ -95,7 +95,7 @@ test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 ### Workspace
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine
+cd ~/Projetos/llm-homelab/engine
 cargo test --workspace
 ```
 

@@ -7,7 +7,7 @@ updated: 2026-12-10
 
 # Validação final (judge) — Spike Fase −1 e TASK-000, r7
 
-Auditoria independente. Não editei código nem artefatos. Rodei os comandos de verificação, li as fontes e conferi tudo contra o MTPLX em `/Users/shibuka/Projetos/mtplx`, commit `3e6782b2` (HEAD). Usei sempre `git show 3e6782b2:<path>`, porque o working tree tem modificações locais em `graphbank.py`, `qwen4_exp.py`, `openai.py` e `request_policy.py`.
+Auditoria independente. Não editei código nem artefatos. Rodei os comandos de verificação, li as fontes e conferi tudo contra o MTPLX em `~/Projetos/mtplx`, commit `3e6782b2` (HEAD). Usei sempre `git show 3e6782b2:<path>`, porque o working tree tem modificações locais em `graphbank.py`, `qwen4_exp.py`, `openai.py` e `request_policy.py`.
 
 Para testar a reprodutibilidade do inventário, rodei uma **cópia** de `gen_ops_inventory.py` com a saída redirecionada para o scratchpad. Os originais não foram tocados (mtime 18:31 preservado).
 

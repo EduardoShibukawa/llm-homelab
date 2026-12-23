@@ -48,7 +48,7 @@ Ids da referência, non-stream e stream (idênticos):
 
 ## Gates e saídas
 
-Diretório: `/Users/shibuka/Projetos/llm-homelab`.
+Diretório: `~/Projetos/llm-homelab`.
 
 ### 1. Gate oficial S6d
 
@@ -160,4 +160,4 @@ Ambos passaram. Restam somente warnings preexistentes em `model` e `tokenizer`, 
   stops e `Qwen4Model` do binário de produção.
 - Não houve relatório `docs/tasks/_judge_reports/S6d.md`; esta não foi uma rodada de correção.
 - `docs/tasks/_runner/status.txt` já estava modificado pelo runner e não foi editado por este
-  worker. Não houve commit/reset/checkout/stash/clean nem escrita em `/Users/shibuka/Projetos/mtplx`.
+  worker. Não houve commit/reset/checkout/stash/clean nem escrita em `~/Projetos/mtplx`.

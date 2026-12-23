@@ -16,7 +16,7 @@ Fontes lidas:
 ## 2. Comandos rodados (Gate)
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine && cargo test --workspace
+cd ~/Projetos/llm-homelab/engine && cargo test --workspace
 ```
 
 Resultado (todos sem `--ignored`): **verde**. Resumo por alvo:
@@ -31,7 +31,7 @@ server:       2 passed
 ```
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine && cargo test --release -p model --test sampler
+cd ~/Projetos/llm-homelab/engine && cargo test --release -p model --test sampler
 ```
 
 Resultado (16 testes):

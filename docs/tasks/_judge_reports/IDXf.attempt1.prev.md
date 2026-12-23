@@ -2,7 +2,7 @@
 
 **Data:** 2026-12-14  
 **Modelo juiz: nvidia/minimaxai/minimax-m3.1-flash**  
-**Raiz auditada:** `/Users/shibuka/Projetos/llm-homelab`
+**Raiz auditada:** `~/Projetos/llm-homelab`
 
 ## 1. Fontes lidas e escopo
 
@@ -180,7 +180,7 @@ Caused by: No such file or directory
 V15_SPEC_EXIT=101
 ```
 
-A referência read-only indicada, `/tmp/mtplx-clean-v2/mtplx`, não existe nesta máquina. Este teste adicional não é gate da IDXf e a falha é por artefato externo ausente, não por teste quebrado pelo worker. A árvore proibida `/Users/shibuka/Projetos/mtplx` não foi lida nem tocada.
+A referência read-only indicada, `/tmp/mtplx-clean-v2/mtplx`, não existe nesta máquina. Este teste adicional não é gate da IDXf e a falha é por artefato externo ausente, não por teste quebrado pelo worker. A árvore proibida `~/Projetos/mtplx` não foi lida nem tocada.
 
 ## 4. Critérios de aceite, um a um
 

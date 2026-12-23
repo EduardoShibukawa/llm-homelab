@@ -23,7 +23,7 @@ Não fiz nenhum request HTTP ao MTPLX, nem mesmo `GET /health`. Não reiniciei o
 - **O bloco do ASR-001 confere com o plist e com o `launchctl`.** Comparei por script (`plistlib` e regex contra o XML das L117–169):
   - `ProgramArguments` é igual nos três (37 strings).
   - `EnvironmentVariables` é igual (9 chaves). O `launchctl` acrescenta só `OSLogRateLimit` e `XPC_SERVICE_NAME`.
-  - `WorkingDirectory` = `/Users/shibuka/Projetos/MTPLX`.
+  - `WorkingDirectory` = `~/Projetos/MTPLX`.
   - O serviço está assim: PID 84202, `state = running`, `keepalive | runatload`.
 - **O commit e o diff conferem.** HEAD = `3e6782b28173969eeedf4de7210e49edbb83d4b5`. O diff está em `openai.py` e `request_policy.py`. `git -C … diff | shasum -a 256` = `9191a744…fcb64bf` ✅. Esse diff é exatamente o que faz `minimal`/`none`/`disable(d)` desligarem o thinking (`openai.py:39770–39775`). Ou seja, o comportamento descrito no ASR-001 L89 e na SPEC-001 L31 depende do diff não commitado, que já faz parte da referência.
 - **O binário nativo confere.** O `lsof -p 84202` mostra carregado `native/build/cpython-313-darwin/_engine.cpython-313-darwin.so`. O sha256 dele é `ce972b42…b1c1635` ✅, com `mtime` de 2026-12-07 19:20.

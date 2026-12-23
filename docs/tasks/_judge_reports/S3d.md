@@ -4,7 +4,7 @@
 
 Fontes lidas: `docs/tasks/_judge_specs/COMMON.md`, plano `docs/reviews/2026-12-10-juiz-j1-plano-fatias-mvp.md` (convenções ≈97-109, seção `### S3d` ≈288-311, linhas "Todas" + "S3c" da tabela da seção 3), `docs/tasks/_worker_specs/S3d.md` + `COMMON.md` (itens 1-10, inclusive a emenda "CAUSA RAIZ CONFIRMADA" de S3b), relatório `docs/tasks/_worker_reports/S3d.md`, o código `engine/crates/model/src/decoder.rs` e `engine/crates/model/tests/parity_s3d_layer0.rs`, as APIs reusadas (`hc.rs` S3a, `gdn.rs` S3c, `moe_block.rs` S3b, `precision.rs`/`qlinear.rs` S0, `harness_io/src/metrics.rs` S0), os dumps `~/.cache/llm-homelab/dumps/v2/{P1,P2}`, `docs/tasks/TASK-002-artifacts/dumps/v2/{CAPTURE_MANIFEST.json,compare_S3d.json}`, os compares das fatias de que depende (`compare_S3a/S3b/S3c.json`), e a referência `/tmp/mtplx-clean-v2/mtplx/models/qwen4_exp.py:6353-6387` (`DecoderLayer`), `:594-627`/`:1165-1177`/`:1300-1366` (`GatedResidual`, `_hyper_residual_write`), `:6563-6580` (`h = mx.tile(embed, (1,1,hc_count))`).
 
-Não editei nenhum arquivo além deste relatório. Não usei git, não rodei `cargo clean`, não toquei `/Users/shibuka/Projetos/mtplx`. Todos os comandos que tocam o pack foram prefixados com `lockf -k /tmp/llmh-pack.lock` e `--release`.
+Não editei nenhum arquivo além deste relatório. Não usei git, não rodei `cargo clean`, não toquei `~/Projetos/mtplx`. Todos os comandos que tocam o pack foram prefixados com `lockf -k /tmp/llmh-pack.lock` e `--release`.
 
 ---
 
@@ -13,7 +13,7 @@ Não editei nenhum arquivo além deste relatório. Não usei git, não rodei `ca
 ### 1.1 Testes unitários da fatia (debug, sem pack) — **VERDE**
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine
+cd ~/Projetos/llm-homelab/engine
 cargo test -p model --lib decoder::
 ```
 
@@ -27,7 +27,7 @@ test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 44 filtered out
 ### 1.2 Gate real S3d (pack + `--release` + lock) — **PASSOU**
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine
+cd ~/Projetos/llm-homelab/engine
 lockf -k /tmp/llmh-pack.lock cargo test --release -p model --test parity_s3d_layer0 -- --ignored --nocapture
 ```
 

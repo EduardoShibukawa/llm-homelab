@@ -1386,7 +1386,7 @@ def generate_phase0_estimate_markdown(estimates: dict, output_path: Path):
 
 
 def main():
-    base = Path("/Users/shibuka/Projetos/llm-homelab")
+    base = Path("~/Projetos/llm-homelab")
     out_dir = base / "docs" / "tasks" / "TASK-000-artifacts"
     out_dir.mkdir(parents=True, exist_ok=True)
 

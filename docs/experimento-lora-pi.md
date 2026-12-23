@@ -105,7 +105,7 @@ Setup do provider (feito, backup em `models.json.bak`):
 
 ```jsonc
 "mlxlm": { "baseUrl": "http://127.0.0.1:8080/v1", "api": "openai-completions",
-  "models": [{ "id": "/Users/shibuka/Projetos/llm-homelab/train/fused_1.5b", ... }] }
+  "models": [{ "id": "~/Projetos/llm-homelab/train/fused_1.5b", ... }] }
 ```
 
 O `id` precisa ser exatamente o path/repo que o server lista em `/v1/models`

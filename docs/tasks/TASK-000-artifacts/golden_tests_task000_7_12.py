@@ -23,7 +23,7 @@ STATUS:
     b) Reference states are captured from a known-good run
     c) Parity assertions (array_equal/allclose) are added
 
-REQUIRES: PYTHONPATH=/Users/shibuka/Projetos/MTPLX (or MTPLX repo on path) for `import mtplx` to work.
+REQUIRES: PYTHONPATH=~/Projetos/MTPLX (or MTPLX repo on path) for `import mtplx` to work.
 Without this, tests fail with ModuleNotFoundError: mtplx.
 
 Run: python docs/tasks/TASK-000-artifacts/golden_tests_task000_7_12.py --test
@@ -1014,7 +1014,7 @@ def run_all_tests():
     
     Items 7-8: Use MockTokenizer, not real pack tokenizer.
     Items 9-12: No golden value comparison; BLOCKED for parity.
-    REQUIRES: PYTHONPATH=/Users/shibuka/Projetos/MTPLX for `import mtplx`.
+    REQUIRES: PYTHONPATH=~/Projetos/MTPLX for `import mtplx`.
     """
     print("=" * 60)
     print("TASK-000 Items 7-12 Golden Tests (CPU-only)")
@@ -1025,7 +1025,7 @@ def run_all_tests():
     print("  Items 9-12: Random weights, NO golden parity verification")
     print("  Items 9-12: BLOCKED for golden parity until pack weights loaded")
     print("  and reference states captured with array_equal/allclose checks")
-    print("  REQUIRES: PYTHONPATH=/Users/shibuka/Projetos/MTPLX (or MTPLX repo on path)")
+    print("  REQUIRES: PYTHONPATH=~/Projetos/MTPLX (or MTPLX repo on path)")
     print("")
 
     # Item 7: Tokenizer
