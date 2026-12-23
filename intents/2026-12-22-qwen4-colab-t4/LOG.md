@@ -51,3 +51,11 @@ benchmark JSON stays out of git.
 - Result: the build works on the free T4. The engine's help shows a one-shot command, `strata generate --pack DIR --tokens-file PATH --ple-gguf PATH --max-new N --greedy`, with direct (unbuffered) reads of the PLE table by default and `--kv fp16|int8|q4_0`.
 - Why: a one-shot command means no server inside the runtime, and timing whole runs with differences cancels the model load.
 - Decision: the measure run uses `generate`, cuts the fixed prompts to exact token counts with the official tokenizer, and smoke-tests how `--pack` takes the `.strata` file and whether `--mtp` starts before timing.
+
+## 2026-12-23 — LH-I002-S01 — R1 Strata, measure attempt 1
+- Intent: measure the Compact pack through `strata generate`.
+- Change: none (reference), `ref_strata.py` at `2a470d9`.
+- Run: [cuda (Colab T4) ref-strata (lh-i002-s01-strata1)](https://github.com/EduardoShibukawa/llm-homelab/actions/runs/51329724696); build 2,244 s, then a stop on HTTP 404.
+- Result: no numbers. The 404 was the tokenizer: `tokenizer.json` is not at the root of the checkpoint repo. The full `generate --help` is now known: `--pack DIR` takes a pack directory and `--mtp DIR` a draft directory; the Hugging Face repo ships single `.strata` files.
+- Why: the job fetched the tokenizer after the weights and assumed a root `tokenizer.json`; and nothing yet says whether a `.strata` file is an archive to extract or a file the engine opens.
+- Decision: attempt 2 (next day's Colab budget) loads the tokenizer through transformers before any download, records the `.strata` file's format and the lines of Strata's own tools that handle it, extracts it if it is an archive, passes `--mtp DIR`, and keeps every partial finding in the result if a step fails.

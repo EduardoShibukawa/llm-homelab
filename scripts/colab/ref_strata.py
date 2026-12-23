@@ -107,10 +107,26 @@ def token_prompts(folder, encode):
 
 
 def official_encoder(model_dir, fetch=download):
-    from tokenizers import Tokenizer  # ships in the Colab runtime
+    """The official tokenizer, through transformers (ships in the runtime) or tokenizer.json.
 
+    Run of 2026-12-23: `tokenizer.json` is not at the root of the checkpoint repo (404), so
+    transformers resolves the files itself; the fallback finds tokenizer.json anywhere in the tree.
+    """
+    try:
+        from transformers import AutoTokenizer
+
+        tokenizer = AutoTokenizer.from_pretrained(TOKENIZER_REPO)
+        return lambda text: tokenizer.encode(text, add_special_tokens=False)
+    except Exception as error:  # noqa: BLE001 - fall back to the raw file
+        log(f"transformers tokenizer failed ({error}); looking for tokenizer.json")
+    from tokenizers import Tokenizer
+
+    with urllib.request.urlopen(f"https://huggingface.co/api/models/{TOKENIZER_REPO}/tree/main?recursive=true") as response:
+        paths = [e["path"] for e in json.load(response) if e.get("path", "").endswith("tokenizer.json")]
+    if not paths:
+        raise RuntimeError("no tokenizer.json in the checkpoint repo")
     path = os.path.join(model_dir, "tokenizer.json")
-    fetch(TOKENIZER_REPO, "tokenizer.json", path)
+    fetch(TOKENIZER_REPO, paths[0], path)
     tokenizer = Tokenizer.from_file(path)
     return lambda text: tokenizer.encode(text, add_special_tokens=False).ids
 
@@ -148,11 +164,60 @@ class Generator:
         return timed(self.sh, self.cmd(tokens, max_new, extra))
 
 
-def find_pack_args(files, smoke):
-    """The `.strata` file itself, or its folder: the first that a 1-token run accepts."""
-    pack = files[PACK_FILES[0]]
+def pack_format(path):
+    """What a `.strata` file is: an archive to extract, or a file the engine reads as is."""
+    import tarfile
+    import zipfile
+
+    with open(path, "rb") as handle:
+        magic = handle.read(16)
+    return {"magic_hex": magic.hex(), "tar": tarfile.is_tarfile(path), "zip": zipfile.is_zipfile(path)}
+
+
+def prepare(path, fmt):
+    """A pack directory for `--pack`/`--mtp`: the extracted archive, or a folder holding the file."""
+    import tarfile
+    import zipfile
+
+    folder = os.path.splitext(path)[0]
+    os.makedirs(folder, exist_ok=True)
+    with Heartbeat(f"preparing {os.path.basename(path)}"):
+        if fmt["tar"]:
+            with tarfile.open(path) as archive:
+                archive.extractall(folder, filter="data")
+            os.remove(path)
+        elif fmt["zip"]:
+            with zipfile.ZipFile(path) as archive:
+                archive.extractall(folder)
+            os.remove(path)
+        else:
+            os.replace(path, os.path.join(folder, os.path.basename(path)))
+    entries = sorted(os.listdir(folder))
+    # an archive with a single top folder: that folder is the pack
+    if len(entries) == 1 and os.path.isdir(os.path.join(folder, entries[0])):
+        folder = os.path.join(folder, entries[0])
+    return folder
+
+
+def repo_mentions(src=SRC, limit=25):
+    """Where Strata's own tools handle `.strata` files (read from the clone in the runtime)."""
+    out = []
+    for path in glob.glob(os.path.join(src, "terminal", "**", "*.py"), recursive=True):
+        try:
+            with open(path, errors="replace") as handle:
+                for number, line in enumerate(handle, 1):
+                    if ".strata" in line and len(out) < limit:
+                        out.append(f"{os.path.relpath(path, src)}:{number}: {line.strip()[:160]}")
+        except OSError:
+            pass
+    return out
+
+
+def find_pack_args(pack_dir, smoke):
+    """The pack folder, or the `.strata` file inside it: the first that a 1-token run accepts."""
+    inner = [os.path.join(pack_dir, f) for f in sorted(os.listdir(pack_dir)) if f.endswith(".strata")]
     errors = []
-    for args in (["--pack", pack], ["--pack", os.path.dirname(pack)]):
+    for args in [["--pack", pack_dir]] + [["--pack", f] for f in inner]:
         try:
             smoke(args)
             return args, errors
@@ -161,11 +226,10 @@ def find_pack_args(files, smoke):
     raise RuntimeError("generate did not start with the Compact pack: " + " | ".join(errors))
 
 
-def find_mtp_args(help_text, smoke):
-    """`--mtp` with the setup's default depth, if the engine takes it."""
-    if not has_flag(help_text, "--mtp"):
-        return None, "no --mtp flag in generate --help"
-    candidates = [["--mtp", "--spec", "4", "--spec-min-p", "0.5"], ["--mtp"]]
+def find_mtp_args(mtp_dir, smoke):
+    """`--mtp DIR` (the engine's help: "--mtp DIR is still needed for DIR/draft_vocab.bin") with
+    the setup's default verify window (`--spec 4 --spec-min-p 0.5`), else without it."""
+    candidates = [["--mtp", mtp_dir, "--spec", "4", "--spec-min-p", "0.5"], ["--mtp", mtp_dir]]
     errors = []
     for extra in candidates:
         try:
@@ -210,26 +274,35 @@ def rate(tokens, seconds):
     return round(tokens / seconds, 2) if seconds > 0 else None
 
 
-def measure(exe, deps, prompts_dir):
+def measure(exe, deps, prompts_dir, out=None):
+    """Fills `out` as it goes, so a failure keeps what was learned before it."""
+    out = {} if out is None else out
     os.makedirs(MODEL_DIR, exist_ok=True)
+    out["repo_mentions"] = deps.get("mentions", repo_mentions)()
+    _, help_text = deps["sh"]([exe, "generate", "--help"], check=False)
+    out["help_chars"] = len(help_text)
+    # tokenizer before the 23 GB download, so a tokenizer failure costs nothing
+    prompts = token_prompts(prompts_dir, deps["encoder"](MODEL_DIR))
     files = {name: os.path.join(MODEL_DIR, name) for name in PACK_FILES}
     started = time.perf_counter()
     for name in PACK_FILES:
         deps["download"](PACK_REPO, name, files[name])
-    out = {"download_s": round(time.perf_counter() - started, 1)}
-    _, help_text = deps["sh"]([exe, "generate", "--help"], check=False)
-    out["help_chars"] = len(help_text)
-    prompts = token_prompts(prompts_dir, deps["encoder"](MODEL_DIR))
+    out["download_s"] = round(time.perf_counter() - started, 1)
+    out["pack_format"] = pack_format(files[PACK_FILES[0]])
+    pack_dir = prepare(files[PACK_FILES[0]], out["pack_format"])
+    mtp_dir = prepare(files[PACK_FILES[2]], pack_format(files[PACK_FILES[2]]))
+    out["pack_entries"] = sorted(os.listdir(pack_dir))[:40]
+    ple = files[PACK_FILES[1]]
     with PeakSampler(deps["smi"]) as peaks:
         pack_args, out["pack_errors"] = find_pack_args(
-            files, lambda args: timed(deps["sh"], Generator(exe, args, files[PACK_FILES[1]], help_text, deps["sh"])
-                                      .cmd(prompts["base"], 1)))
-        gen = Generator(exe, pack_args, files[PACK_FILES[1]], help_text, deps["sh"])
+            pack_dir, lambda args: timed(deps["sh"], Generator(exe, args, ple, help_text, deps["sh"])
+                                         .cmd(prompts["base"], 1)))
+        gen = Generator(exe, pack_args, ple, help_text, deps["sh"])
         out["pack_args"] = [os.path.basename(a) if os.sep in a else a for a in pack_args]
         out["without_mtp"] = measure_side(gen, prompts)
-        mtp, out["mtp_error"] = find_mtp_args(help_text, lambda extra: gen.run(prompts["base"], 1, extra))
+        mtp, out["mtp_error"] = find_mtp_args(mtp_dir, lambda extra: gen.run(prompts["base"], 1, extra))
         if mtp:
-            out["mtp_args"] = mtp
+            out["mtp_args"] = [os.path.basename(a) if os.sep in a else a for a in mtp]
             out["with_mtp"] = measure_side(gen, prompts, mtp)
     out["peak_vram_mib"], out["peak_host_ram_mib"] = peaks.vram_mib, peaks.ram_mib
     return out
@@ -253,7 +326,8 @@ def main(job, deps=None, prompts_dir=None):
             result["ok"] = True
             return result
         prompts_dir = prompts_dir or os.path.join(os.path.dirname(os.path.abspath(__file__)), "prompts")
-        result["measure"] = measure(deps.get("binary") or engine_binary(), deps, prompts_dir)
+        result["measure"] = {}
+        measure(deps.get("binary") or engine_binary(), deps, prompts_dir, out=result["measure"])
         result["ok"] = True
     except Exception as error:
         result["ok"], result["error"] = False, f"{type(error).__name__}: {error}"

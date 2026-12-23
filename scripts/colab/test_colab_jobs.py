@@ -293,6 +293,20 @@ class RefStrataTest(unittest.TestCase):
         self.assertFalse(result["ok"])
         self.assertIn("architecture 75", result["error"])
 
+    def test_prepare_extracts_an_archive_pack(self):
+        path = os.path.join(self.tmp.name, "Pack.strata")
+        with tarfile.open(path, "w") as archive:
+            data = b"{}"
+            info = tarfile.TarInfo("full/manifest.json")
+            info.size = len(data)
+            archive.addfile(info, io.BytesIO(data))
+        fmt = ref_strata.pack_format(path)
+        self.assertTrue(fmt["tar"])
+        folder = ref_strata.prepare(path, fmt)
+        self.assertEqual(os.path.basename(folder), "full")  # the single top folder is the pack
+        self.assertTrue(os.path.exists(os.path.join(folder, "manifest.json")))
+        self.assertFalse(os.path.exists(path))
+
     def test_measure_mode_times_generate_runs(self):
         runs = []
         clock = [0.0]
@@ -301,8 +315,8 @@ class RefStrataTest(unittest.TestCase):
             if "--help" in cmd:
                 return 0, "strata generate --pack DIR --tokens LIST\n  --ignore-eos  keep going\n  --mtp  draft\n"
             pack = cmd[cmd.index("--pack") + 1]
-            if pack.endswith(".strata"):
-                return 1, "error: --pack wants a directory"
+            if not pack.endswith(".strata"):
+                return 1, "error: no manifest in the pack directory"
             with open(cmd[cmd.index("--tokens-file") + 1]) as handle:
                 n_prompt = len(handle.read().split(","))
             n_new = int(cmd[cmd.index("--max-new") + 1])
@@ -317,13 +331,17 @@ class RefStrataTest(unittest.TestCase):
         try:
             deps = {"build": lambda tag: {"tag": tag}, "download": lambda repo, name, dest: open(dest, "wb").close(),
                     "sh": sh, "encoder": lambda model_dir: (lambda text: list(range(len(text)))),
-                    "smi": False, "binary": "/x/strata"}
+                    "smi": False, "binary": "/x/strata", "mentions": lambda: ["terminal/x.py:1: unpack .strata"]}
             result = ref_strata.main({}, deps=deps)
         finally:
             ref_strata.time.perf_counter = real_perf
         self.assertTrue(result["ok"], result.get("error"))
         m = result["measure"]
-        self.assertEqual(m["pack_args"], ["--pack", "model"])  # the folder, after the file failed
+        # not an archive: the file goes into its own folder; the folder fails, the file works
+        self.assertEqual(m["pack_args"], ["--pack", "Qwen4-35B-A3B-Compact.strata"])
+        self.assertFalse(m["pack_format"]["tar"])
+        self.assertEqual(m["mtp_args"][:2], ["--mtp", "Qwen4-35B-A3B-MTP"])
+        self.assertEqual(m["repo_mentions"], ["terminal/x.py:1: unpack .strata"])
         self.assertIn("--ignore-eos", runs[-1])
         self.assertAlmostEqual(m["without_mtp"]["decode_prose_512"]["median"], 20.0, places=1)
         self.assertAlmostEqual(m["with_mtp"]["decode_prose_512"]["median"], 40.0, places=1)
