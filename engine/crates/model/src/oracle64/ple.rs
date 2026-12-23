@@ -1,6 +1,6 @@
-use super::dequant::{bf16_at, float_tensor, i64_tensor, tensor, Dense64};
+use super::dequant::{Dense64, bf16_at, float_tensor, i64_tensor, tensor};
 use super::ops::{dot, grouped_rms_norm, sigmoid, silu};
-use anyhow::{ensure, Result};
+use anyhow::{Result, ensure};
 use loader::{DType, Pack};
 
 const HIDDEN: usize = 2048;

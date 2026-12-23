@@ -262,26 +262,32 @@ fn encode_qwen4_chat_prompt(
     Ok(ids)
 }
 
-
-
-
-
-
 fn load_prompt_path(spec: &str) -> Result<(String, Vec<u32>)> {
     let pack = pack_path()?;
     let ranks = load_tiktoken_ranks(&pack.join("tiktoken.model"))?;
     let (label, path) = if spec.starts_with('/') {
-        (spec.rsplit('/').next().unwrap_or(spec).to_string(), PathBuf::from(spec))
+        (
+            spec.rsplit('/').next().unwrap_or(spec).to_string(),
+            PathBuf::from(spec),
+        )
     } else {
-        (spec.to_string(), repo_root().join(format!("bench/decode_bench/prompts/{spec}.txt")))
+        (
+            spec.to_string(),
+            repo_root().join(format!("bench/decode_bench/prompts/{spec}.txt")),
+        )
     };
     let text = fs::read_to_string(&path).with_context(|| format!("read {}", path.display()))?;
-    Ok((label, encode_qwen4_chat_prompt(text.trim_end(), "off", &ranks)?))
+    Ok((
+        label,
+        encode_qwen4_chat_prompt(text.trim_end(), "off", &ranks)?,
+    ))
 }
 
-
 fn env_usize(name: &str, default: usize) -> usize {
-    std::env::var(name).ok().and_then(|v| v.parse().ok()).unwrap_or(default)
+    std::env::var(name)
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(default)
 }
 
 fn set_env(key: &str, value: &str) {
@@ -336,7 +342,10 @@ fn idxo_spec_paired() -> Result<()> {
     let mut e = SpecMetalEngine::open(pack_path()?, max_depth)?;
     e.set_adaptive_depth(adaptive);
     let mut csv = fs::File::create(&out)?;
-    writeln!(csv, "rep,step,variant,drafted,emitted,ms,draft_gpu_ms,verify_gpu_ms")?;
+    writeln!(
+        csv,
+        "rep,step,variant,drafted,emitted,ms,draft_gpu_ms,verify_gpu_ms"
+    )?;
 
     let mut pair_ratio: BTreeMap<usize, Vec<f64>> = BTreeMap::new();
     let mut wall = [0.0f64; 2];
@@ -365,7 +374,11 @@ fn idxo_spec_paired() -> Result<()> {
             let dg = (e.stats().draft_gpu_s - before.draft_gpu_s) * 1e3;
             let vg = (e.stats().verify_gpu_s - before.verify_gpu_s) * 1e3;
             ensure!(!toks.is_empty(), "spec_step vazio");
-            writeln!(csv, "{rep},{step_idx},{v},{drafted},{},{ms:.4},{dg:.4},{vg:.4}", toks.len())?;
+            writeln!(
+                csv,
+                "{rep},{step_idx},{v},{drafted},{},{ms:.4},{dg:.4},{vg:.4}",
+                toks.len()
+            )?;
             if rep > 0 {
                 wall[v] += ms;
                 emitted[v] += toks.len();
@@ -402,7 +415,11 @@ fn idxo_spec_paired() -> Result<()> {
         );
     }
     for (k, r) in &pair_ratio {
-        println!("IDXo paired drafted={k} pairs={} step_ratio_A/B_p50={:.4}", r.len(), median(r));
+        println!(
+            "IDXo paired drafted={k} pairs={} step_ratio_A/B_p50={:.4}",
+            r.len(),
+            median(r)
+        );
     }
     let all: Vec<f64> = pair_ratio.values().flatten().copied().collect();
     let mpt = |v: usize| wall[v] / emitted[v].max(1) as f64;
@@ -417,7 +434,10 @@ fn idxo_spec_paired() -> Result<()> {
         mpt(0) / mpt(1),
     );
     if !adaptive {
-        ensure!(tokens_equal, "tokens diferentes entre rodadas com profundidade fixa");
+        ensure!(
+            tokens_equal,
+            "tokens diferentes entre rodadas com profundidade fixa"
+        );
     }
     Ok(())
 }
@@ -467,18 +487,32 @@ fn idxo_chain_abort_paths() -> Result<()> {
             .unwrap();
         let srcs = [(src.buffer(), src.offset())];
         let t = std::time::Instant::now();
-        let r = e.trunk_mut().verify_tokens_greedy_chained(2, last, &srcs, &mut || match case {
-            "error" => anyhow::bail!("injected token-source failure"),
-            "wrong_row0" => Ok(vec![last.wrapping_add(1), reference[1]]),
-            _ => Ok(vec![last]),
-        });
+        let r = e
+            .trunk_mut()
+            .verify_tokens_greedy_chained(2, last, &srcs, &mut || match case {
+                "error" => anyhow::bail!("injected token-source failure"),
+                "wrong_row0" => Ok(vec![last.wrapping_add(1), reference[1]]),
+                _ => Ok(vec![last]),
+            });
         let dt = t.elapsed();
         ensure!(r.is_err(), "case {case}: chained verify should fail");
-        ensure!(dt < std::time::Duration::from_secs(5), "case {case}: took {dt:?} (hung CB?)");
-        println!("IDXo abort case={case} err={:#} in {:.1} ms", r.unwrap_err(), dt.as_secs_f64() * 1e3);
+        ensure!(
+            dt < std::time::Duration::from_secs(5),
+            "case {case}: took {dt:?} (hung CB?)"
+        );
+        println!(
+            "IDXo abort case={case} err={:#} in {:.1} ms",
+            r.unwrap_err(),
+            dt.as_secs_f64() * 1e3
+        );
         // Reset: a verify without a new prefill must be refused.
-        let again = e.trunk_mut().verify_tokens_greedy_chained(2, last, &srcs, &mut || Ok(vec![last, reference[1]]));
-        ensure!(again.is_err(), "case {case}: engine accepted a verify after an aborted one");
+        let again = e
+            .trunk_mut()
+            .verify_tokens_greedy_chained(2, last, &srcs, &mut || Ok(vec![last, reference[1]]));
+        ensure!(
+            again.is_err(),
+            "case {case}: engine accepted a verify after an aborted one"
+        );
     }
     let after = run(&mut e)?;
     ensure!(after == reference, "tokens after abort recovery differ");

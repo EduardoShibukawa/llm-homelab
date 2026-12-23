@@ -34,8 +34,8 @@ use loader::Pack;
 use objc2_metal::MTLSize;
 
 use model::gdn::{
-    GDN_CONV_DIM, GDN_CONV_STATE_LEN, GDN_HEAD_DIM, GDN_KEY_DIM,
-    GDN_KEY_HEADS, GDN_REC_STATE_LEN, GDN_VALUE_DIM, GDN_VALUE_HEADS,
+    GDN_CONV_DIM, GDN_CONV_STATE_LEN, GDN_HEAD_DIM, GDN_KEY_DIM, GDN_KEY_HEADS, GDN_REC_STATE_LEN,
+    GDN_VALUE_DIM, GDN_VALUE_HEADS,
 };
 use model::moe_block::{HIDDEN as MOE_HIDDEN, INTERMEDIATE as MOE_INTERMEDIATE};
 use model::ple::{
@@ -58,7 +58,6 @@ use crate::k_gdn;
 use crate::k_qmm;
 use crate::k_qmv::Qmat;
 use crate::pack::{GpuPack, GpuTensor};
-
 
 /// MSL próprio da fatia (ordenação/combine do MoE e atenção do prefill).
 pub const KERNEL_SOURCE: &str = concat!(
@@ -143,7 +142,6 @@ pub const IDXR_PREFILL_CHUNK: usize = 2048;
 /// blocos de 4 cobre todos os blocos completos: esparso == denso.
 pub const PREFILL_DENSE_MAX_KEYS: usize = 2048;
 
-
 // ------------------------------------------------------------------ IDXr
 
 /// IDXr: alavancas do prefill em lote, cada uma atrás da sua flag. IDXr2
@@ -182,15 +180,37 @@ pub mod idxr {
     static SCAN_TG: AtomicU32 = AtomicU32::new(4);
 
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    pub enum GdnScanStrategy { Off, L4, L8, L16 }
+    pub enum GdnScanStrategy {
+        Off,
+        L4,
+        L8,
+        L16,
+    }
     impl GdnScanStrategy {
-        pub fn lpc(self) -> Option<u32> { match self { Self::Off=>None, Self::L4=>Some(4), Self::L8=>Some(8), Self::L16=>Some(16) } }
-        pub fn from_env() -> Self {
-            match crate::config::idxr_gdn_scan().as_deref().map(str::trim) {
-                Some("0") => Self::Off, Some("l8") => Self::L8, Some("l4") => Self::L4, _ => Self::L16,
+        pub fn lpc(self) -> Option<u32> {
+            match self {
+                Self::Off => None,
+                Self::L4 => Some(4),
+                Self::L8 => Some(8),
+                Self::L16 => Some(16),
             }
         }
-        pub fn as_str(self) -> &'static str { match self { Self::Off=>"off", Self::L4=>"l4", Self::L8=>"l8", Self::L16=>"l16" } }
+        pub fn from_env() -> Self {
+            match crate::config::idxr_gdn_scan().as_deref().map(str::trim) {
+                Some("0") => Self::Off,
+                Some("l8") => Self::L8,
+                Some("l4") => Self::L4,
+                _ => Self::L16,
+            }
+        }
+        pub fn as_str(self) -> &'static str {
+            match self {
+                Self::Off => "off",
+                Self::L4 => "l4",
+                Self::L8 => "l8",
+                Self::L16 => "l16",
+            }
+        }
     }
 
     /// Padrão ligado; só `0` desliga (IDXr2).
@@ -290,7 +310,6 @@ pub mod idxr {
     }
 }
 
-
 // ------------------------------------------------------------------ IDXn
 
 /// IDXn: seleção dos kernels de prefill novos (A/B no mesmo binário).
@@ -386,7 +405,10 @@ pub mod idxn {
 
     /// Esvazia e devolve o registro de [`record_chunk_gpu`].
     pub fn take_chunk_gpu() -> Vec<f64> {
-        CHUNK_GPU.lock().map(|mut log| std::mem::take(&mut *log)).unwrap_or_default()
+        CHUNK_GPU
+            .lock()
+            .map(|mut log| std::mem::take(&mut *log))
+            .unwrap_or_default()
     }
 
     #[cfg(test)]
@@ -402,7 +424,6 @@ pub mod idxn {
         }
     }
 }
-
 
 /// Número de experts do tronco.
 pub const NUM_EXPERTS: usize = model::moe_block::NUM_EXPERTS;
@@ -560,7 +581,11 @@ mod tests {
                     state ^= state << 13;
                     state ^= state >> 17;
                     state ^= state << 5;
-                    let e = if state % 3 == 0 { state % 16 } else { 32 + state % 200 };
+                    let e = if state % 3 == 0 {
+                        state % 16
+                    } else {
+                        32 + state % 200
+                    };
                     if !chosen.contains(&e) {
                         chosen.push(e);
                     }
@@ -591,14 +616,23 @@ mod tests {
             sort_moe_pairs_serial(&mut rec, &ws, rows)?;
             rec.commit_and_wait()?;
             let serial = snapshot();
-            for view in [&ws.token_indices, &ws.expert_indices, &ws.sorted_pos, &ws.offsets, &ws.counts] {
+            for view in [
+                &ws.token_indices,
+                &ws.expert_indices,
+                &ws.sorted_pos,
+                &ws.offsets,
+                &ws.counts,
+            ] {
                 view.clone().as_bytes_mut().fill(0xAB);
             }
             rec.begin_step()?;
             sort_moe_pairs(&mut rec, &ws, rows)?;
             rec.commit_and_wait()?;
             let parallel = snapshot();
-            assert_eq!(parallel, serial, "ordenação MoE paralela divergiu em rows={rows}");
+            assert_eq!(
+                parallel, serial,
+                "ordenação MoE paralela divergiu em rows={rows}"
+            );
         }
         Ok(())
     }

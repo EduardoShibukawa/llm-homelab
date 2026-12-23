@@ -93,7 +93,10 @@ pub fn dense_kernel(rows: usize, out: usize, input: usize) -> DenseKernel {
         let tn32 = out.div_ceil(32);
         let partitions = next_power_of_2(tk / (tm32 * tn32)).max(2).min(32);
         let partition = (tk / partitions) * 16;
-        return DenseKernel::SplitK { partitions, partition };
+        return DenseKernel::SplitK {
+            partitions,
+            partition,
+        };
     }
     DenseKernel::Steel
 }
@@ -317,9 +320,15 @@ pub fn matmul(
             steel(rec, x, w, y, rows, 0, 0)?;
             Ok(DenseKernel::Steel)
         }
-        DenseKernel::SplitK { partitions, partition } => {
+        DenseKernel::SplitK {
+            partitions,
+            partition,
+        } => {
             steel(rec, x, w, y, rows, partitions, partition)?;
-            Ok(DenseKernel::SplitK { partitions, partition })
+            Ok(DenseKernel::SplitK {
+                partitions,
+                partition,
+            })
         }
     }
 }
@@ -335,7 +344,7 @@ mod tests {
 
     #[test]
     fn dispatch_mirrors_the_oracle_for_the_model_shapes() {
-        use model::mlx_emu::dense::{dense_kernel as oracle, DenseKernel as OracleKernel};
+        use model::mlx_emu::dense::{DenseKernel as OracleKernel, dense_kernel as oracle};
         let cases = [
             (1usize, 256usize, 8192usize),
             (1, 8192, 256),
@@ -363,7 +372,10 @@ mod tests {
                 (DenseKernel::Steel, OracleKernel::Steel) => true,
                 (DenseKernel::Steel, OracleKernel::GemvWide) => true,
                 (
-                    DenseKernel::SplitK { partitions, partition },
+                    DenseKernel::SplitK {
+                        partitions,
+                        partition,
+                    },
                     OracleKernel::SplitK {
                         partitions: po,
                         partition: pp,

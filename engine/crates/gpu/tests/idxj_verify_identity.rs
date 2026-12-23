@@ -22,8 +22,6 @@ const THINK_CLOSE_ID: u32 = 248_069;
 const IM_START_ID: u32 = 248_045;
 const IM_END_ID: u32 = 248_046;
 
-
-
 fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..")
 }
@@ -257,9 +255,6 @@ fn encode_qwen4_chat_prompt(
     Ok(ids)
 }
 
-
-
-
 fn argmax(l: &[f32]) -> u32 {
     let mut best = 0usize;
     for (i, &v) in l.iter().enumerate() {
@@ -289,7 +284,8 @@ fn verify_outputs_hash() -> Result<()> {
     let name = std::env::var("LLMH_IDXJ_PROMPT").unwrap_or_else(|_| "decode_1k".into());
     let pack = pack_path()?;
     let ranks = load_tiktoken_ranks(&pack.join("tiktoken.model"))?;
-    let text = fs::read_to_string(repo_root().join(format!("bench/decode_bench/prompts/{name}.txt")))?;
+    let text =
+        fs::read_to_string(repo_root().join(format!("bench/decode_bench/prompts/{name}.txt")))?;
     let prompt = encode_qwen4_chat_prompt(text.trim_end(), "off", &ranks)?;
     let mut engine = SpecMetalEngine::open(&pack, 2)?;
     engine.set_depth(0)?;
@@ -304,7 +300,18 @@ fn verify_outputs_hash() -> Result<()> {
     let mut i = 0usize;
     let mut total: u64 = 0xcbf2_9ce4_8422_2325;
     // (rows, n_accept) schedule; exercises every width and rollback depth.
-    let schedule = [(3, 3), (2, 1), (4, 2), (3, 1), (2, 2), (4, 4), (3, 2), (4, 1), (2, 1), (3, 3)];
+    let schedule = [
+        (3, 3),
+        (2, 1),
+        (4, 2),
+        (3, 1),
+        (2, 2),
+        (4, 4),
+        (3, 2),
+        (4, 1),
+        (2, 1),
+        (3, 3),
+    ];
     for (step, &(rows, n_accept)) in schedule.iter().enumerate() {
         let vr = engine.trunk_mut().verify_tokens(&toks[i..i + rows])?;
         let mut h: u64 = 0xcbf2_9ce4_8422_2325;
@@ -318,7 +325,10 @@ fn verify_outputs_hash() -> Result<()> {
             fnv(&mut h, &v.to_bits().to_le_bytes());
         }
         fnv(&mut total, &h.to_le_bytes());
-        println!("IDXj ident step={step} rows={rows} accept={n_accept} argmax={:?} hash={h:016x}", vr.argmax_tokens);
+        println!(
+            "IDXj ident step={step} rows={rows} accept={n_accept} argmax={:?} hash={h:016x}",
+            vr.argmax_tokens
+        );
         engine.trunk_mut().commit(n_accept)?;
         i += n_accept;
     }
@@ -332,6 +342,10 @@ fn verify_outputs_hash() -> Result<()> {
     println!("IDXj ident post_decode hash={h:016x}");
     println!("IDXj ident prompt={name} total={total:016x}");
     ensure!(i > 0);
-    let _ = (BTreeSet::<u32>::new(), HashMap::<u32, u32>::new(), Path::new("."));
+    let _ = (
+        BTreeSet::<u32>::new(),
+        HashMap::<u32, u32>::new(),
+        Path::new("."),
+    );
     Ok(())
 }

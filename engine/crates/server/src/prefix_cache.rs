@@ -140,6 +140,27 @@ pub(crate) struct PrefixCache {
 }
 
 impl PrefixCache {
+    pub(crate) fn policy(&self) -> PrefixCachePolicy {
+        self.policy
+    }
+
+    /// Test-only cache: 4 slots, 1 MiB, no disk tier, the given policy.
+    #[cfg(test)]
+    pub(crate) fn for_test(policy: PrefixCachePolicy) -> Self {
+        Self {
+            slots: Vec::new(),
+            max_slots: 4,
+            max_bytes: 1024 * 1024,
+            watermark_bytes: 0,
+            total_bytes: 0,
+            clock: 0,
+            policy,
+            radix: RadixPrefixIndex::new(1024 * 1024),
+            disk_tier: None,
+            disk_index: Vec::new(),
+        }
+    }
+
     pub(crate) fn from_env() -> Self {
         let max_slots = std::env::var("LLMH_PREFIX_CACHE_SLOTS")
             .ok()
@@ -256,7 +277,8 @@ impl PrefixCache {
         }
         self.radix = RadixPrefixIndex::new(self.radix.max_bytes());
         for slot in &self.slots {
-            self.radix.insert(&slot.prompt_ids, slot.prompt_ids.clone(), slot.byte_size);
+            self.radix
+                .insert(&slot.prompt_ids, slot.prompt_ids.clone(), slot.byte_size);
         }
     }
 
@@ -277,7 +299,8 @@ impl PrefixCache {
             // Spill the evicted portable snapshot to the SSD cold tier (no-op
             // when `LLMH_PREFIX_DISK_DIR` is unset) so a later miss can restore it.
             // Hard-limit eviction must still free RAM even if spill fails.
-            let _spilled = Self::spill_slot_to_disk(&mut self.disk_tier, &mut self.disk_index, &removed);
+            let _spilled =
+                Self::spill_slot_to_disk(&mut self.disk_tier, &mut self.disk_index, &removed);
             self.total_bytes = self.total_bytes.saturating_sub(removed.byte_size);
             evicted_any = true;
         }
@@ -309,7 +332,11 @@ impl PrefixCache {
             };
             // Proactive spill: if the disk write fails/does not fit, keep the
             // RAM slot (do not discard) and stop the watermark loop.
-            if !Self::spill_slot_to_disk(&mut self.disk_tier, &mut self.disk_index, &self.slots[evict_idx]) {
+            if !Self::spill_slot_to_disk(
+                &mut self.disk_tier,
+                &mut self.disk_index,
+                &self.slots[evict_idx],
+            ) {
                 eprintln!(
                     "ttft_prof: prefix_cache=watermark_spill_skip prefix_tokens={} reason=spill_failed",
                     self.slots[evict_idx].prompt_ids.len()
@@ -361,8 +388,7 @@ impl PrefixCache {
         match store.put(key, &blob) {
             Ok(true) => {
                 disk_index.retain(|(k, _, _)| *k != key);
-                disk_index
-                    .push((key, slot.prompt_ids.clone(), blob.len()));
+                disk_index.push((key, slot.prompt_ids.clone(), blob.len()));
                 eprintln!(
                     "ttft_prof: prefix_cache=disk_spill prefix_tokens={} disk_mb={:.1}",
                     slot.prompt_ids.len(),
@@ -463,7 +489,8 @@ impl PrefixCache {
                 let evict_idx = if self.slots.len() > 1 { 1 } else { 0 };
                 self.slots.remove(evict_idx);
             }
-            self.total_bytes = self.slots.iter().map(|s| s.byte_size).sum::<usize>() + slot.byte_size;
+            self.total_bytes =
+                self.slots.iter().map(|s| s.byte_size).sum::<usize>() + slot.byte_size;
             self.slots.push(slot);
         }
     }
@@ -496,7 +523,8 @@ impl PrefixCache {
         if self.policy != PrefixCachePolicy::Radix {
             return;
         }
-        self.radix.insert(&slot.prompt_ids, slot.prompt_ids.clone(), slot.byte_size);
+        self.radix
+            .insert(&slot.prompt_ids, slot.prompt_ids.clone(), slot.byte_size);
     }
 
     pub(crate) fn clear(&mut self) {
@@ -568,7 +596,8 @@ fn radix_subprefix_hit<E: LmEngine + ?Sized>(
             cache.total_bytes as f64 / (1024.0 * 1024.0)
         );
     }
-    crate::metrics::RuntimeMetrics::global().record_cache_state(cache.total_bytes as u64, cache.max_bytes as u64);
+    crate::metrics::RuntimeMetrics::global()
+        .record_cache_state(cache.total_bytes as u64, cache.max_bytes as u64);
     Ok(Some((logits, prefix_len.min(prompt_ids.len()))))
 }
 
@@ -611,7 +640,11 @@ const PREFIX_BLOCK_TOKENS: usize = 64;
 
 pub(crate) fn align_prefix_checkpoint(cp_len: usize) -> usize {
     let aligned = (cp_len / PREFIX_BLOCK_TOKENS) * PREFIX_BLOCK_TOKENS;
-    if aligned >= MIN_SYSTEM_CHECKPOINT_TOKENS { aligned } else { cp_len }
+    if aligned >= MIN_SYSTEM_CHECKPOINT_TOKENS {
+        aligned
+    } else {
+        cp_len
+    }
 }
 
 /// Chooses the checkpoint length for a cold prefill: the codec-supplied
@@ -661,9 +694,13 @@ pub(crate) fn prefill_with_cache<E: LmEngine + ?Sized>(
             cache.touch(idx);
             let s = &cache.slots[idx];
             engine.restore_prefix_snapshot(s.snapshot.as_ref())?;
-            eprintln!("ttft_prof: prefix_cache=exact_hit prefix_tokens={}", s.prompt_ids.len());
+            eprintln!(
+                "ttft_prof: prefix_cache=exact_hit prefix_tokens={}",
+                s.prompt_ids.len()
+            );
             crate::metrics::RuntimeMetrics::global().record_cache_ram_hit();
-            crate::metrics::RuntimeMetrics::global().record_cache_state(cache.total_bytes as u64, cache.max_bytes as u64);
+            crate::metrics::RuntimeMetrics::global()
+                .record_cache_state(cache.total_bytes as u64, cache.max_bytes as u64);
             return Ok((s.logits.clone(), s.prompt_ids.len().min(prompt_ids.len())));
         }
         if let Some(idx) = cache.find_longest_prefix_idx(prompt_ids) {
@@ -699,7 +736,8 @@ pub(crate) fn prefill_with_cache<E: LmEngine + ?Sized>(
                     cache.total_bytes as f64 / (1024.0 * 1024.0)
                 );
             }
-            crate::metrics::RuntimeMetrics::global().record_cache_state(cache.total_bytes as u64, cache.max_bytes as u64);
+            crate::metrics::RuntimeMetrics::global()
+                .record_cache_state(cache.total_bytes as u64, cache.max_bytes as u64);
             return Ok((logits, prefix_len.min(prompt_ids.len())));
         }
         // RAM lookup exhausted (radix/exact/extend) with no hit.
@@ -716,7 +754,8 @@ pub(crate) fn prefill_with_cache<E: LmEngine + ?Sized>(
                 cache.disk_tier_mb()
             );
             crate::metrics::RuntimeMetrics::global().record_cache_disk_hit();
-            crate::metrics::RuntimeMetrics::global().record_cache_state(cache.total_bytes as u64, cache.max_bytes as u64);
+            crate::metrics::RuntimeMetrics::global()
+                .record_cache_state(cache.total_bytes as u64, cache.max_bytes as u64);
             return Ok((logits, prompt_ids.len()));
         }
         if let Some((key, prefix_len)) = cache.disk_find_longest_prefix(prompt_ids)
@@ -752,7 +791,8 @@ pub(crate) fn prefill_with_cache<E: LmEngine + ?Sized>(
                     cache.total_bytes as f64 / (1024.0 * 1024.0)
                 );
             }
-            crate::metrics::RuntimeMetrics::global().record_cache_state(cache.total_bytes as u64, cache.max_bytes as u64);
+            crate::metrics::RuntimeMetrics::global()
+                .record_cache_state(cache.total_bytes as u64, cache.max_bytes as u64);
             return Ok((logits, prefix_len.min(prompt_ids.len())));
         }
         // Disk tier lookup exhausted with no hit.
@@ -787,7 +827,11 @@ pub(crate) fn prefill_with_cache<E: LmEngine + ?Sized>(
         engine.prefill(prompt_ids)?
     };
     let prefill_ms = prefill_started.elapsed().as_secs_f64() * 1000.0;
-    eprintln!("ttft_prof: prefill_ms={:.2} prompt_tokens={}", prefill_ms, prompt_ids.len());
+    eprintln!(
+        "ttft_prof: prefill_ms={:.2} prompt_tokens={}",
+        prefill_ms,
+        prompt_ids.len()
+    );
     crate::metrics::RuntimeMetrics::global().record_prefill_ms(prefill_ms);
     if cache_enabled {
         if let Some((snapshot, byte_size, has_kv)) = capture_lm_snapshot(engine, cache) {
@@ -807,15 +851,59 @@ pub(crate) fn prefill_with_cache<E: LmEngine + ?Sized>(
                 cache.total_bytes as f64 / (1024.0 * 1024.0)
             );
         }
-        crate::metrics::RuntimeMetrics::global().record_cache_state(
-            cache.total_bytes as u64,
-            cache.max_bytes as u64,
-        );
+        crate::metrics::RuntimeMetrics::global()
+            .record_cache_state(cache.total_bytes as u64, cache.max_bytes as u64);
     } else {
         cache.clear();
         crate::metrics::RuntimeMetrics::global().record_cache_state(0, 0);
     }
     Ok((logits, 0))
+}
+
+/// Restore-only lookup for chunked (interleaved) admission. Restores the
+/// longest cached prefix of `prompt_ids` through `restore` (RAM exact, RAM
+/// longest prefix, then the disk tier) and prefills nothing, so the caller
+/// prefills the remaining delta in chunks.
+///
+/// Returns the cached slot's logits and the restored prefix length. The
+/// logits belong to the prompt only when the length equals
+/// `prompt_ids.len()`. `Ok(None)` on a miss or when the policy is `Off`.
+pub(crate) fn restore_cached_prefix(
+    prompt_ids: &[u32],
+    cache: &mut PrefixCache,
+    restore: &mut dyn FnMut(&dyn std::any::Any) -> Result<()>,
+) -> Result<Option<(Vec<f32>, usize)>> {
+    if cache.policy == PrefixCachePolicy::Off {
+        return Ok(None);
+    }
+    let metrics = crate::metrics::RuntimeMetrics::global();
+    let ram_hit = cache
+        .find_exact_idx(prompt_ids)
+        .or_else(|| cache.find_longest_prefix_idx(prompt_ids));
+    if let Some(idx) = ram_hit {
+        cache.touch(idx);
+        let slot = &cache.slots[idx];
+        restore(slot.snapshot.as_ref())?;
+        let prefix_len = slot.prompt_ids.len().min(prompt_ids.len());
+        eprintln!("ttft_prof: prefix_cache=restore_hit tier=ram prefix_tokens={prefix_len}");
+        metrics.record_cache_ram_hit();
+        return Ok(Some((slot.logits.clone(), prefix_len)));
+    }
+    metrics.record_cache_ram_miss();
+    let disk_hit = match cache.disk_find_exact_key(prompt_ids) {
+        Some(key) => Some((key, prompt_ids.len())),
+        None => cache.disk_find_longest_prefix(prompt_ids),
+    };
+    if let Some((key, prefix_len)) = disk_hit
+        && let Some((logits, snap)) = cache.disk_read(key)
+    {
+        restore(snap.as_ref())?;
+        eprintln!("ttft_prof: prefix_cache=restore_hit tier=disk prefix_tokens={prefix_len}");
+        metrics.record_cache_disk_hit();
+        return Ok(Some((logits, prefix_len)));
+    }
+    metrics.record_cache_disk_miss();
+    Ok(None)
 }
 
 pub(crate) fn try_spec_prefix_cache_hit(
@@ -834,10 +922,17 @@ pub(crate) fn try_spec_prefix_cache_hit(
         cache.touch(idx);
         let s = &cache.slots[idx];
         engine.spec_restore_prefix_snapshot(s.snapshot.as_ref())?;
-        eprintln!("ttft_prof: prefix_cache=exact_hit prefix_tokens={}", s.prompt_ids.len());
+        eprintln!(
+            "ttft_prof: prefix_cache=exact_hit prefix_tokens={}",
+            s.prompt_ids.len()
+        );
         crate::metrics::RuntimeMetrics::global().record_cache_ram_hit();
-        crate::metrics::RuntimeMetrics::global().record_cache_state(cache.total_bytes as u64, cache.max_bytes as u64);
-        return Ok(Some((s.logits.clone(), s.prompt_ids.len().min(prompt_ids.len()))));
+        crate::metrics::RuntimeMetrics::global()
+            .record_cache_state(cache.total_bytes as u64, cache.max_bytes as u64);
+        return Ok(Some((
+            s.logits.clone(),
+            s.prompt_ids.len().min(prompt_ids.len()),
+        )));
     }
 
     // SSD cold tier exact hit.
@@ -853,7 +948,8 @@ pub(crate) fn try_spec_prefix_cache_hit(
         // RAM exact missed before this disk hit (RAM extend not checked on this path).
         crate::metrics::RuntimeMetrics::global().record_cache_ram_miss();
         crate::metrics::RuntimeMetrics::global().record_cache_disk_hit();
-        crate::metrics::RuntimeMetrics::global().record_cache_state(cache.total_bytes as u64, cache.max_bytes as u64);
+        crate::metrics::RuntimeMetrics::global()
+            .record_cache_state(cache.total_bytes as u64, cache.max_bytes as u64);
         return Ok(Some((logits, prompt_ids.len())));
     }
 
@@ -892,7 +988,8 @@ pub(crate) fn try_spec_prefix_cache_hit(
                 cache.total_bytes as f64 / (1024.0 * 1024.0)
             );
         }
-        crate::metrics::RuntimeMetrics::global().record_cache_state(cache.total_bytes as u64, cache.max_bytes as u64);
+        crate::metrics::RuntimeMetrics::global()
+            .record_cache_state(cache.total_bytes as u64, cache.max_bytes as u64);
         return Ok(Some((logits, prefix_len.min(prompt_ids.len()))));
     }
 
@@ -932,7 +1029,8 @@ pub(crate) fn try_spec_prefix_cache_hit(
                 cache.total_bytes as f64 / (1024.0 * 1024.0)
             );
         }
-        crate::metrics::RuntimeMetrics::global().record_cache_state(cache.total_bytes as u64, cache.max_bytes as u64);
+        crate::metrics::RuntimeMetrics::global()
+            .record_cache_state(cache.total_bytes as u64, cache.max_bytes as u64);
         return Ok(Some((logits, prefix_len.min(prompt_ids.len()))));
     }
 
@@ -946,8 +1044,7 @@ pub(crate) fn try_spec_prefix_cache_hit(
 mod tests {
     use super::{
         PrefixCache, PrefixCachePolicy, PrefixCacheSlot, align_prefix_checkpoint,
-        choose_checkpoint_len, decode_disk_entry, encode_disk_entry, fnv1a64,
-        prefill_with_cache,
+        choose_checkpoint_len, decode_disk_entry, encode_disk_entry, fnv1a64, prefill_with_cache,
     };
     use crate::prefix_disk_tier::{DiskTierConfig, DiskTierStore};
     use crate::radix_cache::RadixPrefixIndex;
@@ -1168,17 +1265,33 @@ mod tests {
     fn spills_evicted_slot_to_disk_and_restores_on_miss() {
         let dir = temp_dir("spill-restore");
         let mut cache = cache_with_disk(dir.clone());
-        cache.store_after_reset(disk_slot(&[1, 2, 3], sample_prefix_snapshot(&[1, 2, 3]), vec![0.5]));
-        cache.store_after_reset(disk_slot(&[4, 5, 6], sample_prefix_snapshot(&[4, 5, 6]), vec![0.6]));
-        cache.store_after_reset(disk_slot(&[7, 8, 9], sample_prefix_snapshot(&[7, 8, 9]), vec![0.7]));
+        cache.store_after_reset(disk_slot(
+            &[1, 2, 3],
+            sample_prefix_snapshot(&[1, 2, 3]),
+            vec![0.5],
+        ));
+        cache.store_after_reset(disk_slot(
+            &[4, 5, 6],
+            sample_prefix_snapshot(&[4, 5, 6]),
+            vec![0.6],
+        ));
+        cache.store_after_reset(disk_slot(
+            &[7, 8, 9],
+            sample_prefix_snapshot(&[7, 8, 9]),
+            vec![0.7],
+        ));
 
         // max_slots=2 evicted [1,2,3] from RAM; it must now be disk-resident.
         assert_eq!(cache.slots.len(), 2);
         assert!(cache.find_exact_idx(&[1, 2, 3]).is_none());
-        let key = cache.disk_find_exact_key(&[1, 2, 3]).expect("disk exact key");
+        let key = cache
+            .disk_find_exact_key(&[1, 2, 3])
+            .expect("disk exact key");
         let (logits, snap) = cache.disk_read(key).expect("disk read");
         assert_eq!(logits, vec![0.5]);
-        let restored = snap.downcast_ref::<PrefixSnapshot>().expect("PrefixSnapshot");
+        let restored = snap
+            .downcast_ref::<PrefixSnapshot>()
+            .expect("PrefixSnapshot");
         assert_eq!(restored.history, vec![1, 2, 3]);
 
         // Longest-prefix lookup resolves the spilled prefix without reading SSD.
@@ -1216,12 +1329,28 @@ mod tests {
             disk_index: Vec::new(),
         };
 
-        cache.store_after_reset(disk_slot(&[1, 2, 3], sample_prefix_snapshot(&[1, 2, 3]), vec![0.1]));
-        cache.store_after_reset(disk_slot(&[4, 5, 6], sample_prefix_snapshot(&[4, 5, 6]), vec![0.2]));
+        cache.store_after_reset(disk_slot(
+            &[1, 2, 3],
+            sample_prefix_snapshot(&[1, 2, 3]),
+            vec![0.1],
+        ));
+        cache.store_after_reset(disk_slot(
+            &[4, 5, 6],
+            sample_prefix_snapshot(&[4, 5, 6]),
+            vec![0.2],
+        ));
         // Third insert crosses watermark (300 >= 150) but disk spill cannot fit:
         // RAM slots must be preserved (no silent discard).
-        cache.store_after_reset(disk_slot(&[7, 8, 9], sample_prefix_snapshot(&[7, 8, 9]), vec![0.3]));
-        assert_eq!(cache.slots.len(), 3, "no RAM slot should be discarded when spill fails");
+        cache.store_after_reset(disk_slot(
+            &[7, 8, 9],
+            sample_prefix_snapshot(&[7, 8, 9]),
+            vec![0.3],
+        ));
+        assert_eq!(
+            cache.slots.len(),
+            3,
+            "no RAM slot should be discarded when spill fails"
+        );
         assert_eq!(cache.total_bytes, 300);
         assert!(cache.find_exact_idx(&[1, 2, 3]).is_some());
         assert!(cache.find_exact_idx(&[4, 5, 6]).is_some());
@@ -1257,18 +1386,30 @@ mod tests {
             disk_index: Vec::new(),
         };
 
-        cache.store_after_reset(disk_slot(&[1, 2, 3], sample_prefix_snapshot(&[1, 2, 3]), vec![0.1]));
+        cache.store_after_reset(disk_slot(
+            &[1, 2, 3],
+            sample_prefix_snapshot(&[1, 2, 3]),
+            vec![0.1],
+        ));
         assert_eq!(cache.total_bytes, 100);
         assert_eq!(cache.slots.len(), 1);
 
-        cache.store_after_reset(disk_slot(&[4, 5, 6], sample_prefix_snapshot(&[4, 5, 6]), vec![0.2]));
+        cache.store_after_reset(disk_slot(
+            &[4, 5, 6],
+            sample_prefix_snapshot(&[4, 5, 6]),
+            vec![0.2],
+        ));
         assert_eq!(cache.total_bytes, 200);
         assert_eq!(cache.slots.len(), 2);
 
         // Third insert pushes total to 300 >= watermark (250): proactive spill
         // must evict LRU slots to disk until RAM drops below watermark, without
         // hitting the hard max_bytes limit (1024*1024).
-        cache.store_after_reset(disk_slot(&[7, 8, 9], sample_prefix_snapshot(&[7, 8, 9]), vec![0.3]));
+        cache.store_after_reset(disk_slot(
+            &[7, 8, 9],
+            sample_prefix_snapshot(&[7, 8, 9]),
+            vec![0.3],
+        ));
         assert!(
             cache.total_bytes < cache.watermark_bytes,
             "ram bytes {} should be below watermark {}",
@@ -1307,9 +1448,21 @@ mod tests {
             disk_index: Vec::new(),
         };
 
-        no_watermark.store_after_reset(disk_slot(&[1, 2, 3], sample_prefix_snapshot(&[1, 2, 3]), vec![0.1]));
-        no_watermark.store_after_reset(disk_slot(&[4, 5, 6], sample_prefix_snapshot(&[4, 5, 6]), vec![0.2]));
-        no_watermark.store_after_reset(disk_slot(&[7, 8, 9], sample_prefix_snapshot(&[7, 8, 9]), vec![0.3]));
+        no_watermark.store_after_reset(disk_slot(
+            &[1, 2, 3],
+            sample_prefix_snapshot(&[1, 2, 3]),
+            vec![0.1],
+        ));
+        no_watermark.store_after_reset(disk_slot(
+            &[4, 5, 6],
+            sample_prefix_snapshot(&[4, 5, 6]),
+            vec![0.2],
+        ));
+        no_watermark.store_after_reset(disk_slot(
+            &[7, 8, 9],
+            sample_prefix_snapshot(&[7, 8, 9]),
+            vec![0.3],
+        ));
         assert_eq!(no_watermark.total_bytes, 300);
         assert_eq!(no_watermark.slots.len(), 3);
         assert!(no_watermark.find_exact_idx(&[1, 2, 3]).is_some());
@@ -1434,7 +1587,8 @@ mod tests {
         // Oracle: cold prefill with the cache off.
         let mut oracle = SnapshotEchoEngine::default();
         let mut off = policy_cache(PrefixCachePolicy::Off);
-        let (oracle_a, cached_off) = prefill_with_cache(&mut oracle, &prompt_a, None, &mut off).unwrap();
+        let (oracle_a, cached_off) =
+            prefill_with_cache(&mut oracle, &prompt_a, None, &mut off).unwrap();
         let (oracle_b, _) = prefill_with_cache(&mut oracle, &prompt_b, None, &mut off).unwrap();
         assert_eq!(cached_off, 0);
 
@@ -1445,11 +1599,13 @@ mod tests {
         prefill_with_cache(&mut eng, &sys, None, &mut cache).unwrap();
         assert_eq!(cache.radix.len(), 1);
 
-        let (logits_a, cached_a) = prefill_with_cache(&mut eng, &prompt_a, None, &mut cache).unwrap();
+        let (logits_a, cached_a) =
+            prefill_with_cache(&mut eng, &prompt_a, None, &mut cache).unwrap();
         assert_eq!(cached_a, 128);
         assert_eq!(logits_a, oracle_a);
 
-        let (logits_b, cached_b) = prefill_with_cache(&mut eng, &prompt_b, None, &mut cache).unwrap();
+        let (logits_b, cached_b) =
+            prefill_with_cache(&mut eng, &prompt_b, None, &mut cache).unwrap();
         assert_eq!(cached_b, 128);
         assert_eq!(logits_b, oracle_b);
 
@@ -1480,7 +1636,13 @@ mod tests {
         // A divergent prompt sharing the 128-token prefix still matches it.
         assert_eq!(radix.radix.longest_match(&divergent).0, 128);
         // An unrelated prompt matches nothing.
-        assert_eq!(radix.radix.longest_match(&(300..428u32).collect::<Vec<u32>>()).0, 0);
+        assert_eq!(
+            radix
+                .radix
+                .longest_match(&(300..428u32).collect::<Vec<u32>>())
+                .0,
+            0
+        );
 
         // clear() must drop the tree as well (stale KV after reset).
         radix.clear();

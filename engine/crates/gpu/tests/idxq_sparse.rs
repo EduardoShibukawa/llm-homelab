@@ -21,7 +21,10 @@ use gpu::arena::Arena;
 struct Lcg(u64);
 impl Lcg {
     fn next(&mut self) -> u32 {
-        self.0 = self.0.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        self.0 = self
+            .0
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
         (self.0 >> 33) as u32
     }
     fn unit(&mut self) -> f32 {
@@ -95,6 +98,9 @@ fn idxq_simd_sum_order_probe() -> Result<()> {
             }
         }
     }
-    println!("IDXq simd_sum probe: N={N} diffs xor16..1={} xor1..16={} down16..1={}", diff[0], diff[1], diff[2]);
+    println!(
+        "IDXq simd_sum probe: N={N} diffs xor16..1={} xor1..16={} down16..1={}",
+        diff[0], diff[1], diff[2]
+    );
     Ok(())
 }

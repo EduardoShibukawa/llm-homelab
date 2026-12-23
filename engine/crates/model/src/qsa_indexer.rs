@@ -462,7 +462,10 @@ mod tests {
     fn dense_equals_sparse_below_the_budget() {
         let cfg = IndexerConfig::default();
         assert_eq!(cfg.block_topk(), 512);
-        assert!(!needs_selection(&cfg, 512), "no orçamento, denso == esparso");
+        assert!(
+            !needs_selection(&cfg, 512),
+            "no orçamento, denso == esparso"
+        );
         assert!(needs_selection(&cfg, 513), "acima do orçamento, seleciona");
     }
 }

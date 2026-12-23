@@ -691,7 +691,9 @@ fn read_frspec_ids(path: &Path) -> Result<Vec<u32>> {
             path.display()
         );
         return Ok(payload
-            .as_chunks::<4>().0.iter()
+            .as_chunks::<4>()
+            .0
+            .iter()
             .map(|chunk| u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]))
             .collect());
     }
@@ -719,9 +721,7 @@ mod tests {
         assert_eq!(*canonical.last().unwrap(), 248_319);
 
         // Default resolution returns the exact canonical list.
-        let default_ids = resolve_frspec_ids_from(248_320, "", None)
-            .unwrap()
-            .unwrap();
+        let default_ids = resolve_frspec_ids_from(248_320, "", None).unwrap().unwrap();
         assert_eq!(default_ids, canonical);
 
         // Explicit builtin selects the exact same list.
@@ -731,7 +731,11 @@ mod tests {
         assert_eq!(explicit_ids, canonical);
 
         // LLMH_FRSPEC_N=0 disables pruning.
-        assert!(resolve_frspec_ids_from(248_320, "", Some(0)).unwrap().is_none());
+        assert!(
+            resolve_frspec_ids_from(248_320, "", Some(0))
+                .unwrap()
+                .is_none()
+        );
 
         // Unknown built-in or truncation of built-in fails closed.
         assert!(resolve_frspec_ids_from(248_320, "builtin:unknown", None).is_err());

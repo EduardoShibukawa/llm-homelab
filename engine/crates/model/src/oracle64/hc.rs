@@ -1,6 +1,6 @@
-use super::dequant::{float_tensor, Dense64};
+use super::dequant::{Dense64, float_tensor};
 use super::ops::{grouped_rms_norm, sigmoid, silu};
-use anyhow::{ensure, Result};
+use anyhow::{Result, ensure};
 use loader::Pack;
 
 pub const HIDDEN: usize = 2048;

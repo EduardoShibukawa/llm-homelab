@@ -57,7 +57,7 @@ use gpu::harness::{
     self, CompareArtifact, ParityRow, Tier, TierKind, bf16_bits, bf16_to_f32, compare,
 };
 use gpu::k_attn::{
-    self, DEFAULT_KV_CAP, KvCacheGpu, QSA_HEADS, QSA_HEAD_DIM, QSA_KV_HEADS, SDPA_2PASS_BLOCKS,
+    self, DEFAULT_KV_CAP, KvCacheGpu, QSA_HEAD_DIM, QSA_HEADS, QSA_KV_HEADS, SDPA_2PASS_BLOCKS,
     SdpaArgs, TwoPassScratch, UnfusedArgs, norm_rope_partial, qsa_output_gate, rope_partial,
     sdpa_unfused, sdpa_vector, sdpa_vector_2pass, split_q_gate,
 };
@@ -230,8 +230,7 @@ fn rows_to_head_major(values: &[f32], rows: usize, heads: usize, dim: usize) -> 
         for row in 0..rows {
             let source = (row * heads + head) * dim;
             let destination = (head * rows + row) * dim;
-            output[destination..destination + dim]
-                .copy_from_slice(&values[source..source + dim]);
+            output[destination..destination + dim].copy_from_slice(&values[source..source + dim]);
         }
     }
     output
@@ -406,7 +405,11 @@ fn oracle_sdpa_vector_2pass(
         for value in partials[block].iter_mut() {
             *value = round_bf16(*value);
         }
-        block_max[block] = if block_len > 0 { maximum } else { f32::NEG_INFINITY };
+        block_max[block] = if block_len > 0 {
+            maximum
+        } else {
+            f32::NEG_INFINITY
+        };
         block_sum[block] = normalizer;
     }
     let mut maximum = f32::NEG_INFINITY;
@@ -577,7 +580,14 @@ impl Checker {
 
     /// Como [`Self::record`], sem imprimir (usado nas 1560 comparações do
     /// bloco, onde só o resumo por camada interessa) e sem `CaseInfo`.
-    fn record_quiet(&mut self, op: &str, tier: Tier, tensor: &str, reference: &[f32], candidate: &[f32]) {
+    fn record_quiet(
+        &mut self,
+        op: &str,
+        tier: Tier,
+        tensor: &str,
+        reference: &[f32],
+        candidate: &[f32],
+    ) {
         let row = compare(tier, op, tensor, reference, candidate);
         self.elements += reference.len();
         self.rows.push(row);
@@ -661,9 +671,15 @@ impl Checker {
         let (row, detail) = attention_parity(tier, op, reference, candidate, tensor);
         println!(
             "  {:<22} {:<46} {:<3} mismatch={:.3e} ulp={:<4}({} fora, {} cancel.) rel_l2={:.3e} det={}",
-            op, tensor, row.tier, row.mismatch_frac, row.max_ulp_bf16,
-            detail.max_ulp_outside_cancellation, detail.cancellation_elements,
-            row.rel_l2, determinism_bit_identical
+            op,
+            tensor,
+            row.tier,
+            row.mismatch_frac,
+            row.max_ulp_bf16,
+            detail.max_ulp_outside_cancellation,
+            detail.cancellation_elements,
+            row.rel_l2,
+            determinism_bit_identical
         );
         self.elements += reference.len();
         if !determinism_bit_identical {
@@ -699,7 +715,13 @@ impl Checker {
         let row = compare(TRANSCENDENTAL_TIER, op, tensor, reference, candidate);
         println!(
             "  [diag] {:<34} {:<52} mismatch={:.3e} ulp={:<4} rel_l2={:.3e} det={} us={:.1} (fora do veredicto)",
-            op, tensor, row.mismatch_frac, row.max_ulp_bf16, row.rel_l2, determinism_bit_identical, us_p50
+            op,
+            tensor,
+            row.mismatch_frac,
+            row.max_ulp_bf16,
+            row.rel_l2,
+            determinism_bit_identical,
+            us_p50
         );
         if !determinism_bit_identical {
             self.all_bit_identical = false;
@@ -803,8 +825,9 @@ fn synthetic_cases(ctx: &MetalContext, checker: &mut Checker) -> Result<()> {
         let mut expected_gate = Vec::with_capacity(rows * QSA_HEADS * QSA_HEAD_DIM);
         for value in 0..rows * QSA_HEADS {
             expected_q.extend_from_slice(&projected[value * 2 * QSA_HEAD_DIM..][..QSA_HEAD_DIM]);
-            expected_gate
-                .extend_from_slice(&projected[value * 2 * QSA_HEAD_DIM + QSA_HEAD_DIM..][..QSA_HEAD_DIM]);
+            expected_gate.extend_from_slice(
+                &projected[value * 2 * QSA_HEAD_DIM + QSA_HEAD_DIM..][..QSA_HEAD_DIM],
+            );
         }
         let split_bytes = (rows * QSA_HEADS * QSA_HEAD_DIM * 4) as usize;
         let det = deterministic(&mut recorder, &q_view, split_bytes, |rec, out| {
@@ -929,7 +952,13 @@ fn synthetic_cases(ctx: &MetalContext, checker: &mut Checker) -> Result<()> {
             elem_recorder.commit_and_wait()?;
             let mut ref_view = arena.alloc_f32(x.len())?;
             recorder.begin_step()?;
-            rope_partial(&mut recorder, &normed_view, &mut ref_view, &tables_view, heads)?;
+            rope_partial(
+                &mut recorder,
+                &normed_view,
+                &mut ref_view,
+                &tables_view,
+                heads,
+            )?;
             recorder.commit_and_wait()?;
 
             let mut fused_view = arena.alloc_f32(x.len())?;
@@ -946,7 +975,15 @@ fn synthetic_cases(ctx: &MetalContext, checker: &mut Checker) -> Result<()> {
             })?;
             let fused_bytes = (x.len() * 4 * 2) as u64;
             let det = deterministic(&mut recorder, &fused_view, x.len() * 4, |rec, out| {
-                norm_rope_partial(rec, &x_view, &weight, out, &tables_view, heads, RMS_NORM_EPS)
+                norm_rope_partial(
+                    rec,
+                    &x_view,
+                    &weight,
+                    out,
+                    &tables_view,
+                    heads,
+                    RMS_NORM_EPS,
+                )
             })?;
             checker.record(
                 "norm_rope_partial",
@@ -1003,7 +1040,10 @@ fn synthetic_cases(ctx: &MetalContext, checker: &mut Checker) -> Result<()> {
             if rows > key_lens {
                 continue; // precisa de ao menos `rows` tokens visíveis
             }
-            let q = synthetic_heads(rows * QSA_HEADS, SEED ^ (key_lens as u32) ^ ((rows as u32) << 8));
+            let q = synthetic_heads(
+                rows * QSA_HEADS,
+                SEED ^ (key_lens as u32) ^ ((rows as u32) << 8),
+            );
             let mut q_view = arena.alloc_f32(q.len())?;
             q_view.fill_f32(&q);
             let out_view = arena.alloc_f32(q.len())?;
@@ -1061,14 +1101,22 @@ fn synthetic_cases(ctx: &MetalContext, checker: &mut Checker) -> Result<()> {
                         sdpa_vector(rec, &probe)
                     }
                 })?;
-                let kernel = if two_pass { "sdpa_vector_2pass" } else { "sdpa_vector" };
+                let kernel = if two_pass {
+                    "sdpa_vector_2pass"
+                } else {
+                    "sdpa_vector"
+                };
                 let candidate = out_view.as_f32().to_vec();
                 if two_pass == dispatched_two_pass {
                     // critério do plano: kernel despachado × dense_attention_head
                     // (1-pass em T1; 2-pass por `rel_l2 <= 2,0 × piso do MLX`
                     // do mesmo caso, Emenda E4 R1; sem piso tabelado, o limite
                     // é -inf e a linha reprova).
-                    let floor = if two_pass { mlx_2pass_floor(key_lens, rows) } else { None };
+                    let floor = if two_pass {
+                        mlx_2pass_floor(key_lens, rows)
+                    } else {
+                        None
+                    };
                     let tier = if two_pass {
                         let limit = floor
                             .map(|floor| MAX_2PASS_OVER_MLX_FLOOR_V7 * floor)
@@ -1089,12 +1137,16 @@ fn synthetic_cases(ctx: &MetalContext, checker: &mut Checker) -> Result<()> {
                     };
                     if two_pass {
                         let reference = harness::metrics(&dense, &candidate).rel_l2;
-                        let ratio = floor.map(|floor| reference / floor).unwrap_or(f64::INFINITY);
+                        let ratio = floor
+                            .map(|floor| reference / floor)
+                            .unwrap_or(f64::INFINITY);
                         checker.two_pass_floor_ratios.push(ratio);
                         println!(
                             "  [E4 R1] kL={key_lens} rows={rows}: GPU×dense rel_l2={reference:.4e}, \
                              piso MLX={}, razão={ratio:.3} (limite {MAX_2PASS_OVER_MLX_FLOOR_V7})",
-                            floor.map(|f| format!("{f:.4e}")).unwrap_or_else(|| "ausente".into())
+                            floor
+                                .map(|f| format!("{f:.4e}"))
+                                .unwrap_or_else(|| "ausente".into())
                         );
                     }
                     checker.record_attention(
@@ -1130,7 +1182,10 @@ fn synthetic_cases(ctx: &MetalContext, checker: &mut Checker) -> Result<()> {
                         det,
                     );
                     if TWO_PASS_EXPORT_KEYS.contains(&key_lens) {
-                        export_two_pass_case(&label, rows, key_lens, &q, &keys, &values, &dense, &structure, &candidate)?;
+                        export_two_pass_case(
+                            &label, rows, key_lens, &q, &keys, &values, &dense, &structure,
+                            &candidate,
+                        )?;
                     }
                 }
             }
@@ -1184,12 +1239,13 @@ fn synthetic_cases(ctx: &MetalContext, checker: &mut Checker) -> Result<()> {
                         row,
                         rows,
                         key_lens,
-                        |token, dim| keys[token * QSA_KV_HEADS * QSA_HEAD_DIM
-                            + kv_head * QSA_HEAD_DIM
-                            + dim],
-                        |token, dim| values[token * QSA_KV_HEADS * QSA_HEAD_DIM
-                            + kv_head * QSA_HEAD_DIM
-                            + dim],
+                        |token, dim| {
+                            keys[token * QSA_KV_HEADS * QSA_HEAD_DIM + kv_head * QSA_HEAD_DIM + dim]
+                        },
+                        |token, dim| {
+                            values
+                                [token * QSA_KV_HEADS * QSA_HEAD_DIM + kv_head * QSA_HEAD_DIM + dim]
+                        },
                         &mut output,
                     );
                     expected.extend_from_slice(&output);
@@ -1318,7 +1374,10 @@ fn synthetic_cases(ctx: &MetalContext, checker: &mut Checker) -> Result<()> {
             keys_bit_identical,
         );
         // caminhos de erro
-        ensure!(cache.truncate(cache.len() + 1).is_err(), "truncate além do válido deve falhar");
+        ensure!(
+            cache.truncate(cache.len() + 1).is_err(),
+            "truncate além do válido deve falhar"
+        );
         let mut tiny = KvCacheGpu::new(ctx, QSA_KV_HEADS, QSA_HEAD_DIM, 1)?;
         ensure!(
             tiny.append(&mut recorder, &k_view, &v_view, 2).is_err(),
@@ -1488,8 +1547,10 @@ fn real_kernel_cases(
         // linhas, para que a comparação seja de RoPE e não de despacho.
         let q_projected_rows = qk::forward(&q_proj, &inputs, P3_ROWS);
         let k_projected_rows = qk::forward(&k_proj, &inputs, P3_ROWS);
-        let q_projected = &q_projected_rows[position * NUM_HEADS * 2 * HEAD_DIM..][..NUM_HEADS * 2 * HEAD_DIM];
-        let k_projected = &k_projected_rows[position * NUM_KV_HEADS * HEAD_DIM..][..NUM_KV_HEADS * HEAD_DIM];
+        let q_projected =
+            &q_projected_rows[position * NUM_HEADS * 2 * HEAD_DIM..][..NUM_HEADS * 2 * HEAD_DIM];
+        let k_projected =
+            &k_projected_rows[position * NUM_KV_HEADS * HEAD_DIM..][..NUM_KV_HEADS * HEAD_DIM];
         let mut q_normed = Vec::with_capacity(NUM_HEADS * HEAD_DIM);
         for head in 0..NUM_HEADS {
             let raw = &q_projected[head * 2 * HEAD_DIM..][..HEAD_DIM];
@@ -1696,8 +1757,7 @@ fn block_parity_vs_cpu(
         for row in 0..P3_ROWS {
             let x = p3_layer_input(dumps, layer, row)?;
             x_view.fill_f32(&x);
-            let expected =
-                oracle.forward_with_precision(&x, 1, &mut cache, Precision::Bf16Emu)?;
+            let expected = oracle.forward_with_precision(&x, 1, &mut cache, Precision::Bf16Emu)?;
             recorder.begin_step()?;
             block.forward(&mut recorder, &x_view, &mut y_view, &ws, 1)?;
             recorder.commit_and_wait()?;
@@ -1707,7 +1767,13 @@ fn block_parity_vs_cpu(
                 worst_row = row;
             }
             let label = format!("camada {layer} linha {row}/{P3_ROWS}");
-            checker.record_quiet("blk_qsa_vs_cpu", tier, &label, &expected.output, y_view.as_f32());
+            checker.record_quiet(
+                "blk_qsa_vs_cpu",
+                tier,
+                &label,
+                &expected.output,
+                y_view.as_f32(),
+            );
         }
         let worst = checker
             .rows
@@ -1847,7 +1913,13 @@ fn block_batched_vs_cpu(
                 "camada {layer} linhas {start}..{} ({path} + {mode:?})",
                 start + rows
             );
-            let row = compare(tier, "blk_qsa_batched_vs_cpu", &label, &expected.output, y_step.as_f32());
+            let row = compare(
+                tier,
+                "blk_qsa_batched_vs_cpu",
+                &label,
+                &expected.output,
+                y_step.as_f32(),
+            );
             println!(
                 "  {label}: rel_l2={:.3e} ulp={} mismatch={:.3e}",
                 row.rel_l2, row.max_ulp_bf16, row.mismatch_frac
@@ -1915,9 +1987,8 @@ fn block_parity_vs_mlx(
                 &dumps.join(format!("P2/layer_{layer:02}_prefill_qsa_in.npy")),
                 HIDDEN_SIZE,
             )?;
-            let (ref_out, _) = read_npy_f32(
-                &dumps.join(format!("P2/layer_{layer:02}_prefill_qsa_out.npy")),
-            )?;
+            let (ref_out, _) =
+                read_npy_f32(&dumps.join(format!("P2/layer_{layer:02}_prefill_qsa_out.npy")))?;
             let fused = Qsa::new(&cpu_pack, layer)?;
             let mut cache = KvCache::new(NUM_KV_HEADS, HEAD_DIM)?;
             let mut line_by_line = Vec::with_capacity(rows * HIDDEN_SIZE);
@@ -1966,9 +2037,8 @@ fn block_parity_vs_mlx(
             let (ref_v, _) = read_npy_f32(
                 &dumps.join(format!("P2/layer_{layer:02}_{phase}_qsa_v_post_rope.npy")),
             )?;
-            let (ref_out, ref_out_shape) = read_npy_f32(
-                &dumps.join(format!("P2/layer_{layer:02}_{phase}_qsa_out.npy")),
-            )?;
+            let (ref_out, ref_out_shape) =
+                read_npy_f32(&dumps.join(format!("P2/layer_{layer:02}_{phase}_qsa_out.npy")))?;
             ensure!(
                 ref_q_shape == vec![1, NUM_HEADS, rows, HEAD_DIM],
                 "P2 camada {layer} {phase}: q com shape {ref_q_shape:?}"
@@ -1997,11 +2067,9 @@ fn block_parity_vs_mlx(
                 block.forward_rows(&mut recorder, &x_step, &mut y_step, &ws, step_rows, mode)?;
                 recorder.commit_and_wait()?;
                 for line in 0..step_rows {
-                    gpu_q[line * NUM_HEADS * HEAD_DIM..][..NUM_HEADS * HEAD_DIM]
-                        .copy_from_slice(
-                            &ws.q_post.as_f32()
-                                [line * NUM_HEADS * HEAD_DIM..][..NUM_HEADS * HEAD_DIM],
-                        );
+                    gpu_q[line * NUM_HEADS * HEAD_DIM..][..NUM_HEADS * HEAD_DIM].copy_from_slice(
+                        &ws.q_post.as_f32()[line * NUM_HEADS * HEAD_DIM..][..NUM_HEADS * HEAD_DIM],
+                    );
                     gpu_out[line * HIDDEN_SIZE..][..HIDDEN_SIZE]
                         .copy_from_slice(&y_step.as_f32()[line * HIDDEN_SIZE..][..HIDDEN_SIZE]);
                 }
@@ -2161,9 +2229,9 @@ fn block_truncate_and_determinism(
     let truncate_at = 4usize;
     // entradas: linhas 0..11 do P3 (camada 3) e linhas 20..31 para o "lixo"
     let mut run = |block: &mut BlkQsa,
-                  recorder: &mut Recorder<'_>,
-                  first: usize,
-                  rows: &mut dyn Iterator<Item = usize>|
+                   recorder: &mut Recorder<'_>,
+                   first: usize,
+                   rows: &mut dyn Iterator<Item = usize>|
      -> Result<Vec<Vec<f32>>> {
         let _ = first;
         let mut outputs = Vec::with_capacity(steps);
@@ -2185,7 +2253,12 @@ fn block_truncate_and_determinism(
     // truncate(4) de novo e reexecução dos passos 4..11 com as entradas originais
     block.truncate(truncate_at)?;
     ensure!(block.cache().len() == truncate_at);
-    let _ = run(&mut block, &mut recorder, 100, &mut (20..20 + steps - truncate_at))?;
+    let _ = run(
+        &mut block,
+        &mut recorder,
+        100,
+        &mut (20..20 + steps - truncate_at),
+    )?;
     ensure!(block.cache().len() == steps);
     block.truncate(truncate_at)?;
     let replay = run(&mut block, &mut recorder, 0, &mut (truncate_at..steps))?;
@@ -2223,10 +2296,11 @@ fn block_truncate_and_determinism(
         recorder.commit_and_wait()?;
         repeat.push(y_view.as_f32().to_vec());
     }
-    let bit_identical = repeat
-        .iter()
-        .zip(first_run.iter())
-        .all(|(a, b)| a.iter().zip(b.iter()).all(|(x, y)| x.to_bits() == y.to_bits()));
+    let bit_identical = repeat.iter().zip(first_run.iter()).all(|(a, b)| {
+        a.iter()
+            .zip(b.iter())
+            .all(|(x, y)| x.to_bits() == y.to_bits())
+    });
     println!("  determinismo (12 passos, dois runs do zero): bit a bit = {bit_identical}");
     checker.record(
         "blk_determinism",
@@ -2468,8 +2542,8 @@ fn main_test(repetition: usize) -> Result<RunMeasurement> {
         ctx.device.maxBufferLength()
     );
     let gpu_pack = GpuPack::open(&ctx, &pack_dir)?;
-    let cpu_pack = Pack::open(&pack_dir)
-        .with_context(|| format!("open CPU pack {}", pack_dir.display()))?;
+    let cpu_pack =
+        Pack::open(&pack_dir).with_context(|| format!("open CPU pack {}", pack_dir.display()))?;
 
     let mut checker = Checker::new();
     synthetic_cases(&ctx, &mut checker)?;
@@ -2532,13 +2606,8 @@ fn main_test(repetition: usize) -> Result<RunMeasurement> {
     let worst_mismatch = kernel_rows()
         .map(|row| row.mismatch_frac)
         .fold(0.0f64, f64::max);
-    let max_ulp = kernel_rows()
-        .map(|row| row.max_ulp_bf16)
-        .max()
-        .unwrap_or(0);
-    let unfused_worst_rel = unfused_rows()
-        .map(|row| row.rel_l2)
-        .fold(0.0f64, f64::max);
+    let max_ulp = kernel_rows().map(|row| row.max_ulp_bf16).max().unwrap_or(0);
+    let unfused_worst_rel = unfused_rows().map(|row| row.rel_l2).fold(0.0f64, f64::max);
     let unfused_max_ulp = unfused_rows()
         .map(|row| row.max_ulp_bf16)
         .max()
@@ -2578,7 +2647,11 @@ fn main_test(repetition: usize) -> Result<RunMeasurement> {
         two_pass_over_mlx_floor_max: if checker.two_pass_floor_ratios.is_empty() {
             f64::INFINITY
         } else {
-            checker.two_pass_floor_ratios.iter().copied().fold(0.0f64, f64::max)
+            checker
+                .two_pass_floor_ratios
+                .iter()
+                .copied()
+                .fold(0.0f64, f64::max)
         },
         batched_block_worst_rel_l2: batched_worst,
         elements_compared: checker.elements,
@@ -2659,13 +2732,21 @@ fn run_parent() -> Result<()> {
     let parity_rows = runs[0].parity_rows.clone();
     let all_bit_identical = runs.iter().all(|run| run.all_bit_identical);
     let batched_worst = pick(&|run| run.batched_block_worst_rel_l2);
-    let two_pass_ulp = runs.iter().map(|run| run.two_pass_dense_max_ulp).max().unwrap_or(0);
+    let two_pass_ulp = runs
+        .iter()
+        .map(|run| run.two_pass_dense_max_ulp)
+        .max()
+        .unwrap_or(0);
     let two_pass_rel = pick(&|run| run.two_pass_dense_worst_rel_l2);
     let two_pass_ratio = runs
         .iter()
         .map(|run| run.two_pass_over_mlx_floor_max)
         .fold(0.0f64, f64::max);
-    let unfused_ulp = runs.iter().map(|run| run.unfused_max_ulp).max().unwrap_or(0);
+    let unfused_ulp = runs
+        .iter()
+        .map(|run| run.unfused_max_ulp)
+        .max()
+        .unwrap_or(0);
     let pass = all_bit_identical
         && runs.iter().all(|run| run.pass)
         && block_worst <= BLOCK_REL_L2_LIMIT
@@ -2821,7 +2902,9 @@ fn run_parent() -> Result<()> {
         ));
     }
     if unfused_ulp > 1 {
-        failures.push(format!("sdpa_unfused × unfused_row: ulp máx {unfused_ulp} > 1 (T1)"));
+        failures.push(format!(
+            "sdpa_unfused × unfused_row: ulp máx {unfused_ulp} > 1 (T1)"
+        ));
     }
     if mlx_worst > MLX_REL_L2_LIMIT {
         failures.push(format!(
@@ -2850,7 +2933,11 @@ fn run_parent() -> Result<()> {
                 .fold(0.0f64, f64::max)
         ));
     }
-    ensure!(failures.is_empty(), "V7 gate FAIL:\n{}", failures.join("\n"));
+    ensure!(
+        failures.is_empty(),
+        "V7 gate FAIL:\n{}",
+        failures.join("\n")
+    );
     println!(
         "V7 gate: PASS (decode {decode_us:.1} µs/passo em kL={BENCH_CACHE_TOKENS}, bloco×CPU rel_l2<={block_worst:.3e}, bloco×MLX<={mlx_worst:.3e})"
     );
@@ -2958,7 +3045,10 @@ fn bad_shapes_fail_before_dispatch() {
         rows: 1,
         scratch: &scratch,
     };
-    assert!(sdpa_vector(&mut recorder, &args).is_err(), "pos0+rows > kv_len");
+    assert!(
+        sdpa_vector(&mut recorder, &args).is_err(),
+        "pos0+rows > kv_len"
+    );
     let mut bad = args;
     bad.kv_heads = 3;
     assert!(sdpa_vector(&mut recorder, &bad).is_err(), "GQA não divide");
@@ -2968,7 +3058,10 @@ fn bad_shapes_fail_before_dispatch() {
     let per = QSA_KV_HEADS * QSA_HEAD_DIM;
     let k = arena.alloc_f32(2 * per).expect("k");
     let v = arena.alloc_f32(2 * per).expect("v");
-    assert!(cache.append(&mut recorder, &k, &v, 2).is_err(), "acima do cap");
+    assert!(
+        cache.append(&mut recorder, &k, &v, 2).is_err(),
+        "acima do cap"
+    );
     assert!(cache.truncate(1).is_err(), "truncate além do comprimento");
 
     let _ = heads;

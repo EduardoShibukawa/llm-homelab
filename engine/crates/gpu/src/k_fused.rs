@@ -249,12 +249,26 @@ pub fn qmv_wide_bf16_q4_kernel_name(rows: usize, qdot: bool) -> Result<&'static 
 }
 
 /// Convert `n` f32 values to packed BF16 (`ushort` buffer of `n` elements).
-pub fn f32_to_bf16(rec: &mut Recorder<'_>, x_f32: &BufView, y_bf16: &BufView, n: usize) -> Result<()> {
-    ensure!(x_f32.len_bytes() >= n * 4, "f32_to_bf16: x buffer too small");
-    ensure!(y_bf16.len_bytes() >= n * 2, "f32_to_bf16: y buffer too small");
+pub fn f32_to_bf16(
+    rec: &mut Recorder<'_>,
+    x_f32: &BufView,
+    y_bf16: &BufView,
+    n: usize,
+) -> Result<()> {
+    ensure!(
+        x_f32.len_bytes() >= n * 4,
+        "f32_to_bf16: x buffer too small"
+    );
+    ensure!(
+        y_bf16.len_bytes() >= n * 2,
+        "f32_to_bf16: y buffer too small"
+    );
     rec.dispatch(
         &PipelineKey::new(KERNEL_F32_TO_BF16),
-        &[(x_f32.buffer(), x_f32.offset()), (y_bf16.buffer(), y_bf16.offset())],
+        &[
+            (x_f32.buffer(), x_f32.offset()),
+            (y_bf16.buffer(), y_bf16.offset()),
+        ],
         &[n as u32],
         2,
         DispatchShape::linear(n.div_ceil(256), 256),
@@ -262,12 +276,26 @@ pub fn f32_to_bf16(rec: &mut Recorder<'_>, x_f32: &BufView, y_bf16: &BufView, n:
 }
 
 /// Convert `n` packed BF16 values (`ushort` buffer) to f32.
-pub fn bf16_to_f32(rec: &mut Recorder<'_>, x_bf16: &BufView, y_f32: &BufView, n: usize) -> Result<()> {
-    ensure!(x_bf16.len_bytes() >= n * 2, "bf16_to_f32: x buffer too small");
-    ensure!(y_f32.len_bytes() >= n * 4, "bf16_to_f32: y buffer too small");
+pub fn bf16_to_f32(
+    rec: &mut Recorder<'_>,
+    x_bf16: &BufView,
+    y_f32: &BufView,
+    n: usize,
+) -> Result<()> {
+    ensure!(
+        x_bf16.len_bytes() >= n * 2,
+        "bf16_to_f32: x buffer too small"
+    );
+    ensure!(
+        y_f32.len_bytes() >= n * 4,
+        "bf16_to_f32: y buffer too small"
+    );
     rec.dispatch(
         &PipelineKey::new(KERNEL_BF16_TO_F32),
-        &[(x_bf16.buffer(), x_bf16.offset()), (y_f32.buffer(), y_f32.offset())],
+        &[
+            (x_bf16.buffer(), x_bf16.offset()),
+            (y_f32.buffer(), y_f32.offset()),
+        ],
         &[n as u32],
         2,
         DispatchShape::linear(n.div_ceil(256), 256),
@@ -439,7 +467,10 @@ pub fn lm_head_argmax_pass1(
     cand_val: &BufView,
     cand_idx: &BufView,
 ) -> Result<usize> {
-    ensure!(lm_head.bits == 8, "lm_head_argmax_pass1 requires 8-bit lm_head");
+    ensure!(
+        lm_head.bits == 8,
+        "lm_head_argmax_pass1 requires 8-bit lm_head"
+    );
     let chunks = lm_head_fused_chunks(lm_head.out);
     ensure!(
         cand_val.elements() >= chunks && cand_idx.elements() >= chunks,
@@ -1941,9 +1972,10 @@ mod tests {
         ] {
             assert_eq!(
                 src.matches(&format!("kernel void {name}(")).count()
-                    + src.matches(&format!("FE3_WIDE_KERNEL(")).count().min(
-                        usize::from(name.starts_with("k_fused_qmv_wide_"))
-                    ),
+                    + src
+                        .matches(&format!("FE3_WIDE_KERNEL("))
+                        .count()
+                        .min(usize::from(name.starts_with("k_fused_qmv_wide_"))),
                 1,
                 "kernel {name} should be defined cleanly once"
             );

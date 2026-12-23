@@ -1,0 +1,43 @@
+# UI CI: unit tests and type check of the dashboard, same commands as
+# `mise run ui:check`. Playwright e2e stays local.
+name: ui
+
+on:
+  pull_request:
+    paths:
+      - "ui/**"
+      - ".github/workflows/ui.yml"
+  push:
+    branches: [main]
+    paths:
+      - "ui/**"
+      - ".github/workflows/ui.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: ui-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  ui:
+    name: bun test + tsc
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: ui
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: "1.4.4" # mise.toml
+
+      - run: bun install --frozen-lockfile
+      - run: bun test server src
+      - run: bunx tsc --noEmit

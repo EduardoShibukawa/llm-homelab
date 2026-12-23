@@ -91,13 +91,23 @@ make ratchet   # == python3 docs/tasks/_runner/ratchet.py check
 
 Benchmark/parity JSONs are **not committed to the tree**. Write temporary run output to `/tmp/bench_coding_agent_<label>.json`
 and parity artifacts to `docs/tasks/TASK-003-artifacts/compare_<SLICE>.json` (one JSON line per tensor, consumed by
-the judge/ratchet). Attach before/after benchmark JSONs to the PR as **GitHub artifacts** so reviewers can reproduce
-the numbers without re-running on GPU.
+the judge/ratchet). The A/B result goes on the PR as the **`Bench A-B` PR artifact** (static HTML rendered from the
+runner's `summary.json` and machine state by `scripts/bench_report.py`, both read from the run's `LLMH_BENCH_SUMMARY` and `LLMH_MACHINE_STATE` annotations, pinned to side B's SHA), and the raw JSONs stay in the workflow run's artifacts, so reviewers
+can check the numbers without re-running on GPU. Names, pinning and what must stay out are in
+[SPEC-H80 §4](https://github.com/EduardoShibukawa/agent-harness/blob/main/docs/apps/hkit/specs/SPEC-H80-pr-intent-result-and-artifacts.md).
 
 ---
 
+### 2.7 Formatting
+
+Run `cd engine && cargo fmt --all` before every commit. CI (`engine-linux`) runs `cargo fmt --check` with the
+rustfmt from `engine/rust-toolchain.toml` and fails on any unformatted file; `mise run fmt:check` (also the first
+step of `mise run verify`) runs the same check locally.
+
 ## 3. Commit & report conventions
 
+- Everything in git and on GitHub is English: code, docs, commits, PR titles and bodies, reviews, PR artifacts.
+- PR bodies follow `.github/pull_request_template.md` (Intent, Result, Verification, Risk and rollback, Review focus).
 - Workers do **not** commit/reset/checkout/rebase/stash/clean; the coordinator integrates. Never `cargo clean`.
 - No push/deploy. No edits to `docs/benchmarks/ratchet.json` or `docs/tasks/TASK-003-artifacts/compare_V12.json`.
 - Deliver a report at `docs/tasks/_worker_reports/<SLICE>.md`: files changed, exact commands + output excerpts,

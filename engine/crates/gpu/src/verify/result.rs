@@ -88,10 +88,7 @@ mod tests {
 
     #[test]
     fn unique_experts_counts_deduplicate_per_layer() {
-        let per_layer = vec![
-            vec![1, 2, 3, 1, 2, 4],
-            vec![5, 5, 5, 5],
-        ];
+        let per_layer = vec![vec![1, 2, 3, 1, 2, 4], vec![5, 5, 5, 5]];
         assert_eq!(unique_experts_per_layer(&per_layer), vec![4, 1]);
     }
 }

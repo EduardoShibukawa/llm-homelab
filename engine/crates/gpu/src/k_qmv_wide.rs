@@ -64,15 +64,33 @@ pub fn mlx_tile_layout(rows: usize) -> (usize, usize) {
 
 pub fn kernel_name(bits: u8, rows: usize) -> &'static str {
     const Q4: [&str; 13] = [
-        "k_qmv_wide_q4_m2", "k_qmv_wide_q4_m3", "k_qmv_wide_q4_m4", "k_qmv_wide_q4_m5",
-        "k_qmv_wide_q4_m6", "k_qmv_wide_q4_m7", "k_qmv_wide_q4_m8", "k_qmv_wide_q4_m9",
-        "k_qmv_wide_q4_m10", "k_qmv_wide_q4_m11", "k_qmv_wide_q4_m12", "k_qmv_wide_q4_m13",
+        "k_qmv_wide_q4_m2",
+        "k_qmv_wide_q4_m3",
+        "k_qmv_wide_q4_m4",
+        "k_qmv_wide_q4_m5",
+        "k_qmv_wide_q4_m6",
+        "k_qmv_wide_q4_m7",
+        "k_qmv_wide_q4_m8",
+        "k_qmv_wide_q4_m9",
+        "k_qmv_wide_q4_m10",
+        "k_qmv_wide_q4_m11",
+        "k_qmv_wide_q4_m12",
+        "k_qmv_wide_q4_m13",
         "k_qmv_wide_q4_m14",
     ];
     const Q8: [&str; 13] = [
-        "k_qmv_wide_q8_m2", "k_qmv_wide_q8_m3", "k_qmv_wide_q8_m4", "k_qmv_wide_q8_m5",
-        "k_qmv_wide_q8_m6", "k_qmv_wide_q8_m7", "k_qmv_wide_q8_m8", "k_qmv_wide_q8_m9",
-        "k_qmv_wide_q8_m10", "k_qmv_wide_q8_m11", "k_qmv_wide_q8_m12", "k_qmv_wide_q8_m13",
+        "k_qmv_wide_q8_m2",
+        "k_qmv_wide_q8_m3",
+        "k_qmv_wide_q8_m4",
+        "k_qmv_wide_q8_m5",
+        "k_qmv_wide_q8_m6",
+        "k_qmv_wide_q8_m7",
+        "k_qmv_wide_q8_m8",
+        "k_qmv_wide_q8_m9",
+        "k_qmv_wide_q8_m10",
+        "k_qmv_wide_q8_m11",
+        "k_qmv_wide_q8_m12",
+        "k_qmv_wide_q8_m13",
         "k_qmv_wide_q8_m14",
     ];
     match (bits, rows) {
@@ -136,8 +154,7 @@ fn validate_wide(mat: &Qmat, x: &BufView, y: &BufView, rows: usize) -> Result<()
         rows * mat.out
     );
     ensure!(
-        x.element_len_bytes() == x.elements() * 4
-            && y.element_len_bytes() == y.elements() * 4,
+        x.element_len_bytes() == x.elements() * 4 && y.element_len_bytes() == y.elements() * 4,
         "qmv_wide usa views f32 para x/y"
     );
     ensure!(
@@ -257,7 +274,10 @@ impl GatherQmat {
             scales.shape,
             weight.shape
         );
-        ensure!(experts > 0 && out > 0 && groups > 0, "shape gather degenerado");
+        ensure!(
+            experts > 0 && out > 0 && groups > 0,
+            "shape gather degenerado"
+        );
         let input = groups
             .checked_mul(group_size)
             .ok_or_else(|| anyhow!("{}: K estoura", weight.name))?;
@@ -324,7 +344,10 @@ pub fn gather_qmv(
     y: &BufView,
 ) -> Result<()> {
     let pairs = token_indices.elements();
-    ensure!(pairs > 0 && pairs < 64, "V8a gather_qmv exige 0 < R < 64, recebeu R={pairs}");
+    ensure!(
+        pairs > 0 && pairs < 64,
+        "V8a gather_qmv exige 0 < R < 64, recebeu R={pairs}"
+    );
     ensure!(
         expert_indices.elements() == pairs,
         "token/expert indices têm comprimentos {} e {}",
@@ -364,8 +387,7 @@ pub fn gather_qmv(
         pairs * mat.out
     );
     ensure!(
-        x.element_len_bytes() == x.elements() * 4
-            && y.element_len_bytes() == y.elements() * 4,
+        x.element_len_bytes() == x.elements() * 4 && y.element_len_bytes() == y.elements() * 4,
         "gather_qmv usa views f32 para x/y"
     );
     for tensor in [&mat.weight, &mat.scales, &mat.biases] {
@@ -443,7 +465,10 @@ mod tests {
         let shape = qmv_wide_shape(8192);
         assert_eq!(shape.threadgroups.width, 1);
         assert_eq!(shape.threadgroups.height, 8192 / WIDE_ROWS_PER_THREADGROUP);
-        assert_eq!(shape.threads_per_threadgroup.width, WIDE_THREADS_PER_THREADGROUP);
+        assert_eq!(
+            shape.threads_per_threadgroup.width,
+            WIDE_THREADS_PER_THREADGROUP
+        );
         let tail = qmv_wide_shape(1);
         assert_eq!(tail.threadgroups.width, 1);
         assert_eq!(tail.threadgroups.height, 1);
@@ -461,7 +486,10 @@ mod tests {
         }
         for bits in [4u8, 8] {
             for rows in 2..=MAX_WIDE_ROWS {
-                assert!(kernel_name(bits, rows).starts_with("k_qmv_wide_q"), "M={rows}");
+                assert!(
+                    kernel_name(bits, rows).starts_with("k_qmv_wide_q"),
+                    "M={rows}"
+                );
             }
         }
     }
@@ -471,7 +499,10 @@ mod tests {
         for bits in [4, 8] {
             for rows in 2..=MAX_WIDE_ROWS {
                 let name = kernel_name(bits, rows);
-                assert!(KERNEL_SOURCE.contains(&format!("{name},")), "kernel {name} ausente");
+                assert!(
+                    KERNEL_SOURCE.contains(&format!("{name},")),
+                    "kernel {name} ausente"
+                );
             }
         }
         for name in [
@@ -490,7 +521,10 @@ mod tests {
         ] {
             assert!(KERNEL_SOURCE.contains(helper), "helper {helper} ausente");
         }
-        assert!(!KERNEL_SOURCE.contains("atomic_"), "reduções não podem usar atomics");
+        assert!(
+            !KERNEL_SOURCE.contains("atomic_"),
+            "reduções não podem usar atomics"
+        );
         assert!(
             KERNEL_SOURCE.contains("#pragma METAL fp contract(off)")
                 && !KERNEL_SOURCE.contains("fp contract(on)"),

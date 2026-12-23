@@ -33,11 +33,11 @@ Defines the north star, evolutionary milestones, success criteria, and engineeri
 
 | Document | Description | Target / Milestone |
 |---|---|---|
-| [INTENT.md](INTENT.md) | **Intent do owner** — direção, prioridade e não-objetivos; toda rotina e tarefa lê primeiro | Direção atual |
-| [PLANO_ENGINE.md](PLANO_ENGINE.md) | **Master Plan: Inference Engine Próprio** — arquitetura global, phases, trade-offs (Zig/Rust + Metal), mitigação de riscos | Roadmap Geral |
-| [vision/MVP.md](vision/MVP.md) | **Visão MVP** — inferência básica Qwen4-35B-A3B no Apple Silicon com correção numérica e baseline neutro | ≥ 40 tok/s decode |
-| [vision/V1.md](vision/V1.md) | **Visão V1** — speculative decoding, KV cache otimizado, suporte a tools | ≥ MTPLX (ε = 5%) |
-| [vision/FINAL.md](vision/FINAL.md) | **Visão Final** — engine open-source de máxima performance, documentação de referência | ≥ 130 tok/s (stretch) |
+| [INTENT.md](INTENT.md) | **Owner's intent** — direction, priority and non-goals; every routine and task reads it first | Current direction |
+| [PLANO_ENGINE.md](PLANO_ENGINE.md) | **Master Plan: Our Own Inference Engine** — overall architecture, phases, trade-offs (Zig/Rust + Metal), risk mitigation | General roadmap |
+| [vision/MVP.md](vision/MVP.md) | **MVP Vision** — basic Qwen4-35B-A3B inference on Apple Silicon with numerical correctness and a neutral baseline | ≥ 40 tok/s decode |
+| [vision/V1.md](vision/V1.md) | **V1 Vision** — speculative decoding, optimized KV cache, tool support | ≥ MTPLX (ε = 5%) |
+| [vision/FINAL.md](vision/FINAL.md) | **Final Vision** — maximum-performance open-source engine, reference documentation | ≥ 130 tok/s (stretch) |
 
 ---
 
@@ -46,12 +46,12 @@ Captures immutable architectural decisions, rationale, rejected options, and con
 
 | Document | Status | Scope |
 |---|---|---|
-| [ADRs/001-stack-choice.md](ADRs/001-stack-choice.md) | Proposed (Opus 5.5 validated) | Análise de stack base: MTPLX vs. oMLX vs. Strata |
-| [ADRs/002-language-choice.md](ADRs/002-language-choice.md) | Accepted | Escolha de linguagem: Rust (Zig descartado; rota mlx-c como hipótese) |
-| [ADRs/003-rota-gpu-mvp.md](ADRs/003-rota-gpu-mvp.md) | Accepted | Modo CPU de produção e rota GPU para o MVP |
-| [ADRs/004-metal-backend.md](ADRs/004-metal-backend.md) | Accepted | Backend Metal direto em Rust com pack realinhado e no-copy |
-| [ADRs/005-mtp-speculative.md](ADRs/005-mtp-speculative.md) | Accepted | Decodificação especulativa MTP com verify e rollback |
-| [ADRs/006-engine-layered-runtime.md](ADRs/006-engine-layered-runtime.md) | Proposed | Engine como runtime de inferência em camadas |
+| [ADRs/001-stack-choice.md](ADRs/001-stack-choice.md) | Proposed (Opus 5.5 validated) | Base stack analysis: MTPLX vs. oMLX vs. Strata |
+| [ADRs/002-language-choice.md](ADRs/002-language-choice.md) | Accepted | Language choice: Rust (Zig dropped; mlx-c route as a hypothesis) |
+| [ADRs/003-rota-gpu-mvp.md](ADRs/003-rota-gpu-mvp.md) | Accepted | Production CPU mode and GPU route for the MVP |
+| [ADRs/004-metal-backend.md](ADRs/004-metal-backend.md) | Accepted | Direct Metal backend in Rust with a realigned, no-copy pack |
+| [ADRs/005-mtp-speculative.md](ADRs/005-mtp-speculative.md) | Accepted | MTP speculative decoding with verify and rollback |
+| [ADRs/006-engine-layered-runtime.md](ADRs/006-engine-layered-runtime.md) | Proposed | Engine as a layered inference runtime |
 
 ---
 
@@ -60,8 +60,8 @@ Non-functional requirements, tolerances, SLAs, and numerical correctness standar
 
 | Document | Scope | Key Thresholds |
 |---|---|---|
-| [ASRs/ASR-001-performance.md](ASRs/ASR-001-performance.md) | Performance Requirements | MVP: ≥ 40 tok/s; V1: ≥ MTPLX (ε = 5% frio); Prefill: TTFT 0,88/7,07/35,6 s |
-| [ASRs/ASR-002-numerical-correctness.md](ASRs/ASR-002-numerical-correctness.md) | Numerical Correctness | Paridade com MTPLX (sem fusões): $L_\infty \le 10^{-4}$ (GDN) / $10^{-3}$ (MoE) |
+| [ASRs/ASR-001-performance.md](ASRs/ASR-001-performance.md) | Performance Requirements | MVP: ≥ 40 tok/s; V1: ≥ MTPLX (ε = 5% cold); Prefill: TTFT 0.88/7.07/35.6 s |
+| [ASRs/ASR-002-numerical-correctness.md](ASRs/ASR-002-numerical-correctness.md) | Numerical Correctness | Parity with MTPLX (no fusions): $L_\infty \le 10^{-4}$ (GDN) / $10^{-3}$ (MoE) |
 
 ---
 
@@ -70,10 +70,10 @@ Functional feature specifications and model behavioral parameters.
 
 | Document | Feature | Focus Area |
 |---|---|---|
-| [PRDs/PRD-001-sampling.md](PRDs/PRD-001-sampling.md) | Sampling Controls | Temperatura, top-p, top-k, min-p, repetition penalty, seed determinístico |
-| [PRDs/PRD-002-thinking-budget.md](PRDs/PRD-002-thinking-budget.md) | Thinking Budget | Raciocínio dinâmico: convenção de mercado como teto (`thinking_budget`), comportamento no LiveBench |
-| [PRDs/PRD-003-expert-routing.md](PRDs/PRD-003-expert-routing.md) | Expert Routing | Top-8 experts por token (de 256 totais), `norm_topk_prob=True` |
-| [PRDs/PRD-004-context-attention.md](PRDs/PRD-004-context-attention.md) | Context Attention | QSA (Qwen Sparse Attention) com `indexer_budget=2048` e atenção densa $\le 2048$ tokens |
+| [PRDs/PRD-001-sampling.md](PRDs/PRD-001-sampling.md) | Sampling Controls | Temperature, top-p, top-k, min-p, repetition penalty, deterministic seed |
+| [PRDs/PRD-002-thinking-budget.md](PRDs/PRD-002-thinking-budget.md) | Thinking Budget | Dynamic reasoning: market convention as a ceiling (`thinking_budget`), behaviour on LiveBench |
+| [PRDs/PRD-003-expert-routing.md](PRDs/PRD-003-expert-routing.md) | Expert Routing | Top-8 experts per token (out of 256), `norm_topk_prob=True` |
+| [PRDs/PRD-004-context-attention.md](PRDs/PRD-004-context-attention.md) | Context Attention | QSA (Qwen Sparse Attention) with `indexer_budget=2048` and dense attention $\le 2048$ tokens |
 
 ---
 
@@ -82,24 +82,24 @@ Detailed implementation designs, interface contracts, and topological models.
 
 | Document | Domain | Key Details |
 |---|---|---|
-| [specs/SPEC-001-api.md](specs/SPEC-001-api.md) | API Compatibility | Endpoints OpenAI-compatible (`/v1/chat/completions`, `/v1/models`, SSE stream) |
-| [specs/SPEC-002-hybrid-state.md](specs/SPEC-002-hybrid-state.md) | Model Topology | Estrutura de estado híbrido: GDN (30 camadas), QSA (10 camadas), PLE e HC |
-| [specs/SPEC-003-context-long-and-perf.md](specs/SPEC-003-context-long-and-perf.md) | Long Context & Perf | SPEC-003: Contexto Longo (32K) e Performance para Alcançar Velocidade do MTPLX |
-| [specs/2026-12-22-cuda-backend-colab-validation-spec.md](specs/2026-12-22-cuda-backend-colab-validation-spec.md) | Backend CUDA e validação no Colab grátis | status: accepted |
-| [specs/2026-12-21-8x8k-admission-proposal.md](specs/2026-12-21-8x8k-admission-proposal.md) | Proposta — 8x8k trava (0-tok wave 181s, queue=10 active=0) | status: sem frontmatter |
-| [specs/2026-12-21-choro-interleaved-prefill-spec.md](specs/2026-12-21-choro-interleaved-prefill-spec.md) | Chunked-Prefill Interleaved no BatchEngine | status: draft |
-| [specs/2026-12-21-choro-observability-self-tuning-spec.md](specs/2026-12-21-choro-observability-self-tuning-spec.md) | Observabilidade, Debug e Auto-ajuste — loop fechado de batch | status: draft |
-| [specs/2026-12-21-choro-radix-prefix-cache-spec.md](specs/2026-12-21-choro-radix-prefix-cache-spec.md) | RadixAttention sobre PrefixCache + paged_kv | status: draft |
-| [specs/2026-12-21-choro-reasoner-grammar-spec.md](specs/2026-12-21-choro-reasoner-grammar-spec.md) | Constrained Decoding Ciente de <think> (reasoner_grammar_backend) | status: draft |
-| [specs/2026-12-21-choro-repo-split-and-readme-plan.md](specs/2026-12-21-choro-repo-split-and-readme-plan.md) | Plano — Split do Repo `choro` & README Open-Source Educacional | status: draft |
-| [specs/2026-12-21-coding-agent-optimization-plan.md](specs/2026-12-21-coding-agent-optimization-plan.md) | Plano & Spec — Otimizações para Agente de Codificação Real (`llm-homelab`) | status: sem frontmatter |
-| [specs/2026-12-21-extensible-engine-refactor-spec.md](specs/2026-12-21-extensible-engine-refactor-spec.md) | Refatoração Extensível do Engine — Modularização, OCP Multi-Hardware & Design Patterns | status: completed |
-| [specs/2026-12-21-gpu-topk-sampling-spec.md](specs/2026-12-21-gpu-topk-sampling-spec.md) | Spec — S8: GPU Top-K Sampling para Decode Especulativo Não-Greedy (`T > 0`) | status: sem frontmatter |
+| [specs/SPEC-001-api.md](specs/SPEC-001-api.md) | API Compatibility | OpenAI-compatible endpoints (`/v1/chat/completions`, `/v1/models`, SSE stream) |
+| [specs/SPEC-002-hybrid-state.md](specs/SPEC-002-hybrid-state.md) | Model Topology | Hybrid state structure: GDN (30 layers), QSA (10 layers), PLE and HC |
+| [specs/SPEC-003-context-long-and-perf.md](specs/SPEC-003-context-long-and-perf.md) | Long Context & Perf | SPEC-003: Long Context (32K) and Performance to Reach MTPLX Speed |
+| [specs/2026-12-22-cuda-backend-colab-validation-spec.md](specs/2026-12-22-cuda-backend-colab-validation-spec.md) | CUDA backend and validation on free Colab | status: accepted |
+| [specs/2026-12-21-8x8k-admission-proposal.md](specs/2026-12-21-8x8k-admission-proposal.md) | Proposal — 8x8k hangs (0-tok wave 181s, queue=10 active=0) | status: no frontmatter |
+| [specs/2026-12-21-choro-interleaved-prefill-spec.md](specs/2026-12-21-choro-interleaved-prefill-spec.md) | Interleaved Chunked-Prefill in BatchEngine | status: draft |
+| [specs/2026-12-21-choro-observability-self-tuning-spec.md](specs/2026-12-21-choro-observability-self-tuning-spec.md) | Observability, Debug and Self-tuning — closed batch loop | status: draft |
+| [specs/2026-12-21-choro-radix-prefix-cache-spec.md](specs/2026-12-21-choro-radix-prefix-cache-spec.md) | RadixAttention over PrefixCache + paged_kv | status: draft |
+| [specs/2026-12-21-choro-reasoner-grammar-spec.md](specs/2026-12-21-choro-reasoner-grammar-spec.md) | <think>-aware Constrained Decoding (reasoner_grammar_backend) | status: draft |
+| [specs/2026-12-21-choro-repo-split-and-readme-plan.md](specs/2026-12-21-choro-repo-split-and-readme-plan.md) | Plan — `choro` Repo Split & Educational Open-Source README | status: draft |
+| [specs/2026-12-21-coding-agent-optimization-plan.md](specs/2026-12-21-coding-agent-optimization-plan.md) | Plan & Spec — Optimizations for a Real Coding Agent (`llm-homelab`) | status: no frontmatter |
+| [specs/2026-12-21-extensible-engine-refactor-spec.md](specs/2026-12-21-extensible-engine-refactor-spec.md) | Extensible Engine Refactor — Modularization, Multi-Hardware OCP & Design Patterns | status: completed |
+| [specs/2026-12-21-gpu-topk-sampling-spec.md](specs/2026-12-21-gpu-topk-sampling-spec.md) | Spec — S8: GPU Top-K Sampling for Non-Greedy Speculative Decode (`T > 0`) | status: no frontmatter |
 | [specs/2026-12-21-llmh-dashboard-ui-spec.md](specs/2026-12-21-llmh-dashboard-ui-spec.md) | llm-homelab Dashboard UI — MVP, V1, V2 | status: approved |
-| [specs/2026-12-21-palco-multistack-ab-spec.md](specs/2026-12-21-palco-multistack-ab-spec.md) | Spec/Intent — Palco Multi-stack A/B (TS referência + LiveView + Slint) | status: sem frontmatter |
-| [specs/2026-12-21-palco-ui-judge-rubric.md](specs/2026-12-21-palco-ui-judge-rubric.md) | Rubrica de Judge — Palco UI (por milestone) | status: sem frontmatter |
-| [specs/2026-12-21-palco-ui-v3-spec.md](specs/2026-12-21-palco-ui-v3-spec.md) | Palco UI V3 — dashboard educativa, realtime, orientada a debug | status: draft |
-| [specs/agentsview-improvement-specs.md](specs/agentsview-improvement-specs.md) | Subagent Work Specs | Especificações de implementação modular (SPEC-A9, SPEC-A10, SPEC-A11) |
+| [specs/2026-12-21-palco-multistack-ab-spec.md](specs/2026-12-21-palco-multistack-ab-spec.md) | Spec/Intent — Palco Multi-stack A/B (reference TS + LiveView + Slint) | status: no frontmatter |
+| [specs/2026-12-21-palco-ui-judge-rubric.md](specs/2026-12-21-palco-ui-judge-rubric.md) | Judge Rubric — Palco UI (per milestone) | status: no frontmatter |
+| [specs/2026-12-21-palco-ui-v3-spec.md](specs/2026-12-21-palco-ui-v3-spec.md) | Palco UI V3 — educational, realtime, debug-oriented dashboard | status: draft |
+| [specs/agentsview-improvement-specs.md](specs/agentsview-improvement-specs.md) | Subagent Work Specs | Modular implementation specs (SPEC-A9, SPEC-A10, SPEC-A11) |
 
 ---
 
@@ -108,9 +108,9 @@ Actionable work breakdown, verification steps, and task prerequisites.
 
 | Document | Task ID | Purpose & Pre-requisites |
 |---|---|---|
-| [tasks/TASK-000-harness.md](tasks/TASK-000-harness.md) | TASK-000 | Harness de Paridade — instrumentação de MTPLX, verificação de determinismo e hooks por camada |
-| [tasks/TASK-001-baseline.md](tasks/TASK-001-baseline.md) | TASK-001 | Baseline (Fase 0) — carga do Qwen4-35B-A3B e primeira inferência verificada |
-| [agentsview-improvement-actions.md](agentsview-improvement-actions.md) | Planning Artifact | Matriz de ações de melhoria do AgentsView priorizadas (P0 a P3) |
+| [tasks/TASK-000-harness.md](tasks/TASK-000-harness.md) | TASK-000 | Parity Harness — MTPLX instrumentation, determinism checks and per-layer hooks |
+| [tasks/TASK-001-baseline.md](tasks/TASK-001-baseline.md) | TASK-001 | Baseline (Phase 0) — loading Qwen4-35B-A3B and the first verified inference |
+| [agentsview-improvement-actions.md](agentsview-improvement-actions.md) | Planning Artifact | Prioritized AgentsView improvement action matrix (P0 to P3) |
 
 ---
 
@@ -123,31 +123,32 @@ Actionable work breakdown, verification steps, and task prerequisites.
 Rigorous validation gates, peer review cycles, and factual verification records.
 
 #### PR Review Rubric
-- [review/RUBRIC.md](review/RUBRIC.md) — Rubrica v2 da auditoria diária e da revisão de PR, com a referência de cada critério; registros por PR em `reviews/AAAA-MM-DD-pr-<n>.md`.
+- [review/RUBRIC.md](review/RUBRIC.md) — Review rubric v3 for the daily audit and PR review, with a reference for each criterion; the full review goes to the PR artifacts, a short record per PR to `reviews/YYYY-MM-DD-pr-<n>.md`.
 
 #### Engine Plan Validation Cycles (Opus & Validators)
 Iterative audits validating consistency across PLANO_ENGINE, ADRs, ASRs, PRDs, and Specs:
-- [reviews/2026-12-22-repo-audit.md](reviews/2026-12-22-repo-audit.md) — Auditoria do repositório (notas 0–10 por dimensão, evidências e sugestões)
-- [reviews/2026-12-09-validacao-plano-engine.md](reviews/2026-12-09-validacao-plano-engine.md) — Validação v1
-- [reviews/2026-12-09-validacao-plano-engine-v2.md](reviews/2026-12-09-validacao-plano-engine-v2.md) — Validação v2
-- [reviews/2026-12-09-validacao-plano-engine-v3.md](reviews/2026-12-09-validacao-plano-engine-v3.md) — Validação v3
-- [reviews/2026-12-09-validacao-plano-engine-v4.md](reviews/2026-12-09-validacao-plano-engine-v4.md) — Validação v4
-- [reviews/2026-12-10-validacao-plano-engine-v5.md](reviews/2026-12-10-validacao-plano-engine-v5.md) — Validação v5
-- [reviews/2026-12-10-validacao-plano-engine-v5-conferencia.md](reviews/2026-12-10-validacao-plano-engine-v5-conferencia.md) — Conferência v5
-- [reviews/2026-12-10-validacao-plano-engine-v6.md](reviews/2026-12-10-validacao-plano-engine-v6.md) — Validação v6
-- [reviews/2026-12-10-validacao-plano-engine-v7.md](reviews/2026-12-10-validacao-plano-engine-v7.md) — Validação v7
-- [reviews/2026-12-10-validacao-plano-engine-v8.md](reviews/2026-12-10-validacao-plano-engine-v8.md) — Validação v8
-- [reviews/2026-12-10-validacao-plano-engine-v9.md](reviews/2026-12-10-validacao-plano-engine-v9.md) — Validação v9
-- [reviews/2026-12-10-validacao-plano-engine-v10.md](reviews/2026-12-10-validacao-plano-engine-v10.md) — Validação v10
-- [reviews/2026-12-10-validacao-plano-engine-v11.md](reviews/2026-12-10-validacao-plano-engine-v11.md) — Validação v11
-- [reviews/2026-12-10-validacao-plano-engine-v12.md](reviews/2026-12-10-validacao-plano-engine-v12.md) — Validação v12
+- [audit/HISTORY.md](audit/HISTORY.md) — Daily repo audits: one report per round in `audit/YYYY-MM-DD.md`, the six scores of every round in the history; latest [audit/2026-12-22.md](audit/2026-12-22.md)
+- [reviews/2026-12-22-repo-audit.md](reviews/2026-12-22-repo-audit.md) — Repository audit (0–10 scores per dimension, evidence and suggestions)
+- [reviews/2026-12-09-validacao-plano-engine.md](reviews/2026-12-09-validacao-plano-engine.md) — Validation v1
+- [reviews/2026-12-09-validacao-plano-engine-v2.md](reviews/2026-12-09-validacao-plano-engine-v2.md) — Validation v2
+- [reviews/2026-12-09-validacao-plano-engine-v3.md](reviews/2026-12-09-validacao-plano-engine-v3.md) — Validation v3
+- [reviews/2026-12-09-validacao-plano-engine-v4.md](reviews/2026-12-09-validacao-plano-engine-v4.md) — Validation v4
+- [reviews/2026-12-10-validacao-plano-engine-v5.md](reviews/2026-12-10-validacao-plano-engine-v5.md) — Validation v5
+- [reviews/2026-12-10-validacao-plano-engine-v5-conferencia.md](reviews/2026-12-10-validacao-plano-engine-v5-conferencia.md) — Validation v5 cross-check
+- [reviews/2026-12-10-validacao-plano-engine-v6.md](reviews/2026-12-10-validacao-plano-engine-v6.md) — Validation v6
+- [reviews/2026-12-10-validacao-plano-engine-v7.md](reviews/2026-12-10-validacao-plano-engine-v7.md) — Validation v7
+- [reviews/2026-12-10-validacao-plano-engine-v8.md](reviews/2026-12-10-validacao-plano-engine-v8.md) — Validation v8
+- [reviews/2026-12-10-validacao-plano-engine-v9.md](reviews/2026-12-10-validacao-plano-engine-v9.md) — Validation v9
+- [reviews/2026-12-10-validacao-plano-engine-v10.md](reviews/2026-12-10-validacao-plano-engine-v10.md) — Validation v10
+- [reviews/2026-12-10-validacao-plano-engine-v11.md](reviews/2026-12-10-validacao-plano-engine-v11.md) — Validation v11
+- [reviews/2026-12-10-validacao-plano-engine-v12.md](reviews/2026-12-10-validacao-plano-engine-v12.md) — Validation v12
 
 #### Historical Environment Audits
 Audits of local service claims and agent reproducibility:
-- [analise-thread-original.md](analise-thread-original.md) — Análise consolidada produzida pelo ornith-1.5:35b (2026-11-18, preservada para auditoria)
-- [auditoria-local.md](auditoria-local.md) — Verificação empírica de 8 afirmações contra o host e serviços locais
-- [auditoria-qwen38.md](auditoria-qwen38.md) — Auditoria cruzada de integridade sobre `analise-thread-original.md`
-- [avaliacao-analise-local.md](avaliacao-analise-local.md) — Meta-avaliação do auditor contra serviços reais
+- [analise-thread-original.md](analise-thread-original.md) — Consolidated analysis produced by ornith-1.5:35b (2026-11-18, kept for audit)
+- [auditoria-local.md](auditoria-local.md) — Empirical check of 8 claims against the host and local services
+- [auditoria-qwen38.md](auditoria-qwen38.md) — Cross integrity audit of `analise-thread-original.md`
+- [avaliacao-analise-local.md](avaliacao-analise-local.md) — Meta-evaluation of the auditor against real services
 
 ---
 
@@ -155,11 +156,11 @@ Audits of local service claims and agent reproducibility:
 Empirical measurement reports, benchmarking protocols, and raw telemetry datasets.
 
 #### Protocols & Reports
-- [benchmarks/CHECKLIST.md](benchmarks/CHECKLIST.md) — Protocolo rigoroso de medição (alimentação na tomada, cooldown térmico, isolamento do session-bank)
-- [benchmarks/2026-12-10-decode-referencia.md](benchmarks/2026-12-10-decode-referencia.md) — Relatório de baseline MTPLX frio com medições de tok/s e TTFT
-- [benchmarks/2026-12-10-decode-preliminar.md](benchmarks/2026-12-10-decode-preliminar.md) — Medição preliminar v2 com servidor quente
-- [benchmarks/2026-12-10-effort-check.md](benchmarks/2026-12-10-effort-check.md) — Validação de propagação e mapeamento de `--thinking` effort
-- [benchmarks/2026-12-10-ninfer-revisao-viabilidade.md](benchmarks/2026-12-10-ninfer-revisao-viabilidade.md) — Análise de viabilidade do `ninfer` como braço de referência alternativo
+- [benchmarks/CHECKLIST.md](benchmarks/CHECKLIST.md) — Strict measurement protocol (AC power, thermal cooldown, session-bank isolation)
+- [benchmarks/2026-12-10-decode-referencia.md](benchmarks/2026-12-10-decode-referencia.md) — Cold MTPLX baseline report with tok/s and TTFT measurements
+- [benchmarks/2026-12-10-decode-preliminar.md](benchmarks/2026-12-10-decode-preliminar.md) — Preliminary v2 measurement with a warm server
+- [benchmarks/2026-12-10-effort-check.md](benchmarks/2026-12-10-effort-check.md) — Validation of `--thinking` effort propagation and mapping
+- [benchmarks/2026-12-10-ninfer-revisao-viabilidade.md](benchmarks/2026-12-10-ninfer-revisao-viabilidade.md) — Feasibility analysis of `ninfer` as an alternative reference arm
 - [benchmarks/2026-12-22-qwen4-t4-references-and-research.md](benchmarks/2026-12-22-qwen4-t4-references-and-research.md) — Qwen4 on a free Colab T4: published numbers, reference engines and research (input to LH-I002)
 
 #### Raw Execution Telemetry (JSON)
@@ -184,28 +185,28 @@ Directory: [`learnings/README.md`](learnings/README.md)
 Architecture explorations, literature reviews, telemetry analysis, and local host configurations.
 
 #### Exploratory Research
-- [inkling-2-mini.md](inkling-2-mini.md) — Validação local do modelo Inkling 2 Mini (Ollama, thinking mechanism, prompt format)
-- [ncm-modelos.md](ncm-modelos.md) — Pesquisa de viabilidade de Next-Concept Modeling (NCM) no homelab
-- [weight-space-programming.md](weight-space-programming.md) — Análise de Weight-Space Programming e conexão com homelab
-- [experimento-lora-pi.md](experimento-lora-pi.md) — Experimento de fine-tuning LoRA validado dentro do harness Pi
+- [inkling-2-mini.md](inkling-2-mini.md) — Local validation of the Inkling 2 Mini model (Ollama, thinking mechanism, prompt format)
+- [ncm-modelos.md](ncm-modelos.md) — Feasibility research on Next-Concept Modeling (NCM) in the homelab
+- [weight-space-programming.md](weight-space-programming.md) — Weight-Space Programming analysis and its link to the homelab
+- [experimento-lora-pi.md](experimento-lora-pi.md) — LoRA fine-tuning experiment validated inside the Pi harness
 
 #### Local Environment & Tooling Setups
-- [local-smoke.md](local-smoke.md) — Verificação de prontidão e status de smoke test local
-- [ci-self-hosted-runner.md](ci-self-hosted-runner.md) — Runner self-hosted do GitHub no Mac para os testes de engine e GPU em PRs
-- [model-matrix-by-archetype.md](model-matrix-by-archetype.md) — Matriz de alocação de modelos por archetype de agente (SPEC-A11)
-- [modelos-locais-t3-orca.md](modelos-locais-t3-orca.md) — Planejamento e decisões de runtime de modelos locais para T3 e Orca
-- [orca-local-models.md](orca-local-models.md) — Execução validada de modelos locais com o agente Orca
-- [t3-local-models.md](t3-local-models.md) — Validação ponta a ponta de modelos locais na interface T3 Code
+- [local-smoke.md](local-smoke.md) — Readiness check and local smoke test status
+- [ci-self-hosted-runner.md](ci-self-hosted-runner.md) — Self-hosted GitHub runner on the Mac for engine and GPU tests on PRs
+- [model-matrix-by-archetype.md](model-matrix-by-archetype.md) — Model allocation matrix per agent archetype (SPEC-A11)
+- [modelos-locais-t3-orca.md](modelos-locais-t3-orca.md) — Planning and runtime decisions for local models in T3 and Orca
+- [orca-local-models.md](orca-local-models.md) — Validated run of local models with the Orca agent
+- [t3-local-models.md](t3-local-models.md) — End-to-end validation of local models in the T3 Code interface
 
 #### Telemetry & Observability
-- [agentsview-metrics-analysis.md](agentsview-metrics-analysis.md) — Panorama analítico de métricas do AgentsView (janela de 90 dias)
-- [agentsview-metrics-deep-analysis.md](agentsview-metrics-deep-analysis.md) — Análise acionável de fricção acumulada e padrões de uso
+- [agentsview-metrics-analysis.md](agentsview-metrics-analysis.md) — Analytical overview of AgentsView metrics (90-day window)
+- [agentsview-metrics-deep-analysis.md](agentsview-metrics-deep-analysis.md) — Actionable analysis of accumulated friction and usage patterns
 
 #### Engineering References (Metal, Rust & Zig)
-- [reference/anti-slop-and-architecture-references.md](reference/anti-slop-and-architecture-references.md) — Diretrizes anti-slop, princípios de sistemas (TigerStyle, Ousterhout, Parse Don't Validate) e referências de GPU/inferência (Horace He, llama.cpp, vLLM)
-- [reference/metal-msl-apple-silicon-perf.md](reference/metal-msl-apple-silicon-perf.md) — Metal/MSL performance best practices no Apple Silicon (M3 Max, GEMV 4-bit, simdgroup, zero-copy)
-- [reference/rust-objc2-metal-architecture.md](reference/rust-objc2-metal-architecture.md) — Arquitetura Rust + objc2-metal + tokio + memmap2 (FFI seguro, lifetimes, worker thread dedicado)
-- [reference/zig-metal-spike-notes.md](reference/zig-metal-spike-notes.md) — Notas de implementação do spike Zig + zig-objc + xcrun metal (alocadores, objc_msgSend, threads + kqueue)
+- [reference/anti-slop-and-architecture-references.md](reference/anti-slop-and-architecture-references.md) — Anti-slop guidelines, systems principles (TigerStyle, Ousterhout, Parse Don't Validate) and GPU/inference references (Horace He, llama.cpp, vLLM)
+- [reference/metal-msl-apple-silicon-perf.md](reference/metal-msl-apple-silicon-perf.md) — Metal/MSL performance best practices on Apple Silicon (M3 Max, 4-bit GEMV, simdgroup, zero-copy)
+- [reference/rust-objc2-metal-architecture.md](reference/rust-objc2-metal-architecture.md) — Rust + objc2-metal + tokio + memmap2 architecture (safe FFI, lifetimes, dedicated worker thread)
+- [reference/zig-metal-spike-notes.md](reference/zig-metal-spike-notes.md) — Implementation notes from the Zig + zig-objc + xcrun metal spike (allocators, objc_msgSend, threads + kqueue)
 
 ---
 

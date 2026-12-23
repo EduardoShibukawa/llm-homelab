@@ -92,7 +92,8 @@ impl SuffixAutomaton {
         self.tokens.push(token);
 
         let cur = self.states.len();
-        self.states.push(SamState::new(self.states[self.last].len + 1, Some(0), pos));
+        self.states
+            .push(SamState::new(self.states[self.last].len + 1, Some(0), pos));
 
         let mut p = Some(self.last);
         while let Some(pi) = p {
@@ -245,7 +246,12 @@ impl SuffixAutomaton {
     ///
     /// Returns `None` if no match of length `>= min_match` with a valid
     /// continuation exists before the current tail.
-    pub fn propose(&mut self, history: &[u32], last_token: u32, k: usize) -> Option<(Vec<u32>, usize)> {
+    pub fn propose(
+        &mut self,
+        history: &[u32],
+        last_token: u32,
+        k: usize,
+    ) -> Option<(Vec<u32>, usize)> {
         if k == 0 || history.len() < self.min_match + 1 {
             return None;
         }
@@ -367,7 +373,9 @@ mod tests {
     fn propose_after_reports_extended_match_length() {
         let mut sam = SuffixAutomaton::new(3);
         let history = vec![1, 2, 3, 4, 5, 6, 7, 9, 10, 2, 3, 4, 5];
-        let (drafts, match_len) = sam.propose_after(&history, 6, 1).expect("should match 2..6");
+        let (drafts, match_len) = sam
+            .propose_after(&history, 6, 1)
+            .expect("should match 2..6");
         assert!(match_len >= 5, "expected match_len >= 5, got {match_len}");
         assert_eq!(drafts, vec![7]);
         assert_eq!(sam.len(), history.len());

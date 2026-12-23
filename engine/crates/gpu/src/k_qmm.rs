@@ -262,7 +262,10 @@ pub fn qmm_splitk(
         mat.weight.name,
         partials.elements()
     );
-    ensure!(partials.offset().is_multiple_of(4), "scratch split-k desalinhado");
+    ensure!(
+        partials.offset().is_multiple_of(4),
+        "scratch split-k desalinhado"
+    );
     dispatch_qmm_tiled(rec, mat, x, partials, rows, split_k)?;
     let output_elements = rows * mat.out;
     ensure!(

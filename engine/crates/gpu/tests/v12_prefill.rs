@@ -61,7 +61,10 @@ fn artifacts_dir() -> PathBuf {
 
 fn read_ids(path: &Path) -> Result<Vec<u32>> {
     let (ids, shape) = read_npy_i64(path).with_context(|| format!("read {}", path.display()))?;
-    ensure!(shape.len() == 1 && !ids.is_empty(), "ids inválidos: {shape:?}");
+    ensure!(
+        shape.len() == 1 && !ids.is_empty(),
+        "ids inválidos: {shape:?}"
+    );
     ids.into_iter()
         .map(|id| u32::try_from(id).context("token id fora de u32"))
         .collect()
@@ -142,7 +145,14 @@ fn diagnose_hc_dense() -> Result<()> {
     let hc_w = HcWeights::open(&pack, 0, true)?;
     let mut rec = Recorder::new(&ctx, &pipelines);
     rec.begin_step()?;
-    gpu_hc_read(&mut rec, &hc_w, &hyper, &workspace.hc_workspace, &hc_out, ROWS)?;
+    gpu_hc_read(
+        &mut rec,
+        &hc_w,
+        &hyper,
+        &workspace.hc_workspace,
+        &hc_out,
+        ROWS,
+    )?;
     rec.commit_and_wait()?;
 
     let cpu_hc = CpuHcWeights::load(&cpu_pack, 0, "attn")?;
@@ -238,7 +248,8 @@ fn diagnose_gather_qmm_rhs() -> Result<()> {
         let mut expert_x = Vec::with_capacity(PER_EXPERT * mat_gate.input);
         for pair in expert * PER_EXPERT..(expert + 1) * PER_EXPERT {
             let token = tokens[pair] as usize;
-            expert_x.extend_from_slice(&x_data[token * mat_gate.input..(token + 1) * mat_gate.input]);
+            expert_x
+                .extend_from_slice(&x_data[token * mat_gate.input..(token + 1) * mat_gate.input]);
         }
         let g_mat = QMat::expert_from_pack(&cpu_pack, base_gate, expert)?;
         let u_mat = QMat::expert_from_pack(&cpu_pack, base_up, expert)?;
@@ -293,8 +304,12 @@ fn diagnose_prefill_attention() -> Result<()> {
         let value = ((state >> 8) as f32 / 16_777_216.0 - 0.5) * 0.25;
         harness::bf16_to_f32(harness::bf16_bits(value))
     };
-    let keys: Vec<f32> = (0..ROWS * NUM_KV_HEADS * HEAD_DIM).map(|_| next()).collect();
-    let values: Vec<f32> = (0..ROWS * NUM_KV_HEADS * HEAD_DIM).map(|_| next()).collect();
+    let keys: Vec<f32> = (0..ROWS * NUM_KV_HEADS * HEAD_DIM)
+        .map(|_| next())
+        .collect();
+    let values: Vec<f32> = (0..ROWS * NUM_KV_HEADS * HEAD_DIM)
+        .map(|_| next())
+        .collect();
     let query: Vec<f32> = (0..ROWS * NUM_HEADS * HEAD_DIM).map(|_| next()).collect();
     let mut k_view = arena.alloc_f32(keys.len())?;
     let mut v_view = arena.alloc_f32(values.len())?;
@@ -390,13 +405,14 @@ fn v12_layer_parity() -> Result<()> {
     let mut worst_mlx = 0.0f64;
     let mut worst_own_cpu = 0.0f64;
     for layer in layers {
-        let (input, input_shape) = read_npy_f32(
-            &dumps.join(format!("P3/layer_{layer:02}_prefill_layer_in.npy")),
-        )?;
-        let (expected_mlx, output_shape) = read_npy_f32(
-            &dumps.join(format!("P3/layer_{layer:02}_prefill_layer_out.npy")),
-        )?;
-        ensure!(input_shape == [rows_count, DECODER_FLAT_HIDDEN], "P3 input {layer}");
+        let (input, input_shape) =
+            read_npy_f32(&dumps.join(format!("P3/layer_{layer:02}_prefill_layer_in.npy")))?;
+        let (expected_mlx, output_shape) =
+            read_npy_f32(&dumps.join(format!("P3/layer_{layer:02}_prefill_layer_out.npy")))?;
+        ensure!(
+            input_shape == [rows_count, DECODER_FLAT_HIDDEN],
+            "P3 input {layer}"
+        );
         ensure!(output_shape == input_shape, "P3 output {layer}");
 
         let has_mlx_topk_idx = dumps
@@ -404,14 +420,7 @@ fn v12_layer_parity() -> Result<()> {
             .exists();
 
         let gpu_res = teacher_forced_layer_e7(
-            &ctx,
-            &pipelines,
-            &cpu_pack,
-            &gpu_pack,
-            layer,
-            &input,
-            &ids,
-            None,
+            &ctx, &pipelines, &cpu_pack, &gpu_pack, layer, &input, &ids, None,
         )?;
         let gpu_idx_usize: Vec<usize> = gpu_res.gpu_idx_asc.iter().map(|&i| i as usize).collect();
 
@@ -479,7 +488,9 @@ fn v12_layer_parity() -> Result<()> {
     let pass = rows.iter().all(|row| row["pass"].as_bool() == Some(true));
     println!(
         "v12_layer_parity ({}/{}): worst_tf_cpu={worst_tf_cpu:.6e} (<=2e-3) worst_mlx={worst_mlx:.6e} worst_own_cpu={worst_own_cpu:.6e} pass={pass}",
-        rows.iter().filter(|r| r["pass"].as_bool() == Some(true)).count(),
+        rows.iter()
+            .filter(|r| r["pass"].as_bool() == Some(true))
+            .count(),
         rows.len(),
     );
     harness::write_json(
@@ -511,7 +522,12 @@ struct P3Eval {
     pass: bool,
 }
 
-fn eval_p3_batched(pack_dir: &Path, dumps: &Path, ids: &[u32], reference: &[f32]) -> Result<P3Eval> {
+fn eval_p3_batched(
+    pack_dir: &Path,
+    dumps: &Path,
+    ids: &[u32],
+    reference: &[f32],
+) -> Result<P3Eval> {
     let ctx = MetalContext::new()?;
     let gpu_pack = GpuPack::open(&ctx, pack_dir)?;
     let cpu_pack = Pack::open(pack_dir)?;
@@ -618,7 +634,10 @@ fn v12_batched_gate() -> Result<()> {
             .iter()
             .zip(&batched_second)
             .all(|(a, b)| a.to_bits() == b.to_bits());
-    ensure!(deterministic, "prefill_batched não é determinístico (bit-idêntico)");
+    ensure!(
+        deterministic,
+        "prefill_batched não é determinístico (bit-idêntico)"
+    );
 
     let started = Instant::now();
     let decode = engine.prefill(&ids)?;

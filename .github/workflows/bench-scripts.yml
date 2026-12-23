@@ -8,6 +8,9 @@ on:
       - "scripts/bench_ab.py"
       - "scripts/bench_coding_agent.py"
       - "scripts/test_bench_ab.py"
+      - "scripts/bench_report.py"
+      - "scripts/test_bench_report.py"
+      - ".github/scripts/machine_state.sh"
       - "scripts/colab/**"
       - ".github/workflows/bench-scripts.yml"
   workflow_dispatch:
@@ -28,6 +31,6 @@ jobs:
         with:
           python-version: "3.13"
       - name: unittest
-        run: python3 -m unittest -v scripts/test_bench_ab.py
+        run: python3 -m unittest -v scripts/test_bench_ab.py scripts/test_bench_report.py
       - name: unittest (Colab measurement jobs, LH-I002)
         run: python3 -m unittest discover -v -s scripts/colab -p 'test_*.py'

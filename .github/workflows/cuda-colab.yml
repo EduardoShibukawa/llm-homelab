@@ -69,6 +69,10 @@ jobs:
       TESTS: ${{ github.event.inputs.tests || 'nvrtc_compile v0_infra' }}
       LLMH_COLAB_JOB: ${{ inputs.job || 'tests' }}
     steps:
+      # The repo is public: from here on, the runner's home path shows as *** in
+      # this job's log (checkout, env blocks, cargo and serve output).
+      - name: Mask the home path in the log
+        run: echo "::add-mask::$HOME"
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false

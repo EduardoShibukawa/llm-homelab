@@ -1,11 +1,11 @@
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use anyhow::{ensure, Context, Result};
-use harness_io::metrics::{rel_l2, ParityReport};
+use anyhow::{Context, Result, ensure};
+use harness_io::metrics::{ParityReport, rel_l2};
 use harness_io::npy::{read_npy_f32, read_npy_i64};
 use loader::Pack;
-use model::decoder::{tile_embed, DECODER_FLAT_HIDDEN};
+use model::decoder::{DECODER_FLAT_HIDDEN, tile_embed};
 use model::gdn::GDN_HIDDEN;
 use model::model40::{
     forward_layers, forward_layers_with_trace, forward_layers_with_trace_and_routing,

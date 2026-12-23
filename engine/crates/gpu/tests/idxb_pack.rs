@@ -37,8 +37,7 @@ fn pack_dir() -> PathBuf {
     if let Some(path) = std::env::var_os("LLMH_PACK") {
         return PathBuf::from(path);
     }
-    PathBuf::from(std::env::var_os("HOME").expect("HOME"))
-        .join(".cache/llm-homelab/pack-aligned")
+    PathBuf::from(std::env::var_os("HOME").expect("HOME")).join(".cache/llm-homelab/pack-aligned")
 }
 
 fn rel_l2(got: &[f32], want: &[f32]) -> f64 {
@@ -212,6 +211,9 @@ fn indexer_runs_on_the_real_pack() -> Result<()> {
     assert!(proj_l2 < 1e-2, "projeção divergiu ({proj_l2:.3e})");
     assert!(q_l2 < 1e-5, "preparação da consulta divergiu ({q_l2:.3e})");
     assert!(pool_l2 < 1e-5, "pooling divergiu ({pool_l2:.3e})");
-    assert_eq!(mismatched, 0, "seleção diferente do oráculo em {mismatched} linhas");
+    assert_eq!(
+        mismatched, 0,
+        "seleção diferente do oráculo em {mismatched} linhas"
+    );
     Ok(())
 }

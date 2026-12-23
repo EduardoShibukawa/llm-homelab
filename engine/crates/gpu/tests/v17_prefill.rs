@@ -73,7 +73,10 @@ fn v17_profile_stages() -> Result<()> {
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(PREFILL_CHUNK);
-    ensure!(rows >= 128 && rows <= PREFILL_CHUNK, "rows fora de [128, chunk]");
+    ensure!(
+        rows >= 128 && rows <= PREFILL_CHUNK,
+        "rows fora de [128, chunk]"
+    );
     let pack_dir = env_path("LLMH_PACK", ".cache/llm-homelab/pack-aligned")?;
     let dumps = env_path("LLMH_DUMPS", ".cache/llm-homelab/dumps/v2")?;
     let (p3, _) = read_npy_i64(&dumps.join("P3/ids.npy"))?;
@@ -108,7 +111,16 @@ fn v17_profile_stages() -> Result<()> {
         gpu_hc_read(rec, &hc_w, &hyper, &ws.hc_workspace, &hc_out, rows)
     })?;
     let t_hc_write = time_op(&ctx, &pipelines, "hc_write", |rec| {
-        gpu_hc_write(rec, &hyper, &block_out, &hc_out.inject, &hyper, DECODER_FLAT_HIDDEN, HIDDEN, 4)
+        gpu_hc_write(
+            rec,
+            &hyper,
+            &block_out,
+            &hc_out.inject,
+            &hyper,
+            DECODER_FLAT_HIDDEN,
+            HIDDEN,
+            4,
+        )
     })?;
 
     // ---------------- PLE
@@ -116,7 +128,14 @@ fn v17_profile_stages() -> Result<()> {
     let mut rec = Recorder::new(&ctx, &pipelines);
     rec.begin_step()?;
     let _ = gpu::prefill::ple_layer(
-        &mut rec, &mut scratch, &cpu_pack, &gpu_pack, 1, &hyper, &ids, &mut ws.ple_workspace,
+        &mut rec,
+        &mut scratch,
+        &cpu_pack,
+        &gpu_pack,
+        1,
+        &hyper,
+        &ids,
+        &mut ws.ple_workspace,
     )?;
     rec.commit_and_wait()?;
     let ple_gpu = rec.gpu_seconds().unwrap_or(0.0) * 1e3;
@@ -131,7 +150,16 @@ fn v17_profile_stages() -> Result<()> {
     let gdn_w = GdnWeights::open(&gpu_pack, 0)?;
     let gdn_st = GdnStateGpu::new(&mut arena)?;
     let t_gdn = time_op(&ctx, &pipelines, "gdn_layer", |rec| {
-        gdn_layer(rec, &gdn_w, &hc_out.mixed, &block_out, &gdn_st, &ws.gdn_workspace, &ws.qmm_partials, rows)
+        gdn_layer(
+            rec,
+            &gdn_w,
+            &hc_out.mixed,
+            &block_out,
+            &gdn_st,
+            &ws.gdn_workspace,
+            &ws.qmm_partials,
+            rows,
+        )
     })?;
     let gprefix = "language_model.model.layers.0.linear_attn";
     for (name, out_view) in [
@@ -142,16 +170,22 @@ fn v17_profile_stages() -> Result<()> {
     ] {
         let m = Qmat::open(&gpu_pack, &format!("{gprefix}.{name}"), 64)?;
         let y = slice_f32(out_view, 0, rows * m.out)?;
-        time_op(&ctx, &pipelines, &format!("  gdn.{name} [{}x{}] q{}", m.out, m.input, m.bits), |rec| {
-            qmm_project(rec, &m, &hc_out.mixed, &ws.qmm_partials, &y, rows)
-        })?;
+        time_op(
+            &ctx,
+            &pipelines,
+            &format!("  gdn.{name} [{}x{}] q{}", m.out, m.input, m.bits),
+            |rec| qmm_project(rec, &m, &hc_out.mixed, &ws.qmm_partials, &y, rows),
+        )?;
     }
     {
         let m = Qmat::open(&gpu_pack, &format!("{gprefix}.out_proj"), 64)?;
         let x = slice_f32(&ws.gdn_workspace.gated, 0, rows * m.input)?;
-        time_op(&ctx, &pipelines, &format!("  gdn.out_proj [{}x{}] q{}", m.out, m.input, m.bits), |rec| {
-            qmm_project(rec, &m, &x, &ws.qmm_partials, &block_out, rows)
-        })?;
+        time_op(
+            &ctx,
+            &pipelines,
+            &format!("  gdn.out_proj [{}x{}] q{}", m.out, m.input, m.bits),
+            |rec| qmm_project(rec, &m, &x, &ws.qmm_partials, &block_out, rows),
+        )?;
     }
 
     // ---------------- QSA
@@ -159,13 +193,30 @@ fn v17_profile_stages() -> Result<()> {
     let mut kv = KvCacheGpu::new(&ctx, NUM_KV_HEADS, HEAD_DIM, rows)?;
     let t_qsa = time_op(&ctx, &pipelines, "qsa_layer", |rec| {
         kv.clear();
-        qsa_layer(rec, &qsa_w, &mut kv, &hc_out.mixed, &block_out, &ws.qsa_workspace, &ws.qmm_partials, rows)
+        qsa_layer(
+            rec,
+            &qsa_w,
+            &mut kv,
+            &hc_out.mixed,
+            &block_out,
+            &ws.qsa_workspace,
+            &ws.qmm_partials,
+            rows,
+        )
     })?;
 
     // ---------------- MoE
     let moe_w = MoeWeights::open(&gpu_pack, 0)?;
     let t_moe = time_op(&ctx, &pipelines, "moe_layer", |rec| {
-        moe_layer(rec, &moe_w, &hc_out.mixed, &block_out, &ws.moe_workspace, &ws.qmm_partials, rows)
+        moe_layer(
+            rec,
+            &moe_w,
+            &hc_out.mixed,
+            &block_out,
+            &ws.moe_workspace,
+            &ws.qmm_partials,
+            rows,
+        )
     })?;
     let mp = "language_model.model.layers.0.mlp";
     let mw = &ws.moe_workspace;
@@ -183,7 +234,9 @@ fn v17_profile_stages() -> Result<()> {
     time_op(&ctx, &pipelines, "  moe.softmax+topk+normalize", |rec| {
         router_softmax(rec, &logits, &probs, EXPERTS)?;
         router_topk(rec, &probs, &idx_desc, &idx_asc, EXPERTS, TOP_K)?;
-        router_normalize(rec, &probs, &idx_asc, &idx_desc, &w_asc, &w_desc, EXPERTS, TOP_K)
+        router_normalize(
+            rec, &probs, &idx_asc, &idx_desc, &w_asc, &w_desc, EXPERTS, TOP_K,
+        )
     })?;
     let gate = GatherMat::open(&gpu_pack, &format!("{mp}.switch_mlp.gate_proj"), 64)?;
     let up = GatherMat::open(&gpu_pack, &format!("{mp}.switch_mlp.up_proj"), 64)?;
@@ -194,12 +247,39 @@ fn v17_profile_stages() -> Result<()> {
     let counts = slice_f32(&mw.counts, 0, EXPERTS)?;
     let hidden = slice_f32(&mw.hidden, 0, pairs * INTER)?;
     let expert_out = slice_f32(&mw.expert_out, 0, pairs * HIDDEN)?;
-    time_op(&ctx, &pipelines, &format!("  moe.experts gate+up dual q{}", gate.bits), |rec| {
-        gather_qmm_rhs_dual_silu_mul(rec, &gate, &up, &hc_out.mixed, &token_indices, &offsets, &counts, &hidden)
-    })?;
-    time_op(&ctx, &pipelines, &format!("  moe.experts down q{}", down.bits), |rec| {
-        gather_qmm_rhs_tiled(rec, &down, &hidden, &pair_indices, &offsets, &counts, &expert_out)
-    })?;
+    time_op(
+        &ctx,
+        &pipelines,
+        &format!("  moe.experts gate+up dual q{}", gate.bits),
+        |rec| {
+            gather_qmm_rhs_dual_silu_mul(
+                rec,
+                &gate,
+                &up,
+                &hc_out.mixed,
+                &token_indices,
+                &offsets,
+                &counts,
+                &hidden,
+            )
+        },
+    )?;
+    time_op(
+        &ctx,
+        &pipelines,
+        &format!("  moe.experts down q{}", down.bits),
+        |rec| {
+            gather_qmm_rhs_tiled(
+                rec,
+                &down,
+                &hidden,
+                &pair_indices,
+                &offsets,
+                &counts,
+                &expert_out,
+            )
+        },
+    )?;
     let sg = Qmat::open(&gpu_pack, &format!("{mp}.shared_expert.gate_proj"), 64)?;
     let su = Qmat::open(&gpu_pack, &format!("{mp}.shared_expert.up_proj"), 64)?;
     let sd = Qmat::open(&gpu_pack, &format!("{mp}.shared_expert.down_proj"), 64)?;
@@ -210,15 +290,20 @@ fn v17_profile_stages() -> Result<()> {
     let s_out = slice_f32(&mw.shared_out, 0, rows * HIDDEN)?;
     let s_switch = slice_f32(&mw.switch, 0, rows)?;
     let s_gain = slice_f32(&mw.gain, 0, rows)?;
-    time_op(&ctx, &pipelines, &format!("  moe.shared [{}x{}] q{} total", sg.out, sg.input, sg.bits), |rec| {
-        qmm_project(rec, &sg, &hc_out.mixed, &ws.qmm_partials, &s_gate, rows)?;
-        qmm_project(rec, &su, &hc_out.mixed, &ws.qmm_partials, &s_up, rows)?;
-        k_elem::silu(rec, &s_gate, &s_gate)?;
-        k_elem::mul_rp(rec, &s_gate, &s_up, &s_hidden)?;
-        qmm_project(rec, &sd, &s_hidden, &ws.qmm_partials, &s_out, rows)?;
-        qmm_project(rec, &sw, &hc_out.mixed, &ws.qmm_partials, &s_switch, rows)?;
-        k_elem::sigmoid(rec, &s_switch, &s_gain)
-    })?;
+    time_op(
+        &ctx,
+        &pipelines,
+        &format!("  moe.shared [{}x{}] q{} total", sg.out, sg.input, sg.bits),
+        |rec| {
+            qmm_project(rec, &sg, &hc_out.mixed, &ws.qmm_partials, &s_gate, rows)?;
+            qmm_project(rec, &su, &hc_out.mixed, &ws.qmm_partials, &s_up, rows)?;
+            k_elem::silu(rec, &s_gate, &s_gate)?;
+            k_elem::mul_rp(rec, &s_gate, &s_up, &s_hidden)?;
+            qmm_project(rec, &sd, &s_hidden, &ws.qmm_partials, &s_out, rows)?;
+            qmm_project(rec, &sw, &hc_out.mixed, &ws.qmm_partials, &s_switch, rows)?;
+            k_elem::sigmoid(rec, &s_switch, &s_gain)
+        },
+    )?;
 
     let n_chunks = 1024.0 / rows as f64;
     let total = n_chunks
@@ -260,7 +345,10 @@ fn v18_workspace_bytes() -> Result<()> {
     const CAP: usize = PREFILL_CHUNK;
     let mut a = Arena::new(&ctx.device);
     let _ = PrefillWorkspace::new(&mut a, CAP)?;
-    println!("TOTAL cap={CAP}: usado={:.2} MiB", a.bytes_used() as f64 / MIB);
+    println!(
+        "TOTAL cap={CAP}: usado={:.2} MiB",
+        a.bytes_used() as f64 / MIB
+    );
     for label in ["hc", "hc_out", "qsa"] {
         let mut ar = Arena::new(&ctx.device);
         match label {
@@ -268,7 +356,10 @@ fn v18_workspace_bytes() -> Result<()> {
             "hc_out" => drop(HcOutputs::new(&mut ar, CAP, HIDDEN, 4)?),
             _ => drop(gpu::blk_qsa::QsaWorkspace::new_prefill(&mut ar, CAP)?),
         }
-        println!("  {label:<7} usado={:8.2} MiB", ar.bytes_used() as f64 / MIB);
+        println!(
+            "  {label:<7} usado={:8.2} MiB",
+            ar.bytes_used() as f64 / MIB
+        );
     }
     let mut arena = Arena::new(&ctx.device);
     let qsa_antigo = gpu::blk_qsa::QsaWorkspace::new(&mut arena, PREFILL_CHUNK)?;

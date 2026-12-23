@@ -45,7 +45,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Instant;
 
-use anyhow::{bail, Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use backend::{MetalContext, Recorder};
 use gpu::arena::{Arena, BufView, ElementType};
 use gpu::harness::{self, CompareArtifact, ParityRow, Tier, compare};
@@ -56,7 +56,6 @@ use gpu::k_gather::{
 use gpu::pack::GpuPack;
 use harness_io::npy::{read_npy_f32, read_npy_i64};
 use loader::{DType, Pack};
-use objc2_metal::MTLDevice;
 use model::config::{LayerType, ModelConfig};
 use model::decoder::{DECODER_FLAT_HIDDEN, HC_STREAMS};
 use model::gdn::{GDN_HIDDEN, GdnState, GdnWeights};
@@ -64,11 +63,12 @@ use model::hc::{HcWeights, hc_read, hc_write};
 use model::kvcache::KvCache;
 use model::mlx_emu::emu;
 use model::mlx_emu::qk;
-use model::mtp::qk32;
 use model::moe_block::{MoeWeights, NUM_EXPERTS, TOP_K};
+use model::mtp::qk32;
 use model::ple::PleLayer;
 use model::precision::{Precision, rp};
 use model::qsa::{HEAD_DIM, NUM_KV_HEADS, Qsa};
+use objc2_metal::MTLDevice;
 use serde::Serialize;
 
 /// Camadas do tronco e posições do P3.
@@ -140,8 +140,8 @@ fn prefill_ids_from_manifest(dumps: &Path, pass: &str) -> Result<Option<Vec<u32>
     if !path.exists() {
         return Ok(None);
     }
-    let text = std::fs::read_to_string(&path)
-        .with_context(|| format!("read {}", path.display()))?;
+    let text =
+        std::fs::read_to_string(&path).with_context(|| format!("read {}", path.display()))?;
     let manifest: serde_json::Value = serde_json::from_str(&text).context("parse manifest")?;
     let ids = manifest
         .get("prompts")
@@ -159,8 +159,7 @@ fn prefill_ids_from_manifest(dumps: &Path, pass: &str) -> Result<Option<Vec<u32>
 
 /// Lê um dump f32 `[rows, columns]` (verifica o shape).
 fn read_matrix(path: &Path, rows: usize, columns: usize) -> Result<Vec<f32>> {
-    let (values, shape) =
-        read_npy_f32(path).with_context(|| format!("read {}", path.display()))?;
+    let (values, shape) = read_npy_f32(path).with_context(|| format!("read {}", path.display()))?;
     ensure!(
         shape.len() == 2 && shape[0] == rows && shape[1] == columns,
         "{} tem shape {shape:?}, esperado [{rows}, {columns}]",
@@ -302,7 +301,9 @@ fn read_ids(path: &Path) -> Result<Vec<u32>> {
 fn build_teacher_forced(pack: &Pack, dumps: &Path) -> Result<TeacherForced> {
     let config = ModelConfig::from_file(&pack.root.join("config.json"))
         .context("read decoder config.json")?;
-    let text = config.text_config().context("config is missing text_config")?;
+    let text = config
+        .text_config()
+        .context("config is missing text_config")?;
     ensure!(
         text.layer_types.len() == LAYERS,
         "config tem {} camadas, esperado {LAYERS}",
@@ -324,7 +325,11 @@ fn build_teacher_forced(pack: &Pack, dumps: &Path) -> Result<TeacherForced> {
 
     let started = Instant::now();
     for layer in 0..LAYERS {
-        let h = read_matrix(&dumps.join(format!("P3/layer_{layer:02}_prefill_layer_in.npy")), ROWS, DECODER_FLAT_HIDDEN)?;
+        let h = read_matrix(
+            &dumps.join(format!("P3/layer_{layer:02}_prefill_layer_in.npy")),
+            ROWS,
+            DECODER_FLAT_HIDDEN,
+        )?;
         let mixed_layer = mixed_teacher_forced(pack, text, layer, &h, &ids)?;
         mixed[layer * ROWS * HIDDEN..(layer + 1) * ROWS * HIDDEN].copy_from_slice(&mixed_layer);
 
@@ -355,12 +360,14 @@ fn build_teacher_forced(pack: &Pack, dumps: &Path) -> Result<TeacherForced> {
             // `topk_probs` (é assim que `route` remapeia os slots).
             for slot in 0..TOP_K {
                 exec_idx[base * TOP_K + slot] = topk_idx[base * TOP_K + (TOP_K - 1 - slot)];
-                exec_weights[base * TOP_K + slot] =
-                    topk_probs[base * TOP_K + (TOP_K - 1 - slot)];
+                exec_weights[base * TOP_K + slot] = topk_probs[base * TOP_K + (TOP_K - 1 - slot)];
             }
         }
         if layer % 10 == 0 {
-            println!("  teacher-forced: camada {layer}/{LAYERS} ({:.1}s)", started.elapsed().as_secs_f64());
+            println!(
+                "  teacher-forced: camada {layer}/{LAYERS} ({:.1}s)",
+                started.elapsed().as_secs_f64()
+            );
         }
     }
     println!(
@@ -386,7 +393,9 @@ fn build_teacher_forced(pack: &Pack, dumps: &Path) -> Result<TeacherForced> {
 fn validate_mixed_against_p2(pack: &Pack, dumps: &Path) -> Result<Vec<(usize, f64)>> {
     let config = ModelConfig::from_file(&pack.root.join("config.json"))
         .context("read decoder config.json")?;
-    let text = config.text_config().context("config is missing text_config")?;
+    let text = config
+        .text_config()
+        .context("config is missing text_config")?;
     // Os ids do prefill do P2 não foram dumpados em .npy; a fonte autoritativa
     // é o manifesto da captura (`prompts.P2.token_ids`).
     let ids = prefill_ids_from_manifest(dumps, "P2")?
@@ -474,10 +483,18 @@ fn write_tf_cache(path: &Path, tf: &TeacherForced) -> Result<()> {
 
 fn read_tf_cache(path: &Path) -> Result<TeacherForced> {
     let bytes = std::fs::read(path).with_context(|| format!("read {}", path.display()))?;
-    ensure!(bytes.len() >= 32, "cache TF curto demais: {} B", bytes.len());
+    ensure!(
+        bytes.len() >= 32,
+        "cache TF curto demais: {} B",
+        bytes.len()
+    );
     ensure!(bytes[..8] == TF_MAGIC[..], "cache TF com magic inválido");
     let header = |offset: usize| -> u32 {
-        u32::from_le_bytes(bytes[8 + offset * 4..8 + offset * 4 + 4].try_into().unwrap())
+        u32::from_le_bytes(
+            bytes[8 + offset * 4..8 + offset * 4 + 4]
+                .try_into()
+                .unwrap(),
+        )
     };
     let (layers, rows, experts, k) = (
         header(0) as usize,
@@ -491,7 +508,8 @@ fn read_tf_cache(path: &Path) -> Result<TeacherForced> {
     );
     let checksum_offset = bytes.len() - 8;
     ensure!(
-        fnv1a(&bytes[24..checksum_offset]) == u64::from_le_bytes(bytes[checksum_offset..].try_into().unwrap()),
+        fnv1a(&bytes[24..checksum_offset])
+            == u64::from_le_bytes(bytes[checksum_offset..].try_into().unwrap()),
         "cache TF corrompido (checksum)"
     );
     let mut cursor = 24usize;
@@ -845,8 +863,7 @@ struct RunMeasurement {
     repetition: usize,
     pass: bool,
     mixed_validation: Vec<(usize, f64)>,
-    router: Vec<RouterReport>
-,
+    router: Vec<RouterReport>,
     router_cases: Vec<ParityRow>,
     gather: Vec<GatherReport>,
     synthetic_ties: Vec<ParityRow>,
@@ -1074,11 +1091,7 @@ fn main_test(
             row.rel_l2,
             row.pass
         );
-        ensure!(
-            row.pass,
-            "{}: gather_qmv fora do T0 ({row:?})",
-            case.label
-        );
+        ensure!(row.pass, "{}: gather_qmv fora do T0 ({row:?})", case.label);
         gather.push(GatherReport {
             label: case.label.clone(),
             row,
@@ -1088,25 +1101,25 @@ fn main_test(
         arena.reset();
     }
 
-    // ------------------------------------------ 3. um command buffer (P3) 
+    // ------------------------------------------ 3. um command buffer (P3)
     // A cadeia inteira (softmax -> top-8 -> normalização -> gather) de UMA
     // camada, sem commit no meio: é o contrato do decode da V9.
-    single_command_buffer = single_command_buffer && single_buffer_chain(
-        &mut recorder,
-        &mut arena,
-        tf,
-        &pack,
-        &cpu_pack,
-    )?;
+    single_command_buffer = single_command_buffer
+        && single_buffer_chain(&mut recorder, &mut arena, tf, &pack, &cpu_pack)?;
 
     // ------------------------------------------------ 4. determinismo real
-    let determinism_bit_identical =
-        determinism_check(&mut recorder, &mut arena, tf, &pack)?;
+    let determinism_bit_identical = determinism_check(&mut recorder, &mut arena, tf, &pack)?;
 
     // --------------------------------------------------- 5. bench (GB/s)
     let bench = gather_bench(&mut recorder, &mut arena, tf, &pack)?;
 
-    let pass = all_pass_measurement(&router, &gather, &router_cases, single_command_buffer, determinism_bit_identical);
+    let pass = all_pass_measurement(
+        &router,
+        &gather,
+        &router_cases,
+        single_command_buffer,
+        determinism_bit_identical,
+    );
     println!(
         "processo {repetition}: {} em {:.1}s (gather {:.1} GB/s p50, {:.1} µs/amostra)",
         if pass { "PASS" } else { "FAIL" },
@@ -1191,7 +1204,14 @@ fn single_buffer_chain(
     recorder.reset_stats();
     recorder.begin_step()?;
     router_softmax(recorder, &logits_view, &probs_view, NUM_EXPERTS)?;
-    router_topk(recorder, &probs_view, &idx_desc, &idx_asc, NUM_EXPERTS, TOP_K)?;
+    router_topk(
+        recorder,
+        &probs_view,
+        &idx_desc,
+        &idx_asc,
+        NUM_EXPERTS,
+        TOP_K,
+    )?;
     router_normalize(
         recorder,
         &probs_view,
@@ -1210,7 +1230,13 @@ fn single_buffer_chain(
     );
     // o resultado do gather tem de ser o mesmo do que a execução isolada daria
     let expected = gather_reference(cpu_pack, &case, &indices, &x)?;
-    let row = compare(Tier::T0, "V2a.gather_qmv", case.label, &expected, y_view.as_f32());
+    let row = compare(
+        Tier::T0,
+        "V2a.gather_qmv",
+        case.label,
+        &expected,
+        y_view.as_f32(),
+    );
     ensure!(row.pass, "cadeia em um buffer: gather fora do T0 ({row:?})");
     Ok(buffers == 1)
 }
@@ -1259,8 +1285,22 @@ fn determinism_check(
         recorder.commit_and_wait()?;
         Ok(())
     };
-    run(recorder, &mut probs_a, &mut idx_a, &mut asc_a, &mut w_a, &mut wa_a)?;
-    run(recorder, &mut probs_b, &mut idx_b, &mut asc_b, &mut w_b, &mut wa_b)?;
+    run(
+        recorder,
+        &mut probs_a,
+        &mut idx_a,
+        &mut asc_a,
+        &mut w_a,
+        &mut wa_a,
+    )?;
+    run(
+        recorder,
+        &mut probs_b,
+        &mut idx_b,
+        &mut asc_b,
+        &mut w_b,
+        &mut wa_b,
+    )?;
 
     // e uma 3-D de experts
     let case = GatherCase {
@@ -1326,9 +1366,7 @@ fn gather_bench(
         for proj in ["gate_proj", "up_proj", "down_proj"] {
             cases.push(GatherCase {
                 label: format!("camada {layer:02} {proj}"),
-                base: format!(
-                    "language_model.model.layers.{layer}.mlp.switch_mlp.{proj}"
-                ),
+                base: format!("language_model.model.layers.{layer}.mlp.switch_mlp.{proj}"),
                 group_size: GROUP_SIZE,
                 layer,
                 row,
@@ -1393,14 +1431,24 @@ fn gather_bench(
 
     for _ in 0..WARMUP {
         run_sample(
-            recorder, &mats, &index_sets, &activations, &mut x_views, &mut idx_view,
+            recorder,
+            &mats,
+            &index_sets,
+            &activations,
+            &mut x_views,
+            &mut idx_view,
             &output_views,
         )?;
     }
     let mut samples = Vec::with_capacity(SAMPLES);
     for _ in 0..SAMPLES {
         samples.push(run_sample(
-            recorder, &mats, &index_sets, &activations, &mut x_views, &mut idx_view,
+            recorder,
+            &mats,
+            &index_sets,
+            &activations,
+            &mut x_views,
+            &mut idx_view,
             &output_views,
         )?);
     }
@@ -1488,7 +1536,12 @@ fn run_parent() -> Result<()> {
         runs.push(measurement);
     }
 
-    let gbps = median(&runs.iter().map(|run| run.bench.gbps_p50).collect::<Vec<_>>());
+    let gbps = median(
+        &runs
+            .iter()
+            .map(|run| run.bench.gbps_p50)
+            .collect::<Vec<_>>(),
+    );
     let us = median(
         &runs
             .iter()
@@ -1770,7 +1823,13 @@ fn oracle_expert_gather(
         let mat = qk::QMat::expert_from_pack(cpu_pack, base, expert)
             .expect("abrir expert g64 do oráculo");
         assert_eq!(batch.len(), batch.len() / mat.input() * mat.input());
-        qk::gather(&mat, batch, batch.len() / mat.input(), total_pairs, num_experts)
+        qk::gather(
+            &mat,
+            batch,
+            batch.len() / mat.input(),
+            total_pairs,
+            num_experts,
+        )
     } else {
         let mat = qk32::Mat::expert_from_pack(cpu_pack, base, expert, group_size)
             .expect("abrir expert do oráculo agrupado");
@@ -1790,11 +1849,8 @@ fn synthetic_gather_qmv_matches_the_cpu_oracle() {
                 return;
             }
         };
-        let dir = std::env::temp_dir().join(format!(
-            "llmh-v2a-{}-{}",
-            spec.base,
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("llmh-v2a-{}-{}", spec.base, std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         // pares: índices cobrindo experts repetidos e distintos, R = 6 (< 64) e
         // sempre dentro de  (o oráculo falha com índice fora).
@@ -1810,7 +1866,11 @@ fn synthetic_gather_qmv_matches_the_cpu_oracle() {
                 mat.is_fast() == (spec.base.ends_with("fast")),
                 "{} deveria ser {} (é {})",
                 spec.base,
-                if spec.base.ends_with("fast") { "fast" } else { "lento" },
+                if spec.base.ends_with("fast") {
+                    "fast"
+                } else {
+                    "lento"
+                },
                 mat.kernel_name()
             );
             // referência: um gather por expert distinto
@@ -1849,7 +1909,14 @@ fn synthetic_gather_qmv_matches_the_cpu_oracle() {
             let y_view = arena.alloc_f32(indices.len() * mat.out)?;
             let mut recorder = Recorder::new(&ctx, &pipelines);
             recorder.begin_step()?;
-            gather_qmv(&mut recorder, &mat, &x_view, &idx_view, &y_view, indices.len())?;
+            gather_qmv(
+                &mut recorder,
+                &mat,
+                &x_view,
+                &idx_view,
+                &y_view,
+                indices.len(),
+            )?;
             recorder.commit_and_wait()?;
             let row = compare(
                 Tier::T0,

@@ -104,7 +104,7 @@ fn indexer_step_rows() -> usize {
         .unwrap_or(INDEXER_STEP_ROWS)
 }
 
-pub use crate::plan::{qsa_indexer_enabled, qsa_context_cap};
+pub use crate::plan::{qsa_context_cap, qsa_indexer_enabled};
 
 /// IDXi: host-side stage timers for the server decode path.
 ///
@@ -282,7 +282,10 @@ pub struct MetalEngine {
     legacy_indexer_prefill: bool,
     /// Vision: when set, next legacy forward uses this embedding instead of embed_rows.
     vision_embed_next: Option<Vec<f32>>,
-    batch_rt: Option<(crate::batch_engine::BatchEngine, crate::batch_engine::BatchSlotPool)>,
+    batch_rt: Option<(
+        crate::batch_engine::BatchEngine,
+        crate::batch_engine::BatchSlotPool,
+    )>,
     /// Audit #2: lazily initialized per-pool batched speculative state
     /// (per-slot draft histories, suffix automata, stats). Only used by
     /// `batch_step_spec_verify`.
@@ -322,7 +325,9 @@ impl MetalEngine {
         let prefill_cfg = crate::prefill::PrefillConfig::from_env();
         let kv_dtype = crate::config::kv_dtype();
         if kv_dtype == crate::config::KvDtype::Int8 {
-            eprintln!("info: LLMH_KV_DTYPE=int8 enabled for single-request BlkQsa (KvCacheInt8 + sdpa_sparse_2pass_i8/sdpa_vector; DecodePlan enabled).");
+            eprintln!(
+                "info: LLMH_KV_DTYPE=int8 enabled for single-request BlkQsa (KvCacheInt8 + sdpa_sparse_2pass_i8/sdpa_vector; DecodePlan enabled)."
+            );
         }
         let is_hf_qwen35 = is_hf_qwen35_moe(&config);
         let text = config
@@ -369,13 +374,21 @@ impl MetalEngine {
         for layer in 0..NUM_LAYERS {
             let base = format!("language_model.model.layers.{layer}");
             let attn_hc = if has_hc {
-                Some(HcBlock::open(&gpu_pack, &format!("{base}.attn_hyper_connection"), true)
-                    .with_context(|| format!("open layer {layer} attention HC"))?)
-            } else { None };
+                Some(
+                    HcBlock::open(&gpu_pack, &format!("{base}.attn_hyper_connection"), true)
+                        .with_context(|| format!("open layer {layer} attention HC"))?,
+                )
+            } else {
+                None
+            };
             let mlp_hc = if has_hc {
-                Some(HcBlock::open(&gpu_pack, &format!("{base}.mlp_hyper_connection"), true)
-                    .with_context(|| format!("open layer {layer} MLP HC"))?)
-            } else { None };
+                Some(
+                    HcBlock::open(&gpu_pack, &format!("{base}.mlp_hyper_connection"), true)
+                        .with_context(|| format!("open layer {layer} MLP HC"))?,
+                )
+            } else {
+                None
+            };
             let moe = MoeBlock::open(&gpu_pack, layer, TRUNK_GROUP_SIZE)
                 .with_context(|| format!("open layer {layer} MoE"))?;
             let has_ple = text.ple_layer_ids.contains(&(layer + 1));
@@ -625,7 +638,11 @@ impl MetalEngine {
     }
 
     /// IDXj diagnostic: critical-path ablation of the decode plan at `pos0`.
-    pub fn ablation_decode(&mut self, pos0: usize, reps: usize) -> Result<(f64, Vec<(String, usize, f64)>)> {
+    pub fn ablation_decode(
+        &mut self,
+        pos0: usize,
+        reps: usize,
+    ) -> Result<(f64, Vec<(String, usize, f64)>)> {
         self.settle_restore()?;
         let plan = self.plan.as_mut().context("decode plan missing")?;
         plan.ablation_profile_at(&self.ctx, &self.pipelines, pos0, reps)
@@ -640,7 +657,10 @@ impl MetalEngine {
     ) -> Result<(f64, Vec<(String, usize, f64)>)> {
         self.settle_restore()?;
         self.prepare_verify()?;
-        let state = self.verify_state.as_mut().context("verify state unavailable")?;
+        let state = self
+            .verify_state
+            .as_mut()
+            .context("verify state unavailable")?;
         state.ablation_profile(&self.ctx, rows, pos0, reps)
     }
 
@@ -718,7 +738,10 @@ impl MetalEngine {
     /// IDXo (A/B in one process): switch the chained verify off/on between
     /// steps. Turning it on requires the plans built at open (not `LLMH_IDXO_CHAIN=0`).
     pub fn set_chained_verify(&mut self, on: bool) -> Result<()> {
-        ensure!(!on || self.idxo_chain, "chained verify plans not built (LLMH_IDXO_CHAIN=0 at open)");
+        ensure!(
+            !on || self.idxo_chain,
+            "chained verify plans not built (LLMH_IDXO_CHAIN=0 at open)"
+        );
         self.idxo_chain_active = on;
         Ok(())
     }
@@ -912,11 +935,22 @@ fn dump_f32_stats(label: &str, data: &[f32]) {
     }
     let n = (data.len() - nan - inf) as f64;
     let mean = if n > 0.0 { sum / n } else { f64::NAN };
-    let rms = if n > 0.0 { (sumsq / n).sqrt() } else { f64::NAN };
+    let rms = if n > 0.0 {
+        (sumsq / n).sqrt()
+    } else {
+        f64::NAN
+    };
     let first8: Vec<f32> = data.iter().copied().take(8).collect();
     eprintln!(
         "[LLMH_DEBUG] {label}: n={} nan={} inf={} mean={:.6} rms={:.6} maxabs={:.6}@{} first8={:?}",
-        data.len(), nan, inf, mean, rms, maxabs, maxabs_idx, first8
+        data.len(),
+        nan,
+        inf,
+        mean,
+        rms,
+        maxabs,
+        maxabs_idx,
+        first8
     );
 }
 
@@ -962,9 +996,7 @@ fn encode_layer(
     } else {
         hyper.clone()
     };
-    layer
-        .moe
-        .decode(rec, moe_workspace, &mlp_in, block_out)?;
+    layer.moe.decode(rec, moe_workspace, &mlp_in, block_out)?;
     if let Some(mlp_hc) = layer.mlp_hc.as_ref() {
         mlp_hc.write(rec, hyper, block_out, &hc_outputs.inject, hyper, 1)?;
     } else {
@@ -981,14 +1013,19 @@ fn layer_has_hc(pack: &GpuPack, layer: usize) -> bool {
 }
 
 fn is_hf_qwen35_moe(config: &model::config::ModelConfig) -> bool {
-    if matches!(config.model_type.as_deref(), Some("qwen3_5_moe" | "qwen4_moe")) {
+    if matches!(
+        config.model_type.as_deref(),
+        Some("qwen3_5_moe" | "qwen4_moe")
+    ) {
         return true;
     }
     config.architectures.as_ref().is_some_and(|archs| {
         archs.iter().any(|a| {
             matches!(
                 a.as_str(),
-                "Qwen3_5MoeForConditionalGeneration" | "Qwen4MoeForCausalLM" | "Qwen3MoeForCausalLM"
+                "Qwen3_5MoeForConditionalGeneration"
+                    | "Qwen4MoeForCausalLM"
+                    | "Qwen3MoeForCausalLM"
             )
         })
     })
@@ -1005,10 +1042,16 @@ fn validate_config(text: &model::config::TextConfig) -> Result<()> {
         );
         if text.has_hyper_connections() {
             ensure!(text.hc_count == 4, "MetalEngine requires four HC streams");
-            ensure!(text.hc_lowrank == 256, "MetalEngine requires HC low-rank 256");
+            ensure!(
+                text.hc_lowrank == 256,
+                "MetalEngine requires HC low-rank 256"
+            );
         }
     } else {
-        ensure!(text.num_hidden_layers > 0, "model must have at least one layer");
+        ensure!(
+            text.num_hidden_layers > 0,
+            "model must have at least one layer"
+        );
         ensure!(text.hidden_size > 0, "hidden_size must be non-empty");
     }
     ensure!(text.vocab_size > 0, "vocabulary must be non-empty");
