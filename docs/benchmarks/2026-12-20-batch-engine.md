@@ -7,7 +7,7 @@ Implemented and GPU-verified a **full 40-layer, zero-copy row-batched decode eng
 ### Files Added
 - [batch_slots.metal](../../engine/crates/gpu/kernels/batch_slots.metal) — 5 slot-indexed Metal kernels (`k_batch_gdn_conv1d`, `k_batch_gdn_recurrence`, `k_batch_ple_conv1d`, `k_batch_kv_append`, `k_batch_sdpa_vector`).
 - [batch_slots.rs](../../engine/crates/gpu/src/batch_slots.rs) — safe Rust wrappers + bit-exact GPU unit tests (`2/2 PASS`).
-- [batch_engine.rs](../../engine/crates/gpu/src/batch_engine.rs) — `BatchSlotPool` + `BatchEngine` reusing `verify::weights` (zero weight copy), `qmv_wide`, `KERNEL_ROUTER_SELECT` (`moe_uniq_table` expert deduplication across all active agents), `KERNEL_MOE_GATE_UP_SWIGLU`, `KERNEL_MOE_DOWN`, `KERNEL_MOE_COMBINE`, and `batch_slots`.
+- [batch_engine/mod.rs](../../engine/crates/gpu/src/batch_engine/mod.rs) (was `batch_engine.rs`, split in eb3caad) — `BatchSlotPool` + `BatchEngine` reusing `verify::weights` (zero weight copy), `qmv_wide`, `KERNEL_ROUTER_SELECT` (`moe_uniq_table` expert deduplication across all active agents), `KERNEL_MOE_GATE_UP_SWIGLU`, `KERNEL_MOE_DOWN`, `KERNEL_MOE_COMBINE`, and `batch_slots`.
 - [batch_engine_smoke.rs](../../engine/crates/gpu/tests/batch_engine_smoke.rs) — real-GPU parity and throughput test across 4 divergent prompts.
 - [row-batched-continuous-batching.md](../../docs/architecture/row-batched-continuous-batching.md) — architecture RFC and memory budget.
 

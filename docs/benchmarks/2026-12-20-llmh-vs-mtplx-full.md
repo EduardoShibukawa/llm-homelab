@@ -4,7 +4,7 @@
 
 - **Hardware**: Apple M3 Max (48 GB unified memory), AC power, `lockf -k /tmp/llmh-pack.lock`, `local.mtplx.qwen4` stopped/disabled.
 - **`llm-homelab`**: `~/.cache/llm-homelab/qwen4-hf-q4pack` (`PLE ON`, `MTP3 + adaptive`, `SamLookup`, `QSA indexer`, `PrefixCache=exact`, `store_system`, `batched prefill`).
-- **`MTPLX` reference**: frozen repo baseline from [2026-12-10-decode-referencia.md](./2026-12-10-decode-referencia.md) and [results_llama.jsonl](../../bench/results_llama.jsonl).
+- **`MTPLX` reference**: frozen repo baseline from [2026-12-10-decode-referencia.md](./2026-12-10-decode-referencia.md) and `bench/results_llama.jsonl` (a local file, not in the repo).
 - **Swap delta across ALL runs** (including 11-minute 80-task sustained suite): **`0.0 MB`**.
 
 ---
