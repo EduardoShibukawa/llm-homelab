@@ -246,6 +246,16 @@ class RefLlamaCppTest(unittest.TestCase):
 
 
 class RefStrataTest(unittest.TestCase):
+    def setUp(self):
+        # main() writes under /content in the runtime; tests stay in a temporary folder
+        self.tmp = tempfile.TemporaryDirectory()
+        self.saved = ref_strata.WORK, ref_strata.MODEL_DIR
+        ref_strata.WORK, ref_strata.MODEL_DIR = self.tmp.name, os.path.join(self.tmp.name, "model")
+
+    def tearDown(self):
+        ref_strata.WORK, ref_strata.MODEL_DIR = self.saved
+        self.tmp.cleanup()
+
     def test_discover_mode_downloads_nothing(self):
         downloads = []
         deps = {"build": lambda tag: {"tag": tag}, "discover": lambda: {"help": "usage: strata ..."},
@@ -268,22 +278,19 @@ class RefStrataTest(unittest.TestCase):
 
     def test_measure_mode_fills_the_launch_template(self):
         sides = []
-        old = ref_strata.LAUNCH, ref_strata.MTP_FLAGS, ref_strata.WORK, ref_strata.MODEL_DIR, ref_strata.engine_binary
-        with tempfile.TemporaryDirectory() as tmp:
-            ref_strata.LAUNCH = ["{bin}", "--pack", "{pack}", "--ple", "{ple}", "--host", "127.0.0.1", "--port", "{port}"]
-            ref_strata.MTP_FLAGS = ["--mtp", "{mtp}"]
-            ref_strata.WORK, ref_strata.MODEL_DIR = tmp, os.path.join(tmp, "model")
-            ref_strata.engine_binary = lambda src=None: "/x/strata"
-            try:
-                deps = {"build": lambda tag: {"tag": tag}, "discover": None,
-                        "download": lambda repo, name, dest: open(dest, "wb").close(),
-                        "side": lambda cmd, prompts: sides.append(cmd) or {"decode_prose_512": {"median": 20.0}},
-                        "smi": False}
-                result = ref_strata.main({"strata_tag": "v0.2.36"}, deps=deps)
-            finally:
-                (ref_strata.LAUNCH, ref_strata.MTP_FLAGS, ref_strata.WORK, ref_strata.MODEL_DIR,
-                 ref_strata.engine_binary) = old
-            self.assertFalse(os.path.exists(os.path.join(tmp, "model")))  # weights deleted
+        old = ref_strata.LAUNCH, ref_strata.MTP_FLAGS, ref_strata.engine_binary
+        ref_strata.LAUNCH = ["{bin}", "--pack", "{pack}", "--ple", "{ple}", "--host", "127.0.0.1", "--port", "{port}"]
+        ref_strata.MTP_FLAGS = ["--mtp", "{mtp}"]
+        ref_strata.engine_binary = lambda src=None: "/x/strata"
+        try:
+            deps = {"build": lambda tag: {"tag": tag}, "discover": None,
+                    "download": lambda repo, name, dest: open(dest, "wb").close(),
+                    "side": lambda cmd, prompts: sides.append(cmd) or {"decode_prose_512": {"median": 20.0}},
+                    "smi": False}
+            result = ref_strata.main({"strata_tag": "v0.2.36"}, deps=deps)
+        finally:
+            ref_strata.LAUNCH, ref_strata.MTP_FLAGS, ref_strata.engine_binary = old
+        self.assertFalse(os.path.exists(ref_strata.MODEL_DIR))  # weights deleted
         self.assertTrue(result["ok"], result.get("error"))
         self.assertEqual(len(sides), 2)
         self.assertNotIn("--mtp", sides[0])
