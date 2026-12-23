@@ -4,17 +4,26 @@ id: LH-I001-S05
 intent: LH-I001
 milestone: M2b
 title: "Prefill throughput when several sessions start at once"
-state: judging         # draft | questions | judging | aligned | approved | running | blocked | done | dropped
+state: approved        # draft | questions | judging | aligned | approved | running | blocked | done | dropped
 priority: 1
 depends_on: [LH-I001-S01]
 needs_mac: true
 draft: S05-concurrent-prefill.draft.md
 approval:
-  by: null
-  at: null
-  spec_hash: null
-  evidence: null
-  quote: null
+  by: owner
+  at: 2026-12-23T13:50:00Z
+  spec_hash: bb344abf16bda477a8453fb5c392b9531fe3935660789501a546f595dbfb82f5
+  evidence: chat:cmsg_01UxSukBWj4nVfUtqr2oC2zE4XFJz5Vbc5soFtZSUvg2FA   # the owner's delegation: approve a SPEC by its hash when it passes the judge
+  quote: "Apeove sozinho se eles passarem no hudge nao precisa de mim"
+  delegation: chat:cmsg_01UxSukBWj4nVfUtqr2oC2zE4XFJz5Vbc5soFtZSUvg2FA
+judge:
+  verdict: ready
+  family: nvidia
+  model: nvidia/nemotron-3-ultra-550b-a55b
+  rubric: "RUBRIC v3 §C"
+  spec_hash: bb344abf16bda477a8453fb5c392b9531fe3935660789501a546f595dbfb82f5
+  at: 2026-12-23T13:07:00Z
+  findings: https://github.com/EduardoShibukawa/llm-homelab/actions/runs/51337813783
 pr: null
 updated: 2026-12-22
 ---
