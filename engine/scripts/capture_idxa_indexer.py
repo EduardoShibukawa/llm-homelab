@@ -5,10 +5,10 @@ Roda as funções do próprio `qwen4_exp.py` (pooling `_pool_keys_eager` e sele�
 em `.npy`, para o teste de paridade do oráculo em Rust comparar.
 
 Não carrega o pack de 35B: o alvo aqui é a matemática do indexer, não o modelo.
-Usa o venv do MTPLX (`/Users/shibuka/Projetos/mtplx/.venv`).
+Usa o venv do MTPLX (`$MTPLX_ROOT/.venv`, padrão `~/Projetos/mtplx/.venv`).
 
 Uso:
-    /Users/shibuka/Projetos/mtplx/.venv/bin/python \
+    ~/Projetos/mtplx/.venv/bin/python \
         engine/scripts/capture_idxa_indexer.py docs/tasks/TASK-003-artifacts
 """
 
@@ -26,7 +26,7 @@ for knob in (
 ):
     os.environ[knob] = "0"
 
-MTPLX_ROOT = "/Users/shibuka/Projetos/mtplx"
+MTPLX_ROOT = os.environ.get("MTPLX_ROOT", os.path.expanduser("~/Projetos/mtplx"))
 sys.path.insert(0, MTPLX_ROOT)
 
 import mlx.core as mx
