@@ -20,3 +20,11 @@ benchmark JSON stays out of git.
 - Result: VRAM 15,360 MiB (14,913 free); host RAM 12,975 MiB (11,904 available); 2 vCPUs (Xeon 2.00 GHz); 252.9 GB free disk. Device copy 237.7 GB/s; H2D 12.3 GB/s pinned, 6.3 pageable; D2H 13.1 pinned, 4.2 pageable; FP16 GEMM 4096³ 47.9 TFLOPS. Disk (O_DIRECT, 2 GB file): 4,019 MB/s sequential, 55,823 IOPS at 4 KiB QD1. Official checkpoint `Qwen/Qwen4-35B-A3B`: 33 safetensors shards, 113.6 GB (BF16). One 1.78 GB shard downloaded at 88.0 MB/s; `hf2pack` build 173 s, conversion 8.9 s (199.5 MB/s) to 0.80 GB.
 - Why: the 113.6 GB BF16 download dominates the weight time: about 22 min of download plus 10 min of conversion per session at these rates, if shards are converted one at a time (disk is not the limit). Host RAM leaves ~11.6 GB for pinned expert copies (F2).
 - Decision: all fields non-null (G1 half met). Probe 2 at another time of day; the per-session weight time and the F1/F2/F3 table go to the results doc (task 8).
+
+## 2026-12-23 — LH-I002-S01 — probe, session 2 of 2
+- Intent: second session at another time of day (G1); fetch the official `config.json` for the fit report.
+- Change: none (measurement only), `probe.py` at `0b3f818`.
+- Run: [cuda (Colab T4) probe (lh-i002-s01-probe2)](https://github.com/EduardoShibukawa/llm-homelab/actions/runs/51271283821), started 06:59Z; Tesla T4, cc 7.5, driver 580.82.07, CUDA 13.0.
+- Result: same box as session 1 (VRAM 15,360 MiB, 14,913 free; RAM 12,975 MiB, 11,906 available; 2 vCPUs; 252.9 GB disk). Device copy 238.8 GB/s; H2D 12.3 pinned, 6.6 pageable; D2H 13.1 pinned, 4.0 pageable; FP16 GEMM 46.9 TFLOPS; disk 4,608 MB/s sequential, 56,907 IOPS. Shard download 154.9 MB/s (session 1: 88.0); `hf2pack` 221.5 MB/s (199.5).
+- Why: the GPU, PCIe and disk numbers repeat within 2% between sessions; download speed moves 1.8x, so the per-session weight time has a range, not a point.
+- Decision: G1 met (all fields non-null in both sessions). Fit report (task 7) runs on the official config from this session.
