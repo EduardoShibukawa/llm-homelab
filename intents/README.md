@@ -1,22 +1,22 @@
-# intents/ — fila de trabalho do llm-homelab
+# intents/ — llm-homelab work queue
 
-O formato (INTENT, SPEC, DRAFT, estados, aprovação sempre humana e `spec_hash`), o fluxo do
-executor e os modelos têm uma cópia só, no agent-harness:
+The format (INTENT, SPEC, DRAFT, states, always-human approval and `spec_hash`), the
+executor flow and the templates have a single copy, in agent-harness:
 
-- [Formato e aprovação](https://github.com/EduardoShibukawa/agent-harness/blob/main/intents/README.md)
+- [Format and approval](https://github.com/EduardoShibukawa/agent-harness/blob/main/intents/README.md)
 - [Executor](https://github.com/EduardoShibukawa/agent-harness/blob/main/intents/EXECUTOR.md)
-- [Modelos](https://github.com/EduardoShibukawa/agent-harness/tree/main/intents/_templates)
+- [Templates](https://github.com/EduardoShibukawa/agent-harness/tree/main/intents/_templates)
 
-O que é deste repo:
+What belongs to this repo:
 
-- **Intent geral:** [`docs/INTENT.md`](../docs/INTENT.md) (direção, merge, `pause`, segredos).
-  Um INTENT daqui que o contradiga para e vira pergunta ao owner.
-- **Ids:** `LH-I<nnn>` para INTENT, `LH-I<nnn>-S<nn>` para SPEC; pasta
-  `intents/AAAA-MM-DD-<slug>/`.
-- **SPECs:** ficam aqui mesmo; as de `docs/specs/` continuam como referência.
-- **Runner do Mac:** [`docs/ci-self-hosted-runner.md`](../docs/ci-self-hosted-runner.md).
+- **General intent:** [`docs/INTENT.md`](../docs/INTENT.md) (direction, merge, `pause`, secrets).
+  An INTENT here that contradicts it stops and becomes a question to the owner.
+- **Ids:** `LH-I<nnn>` for an INTENT, `LH-I<nnn>-S<nn>` for a SPEC; folder
+  `intents/YYYY-MM-DD-<slug>/`.
+- **SPECs:** live here; the ones in `docs/specs/` stay as reference.
+- **Mac runner:** [`docs/ci-self-hosted-runner.md`](../docs/ci-self-hosted-runner.md).
 
-Comando do `spec_hash` (sha256 do texto da SPEC e do DRAFT abaixo do bloco do topo):
+`spec_hash` command (sha256 of the SPEC and DRAFT text below the top block):
 
 ```
 python3 -c 'import hashlib,sys;print(hashlib.sha256(b"".join(open(f,"rb").read().split(b"\n---\n",1)[1] for f in sys.argv[1:])).hexdigest())' Snn-x.spec.md Snn-x.draft.md
