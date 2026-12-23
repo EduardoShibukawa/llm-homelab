@@ -57,7 +57,7 @@ In:
    - An `engine pack gate (Mac GPU)` job (`workflow_dispatch`: branch, test target, test
      filter, `LLMH_*` env) that runs one pack test with `--ignored` and the pack under the
      GPU lock, and prints `LLMH_PACK_GATE {"sha":...,"test":...,"filter":...,"env":...}`.
-1. **Config sweep first, no code change:** A/B on the runner of `LLMH_BATCH_PREFILL_CHUNK`
+1. **Config sweep, right after item 6 and with no other code change:** A/B on the runner of `LLMH_BATCH_PREFILL_CHUNK`
    (0 = blocking, 256, 1024, 2048) and `LLMH_BATCH_ADMISSION_STRIDE` (1, 4) on batch8x8k,
    batch4x8k and session8k at cap 65536, 3 reps each. If a setting meets the targets with
    no regression, it becomes the preset and the code items below shrink.
@@ -78,11 +78,16 @@ In:
    2026-12-22), a prompt admitted in chunks (`advance_pending_admission` in
    `server/src/batch_rt.rs`) restores a cached prefix but never stores one: a cache miss that
    arrives while other sessions decode leaves nothing for its next turn, unlike the blocking
-   path (`prefill_with_cache`). The chunked path stores the prompt's prefix at the same
-   checkpoint lengths as the blocking path (`choose_checkpoint_len`, `store_checkpoint`,
-   `capture_lm_snapshot`/`capture_spec_snapshot` in `server/src/prefix_cache.rs`). This
-   comes before the sweep, because its 256-token chunk runs this path, so warm-cache numbers
-   would otherwise measure the gap.
+   path. The chunked path stores what the blocking path stores, for each engine:
+   - **Plain engine:** the checkpoints of `prefill_with_cache` (`choose_checkpoint_len`,
+     `store_checkpoint`, `capture_lm_snapshot` in `server/src/prefix_cache.rs`);
+   - **Spec engine:** only under the Exact policy, as `run_job` does: the system checkpoint
+     at `prefix_checkpoint_len` when full snapshots are on, and the whole prompt at the end
+     (`capture_spec_snapshot`, `store_after_reset`); under other policies nothing, as today.
+
+   A chunk ends at each checkpoint length, so the snapshot holds exactly that prefix. This is
+   slice 3 and comes before the sweep (item 1), because the sweep's 256-token chunk runs this
+   path, so warm-cache numbers would otherwise measure the gap.
 
 Out: KV memory (S02, S03); decode speed per slot; changes to the prefill kernels themselves.
 
@@ -110,9 +115,10 @@ Out: KV memory (S02, S03); decode speed per slot; changes to the prefill kernels
 - [ ] **AC-8** batch4x8k, batch8x2k and quality, A/B 3x: wall, aggregate tok/s and p95 time
       between tokens no worse than the noise, p95 time between tokens at most 100 ms (Q2), and
       quality passed not lower.
-- [ ] **AC-9** A prompt admitted in chunks after a cache miss stores its prefix like the
-      blocking path, and the same session's next turn restores it instead of prefilling it
-      again (fake engine).
+- [ ] **AC-9** A prompt admitted in chunks after a cache miss stores what the blocking path
+      stores, for the Plain engine and for the Spec engine under the Exact policy (nothing
+      under other policies), and the same session's next turn restores it instead of
+      prefilling it again (fake engines).
 - [ ] **BC-1** Boundary check, real GPU and pack: the greedy tokens of a prompt prefilled
       through each new path (adaptive chunk; multi-prompt if built) equal the
       single-stream prefill, byte for byte, in the pack gate job on the runner.
@@ -172,8 +178,10 @@ ran "$t/u.log" test_passes_good_summary test_fails_run_not_ok test_fails_missing
 # AC-2 AC-3 AC-9: the `server` crate compiles empty on Linux, so its tests run on the Mac
 lib "$RUN_LIB" wave_summary_reports_prefill_rate_per_mode wave_summary_reports_lost_decode_steps \
   wave_summary_reports_first_token_per_slot pending_order_bounds_first_token_wait \
-  interleaved_admission_stores_prefix_checkpoint interleaved_next_turn_restores_stored_prefix || exit 1
-# AC-4: the sweep runs measured `main` before the code changes
+  interleaved_admission_stores_prefix_checkpoint interleaved_next_turn_restores_stored_prefix \
+  interleaved_spec_admission_stores_exact_prefix interleaved_spec_admission_stores_nothing_off_exact \
+  || exit 1
+# AC-4: the sweep runs measured this PR after slice 3, before any other code change
 f=docs/benchmarks/2026-12-22-m2b-s01-baseline.md
 [ "$(grep -c '^| sweep |.*run:[0-9]\+' "$f")" -ge 21 ] || exit 1
 for r in $(grep '^| sweep |' "$f" | grep -o 'run:[0-9]\+' | cut -d: -f2); do
