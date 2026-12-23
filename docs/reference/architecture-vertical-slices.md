@@ -1,55 +1,55 @@
-# Vertical Slice Architecture: faz sentido no llm-homelab?
+# Vertical Slice Architecture: does it make sense in llm-homelab?
 
-Avaliação de 2026-12-15 sobre o `engine/` (commit `8a32120`).
+Assessment of `engine/` on 2026-12-15 (commit `8a32120`).
 
-## O que é
+## What it is
 
-A Vertical Slice Architecture (VSA), popularizada por Jimmy Bogard, organiza o código **por funcionalidade (caso de uso)**, não por camada técnica. Cada fatia junta tudo o que precisa: entrada, regra, validação, acesso a dados e testes. Cada fatia escolhe a sua própria abordagem.
+Vertical Slice Architecture (VSA), popularized by Jimmy Bogard, organizes code **by feature (use case)**, not by technical layer. Each slice brings together everything it needs: input, rules, validation, data access and tests. Each slice chooses its own approach.
 
-O custo admitido é duplicação: extrai-se código compartilhado só quando a duplicação dói. As fontes concordam sobre quando ela **não** serve:
-- quando o núcleo de regras é fortemente compartilhado entre funcionalidades (aí vale um modelo de domínio);
-- quando as funcionalidades se sobrepõem muito.
+The accepted cost is duplication: shared code is extracted only when the duplication hurts. The sources agree on when it does **not** fit:
+- when the core of rules is heavily shared across features (then a domain model is worth it);
+- when the features overlap a lot.
 
-Ela brilha com funcionalidades independentes e com times desenvolvendo em paralelo sem conflitos de merge.
+It shines with independent features and with teams developing in parallel without merge conflicts.
 
-## O engine hoje
+## The engine today
 
-- **Crates por camada técnica:** `loader` → `model` (referência CPU/f64) → `backend` (Metal, recorder) → `gpu` (kernels `k_*`, blocos `blk_*`, planos, `spec`, `verify`) → `server`. Ao lado ficam `tokenizer` e `harness_io`.
-- **Uma funcionalidade só:** gerar tokens rápido e certo. Decode, prefill, MTP, verify e contexto longo são estágios de um mesmo pipeline. Todos compartilham pesos, cache KV, estado GDN, kernels e planos.
+- **Crates by technical layer:** `loader` → `model` (CPU/f64 reference) → `backend` (Metal, recorder) → `gpu` (kernels `k_*`, blocks `blk_*`, plans, `spec`, `verify`) → `server`. Alongside sit `tokenizer` and `harness_io`.
+- **A single feature:** generating tokens fast and correctly. Decode, prefill, MTP, verify and long context are stages of one and the same pipeline. They all share weights, KV cache, GDN state, kernels and plans.
 
-## Veredito
+## Verdict
 
-**Para a arquitetura do engine: não.** É o caso clássico de "núcleo compartilhado". Nada de ganho é independente:
-- uma melhoria de verify mexe em kernels, plano, estado e MTP ao mesmo tempo;
-- a paridade bit a bit exige uma única fonte de verdade para cada kernel.
+**For the engine architecture: no.** It is the classic "shared core" case. No gain is independent:
+- a verify improvement touches kernels, plan, state and MTP at the same time;
+- bit-for-bit parity requires a single source of truth for each kernel.
 
-Fatiar por funcionalidade duplicaria kernels e estado. Seria exatamente a duplicação que a VSA aceita e que os nossos gates de paridade proíbem.
+Slicing by feature would duplicate kernels and state. That would be exactly the duplication that VSA accepts and that our parity gates forbid.
 
-**A ideia de fundo, porém, se aplica a dois lugares:**
+**The underlying idea, however, applies in two places:**
 
-1. **Entrega já é vertical, e deve continuar.** As fatias T-IDX (IDXg…IDXk) são verticais de entrega: cada uma leva uma métrica de ponta a ponta, do kernel ao servidor, com o seu próprio gate. Isso já funciona; manter.
+1. **Delivery is already vertical, and should stay that way.** The T-IDX slices (IDXg…IDXk) are delivery verticals: each one carries a metric end to end, from the kernel to the server, with its own gate. This already works; keep it.
 
-2. **Arquivos grandes demais atrapalham o trabalho em paralelo.** A dor real que a VSA resolve, "times em paralelo sem conflito", aparece aqui como **posse de arquivos**. Como o Orca não cria worktrees neste projeto, os workers dividem o diretório. `verify.rs` (3.740 linhas) e `spec.rs` (3.146) concentram tantas abstrações que duas fatias quase sempre precisam do mesmo arquivo e têm de ser serializadas. Partir em módulos coesos (Google: "um arquivo por abstração, nomeado pelo item principal") permite dar posse por módulo:
+2. **Files that are too large get in the way of parallel work.** The real pain VSA solves, "teams in parallel without conflict", shows up here as **file ownership**. Since Orca does not create worktrees in this project, workers share the directory. `verify.rs` (3,740 lines) and `spec.rs` (3,146) concentrate so many abstractions that two slices almost always need the same file and have to be serialized. Splitting them into cohesive modules (Google: "one file per abstraction, named after the main item") allows ownership per module:
 
-   | Hoje | Proposta de módulos |
+   | Today | Proposed modules |
    |---|---|
-   | `verify.rs` | `verify/kernels.rs` (fonte MSL, linhas 1–2033), `verify/weights.rs` (`Verify*Weights`), `verify/state.rs` (`VerifyState`, build/execute), `verify/result.rs` |
-   | `spec.rs` | `spec/math.rs` (aceite, residual, amostragem), `spec/policy.rs` (`TokenPolicy`, `SamplerTokenPolicy`), `spec/depth.rs` (`DepthController`), `spec/frspec.rs`, `spec/fast_mtp.rs` (`FastMtp`, `PlanPair`), `spec/engine.rs` (`SpecMetalEngine`, `spec_step`) |
+   | `verify.rs` | `verify/kernels.rs` (MSL source, lines 1–2033), `verify/weights.rs` (`Verify*Weights`), `verify/state.rs` (`VerifyState`, build/execute), `verify/result.rs` |
+   | `spec.rs` | `spec/math.rs` (acceptance, residual, sampling), `spec/policy.rs` (`TokenPolicy`, `SamplerTokenPolicy`), `spec/depth.rs` (`DepthController`), `spec/frspec.rs`, `spec/fast_mtp.rs` (`FastMtp`, `PlanPair`), `spec/engine.rs` (`SpecMetalEngine`, `spec_step`) |
 
-   A divisão deve ser um movimento mecânico, sem mudar lógica. Prova: `cargo test --workspace` mais o hash de `idxj_verify_identity` igual antes e depois. Faça numa janela sem fatias abertas, porque mexe em arquivos de todos.
+   The split must be a mechanical move, with no logic change. Proof: `cargo test --workspace` plus the `idxj_verify_identity` hash being the same before and after. Do it in a window with no open slices, because it touches everyone's files.
 
-3. **No `server` (opcional, baixo valor hoje).** Rotas OpenAI, `thinking`, `toolcalls` e `detok` já são quase fatias. Se o servidor crescer em endpoints, organizar por endpoint é natural.
+3. **In `server` (optional, low value today).** The OpenAI routes, `thinking`, `toolcalls` and `detok` are already almost slices. If the server grows in endpoints, organizing by endpoint is natural.
 
-## Recomendação
+## Recommendation
 
-- Não adotar VSA como arquitetura do engine.
-- Adotar a lição de modularização: quebrar `verify.rs` e `spec.rs` em módulos coesos numa fatia mecânica própria, depois da IDXk, e passar a especificar posse por módulo nas specs.
+- Do not adopt VSA as the engine architecture.
+- Adopt the modularization lesson: break `verify.rs` and `spec.rs` into cohesive modules in a dedicated mechanical slice, after IDXk, and start specifying ownership per module in the specs.
 
-## Fontes
+## Sources
 
-- [Vertical Slice Architecture: conceito e trade-offs (wiki)](https://aleburrascano.github.io/software-architecture-design/wiki/concepts/Vertical-Slice-Architecture)
+- [Vertical Slice Architecture: concept and trade-offs (wiki)](https://aleburrascano.github.io/software-architecture-design/wiki/concepts/Vertical-Slice-Architecture)
 - [Vertical Slice Architecture: a balanced evaluation (DEV)](https://dev.to/arthus15/vertical-slice-architecture-a-balanced-evaluation-1i3f)
 - [When to choose VSA over layered architecture (Milan Jovanović)](https://milanjovanovic.tech/blog/when-to-choose-vertical-slice-architecture.md)
 - [VSA folder structure from 5 to 50+ features (Milan Jovanović)](https://milanjovanovic.tech/blog/vertical-slice-project-structure-dotnet)
 - [Structuring a Rust backend: feature-based architecture (Rust forum)](https://users.rust-lang.org/t/structuring-a-rust-backend-feature-based-architecture-that-scales/137452)
-- [Google Rust Style Guide (estrutura de crates e módulos)](https://google.github.io/styleguide/rustguide.html)
+- [Google Rust Style Guide (crate and module structure)](https://google.github.io/styleguide/rustguide.html)
