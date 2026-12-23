@@ -1,52 +1,52 @@
-# Rubrica de Judge — Palco UI (por milestone)
+# Judge Rubric — Palco UI (per milestone)
 
-O judge NÃO só tira print. Ele **testa** a UI contra a spec.
+The judge does NOT just take a screenshot. It **tests** the UI against the spec.
 
-## Dois eixos (avaliar separado)
-1. **UX/Produto (experiência):** é limpo, guiado, sem ruído, hierarquia clara, dá pra usar em 5s; "o que fazer agora" é óbvio. (se está "bosta", falha aqui)
-2. **Visão/spec (conteúdo):** tem o que prometemos? educativo (o que é/quando preocupar/o que fazer), estados reais, realtime, fonte própria, replay/artefatos etc., por milestone.
+## Two axes (evaluate separately)
+1. **UX/Product (experience):** it is clean, guided, noise-free, with clear hierarchy, usable in 5s; "what to do now" is obvious. (if it looks bad, it fails here)
+2. **Vision/spec (content):** does it have what we promised? educational (what it is/when to worry/what to do), real states, realtime, own data source, replay/artifacts etc., per milestone.
 
-## Evidência obrigatória (toda fatia)
-1. Ler a spec da fatia (`docs/specs/2026-12-21-palco-ui-v3-spec.md`) e listar critérios.
-2. Rodar `cd ui && bun test && bunx tsc --noEmit && bun run build`.
-3. Subir UI (`bun run server/index.ts`) e **exercitar** (não só olhar): clicar abas, filtrar logs, pausar/retomar, abrir sessão, acionar start/stop (confirmar estado), redimensionar mobile.
-4. Screenshots desktop (1280x800) + mobile (390x844) **após interação** (ex.: filtro aplicado, drawer aberto, estado rodando/offline).
-5. Apontar `file:line` para cada problema.
+## Mandatory evidence (every slice)
+1. Read the slice's spec (`docs/specs/2026-12-21-palco-ui-v3-spec.md`) and list the criteria.
+2. Run `cd ui && bun test && bunx tsc --noEmit && bun run build`.
+3. Start the UI (`bun run server/index.ts`) and **exercise** it (not just look): click tabs, filter logs, pause/resume, open a session, trigger start/stop (confirm state), resize to mobile.
+4. Desktop (1280x800) + mobile (390x844) screenshots **after interaction** (e.g.: filter applied, drawer open, running/offline state).
+5. Point to `file:line` for each problem.
 
-## Ferramenta (agent-friendly)
-Preferir **Playwright** (`ui/e2e/`) para verificação reproduzível: sobe a UI, clica, filtra, abre drawer, asserta texto/estado e tira screenshots. O judge usa Playwright quando existir; até lá, exercita manualmente + screenshots com evidência.
+## Tool (agent-friendly)
+Prefer **Playwright** (`ui/e2e/`) for reproducible verification: it starts the UI, clicks, filters, opens the drawer, asserts text/state and takes screenshots. The judge uses Playwright when it exists; until then, it exercises manually + screenshots as evidence.
 
-## Nota (0–2 cada). PASS >= 8/10 e NENHUM 0 em A/B/C.
-- **A. Estado/controle (obrigatório):** Start desabilitado se rodando; Stop/Restart coerentes; loading/erro visíveis; ações impossíveis bloqueadas.
-- **B. Hierarquia/clareza:** em 5s dá pra entender o estado do engine e o próximo passo; sem ruído.
-- **C. Educativo:** cada métrica-chave tem “o que é / quando preocupar / o que fazer” em linguagem simples.
-- **D. Realtime/dados:** logs SSE ao vivo com estado (conectado/reconectando/pausado), filtro e pausa funcionam; dados mostram idade/frescor.
-- **E. Layout/responsivo:** desktop+mobile sem overflow/quebra; alvos clicáveis.
+## Score (0–2 each). PASS >= 8/10 and NO 0 in A/B/C.
+- **A. State/control (mandatory):** Start disabled if running; Stop/Restart consistent; loading/error visible; impossible actions blocked.
+- **B. Hierarchy/clarity:** in 5s you can understand the engine state and the next step; no noise.
+- **C. Educational:** each key metric has “what it is / when to worry / what to do” in plain language.
+- **D. Realtime/data:** live SSE logs with state (connected/reconnecting/paused), filter and pause work; data shows age/freshness.
+- **E. Layout/responsive:** desktop+mobile with no overflow/breakage; clickable targets.
 
-## Critérios por milestone
+## Criteria per milestone
 ### V3.0 Overview
-- 4 KPIs só (tok/s, TTFT/prefill, cache KV, memória/pressão) com texto educativo.
-- Controles refletem `/health` real; Start desabilitado quando rodando.
-- LogTail SSE realtime (onopen/onerror, pausa, autoscroll, filtro texto/nível) visível no Overview.
-- Sem aba "AgentsView".
+- Only 4 KPIs (tok/s, TTFT/prefill, KV cache, memory/pressure) with educational text.
+- Controls reflect the real `/health`; Start disabled when running.
+- Realtime SSE LogTail (onopen/onerror, pause, autoscroll, text/level filter) visible in the Overview.
+- No "AgentsView" tab.
 
-### V3.1 Métricas
-- Grupos Desempenho/Cache & Memória/GPU & Sistema/Erros.
-- Cada card: valor + “o que é/quando preocupar/o que fazer” + estado ok/warn/bad.
-- Config ativa read-only (LLMH_*) com selo otimizado/padrão/ajustar. Sem aplicar/restart.
+### V3.1 Metrics
+- Groups Performance/Cache & Memory/GPU & System/Errors.
+- Each card: value + “what it is/when to worry/what to do” + ok/warn/bad state.
+- Read-only active config (LLMH_*) with an optimized/default/adjust badge. No apply/restart.
 
-### V3.2 Sessões
-- Lista vem do nosso backend (`/metrics/sessions`/`/api/sessions`), **não depende de agentsview**.
-- Drill-down: métricas da sessão + transcript (ChatTranscript compartilhado) + artefatos; estados vazios claros.
+### V3.2 Sessions
+- The list comes from our backend (`/metrics/sessions`/`/api/sessions`), **does not depend on agentsview**.
+- Drill-down: session metrics + transcript (shared ChatTranscript) + artifacts; clear empty states.
 
 ### V3.3 Benchmarks
-- Runner unificado (greenfield/coding/quality/real-batch) com presets.
-- Botão desabilitado quando GPU ocupada/fila não drenada (mostra motivo). Fail-closed.
-- Progresso ao vivo + replay via ChatTranscript; comparador Visual integrado (entrada vs saída).
+- Unified runner (greenfield/coding/quality/real-batch) with presets.
+- Button disabled when the GPU is busy/the queue is not drained (shows the reason). Fail-closed.
+- Live progress + replay via ChatTranscript; integrated Visual comparator (input vs output).
 
 ### V3.4 Insights
-- Regras determinísticas primeiro + explicação pelo modelo local (`:8011`), prompt bounded, fila drenada.
-- Rótulo “sugestão (pode errar)”; nunca auto-aplicar.
+- Deterministic rules first + explanation by the local model (`:8011`), bounded prompt, drained queue.
+- “suggestion (may be wrong)” label; never auto-apply.
 
-## Veredito
-- PASS/FAIL + nota por item + lista de correções ordenada por impacto + "o que falta vs visão".
+## Verdict
+- PASS/FAIL + score per item + list of fixes ordered by impact + "what is missing vs the vision".

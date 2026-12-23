@@ -1,31 +1,31 @@
 ---
 id: SPEC-CHORO-REASONER-GRAMMAR
-title: "Constrained Decoding Ciente de <think> (reasoner_grammar_backend)"
+title: "<think>-Aware Constrained Decoding (reasoner_grammar_backend)"
 type: spec
 status: draft
 layer: "5. Technical Specifications (Specs)"
 updated: 2026-12-21
 ---
 
-# Spec — `reasoner_grammar_backend` + FSM Comprimida (`choro`)
+# Spec — `reasoner_grammar_backend` + Compressed FSM (`choro`)
 
-Inspirado no `sgl-project/sglang` (`reasoner_grammar_backend` + `XGrammar`/`LLGuidance`).
+Inspired by `sgl-project/sglang` (`reasoner_grammar_backend` + `XGrammar`/`LLGuidance`).
 
-## Problema
-Hoje `response_format` (`b56b2a7`) injeta instrução no system prompt e extrai JSON no pós-processamento (`server/src/lib.rs`). Isso resolve o caso comum, mas:
-- não impede geração de tokens inválidos no meio do JSON;
-- não protege contra `reasoning_tokens` consumindo 100% de `max_tokens` (como visto no `greenfield_visual.py` com `T=0.0`).
+## Problem
+Today `response_format` (`b56b2a7`) injects an instruction into the system prompt and extracts JSON in post-processing (`server/src/lib.rs`). This solves the common case, but:
+- it does not prevent generation of invalid tokens in the middle of the JSON;
+- it does not protect against `reasoning_tokens` consuming 100% of `max_tokens` (as seen in `greenfield_visual.py` with `T=0.0`).
 
-## Escopo (2 fatias pequenas)
-1. **G1 — Reserva de output para thinking (`server/src/thinking.rs`):**
-   - Quando `enable_thinking` está ativo e `thinking_budget` não é informado, reservar um teto explícito de tokens para o conteúdo visível (ex.: fechar `</think>` antes de esgotar `max_tokens`).
-   - Teste unitário garantindo que nenhum request `response_format: json_*` retorna `content == ""` por estouro de thinking.
-2. **G2 — Máscara FSM comprimida pós-`</think>` (`server/src/grammar.rs`):**
-   - Integrar `llguidance` (crate Rust puro, zero Python) atrás de flag/feature opcional.
-   - Enquanto o parser estiver dentro de `<think>...</think>`, **não** mascarar logits; assim que `</think>` fechar (ou quando `enable_thinking: false`), aplicar a máscara binária sobre o vocab de saída para garantir 100% de aderência ao `json_schema`.
-   - Benchmark obrigatório: overhead por token `< 1 ms` em `spec_prof:` e `agentsview recall extract doctor` + `bench_coding_agent.py --mode quality` (`5/5 PASS`).
+## Scope (2 small slices)
+1. **G1 — Output reserve for thinking (`server/src/thinking.rs`):**
+   - When `enable_thinking` is active and `thinking_budget` is not given, reserve an explicit token ceiling for the visible content (e.g. close `</think>` before `max_tokens` runs out).
+   - Unit test guaranteeing that no `response_format: json_*` request returns `content == ""` because thinking overflowed.
+2. **G2 — Compressed FSM mask after `</think>` (`server/src/grammar.rs`):**
+   - Integrate `llguidance` (pure Rust crate, zero Python) behind an optional flag/feature.
+   - While the parser is inside `<think>...</think>`, do **not** mask logits; as soon as `</think>` closes (or when `enable_thinking: false`), apply the binary mask over the output vocab to guarantee 100% adherence to `json_schema`.
+   - Mandatory benchmark: per-token overhead `< 1 ms` in `spec_prof:` and `agentsview recall extract doctor` + `bench_coding_agent.py --mode quality` (`5/5 PASS`).
 
-## Critérios de aceite
-- Zero regressão em requests sem `response_format` (zero overhead no caminho default).
+## Acceptance criteria
+- Zero regression in requests without `response_format` (zero overhead on the default path).
 - `cargo check --release --workspace --tests` → **0 warnings, 0 errors**.
-- `json_schema` 100% válido em `T=0.0` e `T=0.6` sem retry/pós-regex.
+- `json_schema` 100% valid at `T=0.0` and `T=0.6` without retry/post-regex.
