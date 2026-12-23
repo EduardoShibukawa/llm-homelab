@@ -131,8 +131,8 @@ def timed(sh, cmd):
 
 
 class Generator:
-    def __init__(self, exe, pack_args, ple, help_text, sh=run, work=WORK):
-        self.exe, self.pack_args, self.ple, self.sh, self.work = exe, pack_args, ple, sh, work
+    def __init__(self, exe, pack_args, ple, help_text, sh=run, work=None):
+        self.exe, self.pack_args, self.ple, self.sh, self.work = exe, pack_args, ple, sh, work or WORK
         self.common = ["--greedy"]
         if has_flag(help_text, "--ignore-eos"):
             self.common.append("--ignore-eos")  # decode timing needs all 257 tokens
