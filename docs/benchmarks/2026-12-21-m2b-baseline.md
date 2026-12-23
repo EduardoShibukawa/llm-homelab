@@ -1,15 +1,15 @@
-# M2b baseline real (batch) — 2026-12-21
+# M2b real baseline (batch) — 2026-12-21
 
-## Hipótese
-O `/metrics.runtime` (M2b) expõe sinais suficientes para diagnosticar o incidente de batch: fila/slots, cache RAM/disk, prefill recente, decode/accept/rollbacks e principalmente ondas `batch_toks==0` (`waves_zero_tok_total` / `last_zero_tok_wave_wall_ms`) correlacionadas com pressão de memória/swap.
+## Hypothesis
+`/metrics.runtime` (M2b) exposes enough signals to diagnose the batch incident: queue/slots, RAM/disk cache, recent prefill, decode/accept/rollbacks and above all `batch_toks==0` waves (`waves_zero_tok_total` / `last_zero_tok_wave_wall_ms`) correlated with memory/swap pressure.
 
 ## Workload
-- Comando: `python3 scripts/bench_real_batch.py --base-url http://127.0.0.1:8011 --model qwen4 --concurrency 1,2,4 --sizes 2048,8192,16384,32768 --max-tokens 64 --timeout 600 --out docs/benchmarks/2026-12-21-m2b-baseline-real-batch.json`
-- Ambiente: AC power (`pmset`), `serve_process_count=1`, fila limpa antes do início (`queue_depth=0 active_slots=0`), lockf via script (`/tmp/llmh-bench.lock`), sem benchmark GPU concorrente.
-- Nota: execução parcial (7/12 casos) — processo do bench foi morto (`process daemon stopped`) após 2x16384; JSON parcial salvo como final. O script não capturou TTFT/decode_tok_s por request (campos `null`) embora `total_s`/ok tenham sido registrados; precisa ajuste do parser SSE/usage.
+- Command: `python3 scripts/bench_real_batch.py --base-url http://127.0.0.1:8011 --model qwen4 --concurrency 1,2,4 --sizes 2048,8192,16384,32768 --max-tokens 64 --timeout 600 --out docs/benchmarks/2026-12-21-m2b-baseline-real-batch.json`
+- Environment: AC power (`pmset`), `serve_process_count=1`, clean queue before the start (`queue_depth=0 active_slots=0`), lockf via script (`/tmp/llmh-bench.lock`), no concurrent GPU benchmark.
+- Note: partial run (7/12 cases) — the bench process was killed (`process daemon stopped`) after 2x16384; partial JSON saved as final. The script did not capture TTFT/decode_tok_s per request (`null` fields) although `total_s`/ok were recorded; the SSE/usage parser needs a fix.
 
-## Baseline (resultado observado)
-Fonte: `docs/benchmarks/2026-12-21-m2b-baseline-real-batch.json` (parcial).
+## Baseline (observed result)
+Source: `docs/benchmarks/2026-12-21-m2b-baseline-real-batch.json` (partial).
 
 | n | prompt | ok | wall_s | req totals (s) | followup (s) | swap_used_mb (after) | ram_hits delta | zero_tok_waves delta | last_zero_tok_wave_wall_ms |
 |---:|---:|---:|---:|---|---:|---:|---:|---:|---:|
@@ -21,22 +21,22 @@ Fonte: `docs/benchmarks/2026-12-21-m2b-baseline-real-batch.json` (parcial).
 | 2 | 8192 | 2/2 | 21.16 | 9.94, 21.16 | 1.51 | 5915 | 2 | 1 | 21148.55 |
 | 2 | 16384 | 2/2 | 58.61 | 26.53, 58.61 | 3.25 | 7971 | 2 | 0 (cumul. 1) | 21148.55 |
 
-## Delta / sinais
-- **0-tok wave observado** em 2x8192: `waves_total` foi 0→1, `waves_zero_tok_total` 0→1, `last_zero_tok_wave_wall_ms=21148.55ms`, `last_wave_batch_toks=0`, `last_wave_steps=0` (capturado pelo M2b). Isso confirma o sintoma alvo.
-- **Swap escalou fortemente**: 2319MB → 5953MB (1x32768) → 7971MB (2x16384), com `memory_pressure_level` ainda reportando 1 mas swap >85% do total reportado. RSS do serve chegou ~2.5GB.
-- **Imbalance em concorrência 2**: em 2x8192 o segundo request levou 21.16s vs 9.94s (pareado com a onda 0-tok de ~21.15s). Em 2x16384 58.61s vs 26.53s.
-- **Cache RAM hits** aparecem nos follow-ups/requests seguintes (`ram_hits` delta >0), sem disk hits/spill (disk tier não configurado/acionado neste recorte).
-- **Medição incompleta**: TTFT/decode_tok_s por request ficaram `null` no JSON (bug de parsing SSE/usage no script) — baseline de latência precisa ser complementado.
+## Delta / signals
+- **0-tok wave observed** at 2x8192: `waves_total` went 0→1, `waves_zero_tok_total` 0→1, `last_zero_tok_wave_wall_ms=21148.55ms`, `last_wave_batch_toks=0`, `last_wave_steps=0` (captured by M2b). This confirms the target symptom.
+- **Swap escalated sharply**: 2319MB → 5953MB (1x32768) → 7971MB (2x16384), with `memory_pressure_level` still reporting 1 but swap >85% of the reported total. Serve RSS reached ~2.5GB.
+- **Imbalance at concurrency 2**: at 2x8192 the second request took 21.16s vs 9.94s (paired with the ~21.15s 0-tok wave). At 2x16384 58.61s vs 26.53s.
+- **RAM cache hits** appear in the follow-ups/subsequent requests (`ram_hits` delta >0), with no disk hits/spill (disk tier not configured/triggered in this slice).
+- **Incomplete measurement**: TTFT/decode_tok_s per request were `null` in the JSON (SSE/usage parsing bug in the script) — the latency baseline needs to be completed.
 
-## Teoria
-A onda de ~21s com `batch_toks==0` em 2x8192 indica tempo de parede gasto sem progresso de decode (provável prefill/admissão/contensão interna durante a onda, coerente com o incidente). O crescimento agressivo de swap sob prompts grandes+sustentados sugere pressão de memória do KV/cache residente que amplifica stalls; o fato de `memory_pressure_level` permanecer 1 enquanto swap ultrapassa 85% indica que o gate de admissão não deve confiar só nesse sinal.
+## Theory
+The ~21s wave with `batch_toks==0` at 2x8192 indicates wall time spent without decode progress (likely prefill/admission/internal contention during the wave, consistent with the incident). The aggressive swap growth under large+sustained prompts suggests memory pressure from the resident KV/cache that amplifies stalls; the fact that `memory_pressure_level` stays at 1 while swap exceeds 85% indicates that the admission gate should not rely on that signal alone.
 
-## Decisão
-- **Manter** instrumentação M2b (`/metrics.runtime`) — ela capturou o 0-tok wave e o contexto de memória/swap.
-- **Ajustar próximo (sem promover mudança de runtime ainda)**: (1) corrigir `bench_real_batch.py` para capturar TTFT/decode/usage do SSE real; (2) rodar baseline completo em janela controlada (menor pressão de swap, ou sequência com cooldown) para obter TTFT/p50/p95 e confirmar correlação 0-tok↔swap/queue; (3) investigar causa raiz da onda 0-tok no caminho batch (admissão/prefill chunk vs decode) antes de alterar política.
-- **Sem regressão/promover**: nenhuma mudança de comportamento de runtime feita neste passo; sem benchmark adicional.
+## Decision
+- **Keep** the M2b instrumentation (`/metrics.runtime`) — it captured the 0-tok wave and the memory/swap context.
+- **Adjust next (without promoting a runtime change yet)**: (1) fix `bench_real_batch.py` to capture TTFT/decode/usage from the real SSE; (2) run a full baseline in a controlled window (less swap pressure, or a sequence with cooldown) to get TTFT/p50/p95 and confirm the 0-tok↔swap/queue correlation; (3) investigate the root cause of the 0-tok wave on the batch path (admission/prefill chunk vs decode) before changing policy.
+- **No regression/promotion**: no runtime behavior change made in this step; no additional benchmark.
 
-## Riscos / próximos passos
-- Swap já alto no host; repetir carga grande pode degradar a máquina. Próximo bench deve monitorar `swap_used_mb`/pressure e abortar antes de critical.
-- Falta TTFT real por request (parser). Corrigir script antes do próximo ciclo.
-- Validar também `/metrics`/`/metrics/sessions` pós-carga para confirmar contadores acumulados.
+## Risks / next steps
+- Swap is already high on the host; repeating a large load may degrade the machine. The next bench must monitor `swap_used_mb`/pressure and abort before critical.
+- Real per-request TTFT is missing (parser). Fix the script before the next cycle.
+- Also validate `/metrics`/`/metrics/sessions` after the load to confirm the accumulated counters.
