@@ -32,7 +32,9 @@ This SPEC runs that final check, writes the session limit the budget enforces, a
 
 In:
 1. **Final A/B on the runner**, on `main` after S02, S03 and S05: side A with their flags
-   off (the behavior before them), side B with the promoted flags, 3 reps: `pi-real3` (gate), `pi-real8` (stretch), session8k and session32k at cap 65536,
+   off (the behavior before them), side B with the production preset (item 4: the promoted
+   flags and the session limit of item 3), 3 reps; it runs after items 3 and 4, so it
+   measures what production runs: `pi-real3` (gate), `pi-real8` (stretch), session8k and session32k at cap 65536,
    batch8x8k, batch4x8k, batch8x2k, long44k, long44kx2, quality. Each row against the
    confirmed target table, which this SPEC writes as bench rules:
 
@@ -205,6 +207,9 @@ Front matter: depends_on: LH-I001-S02, LH-I001-S03, LH-I001-S05; needs_mac: true
 - **S05** slices 1 and 2 give `ab_gate.py` and the pack gate job.
 - **Q1** lets slice 1 version `bench/run_llmh.py`; the file is on the owner's Mac, so slice 1
   runs there or the owner pushes it.
+- **Order inside this SPEC:** session limit (slice 3), then the production preset (slice 4),
+  then the final A/B (slice 5) on that preset, then the AGENTS.md gates (slice 6) and the
+  report (slice 7).
 - **Runner:** the final A/B is about 11 runs of 3 reps per side; it queues behind any other
   GPU job (one at a time), and M2b decides conflicts with the qwen4 front.
 
