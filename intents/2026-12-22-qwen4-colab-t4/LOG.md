@@ -43,3 +43,11 @@ benchmark JSON stays out of git.
   MTP acceptance: 67% (code edit) and 75% (prose) for IQ2_M; WikiText-2 zip sha256 `ef7edb56…5a11`.
 - Why: decode is CPU-bound by the MoE layers left on the host (2 vCPUs), so fewer CPU layers wins: IQ2_M keeps 32 of 40 layers on the GPU and is 1.7x faster than IQ3_XXS at the same perplexity. Three issues make this run not yet the bar: 2.3–2.5 GB of VRAM stayed unused (the fit budget was 12.5 GB); the first repetition is slower while the CPU experts enter the page cache (spread 12–14% on tg128 and MTP code edit, above G2's 5%); the 512-token decode prompts were not cut to 512 tokens (1,038 and 1,370 tokens).
 - Decision: R2 candidate is UD-IQ2_M. Run 2 pins `v1.2.0`, fills the VRAM (budget from the free VRAM, out-of-memory steps of 2 layers), adds one discarded warm-up request per prompt, cuts the decode prompts to 512 tokens with the server's tokenizer, and also tries the GPU expert cache (`--cpu-moe --moe-cache-mib`) the published T4 run used.
+
+## 2026-12-23 — LH-I002-S01 — R1 Strata, discover
+- Intent: learn how to start Strata without guessing flags; its docs show only a server and an interactive launcher.
+- Change: none (reference), `ref_strata.py` at `822d446` in discover mode (no weights downloaded).
+- Run: [cuda (Colab T4) ref-strata (lh-i002-s01-strata-discover)](https://github.com/EduardoShibukawa/llm-homelab/actions/runs/51321831556); Strata `v0.2.40` built for `sm_75` in 2,279 s.
+- Result: the build works on the free T4. The engine's help shows a one-shot command, `strata generate --pack DIR --tokens-file PATH --ple-gguf PATH --max-new N --greedy`, with direct (unbuffered) reads of the PLE table by default and `--kv fp16|int8|q4_0`.
+- Why: a one-shot command means no server inside the runtime, and timing whole runs with differences cancels the model load.
+- Decision: the measure run uses `generate`, cuts the fixed prompts to exact token counts with the official tokenizer, and smoke-tests how `--pack` takes the `.strata` file and whether `--mtp` starts before timing.

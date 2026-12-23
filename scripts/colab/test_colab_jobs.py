@@ -272,8 +272,13 @@ class RefStrataTest(unittest.TestCase):
     def test_discover_mode_downloads_nothing(self):
         downloads = []
         deps = {"build": lambda tag: {"tag": tag}, "discover": lambda: {"help": "usage: strata ..."},
-                "download": lambda *a: downloads.append(a), "side": None, "smi": False}
-        result = ref_strata.main({"strata_tag": "v0.2.36"}, deps=deps)
+                "download": lambda *a: downloads.append(a), "smi": False}
+        old = ref_strata.MODE
+        ref_strata.MODE = "discover"
+        try:
+            result = ref_strata.main({"strata_tag": "v0.2.36"}, deps=deps)
+        finally:
+            ref_strata.MODE = old
         self.assertTrue(result["ok"])
         self.assertEqual(result["mode"], "discover")
         self.assertEqual(result["build"]["tag"], "v0.2.36")
@@ -283,33 +288,50 @@ class RefStrataTest(unittest.TestCase):
         def sh(cmd, **_):
             return (1, "CMake Error: CUDA architecture 75 not supported\n") if cmd[0] == "cmake" else (0, "")
 
-        deps = {"build": lambda tag: ref_strata.build(tag, sh=sh, src=tempfile.mkdtemp()), "discover": None,
-                "download": None, "side": None, "smi": False}
-        result = ref_strata.main({"strata_tag": "v0.2.36"}, deps=deps)
+        deps = {"build": lambda tag: ref_strata.build(tag, sh=sh, src=tempfile.mkdtemp()), "smi": False}
+        result = ref_strata.main({}, deps=deps)
         self.assertFalse(result["ok"])
         self.assertIn("architecture 75", result["error"])
 
-    def test_measure_mode_fills_the_launch_template(self):
-        sides = []
-        old = ref_strata.LAUNCH, ref_strata.MTP_FLAGS, ref_strata.engine_binary
-        ref_strata.LAUNCH = ["{bin}", "--pack", "{pack}", "--ple", "{ple}", "--host", "127.0.0.1", "--port", "{port}"]
-        ref_strata.MTP_FLAGS = ["--mtp", "{mtp}"]
-        ref_strata.engine_binary = lambda src=None: "/x/strata"
+    def test_measure_mode_times_generate_runs(self):
+        runs = []
+        clock = [0.0]
+
+        def sh(cmd, check=True):
+            if "--help" in cmd:
+                return 0, "strata generate --pack DIR --tokens LIST\n  --ignore-eos  keep going\n  --mtp  draft\n"
+            pack = cmd[cmd.index("--pack") + 1]
+            if pack.endswith(".strata"):
+                return 1, "error: --pack wants a directory"
+            with open(cmd[cmd.index("--tokens-file") + 1]) as handle:
+                n_prompt = len(handle.read().split(","))
+            n_new = int(cmd[cmd.index("--max-new") + 1])
+            mtp = "--mtp" in cmd
+            # 20 s load, 2 ms per prompt token, 50 ms per new token (25 with MTP)
+            clock[0] += 20 + 0.002 * n_prompt + (0.025 if mtp else 0.05) * n_new
+            runs.append(cmd)
+            return 0, "strata decode timing: 20.0 tok/s\n"
+
+        real_perf = ref_strata.time.perf_counter
+        ref_strata.time.perf_counter = lambda: clock[0]
         try:
-            deps = {"build": lambda tag: {"tag": tag}, "discover": None,
-                    "download": lambda repo, name, dest: open(dest, "wb").close(),
-                    "side": lambda cmd, prompts: sides.append(cmd) or {"decode_prose_512": {"median": 20.0}},
-                    "smi": False}
-            result = ref_strata.main({"strata_tag": "v0.2.36"}, deps=deps)
+            deps = {"build": lambda tag: {"tag": tag}, "download": lambda repo, name, dest: open(dest, "wb").close(),
+                    "sh": sh, "encoder": lambda model_dir: (lambda text: list(range(len(text)))),
+                    "smi": False, "binary": "/x/strata"}
+            result = ref_strata.main({}, deps=deps)
         finally:
-            ref_strata.LAUNCH, ref_strata.MTP_FLAGS, ref_strata.engine_binary = old
-        self.assertFalse(os.path.exists(ref_strata.MODEL_DIR))  # weights deleted
+            ref_strata.time.perf_counter = real_perf
         self.assertTrue(result["ok"], result.get("error"))
-        self.assertEqual(len(sides), 2)
-        self.assertNotIn("--mtp", sides[0])
-        self.assertIn("--mtp", sides[1])
-        self.assertTrue(sides[0][2].endswith("Qwen4-35B-A3B-Compact.strata"))
-        self.assertIn("with_mtp", result["measure"])
+        m = result["measure"]
+        self.assertEqual(m["pack_args"], ["--pack", "model"])  # the folder, after the file failed
+        self.assertIn("--ignore-eos", runs[-1])
+        self.assertAlmostEqual(m["without_mtp"]["decode_prose_512"]["median"], 20.0, places=1)
+        self.assertAlmostEqual(m["with_mtp"]["decode_prose_512"]["median"], 40.0, places=1)
+        self.assertAlmostEqual(m["without_mtp"]["prefill_4096"]["median"], 500.0, places=1)
+        self.assertEqual(m["with_mtp"]["engine_timing_lines"], ["strata decode timing: 20.0 tok/s"])
+        self.assertEqual(result["build"]["tag"], ref_strata.DEFAULT_TAG)
+        self.assertFalse(os.path.exists(ref_strata.MODEL_DIR))  # weights deleted
+        json.dumps(result)
 
 
 class ColabJobTest(unittest.TestCase):
