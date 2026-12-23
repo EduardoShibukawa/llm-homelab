@@ -82,10 +82,8 @@ In:
    - **Plain engine:** the checkpoints of `prefill_with_cache` (`choose_checkpoint_len`,
      `store_checkpoint`, `capture_lm_snapshot` in `server/src/prefix_cache.rs`);
    - **Spec engine:** only under the Exact policy, as `run_job` does: the system checkpoint
-     at `prefix_checkpoint_len` when full snapshots are on and `MIN_SYSTEM_CHECKPOINT_TOKENS`
-     (64) <= `prefix_checkpoint_len` < prompt length, stored only if the snapshot has KV; and
-     the whole prompt at the end (`capture_spec_snapshot`, `store_after_reset`); under other
-     policies nothing, as today.
+     at `prefix_checkpoint_len` when full snapshots are on, and the whole prompt at the end
+     (`capture_spec_snapshot`, `store_after_reset`); under other policies nothing, as today.
 
    A chunk ends at each checkpoint length, so the snapshot holds exactly that prefix. This is
    slice 3 and comes before the sweep (item 1), because the sweep's 256-token chunk runs this
