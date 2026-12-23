@@ -13,7 +13,7 @@ milestones:            # only group SPECs, for progress summaries
   - id: K2
     title: "Local model proposes edits to small kernel files"
     specs: [LH-I003-S03]
-updated: 2026-12-22
+updated: 2026-12-23
 ---
 
 # LH-I003 — Autoresearch on kernels, keep or revert
@@ -148,4 +148,4 @@ the same message.
 |---|---|---|---|
 | [LH-I003-S01](S01-calibrate.spec.md) | A/A noise floor, clock and thermal reading per rep, iteration time, target list with mandatory gates | draft | — |
 | LH-I003-S02 | `autoresearch (Mac GPU)` workflow: two-binary paired bench, pack gates, decision rule, replay check | sketch | S01, AH-I011-S01 |
-| LH-I003-S03 | First run with the local model as proposer, confirmation run, draft PR | sketch | S02, AH-I011-S02, AH-I008 entry gate, Q1 |
+| LH-I003-S03 | First run with the local model as proposer, confirmation run, draft PR | sketch | S02, AH-I011-S02, AH-I011-S04 (sandbox without network or credential reads, required before any model-written code runs), AH-I008 entry gate, Q1 |
