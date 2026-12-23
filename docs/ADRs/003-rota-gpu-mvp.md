@@ -1,84 +1,84 @@
 ---
 id: ADR-003
-title: "ADR 003: Modo CPU de produção e rota GPU para o MVP"
+title: "ADR 003: Production CPU mode and GPU route for the MVP"
 type: adr
 status: accepted
 layer: "2. Architectural Decision Records (ADRs)"
 updated: 2026-12-12
 ---
 
-# ADR 003: Modo CPU de produção e rota GPU para o MVP
+# ADR 003: Production CPU mode and GPU route for the MVP
 
 ## Status
 
-Aceito para o MVP-α CPU e como direção da Fase 4. Nenhum kernel Metal foi implementado na S8.
+Accepted for the CPU MVP-α and as the direction for Phase 4. No Metal kernel was implemented in S8.
 
-## Contexto
+## Context
 
-A S8 mediu o engine completo em Rust release, no pack real e sob lock exclusivo. O protocolo usou N=3 processos novos por modo, P3 com 156 tokens, um decode de aquecimento e 64 decodes cronometrados; todos os números abaixo são medianas. O detalhamento e os dados brutos estão em:
+S8 measured the full engine in Rust release, on the real pack and under an exclusive lock. The protocol used N=3 fresh processes per mode, P3 with 156 tokens, one warmup decode and 64 timed decodes; all numbers below are medians. The breakdown and the raw data are in:
 
 - `docs/benchmarks/2026-12-1x-engine-cpu-baseline.md`
 - `docs/tasks/TASK-002-artifacts/dumps/v2/compare_S8.json`
 
-| Medida | Bf16Emu | F32 |
+| Measure | Bf16Emu | F32 |
 |---|---:|---:|
-| Decode, tok/s | 1,578166 | **2,055977** |
-| Prefill P3, tok/s | **4,080347** | 2,276620 |
-| Startup (open/mmap), s | **0,006049** | 0,006617 |
-| Startup+prefill+primeiro decode, s | **38,857388** | 69,004030 |
-| Pico RSS, GB decimal | **13,724369** | 13,812498 |
+| Decode, tok/s | 1.578166 | **2.055977** |
+| Prefill P3, tok/s | **4.080347** | 2.276620 |
+| Startup (open/mmap), s | **0.006049** | 0.006617 |
+| Startup+prefill+first decode, s | **38.857388** | 69.004030 |
+| Peak RSS, decimal GB | **13.724369** | 13.812498 |
 
-A meta informativa de 3 tok/s CPU não foi alcançada. A referência MTPLX já mediu 101,1 tok/s com thinking off (`docs/benchmarks/2026-12-10-decode-referencia.md`), enquanto a meta de ≥40 tok/s pertence ao MVP-β/rota GPU, não ao MVP-α.
+The informative CPU target of 3 tok/s was not reached. The MTPLX reference has already measured 101.1 tok/s with thinking off (`docs/benchmarks/2026-12-10-decode-referencia.md`), while the ≥40 tok/s target belongs to the MVP-β/GPU route, not to the MVP-α.
 
-A Emenda E1 §4 permite escolher F32 quando ele for mais preciso **e não houver custo relevante de desempenho**. Após a otimização, F32 é 30,28% mais rápido no decode, mas 44,21% mais lento no prefill P3 e leva 77,58% mais tempo até o primeiro token. Esse custo é relevante para uso interativo. Além disso, a comparação contra um oráculo f64 é S9, ainda deferida: F32 não deve ser apresentado como vencedor de precisão somente pelo nome do modo.
+Amendment E1 §4 allows choosing F32 when it is more precise **and there is no relevant performance cost**. After optimization, F32 is 30.28% faster in decode, but 44.21% slower in P3 prefill and takes 77.58% longer to the first token. That cost is relevant for interactive use. In addition, the comparison against an f64 oracle is S9, still deferred: F32 must not be presented as the precision winner based on the mode's name alone.
 
-## Decisão
+## Decision
 
-### 1. Modo CPU padrão de produção: Bf16Emu
+### 1. Default production CPU mode: Bf16Emu
 
-Manter `Precision::Bf16Emu` como padrão de produção do MVP-α.
+Keep `Precision::Bf16Emu` as the MVP-α production default.
 
-Razões:
+Reasons:
 
-1. prefill 4,080 versus 2,277 tok/s e tempo até o primeiro token de 38,857 versus 69,004 s;
-2. RSS ligeiramente menor e startup equivalente na prática;
-3. paridade oficial S5a inalterada e greedy S5b de 32/32 tokens sem divergência;
-4. a condição “sem custo relevante” para trocar o padrão por F32 não é satisfeita.
+1. prefill 4.080 versus 2.277 tok/s and time to first token of 38.857 versus 69.004 s;
+2. slightly lower RSS and startup equivalent in practice;
+3. official S5a parity unchanged and S5b greedy of 32/32 tokens with no divergence;
+4. the “no relevant cost” condition for switching the default to F32 is not met.
 
-F32 permanece disponível como modo explícito para experimentos e cargas dominadas por decode, nas quais mediu 2,056 versus 1,578 tok/s. A invariância lote-versus-incremental de Bf16Emu continua coberta empiricamente pelo greedy S5b; a invariância estrutural F32 do cache é bit-exata. Os diagnósticos F32 informacionais da S5a mudaram com a redução em quatro acumuladores e não são promovidos a gate.
+F32 remains available as an explicit mode for experiments and decode-dominated workloads, where it measured 2.056 versus 1.578 tok/s. The batch-versus-incremental invariance of Bf16Emu remains covered empirically by the S5b greedy; the F32 structural invariance of the cache is bit-exact. The informational F32 diagnostics of S5a changed with the reduction into four accumulators and are not promoted to a gate.
 
-### 2. Rota recomendada para GPU: Metal direto em Rust
+### 2. Recommended GPU route: direct Metal in Rust
 
-Para a Fase 4, recomendar **Metal direto em Rust (MSL via objc2-metal)** como rota principal, mantendo mlx-c como alternativa condicionada a uma nova medição válida.
+For Phase 4, recommend **direct Metal in Rust (MSL via objc2-metal)** as the main route, keeping mlx-c as an alternative conditional on a new valid measurement.
 
-| Evidência | Metal direto em Rust | mlx-c |
+| Evidence | Direct Metal in Rust | mlx-c |
 |---|---|---|
-| Situação | Benchmark válido | Binário compila/linka, mas termina em SIGSEGV (exit 139) |
-| Chained GEMV, 80 kernels | **314,5 GB/s** | Não medido |
-| Roofline medido no spike | **88,8% de 354,24 GB/s** | Não medido |
-| Kernel/corretude | MSL compartilhado, SHA e corretude registrados | Sem benchmark válido |
-| Primitivos C necessários | Não se aplica | `mlx_fast_metal_kernel_new`, `mlx_gather_qmm`, `mlx_quantized_matmul` presentes nos headers |
+| Status | Valid benchmark | Binary compiles/links, but ends in SIGSEGV (exit 139) |
+| Chained GEMV, 80 kernels | **314.5 GB/s** | Not measured |
+| Roofline measured in the spike | **88.8% of 354.24 GB/s** | Not measured |
+| Kernel/correctness | Shared MSL, SHA and correctness recorded | No valid benchmark |
+| Required C primitives | Not applicable | `mlx_fast_metal_kernel_new`, `mlx_gather_qmm`, `mlx_quantized_matmul` present in the headers |
 
-Fontes: ADR-002 e `spike/phase_minus_1/results/{rust_metal_chained_v2.json,rust_mlx_c_gemv_4bit.json}`. O resultado de 278 GB/s obtido via MLX Python é referência útil, mas **não é benchmark do mlx-c**.
+Sources: ADR-002 and `spike/phase_minus_1/results/{rust_metal_chained_v2.json,rust_mlx_c_gemv_4bit.json}`. The 278 GB/s result obtained via MLX Python is a useful reference, but **it is not an mlx-c benchmark**.
 
-O spike mostra que Rust não impede atingir banda alta quando o MSL é adequado. Com mlx-c ainda sem execução válida, não há evidência para pagar o custo de integração nem para aplicar a regra de overhead >2×. Metal direto também evita tornar o SIGSEGV um bloqueador da rota GPU.
+The spike shows that Rust does not prevent reaching high bandwidth when the MSL is adequate. With mlx-c still lacking a valid run, there is no evidence to pay the integration cost or to apply the >2× overhead rule. Direct Metal also avoids making the SIGSEGV a blocker for the GPU route.
 
-### 3. Condições para reabrir a escolha
+### 3. Conditions for reopening the choice
 
-Reavaliar mlx-c somente depois de:
+Re-evaluate mlx-c only after:
 
-1. isolar o SIGSEGV com um exemplo C mínimo, fixando o commit `3a68346` ou outro explicitamente registrado;
-2. chamar `mlx_quantized_matmul` de Rust com shapes/dtypes válidos e `mlx.metallib` localizável;
-3. medir 80 kernels encadeados, matrizes distintas, mesma geometria e mesmo protocolo do spike;
-4. registrar GB/s GPU e wall, overhead de FFI/dispatch e corretude;
-5. demonstrar paridade por bloco antes de substituir o backend CPU validado.
+1. isolating the SIGSEGV with a minimal C example, pinning commit `3a68346` or another explicitly recorded one;
+2. calling `mlx_quantized_matmul` from Rust with valid shapes/dtypes and a locatable `mlx.metallib`;
+3. measuring 80 chained kernels, distinct matrices, same geometry and same protocol as the spike;
+4. recording GPU and wall GB/s, FFI/dispatch overhead and correctness;
+5. demonstrating per-block parity before replacing the validated CPU backend.
 
-Se mlx-c produzir benchmark válido e sua integração reduzir substancialmente o prazo sem perda relevante de desempenho/paridade, esta decisão pode ser revista.
+If mlx-c produces a valid benchmark and its integration substantially reduces the timeline without relevant loss of performance/parity, this decision may be revised.
 
-## Consequências
+## Consequences
 
-- O MVP-α conserva o backend CPU e Bf16Emu como default; nenhum servidor ou arquivo de outra fatia precisa mudar.
-- O gargalo seguinte é compute, não startup: o mmap abre em milissegundos, mas o primeiro token paga o forward completo. Métricas de saúde devem distinguir bind/`health` de tempo até o primeiro token.
-- O resultado de 314,5 GB/s não é promessa de tok/s end-to-end. Kernels GDN/QSA/PLE/HC/MoE, dispatch, caches e sincronização ainda precisam ser implementados e medidos.
-- O trabalho de GPU fica para a Fase 4/S11. Não começar kernels Metal dentro da S8.
-- Metas de ≥40 tok/s e paridade com o desempenho MTPLX continuam no MVP-β; a S8 fornece a linha de base e o ratchet, não fecha essas metas.
+- The MVP-α keeps the CPU backend and Bf16Emu as the default; no server or file from another slice needs to change.
+- The next bottleneck is compute, not startup: the mmap opens in milliseconds, but the first token pays for the full forward. Health metrics must distinguish bind/`health` from time to first token.
+- The 314.5 GB/s result is not a promise of end-to-end tok/s. GDN/QSA/PLE/HC/MoE kernels, dispatch, caches and synchronization still need to be implemented and measured.
+- GPU work is left to Phase 4/S11. Do not start Metal kernels within S8.
+- The ≥40 tok/s targets and parity with MTPLX performance remain in the MVP-β; S8 provides the baseline and the ratchet, it does not close those targets.
