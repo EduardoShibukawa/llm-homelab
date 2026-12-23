@@ -94,13 +94,21 @@ def latest_tag(opener=urllib.request.urlopen):
         return json.load(response)["tag_name"]
 
 
+def checked(sh, cmd):
+    """Runs a build step; on failure the error carries the output tail."""
+    code, out = sh(cmd, check=False)
+    if code != 0:
+        raise RuntimeError(f"exit {code}: {' '.join(cmd[:3])}: {tail(out, 12)}")
+    return out
+
+
 def build(tag, sh=run, src=SRC):
     shutil.rmtree(src, ignore_errors=True)
-    sh(["git", "clone", "-q", "--depth", "1", "--branch", tag, "https://github.com/ggml-org/llama.cpp", src])
+    checked(sh, ["git", "clone", "-q", "--depth", "1", "--branch", tag, "https://github.com/ggml-org/llama.cpp", src])
     started = time.perf_counter()
-    sh(["cmake", "-S", src, "-B", os.path.join(src, "build"), "-DCMAKE_BUILD_TYPE=Release", "-DGGML_CUDA=ON",
+    checked(sh, ["cmake", "-S", src, "-B", os.path.join(src, "build"), "-DCMAKE_BUILD_TYPE=Release", "-DGGML_CUDA=ON",
         "-DCMAKE_CUDA_ARCHITECTURES=75", "-DBUILD_SHARED_LIBS=OFF", "-DLLAMA_CURL=OFF"])
-    sh(["cmake", "--build", os.path.join(src, "build"), "--config", "Release", "-j", str(os.cpu_count() or 2),
+    checked(sh, ["cmake", "--build", os.path.join(src, "build"), "--config", "Release", "-j", str(os.cpu_count() or 2),
         "--target", "llama-bench", "llama-server", "llama-perplexity"])
     return {"tag": tag, "build_s": round(time.perf_counter() - started, 1), "cuda_arch": "75"}
 

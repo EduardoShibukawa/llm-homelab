@@ -17,6 +17,7 @@ import colab_job  # noqa: E402
 import common  # noqa: E402
 import probe  # noqa: E402
 import ref_llamacpp  # noqa: E402
+import ref_strata  # noqa: E402
 
 SMI_CSV = "Tesla T4, 550.54.15, 7.5, 15360, 15095\n"
 SMI_HEADER = "| NVIDIA-SMI 550.54.15   Driver Version: 550.54.15   CUDA Version: 12.4 |\n"
@@ -242,6 +243,53 @@ class RefLlamaCppTest(unittest.TestCase):
         self.assertGreaterEqual(iq3["n_cpu_moe"], 10)  # raised after the out-of-memory failures
         self.assertEqual(result["build"]["tag"], "b0000")
         json.dumps(result)
+
+
+class RefStrataTest(unittest.TestCase):
+    def test_discover_mode_downloads_nothing(self):
+        downloads = []
+        deps = {"build": lambda tag: {"tag": tag}, "discover": lambda: {"help": "usage: strata ..."},
+                "download": lambda *a: downloads.append(a), "side": None, "smi": False}
+        result = ref_strata.main({"strata_tag": "v0.2.36"}, deps=deps)
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["mode"], "discover")
+        self.assertEqual(result["build"]["tag"], "v0.2.36")
+        self.assertEqual(downloads, [])
+
+    def test_build_failure_keeps_the_output_tail(self):
+        def sh(cmd, **_):
+            return (1, "CMake Error: CUDA architecture 75 not supported\n") if cmd[0] == "cmake" else (0, "")
+
+        deps = {"build": lambda tag: ref_strata.build(tag, sh=sh, src=tempfile.mkdtemp()), "discover": None,
+                "download": None, "side": None, "smi": False}
+        result = ref_strata.main({"strata_tag": "v0.2.36"}, deps=deps)
+        self.assertFalse(result["ok"])
+        self.assertIn("architecture 75", result["error"])
+
+    def test_measure_mode_fills_the_launch_template(self):
+        sides = []
+        old = ref_strata.LAUNCH, ref_strata.MTP_FLAGS, ref_strata.WORK, ref_strata.MODEL_DIR, ref_strata.engine_binary
+        with tempfile.TemporaryDirectory() as tmp:
+            ref_strata.LAUNCH = ["{bin}", "--pack", "{pack}", "--ple", "{ple}", "--host", "127.0.0.1", "--port", "{port}"]
+            ref_strata.MTP_FLAGS = ["--mtp", "{mtp}"]
+            ref_strata.WORK, ref_strata.MODEL_DIR = tmp, os.path.join(tmp, "model")
+            ref_strata.engine_binary = lambda src=None: "/x/strata"
+            try:
+                deps = {"build": lambda tag: {"tag": tag}, "discover": None,
+                        "download": lambda repo, name, dest: open(dest, "wb").close(),
+                        "side": lambda cmd, prompts: sides.append(cmd) or {"decode_prose_512": {"median": 20.0}},
+                        "smi": False}
+                result = ref_strata.main({"strata_tag": "v0.2.36"}, deps=deps)
+            finally:
+                (ref_strata.LAUNCH, ref_strata.MTP_FLAGS, ref_strata.WORK, ref_strata.MODEL_DIR,
+                 ref_strata.engine_binary) = old
+            self.assertFalse(os.path.exists(os.path.join(tmp, "model")))  # weights deleted
+        self.assertTrue(result["ok"], result.get("error"))
+        self.assertEqual(len(sides), 2)
+        self.assertNotIn("--mtp", sides[0])
+        self.assertIn("--mtp", sides[1])
+        self.assertTrue(sides[0][2].endswith("Qwen4-35B-A3B-Compact.strata"))
+        self.assertIn("with_mtp", result["measure"])
 
 
 class ColabJobTest(unittest.TestCase):
