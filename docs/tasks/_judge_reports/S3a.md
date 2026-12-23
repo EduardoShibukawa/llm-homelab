@@ -25,7 +25,7 @@ fora do repo, em `$TMPDIR/opencode/`. Sem `git`, sem `cargo clean`, pack acessad
 ### 1. Gate da fatia (release, `--ignored`, sob lock do pack)
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine
+cd ~/Projetos/llm-homelab/engine
 lockf -k /tmp/llmh-pack.lock cargo test --release -p model --test parity_s3a_hc -- --ignored --nocapture
 ```
 

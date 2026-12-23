@@ -66,7 +66,7 @@ Notas:
 
 ## 2. Pré-requisito que faltava: o diretório não era workspace
 
-O comando literal do briefing falhou porque `/Users/shibuka/Projetos/llm-homelab`
+O comando literal do briefing falhou porque `~/Projetos/llm-homelab`
 não estava registrado no Orca:
 
 ```
@@ -77,7 +77,7 @@ $ orca agent launch --agent opencode --model ollama/ornith-1.5:35b \
   "ok": false,
   "error": {
     "code": "selector_not_found",
-    "message": "No Orca workspace contains the current directory: /Users/shibuka/Projetos/llm-homelab"
+    "message": "No Orca workspace contains the current directory: ~/Projetos/llm-homelab"
   }
 }
 ```
@@ -87,9 +87,9 @@ Como a pasta não é repositório git, `orca worktree create` não serve — o c
 suportado é importar como *folder workspace*:
 
 ```bash
-orca repo add --path /Users/shibuka/Projetos/llm-homelab --kind folder --json
+orca repo add --path ~/Projetos/llm-homelab --kind folder --json
 # result.repo.kind = "folder", projectId = repo:e0a3862e-…
-orca worktree current   # confirma: id e0a3862e-8344-4af4-821f-28ce6f5104a9::/Users/shibuka/Projetos/llm-homelab
+orca worktree current   # confirma: id e0a3862e-8344-4af4-821f-28ce6f5104a9::~/Projetos/llm-homelab
 ```
 
 Isso é estado do Orca (não versionado), feito por CLI — não editei nenhum arquivo
@@ -98,7 +98,7 @@ de configuração à mão.
 ## 3. Lançamento validado — `--surface terminal`
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab
+cd ~/Projetos/llm-homelab
 time orca agent launch --agent opencode --model ollama/ornith-1.5:35b \
   --prompt "Responda apenas: LOCAL-OK" --surface terminal --json
 ```
@@ -114,7 +114,7 @@ Receipt (íntegro, campos relevantes):
       "handle": "term_a2a52cc3-4059-43b1-a05f-bca2b7434b33",
       "paneKey": "4f7fe5e6-a8e1-4c61-b21f-f0dccd0d248a:73eaac98-fc08-40cc-9cab-b242a5af4fac"
     },
-    "worktreeId": "e0a3862e-8344-4af4-821f-28ce6f5104a9::/Users/shibuka/Projetos/llm-homelab",
+    "worktreeId": "e0a3862e-8344-4af4-821f-28ce6f5104a9::~/Projetos/llm-homelab",
     "receipt": { "mode": "terminal", "preferred": "terminal", "reason": "requested",
                  "detail": "Started a terminal agent, as requested." },
     "prompt": { "delivery": "submit", "outcome": "handed-to-terminal" },

@@ -174,7 +174,7 @@ mudaram a admissão sem teste novo.
 | R2 build/test rodáveis | 1 | Três runners para os mesmos comandos (`mise.toml`, `justfile`, `Makefile`); tudo depende de macOS + GPU + pack. A task `mise run test` usa `-- --skip ignored`, enquanto a skill `llmh-pr-verify` diz para nunca mascarar com `--skip` (o filtro pula testes cujo nome contém "ignored", não os `#[ignore]`). |
 | R3 guardrails automáticos | 1 | Ratchet, juiz de outra família e checklist existem, mas nada roda sozinho (sem hooks, sem CI): o agente precisa lembrar. |
 | R4 skills e templates | 2 | 4 skills em `.claude/skills/` (orchestrate, pr-verify, kernel-parity, bench); specs de worker em `docs/tasks/_worker_specs/`; relatórios de worker e juiz por fatia. |
-| R5 contexto e veracidade | 1 | Docs de entrada desatualizados (D3) e `HANDOFF.md` com caminhos da máquina (`/Users/shibuka/...`, `/private/tmp/mlx-c`) fazem o agente partir de um estado velho. |
+| R5 contexto e veracidade | 1 | Docs de entrada desatualizados (D3) e `HANDOFF.md` com caminhos da máquina (`~/...`, `/private/tmp/mlx-c`) fazem o agente partir de um estado velho. |
 
 **Sugestões:**
 

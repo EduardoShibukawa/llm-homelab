@@ -152,5 +152,5 @@ melhorou para 0,649412. Não rodei `ratchet.py update`, reservado ao fluxo pós-
   `Cargo.toml`, fora da lista autorizada. `--ids` e `--dump-ids` são Rust puro; o gate oficial não
   depende de Python.
 - Não houve commit/reset/checkout/stash/clean, escrita nos dumps oficiais ou alteração de
-  `/Users/shibuka/Projetos/mtplx` (somente o interpretador do venv). `kvcache.rs` não precisou de
+  `~/Projetos/mtplx` (somente o interpretador do venv). `kvcache.rs` não precisou de
   alteração: o cache contíguo e seu limite já aprovados na S4b foram reutilizados.

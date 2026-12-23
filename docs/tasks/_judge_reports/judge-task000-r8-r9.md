@@ -3,20 +3,20 @@
 - **Modelo juiz:** Iceman Contributor Free (`opencode-go/iceman-contributor-free`)
 - **Data:** 2026-12-10
 - **Escopo:** validação independente (sem implementação). Sem benchmarks GPU novos; apenas `validate_results.py` (leitura de JSONs).
-- **Restrições respeitadas:** único arquivo editado = este relatório; nenhum toque em `/Users/shibuka/Projetos/mtplx`; sem git mutation.
+- **Restrições respeitadas:** único arquivo editado = este relatório; nenhum toque em `~/Projetos/mtplx`; sem git mutation.
 
 ## 1) Audit script (`scripts/audit_task000_artifacts.py`)
 
 Comando:
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab && python3 scripts/audit_task000_artifacts.py
+cd ~/Projetos/llm-homelab && python3 scripts/audit_task000_artifacts.py
 ```
 
 Saída completa:
 ```text
 == TASK-000 artifact audit ==
-root: /Users/shibuka/Projetos/llm-homelab
-mtplx: /Users/shibuka/Projetos/mtplx @ 3e6782b2
+root: ~/Projetos/llm-homelab
+mtplx: ~/Projetos/mtplx @ 3e6782b2
 
 -- inventory --
 [PASS] inventory ops count = 91 (matches total_ops)
@@ -120,10 +120,10 @@ Exit code: `0`.
 
 | Gate | Comando | Resultado (observado) | Exit |
 |---|---|---|---|
-| compare_logits_activations | `cd /Users/shibuka/Projetos/llm-homelab && python3 docs/tasks/TASK-000-artifacts/compare_logits_activations.py --test` | `Running synthetic unit tests...` 9 checks ✓ (`kl_divergence`, `top1_agreement`, `topk_agreement`, `relative_error_per_model_block`, `compare_logits_full`, `compare_logits_only`, `activation_key_parsing`, `mlx_bf16_support`, `torch_compatibility`) + `✅ All tests passed!` | 0 |
-| compare_greedy_decode | `cd /Users/shibuka/Projetos/llm-homelab && python3 docs/tasks/TASK-000-artifacts/compare_greedy_decode.py --test` | 8 checks ✓ (`bf16_ulp`, `greedy_decode_with_ties`, `autoregressive_greedy_decode`, `compare_autoregressive_sequences`, `compare_with_ties`, `divergence_analysis_autoregressive`, `compare_greedy_decode_autoregressive`, `mlx_compatibility`) + `✅ All tests passed!` | 0 |
-| golden_tests_task000_7_12 (smoke) | `cd /Users/shibuka/Projetos/llm-homelab && PYTHONPATH=/Users/shibuka/Projetos/mtplx /Users/shibuka/Projetos/mtplx/.venv/bin/python docs/tasks/TASK-000-artifacts/golden_tests_task000_7_12.py --test` | 18 linhas `✓` (2 item 7 + 3 item 8 + 2 item 9 + 4 item 10 + 4 item 11 + 3 item 12) + `ALL SMOKE TESTS PASSED!` + lembrete explícito "SMOKE TESTS only / Golden parity NOT verified / Items 9-12 BLOCKED for golden parity". | 0 |
-| mtplx working tree (evidência) | `git -C /Users/shibuka/Projetos/mtplx status --short` | ` M mtplx/graphbank.py`, ` M mtplx/models/qwen4_exp.py`, ` M mtplx/server/openai.py`, ` M mtplx/server/request_policy.py` (4 arquivos modificados). | 0 |
+| compare_logits_activations | `cd ~/Projetos/llm-homelab && python3 docs/tasks/TASK-000-artifacts/compare_logits_activations.py --test` | `Running synthetic unit tests...` 9 checks ✓ (`kl_divergence`, `top1_agreement`, `topk_agreement`, `relative_error_per_model_block`, `compare_logits_full`, `compare_logits_only`, `activation_key_parsing`, `mlx_bf16_support`, `torch_compatibility`) + `✅ All tests passed!` | 0 |
+| compare_greedy_decode | `cd ~/Projetos/llm-homelab && python3 docs/tasks/TASK-000-artifacts/compare_greedy_decode.py --test` | 8 checks ✓ (`bf16_ulp`, `greedy_decode_with_ties`, `autoregressive_greedy_decode`, `compare_autoregressive_sequences`, `compare_with_ties`, `divergence_analysis_autoregressive`, `compare_greedy_decode_autoregressive`, `mlx_compatibility`) + `✅ All tests passed!` | 0 |
+| golden_tests_task000_7_12 (smoke) | `cd ~/Projetos/llm-homelab && PYTHONPATH=~/Projetos/mtplx ~/Projetos/mtplx/.venv/bin/python docs/tasks/TASK-000-artifacts/golden_tests_task000_7_12.py --test` | 18 linhas `✓` (2 item 7 + 3 item 8 + 2 item 9 + 4 item 10 + 4 item 11 + 3 item 12) + `ALL SMOKE TESTS PASSED!` + lembrete explícito "SMOKE TESTS only / Golden parity NOT verified / Items 9-12 BLOCKED for golden parity". | 0 |
+| mtplx working tree (evidência) | `git -C ~/Projetos/mtplx status --short` | ` M mtplx/graphbank.py`, ` M mtplx/models/qwen4_exp.py`, ` M mtplx/server/openai.py`, ` M mtplx/server/request_policy.py` (4 arquivos modificados). | 0 |
 
 Observação: o smoke 7-12 passou no working tree sujo do mtplx (4 arquivos modificados listados acima). O VALIDATION_REPORT afirma também 18/18 em extração limpa de `3e6782b2`; não reproduzi a extração limpa (não pedido; exigiria copiar/arquivar código mtplx), mas o resultado observado aqui é consistente com o comportamento de smoke e o script declara explicitamente os limites (sem paridade golden).
 
@@ -131,7 +131,7 @@ Observação: o smoke 7-12 passou no working tree sujo do mtplx (4 arquivos modi
 
 Comando:
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab && python3 spike/phase_minus_1/validate_results.py
+cd ~/Projetos/llm-homelab && python3 spike/phase_minus_1/validate_results.py
 ```
 
 Saída:

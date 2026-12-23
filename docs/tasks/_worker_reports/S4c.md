@@ -59,7 +59,7 @@ A causa é a descontinuidade do top-8: pequenas derivas de `moe_in` empatam/inve
 ### Unitários do modelo
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine
+cd ~/Projetos/llm-homelab/engine
 cargo test --release -p model --lib
 ```
 
@@ -89,7 +89,7 @@ test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 ### Workspace sem `--ignored`
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine
+cd ~/Projetos/llm-homelab/engine
 cargo test --workspace
 ```
 

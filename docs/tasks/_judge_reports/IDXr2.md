@@ -5,7 +5,7 @@
 
 - Juiz: MiniMax M3.1 Flash. Revisão somente leitura; não usei GPU, `cargo`, Ollama ou modelos locais.
 - Comparei as tags com o comando exigido:
-  `git -C /Users/shibuka/Projetos/llm-homelab diff judge-IDXr judge-IDXr2 -- engine docs/tasks/_worker_specs/TIDX-COMMON.md`.
+  `git -C ~/Projetos/llm-homelab diff judge-IDXr judge-IDXr2 -- engine docs/tasks/_worker_specs/TIDX-COMMON.md`.
 - Tags examinadas: `judge-IDXr` = `9496a462f500a4f03d23ba30eb6a4b4a3ecc6942`; `judge-IDXr2` = `b103266d5346d4a94386acd2a0d9052fc6906d71`.
 - Espelhei os quatro arquivos do diff em `engine/`/`TIDX-COMMON.md` entre `/tmp/tidx-judge-r2` e `judge-IDXr2`: todos coincidem byte a byte. Também confirmei que a cópia contém o `bench_V15.json` final da tag.
 - Brutos examinados em `/tmp/idxr2/`; spec: `docs/tasks/_worker_specs/IDXr2.md`; relatório: `docs/tasks/_worker_reports/IDXr2.md`.

@@ -6,7 +6,7 @@ Auditoria somente leitura, com recomputação leve em Python; não usei GPU nem 
 
 ## 1. Nenhuma mudança de código — PASS
 
-- `git -C /Users/shibuka/Projetos/llm-homelab diff --stat judge-ARQ2 judge-ARQ5 -- engine` produziu saída vazia.
+- `git -C ~/Projetos/llm-homelab diff --stat judge-ARQ2 judge-ARQ5 -- engine` produziu saída vazia.
 - `git diff --exit-code judge-ARQ2 judge-ARQ5 -- engine/Cargo.toml` retornou 0.
 - Portanto, `engine/Cargo.toml` e todo o restante de `engine/` estão inalterados entre as duas referências. A conclusão do relatório de manter o perfil corrente é coerente com a árvore versionada.
 

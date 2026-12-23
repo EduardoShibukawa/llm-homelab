@@ -2,7 +2,7 @@
 
 **Modelo juiz: opencode/mimo-v2.6-flash-free**
 
-Raiz: `/Users/shibuka/Projetos/llm-homelab`
+Raiz: `~/Projetos/llm-homelab`
 Leidos: plano (`docs/reviews/2026-12-10-juiz-j1-plano-fatias-mvp.md`, convenções §linhas 97-107, seção S4b linhas 344-365, tabela §3 linha S4b), spec (`docs/tasks/_worker_specs/S4b.md` + `COMMON.md`), relatório do worker (`docs/tasks/_worker_reports/S4b.md`), código (`qsa.rs`, `kvcache.rs`, `tests/parity_s4b_qsa.rs`), `compare_S4b.json` e a referência MTPLX (`/tmp/mtplx-clean-v2/mtplx`).
 
 ## Comandos rodados (pelo juiz) e saídas
@@ -10,7 +10,7 @@ Leidos: plano (`docs/reviews/2026-12-10-juiz-j1-plano-fatias-mvp.md`, convençõ
 ### 1. Gate de paridade (falha)
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine
+cd ~/Projetos/llm-homelab/engine
 lockf -k /tmp/llmh-pack.lock cargo test --release -p model --test parity_s4b_qsa -- --ignored --nocapture
 ```
 
@@ -28,7 +28,7 @@ error: test failed, to rerun pass `-p model --test parity_s4b_qsa`
 ### 2. Workspace
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine
+cd ~/Projetos/llm-homelab/engine
 cargo test --workspace
 ```
 
@@ -83,7 +83,7 @@ python3 -c "import json; r=json.load(open('docs/tasks/TASK-002-artifacts/dumps/v
 - **f32 de peso >64 MB?** Não. Dequant é por linha (`QLinear::forward`); os maiores vetores f32 do QSA são ativações (`q/gate/attended`, `qsa.rs:153-154,189`) e normas de 256 elems (`:55-56`).
 - **+1 em norms?** Não. `rms_norm_in_place` usa o peso do pack como está (`qsa.rs:267`) — correto, o pack já foi sanitizado no E5 (convenção §3 linha "Todas").
 - **Arquivos fora da lista editável?** Não detectado. Janela da S4b (03:23–05:19): só `engine/crates/model/src/qsa.rs`, `src/kvcache.rs`, `tests/parity_s4b_qsa.rs`, o relatório e o JSON. Fundação (`lib.rs` 00:01, `qlinear.rs` 23:57, `precision.rs` 23:55, `real_forward.rs` 22:27, `Cargo.toml` 00:01, `harness_io/*` ≤00:24) intocada; demais arquivos recentes pertencem a outras fatias (S3a/S3b/S3c/S4a/S6b).
-- **`cargo clean` / toques proibidos?** Nenhum indício; `/Users/shibuka/Projetos/mtplx` intocado (só leitura da referência limpa em `/tmp/mtplx-clean-v2`).
+- **`cargo clean` / toques proibidos?** Nenhum indício; `~/Projetos/mtplx` intocado (só leitura da referência limpa em `/tmp/mtplx-clean-v2`).
 
 ## Fidelidade à referência MTPLX (tabela §3, linha S4b)
 

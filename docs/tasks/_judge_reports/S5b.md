@@ -17,7 +17,7 @@ medições abaixo). `cargo clean` não foi rodado; git usado só para leitura.
 ### 1.1 Gate oficial 1 — paridade S5b
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine
+cd ~/Projetos/llm-homelab/engine
 lockf -k /tmp/llmh-pack.lock /usr/bin/time -l cargo test --release -p model --test parity_s5b_decode -- --ignored --nocapture
 ```
 
@@ -40,7 +40,7 @@ logits candidatos distintos dos de referência (ex.: passo 0 candidato 25.125 vs
 ### 1.2 Gate oficial 2 — CLI
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine
+cd ~/Projetos/llm-homelab/engine
 PACK="$HOME/.mtplx/models/Youssofal--Qwen4-35B-A3B-MTPLX-Bare-Speed"
 lockf -k /tmp/llmh-pack.lock cargo run --release -p model --bin generate_cli -- \
   --pack "$PACK" --dump-ids "$HOME/.cache/llm-homelab/dumps/v2/P3/ids.npy" --n 32 --greedy

@@ -2,7 +2,7 @@
 """Capture teacher-forced reference dumps from MTPLX (clean 3e6782b2).
 
 USO (offline, 1 processo de modelo por vez, GPU série):
-  PYTHONPATH=/tmp/mtplx-clean /Users/shibuka/Projetos/mtplx/.venv/bin/python \
+  PYTHONPATH=/tmp/mtplx-clean ~/Projetos/mtplx/.venv/bin/python \
     docs/tasks/TASK-002-artifacts/capture_reference.py \
     --pack ~/.mtplx/models/Youssofal--Qwen4-35B-A3B-MTPLX-Bare-Speed \
     --prompt "Hello" --out docs/tasks/TASK-002-artifacts/dumps
@@ -30,7 +30,7 @@ def main():
     ap.add_argument('--pack', required=True)
     ap.add_argument('--out', required=True)
     ap.add_argument('--prompt', default='Hello')
-    ap.add_argument('--mtplx-repo', default='/Users/shibuka/Projetos/mtplx')
+    ap.add_argument('--mtplx-repo', default='~/Projetos/mtplx')
     ap.add_argument('--max-tokens', type=int, default=0, help='0 = prefill/logits only')
     args=ap.parse_args()
     pack=Path(args.pack).expanduser().resolve()

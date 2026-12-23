@@ -3,7 +3,7 @@
 **Modelo juiz: nvidia/minimaxai/minimax-m3.1-flash**
 
 Data: 2026-12-12  
-Raiz: `/Users/shibuka/Projetos/llm-homelab`  
+Raiz: `~/Projetos/llm-homelab`  
 Autoridades lidas: `docs/tasks/_judge_specs/COMMON.md`, `docs/reviews/2026-12-12-plano-v1-fatias.md` (§2, V0b e §4), `docs/reviews/2026-12-12-juiz-plano-v1.md` (P1/P2/P4), `docs/tasks/_worker_specs/{V0b,COMMON}.md`, `docs/tasks/_worker_reports/V0b.md`, `docs/tasks/_judge_reports/V0b.attempt2.prev.md` e as Emendas E1/E2.
 
 ## 1. Resumo
@@ -37,7 +37,7 @@ Não havia modelo local carregado; a máquina estava na tomada.
 ### 2.2 Workspace
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine
+cd ~/Projetos/llm-homelab/engine
 cargo test --workspace
 ```
 
@@ -73,7 +73,7 @@ O único `ignored` do crate `gpu` é `v0_infra_gate`, o gate real que exige pack
 ### 2.3 Gate real da V0b, com pack/GPU sob lock
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine
+cd ~/Projetos/llm-homelab/engine
 export LLMH_PACK="$HOME/.cache/llm-homelab/pack-aligned" \
        LLMH_DUMPS="$HOME/.cache/llm-homelab/dumps/v2"
 lockf -k /tmp/llmh-pack.lock cargo test --release -p gpu \
@@ -113,7 +113,7 @@ determinismo: A vs B (buffers distintos) = 0 diferenças, A vs C (mesmo buffer) 
 ### 2.4 Ratchet
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab
+cd ~/Projetos/llm-homelab
 python3 docs/tasks/_runner/ratchet.py check
 ```
 
@@ -132,7 +132,7 @@ RATCHET OK
 - `git diff --name-status pre-V0b` e `git diff --stat pre-V0b` foram inspecionados em modo leitura.
 - As mudanças de código atribuíveis à rodada de correção da V0b ficam em `engine/crates/backend/src/{lib,nocopy}.rs`, `engine/crates/gpu/src/{lib,pack}.rs` e `engine/crates/gpu/tests/v0_infra.rs`, todos na lista editável da V0b; os três artefatos e o relatório do worker também foram atualizados.
 - As mudanças em `engine/crates/model/**`, `capture_mtp/**`, `compare_S3b/S5a/S5b/S9.json` e as três métricas S9 em `docs/benchmarks/ratchet.json` pertencem às fatias paralelas S9/V13a, conforme o escopo dos planos. A V0b não editou `docs/benchmarks/ratchet.json`.
-- Não houve commit/reset/checkout/stash/rebase/clean, `cargo clean` ou escrita em `/Users/shibuka/Projetos/mtplx`.
+- Não houve commit/reset/checkout/stash/rebase/clean, `cargo clean` ou escrita em `~/Projetos/mtplx`.
 
 ## 3. Critérios e aceite, medidos pelo juiz
 

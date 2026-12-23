@@ -14,10 +14,10 @@ from pathlib import Path
 
 import numpy as np
 
-CAPTURE = Path("/Users/shibuka/Projetos/llm-homelab/docs/tasks/TASK-002-artifacts")
+CAPTURE = Path("~/Projetos/llm-homelab/docs/tasks/TASK-002-artifacts")
 CLEAN_DIR = Path("/tmp/mtplx-clean-v2")
 PACK = Path(os.path.expanduser("~/.mtplx/models/Youssofal--Qwen4-35B-A3B-MTPLX-Bare-Speed"))
-OUT = Path("/private/tmp/claude-501/-Users-shibuka-Projetos-llm-homelab/0c176275-fbc1-4d93-aa08-958655c009e5/scratchpad/ref-p1")
+OUT = Path("/private/tmp/<session>/0c176275-fbc1-4d93-aa08-958655c009e5/scratchpad/ref-p1")
 
 sys.argv = [sys.argv[0]]
 sys.path.insert(0, str(CAPTURE))

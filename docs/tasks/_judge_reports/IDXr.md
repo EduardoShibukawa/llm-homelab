@@ -2,7 +2,7 @@
 
 - `engine/crates/gpu/src/prefill.rs:166-168` define `on_env`: só aceita `1`, `on` ou `true` após `trim()`. Assim, `LLMH_IDXR_MOE_BF16` (`prefill.rs:173-174`) e `LLMH_IDXR_CHUNK` (`prefill.rs:239-240`) não ativam por mera presença nem por `0`. `LLMH_IDXR_GDN_SCAN` (`prefill.rs:176-185`) só ativa com `1/on/true/l16/l8/l4`; qualquer outro valor, inclusive `0` e ausência, deixa o bit desligado.
 - Com as flags desligadas, `prefill_chunk()` (`prefill.rs:120-131`) cai em `PREFILL_CHUNK = 1024` (`prefill.rs:112`), igual ao base `judge-IDXv2` (`prefill.rs:113-121` da tag base). No GDN, o ramo IDXr é falso e o `else if idxn::on(idxn::SCAN)` mantém `KERNEL_IDXN_GDN_SCAN` (`prefill.rs:1467-1505`). No MoE, `bf16` é falso e o código chama os mesmos `idxn_gather_qmm_rhs_dual_v1` / `idxn_gather_qmm_rhs_v1` e `moe_combine_key()` da base (`prefill.rs:2000-2067,2086-2090`).
-- `git -C /Users/shibuka/Projetos/llm-homelab diff --stat judge-IDXv2 judge-IDXr -- engine/crates/gpu/src` retornou somente `metal_engine.rs` e `prefill.rs`. O diff de `metal_engine.rs` tem um único hunk em `1471-1481`: a linha de trace `V17 ...` ganhou `footprint`/`peak`; não há alteração de caminho computacional.
+- `git -C ~/Projetos/llm-homelab diff --stat judge-IDXv2 judge-IDXr -- engine/crates/gpu/src` retornou somente `metal_engine.rs` e `prefill.rs`. O diff de `metal_engine.rs` tem um único hunk em `1471-1481`: a linha de trace `V17 ...` ganhou `footprint`/`peak`; não há alteração de caminho computacional.
 - Não reproduzi a bateria na GPU (restrição do juiz); a conclusão de off-path é por inspeção do diff e corroborada pelos hashes off medidos no item 6.
 
 ## 2. Paridade bit a bit das alavancas 1 e 2 — OK

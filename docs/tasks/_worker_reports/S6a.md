@@ -24,7 +24,7 @@ Nenhum outro arquivo foi editado. Não houve acesso ao pack nem carga de MLX, po
 Comando:
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine
+cd ~/Projetos/llm-homelab/engine
 cargo test --release -p model --test sampler
 ```
 
@@ -75,7 +75,7 @@ Assim, χ² = **4,708636 < 18,475**, atendendo **p > 0,01** com 7 graus de liber
 Comando:
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine
+cd ~/Projetos/llm-homelab/engine
 cargo test --workspace
 ```
 

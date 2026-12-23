@@ -2,7 +2,7 @@
 
 ## Escopo / ausência de mudança do motor
 
-- `git -C /Users/shibuka/Projetos/llm-homelab diff --stat judge-IDXp judge-IDXq -- engine/crates/gpu/src engine/crates/backend` retornou **vazio**, como exigido.
+- `git -C ~/Projetos/llm-homelab diff --stat judge-IDXp judge-IDXq -- engine/crates/gpu/src engine/crates/backend` retornou **vazio**, como exigido.
 - Conferi os 34 arquivos versionados sob `engine/crates/gpu/src` e `engine/crates/backend` na tag `judge-IDXq` contra a cópia `/tmp/tidx-judge-q`: **0 divergências de blob**. A cópia auditada contém o código da tag.
 - Na tag, `LLMH_IDXP_PREFILL_PIPE` continua opt-in/default off (`engine/crates/gpu/src/metal_engine.rs:249-254`), coerente com a proposta (não implementação) do relatório.
 
@@ -46,7 +46,7 @@
 - **MÉDIO — o perfil não é estritamente apples-to-apples:** os clocks brutos diferem (~1306 MHz no nosso perfil contra ~1364 MHz no MTPLX) e a correção 6,0/6,54 é uma hipótese. As porcentagens 57/35/8 reproduzem matematicamente a tabela publicada, mas a causalidade por componente deve ser tratada como aproximada.
 - **BAIXO — memória:** o mesmo método e a mesma fase tornam os três números reproduzíveis, porém a associação causal com o tamanho do chunk é suspeita (peak footprint do processo, buffers no-copy, apenas um lançamento para 4096). O doc já exige conferência antes de uso.
 - **BAIXO — consistência textual:** o relatório corrige corretamente 16+7, enquanto `idxq_sparse.rs` ainda fala em 23; o resumo de ULP também não explicita que 9 ULP pertence ao 4096.
-- **INFORMATIVO — integridade da fatia:** não há mudança de código do motor entre `judge-IDXp` e `judge-IDXq`; a cópia confere com a tag. O checkout compartilhado em `/Users/shibuka/Projetos/llm-homelab` tinha, no momento da auditoria, uma alteração **não commitada e posterior à tag** em `metal_engine.rs` para tornar PIPE default-on; ela está fora da cópia/tag auditada e não foi atribuída a esta fatia.
+- **INFORMATIVO — integridade da fatia:** não há mudança de código do motor entre `judge-IDXp` e `judge-IDXq`; a cópia confere com a tag. O checkout compartilhado em `~/Projetos/llm-homelab` tinha, no momento da auditoria, uma alteração **não commitada e posterior à tag** em `metal_engine.rs` para tornar PIPE default-on; ela está fora da cópia/tag auditada e não foi atribuída a esta fatia.
 
 ## Conclusão
 
@@ -73,7 +73,7 @@ Reauditoria restrita aos achados reprovadores, sem GPU e sem `cargo`.
 
 ## 3. Ausência de mudança do motor — CONFERE
 
-- `git -C /Users/shibuka/Projetos/llm-homelab diff --stat judge-IDXq judge-IDXq2 -- engine/crates/gpu/src engine/crates/backend` retornou vazio (exit 0, 0 bytes).
+- `git -C ~/Projetos/llm-homelab diff --stat judge-IDXq judge-IDXq2 -- engine/crates/gpu/src engine/crates/backend` retornou vazio (exit 0, 0 bytes).
 - Os arquivos auditados na cópia `/tmp/tidx-judge-q2` são byte a byte iguais aos da tag `judge-IDXq2`.
 
 ## Achados restantes (ressalvas, não reprovadores)

@@ -7,7 +7,7 @@ updated: 2026-12-10
 
 # Validação final (judge) — Spike Fase −1 e TASK-000, r5
 
-Auditoria independente. Não editei código nem artefatos. Rodei os comandos de verificação, li o código-fonte e conferi os números contra os JSONs, contra o `config.json` do pack (conforme registrado no inventário) e contra o MTPLX em `/Users/shibuka/Projetos/mtplx`, commit `3e6782b2` (é o HEAD atual; extraí os arquivos com `git show 3e6782b2:<path>`).
+Auditoria independente. Não editei código nem artefatos. Rodei os comandos de verificação, li o código-fonte e conferi os números contra os JSONs, contra o `config.json` do pack (conforme registrado no inventário) e contra o MTPLX em `~/Projetos/mtplx`, commit `3e6782b2` (é o HEAD atual; extraí os arquivos com `git show 3e6782b2:<path>`).
 
 ## Veredito geral
 
@@ -224,7 +224,7 @@ Achado lateral: `MTPLX_QSA_GATHER_MIN_CONTEXT` cita `qwen4_exp.py:2014`, mas em 
 |---|---|---|
 | Claim falso "pre-existing bug in MTPLX" (`take_boundary_captures`) | Removido. O código e os prints dizem "by design … intersection empty (synthetic setup)". Confere com `qwen4_exp.py:2976-2984` em `3e6782b2` (`complete` exige `gdn` e, se `slots > 2`, `ple`; interseção entre entradas) | **PASS** |
 | `PYTHONPATH` documentado | A docstring (linhas 26-27) e o VALIDATION_REPORT:30 documentam. A linha "Run:" (29) **não** inclui o prefixo `PYTHONPATH=` e o `TASK-000-harness.md` não menciona | **PASS c/ ressalva** |
-| Execução | Sem PYTHONPATH: **exit 1**, `ModuleNotFoundError: No module named 'mtplx'` (item 8). Com `PYTHONPATH=/Users/shibuka/Projetos/MTPLX`: **exit 0**, 18 ✓, "ALL SMOKE TESTS PASSED! … Golden parity (items 7-12) is NOT verified. Items 9-12 are BLOCKED" | **PASS (smoke)** |
+| Execução | Sem PYTHONPATH: **exit 1**, `ModuleNotFoundError: No module named 'mtplx'` (item 8). Com `PYTHONPATH=~/Projetos/MTPLX`: **exit 0**, 18 ✓, "ALL SMOKE TESTS PASSED! … Golden parity (items 7-12) is NOT verified. Items 9-12 are BLOCKED" | **PASS (smoke)** |
 | Paridade real | Os itens 7–8 usam MockTokenizer (o tiktoken e o encoder do pack não são testados). Os itens 9–12 rodam com pesos aleatórios e sem `array_equal`/`allclose` contra referência | **BLOQUEADO** (honestamente declarado) |
 
 **VALIDATION_REPORT.md: inconsistências que ainda existem**

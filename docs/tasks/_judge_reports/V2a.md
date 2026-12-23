@@ -3,7 +3,7 @@
 **Modelo juiz: nvidia/minimaxai/minimax-m3.1-flash**
 
 Data do julgamento: 2026-12-12  
-Raiz: `/Users/shibuka/Projetos/llm-homelab`  
+Raiz: `~/Projetos/llm-homelab`  
 Plano: `docs/reviews/2026-12-12-plano-v1-fatias.md` §2, §3 (`### V2a`) e §4  
 Correção do plano: `docs/reviews/2026-12-12-juiz-plano-v1.md`  
 Especificação do worker: `docs/tasks/_worker_specs/V2a.md` e `docs/tasks/_worker_specs/COMMON.md`
@@ -42,7 +42,7 @@ O gate `cargo test --workspace` completo não fechou por uma falha de compilaç�
 ### 3.1 Workspace
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine
+cd ~/Projetos/llm-homelab/engine
 cargo test --workspace
 ```
 
@@ -59,7 +59,7 @@ Atribuição: `engine/crates/gpu/tests/v8a_qmv_wide.rs` pertence à V8a e está 
 Para separar a falha alheia, rodei:
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine
+cd ~/Projetos/llm-homelab/engine
 cargo test --workspace --exclude gpu
 ```
 
@@ -77,7 +77,7 @@ O `model` finished com `56 passed; 0 failed`, e os demais crates fora do `gpu` t
 Para o crate `gpu` em que a V2a reside, rodei os testes unitários específicos e o binário da V2a:
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine
+cd ~/Projetos/llm-homelab/engine
 export LLMH_PACK="$HOME/.cache/llm-homelab/pack-aligned" \
        LLMH_DUMPS="$HOME/.cache/llm-homelab/dumps/v2"
 lockf -k /tmp/llmh-pack.lock \
@@ -97,7 +97,7 @@ A execução ampla de `cargo test --release -p gpu --lib` teve **48 passed e 1 f
 ### 3.2 Gate sintético, sem pack real e não ignorado
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine
+cd ~/Projetos/llm-homelab/engine
 export LLMH_PACK="$HOME/.cache/llm-homelab/pack-aligned" \
        LLMH_DUMPS="$HOME/.cache/llm-homelab/dumps/v2"
 lockf -k /tmp/llmh-pack.lock \
@@ -117,7 +117,7 @@ O único ignorado é o gate que exige o pack real; o teste sintético acima pass
 ### 3.3 Gate oficial da V2a
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine
+cd ~/Projetos/llm-homelab/engine
 export LLMH_PACK="$HOME/.cache/llm-homelab/pack-aligned" \
        LLMH_DUMPS="$HOME/.cache/llm-homelab/dumps/v2"
 lockf -k /tmp/llmh-pack.lock \
@@ -158,7 +158,7 @@ mismatch_frac=0.000e0 ulp=0 rel_l2=0.000e0 pass=true
 ### 3.4 Ratchet e artefatos
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab
+cd ~/Projetos/llm-homelab
 python3 docs/tasks/_runner/ratchet.py check
 ```
 

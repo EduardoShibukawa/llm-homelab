@@ -17,7 +17,7 @@ Data: 2026-12-12 · Escopo: fatia V5a do plano V1 (`docs/reviews/2026-12-12-plan
 
 ```bash
 # gate da fatia (template §2 do plano), na tomada, ociosa, sob lock
-cd /Users/shibuka/Projetos/llm-homelab/engine
+cd ~/Projetos/llm-homelab/engine
 export LLMH_PACK=$HOME/.cache/llm-homelab/pack-aligned LLMH_DUMPS=$HOME/.cache/llm-homelab/dumps/v2
 lockf -k /tmp/llmh-pack.lock cargo test --release -p gpu --test v5a_gdn_pre -- --ignored --nocapture
 ```
@@ -58,7 +58,7 @@ Piores valores medidos por caso (bench_V5a.json regenerado pelo meu run, byte-id
 Métricas do bench: `V5a.comparisons=3476`, `V5a.elements_compared=16380160`, `V5a.real_chained_steps=312`, `V5a.worst_mismatch_frac=0`, `V5a.max_ulp_bf16=0`, `V5a.determinism_bit_identical=true`. `ratchet_pending/V5a.json` = `{"metrics": []}` — consistente com o plano ("Ratchet novas: nenhuma").
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine && cargo test --workspace      # gate do plano
+cd ~/Projetos/llm-homelab/engine && cargo test --workspace      # gate do plano
 cd .. && python3 docs/tasks/_runner/ratchet.py check                        # gate do plano
 ```
 

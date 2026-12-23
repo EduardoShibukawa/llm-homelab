@@ -1,7 +1,7 @@
 # Handoff — MVP-α do engine Rust Qwen4 CONCLUÍDO
 
 Data: 2026-12-12 (09:05)
-Repo: `/Users/shibuka/Projetos/llm-homelab` — **git local** (allowlist `engine/`, `docs/`; commits por fatia aprovada).
+Repo: `~/Projetos/llm-homelab` — **git local** (allowlist `engine/`, `docs/`; commits por fatia aprovada).
 Substitui como estado atual: `docs/handoffs/2026-12-10-mvp-engine-qwen4.md`.
 
 ## Resumo

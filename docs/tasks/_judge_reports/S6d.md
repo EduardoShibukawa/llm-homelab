@@ -3,7 +3,7 @@
 **Modelo juiz: nvidia/stepfun-ai/step-5-preview**
 Data: 2026-12-11
 Fatia: S6d — `engine/crates/server` (motor real na API)
-Raiz: `/Users/shibuka/Projetos/llm-homelab`
+Raiz: `~/Projetos/llm-homelab`
 **Veredito: PASS** (com 5 recomendações de severidade baixa/informativa, seção 5)
 
 ## 0. Fontes lidas
@@ -15,7 +15,7 @@ Raiz: `/Users/shibuka/Projetos/llm-homelab`
 5. Contratos lidos sem alterar: `engine/crates/server/src/{lib.rs,engine_thread.rs,detok.rs,thinking.rs}`, `engine/crates/model/src/{model40.rs,sampler.rs,engine_api.rs}`, `engine/crates/tokenizer/src/chat.rs`, e os relatórios/juízos de S5b e S6b/S6c dos quais a fatia depende.
 6. Referência independente usada por mim (não pelo worker): o encoder Python **do próprio pack** (`$PACK/encoding_qwen4.py::Qwen4ChatEncoder`) e o binário Rust `model/src/bin/generate_cli.rs` (caminho de greedy distinto do servidor e do teste do worker).
 
-Nenhum arquivo foi editado além deste relatório. Nada foi escrito no pack, em `$LLMH_DUMPS` ou em `/Users/shibuka/Projetos/mtplx`. Git usado só para leitura (`git diff --name-status pre-S6d`, `git status`, mtimes). Sem `cargo clean`. Nenhum Ollama/llama-server/`local.mtplx.qwen4` iniciado.
+Nenhum arquivo foi editado além deste relatório. Nada foi escrito no pack, em `$LLMH_DUMPS` ou em `~/Projetos/mtplx`. Git usado só para leitura (`git diff --name-status pre-S6d`, `git status`, mtimes). Sem `cargo clean`. Nenhum Ollama/llama-server/`local.mtplx.qwen4` iniciado.
 
 ## 1. Comandos rodados pelo juiz (saídas colhidas por mim)
 
@@ -24,7 +24,7 @@ Ambiente: lock `/tmp/llmh-pack.lock` livre no início; todos os comandos que toc
 ### 1.1 Gate oficial S6d (o comando exato do plano)
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine
+cd ~/Projetos/llm-homelab/engine
 lockf -k /tmp/llmh-pack.lock /usr/bin/time -l cargo test --release -p server \
   --test api_real -- --ignored --nocapture
 ```

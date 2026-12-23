@@ -9,7 +9,7 @@ Auditoria somente leitura da cópia `/tmp/tidx-judge-v2` (tag `judge-IDXv2`), do
 Comando verificado:
 
 ```text
-git -C /Users/shibuka/Projetos/llm-homelab diff judge-IDXv judge-IDXv2 -- engine/crates/gpu/src
+git -C ~/Projetos/llm-homelab diff judge-IDXv judge-IDXv2 -- engine/crates/gpu/src
 ```
 
 Esse diff toca somente dois arquivos:

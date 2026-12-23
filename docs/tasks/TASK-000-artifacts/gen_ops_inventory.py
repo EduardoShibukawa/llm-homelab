@@ -12,11 +12,11 @@ import subprocess
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
-MTPLX_REPO = Path("/Users/shibuka/Projetos/mtplx")
+MTPLX_REPO = Path("~/Projetos/mtplx")
 MTPLX_COMMIT = "3e6782b2"
 SRC_REL = "mtplx/models/qwen4_exp.py"
 OPENAI_REL = "mtplx/server/openai.py"
-PACK_DIR = Path("/Users/shibuka/.mtplx/models/Youssofal--Qwen4-35B-A3B-MTPLX-Bare-Speed")
+PACK_DIR = Path("~/.mtplx/models/Youssofal--Qwen4-35B-A3B-MTPLX-Bare-Speed")
 CONFIG_FILE = PACK_DIR / "config.json"
 
 
@@ -1448,7 +1448,7 @@ def main():
     all_entries = ops + flags + thresholds
     
     # Write JSON
-    output_dir = Path("/Users/shibuka/Projetos/llm-homelab/docs/tasks/TASK-000-artifacts")
+    output_dir = Path("~/Projetos/llm-homelab/docs/tasks/TASK-000-artifacts")
     output_dir.mkdir(parents=True, exist_ok=True)
     
     data = {

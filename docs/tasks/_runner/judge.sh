@@ -3,7 +3,7 @@
 # Pool: MiniMax + Nemotron (nvidia) + DeepSeek (opencode-go).
 # Judge must be of a different family than the worker: drop any candidate whose vendor matches the worker's.
 SLICE=$1
-ROOT=/Users/shibuka/Projetos/llm-homelab
+ROOT=~/Projetos/llm-homelab
 cd $ROOT
 REP=$ROOT/docs/tasks/_judge_reports/$SLICE.md
 WM=$(head -1 $(ls -t $ROOT/docs/tasks/_logs/$SLICE-worker-*.log 2>/dev/null | head -1) 2>/dev/null | sed -n 's/.*model=\([^ ]*\).*/\1/p')

@@ -2,7 +2,7 @@
 
 **Modelo juiz: opencode/mimo-v2.6-flash-free**
 
-Raiz: `/Users/shibuka/Projetos/llm-homelab`
+Raiz: `~/Projetos/llm-homelab`
 Lidos: plano (`docs/reviews/2026-12-10-juiz-j1-plano-fatias-mvp.md`, convenções §linhas 97-107, seção "### S4b" linhas 344-365, tabela §3 linha S4b), specs (`docs/tasks/_worker_specs/S4b.md` + `COMMON.md`), relatório do worker (`docs/tasks/_worker_reports/S4b.md`), veredito anterior (`docs/tasks/_judge_reports/S4b.attempt1.prev.md`), código (`engine/crates/model/src/{qsa.rs,kvcache.rs}`, `tests/parity_s4b_qsa.rs`), `compare_S4b.json`, logs `docs/tasks/_logs/S4b-worker-*.log` e a referência MTPLX (`/tmp/mtplx-clean-v2/mtplx`, MLX 0.32.2 no venv).
 
 ---
@@ -12,7 +12,7 @@ Lidos: plano (`docs/reviews/2026-12-10-juiz-j1-plano-fatias-mvp.md`, convençõe
 ### 1.1 Gate de paridade (pack + `--release` + lock)
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine
+cd ~/Projetos/llm-homelab/engine
 lockf -k /tmp/llmh-pack.lock cargo test --release -p model --test parity_s4b_qsa -- --ignored --nocapture
 ```
 
@@ -33,7 +33,7 @@ test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 ### 1.2 Workspace
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine && cargo test --workspace
+cd ~/Projetos/llm-homelab/engine && cargo test --workspace
 ```
 
 ```text
@@ -107,7 +107,7 @@ Piores valores medidos por mim no JSON/regenerated pelo meu gate:
 - **Usar `RealEmbedLmHead::load` / campo `bits` do manifest?** Não.
 - **Arquivos fora da lista editável?** **Não atribuída à S4b.** Varredura dos logs das três rodadas (`S4b-worker-025910/054907/063617.log`, eventos `edit`/`write`): só `engine/crates/model/src/qsa.rs`, `engine/crates/model/tests/parity_s4b_qsa.rs`, `docs/tasks/_worker_reports/S4b.md` e scripts em `/tmp`. A S4b usou `rustfmt --edition 2021 crates/model/src/qsa.rs` (arquivo único) justamente para não formatar o workspace (raciocínio registrado no log).
   - **Observação (fora do escopo da S4b):** há um toque em massa às **06:51:54** em dezenas de `.rs` de todos os crates (`qlinear.rs`, `lib.rs`, `gdn.rs`, `tokenizer/src/*`, `backend/src/*`, …) com *birth time* preservado. A evidência aponta para o **S3b**: `S3b-worker-063617.log` contém `cargo fmt -- crates/model/src/moe_block.rs …` com `message_end` em 06:51:21 (execução ~06:51:54), e nenhum log da S4b tem `cargo fmt` executado. Workspace segue verde; fica para o coordenador.
-- **`cargo clean`, git, toque em `/Users/shibuka/Projetos/mtplx`?** Nenhum. Só leitura da referência limpa em `/tmp/mtplx-clean-v2` e dos headers/fonte do MLX (venv e `spike/…/mlx-src`, todos leitura).
+- **`cargo clean`, git, toque em `~/Projetos/mtplx`?** Nenhum. Só leitura da referência limpa em `/tmp/mtplx-clean-v2` e dos headers/fonte do MLX (venv e `spike/…/mlx-src`, todos leitura).
 - **Ollama/llama-server ativo (convenção):** `pgrep` encontrou `ollama serve` (PID 88800, app de menu), mas `ollama ps` mostra **nenhum modelo carregado** — impacto de RAM desprezível. Não iniciado pela S4b; sinalizo ao coordenador.
 
 ---

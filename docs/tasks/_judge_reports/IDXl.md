@@ -19,7 +19,7 @@ O benefício de tok/s/dispersão da mitigação, porém, **não é robusto na mi
 Comando de escopo:
 
 ```sh
-git -C /Users/shibuka/Projetos/llm-homelab diff --stat judge-IDXk judge-IDXl -- engine
+git -C ~/Projetos/llm-homelab diff --stat judge-IDXk judge-IDXl -- engine
 ```
 
 Saída resumida:

@@ -26,7 +26,7 @@ kernel MSL viver dentro de um `.rs`).
 ## 2. Comandos do gate (executados na íntegra, nesta ordem)
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine
+cd ~/Projetos/llm-homelab/engine
 cargo test --workspace                          # vermelho só por arquivos de outros workers (ver §6)
 export LLMH_PACK=$HOME/.cache/llm-homelab/pack-aligned LLMH_DUMPS=$HOME/.cache/llm-homelab/dumps/v2
 lockf -k /tmp/llmh-pack.lock cargo test --release -p gpu --test v2b_moe_block -- --ignored --nocapture

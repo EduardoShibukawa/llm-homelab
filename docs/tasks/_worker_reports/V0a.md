@@ -39,7 +39,7 @@ Artefatos:
 ### 1. Geração real
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine
+cd ~/Projetos/llm-homelab/engine
 lockf -k /tmp/llmh-pack.lock cargo run --release -p loader --bin pack_align -- \
   --src "$HOME/.mtplx/models/Youssofal--Qwen4-35B-A3B-MTPLX-Bare-Speed" \
   --dst "$HOME/.cache/llm-homelab/pack-aligned"
@@ -100,7 +100,7 @@ Além dos critérios do gate, comparei programaticamente o resultado atual com `
 ### 4. Workspace
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine && cargo test --workspace
+cd ~/Projetos/llm-homelab/engine && cargo test --workspace
 ```
 
 Exit 0 na terceira tentativa, sem `--ignored`:
@@ -118,7 +118,7 @@ As duas primeiras tentativas falharam exclusivamente em `gpu/tests/v0_infra.rs`,
 ### 5. Ratchet final
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab
+cd ~/Projetos/llm-homelab
 python3 docs/tasks/_runner/ratchet.py check
 ```
 

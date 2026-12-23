@@ -2,14 +2,14 @@
 
 **Modelo juiz: opencode/deepseek-v4.1-flash-free**
 
-Fontes lidas: plano `docs/reviews/2026-12-10-juiz-j1-plano-fatias-mvp.md` (convenções ≈97-109, seção `### S3b`, linha S3b da tabela da seção 3), `docs/tasks/_worker_specs/S3b.md` + `COMMON.md`, relatório `docs/tasks/_worker_reports/S3b.md`, código `engine/crates/model/src/moe_block.rs`, `engine/crates/model/tests/parity_s3b_moe.rs`, fundação reusada (`engine/crates/model/src/{qlinear.rs,precision.rs}`), dumps `~/.cache/llm-homelab/dumps/v2/P2` + `docs/tasks/TASK-002-artifacts/dumps/v2/{CAPTURE_MANIFEST.json,compare_S3b.json}`, e a referência `/tmp/mtplx-clean-v2/mtplx/models/qwen4_exp.py` (`:1382-1475`, `:1500-1536`) + `$V/qwen3_next.py:327-353` e `$V/switch_layers.py` (`V=/Users/shibuka/Projetos/mtplx/.venv/lib/python3.13/site-packages/mlx_lm/models`).
+Fontes lidas: plano `docs/reviews/2026-12-10-juiz-j1-plano-fatias-mvp.md` (convenções ≈97-109, seção `### S3b`, linha S3b da tabela da seção 3), `docs/tasks/_worker_specs/S3b.md` + `COMMON.md`, relatório `docs/tasks/_worker_reports/S3b.md`, código `engine/crates/model/src/moe_block.rs`, `engine/crates/model/tests/parity_s3b_moe.rs`, fundação reusada (`engine/crates/model/src/{qlinear.rs,precision.rs}`), dumps `~/.cache/llm-homelab/dumps/v2/P2` + `docs/tasks/TASK-002-artifacts/dumps/v2/{CAPTURE_MANIFEST.json,compare_S3b.json}`, e a referência `/tmp/mtplx-clean-v2/mtplx/models/qwen4_exp.py` (`:1382-1475`, `:1500-1536`) + `$V/qwen3_next.py:327-353` e `$V/switch_layers.py` (`V=~/Projetos/mtplx/.venv/lib/python3.13/site-packages/mlx_lm/models`).
 
 ## 1. Comandos de gate rodados por mim (e saídas)
 
 ### 1.1 Gate da fatia — **FALHOU**
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine
+cd ~/Projetos/llm-homelab/engine
 lockf -k /tmp/llmh-pack.lock cargo test --release -p model --test parity_s3b_moe -- --ignored --nocapture
 ```
 

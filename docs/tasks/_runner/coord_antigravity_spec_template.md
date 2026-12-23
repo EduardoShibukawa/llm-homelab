@@ -1,4 +1,4 @@
-Você é o worker da fatia **<F>** do engine Rust Qwen4. Repo /Users/shibuka/Projetos/llm-homelab, workspace atual (compartilhado). Git local SÓ leitura (`git diff pre-<F>-ag`, log, show). NÃO commite, NÃO crie branch, NÃO faça push. Responda e documente em português.
+Você é o worker da fatia **<F>** do engine Rust Qwen4. Repo ~/Projetos/llm-homelab, workspace atual (compartilhado). Git local SÓ leitura (`git diff pre-<F>-ag`, log, show). NÃO commite, NÃO crie branch, NÃO faça push. Responda e documente em português.
 
 Contexto: <por que veio para você: falhas anteriores, estado parcial no workspace>.
 

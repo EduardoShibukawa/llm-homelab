@@ -3,7 +3,7 @@
 **Modelo juiz: nvidia/minimaxai/minimax-m3.1-flash**
 
 Data: 2026-12-12  
-Raiz: `/Users/shibuka/Projetos/llm-homelab`  
+Raiz: `~/Projetos/llm-homelab`  
 Autoridades lidas: `docs/tasks/_judge_specs/COMMON.md`, `docs/reviews/2026-12-12-plano-v1-fatias.md` (§2, V0b e §4), `docs/reviews/2026-12-12-juiz-plano-v1.md` (P1/P2/P4), `docs/tasks/_worker_specs/{V0b,COMMON}.md` e `docs/tasks/_worker_reports/V0b.md`.
 
 ## 1. Resumo
@@ -17,7 +17,7 @@ Por isso, apesar das medições verdes, a fatia **não pode ser aprovada**.
 ### 2.1 Workspace
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine
+cd ~/Projetos/llm-homelab/engine
 cargo test --workspace
 ```
 
@@ -50,7 +50,7 @@ O único `ignored` do crate `gpu` é o gate real explícito `v0_infra_gate`; os 
 ### 2.2 Gate real da V0b, com pack/GPU sob lock
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine
+cd ~/Projetos/llm-homelab/engine
 export LLMH_PACK="$HOME/.cache/llm-homelab/pack-aligned" \
        LLMH_DUMPS="$HOME/.cache/llm-homelab/dumps/v2"
 lockf -k /tmp/llmh-pack.lock cargo test --release -p gpu \
@@ -76,7 +76,7 @@ A máquina estava em `AC Power` (`pmset -g batt`), e `ollama ps` estava vazio an
 ### 2.3 Ratchet
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab
+cd ~/Projetos/llm-homelab
 python3 docs/tasks/_runner/ratchet.py check
 ```
 
@@ -96,7 +96,7 @@ RATCHET OK
 - `git diff --name-status pre-V0b` e `git diff --stat pre-V0b` foram inspecionados em modo leitura.
 - As mudanças atribuíveis à V0b ficam em `engine/Cargo.toml`, `engine/Cargo.lock` (derivado), `engine/crates/backend/{Cargo.toml,src/...}` e `engine/crates/gpu/**`, mais os três artefatos e o relatório da fatia. `engine/Cargo.lock` contém somente as dependências/crate derivado dessas mudanças.
 - As demais mudanças do diff (`loader/**`, artefatos/relatórios da V0a, `model/**` da V13a etc.) foram atribuídas às fatias paralelas pelo escopo do plano.
-- A referência `/tmp/mtplx-clean-v2/mtplx` foi apenas lida. Não houve escrita em `/Users/shibuka/Projetos/mtplx`, `git reset/checkout/commit/clean` ou `cargo clean`.
+- A referência `/tmp/mtplx-clean-v2/mtplx` foi apenas lida. Não houve escrita em `~/Projetos/mtplx`, `git reset/checkout/commit/clean` ou `cargo clean`.
 
 ## 3. Critérios e aceite, medidos pelo juiz
 

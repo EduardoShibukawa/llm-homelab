@@ -65,7 +65,7 @@ A regra de `GatherQMM::eval_gpu` no `quantized.cpp` do MLX 0.32.2 só escolhe `g
 Comando:
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine
+cd ~/Projetos/llm-homelab/engine
 lockf -k /tmp/llmh-pack.lock cargo test --release -p model --test parity_s3b_moe -- --ignored --nocapture
 ```
 
@@ -113,7 +113,7 @@ O F32 continua acima do limiar na camada 3, como já ocorria; o aceite exigido �
 Comando:
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine
+cd ~/Projetos/llm-homelab/engine
 cargo test --workspace
 ```
 

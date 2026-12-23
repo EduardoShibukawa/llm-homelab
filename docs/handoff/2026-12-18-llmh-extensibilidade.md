@@ -2,7 +2,7 @@
 
 ## Estado
 - Branch `main`, dirty commits locais já feitos (sem push).
-- Serve local (`llmh`) funcional em 127.0.0.1:8011 (metal, QSA 32k). MTPLX repo: `/Users/shibuka/Projetos/MTPLX`.
+- Serve local (`llmh`) funcional em 127.0.0.1:8011 (metal, QSA 32k). MTPLX repo: `~/Projetos/MTPLX`.
 - Bench justo (mesmo modelo Qwen4-35B-A3B-MTPLX-Bare-Speed):
   - 1k warm median: llmh 110.65 tok/s TTFT 0.97s; MTPLX 61.85 tok/s TTFT 0.92s.
   - 8k warm median: llmh 97.38 tok/s TTFT 7.55s; MTPLX 66.97 tok/s TTFT 7.24s. (gap TTFT 0.3s)

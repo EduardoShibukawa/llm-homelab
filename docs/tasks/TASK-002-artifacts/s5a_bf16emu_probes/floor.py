@@ -3,7 +3,7 @@ transcendentals swapped for correctly rounded ones (numpy float64 -> f32),
 and measure the drift of the logits vs the official P3 dump."""
 import os, sys
 sys.argv=[sys.argv[0]]
-sys.path.insert(0,"/Users/shibuka/Projetos/llm-homelab/docs/tasks/TASK-002-artifacts")
+sys.path.insert(0,"~/Projetos/llm-homelab/docs/tasks/TASK-002-artifacts")
 sys.path.insert(0,"/tmp/mtplx-clean-v2")
 import numpy as np
 import mlx.core as mx

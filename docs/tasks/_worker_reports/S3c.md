@@ -34,14 +34,14 @@ Auto-consistência `prefill(P2[0..16])` contra `prefill(P2[0..15]) + decode(P2[1
 ### Paridade real
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine
+cd ~/Projetos/llm-homelab/engine
 lockf -k /tmp/llmh-pack.lock cargo test --release -p model --test parity_s3c_gdn -- --ignored --nocapture
 ```
 
 Saída final relevante:
 
 ```text
-{"elapsed_seconds":0.368144417,"pass":true,"report":"/Users/shibuka/Projetos/llm-homelab/engine/crates/model/../../../docs/tasks/TASK-002-artifacts/dumps/v2/compare_S3c.json","test":"S3c"}
+{"elapsed_seconds":0.368144417,"pass":true,"report":"~/Projetos/llm-homelab/engine/crates/model/../../../docs/tasks/TASK-002-artifacts/dumps/v2/compare_S3c.json","test":"S3c"}
 test real_pack_gdn_parity_prefill_decode_and_chunking ... ok
 
 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.37s
@@ -50,7 +50,7 @@ test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 ### Workspace exigido
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine
+cd ~/Projetos/llm-homelab/engine
 cargo test --workspace
 ```
 
