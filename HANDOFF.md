@@ -1,5 +1,9 @@
 # HANDOFF — Plano Engine Qwen4-35B-A3B
 
+> **Atualização 2026-12-22 (auditoria):** este arquivo é um snapshot de 2026-12-10 a 2026-12-14 (V1, T-IDX até IDXf).
+> O trabalho seguinte (refatoração ARQ, batching M2, UI `palco`, plano `choro`) está em [`docs/handoff/`](docs/handoff/)
+> (o mais novo: `2026-12-21-choro-master-execution-plan.md`) e em `docs/specs/2026-12-21-*`.
+
 **Data:** 2026-12-10
 **Projeto:** llm-homelab (`/Users/shibuka/Projetos/llm-homelab`)
 **Status:** **V1-decode CONCLUÍDA em 2026-12-14** (gate V16a PASS; tag `v1`), ver seção "V1" abaixo; Fase −1 **DECISÃO DE LINGUAGEM FECHADA; ROTA MLX-C COMO HIPÓTESE PADRÃO** (2026-12-10), TASK-000 itens 15–16, 21–25 concluídos (1–14, 17–20 pendentes); Fase 0 bloqueada até execução dos itens pendentes da TASK-000 E validação da rota mlx-c no início da Fase 0.

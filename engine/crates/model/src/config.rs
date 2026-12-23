@@ -35,19 +35,45 @@ impl<'de> Deserialize<'de> for LayerType {
     }
 }
 
-fn default_false() -> bool { false }
-fn default_zero_usize() -> usize { 0 }
-fn default_zero_f64() -> f64 { 0.0 }
-fn default_one_usize() -> usize { 1 }
-fn default_true() -> bool { true }
-fn default_empty_usize_vec() -> Vec<usize> { Vec::new() }
-fn default_empty_layer_types() -> Vec<LayerType> { Vec::new() }
-fn default_hidden_act() -> String { "silu".to_string() }
-fn default_dtype() -> String { "bfloat16".to_string() }
-fn default_model_type() -> String { String::new() }
-fn default_rope_type() -> String { "default".to_string() }
-fn default_mamba_ssm_dtype() -> String { "float32".to_string() }
-fn default_output_gate_type() -> String { "none".to_string() }
+fn default_false() -> bool {
+    false
+}
+fn default_zero_usize() -> usize {
+    0
+}
+fn default_zero_f64() -> f64 {
+    0.0
+}
+fn default_one_usize() -> usize {
+    1
+}
+fn default_true() -> bool {
+    true
+}
+fn default_empty_usize_vec() -> Vec<usize> {
+    Vec::new()
+}
+fn default_empty_layer_types() -> Vec<LayerType> {
+    Vec::new()
+}
+fn default_hidden_act() -> String {
+    "silu".to_string()
+}
+fn default_dtype() -> String {
+    "bfloat16".to_string()
+}
+fn default_model_type() -> String {
+    String::new()
+}
+fn default_rope_type() -> String {
+    "default".to_string()
+}
+fn default_mamba_ssm_dtype() -> String {
+    "float32".to_string()
+}
+fn default_output_gate_type() -> String {
+    "none".to_string()
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct MtpConfig {
@@ -69,7 +95,10 @@ pub struct RopeParameters {
     pub mrope_interleaved: bool,
     #[serde(rename = "mrope_section", default = "default_empty_usize_vec")]
     pub mrope_section: Vec<usize>,
-    #[serde(rename = "partial_rotary_factor", default = "default_partial_rotary_factor")]
+    #[serde(
+        rename = "partial_rotary_factor",
+        default = "default_partial_rotary_factor"
+    )]
     pub partial_rotary_factor: f64,
     #[serde(rename = "rope_theta", default = "default_rope_theta")]
     pub rope_theta: f64,
@@ -77,8 +106,12 @@ pub struct RopeParameters {
     pub rope_type: String,
 }
 
-fn default_partial_rotary_factor() -> f64 { 1.0 }
-fn default_rope_theta() -> f64 { 10000.0 }
+fn default_partial_rotary_factor() -> f64 {
+    1.0
+}
+fn default_rope_theta() -> f64 {
+    10000.0
+}
 
 impl Default for RopeParameters {
     fn default() -> Self {
@@ -193,7 +226,10 @@ pub struct TextConfig {
     pub output_router_logits: bool,
     #[serde(rename = "pad_token_id", default)]
     pub pad_token_id: Option<usize>,
-    #[serde(rename = "partial_rotary_factor", default = "default_partial_rotary_factor")]
+    #[serde(
+        rename = "partial_rotary_factor",
+        default = "default_partial_rotary_factor"
+    )]
     pub partial_rotary_factor: f64,
     #[serde(rename = "ple_conv_kernel_size", default = "default_zero_usize")]
     pub ple_conv_kernel_size: usize,
@@ -207,7 +243,10 @@ pub struct TextConfig {
     pub rope_parameters: RopeParameters,
     #[serde(rename = "router_aux_loss_coef", default = "default_zero_f64")]
     pub router_aux_loss_coef: f64,
-    #[serde(rename = "shared_expert_intermediate_size", default = "default_zero_usize")]
+    #[serde(
+        rename = "shared_expert_intermediate_size",
+        default = "default_zero_usize"
+    )]
     pub shared_expert_intermediate_size: usize,
     #[serde(rename = "split_ngram_parts", default = "default_zero_usize")]
     pub split_ngram_parts: usize,
@@ -241,7 +280,9 @@ pub struct TextConfig {
     pub extra: HashMap<String, serde_json::Value>,
 }
 
-fn default_rms_norm_eps() -> f64 { 1e-6 }
+fn default_rms_norm_eps() -> f64 {
+    1e-6
+}
 
 impl TextConfig {
     pub fn has_hyper_connections(&self) -> bool {

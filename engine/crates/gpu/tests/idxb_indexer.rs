@@ -7,6 +7,7 @@
 //!
 //! Rode com:
 //! `cargo test --release -p gpu --test idxb_indexer -- --nocapture`
+#![cfg(target_os = "macos")]
 
 use std::path::PathBuf;
 
@@ -19,7 +20,9 @@ use gpu::k_index::{
 };
 use gpu::metal_engine::pipeline_cache;
 use harness_io::npy::{read_npy_f32, read_npy_i64};
-use model::qsa_indexer::{IndexerConfig, prepare_blocks, prepare_queries as prepare_queries_cpu, select_blocks};
+use model::qsa_indexer::{
+    IndexerConfig, prepare_blocks, prepare_queries as prepare_queries_cpu, select_blocks,
+};
 
 fn capture_root() -> PathBuf {
     let mut path = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
@@ -83,7 +86,14 @@ fn check_case(dir: &str) -> Result<()> {
 
     let mut rec = Recorder::new(&ctx, &pipelines);
     rec.begin_step()?;
-    pool_blocks(&mut rec, &dims, &raw_buf, &weight_buf, &pooled_buf, n_blocks)?;
+    pool_blocks(
+        &mut rec,
+        &dims,
+        &raw_buf,
+        &weight_buf,
+        &pooled_buf,
+        n_blocks,
+    )?;
     score_blocks(
         &mut rec,
         &dims,
@@ -136,8 +146,16 @@ fn check_case(dir: &str) -> Result<()> {
         .collect();
     assert_eq!(par_got, got, "{dir}: top-k paralelo diferente do serial");
 
-    let missing: Vec<u32> = want.iter().copied().filter(|id| !got.contains(id)).collect();
-    let extra: Vec<u32> = got.iter().copied().filter(|id| !want.contains(id)).collect();
+    let missing: Vec<u32> = want
+        .iter()
+        .copied()
+        .filter(|id| !got.contains(id))
+        .collect();
+    let extra: Vec<u32> = got
+        .iter()
+        .copied()
+        .filter(|id| !want.contains(id))
+        .collect();
     println!(
         "{dir}: blocos {n_blocks}, top_k {top_k}; pooled GPU×oráculo {gpu_vs_oracle:.3e}, GPU×MLX {gpu_vs_ref:.3e}; seleção GPU {} (faltando {missing:?}, sobrando {extra:?})",
         got.len()
@@ -189,8 +207,6 @@ fn pipelines_compile() -> Result<()> {
     Ok(())
 }
 
-
-
 /// Custo do top-k no tamanho de 65K de contexto (16.384 blocos), nos dois
 /// caminhos do kernel, com paridade contra a versão serial.
 #[test]
@@ -209,10 +225,7 @@ fn topk_parallel_matches_serial_and_is_faster_at_16k() -> Result<()> {
     // "distinto": pontuações únicas, o caso normal (o desempate `-blk*1e-12`
     // já separa os blocos). "empatado": muitas pontuações iguais, que força o
     // caminho serial do desempate.
-    let sets = [
-        ("distinto", false),
-        ("empatado", true),
-    ];
+    let sets = [("distinto", false), ("empatado", true)];
     for (label, tied) in sets {
         {
             let mut scores = scores_buf.clone();
@@ -229,13 +242,29 @@ fn topk_parallel_matches_serial_and_is_faster_at_16k() -> Result<()> {
         }
         let mut rec = Recorder::new(&ctx, &pipelines);
         rec.begin_step()?;
-        topk_blocks(&mut rec, &scores_buf, &serial_ids, &serial_valid, 1, BLOCKS, TOP_K)?;
+        topk_blocks(
+            &mut rec,
+            &scores_buf,
+            &serial_ids,
+            &serial_valid,
+            1,
+            BLOCKS,
+            TOP_K,
+        )?;
         rec.commit_and_wait()?;
         let serial_gpu = rec.gpu_seconds().unwrap_or(f64::NAN) * 1e3;
 
         let mut rec = Recorder::new(&ctx, &pipelines);
         rec.begin_step()?;
-        topk_blocks_parallel(&mut rec, &scores_buf, &par_ids, &par_valid, 1, BLOCKS, TOP_K)?;
+        topk_blocks_parallel(
+            &mut rec,
+            &scores_buf,
+            &par_ids,
+            &par_valid,
+            1,
+            BLOCKS,
+            TOP_K,
+        )?;
         rec.commit_and_wait()?;
         let parallel_gpu = rec.gpu_seconds().unwrap_or(f64::NAN) * 1e3;
 
@@ -255,7 +284,10 @@ fn topk_parallel_matches_serial_and_is_faster_at_16k() -> Result<()> {
             serial == parallel
         );
         assert_eq!(serial.len(), TOP_K);
-        assert_eq!(parallel, serial, "top-k paralelo diferente do serial em 16K ({label})");
+        assert_eq!(
+            parallel, serial,
+            "top-k paralelo diferente do serial em 16K ({label})"
+        );
     }
     Ok(())
 }
@@ -289,7 +321,15 @@ fn check_prepare(dir: &str) -> Result<()> {
     }
     let mut rec = Recorder::new(&ctx, &pipelines);
     rec.begin_step()?;
-    prepare_queries(&mut rec, &dims, &raw_buf, &weight_buf, &out_buf, 1, pos_start)?;
+    prepare_queries(
+        &mut rec,
+        &dims,
+        &raw_buf,
+        &weight_buf,
+        &out_buf,
+        1,
+        pos_start,
+    )?;
     rec.commit_and_wait()?;
     let got = out_buf.as_f32().to_vec();
 
@@ -341,7 +381,11 @@ fn split_qk_keeps_the_columns_in_order() -> Result<()> {
     let q_width = dims.n_heads * dims.head_dim;
     for row in 0..rows {
         for col in 0..q_width {
-            assert_eq!(q[row * q_width + col], qk[row * width + col], "q {row}/{col}");
+            assert_eq!(
+                q[row * q_width + col],
+                qk[row * width + col],
+                "q {row}/{col}"
+            );
         }
         for col in 0..dims.head_dim {
             assert_eq!(

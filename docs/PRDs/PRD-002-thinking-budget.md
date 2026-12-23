@@ -1,60 +1,60 @@
 ---
 id: PRD-002
-title: "PRD-002: Thinking Budget (Teto e Mínimo de Raciocínio)"
+title: "PRD-002: Thinking Budget (Reasoning Cap and Minimum)"
 type: prd
 status: approved
 layer: "4. Product Requirements Documents (PRDs)"
 updated: 2026-12-10
 ---
 
-# PRD-002: Thinking Budget (Teto e Mínimo de Raciocínio)
+# PRD-002: Thinking Budget (Reasoning Cap and Minimum)
 
-## Contexto
+## Context
 
-O vídeo sobre otimização do Qwen 4 35B sugere definir um orçamento mínimo de tokens de raciocínio (ex: 25.000). No entanto, a convenção de mercado (Qwen, Anthropic, OpenAI) é que `thinking_budget` é um **teto**.
+The video on optimizing Qwen 4 35B suggests setting a minimum budget of reasoning tokens (e.g. 25,000). However, the market convention (Qwen, Anthropic, OpenAI) is that `thinking_budget` is a **cap**.
 
-**Evidência contra a hipótese do mínimo em agente:** no LiveBench (144 runs), `xhigh` (mais raciocínio) passou 52% e `low` passou 73%, por timeouts. O mínimo só faz sentido para tarefas offline.
+**Evidence against the minimum hypothesis for agents:** on LiveBench (144 runs), `xhigh` (more reasoning) passed 52% and `low` passed 73%, because of timeouts. The minimum only makes sense for offline tasks.
 
-## Requisitos
+## Requirements
 
-### Teto (implementar primeiro)
-1. **thinking_budget** / **reasoning.max_tokens**: teto de tokens de raciocínio
-   - Default: null (sem teto explícito; o servidor aplica teto por effort apenas no braço MTPLX de referência com --agent-thinking-budget auto: low 1536 / high 6144 / xhigh 12288; no MTPLX de fábrica, sem teto). O Qwen4 mapeia `medium` → `low`; `high` recebe 6144 no caminho de request. No braço de referência o teto vem acompanhado do novelty-close do thinking guard (fecha o raciocínio quando um 24-grama se repete 3× em 4096 tokens, após 1024 tokens; ASR-001)
-   - Quando definido, o modelo para de raciocinar após N tokens
-   - Mecanismo de corte: injeção do token de fim de raciocínio ao atingir N (supressão do logit de continuação)
-   - Convenção: Qwen, Anthropic, OpenAI
-   - Implementar primeiro (caso útil para agentes)
+### Cap (implement first)
+1. **thinking_budget** / **reasoning.max_tokens**: cap on reasoning tokens
+   - Default: null (no explicit cap; the server applies a per-effort cap only in the reference MTPLX arm with --agent-thinking-budget auto: low 1536 / high 6144 / xhigh 12288; in stock MTPLX, no cap). Qwen4 maps `medium` → `low`; `high` gets 6144 on the request path. In the reference arm the cap comes together with the thinking guard's novelty-close (closes the reasoning when a 24-gram repeats 3× in 4096 tokens, after 1024 tokens; ASR-001)
+   - When set, the model stops reasoning after N tokens
+   - Cut-off mechanism: injection of the end-of-reasoning token on reaching N (suppression of the continuation logit)
+   - Convention: Qwen, Anthropic, OpenAI
+   - Implement first (the useful case for agents)
 
-### Mínimo (extensão, desligado por padrão)
-2. **min_thinking_tokens**: mínimo de tokens de raciocínio
-   - Default: null (sem mínimo)
-   - Quando definido, o modelo deve usar pelo menos N tokens
-   - Mecanismo "hard": suprimir token de fim de raciocínio (logit −∞) até N tokens
-   - Mecanismo "soft": ao tentar fechar, injetar "Wait"/continuação (budget forcing do s1)
-   - Desligado por padrão (experimental)
+### Minimum (extension, off by default)
+2. **min_thinking_tokens**: minimum number of reasoning tokens
+   - Default: null (no minimum)
+   - When set, the model must use at least N tokens
+   - "Hard" mechanism: suppress the end-of-reasoning token (logit −∞) until N tokens
+   - "Soft" mechanism: when the model tries to close, inject "Wait"/a continuation (s1 budget forcing)
+   - Off by default (experimental)
 
-### Interação com outros parâmetros
-- Se `max_tokens` < `min_thinking_tokens`: qual vence? (definir)
-- `reasoning_effort` ∈ {xhigh, high, low, off} (encoder já tem)
-- Risco de loop/repetição quando se força raciocínio (medir taxa de n-gramas repetidos)
+### Interaction with other parameters
+- If `max_tokens` < `min_thinking_tokens`: which one wins? (to be defined)
+- `reasoning_effort` ∈ {xhigh, high, low, off} (the encoder already has it)
+- Risk of looping/repetition when reasoning is forced (measure the rate of repeated n-grams)
 
 ## Trade-offs
 
-| Config | Latência | Qualidade | Uso |
+| Config | Latency | Quality | Use |
 |---|---|---|---|
-| thinking_budget=4096 (teto) | Limita a 4K tokens | Evita overthinking | Agentes com tool calls |
-| min_thinking_tokens=25000 (mínimo) | ~4 min/turno (100 tok/s) | Mais raciocínio | Tarefas complexas offline |
-| Sem teto nem mínimo | Padrão | Padrão | Chat |
+| thinking_budget=4096 (cap) | Limits to 4K tokens | Avoids overthinking | Agents with tool calls |
+| min_thinking_tokens=25000 (minimum) | ~4 min/turn (100 tok/s) | More reasoning | Complex offline tasks |
+| No cap or minimum | Default | Default | Chat |
 
-## Critérios de aceite
+## Acceptance criteria
 
-- [ ] thinking_budget=4096 → modelo usa ≤ 4096 tokens de raciocínio
-- [ ] thinking_budget=null → teto padrão por effort (L13)
-- [ ] min_thinking_tokens=25000 → modelo usa ≥ 25.000 tokens (se habilitado)
-- [ ] thinking="off" → thinking_budget e min_thinking_tokens ignorados
-- [ ] pass@1 em eval definido (pendente: não existe eval de matemática no bench/) não piora com teto
-- [ ] taxa de loop < Y% com mínimo (medir n-gramas repetidos) — pendente: definir Y
+- [ ] thinking_budget=4096 → model uses ≤ 4096 reasoning tokens
+- [ ] thinking_budget=null → default per-effort cap (L13)
+- [ ] min_thinking_tokens=25000 → model uses ≥ 25,000 tokens (if enabled)
+- [ ] thinking="off" → thinking_budget and min_thinking_tokens ignored
+- [ ] pass@1 on a defined eval (pending: there is no math eval in bench/) does not get worse with a cap
+- [ ] loop rate < Y% with a minimum (measure repeated n-grams) — pending: define Y
 
-## Classificação
+## Classification
 
-**Experimento** — testar no MTPLX antes de escrever no engine. Hipótese: forçar raciocínio melhora pass@1 em tarefas complexas. Eval: subconjunto de matemática + s2_kv_wal, N ≥ 3 seeds.
+**Experiment** — test on MTPLX before writing it into the engine. Hypothesis: forcing reasoning improves pass@1 on complex tasks. Eval: math subset + s2_kv_wal, N ≥ 3 seeds.

@@ -1,0 +1,84 @@
+# Testes do crate CUDA numa T4 do Google Colab, disparados do Mac.
+#
+# O job roda no runner self-hosted do Mac (docs/ci-self-hosted-runner.md), mas
+# não usa a GPU do Mac: ele chama scripts/colab/run.sh, que usa o Colab CLI
+# oficial para criar um runtime T4, rodar `cargo test -p cuda --features cuda`
+# e apagar o runtime no fim. A credencial do Colab fica só no Mac (login feito
+# uma vez pelo owner); nada de segredo no GitHub. Passo a passo em
+# scripts/colab/README.md.
+#
+# Quando roda: só sob pedido, nunca a cada push (o Colab grátis prioriza uso
+# interativo):
+# - label `cuda-colab` posta num PR deste repo (tirar e pôr de novo repete);
+# - Actions > "cuda (Colab T4)" > Run workflow.
+name: cuda (Colab T4)
+
+on:
+  pull_request:
+    types: [labeled]
+  workflow_dispatch:
+    inputs:
+      tests:
+        description: "Testes de engine/crates/cuda/tests, separados por espaço"
+        required: false
+        default: "nvrtc_compile v0_infra"
+
+permissions:
+  contents: read
+
+# Um runtime do Colab por vez.
+concurrency:
+  group: cuda-colab
+  cancel-in-progress: false
+
+jobs:
+  colab:
+    name: cuda tests (Colab T4)
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.label.name == 'cuda-colab' &&
+       github.event.pull_request.head.repo.full_name == github.repository &&
+       contains(fromJSON('["EduardoShibukawa", "claude[bot]"]'), github.event.pull_request.user.login))
+    runs-on: [self-hosted, macOS, ARM64, llmh-gpu]
+    timeout-minutes: 60
+    env:
+      TESTS: ${{ github.event.inputs.tests || 'nvrtc_compile v0_infra' }}
+    steps:
+      # The repo is public: from here on, the runner's home path shows as *** in
+      # this job's log (checkout, env blocks, cargo and serve output).
+      - name: Mask the home path in the log
+        run: echo "::add-mask::$HOME"
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      # O serviço do runner não lê o chaveiro do macOS, onde o OAuth padrão do
+      # CLI guarda o token. Por isso o job usa as credenciais do gcloud (ADC),
+      # que ficam num arquivo, sempre que elas existem. A checagem roda
+      # calada: se o login faltar, o CLI imprimiria um link de autorização
+      # e ficaria esperando um código.
+      - name: Colab CLI e login
+        env:
+          # Opcional: força `oauth2` ou `adc`; vazio = detectar.
+          LLMH_COLAB_AUTH: ${{ vars.LLMH_COLAB_AUTH }}
+        run: |
+          for dir in "$HOME/.local/bin" /opt/homebrew/bin; do echo "$dir" >> "$GITHUB_PATH"; done
+          export PATH="$HOME/.local/bin:/opt/homebrew/bin:$PATH"
+          if ! command -v colab >/dev/null; then
+            echo "::error::colab CLI não encontrado no Mac. Instale com 'uv tool install google-colab-cli' (scripts/colab/README.md)."
+            exit 1
+          fi
+          auth=${LLMH_COLAB_AUTH:-}
+          if [ -z "$auth" ] && [ -f "$HOME/.config/gcloud/application_default_credentials.json" ]; then
+            auth=adc
+          fi
+          echo "LLMH_COLAB_AUTH=$auth" >> "$GITHUB_ENV"
+          if ! colab ${auth:+--auth "$auth"} usage </dev/null >/dev/null 2>&1; then
+            echo "::error::O Colab CLI não conseguiu autenticar no serviço do runner (auth=${auth:-oauth2}). Faça o login do gcloud com o escopo do Colab, como em scripts/colab/README.md, e dispare de novo."
+            exit 1
+          fi
+
+      - name: Validar na T4
+        run: |
+          # shellcheck disable=SC2086 # TESTS é uma lista separada por espaço
+          scripts/colab/run.sh HEAD $TESTS

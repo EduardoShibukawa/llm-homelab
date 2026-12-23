@@ -1,44 +1,44 @@
 ---
 id: VISION-MVP
-title: "Visão MVP — Inference Engine Próprio"
+title: "MVP Vision — Our Own Inference Engine"
 type: vision
 status: active
 layer: "1. Vision & Master Architecture"
 updated: 2026-12-10
 ---
 
-# Visão MVP
+# MVP Vision
 
-## Objetivo
-Engine de inferência que roda Qwen4-35B-A3B no Mac com performance básica e correctness.
+## Goal
+An inference engine that runs Qwen4-35B-A3B on the Mac with basic performance and correctness.
 
-## Critérios de Sucesso
+## Success Criteria
 
-| Métrica | Meta | Como medir |
+| Metric | Target | How to measure |
 |---|---|---|
-| tok/s decode (warm, sem thinking) | ≥ 40 | decode_bench (neutro) |
-| Paridade numérica (logits) | erro relativo < 1e-2 (bf16), KL < 1e-3, top-1 ≥ 99.5% | dump vs MTPLX (teacher-forced) |
-| Greedy decode | idêntico até quase-empates (margem top1−top2 ≥ ε) | comparação token a token |
+| Decode tok/s (warm, no thinking) | ≥ 40 | decode_bench (neutral) |
+| Numerical parity (logits) | relative error < 1e-2 (bf16), KL < 1e-3, top-1 ≥ 99.5% | dump vs MTPLX (teacher-forced) |
+| Greedy decode | identical up to near-ties (top1−top2 margin ≥ ε) | token-by-token comparison |
 | Thinking off | 0 reasoning tokens | trace |
-| Grade (s2_kv_wal) | não inferioridade vs MTPLX (N ≥ 36, margem δ = 20 pp) | LiveBench matrix |
-| Tool-calling | parser 100% golden + não inferioridade (N ≥ 36, margem δ = 20 pp) | LiveBench matrix |
+| Grade (s2_kv_wal) | non-inferiority vs MTPLX (N ≥ 36, margin δ = 20 pp) | LiveBench matrix |
+| Tool-calling | parser 100% golden + non-inferiority (N ≥ 36, margin δ = 20 pp) | LiveBench matrix |
 | Startup (cold) | < 30s | health check |
-| Memória pico | ≤ MTPLX no protocolo do ASR-001 | ASR-001 |
+| Peak memory | ≤ MTPLX under the ASR-001 protocol | ASR-001 |
 
-## Funcionalidades MVP
+## MVP Features
 
-1. **Carregamento de modelo**: Safetensors (mmap), Qwen4-35B-A3B (pack MTPLX Bare-Speed)
-2. **Inferência básica**: forward pass (GDN, QSA, PLE, HC, MoE, attention)
-3. **Tokenizer**: tiktoken BPE + encoder de chat (1.165 linhas, golden tests)
+1. **Model loading**: Safetensors (mmap), Qwen4-35B-A3B (MTPLX Bare-Speed pack)
+2. **Basic inference**: forward pass (GDN, QSA, PLE, HC, MoE, attention)
+3. **Tokenizer**: tiktoken BPE + chat encoder (1,165 lines, golden tests)
 4. **Sampling**: temp, top_p, top_k, min_p, pp, rp, seed
 5. **Thinking on/off**: reasoning_effort (xhigh/high/low/off)
-6. **API OpenAI-compatible**: /v1/chat/completions, /v1/models, /health
+6. **OpenAI-compatible API**: /v1/chat/completions, /v1/models, /health
 7. **Streaming**: SSE (chunked transfer)
-8. **KV cache**: básico (sem quantização, contíguo; paged na Fase 3 ou antes, se a TASK-000 item 18 decidir)
-9. **Tool-calling**: parsing de tool calls (golden tests)
-10. **Paridade numérica**: erro relativo < 1e-2, KL < 1e-3, top-1 ≥ 99.5%
+8. **KV cache**: basic (no quantization, contiguous; paged in Phase 3, or earlier if TASK-000 item 18 decides so)
+9. **Tool-calling**: tool call parsing (golden tests)
+10. **Numerical parity**: relative error < 1e-2, KL < 1e-3, top-1 ≥ 99.5%
 
-## O que NÃO está no MVP
+## Not in the MVP
 
 - MTP speculative decoding
 - KV cache quantization
@@ -52,11 +52,11 @@ Engine de inferência que roda Qwen4-35B-A3B no Mac com performance básica e co
 
 ## Stack
 
-- **Linguagem**: Zig ou Rust (a decidir na Fase -1)
-- **Compute**: Metal (shaders) + linguagem escolhida
+- **Language**: Zig or Rust (to be decided in Phase -1)
+- **Compute**: Metal (shaders) + the chosen language
 - **Model format**: Safetensors (mmap)
-- **API**: linguagem escolhida (biblioteca HTTP neutra)
+- **API**: the chosen language (neutral HTTP library)
 
-## Fases do MVP
+## MVP Phases
 
-Ver `PLANO_ENGINE.md`, Fases 0–2.
+See `PLANO_ENGINE.md`, Phases 0–2.

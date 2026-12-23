@@ -12,6 +12,7 @@
 //! lockf -k /tmp/llmh-pack.lock cargo test --release -p gpu --test idxp_prefill_pipe \
 //!     -- --ignored --nocapture --test-threads=1
 //! ```
+#![cfg(target_os = "macos")]
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -241,7 +242,10 @@ fn encode_qwen4_chat_prompt(
     let mut ids = Vec::new();
     ids.push(IM_START_ID);
     ids.extend(encode_text("system\n", ranks)?);
-    ids.extend(encode_text(&format!("Reasoning effort is set to {effort}."), ranks)?);
+    ids.extend(encode_text(
+        &format!("Reasoning effort is set to {effort}."),
+        ranks,
+    )?);
     ids.push(IM_END_ID);
     ids.extend(encode_text("\n", ranks)?);
     ids.push(IM_START_ID);
@@ -259,8 +263,9 @@ fn encode_qwen4_chat_prompt(
 }
 
 fn load_prompt(name: &str, ranks: &HashMap<Vec<u8>, u32>) -> Result<Vec<u32>> {
-    let text = fs::read_to_string(repo_root().join(format!("bench/decode_bench/prompts/{name}.txt")))
-        .with_context(|| format!("prompt {name}"))?;
+    let text =
+        fs::read_to_string(repo_root().join(format!("bench/decode_bench/prompts/{name}.txt")))
+            .with_context(|| format!("prompt {name}"))?;
     encode_qwen4_chat_prompt(text.trim_end(), "off", ranks)
 }
 
@@ -298,7 +303,11 @@ fn median(mut v: Vec<f64>) -> f64 {
     if n == 0 {
         return f64::NAN;
     }
-    if n % 2 == 1 { v[n / 2] } else { 0.5 * (v[n / 2 - 1] + v[n / 2]) }
+    if n % 2 == 1 {
+        v[n / 2]
+    } else {
+        0.5 * (v[n / 2 - 1] + v[n / 2])
+    }
 }
 
 #[test]
@@ -312,8 +321,10 @@ fn idxp_prefill_pipe_ab() -> Result<()> {
         .split(',')
         .map(|s| s.trim().to_string())
         .collect();
-    let rounds: usize =
-        std::env::var("LLMH_IDXP_ROUNDS").ok().and_then(|v| v.parse().ok()).unwrap_or(3);
+    let rounds: usize = std::env::var("LLMH_IDXP_ROUNDS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(3);
     let pack = pack_path()?;
     let ranks = load_tiktoken_ranks(&pack.join("tiktoken.model"))?;
     let mut engine = MetalEngine::open(&pack)?;
@@ -321,7 +332,8 @@ fn idxp_prefill_pipe_ab() -> Result<()> {
     for name in &names {
         let ids = load_prompt(name, &ranks)?;
         let p = ids.len();
-        let modes = std::env::var("LLMH_IDXP_HIDDEN_FROM").unwrap_or_else(|_| "last,window,all".into());
+        let modes =
+            std::env::var("LLMH_IDXP_HIDDEN_FROM").unwrap_or_else(|_| "last,window,all".into());
         let hfs: Vec<usize> = modes
             .split(',')
             .map(|m| match m.trim() {
@@ -336,14 +348,19 @@ fn idxp_prefill_pipe_ab() -> Result<()> {
             let mut prints: [Option<(u64, u64, u64)>; 2] = [None, None];
             let mut walls: [Vec<f64>; 2] = [Vec::new(), Vec::new()];
             let mut gpus: [Vec<f64>; 2] = [Vec::new(), Vec::new()];
-            let r = if hidden_from == p - 1 || modes.split(',').count() == 1 { rounds } else { 1 };
+            let r = if hidden_from == p - 1 || modes.split(',').count() == 1 {
+                rounds
+            } else {
+                1
+            };
             for round in 0..r {
                 let order: [usize; 2] = if round % 2 == 0 { [0, 1] } else { [1, 0] };
                 for which in order {
                     engine.set_prefill_pipeline(which == 1);
                     gpu::prefill::idxn::take_chunk_gpu();
                     let started = Instant::now();
-                    let (logits, hiddens) = engine.prefill_batched_with_hidden_from(&ids, hidden_from)?;
+                    let (logits, hiddens) =
+                        engine.prefill_batched_with_hidden_from(&ids, hidden_from)?;
                     let wall = started.elapsed().as_secs_f64();
                     let gpu_total: f64 = gpu::prefill::idxn::take_chunk_gpu().iter().sum();
                     let fp = fingerprint(&engine, &logits);

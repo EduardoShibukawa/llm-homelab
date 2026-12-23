@@ -4,6 +4,7 @@
 //! the pack. The ignored real-pack gate is added below and runs under lockf.
 
 #![allow(clippy::too_many_arguments)]
+#![cfg(target_os = "macos")]
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -23,21 +24,20 @@ use harness_io::npy::read_npy_f32;
 use loader::{DType, Pack};
 use model::gdn::emu_stages as oracle;
 use model::gdn::{
-    GDN_CONV_DIM, GDN_CONV_KERNEL, GDN_CONV_STATE_LEN, GDN_HEAD_DIM, GDN_HIDDEN,
-    GDN_KEY_DIM, GDN_KEY_HEADS, GDN_REC_STATE_LEN, GDN_VALUE_DIM, GDN_VALUE_HEADS,
-    GdnState, GdnWeights,
+    GDN_CONV_DIM, GDN_CONV_KERNEL, GDN_CONV_STATE_LEN, GDN_HEAD_DIM, GDN_HIDDEN, GDN_KEY_DIM,
+    GDN_KEY_HEADS, GDN_REC_STATE_LEN, GDN_VALUE_DIM, GDN_VALUE_HEADS, GdnState, GdnWeights,
 };
 use model::hc::{HcWeights, hc_read};
-use model::precision::Precision;
 use model::mlx_emu::qk;
+use model::precision::Precision;
 use objc2::Message;
 use objc2_metal::MTLDevice;
 use serde::{Deserialize, Serialize};
 
 const P3_ROWS: usize = 156;
 const GDN_LAYERS: [usize; 30] = [
-    0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14, 16, 17, 18, 20, 21, 22, 24, 25, 26, 28,
-    29, 30, 32, 33, 34, 36, 37, 38,
+    0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14, 16, 17, 18, 20, 21, 22, 24, 25, 26, 28, 29, 30, 32, 33,
+    34, 36, 37, 38,
 ];
 const MLX_LAYERS: [usize; 2] = [0, 2];
 const BLOCK_CPU_LIMIT: f64 = 2e-3;
@@ -163,7 +163,10 @@ impl Checker {
         candidate: &[f32],
     ) {
         let row = compare(tier, test, tensor, reference, candidate);
-        println!("{}", serde_json::to_string(&row).expect("serialize parity row"));
+        println!(
+            "{}",
+            serde_json::to_string(&row).expect("serialize parity row")
+        );
         if !row.pass {
             eprintln!(
                 "FAILED {test}/{tensor}: mismatch={:.3e} ulp={} rel_l2={:.3e} max_abs={:.3e}",
@@ -234,9 +237,7 @@ fn dispatch_synthetic(
     let beta = slice_f32(&ws.beta, 0, rows * GDN_VALUE_HEADS)?;
     let a_plus = slice_f32(&ws.a_plus, 0, rows * GDN_VALUE_HEADS)?;
     let softplus = slice_f32(&ws.softplus, 0, rows * GDN_VALUE_HEADS)?;
-    k_gdn::gates(
-        rec, &a, &b, a_log, dt_bias, &g, &beta, &a_plus, &softplus,
-    )?;
+    k_gdn::gates(rec, &a, &b, a_log, dt_bias, &g, &beta, &a_plus, &softplus)?;
     blk_gdn::compute_g_precise(rec, &softplus, a_log, &g)?;
     let y = slice_f32(&ws.y, 0, rows * GDN_VALUE_DIM)?;
     recurrence(rec, &q, &k, &v, &g, &beta, &state.rec, &y, rows, Some(ckpt))?;
@@ -324,14 +325,7 @@ fn run_synthetic_width(
         &ckpt,
     )?;
     recorder.commit_and_wait()?;
-    let first = snapshot(&[
-        &state.conv,
-        &state.rec,
-        &ws.y,
-        &ws.normed,
-        &ws.gated,
-        &ckpt,
-    ]);
+    let first = snapshot(&[&state.conv, &state.rec, &ws.y, &ws.normed, &ws.gated, &ckpt]);
 
     let mut expected_conv = initial_conv.clone();
     let expected_conv_out = oracle::conv1d(&qkv, rows, &conv_cpu, &mut expected_conv);
@@ -346,7 +340,13 @@ fn run_synthetic_width(
     let expected_chained_normed = oracle::rms_norm_heads(&expected_y, &norm_cpu);
     let expected_chained_gated = oracle::sigmoid_gate(&expected_chained_normed, &z);
     let test = format!("V5b.synthetic.rows_{rows}");
-    checker.record(Tier::T0, &test, "conv_state", &expected_conv, state.conv.as_f32());
+    checker.record(
+        Tier::T0,
+        &test,
+        "conv_state",
+        &expected_conv,
+        state.conv.as_f32(),
+    );
     checker.record(
         Tier::t2(1e-5),
         &test,
@@ -401,8 +401,8 @@ fn run_synthetic_width(
         let row_g = &g[row * GDN_VALUE_HEADS..(row + 1) * GDN_VALUE_HEADS];
         let row_beta = &beta[row * GDN_VALUE_HEADS..(row + 1) * GDN_VALUE_HEADS];
         oracle::recurrence(row_q, row_k, row_v, row_g, row_beta, &mut prefix_rec);
-        let ckpt_rec = &ckpt.as_f32()[row * GDN_CHECKPOINT_LEN + GDN_CONV_STATE_LEN
-            ..(row + 1) * GDN_CHECKPOINT_LEN];
+        let ckpt_rec = &ckpt.as_f32()
+            [row * GDN_CHECKPOINT_LEN + GDN_CONV_STATE_LEN..(row + 1) * GDN_CHECKPOINT_LEN];
         checker.record(
             Tier::t2(1e-5),
             &test,
@@ -414,17 +414,16 @@ fn run_synthetic_width(
         for target in 0..GDN_CONV_KERNEL - 1 {
             let source = row + 1 + target;
             for channel in 0..GDN_CONV_DIM {
-                expected_conv_ckpt[target * GDN_CONV_DIM + channel] = if source
-                    < GDN_CONV_KERNEL - 1
-                {
-                    initial_conv[source * GDN_CONV_DIM + channel]
-                } else {
-                    qkv[(source - (GDN_CONV_KERNEL - 1)) * GDN_CONV_DIM + channel]
-                };
+                expected_conv_ckpt[target * GDN_CONV_DIM + channel] =
+                    if source < GDN_CONV_KERNEL - 1 {
+                        initial_conv[source * GDN_CONV_DIM + channel]
+                    } else {
+                        qkv[(source - (GDN_CONV_KERNEL - 1)) * GDN_CONV_DIM + channel]
+                    };
             }
         }
-        let ckpt_conv = &ckpt.as_f32()[row * GDN_CHECKPOINT_LEN
-            ..row * GDN_CHECKPOINT_LEN + GDN_CONV_STATE_LEN];
+        let ckpt_conv =
+            &ckpt.as_f32()[row * GDN_CHECKPOINT_LEN..row * GDN_CHECKPOINT_LEN + GDN_CONV_STATE_LEN];
         checker.record(
             Tier::T0,
             &test,
@@ -454,14 +453,7 @@ fn run_synthetic_width(
         &ckpt,
     )?;
     recorder.commit_and_wait()?;
-    let second = snapshot(&[
-        &state.conv,
-        &state.rec,
-        &ws.y,
-        &ws.normed,
-        &ws.gated,
-        &ckpt,
-    ]);
+    let second = snapshot(&[&state.conv, &state.rec, &ws.y, &ws.normed, &ws.gated, &ckpt]);
     let identical = first == second;
     checker.deterministic &= identical;
     println!(
@@ -502,7 +494,8 @@ fn load_p2(
     let path = dumps
         .join("P2")
         .join(format!("layer_{layer:02}_{phase}_{name}.npy"));
-    let (values, shape) = read_npy_f32(&path).with_context(|| format!("read {}", path.display()))?;
+    let (values, shape) =
+        read_npy_f32(&path).with_context(|| format!("read {}", path.display()))?;
     ensure!(
         shape == expected_shape,
         "{} has shape {:?}, expected {:?}",
@@ -615,7 +608,8 @@ fn diagnose_failed_p3_row(
         &expected_v,
         ws.v.as_f32(),
     );
-    let (expected_g, expected_beta, _, _) = oracle::gates(&expected_a, &expected_b, &a_log, &dt_bias);
+    let (expected_g, expected_beta, _, _) =
+        oracle::gates(&expected_a, &expected_b, &a_log, &dt_bias);
     print_diagnostic(
         &format!("layer_{layer:02}.step_{step:03}.g"),
         &expected_g,
@@ -747,10 +741,7 @@ fn run_p3_layer(
             &expected,
             out.as_f32(),
         );
-        if checker.rows[diagnostic_start..]
-            .iter()
-            .any(|row| !row.pass)
-        {
+        if checker.rows[diagnostic_start..].iter().any(|row| !row.pass) {
             print_diagnostic(
                 &format!("layer_{layer:02}.step_{step:03}.rec_same_gpu_inputs"),
                 &same_input_rec,
@@ -825,22 +816,40 @@ fn run_p3_determinism(
             recorder.commit_and_wait()?;
             outputs.extend_from_slice(out.as_f32());
         }
-        Ok((outputs, state.conv.as_f32().to_vec(), state.rec.as_f32().to_vec()))
+        Ok((
+            outputs,
+            state.conv.as_f32().to_vec(),
+            state.rec.as_f32().to_vec(),
+        ))
     };
     let first = run()?;
     let second = run()?;
     let bit_identical = [&first.0, &first.1, &first.2]
         .into_iter()
         .zip([&second.0, &second.1, &second.2])
-        .all(|(a, b)| {
-            a.iter()
-                .zip(b)
-                .all(|(x, y)| x.to_bits() == y.to_bits())
-        });
+        .all(|(a, b)| a.iter().zip(b).all(|(x, y)| x.to_bits() == y.to_bits()));
     checker.deterministic &= bit_identical;
-    checker.record(Tier::T0, "V5b.p3.determinism", "outputs_12_steps", &first.0, &second.0);
-    checker.record(Tier::T0, "V5b.p3.determinism", "conv_state", &first.1, &second.1);
-    checker.record(Tier::T0, "V5b.p3.determinism", "rec_state", &first.2, &second.2);
+    checker.record(
+        Tier::T0,
+        "V5b.p3.determinism",
+        "outputs_12_steps",
+        &first.0,
+        &second.0,
+    );
+    checker.record(
+        Tier::T0,
+        "V5b.p3.determinism",
+        "conv_state",
+        &first.1,
+        &second.1,
+    );
+    checker.record(
+        Tier::T0,
+        "V5b.p3.determinism",
+        "rec_state",
+        &first.2,
+        &second.2,
+    );
     println!(
         "{{\"test\":\"V5b.p3.determinism\",\"steps\":{STEPS},\"bit_identical\":{bit_identical},\"pass\":{bit_identical}}}"
     );
@@ -951,7 +960,13 @@ fn run_mlx_layer(
         &expected_rec,
         state.rec.as_f32(),
     );
-    checker.record(rel_l2_tier(MLX_LIMIT), &test, "gdn_y", &expected_y, &actual_y);
+    checker.record(
+        rel_l2_tier(MLX_LIMIT),
+        &test,
+        "gdn_y",
+        &expected_y,
+        &actual_y,
+    );
 
     // Full block, including one decode from the state built above by prefill.
     let expected_out = load_p2(dumps, layer, "prefill", "gdn_out", &[rows, GDN_HIDDEN])?;
@@ -978,7 +993,13 @@ fn run_mlx_layer(
         actual_out.extend_from_slice(out.as_f32());
     }
     let test = format!("V5b.mlx.layer_{layer:02}.prefill_block");
-    checker.record(rel_l2_tier(MLX_LIMIT), &test, "gdn_out", &expected_out, &actual_out);
+    checker.record(
+        rel_l2_tier(MLX_LIMIT),
+        &test,
+        "gdn_out",
+        &expected_out,
+        &actual_out,
+    );
     checker.record(
         rel_l2_tier(MLX_LIMIT),
         &test,
@@ -1033,7 +1054,13 @@ fn timed(
 fn gdn_weight_bytes(pack: &GpuPack, layer: usize) -> usize {
     let base = format!("language_model.model.layers.{layer}.linear_attn");
     let mut total = 0usize;
-    for projection in ["in_proj_qkv", "in_proj_z", "in_proj_b", "in_proj_a", "out_proj"] {
+    for projection in [
+        "in_proj_qkv",
+        "in_proj_z",
+        "in_proj_b",
+        "in_proj_a",
+        "out_proj",
+    ] {
         total += pack
             .quantized_bytes(&format!("{base}.{projection}"))
             .unwrap_or(0);
@@ -1148,23 +1175,9 @@ fn main_test(repetition: usize) -> Result<RunMeasurement> {
         )?);
     }
     ensure!(layers.len() == 30, "V5b must cover all 30 GDN layers");
-    run_p3_determinism(
-        &ctx,
-        &pipelines,
-        &gpu_pack,
-        &cpu_pack,
-        &dumps,
-        &mut checker,
-    )?;
+    run_p3_determinism(&ctx, &pipelines, &gpu_pack, &cpu_pack, &dumps, &mut checker)?;
     for layer in MLX_LAYERS {
-        run_mlx_layer(
-            &ctx,
-            &pipelines,
-            &gpu_pack,
-            &dumps,
-            layer,
-            &mut checker,
-        )?;
+        run_mlx_layer(&ctx, &pipelines, &gpu_pack, &dumps, layer, &mut checker)?;
     }
     let decode_us = bench_decode(&ctx, &pipelines, &gpu_pack, &cpu_pack, &dumps)?;
     let state_rel_l2_156 = layers
@@ -1187,13 +1200,16 @@ fn main_test(repetition: usize) -> Result<RunMeasurement> {
         .fold(0.0f64, f64::max);
     let pass = harness::all_pass(&checker.rows)
         && checker.deterministic
-        && layers.iter().all(|layer| layer.pass && layer.steps == P3_ROWS)
+        && layers
+            .iter()
+            .all(|layer| layer.pass && layer.steps == P3_ROWS)
         && state_rel_l2_156 <= STATE_FINAL_LIMIT
         && block_worst <= BLOCK_CPU_LIMIT
         && mlx_worst <= MLX_LIMIT;
     println!(
         "V5b process {repetition}: {} rows, {} elements, state156={state_rel_l2_156:.3e}, blockCPU={block_worst:.3e}, MLX={mlx_worst:.3e}, decode={decode_us:.3} µs, pass={pass}",
-        checker.rows.len(), checker.elements
+        checker.rows.len(),
+        checker.elements
     );
     Ok(RunMeasurement {
         repetition,
@@ -1300,7 +1316,10 @@ fn run_parent() -> Result<()> {
             .with_context(|| format!("spawn V5b repetition {repetition}"))?;
         print!("{}", String::from_utf8_lossy(&output.stdout));
         eprint!("{}", String::from_utf8_lossy(&output.stderr));
-        ensure!(output.status.success(), "V5b repetition {repetition} failed");
+        ensure!(
+            output.status.success(),
+            "V5b repetition {repetition} failed"
+        );
         let bytes = std::fs::read(&path).with_context(|| format!("read {}", path.display()))?;
         let measurement: RunMeasurement = serde_json::from_slice(&bytes)?;
         std::fs::remove_file(&path).with_context(|| format!("remove {}", path.display()))?;
@@ -1399,7 +1418,10 @@ fn run_parent() -> Result<()> {
                     name: "V5b.gdn.state_rel_l2_156".to_string(),
                     file: bench_rel,
                     kind: "path".to_string(),
-                    path: vec!["metrics".to_string(), "V5b.gdn.state_rel_l2_156".to_string()],
+                    path: vec![
+                        "metrics".to_string(),
+                        "V5b.gdn.state_rel_l2_156".to_string(),
+                    ],
                     direction: "min".to_string(),
                     best: state156,
                     eps: 0.0,

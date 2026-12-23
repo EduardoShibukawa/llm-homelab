@@ -193,7 +193,11 @@ pub fn bf16_to_f32(bits: u16) -> f32 {
 pub fn ulp_distance(a: f32, b: f32) -> u32 {
     if a.is_nan() || b.is_nan() {
         // NaN == NaN is "identical" for parity purposes; NaN vs a number is not.
-        return if a.is_nan() && b.is_nan() { 0 } else { u32::MAX };
+        return if a.is_nan() && b.is_nan() {
+            0
+        } else {
+            u32::MAX
+        };
     }
     if a == b {
         return 0;
@@ -302,19 +306,16 @@ pub struct CompareArtifact {
 pub fn write_compare_json(path: impl AsRef<Path>, artifact: &CompareArtifact) -> Result<()> {
     let path = path.as_ref();
     if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)
-            .with_context(|| format!("create {}", parent.display()))?;
+        std::fs::create_dir_all(parent).with_context(|| format!("create {}", parent.display()))?;
     }
-    let json = serde_json::to_string_pretty(artifact)
-        .context("serialize compare artifact")?;
+    let json = serde_json::to_string_pretty(artifact).context("serialize compare artifact")?;
     std::fs::write(path, format!("{json}\n")).with_context(|| format!("write {}", path.display()))
 }
 
 pub fn write_json(path: impl AsRef<Path>, value: &impl Serialize) -> Result<()> {
     let path = path.as_ref();
     if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)
-            .with_context(|| format!("create {}", parent.display()))?;
+        std::fs::create_dir_all(parent).with_context(|| format!("create {}", parent.display()))?;
     }
     let json = serde_json::to_string_pretty(value).context("serialize json")?;
     std::fs::write(path, format!("{json}\n")).with_context(|| format!("write {}", path.display()))

@@ -1,53 +1,53 @@
 ---
 id: PRD-003
-title: "PRD-003: Expert Routing (Experimento)"
+title: "PRD-003: Expert Routing (Experiment)"
 type: prd
 status: approved
 layer: "4. Product Requirements Documents (PRDs)"
 updated: 2026-12-10
 ---
 
-# PRD-003: Expert Routing (Experimento)
+# PRD-003: Expert Routing (Experiment)
 
-## Contexto
+## Context
 
-O vídeo sobre otimização do Qwen 4 35B sugere aumentar experts por token (8→16) para melhorar matemática. No entanto, o modelo foi treinado com top-8 e `norm_topk_prob=True`.
+The video on optimizing Qwen 4 35B suggests increasing the experts per token (8→16) to improve math. However, the model was trained with top-8 and `norm_topk_prob=True`.
 
-## Fatos corrigidos
+## Corrected facts
 
-- O modelo tem **256** experts (não 128)
-- `num_experts_per_token=1 → greedy` mistura conceitos (greedy é de sampling, não de roteamento)
-- `expert_load_balancing: aux_loss` é termo de **treinamento** (não faz nada em inferência)
-- `bias` em inferência altera o modelo
-- `top_p`/`adaptive` routing são pesquisa, não feature
+- The model has **256** experts (not 128)
+- `num_experts_per_token=1 → greedy` mixes up concepts (greedy belongs to sampling, not to routing)
+- `expert_load_balancing: aux_loss` is a **training** term (it does nothing at inference)
+- `bias` at inference changes the model
+- `top_p`/`adaptive` routing are research, not a feature
 
-## Custo real em decode
+## Real cost in decode
 
-- Expert: 3 × 2048 × 512 ≈ 3,1M params ≈ 1,8 MB (q4/g64)
-- Top-8 × 40 camadas: ~0,57 GB/token
-- Top-16 × 40 camadas: ~1,13 GB/token (+30% de bytes)
-- Impacto: −20–25% de tok/s em AR
-- Pior aceitação do MTP (draft head treinado com top-8)
-- Verify mais caro (união de experts entre k+1 tokens)
+- Expert: 3 × 2048 × 512 ≈ 3.1M params ≈ 1.8 MB (q4/g64)
+- Top-8 × 40 layers: ~0.57 GB/token
+- Top-16 × 40 layers: ~1.13 GB/token (+30% bytes)
+- Impact: −20–25% tok/s in AR
+- Worse MTP acceptance (draft head trained with top-8)
+- More expensive verify (union of experts across k+1 tokens)
 
-## Classificação
+## Classification
 
-**Experimento** — testar no MTPLX antes de escrever no engine.
+**Experiment** — test on MTPLX before writing it into the engine.
 
-- Hipótese: top-16 melhora pass@1 em matemática
-- Eval: subconjunto de matemática + s2_kv_wal, N ≥ 3 seeds
-- Medir: tok/s, pass@1, aceitação MTP
-- Se provar ganho: configuração de carga do modelo (perfil "math"), não campo de request
-- Se não provar ganho: descartar
+- Hypothesis: top-16 improves pass@1 in math
+- Eval: math subset + s2_kv_wal, N ≥ 3 seeds
+- Measure: tok/s, pass@1, MTP acceptance
+- If it shows a gain: model load configuration ("math" profile), not a request field
+- If it shows no gain: discard
 
-## Por request quebra grafos compilados
+## Per-request changes break compiled graphs
 
-O MTPLX compila por `top_k` (M4Geometry). Mudar por request complica batching contínuo. Se o experimento provar ganho, fazer como configuração de carga.
+MTPLX compiles per `top_k` (M4Geometry). Changing it per request complicates continuous batching. If the experiment shows a gain, do it as a load configuration.
 
-## Critérios de aceite (experimento)
+## Acceptance criteria (experiment)
 
-- [ ] top-16 vs top-8 em matemática: pass@1 melhora ≥ 5 pontos?
-- [ ] top-16 vs top-8: tok/s não cai mais de 25%?
-- [ ] top-16 vs top-8: aceitação MTP não cai mais de 10%?
-- Se todos sim → implementar como perfil de modelo
-- Se algum não → descartar
+- [ ] top-16 vs top-8 in math: does pass@1 improve by ≥ 5 points?
+- [ ] top-16 vs top-8: does tok/s drop by no more than 25%?
+- [ ] top-16 vs top-8: does MTP acceptance drop by no more than 10%?
+- If all yes → implement as a model profile
+- If any no → discard

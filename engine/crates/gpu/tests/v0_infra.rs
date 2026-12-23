@@ -27,6 +27,7 @@
 //! cache, deu 246 GB/s contra 335 GB/s com o pack quente.
 
 #![allow(clippy::too_many_arguments)]
+#![cfg(target_os = "macos")]
 
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
@@ -300,7 +301,6 @@ struct RunMeasurement {
     parity_rows: Vec<ParityRow>,
 }
 
-
 fn main_test(repetition: usize) -> Result<RunMeasurement> {
     let started = Instant::now();
     let pack_dir = pack_path()?;
@@ -331,9 +331,8 @@ fn main_test(repetition: usize) -> Result<RunMeasurement> {
     );
 
     // ------------------------------------------------- no-copy RSS (sem cópia)
-    let (probe_file, probe_bytes) =
-        GpuPack::largest_mappable_shard(&pack_dir)
-            .context("nenhum shard mapeável no-copy no pack")?;
+    let (probe_file, probe_bytes) = GpuPack::largest_mappable_shard(&pack_dir)
+        .context("nenhum shard mapeável no-copy no pack")?;
     println!("no-copy probe: {probe_file} ({probe_bytes} B)");
 
     let rss_before = peak_rss_bytes();
@@ -497,10 +496,9 @@ fn main_test(repetition: usize) -> Result<RunMeasurement> {
         "escalas [{}, {groups}] com gs={GROUP_SIZE} não fecham K={k}",
         tensor_scales.shape[0]
     );
-    let bytes_per_dispatch = (tensor_weight.byte_len()
-        + tensor_scales.byte_len()
-        + tensor_biases.byte_len()
-        + k * 4) as u64;
+    let bytes_per_dispatch =
+        (tensor_weight.byte_len() + tensor_scales.byte_len() + tensor_biases.byte_len() + k * 4)
+            as u64;
     println!(
         "tensor alvo: N={rows} K={k} gs={GROUP_SIZE} bits={bits} bytes/dispatch={bytes_per_dispatch}"
     );
@@ -577,7 +575,8 @@ fn main_test(repetition: usize) -> Result<RunMeasurement> {
     let escaped_bytes_match = escaped_weight.bytes() == escaped_bytes.as_slice();
     println!(
         "lifetime: tensor {} sobreviveu ao drop do pack (bytes == arquivo: {escaped_bytes_match}, {} B)",
-        escaped_weight.name, escaped_bytes.len()
+        escaped_weight.name,
+        escaped_bytes.len()
     );
     ensure!(
         escaped_bytes_match,
@@ -605,9 +604,7 @@ fn main_test(repetition: usize) -> Result<RunMeasurement> {
     let escaped_row = compare(
         Tier::T1,
         "V0b.gemv_escaped_after_pack_drop",
-        format!(
-            "{ESCAPED_BASE} (g{MTP_GROUP_SIZE}, dono do mmap destruído antes do dispatch)"
-        ),
+        format!("{ESCAPED_BASE} (g{MTP_GROUP_SIZE}, dono do mmap destruído antes do dispatch)"),
         &escaped_reference,
         y_escaped.as_f32(),
     );
@@ -623,10 +620,7 @@ fn main_test(repetition: usize) -> Result<RunMeasurement> {
     ensure!(escaped_row.pass, "leitura do tensor escapado falhou");
     let lifetime_gpu_read = format!(
         "mismatch_frac={:.3e} max_ulp_bf16={} rel_l2={:.3e} pass={}",
-        escaped_row.mismatch_frac,
-        escaped_row.max_ulp_bf16,
-        escaped_row.rel_l2,
-        escaped_row.pass
+        escaped_row.mismatch_frac, escaped_row.max_ulp_bf16, escaped_row.rel_l2, escaped_row.pass
     );
     let lifetime = LifetimeInfo {
         escaped_tensor: escaped_weight.name.clone(),
@@ -850,7 +844,10 @@ fn main_test(repetition: usize) -> Result<RunMeasurement> {
         identical,
         "duas execuções do GEMV não são bit-idênticas (determinismo violado)"
     );
-    println!("determinismo: duas execuções bit-idênticas ({} valores)", run_a.len());
+    println!(
+        "determinismo: duas execuções bit-idênticas ({} valores)",
+        run_a.len()
+    );
 
     // ------------------------------------------------ paridade vs oráculo CPU
     recorder.begin_step()?;
@@ -902,15 +899,20 @@ fn main_test(repetition: usize) -> Result<RunMeasurement> {
     // Tier T0 de controle: escala exata em f32.
     let scaled = arena.alloc_f32(gpu_output.len().min(1024))?;
     let scaled_out = arena.alloc_f32(scaled.elements())?;
-    let scale_reference: Vec<f32> =
-        scaled.as_f32().iter().map(|value| value * 2.0).collect();
+    let scale_reference: Vec<f32> = scaled.as_f32().iter().map(|value| value * 2.0).collect();
     recorder.begin_step()?;
     v0_infra::scale_f32(&mut recorder, &scaled, &scaled_out)?;
     recorder.commit_and_wait()?;
 
     let tensor_label = format!("{GEMV_BASE} (N={rows}, K={k}, q4/g{GROUP_SIZE})");
     let mut rows_all = vec![
-        compare(Tier::T1, "V0b.gemv_spike_real", &tensor_label, &reference, &gpu_output),
+        compare(
+            Tier::T1,
+            "V0b.gemv_spike_real",
+            &tensor_label,
+            &reference,
+            &gpu_output,
+        ),
         compare(
             Tier::T0,
             "V0b.gemv_naive_pack",
@@ -918,7 +920,13 @@ fn main_test(repetition: usize) -> Result<RunMeasurement> {
             &reference,
             y_naive_pack.as_f32(),
         ),
-        compare(Tier::T0, "V0b.scale_f32", "activation", &scale_reference, scaled_out.as_f32()),
+        compare(
+            Tier::T0,
+            "V0b.scale_f32",
+            "activation",
+            &scale_reference,
+            scaled_out.as_f32(),
+        ),
     ];
     rows_all.push(escaped_row);
     for row in &rows_all {
@@ -960,7 +968,10 @@ fn main_test(repetition: usize) -> Result<RunMeasurement> {
         harness::all_pass(&rows_all),
         identical
     );
-    ensure!(dispatch_pass, "encode por dispatch acima do gate de {ENCODE_GATE_US} µs");
+    ensure!(
+        dispatch_pass,
+        "encode por dispatch acima do gate de {ENCODE_GATE_US} µs"
+    );
     ensure!(
         gemv_pass,
         "GEMV real {chain_gbps_p50:.1} GB/s abaixo do alvo {GEMV_GBPS_TARGET} GB/s"
@@ -982,7 +993,11 @@ fn main_test(repetition: usize) -> Result<RunMeasurement> {
             recommended_max_working_set_size: working_set,
             has_unified_memory: ctx.has_unified_memory(),
         },
-        pass: nocopy_pass && dispatch_pass && gemv_pass && harness::all_pass(&rows_all) && identical,
+        pass: nocopy_pass
+            && dispatch_pass
+            && gemv_pass
+            && harness::all_pass(&rows_all)
+            && identical,
         rss_before_bytes: rss_before,
         rss_after_bytes: rss_after,
         rss_delta_bytes: rss_delta,
@@ -1077,7 +1092,11 @@ fn run_parent() -> Result<()> {
     let gemv_us_per_dispatch = pick(&|run| run.gemv_us_per_dispatch);
     let chain_gpu_ms_p50 = pick(&|run| run.gemv_chain_gpu_ms_p50);
     // O pior caso entre processos é o honesto para um limite de RSS.
-    let rss_delta = runs.iter().map(|run| run.rss_delta_bytes).max().unwrap_or(0);
+    let rss_delta = runs
+        .iter()
+        .map(|run| run.rss_delta_bytes)
+        .max()
+        .unwrap_or(0);
     let determinism = runs.iter().all(|run| run.determinism_bit_identical);
     let last = runs.last().context("sem medições")?;
     let parity_rows = last.parity_rows.clone();
@@ -1092,19 +1111,31 @@ fn run_parent() -> Result<()> {
          no-copy Δ RSS {rss_delta} B (limite {RSS_LIMIT_BYTES} B)\n\
          determinismo bit-idêntico: {determinism}\n\
          lifetime: tensor {} sobrevive ao drop do dono do mmap ({} B, bytes == arquivo, leitura GPU ok)",
-        last.lifetime.escaped_tensor,
-        last.lifetime.escaped_bytes
+        last.lifetime.escaped_tensor, last.lifetime.escaped_bytes
     );
-    ensure!(dispatch_pass, "encode {dispatch_encode_us:.3} µs acima do gate {ENCODE_GATE_US} µs");
-    ensure!(gemv_pass, "GEMV {gemv_gbps_p50:.1} GB/s abaixo do alvo {GEMV_GBPS_TARGET} GB/s");
-    ensure!(nocopy_pass, "no-copy Δ RSS {rss_delta} B acima do limite {RSS_LIMIT_BYTES}");
+    ensure!(
+        dispatch_pass,
+        "encode {dispatch_encode_us:.3} µs acima do gate {ENCODE_GATE_US} µs"
+    );
+    ensure!(
+        gemv_pass,
+        "GEMV {gemv_gbps_p50:.1} GB/s abaixo do alvo {GEMV_GBPS_TARGET} GB/s"
+    );
+    ensure!(
+        nocopy_pass,
+        "no-copy Δ RSS {rss_delta} B acima do limite {RSS_LIMIT_BYTES}"
+    );
     ensure!(determinism, "determinismo violado em algum processo");
 
     let pack_dir = pack_path()?;
     let bench = BenchArtifact {
         test: "v0_infra".to_string(),
         pack: repo_relative(&pack_dir),
-        pass: dispatch_pass && gemv_pass && nocopy_pass && determinism && harness::all_pass(&parity_rows),
+        pass: dispatch_pass
+            && gemv_pass
+            && nocopy_pass
+            && determinism
+            && harness::all_pass(&parity_rows),
         protocol: ProtocolInfo {
             processes: RUN_REPETITIONS,
             chains_per_process: GEMV_REPETITIONS + GEMV_WARMUP_CHAINS,
@@ -1217,7 +1248,10 @@ fn run_parent() -> Result<()> {
                     name: "V0.nocopy_rss_delta_bytes".to_string(),
                     file: bench_rel.clone(),
                     kind: "path".to_string(),
-                    path: vec!["metrics".to_string(), "V0.nocopy_rss_delta_bytes".to_string()],
+                    path: vec![
+                        "metrics".to_string(),
+                        "V0.nocopy_rss_delta_bytes".to_string(),
+                    ],
                     direction: "min".to_string(),
                     best: rss_delta as f64,
                     eps: 0.0,
@@ -1242,7 +1276,12 @@ fn pack_file_count(pack_dir: &Path) -> Result<usize> {
     let count = std::fs::read_dir(pack_dir)
         .with_context(|| format!("read {}", pack_dir.display()))?
         .filter_map(|entry| entry.ok())
-        .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "safetensors"))
+        .filter(|entry| {
+            entry
+                .path()
+                .extension()
+                .is_some_and(|ext| ext == "safetensors")
+        })
         .count();
     ensure!(count > 0, "nenhum shard em {}", pack_dir.display());
     Ok(count)
@@ -1405,7 +1444,13 @@ fn gemv_4bit_matches_cpu_on_synthetic_tensor() {
     )
     .expect("dispatch naive");
     recorder.commit_and_wait().expect("commit");
-    let naive_row = compare(Tier::T1, "V0b.gemv_naive", "synthetic q4/g64", &reference, y_naive.as_f32());
+    let naive_row = compare(
+        Tier::T1,
+        "V0b.gemv_naive",
+        "synthetic q4/g64",
+        &reference,
+        y_naive.as_f32(),
+    );
     println!("naive: {naive_row:?}");
 
     recorder.begin_step().expect("begin");
@@ -1430,7 +1475,13 @@ fn gemv_4bit_matches_cpu_on_synthetic_tensor() {
         &reference[..3],
         &candidate[..3]
     );
-    let row = compare(Tier::T1, "V0b.gemv_synthetic", "synthetic q4/g64", &reference, candidate);
+    let row = compare(
+        Tier::T1,
+        "V0b.gemv_synthetic",
+        "synthetic q4/g64",
+        &reference,
+        candidate,
+    );
     println!("{row:?}");
     assert!(row.pass, "kernel do spike diverge do oráculo CPU: {row:?}");
 }

@@ -1,3 +1,4 @@
+#![cfg(target_os = "macos")]
 use std::collections::BTreeSet;
 use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 use std::net::{SocketAddr, TcpStream};
@@ -136,8 +137,12 @@ impl LmEngine for ScriptedSpecEngine {
 }
 
 impl SpecLmEngine for ScriptedSpecEngine {
-    fn as_any(&self) -> &dyn std::any::Any { self }
-    fn as_any_mut(&mut self) -> &mut dyn std::any::Any { self }
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+    fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
+        self
+    }
 
     fn spec_step(&mut self, last: u32, policy: &mut dyn TokenPolicy) -> Result<Vec<u32>> {
         self.spec_calls.fetch_add(1, Ordering::Relaxed);

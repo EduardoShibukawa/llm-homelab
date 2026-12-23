@@ -47,16 +47,16 @@ mod math;
 pub mod policy;
 
 pub use depth::{
-    DEFAULT_MTP_DEPTH, MAX_MTP_DEPTH, parse_mtp_depth, mtp_depth_from_env, DepthController,
+    DEFAULT_MTP_DEPTH, DepthController, MAX_MTP_DEPTH, mtp_depth_from_env, parse_mtp_depth,
 };
-pub use engine::{SpecLmEngine, MtpHistoryPolicy, SpecStats, SpecMetalEngine};
+pub use engine::{MtpHistoryPolicy, SpecLmEngine, SpecMetalEngine, SpecStats};
 pub use fast_mtp::{MTP_WINDOW_SLACK, mtp_kv_cap_from_env};
 pub use frspec::{
-    FRSPEC_N_ENV, FRSPEC_VOCAB_ENV, FRSPEC_DEFAULT_N, FRSPEC_BUILTIN_VOCAB, canonical_frspec_ids,
+    FRSPEC_BUILTIN_VOCAB, FRSPEC_DEFAULT_N, FRSPEC_N_ENV, FRSPEC_VOCAB_ENV, canonical_frspec_ids,
 };
 pub use lookup::{DEFAULT_MIN_MATCH, SuffixAutomaton, lookup_draft_enabled};
 pub use math::{
     SpeculativeDecision, acceptance_probability, residual_distribution, sample_from_distribution,
-    verify_one_token, speculative_output_marginal,
+    speculative_output_marginal, verify_one_token,
 };
-pub use policy::{VerifyStepOutcome, TokenPolicy, SamplerTokenPolicy};
+pub use policy::{SamplerTokenPolicy, TokenPolicy, VerifyStepOutcome};

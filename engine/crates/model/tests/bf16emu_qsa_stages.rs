@@ -31,7 +31,9 @@ fn qsa_attention_against_mlx() -> Result<()> {
         return Ok(());
     };
     for tag in ["P2", "P3"] {
-        let load = |name: &str| -> Result<Vec<f32>> { Ok(read_npy_f32(dir.join(format!("{tag}_L03_{name}.npy")))?.0) };
+        let load = |name: &str| -> Result<Vec<f32>> {
+            Ok(read_npy_f32(dir.join(format!("{tag}_L03_{name}.npy")))?.0)
+        };
         let qr = load("qr")?; // [16,S,256]
         let kr = load("kr")?; // [2,S,256]
         let vr = load("vr")?;
@@ -102,7 +104,11 @@ fn qsa_attention_against_mlx() -> Result<()> {
         ))?;
         let base = "language_model.model.layers.3.self_attn";
         let x = load("x")?;
-        for (name, proj) in [("q_proj", "q_proj"), ("k_proj", "k_proj"), ("v_proj", "v_proj")] {
+        for (name, proj) in [
+            ("q_proj", "q_proj"),
+            ("k_proj", "k_proj"),
+            ("v_proj", "v_proj"),
+        ] {
             let mat = qk::QMat::from_pack(&pack, &format!("{base}.{proj}"))?;
             report(name, &load(name)?, &qk::forward(&mat, &x, s));
         }
@@ -120,7 +126,12 @@ fn qsa_attention_against_mlx() -> Result<()> {
         for row in 0..s {
             for head in 0..16 {
                 let start = (row * 16 + head) * 512;
-                q_norm.extend(emu::rms_norm_row(&q_proj[start..start + 256], Some(&qn_w), 256, 1e-6));
+                q_norm.extend(emu::rms_norm_row(
+                    &q_proj[start..start + 256],
+                    Some(&qn_w),
+                    256,
+                    1e-6,
+                ));
             }
         }
         report("q_norm", &load("q_norm")?, &q_norm);
@@ -128,7 +139,8 @@ fn qsa_attention_against_mlx() -> Result<()> {
         let mut roped = Vec::new();
         for row in 0..s {
             for head in 0..16 {
-                let mut h = q_norm_ref[(row * 16 + head) * 256..(row * 16 + head + 1) * 256].to_vec();
+                let mut h =
+                    q_norm_ref[(row * 16 + head) * 256..(row * 16 + head + 1) * 256].to_vec();
                 model::qsa::apply_partial_rope(&mut h, row)?;
                 for v in &mut h[..64] {
                     *v = round_bf16(*v);
@@ -139,16 +151,25 @@ fn qsa_attention_against_mlx() -> Result<()> {
         let mut roped_hm = vec![0.0f32; qr.len()];
         for row in 0..s {
             for head in 0..16 {
-                roped_hm[(head * s + row) * 256..(head * s + row + 1) * 256].copy_from_slice(&roped[row * 16 + head]);
+                roped_hm[(head * s + row) * 256..(head * s + row + 1) * 256]
+                    .copy_from_slice(&roped[row * 16 + head]);
             }
         }
         report("rope q", &qr, &roped_hm);
         let gate = load("gate")?;
         let attn_out = load("attn_out")?;
-        let gated: Vec<f32> = attn_out.iter().zip(&gate).map(|(&a, &g)| round_bf16(a * emu::sigmoid_bf16(g))).collect();
+        let gated: Vec<f32> = attn_out
+            .iter()
+            .zip(&gate)
+            .map(|(&a, &g)| round_bf16(a * emu::sigmoid_bf16(g)))
+            .collect();
         report("gated", &load("gated")?, &gated);
         let o = qk::QMat::from_pack(&pack, &format!("{base}.o_proj"))?;
-        report("o_proj", &load("o_proj")?, &qk::forward(&o, &load("gated")?, s));
+        report(
+            "o_proj",
+            &load("o_proj")?,
+            &qk::forward(&o, &load("gated")?, s),
+        );
     }
     Ok(())
 }

@@ -14,8 +14,8 @@ use anyhow::{Context, Result, anyhow, bail, ensure};
 use backend::{DispatchShape, MetalContext, PipelineCache, PipelineKey, Recorder};
 use loader::DType;
 use model::gdn::{
-    GDN_CONV_DIM, GDN_CONV_KERNEL, GDN_CONV_STATE_LEN, GDN_HEAD_DIM, GDN_HIDDEN,
-    GDN_KEY_DIM, GDN_REC_STATE_LEN, GDN_VALUE_DIM, GDN_VALUE_HEADS,
+    GDN_CONV_DIM, GDN_CONV_KERNEL, GDN_CONV_STATE_LEN, GDN_HEAD_DIM, GDN_HIDDEN, GDN_KEY_DIM,
+    GDN_REC_STATE_LEN, GDN_VALUE_DIM, GDN_VALUE_HEADS,
 };
 
 use crate::arena::{Arena, BufView};
@@ -78,7 +78,10 @@ pub struct BlkGdn {
 impl BlkGdn {
     /// Open layer `layer` (0-based) without copying any weight to the GPU.
     pub fn open(pack: &GpuPack, layer: usize) -> Result<Self> {
-        ensure!(layer < 40, "GDN layer {layer} is outside the 40-layer trunk");
+        ensure!(
+            layer < 40,
+            "GDN layer {layer} is outside the 40-layer trunk"
+        );
         let prefix = format!("language_model.model.layers.{layer}.linear_attn");
         let in_proj_qkv = Qmat::open(pack, &format!("{prefix}.in_proj_qkv"), GROUP_SIZE)
             .with_context(|| format!("{prefix}.in_proj_qkv"))?;
@@ -168,11 +171,7 @@ impl BlkGdn {
         ensure_f32_len(x, rows * GDN_HIDDEN, "GDN input")?;
         ensure_f32_len(out, rows * GDN_HIDDEN, "GDN output")?;
         if let Some(checkpoint) = ckpt {
-            ensure_f32_len(
-                checkpoint,
-                rows * GDN_CHECKPOINT_LEN,
-                "GDN row checkpoints",
-            )?;
+            ensure_f32_len(checkpoint, rows * GDN_CHECKPOINT_LEN, "GDN row checkpoints")?;
         }
 
         let qkv = prefix_f32(&ws.qkv, rows * GDN_CONV_DIM)?;
@@ -369,8 +368,7 @@ pub fn compute_g_precise(
     ensure_f32(softplus, "GDN precise compute_g softplus")?;
     ensure_f32_len(g, softplus.elements(), "GDN precise compute_g output")?;
     ensure!(
-        !softplus.as_f32().is_empty()
-            && softplus.elements().is_multiple_of(GDN_VALUE_HEADS),
+        !softplus.as_f32().is_empty() && softplus.elements().is_multiple_of(GDN_VALUE_HEADS),
         "GDN precise compute_g needs complete 32-head rows"
     );
     ensure!(
@@ -555,7 +553,11 @@ fn bf16_tensor(pack: &GpuPack, name: &str, shape: &[usize]) -> Result<GpuTensor>
     let shape_ok = tensor.shape == shape
         || (tensor.elements() == shape.iter().product::<usize>()
             && tensor.shape.len() == shape.len());
-    ensure!(shape_ok, "{name}: expected shape {shape:?}, got {:?}", tensor.shape);
+    ensure!(
+        shape_ok,
+        "{name}: expected shape {shape:?}, got {:?}",
+        tensor.shape
+    );
     ensure!(
         tensor.offset % 4 == 0 || tensor.offset % 2 == 0,
         "{name}: byte offset {} is not aligned",
@@ -564,14 +566,21 @@ fn bf16_tensor(pack: &GpuPack, name: &str, shape: &[usize]) -> Result<GpuTensor>
     match tensor.dtype {
         DType::BF16 => {
             // Return with expected logical shape.
-            if tensor.shape == shape { return Ok(tensor); }
-            return Ok(GpuTensor { shape: shape.to_vec(), ..tensor });
+            if tensor.shape == shape {
+                return Ok(tensor);
+            }
+            return Ok(GpuTensor {
+                shape: shape.to_vec(),
+                ..tensor
+            });
         }
         DType::F32 => {
             // Convert F32 -> BF16 (HF stores A_log/norm.weight as F32 sometimes).
             use objc2_metal::{MTLBuffer as _, MTLDevice as _, MTLResource as _};
             let ptr = tensor.buffer().contents().as_ptr() as *const f32;
-            let src = unsafe { std::slice::from_raw_parts(ptr.add(tensor.offset / 4), tensor.elements()) };
+            let src = unsafe {
+                std::slice::from_raw_parts(ptr.add(tensor.offset / 4), tensor.elements())
+            };
             let mut out = Vec::with_capacity(src.len());
             for &v in src {
                 let bits = v.to_bits();
@@ -579,7 +588,8 @@ fn bf16_tensor(pack: &GpuPack, name: &str, shape: &[usize]) -> Result<GpuTensor>
                 out.push(bf);
             }
             let device = tensor.buffer().device();
-            let bytes: &[u8] = unsafe { std::slice::from_raw_parts(out.as_ptr() as *const u8, out.len() * 2) };
+            let bytes: &[u8] =
+                unsafe { std::slice::from_raw_parts(out.as_ptr() as *const u8, out.len() * 2) };
             let buf = unsafe {
                 use objc2_metal::MTLResourceOptions;
                 device.newBufferWithBytes_length_options(
@@ -587,13 +597,27 @@ fn bf16_tensor(pack: &GpuPack, name: &str, shape: &[usize]) -> Result<GpuTensor>
                     bytes.len(),
                     MTLResourceOptions::StorageModeShared,
                 )
-            }.ok_or_else(|| anyhow!("alloc bf16 tensor {name}"))?;
-            Ok(GpuTensor { shape: shape.to_vec(), dtype: DType::BF16, ..GpuTensor::detached(name.to_string(), "synthetic".to_string(), buf, 0, vec![], DType::BF16) })
+            }
+            .ok_or_else(|| anyhow!("alloc bf16 tensor {name}"))?;
+            Ok(GpuTensor {
+                shape: shape.to_vec(),
+                dtype: DType::BF16,
+                ..GpuTensor::detached(
+                    name.to_string(),
+                    "synthetic".to_string(),
+                    buf,
+                    0,
+                    vec![],
+                    DType::BF16,
+                )
+            })
         }
         DType::F16 => {
             use objc2_metal::{MTLBuffer as _, MTLDevice as _, MTLResource as _};
             let ptr = tensor.buffer().contents().as_ptr() as *const u16;
-            let src = unsafe { std::slice::from_raw_parts(ptr.add(tensor.offset / 2), tensor.elements()) };
+            let src = unsafe {
+                std::slice::from_raw_parts(ptr.add(tensor.offset / 2), tensor.elements())
+            };
             let mut out = Vec::with_capacity(src.len());
             for &h in src {
                 let v = half::f16::from_bits(h).to_f32();
@@ -601,7 +625,8 @@ fn bf16_tensor(pack: &GpuPack, name: &str, shape: &[usize]) -> Result<GpuTensor>
                 out.push(((bits + 0x7fff + ((bits >> 16) & 1)) >> 16) as u16);
             }
             let device = tensor.buffer().device();
-            let bytes: &[u8] = unsafe { std::slice::from_raw_parts(out.as_ptr() as *const u8, out.len() * 2) };
+            let bytes: &[u8] =
+                unsafe { std::slice::from_raw_parts(out.as_ptr() as *const u8, out.len() * 2) };
             let buf = unsafe {
                 use objc2_metal::MTLResourceOptions;
                 device.newBufferWithBytes_length_options(
@@ -609,8 +634,20 @@ fn bf16_tensor(pack: &GpuPack, name: &str, shape: &[usize]) -> Result<GpuTensor>
                     bytes.len(),
                     MTLResourceOptions::StorageModeShared,
                 )
-            }.ok_or_else(|| anyhow!("alloc bf16 tensor {name}"))?;
-            Ok(GpuTensor { shape: shape.to_vec(), dtype: DType::BF16, ..GpuTensor::detached(name.to_string(), "synthetic".to_string(), buf, 0, vec![], DType::BF16) })
+            }
+            .ok_or_else(|| anyhow!("alloc bf16 tensor {name}"))?;
+            Ok(GpuTensor {
+                shape: shape.to_vec(),
+                dtype: DType::BF16,
+                ..GpuTensor::detached(
+                    name.to_string(),
+                    "synthetic".to_string(),
+                    buf,
+                    0,
+                    vec![],
+                    DType::BF16,
+                )
+            })
         }
         other => bail!("{name}: expected BF16/F16/F32, got {:?}", other),
     }

@@ -1,34 +1,34 @@
 ---
 id: PRD-006
-title: "Hardening de verificação do engine Rust (Kani, Miri, fuzz/proptest) — Lean não adotado"
-status: proposto (pós-MVP-α)
+title: "Verification hardening for the Rust engine (Kani, Miri, fuzz/proptest) — Lean not adopted"
+status: proposed (post-MVP-α)
 date: 2026-12-11
 owner: Shibuka
 ---
 
-# PRD-006 — Hardening de verificação
+# PRD-006 — Verification hardening
 
-## Pergunta
-Vale usar Lean (provas formais) para os testes do engine Rust?
+## Question
+Is it worth using Lean (formal proofs) for the Rust engine's tests?
 
-## Decisão: não adotar Lean agora
-- O risco dominante é **numérico/empírico**: reproduzir o comportamento do MLX em bf16 (ordem de redução, `qmm` que desquantiza pesos para bf16, P em bf16 no SDPA steel). A referência é o comportamento de outro programa, verificável só por testes diferenciais com dumps — não por prova matemática.
-- Provas sobre ponto flutuante em Lean são caras; exigiriam remodelar o código em Lean (ou Aeneas, ainda pesquisa, sem suporte prático a rayon/mmap/`unsafe`), e o modelo divergiria do código a cada refatoração.
-- Nenhuma das falhas reais do MVP (bf16 do `qmm`, P do SDPA, PLE) teria sido evitada por prova formal.
-- Reavaliar Lean apenas se quisermos especificação formal do contrato da API/sampler.
+## Decision: do not adopt Lean now
+- The dominant risk is **numerical/empirical**: reproducing MLX's behavior in bf16 (reduction order, `qmm` that dequantizes weights to bf16, P in bf16 in the steel SDPA). The reference is another program's behavior, verifiable only by differential tests with dumps — not by mathematical proof.
+- Proofs about floating point in Lean are expensive; they would require remodeling the code in Lean (or Aeneas, still research, with no practical support for rayon/mmap/`unsafe`), and the model would drift from the code with every refactor.
+- None of the real MVP failures (the bf16 of `qmm`, the SDPA P, PLE) would have been prevented by a formal proof.
+- Re-evaluate Lean only if we want a formal specification of the API/sampler contract.
 
-## O que adotar (pós-MVP-α, 1–2 dias)
+## What to adopt (post-MVP-α, 1–2 days)
 
-| Área | Ferramenta | Propriedade |
+| Area | Tool | Property |
 |---|---|---|
-| Hash n-gram da PLE (`wrapping_mul`, `rem_euclid`), unpack q4/q8, offsets de experts 3D | **Kani** | Equivalência com implementação de referência simples; sem overflow/panic para entradas limitadas |
-| `unsafe` do loader (mmap, safetensors, slices) | **Miri** | Sem UB (testes com safetensors sintéticos pequenos) |
-| Parsers: tool-call, pyjson, SSE, detok incremental UTF-8 | **cargo-fuzz** + **proptest** | Sem panic em entrada arbitrária; round-trip render→parse; nunca emite UTF-8 parcial |
-| Sampler | **proptest** | `top_k=1` ≡ argmax; massa normalizada; determinismo por seed; penalties monotônicas |
-| Forward | Testes diferenciais vs MTPLX (já existentes) | Paridade por bloco e KL/top-1 fim a fim |
+| PLE n-gram hash (`wrapping_mul`, `rem_euclid`), q4/q8 unpack, 3D expert offsets | **Kani** | Equivalence with a simple reference implementation; no overflow/panic for bounded inputs |
+| Loader `unsafe` (mmap, safetensors, slices) | **Miri** | No UB (tests with small synthetic safetensors) |
+| Parsers: tool-call, pyjson, SSE, incremental UTF-8 detok | **cargo-fuzz** + **proptest** | No panic on arbitrary input; render→parse round-trip; never emits partial UTF-8 |
+| Sampler | **proptest** | `top_k=1` ≡ argmax; normalized mass; determinism per seed; monotonic penalties |
+| Forward | Differential tests vs MTPLX (already in place) | Per-block parity and end-to-end KL/top-1 |
 
-## Aceite
-- Harnesses Kani rodando em CI local (`cargo kani`) para PLE/dequant, todos verificados.
-- `cargo +nightly miri test -p loader` verde.
-- Fuzz ≥ 10 min por alvo sem crash; corpus salvo.
-- Nenhuma regressão de paridade (S5a/S5b inalteradas).
+## Acceptance
+- Kani harnesses running in local CI (`cargo kani`) for PLE/dequant, all verified.
+- `cargo +nightly miri test -p loader` green.
+- Fuzz ≥ 10 min per target with no crash; corpus saved.
+- No parity regression (S5a/S5b unchanged).

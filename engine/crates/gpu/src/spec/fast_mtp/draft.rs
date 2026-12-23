@@ -185,7 +185,10 @@ impl FastMtp {
 
     /// Wait for the draft committed by [`Self::history_and_draft_greedy_commit`]
     /// and read its `k` GPU-argmax tokens.
-    pub(in crate::spec) fn finish_draft_greedy(&mut self, in_flight: InFlightDraft) -> Result<(Vec<u32>, Option<f64>)> {
+    pub(in crate::spec) fn finish_draft_greedy(
+        &mut self,
+        in_flight: InFlightDraft,
+    ) -> Result<(Vec<u32>, Option<f64>)> {
         let (gpu_s, _wait_ns) = in_flight.buffer.wait()?;
         self.cache.set_len(in_flight.new_len)?;
         let mut out = Vec::with_capacity(in_flight.k);
@@ -247,7 +250,13 @@ impl FastMtp {
 
         // Host tables (RoPE and position params for every candidate `h`).
         {
-            let Self { rope_cache, pos_offset, idxp, draft_plans, .. } = self;
+            let Self {
+                rope_cache,
+                pos_offset,
+                idxp,
+                draft_plans,
+                ..
+            } = self;
             let rope = idxp.rope_tab[p].as_f32_mut();
             let mut row = 0usize;
             let mut put = |pos: usize, row: usize| -> Result<()> {
@@ -323,12 +332,15 @@ impl FastMtp {
             )?;
             rec.memory_barrier()?;
             let copy = |rec: &mut Recorder,
-                            src: &BufView,
-                            dst: (&objc2::runtime::ProtocolObject<dyn objc2_metal::MTLBuffer>, usize),
-                            n_words: usize,
-                            sel_mul: usize,
-                            add: usize,
-                            dst_stride: usize|
+                        src: &BufView,
+                        dst: (
+                &objc2::runtime::ProtocolObject<dyn objc2_metal::MTLBuffer>,
+                usize,
+            ),
+                        n_words: usize,
+                        sel_mul: usize,
+                        add: usize,
+                        dst_stride: usize|
              -> Result<()> {
                 rec.dispatch(
                     &PipelineKey::new(KERNEL_IDXP_COPY_SEL),
@@ -337,13 +349,26 @@ impl FastMtp {
                         (idxp.sel.buffer(), idxp.sel.offset()),
                         dst,
                     ],
-                    &[n_words as u32, sel_mul as u32, add as u32, dst_stride as u32],
+                    &[
+                        n_words as u32,
+                        sel_mul as u32,
+                        add as u32,
+                        dst_stride as u32,
+                    ],
                     3,
                     DispatchShape::linear(n_words.div_ceil(256), 256),
                 )
             };
             for (i, dst) in hist_widened.iter().enumerate().take(k_prev) {
-                copy(&mut rec, verify_hyper, (dst.buffer(), dst.offset()), MTP_WIDENED, 0, i, 1)?;
+                copy(
+                    &mut rec,
+                    verify_hyper,
+                    (dst.buffer(), dst.offset()),
+                    MTP_WIDENED,
+                    0,
+                    i,
+                    1,
+                )?;
             }
             copy(
                 &mut rec,
@@ -355,7 +380,15 @@ impl FastMtp {
                 1,
             )?;
             for (i, dst) in rope_slots.iter().enumerate().take(k_prev) {
-                copy(&mut rec, &idxp.rope_tab[p], (dst.buffer(), dst.offset()), QSA_ROTARY_DIM, 0, i, 1)?;
+                copy(
+                    &mut rec,
+                    &idxp.rope_tab[p],
+                    (dst.buffer(), dst.offset()),
+                    QSA_ROTARY_DIM,
+                    0,
+                    i,
+                    1,
+                )?;
             }
             for d in 0..k_next {
                 let dst = &rope_slots[MAX_MTP_DEPTH + d];
@@ -541,14 +574,7 @@ impl FastMtp {
             rec.replay_resolved(&plan.dispatches)?;
             rec.memory_barrier()?;
             crate::blk_top::topk_rows(
-                &mut rec,
-                &logits,
-                &scratch,
-                &out_vals,
-                &out_idxs,
-                vocab,
-                1,
-                k,
+                &mut rec, &logits, &scratch, &out_vals, &out_idxs, vocab, 1, k,
             )?;
             rec.commit_and_wait()?;
             Ok(rec.gpu_seconds())
@@ -670,14 +696,7 @@ impl FastMtp {
             rec.replay_resolved(&plan.dispatches)?;
             rec.memory_barrier()?;
             crate::blk_top::topk_rows(
-                &mut rec,
-                &logits,
-                &scratch,
-                &out_vals,
-                &out_idxs,
-                vocab,
-                1,
-                k,
+                &mut rec, &logits, &scratch, &out_vals, &out_idxs, vocab, 1, k,
             )?;
             rec.commit_and_wait()?;
             Ok(rec.gpu_seconds())
