@@ -16,6 +16,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import colab_job  # noqa: E402
 import common  # noqa: E402
 import probe  # noqa: E402
+import ref_llamacpp  # noqa: E402
 
 SMI_CSV = "Tesla T4, 550.54.15, 7.5, 15360, 15095\n"
 SMI_HEADER = "| NVIDIA-SMI 550.54.15   Driver Version: 550.54.15   CUDA Version: 12.4 |\n"
@@ -149,6 +150,100 @@ class PromptsTest(unittest.TestCase):
             self.assertGreaterEqual(entry["chars"], 3.5 * entry["min_tokens"], name)
 
 
+BENCH_JSON = """build info line
+[
+  {"n_prompt": 512, "n_gen": 0, "avg_ts": 301.5, "stddev_ts": 2.1, "samples_ts": [300.0, 301.0, 303.5]},
+  {"n_prompt": 4096, "n_gen": 0, "avg_ts": 250.0, "stddev_ts": 1.0, "samples_ts": [249.0, 250.0, 251.0]},
+  {"n_prompt": 0, "n_gen": 128, "avg_ts": 30.0, "stddev_ts": 0.5, "samples_ts": [29.5, 30.0, 30.5]}
+]
+"""
+
+
+class RefLlamaCppTest(unittest.TestCase):
+    def test_parsers(self):
+        bench = ref_llamacpp.parse_bench(BENCH_JSON)
+        self.assertEqual(set(bench), {"pp512", "pp4096", "tg128"})
+        self.assertAlmostEqual(bench["tg128"]["spread"], 1.0 / 30.0, places=3)
+        ppl = ref_llamacpp.parse_ppl("chunk ...\nFinal estimate: PPL = 7.1234 +/- 0.15678\n")
+        self.assertEqual(ppl, {"ppl": 7.1234, "stderr": 0.15678})
+        self.assertIsNone(ref_llamacpp.parse_ppl("crashed"))
+
+    def test_cpu_moe_layers_and_oom(self):
+        self.assertEqual(ref_llamacpp.cpu_moe_layers(12e9), 0)
+        self.assertGreater(ref_llamacpp.cpu_moe_layers(17e9), 0)
+        self.assertLessEqual(ref_llamacpp.cpu_moe_layers(400e9), 40)
+        self.assertTrue(ref_llamacpp.is_oom(RuntimeError("CUDA error: out of memory")))
+        self.assertFalse(ref_llamacpp.is_oom(RuntimeError("file not found")))
+
+    def test_mtp_decode_talks_to_a_loopback_server(self):
+        started, stopped, posted = [], [], []
+
+        class FakeProc:
+            def __init__(self, cmd, **_):
+                started.append(cmd)
+
+            def terminate(self):
+                stopped.append(True)
+
+            def wait(self, timeout=None):
+                return 0
+
+        def post(url, payload):
+            posted.append((url, payload))
+            return {"timings": {"predicted_per_second": 40.0 + len(posted), "prompt_n": 512,
+                                "prompt_per_second": 300.0, "draft_n": 100, "draft_n_accepted": 70}}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            old = ref_llamacpp.WORK
+            ref_llamacpp.WORK = tmp
+            try:
+                out = ref_llamacpp.mtp_decode("m.gguf", 4, {"code_edit_512": "x", "prose_512": "y"},
+                                              popen=FakeProc, get=lambda url: {"status": "ok"}, post=post)
+            finally:
+                ref_llamacpp.WORK = old
+        cmd = started[0]
+        self.assertEqual(cmd[cmd.index("--host") + 1], "127.0.0.1")
+        self.assertIn("draft-mtp", cmd)
+        self.assertEqual(stopped, [True])
+        self.assertEqual(len(posted), 6)
+        self.assertTrue(all(p["temperature"] == 0 and p["n_predict"] == 256 for _, p in posted))
+        self.assertEqual(out["code_edit_512"]["decode_median"], 42.0)
+
+    def test_main_dry_run_picks_r2_and_records_failures(self):
+        calls = {"bench": 0}
+
+        def files(quant):
+            return [(f"{quant}/a-00001-of-00002.gguf", 14_000_000_000), (f"{quant}/a-00002-of-00002.gguf", 11_500_000_000)]
+
+        def bench(model, n_cpu_moe):
+            calls["bench"] += 1
+            if "IQ3" in model and n_cpu_moe < 10:
+                raise RuntimeError("CUDA error: out of memory")
+            return {"tg128": {"avg_ts": 30.0}}
+
+        def mtp(model, n_cpu_moe, prompts):
+            speed = 45.0 if "IQ2" in model else 50.0
+            return {name: {"decode_median": speed} for name in prompts}
+
+        deps = {"files": files, "download": lambda repo, name, dest: open(dest, "wb").close(), "bench": bench,
+                "mtp": mtp, "ppl": lambda model, n, path: {"ppl": 7.0, "stderr": 0.1}, "smi": False,
+                "wikitext": lambda: ("wiki.test.raw", "0" * 64)}
+        with tempfile.TemporaryDirectory() as tmp:
+            old = ref_llamacpp.WORK
+            ref_llamacpp.WORK = tmp
+            try:
+                result = ref_llamacpp.main({"job": "ref-llamacpp", "llamacpp_tag": "b0000"}, deps=deps)
+            finally:
+                ref_llamacpp.WORK = old
+            self.assertEqual(os.listdir(tmp), [])  # GGUFs deleted after each candidate
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["r2"], "UD-IQ3_XXS")
+        iq3 = result["candidates"][1]
+        self.assertGreaterEqual(iq3["n_cpu_moe"], 10)  # raised after the out-of-memory failures
+        self.assertEqual(result["build"]["tag"], "b0000")
+        json.dumps(result)
+
+
 class ColabJobTest(unittest.TestCase):
     def _archive(self, tmp, modules):
         src = os.path.join(tmp, "src.tgz")
@@ -183,8 +278,11 @@ class ColabJobTest(unittest.TestCase):
         result = self._run({"job": "nope"}, {})
         self.assertFalse(result["ok"])
         self.assertIn("unknown job", result["error"])
-        sys.modules.pop("ref_llamacpp", None)
-        result = self._run({"job": "ref-llamacpp"}, {})
+        colab_job.JOBS["ghost"] = "ghost_module_not_in_the_archive"
+        try:
+            result = self._run({"job": "ghost"}, {})
+        finally:
+            del colab_job.JOBS["ghost"]
         self.assertIn("not implemented", result["error"])
 
 

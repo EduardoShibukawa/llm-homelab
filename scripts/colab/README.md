@@ -123,6 +123,11 @@ Fontes: [FAQ do Colab](https://research.google.com/colaboratory/faq.html) e
 
 - Sem SSH, túnel, desktop remoto ou servidor web no runtime: o FAQ proíbe isso no
   grátis sem compute units.
+- Reference jobs (LH-I002-S01) start the engine's own HTTP server bound to `127.0.0.1`
+  inside the runtime, driven by the job script and stopped before the job ends: no tunnel,
+  nothing reachable from outside, no web UI. The FAQ's free-tier list is about remote
+  control and "bypassing the notebook UI to interact primarily via a web UI"; a loopback
+  process the job itself calls is neither.
 - Sob demanda, uma rodada por mudança, com alguém acompanhando. Não ligar o
   Colab grátis a um CI que dispara a cada push: o grátis prioriza uso
   interativo, e a credencial Google pessoal não deve ir para secrets de CI.
