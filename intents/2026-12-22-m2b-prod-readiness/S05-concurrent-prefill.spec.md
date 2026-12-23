@@ -24,7 +24,7 @@ judge:
   spec_hash: bb344abf16bda477a8453fb5c392b9531fe3935660789501a546f595dbfb82f5
   at: 2026-12-23T13:07:00Z
   findings: https://github.com/EduardoShibukawa/llm-homelab/actions/runs/51337813783
-pr: null
+pr: https://github.com/EduardoShibukawa/llm-homelab/pull/51
 updated: 2026-12-23
 ---
 
