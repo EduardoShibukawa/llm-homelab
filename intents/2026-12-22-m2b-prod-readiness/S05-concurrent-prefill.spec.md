@@ -159,9 +159,8 @@ TMPDIR=$t python3 -m unittest -v scripts/test_ab_gate.py > "$t/u.log" 2>&1 || ex
 ran "$t/u.log" test_passes_good_summary test_fails_run_not_ok test_fails_missing_rep \
   test_fails_missing_metric test_fails_bound test_fails_worse_than_noise test_fails_delta \
   test_fails_spread test_fails_against_baseline test_fails_other_commit || exit 1
-# AC-2 AC-3 AC-9
-(cd engine && TMPDIR=$t cargo test --release -p server --lib) > "$t/s.log" 2>&1 || exit 1
-ran "$t/s.log" wave_summary_reports_prefill_rate_per_mode wave_summary_reports_lost_decode_steps \
+# AC-2 AC-3 AC-9: the `server` crate compiles empty on Linux, so its tests run on the Mac
+lib "$RUN_LIB" wave_summary_reports_prefill_rate_per_mode wave_summary_reports_lost_decode_steps \
   wave_summary_reports_first_token_per_slot pending_order_bounds_first_token_wait \
   interleaved_admission_stores_prefix_checkpoint interleaved_next_turn_restores_stored_prefix || exit 1
 # AC-4: the sweep runs measured `main` before the code changes
@@ -200,7 +199,7 @@ pack "$RUN_GATE_ADAPTIVE" prefill_identity_adaptive_chunk LLMH_PREFILL_ADAPTIVE_
 | Gate tools | `python3 -m unittest -v scripts/test_ab_gate.py` (`bench-scripts` CI) | cloud | AC-1 tests pass |
 | Config sweep | `llmh bench (Mac GPU)` with `--env-a`/`--env-b` per setting | mac | AC-4 |
 | Prefill identity | `engine pack gate (Mac GPU)`, one run per new path | mac | BC-1 |
-| Server unit tests | `cargo test --release -p server --lib` | cloud | AC-2, AC-3, AC-9 |
+| Server unit tests | `engine (Mac GPU)` (the `server` crate compiles empty on Linux) | mac | AC-2, AC-3, AC-9 |
 | Lib tests | `engine (Mac GPU)` | mac | AC-5 |
 | A/B | `llmh bench (Mac GPU)`, 3 reps per scenario | mac | AC-6 to AC-8 |
 
