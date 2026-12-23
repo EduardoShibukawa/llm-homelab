@@ -4,7 +4,7 @@ id: LH-I003-S01
 intent: LH-I003
 milestone: K1
 title: "Calibrate the autoresearch loop on the runner: A/A noise, clock per sample, rebuild and gate times, target list"
-state: judging
+state: aligned
 priority: 4
 depends_on: []
 needs_mac: true
@@ -17,15 +17,16 @@ approval:
   evidence: null
   quote: null
 judge:
-  verdict: null
-  family: null
-  model: null
-  rubric: null
-  spec_hash: null
-  at: null
-  findings: null
+  verdict: ready
+  family: nvidia
+  model: nvidia/nemotron-3-ultra-550b-a55b
+  rubric: "RUBRIC v3 §C"
+  spec_hash: 726fa98e05ec8ad3cc1c1941fafe4d95ff4568b8d08087f4ffdb796eeed09885
+  at: 2026-12-23T19:56:17Z
+  findings: https://github.com/EduardoShibukawa/llm-homelab/actions/runs/51422443957
+owner_only: true   # its jobs run on the owner's Mac GPU runner
 pr: null
-updated: 2026-12-22
+updated: 2026-12-23
 ---
 
 # LH-I003-S01 — Calibrate on the runner

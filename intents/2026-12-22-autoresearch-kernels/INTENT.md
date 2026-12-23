@@ -146,6 +146,6 @@ the same message.
 
 | SPEC | Title | State | Depends on |
 |---|---|---|---|
-| [LH-I003-S01](S01-calibrate.spec.md) | A/A noise floor, clock and thermal reading per rep, iteration time, target list with mandatory gates | judging | — |
+| [LH-I003-S01](S01-calibrate.spec.md) | A/A noise floor, clock and thermal reading per rep, iteration time, target list with mandatory gates | aligned (judge ready 20/20; waits for the owner's approval) | — |
 | LH-I003-S02 | `autoresearch (Mac GPU)` workflow: two-binary paired bench, pack gates, decision rule, replay check | sketch | S01, AH-I011-S01 |
 | LH-I003-S03 | First run with the local model as proposer, confirmation run, draft PR | sketch | S02, AH-I011-S02, AH-I011-S04 (sandbox without network or credential reads, required before any model-written code runs), AH-I008 entry gate, Q1 |
