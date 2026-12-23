@@ -1,0 +1,54 @@
+# pr-artifacts status (AH-I010-S01): sets the `pr-artifacts` commit status on a PR's head SHA
+# from the rule in scripts/pr_artifacts_check.ts (Intent, Verification, Bench A-B, Review,
+# Fixes and decisions). The same file runs in agent-harness and llm-homelab: both check out
+# agent-harness `main` (public) and run its script, so the rule lives in one place. PR code is
+# never checked out or run; the job only reads the PR through the API and writes one status.
+name: pr-artifacts
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled]
+  issue_comment:
+    types: [created, edited]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: "PR number"
+        required: true
+
+permissions:
+  pull-requests: read
+  statuses: write
+
+concurrency:
+  group: pr-artifacts-${{ github.event.pull_request.number || github.event.issue.number || inputs.pr }}
+  cancel-in-progress: true
+
+jobs:
+  status:
+    name: pr-artifacts
+    if: github.event_name != 'issue_comment' || github.event.issue.pull_request
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout agent-harness main (the rule)
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: EduardoShibukawa/agent-harness
+          ref: main
+          persist-credentials: false
+          sparse-checkout: |
+            scripts
+            mise.toml
+      - name: Setup bun
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          install_args: bun
+      # Until this workflow's own PR merges, main has no script: then no status is set, and a
+      # missing status never counts as `success`.
+      - name: Set the status
+        if: hashFiles('scripts/pr_artifacts_check.ts') != ''
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number || github.event.issue.number || inputs.pr }}
+        run: bun scripts/pr_artifacts_check.ts --repo "$GITHUB_REPOSITORY" --pr "$PR"
