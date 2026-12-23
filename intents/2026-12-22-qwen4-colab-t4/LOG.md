@@ -28,3 +28,18 @@ benchmark JSON stays out of git.
 - Result: same box as session 1 (VRAM 15,360 MiB, 14,913 free; RAM 12,975 MiB, 11,906 available; 2 vCPUs; 252.9 GB disk). Device copy 238.8 GB/s; H2D 12.3 pinned, 6.6 pageable; D2H 13.1 pinned, 4.0 pageable; FP16 GEMM 46.9 TFLOPS; disk 4,608 MB/s sequential, 56,907 IOPS. Shard download 154.9 MB/s (session 1: 88.0); `hf2pack` 221.5 MB/s (199.5).
 - Why: the GPU, PCIe and disk numbers repeat within 2% between sessions; download speed moves 1.8x, so the per-session weight time has a range, not a point.
 - Decision: G1 met (all fields non-null in both sessions). Fit report (task 7) runs on the official config from this session.
+
+## 2026-12-23 — LH-I002-S01 — R2 llama.cpp, run 1
+- Intent: measure llama.cpp, the engine to beat on the free T4, with the two GGUF candidates of the SPEC.
+- Change: none (reference), `ref_llamacpp.py` at `38feac9`; llama.cpp `v1.2.0` built for `sm_75` in the session (build 4,675 s on 2 vCPUs).
+- Run: [cuda (Colab T4) ref-llamacpp (lh-i002-s01-llamacpp1)](https://github.com/EduardoShibukawa/llm-homelab/actions/runs/51273076537), 1 h 51 min in one session.
+- Result (median of 3; MTP = 256 greedy tokens, draft 2):
+
+  | Candidate | `--n-cpu-moe` | pp512 | pp4096 | tg128 | MTP code-edit | MTP prose | PPL (16×512) | VRAM peak | RAM peak |
+  |---|---|---|---|---|---|---|---|---|---|
+  | UD-IQ2_M | 8 | 108.0 | 130.5 | 13.7 | 13.9 | 15.0 | 7.515 ± 0.300 | 12,721 MiB | 2,713 MiB |
+  | UD-IQ3_XXS | 13 | 76.0 | 122.0 | 8.0 | 9.0 | 8.2 | 7.522 ± 0.304 | 12,873 MiB | 2,693 MiB |
+
+  MTP acceptance: 67% (code edit) and 75% (prose) for IQ2_M; WikiText-2 zip sha256 `ef7edb56…5a11`.
+- Why: decode is CPU-bound by the MoE layers left on the host (2 vCPUs), so fewer CPU layers wins: IQ2_M keeps 32 of 40 layers on the GPU and is 1.7x faster than IQ3_XXS at the same perplexity. Three issues make this run not yet the bar: 2.3–2.5 GB of VRAM stayed unused (the fit budget was 12.5 GB); the first repetition is slower while the CPU experts enter the page cache (spread 12–14% on tg128 and MTP code edit, above G2's 5%); the 512-token decode prompts were not cut to 512 tokens (1,038 and 1,370 tokens).
+- Decision: R2 candidate is UD-IQ2_M. Run 2 pins `v1.2.0`, fills the VRAM (budget from the free VRAM, out-of-memory steps of 2 layers), adds one discarded warm-up request per prompt, cuts the decode prompts to 512 tokens with the server's tokenizer, and also tries the GPU expert cache (`--cpu-moe --moe-cache-mib`) the published T4 run used.

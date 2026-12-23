@@ -170,9 +170,10 @@ class RefLlamaCppTest(unittest.TestCase):
         self.assertIsNone(ref_llamacpp.parse_ppl("crashed"))
 
     def test_cpu_moe_layers_and_oom(self):
-        self.assertEqual(ref_llamacpp.cpu_moe_layers(12e9), 0)
-        self.assertGreater(ref_llamacpp.cpu_moe_layers(17e9), 0)
-        self.assertLessEqual(ref_llamacpp.cpu_moe_layers(400e9), 40)
+        self.assertEqual(ref_llamacpp.cpu_moe_layers(12e9, 13.9), 0)
+        # run 1's UD-IQ2_M main weights with the probe's free VRAM: 2 layers on the CPU
+        self.assertEqual(ref_llamacpp.cpu_moe_layers(26_612_994_336 - 11_500_000_000, 15.64 - 1.0), 2)
+        self.assertLessEqual(ref_llamacpp.cpu_moe_layers(400e9, 13.9), 40)
         self.assertTrue(ref_llamacpp.is_oom(RuntimeError("CUDA error: out of memory")))
         self.assertFalse(ref_llamacpp.is_oom(RuntimeError("file not found")))
 
@@ -190,6 +191,10 @@ class RefLlamaCppTest(unittest.TestCase):
                 return 0
 
         def post(url, payload):
+            if url.endswith("/tokenize"):
+                return {"tokens": list(range(600))}
+            if url.endswith("/detokenize"):
+                return {"content": f"{len(payload['tokens'])} tokens"}
             posted.append((url, payload))
             return {"timings": {"predicted_per_second": 40.0 + len(posted), "prompt_n": 512,
                                 "prompt_per_second": 300.0, "draft_n": 100, "draft_n_accepted": 70}}
@@ -206,9 +211,11 @@ class RefLlamaCppTest(unittest.TestCase):
         self.assertEqual(cmd[cmd.index("--host") + 1], "127.0.0.1")
         self.assertIn("draft-mtp", cmd)
         self.assertEqual(stopped, [True])
-        self.assertEqual(len(posted), 6)
+        self.assertEqual(len(posted), 8)  # 2 prompts x (1 warm-up + 3 timed)
         self.assertTrue(all(p["temperature"] == 0 and p["n_predict"] == 256 for _, p in posted))
-        self.assertEqual(out["code_edit_512"]["decode_median"], 42.0)
+        self.assertTrue(all(p["prompt"] == "512 tokens" for _, p in posted))
+        self.assertEqual(len(out["code_edit_512"]["reps"]), 3)
+        self.assertEqual(out["code_edit_512"]["decode_median"], 43.0)  # warm-up (41) dropped
 
     def test_main_dry_run_picks_r2_and_records_failures(self):
         calls = {"bench": 0}
@@ -222,25 +229,31 @@ class RefLlamaCppTest(unittest.TestCase):
                 raise RuntimeError("CUDA error: out of memory")
             return {"tg128": {"avg_ts": 30.0}}
 
-        def mtp(model, n_cpu_moe, prompts):
+        def mtp(model, n_cpu_moe, prompts, placement=None):
+            if placement and "IQ2" in model:
+                raise RuntimeError("unknown argument: --moe-cache-mib")
             speed = 45.0 if "IQ2" in model else 50.0
-            return {name: {"decode_median": speed} for name in prompts}
+            return {name: {"decode_median": speed + (5 if placement else 0)} for name in prompts}
 
         deps = {"files": files, "download": lambda repo, name, dest: open(dest, "wb").close(), "bench": bench,
                 "mtp": mtp, "ppl": lambda model, n, path: {"ppl": 7.0, "stderr": 0.1}, "smi": False,
+                "free_vram_gb": lambda: 13.5,
                 "wikitext": lambda: ("wiki.test.raw", "0" * 64)}
         with tempfile.TemporaryDirectory() as tmp:
             old = ref_llamacpp.WORK
             ref_llamacpp.WORK = tmp
             try:
-                result = ref_llamacpp.main({"job": "ref-llamacpp", "llamacpp_tag": "b0000"}, deps=deps)
+                result = ref_llamacpp.main({"job": "ref-llamacpp", "llamacpp_tag": "b0000",
+                                            "candidates": ["UD-IQ2_M", "UD-IQ3_XXS"]}, deps=deps)
             finally:
                 ref_llamacpp.WORK = old
             self.assertEqual(os.listdir(tmp), [])  # GGUFs deleted after each candidate
         self.assertTrue(result["ok"])
         self.assertEqual(result["r2"], "UD-IQ3_XXS")
-        iq3 = result["candidates"][1]
+        iq2, iq3 = result["candidates"]
         self.assertGreaterEqual(iq3["n_cpu_moe"], 10)  # raised after the out-of-memory failures
+        self.assertIn("moe-cache-mib", iq2["mtp_decode_cache"]["error"])  # the cache side failing is recorded
+        self.assertEqual(iq3["mtp_decode_cache"]["code_edit_512"]["decode_median"], 55.0)
         self.assertEqual(result["build"]["tag"], "b0000")
         json.dumps(result)
 

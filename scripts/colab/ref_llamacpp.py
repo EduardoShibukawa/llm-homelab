@@ -13,9 +13,15 @@ candidate (default UD-IQ2_M and UD-IQ3_XXS from unsloth/Qwen4-35B-A3B-GGUF):
 4. `llama-perplexity` on the first 16 chunks of 512 tokens of WikiText-2 raw test;
 5. VRAM and host RAM peaks, sampled during every step.
 
-llama.cpp is built for `sm_75` at a release tag: `job["llamacpp_tag"]`, or the latest
-release when the job does not pin one; the tag is in the result so the next run can pin it.
+llama.cpp is built for `sm_75` at a release tag: `job["llamacpp_tag"]`, or DEFAULT_TAG
+(the tag run 1 resolved as the latest release); the tag is in the result.
 R2 is the candidate with the highest MTP decode that ran without running out of memory.
+
+Run 2 (after run 1, see the LH-I002 LOG): the MoE layers left on the CPU are sized from
+the free VRAM, every decode prompt gets one discarded warm-up request and is cut to 512
+tokens with the server's own tokenizer, and a second server side tries the GPU expert
+cache of the published T4 run (`--cpu-moe --moe-cache-mib`). Run 1 measured both
+candidates; UD-IQ2_M won by 1.7x at the same perplexity, so run 2 measures it alone.
 """
 
 import glob
@@ -34,12 +40,14 @@ from common import CONTENT, Heartbeat, log, run
 from probe import download
 
 GGUF_REPO = "unsloth/Qwen4-35B-A3B-GGUF"
-CANDIDATES = ["UD-IQ2_M", "UD-IQ3_XXS"]
+CANDIDATES = ["UD-IQ2_M"]  # run 1 measured UD-IQ2_M and UD-IQ3_XXS
+DEFAULT_TAG = "v1.2.0"
 WORK = os.path.join(CONTENT, "llmh_ref")
 SRC = os.path.join(WORK, "llama.cpp")
 PORT = 8089  # loopback only
 WIKITEXT_URL = "https://huggingface.co/datasets/ggml-org/ci/resolve/main/wikitext-2-raw-v1.zip"
-VRAM_BUDGET_GB = 12.5  # main weights that stay on the GPU; the rest is KV, buffers and the MTP head
+VRAM_RESERVE_GB = 1.0  # free VRAM kept for KV, compute buffers and the MTP head (run 1 peaks: ~0.3 GB)
+OOM_STEP = 2
 REPS = 3
 
 
@@ -126,7 +134,15 @@ def gguf_files(quant, repo=GGUF_REPO, opener=urllib.request.urlopen):
                   if e.get("type") == "file" and e["path"].endswith(".gguf"))
 
 
-def cpu_moe_layers(main_bytes, layers=40, budget_gb=VRAM_BUDGET_GB):
+def free_vram_gb(sh=run):
+    _, out = sh(["nvidia-smi", "--query-gpu=memory.free", "--format=csv,noheader,nounits"], check=False)
+    try:
+        return int(float(out.split()[0])) * 1024 * 1024 / 1e9
+    except (ValueError, IndexError):
+        return 14.9 * 1.048576  # the probe's 14,913 MiB
+
+
+def cpu_moe_layers(main_bytes, budget_gb, layers=40):
     """MoE layers to keep on the CPU so the main weights fit the VRAM budget (experts ~90%)."""
     excess = main_bytes - budget_gb * 1e9
     if excess <= 0:
@@ -190,10 +206,21 @@ def http_json(url, payload=None, timeout=900):
         return json.load(response)
 
 
-def mtp_decode(model, n_cpu_moe, prompts, popen=subprocess.Popen, get=http_json, post=http_json):
-    cmd = [binary("llama-server"), "-m", model, *common_flags(n_cpu_moe), "--host", "127.0.0.1", "--port", str(PORT),
-           "-fa", "on", "-ctk", "q8_0", "-ctv", "q8_0", "-c", "8192", "--spec-type", "draft-mtp",
-           "--spec-draft-n-max", "2", "--lazy-mode", "on", "--no-webui", "-np", "1"]
+def cut_tokens(post, text, n):
+    """Cuts `text` to its first `n` tokens with the server's own tokenizer."""
+    tokens = post(f"http://127.0.0.1:{PORT}/tokenize", {"content": text})["tokens"]
+    return post(f"http://127.0.0.1:{PORT}/detokenize", {"tokens": tokens[:n]})["content"]
+
+
+def server_cmd(model, placement):
+    return [binary("llama-server"), "-m", model, *placement, "-ot", "per_layer_token_embd=CPU",
+            "--host", "127.0.0.1", "--port", str(PORT), "-fa", "on", "-ctk", "q8_0", "-ctv", "q8_0", "-c", "8192",
+            "--spec-type", "draft-mtp", "--spec-draft-n-max", "2", "--lazy-mode", "on", "--no-webui", "-np", "1"]
+
+
+def mtp_decode(model, n_cpu_moe, prompts, popen=subprocess.Popen, get=http_json, post=http_json, placement=None):
+    placement = placement or ["-ngl", "99", "--n-cpu-moe", str(n_cpu_moe)]
+    cmd = server_cmd(model, placement)
     log("$ " + " ".join(cmd))
     log_path = os.path.join(WORK, "llama-server.log")
     with open(log_path, "w") as server_log:
@@ -204,13 +231,16 @@ def mtp_decode(model, n_cpu_moe, prompts, popen=subprocess.Popen, get=http_json,
                 raise RuntimeError("llama-server did not start: " + tail(handle.read()))
         out = {}
         for name, text in prompts.items():
+            text = cut_tokens(post, text, 512)
             reps = []
             with Heartbeat(f"MTP decode {name}"):
-                for _ in range(REPS):
+                for rep in range(REPS + 1):
                     reply = post(f"http://127.0.0.1:{PORT}/completion",
                                  {"prompt": text, "n_predict": 256, "temperature": 0, "top_k": 1,
                                   "cache_prompt": False, "ignore_eos": True})
                     t = reply.get("timings", {})
+                    if rep == 0:
+                        continue  # warm-up: the CPU experts enter the page cache
                     reps.append({"decode_tok_s": round(t.get("predicted_per_second", 0), 2),
                                  "prompt_tokens": t.get("prompt_n"), "prompt_tok_s": round(t.get("prompt_per_second", 0), 2),
                                  "draft_n": t.get("draft_n"), "draft_accepted": t.get("draft_n_accepted")})
@@ -275,7 +305,9 @@ def measure_candidate(quant, prompts, text_path, deps):
         row["download_s"] = round(time.perf_counter() - started, 1)
         model = os.path.join(model_dir, os.path.basename(files[0][0]))
         main_bytes = total - files[-1][1] if len(files) > 1 else total  # last shard: the engram
-        n_cpu_moe = cpu_moe_layers(main_bytes)
+        budget_gb = deps["free_vram_gb"]() - VRAM_RESERVE_GB
+        n_cpu_moe = cpu_moe_layers(main_bytes, budget_gb)
+        row["vram_budget_gb"] = round(budget_gb, 2)
         with PeakSampler(deps["smi"]) as peaks:
             for attempt in range(4):
                 try:
@@ -284,10 +316,24 @@ def measure_candidate(quant, prompts, text_path, deps):
                 except RuntimeError as error:
                     if not is_oom(error) or attempt == 3:
                         raise
-                    n_cpu_moe = min(40, n_cpu_moe + 4)
+                    n_cpu_moe = min(40, n_cpu_moe + OOM_STEP)
                     log(f"{quant}: out of memory, retrying with --n-cpu-moe {n_cpu_moe}")
+            for attempt in range(3):
+                try:
+                    row["mtp_decode"] = deps["mtp"](model, n_cpu_moe, prompts)
+                    break
+                except RuntimeError as error:  # the server adds an 8K KV and its buffers
+                    if not is_oom(error) or attempt == 2:
+                        raise
+                    n_cpu_moe = min(40, n_cpu_moe + OOM_STEP)
             row["n_cpu_moe"] = n_cpu_moe
-            row["mtp_decode"] = deps["mtp"](model, n_cpu_moe, prompts)
+            cache_mib = int((budget_gb - 0.1 * main_bytes / 1e9) * 1000)
+            try:  # the published T4 run: all experts on the CPU plus a GPU expert cache
+                row["mtp_decode_cache"] = deps["mtp"](model, n_cpu_moe, prompts,
+                                                      placement=["-ngl", "99", "--cpu-moe", "--moe-cache-mib", str(cache_mib)])
+                row["moe_cache_mib"] = cache_mib
+            except Exception as error:
+                row["mtp_decode_cache"] = {"error": f"{type(error).__name__}: {error}"}
             row["perplexity"] = deps["ppl"](model, n_cpu_moe, text_path)
         row["peak_vram_mib"], row["peak_host_ram_mib"] = peaks.vram_mib, peaks.ram_mib
         row["ok"] = True
@@ -301,8 +347,11 @@ def measure_candidate(quant, prompts, text_path, deps):
 
 def pick_r2(rows):
     def mtp_median(row):
-        decodes = [p["decode_median"] for p in row.get("mtp_decode", {}).values()]
-        return statistics.median(decodes) if decodes else 0
+        best = 0
+        for side in ("mtp_decode", "mtp_decode_cache"):
+            decodes = [p["decode_median"] for p in row.get(side, {}).values() if isinstance(p, dict)]
+            best = max(best, statistics.median(decodes) if decodes else 0)
+        return best
 
     ok = [r for r in rows if r.get("ok")]
     return max(ok, key=mtp_median)["quant"] if ok else None
@@ -325,13 +374,14 @@ def default_deps():
         "bench": bench,
         "mtp": mtp_decode,
         "ppl": perplexity,
+        "free_vram_gb": free_vram_gb,
         "smi": True,
     }
 
 
 def main(job, deps=None, prompts_dir=None):
     os.makedirs(WORK, exist_ok=True)
-    tag = job.get("llamacpp_tag") or latest_tag()
+    tag = job.get("llamacpp_tag") or DEFAULT_TAG
     result = {"engine": "llama.cpp", "repo": GGUF_REPO}
     if deps is None:
         result["build"] = build(tag)
