@@ -1,52 +1,52 @@
 ---
 id: VISION-FINAL
-title: "Visão Final — Inference Engine Próprio"
+title: "Final Vision — Our Own Inference Engine"
 type: vision
 status: active
 layer: "1. Vision & Master Architecture"
 updated: 2026-12-10
 ---
 
-# Visão Final
+# Final Vision
 
-## Objetivo
-Engine de inferência de máxima performance, open-source, com documentação completa.
+## Goal
+A maximum-performance, open-source inference engine with complete documentation.
 
-## Critérios de Sucesso
+## Success Criteria
 
-| Métrica | Meta | Como medir |
+| Metric | Target | How to measure |
 |---|---|---|
-| tok/s decode (warm, sem thinking) | ≥ 130 (stretch) | decode_bench |
-| tok/s decode (warm, com thinking) | ≥ 100 (stretch) | decode_bench (variante `reasoning_effort=low`; ASR-001) |
+| Decode tok/s (warm, no thinking) | ≥ 130 (stretch) | decode_bench |
+| Decode tok/s (warm, with thinking) | ≥ 100 (stretch) | decode_bench (`reasoning_effort=low` variant; ASR-001) |
 | Thinking off | 0 reasoning tokens | trace |
-| Grade (s2_kv_wal) | não inferioridade (N ≥ 36, margem δ = 20 pp) | LiveBench matrix |
-| Grade (e1_etl_pipeline) | métrica informativa | LiveBench matrix |
-| Tool-calling | parser 100% golden + não inferioridade (N ≥ 36, margem δ = 20 pp) | LiveBench matrix |
+| Grade (s2_kv_wal) | non-inferiority (N ≥ 36, margin δ = 20 pp) | LiveBench matrix |
+| Grade (e1_etl_pipeline) | informational metric | LiveBench matrix |
+| Tool-calling | parser 100% golden + non-inferiority (N ≥ 36, margin δ = 20 pp) | LiveBench matrix |
 | Startup (cold) | < 15s | health check |
-| Memória pico | MTPLX −4 GB (ASR-001) | ASR-001 |
-| Contexto máximo | ≥ 262K | teste |
+| Peak memory | MTPLX −4 GB (ASR-001) | ASR-001 |
+| Maximum context | ≥ 262K | test |
 
-## Funcionalidades Final (além da V1)
+## Final Features (beyond V1)
 
-1. **Expert streaming**: SSD → memória unificada, prefetch (modelos grandes)
-2. **n-gram drafting (prompt lookup)**: drafting especulativo, opcional (PLE é componente do modelo, Fase 0)
-3. **Conversation cache**: park cache em RAM + arquivo
-4. **Rope scaling**: yarn para contextos > 262K (memória do KV ~25,5 GiB em 1M, requer KV q4)
-5. **Expert profile persistente**: salva contagem de routing, restaura no próximo start
+1. **Expert streaming**: SSD → unified memory, prefetch (large models)
+2. **n-gram drafting (prompt lookup)**: speculative drafting, optional (PLE is a model component, Phase 0)
+3. **Conversation cache**: park cache in RAM + file
+4. **Rope scaling**: yarn for contexts > 262K (KV memory ~25.5 GiB at 1M, requires KV q4)
+5. **Persistent expert profile**: saves routing counts, restores them on the next start
 
-Nota: Multi-GPU, KV host registration e KV streaming removidos (inaplicáveis em UMA/Apple Silicon).
+Note: Multi-GPU, KV host registration and KV streaming were removed (not applicable on UMA/Apple Silicon).
 
-## Stack Final
+## Final Stack
 
-- **Linguagem**: Zig ou Rust (a decidir na Fase -1)
-- **Compute**: Metal (shaders) + linguagem escolhida
+- **Language**: Zig or Rust (to be decided in Phase -1)
+- **Compute**: Metal (shaders) + the chosen language
 - **Model format**: Safetensors (mmap)
-- **API**: linguagem escolhida (biblioteca HTTP neutra)
-- **Concorrência**: threads + kqueue (Zig) ou tokio (Rust)
+- **API**: the chosen language (neutral HTTP library)
+- **Concurrency**: threads + kqueue (Zig) or tokio (Rust)
 
-## Publicação
+## Publication
 
 - GitHub (open-source, MIT license)
-- README com benchmarks
-- Guia de contribuição
-- Documentação completa (ADRs, PRDs, specs, learnings)
+- README with benchmarks
+- Contribution guide
+- Complete documentation (ADRs, PRDs, specs, learnings)
