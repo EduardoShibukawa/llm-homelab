@@ -4,7 +4,7 @@ id: LH-I001-S05
 intent: LH-I001
 milestone: M2b
 title: "Prefill throughput when several sessions start at once"
-state: approved        # draft | questions | judging | aligned | approved | running | blocked | done | dropped
+state: running        # draft | questions | judging | aligned | approved | running | blocked | done | dropped
 priority: 1
 depends_on: [LH-I001-S01]
 needs_mac: true
@@ -25,7 +25,7 @@ judge:
   at: 2026-12-23T13:07:00Z
   findings: https://github.com/EduardoShibukawa/llm-homelab/actions/runs/51337813783
 pr: null
-updated: 2026-12-22
+updated: 2026-12-23
 ---
 
 # LH-I001-S05 — Prefill throughput when several sessions start at once
