@@ -1,22 +1,22 @@
-# Goal checklist — Qwen4 texto + visão
+# Goal checklist — Qwen4 text + vision
 
-## Texto (S1) — EM ANDAMENTO
-- [x] Download Qwen4 oficial HF
-- [x] hf2pack q4 + align (bug 3D/group_size/skip rules corrigidos)
-- [x] GpuPack per-tensor load (sem 1 buffer gigante)
-- [x] Tokenizer HF no serve
-- [x] Profile/naming HF fallback
-- [~] Smoke open+prefill+decode (loop automático `/tmp/qwen4_fix_loop.sh`)
-- [ ] Geração de texto correta (tokenizer decode)
-- [ ] Serve HTTP com Qwen4 respondendo
-- [ ] Métricas (tok/s, TTFT)
+## Text (S1) — IN PROGRESS
+- [x] Download official Qwen4 HF
+- [x] hf2pack q4 + align (3D/group_size/skip rules bug fixed)
+- [x] GpuPack per-tensor load (not 1 giant buffer)
+- [x] HF tokenizer in serve
+- [x] HF profile/naming fallback
+- [~] Smoke open+prefill+decode (automatic loop `/tmp/qwen4_fix_loop.sh`)
+- [ ] Correct text generation (tokenizer decode)
+- [ ] HTTP serve with Qwen4 responding
+- [ ] Metrics (tok/s, TTFT)
 
-## Visão (S2-S4) — PENDENTE
-- [ ] S2: extrair embeddings de imagem (MLX sidecar ou encoder próprio) para Qwen4 visual tower
-- [ ] S3: prefill com embeddings injetados no engine (substituir posições image_token_id)
-- [ ] S4: endpoint OpenAI image_url/base64 no serve
-- [ ] Smoke: pergunta sobre imagem -> resposta coerente
+## Vision (S2-S4) — PENDING
+- [ ] S2: extract image embeddings (MLX sidecar or our own encoder) for the Qwen4 visual tower
+- [ ] S3: prefill with embeddings injected in the engine (replace image_token_id positions)
+- [ ] S4: OpenAI image_url/base64 endpoint in serve
+- [ ] Smoke: question about an image -> coherent answer
 
-## Notas
-- N-gram/PLE/vision weights ficam sidecar (não GPU hot path).
-- MLX permitido como sidecar de visão; core decode no llmh.
+## Notes
+- N-gram/PLE/vision weights stay sidecar (not in the GPU hot path).
+- MLX allowed as a vision sidecar; core decode in llmh.
