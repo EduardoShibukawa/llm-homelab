@@ -1,26 +1,26 @@
 ---
 id: BENCH-CHECKLIST
-title: "Checklist de medição"
+title: "Measurement checklist"
 type: benchmark
 status: active
 layer: "8. Benchmarks & Empirical Performance"
 updated: 2026-12-10
 ---
 
-# Checklist de medição
+# Measurement checklist
 
-Item 21 da TASK-000. Vale para o decode_bench (item 16) e para o gate (item 17).
+Item 21 of TASK-000. Applies to the decode_bench (item 16) and to the gate (item 17).
 
-## Antes de cada braço
+## Before each arm
 
-- [ ] Na tomada: `pmset -g batt` mostra `AC Power`.
-- [ ] Nenhum outro servidor de modelo: `lsof -nP -iTCP:8010 -sTCP:LISTEN` mostra só o PID do MTPLX.
-- [ ] `thermal_pressure` e `fan_mode` do `/health` registrados; sem throttling.
-- [ ] Contexto fixo: `--context-window 65536` (janela do servidor; 86.016 é o `contextWindow` do cliente).
-- [ ] Servidor recém-iniciado para o número de referência. Se não for possível reiniciar, rotular a medição como **preliminar** e não usá-la no gate.
-- [ ] Medir **frio**: nenhuma bateria de decode_bench nas ~10 min anteriores. O decode do MTPLX cai até −20% quando medido emendado a uma bateria anterior (item 16); uma medição quente não é referência.
-- [ ] Session-bank: parte da referência no MTPLX. Isolar apenas na comparação entre braços, pelo procedimento do ASR-001 L87 (bootout → PID morto → backup → diretório vazio → sha256 do plist → bootstrap → `/health`).
-- [ ] Nenhuma suíte LiveBench rodando durante a medição.
+- [ ] On AC power: `pmset -g batt` shows `AC Power`.
+- [ ] No other model server: `lsof -nP -iTCP:8010 -sTCP:LISTEN` shows only the MTPLX PID.
+- [ ] `thermal_pressure` and `fan_mode` from `/health` recorded; no throttling.
+- [ ] Fixed context: `--context-window 65536` (server window; 86,016 is the client's `contextWindow`).
+- [ ] Server freshly restarted for the reference number. If restarting is not possible, label the measurement as **preliminary** and do not use it in the gate.
+- [ ] Measure **cold**: no decode_bench battery in the previous ~10 min. MTPLX decode drops by up to −20% when measured right after a previous battery (item 16); a warm measurement is not a reference.
+- [ ] Session-bank: part of the reference on MTPLX. Isolate it only in the comparison between arms, using the ASR-001 L87 procedure (bootout → dead PID → backup → empty directory → plist sha256 → bootstrap → `/health`).
+- [ ] No LiveBench suite running during the measurement.
 
 ## decode_bench (item 15/16)
 
@@ -30,14 +30,14 @@ Item 21 da TASK-000. Vale para o decode_bench (item 16) e para o gate (item 17).
   --label referencia-mtplx
 ```
 
-- [ ] 1 descarte + 5 medidas por prompt/variante.
-- [ ] `decode_1k.txt`, `prefill_8k.txt`, `prefill_32k.txt` com sha256 no JSON.
-- [ ] `temperature 0`, 256 tokens no decode, `max_tokens=1` no prefill.
-- [ ] TTFT e tok/s medidos no cliente; mediana reportada.
-- [ ] `--effort` igual ao do braço comparado (o gate roda `high`; a ASR-001 fixa `low` para o decode_bench).
-- [ ] `peak_phys_gb` e Δswap gravados (o script agora registra no bloco `memory` do JSON).
-- [ ] `/health` gravado no JSON (contexto, depth, runtime, thermal, session-bank).
-- [ ] Número de referência substitui o "110 tok/s" do plano.
+- [ ] 1 discard + 5 measurements per prompt/variant.
+- [ ] `decode_1k.txt`, `prefill_8k.txt`, `prefill_32k.txt` with sha256 in the JSON.
+- [ ] `temperature 0`, 256 tokens in decode, `max_tokens=1` in prefill.
+- [ ] TTFT and tok/s measured on the client; median reported.
+- [ ] `--effort` equal to that of the compared arm (the gate runs `high`; ASR-001 fixes `low` for the decode_bench).
+- [ ] `peak_phys_gb` and Δswap recorded (the script now records them in the JSON `memory` block).
+- [ ] `/health` recorded in the JSON (context, depth, runtime, thermal, session-bank).
+- [ ] Reference number replaces the plan's "110 tok/s".
 
 ## Gate (item 17)
 
@@ -48,13 +48,13 @@ Item 21 da TASK-000. Vale para o decode_bench (item 16) e para o gate (item 17).
   --out bench/gate/runs/mtplx
 ```
 
-- [ ] Seeds distintas por run, mesmas nos dois braços.
-- [ ] Saída por run (sem sobrescrever `{harness}_{task}.json`).
-- [ ] `timeout_ref` 600 s (s2/egd4) e 900 s (e1/c1); engine aplica `timeout_engine` post hoc.
-- [ ] `steps = 0` excluído da mediana e listado.
-- [ ] Δ`restore_hits`/`restore_misses`/`ram_hits`/`ssd_hits` por run e Δswap.
-- [ ] `passed` é o critério; `graded` é diagnóstico.
-- [ ] Tool-calling: `run_gate.py summarize` agrega N/4 por tarefa.
+- [ ] Distinct seeds per run, the same in both arms.
+- [ ] Output per run (without overwriting `{harness}_{task}.json`).
+- [ ] `timeout_ref` 600 s (s2/egd4) and 900 s (e1/c1); engine applies `timeout_engine` post hoc.
+- [ ] `steps = 0` excluded from the median and listed.
+- [ ] Δ`restore_hits`/`restore_misses`/`ram_hits`/`ssd_hits` per run and Δswap.
+- [ ] `passed` is the criterion; `graded` is diagnostic.
+- [ ] Tool-calling: `run_gate.py summarize` aggregates N/4 per task.
 
 ```bash
 .venv/bin/python bench/gate/run_gate.py summarize \

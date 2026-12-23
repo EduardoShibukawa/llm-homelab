@@ -1,88 +1,88 @@
-# S8 — baseline e otimização do engine CPU
+# S8 — CPU engine baseline and optimization
 
-Data: 2026-12-12  
-Hardware: MacBook Pro M3 Max, 48 GB unificados  
-Perfil: Rust `release`, pack real Qwen4, máquina ociosa e `lockf -k /tmp/llmh-pack.lock`
+Date: 2026-12-12  
+Hardware: MacBook Pro M3 Max, 48 GB unified  
+Profile: Rust `release`, real Qwen4 pack, idle machine and `lockf -k /tmp/llmh-pack.lock`
 
-## Protocolo
+## Protocol
 
-O teste `engine/crates/model/tests/bench_s8.rs` executa cada repetição em um processo novo. Assim, somente um modelo fica carregado por vez e o RSS máximo de `/usr/bin/time -l` pertence a um único modo/repetição.
+The test `engine/crates/model/tests/bench_s8.rs` runs each repetition in a new process. That way, only one model is loaded at a time and the maximum RSS from `/usr/bin/time -l` belongs to a single mode/repetition.
 
-- Modos: `Precision::Bf16Emu` e `Precision::F32`.
-- N=3 por modo; a ordem dos modos é alternada a cada repetição para reduzir viés de ordem/page cache.
-- Prefill: P3 real, 156 tokens.
-- Decode: um passo greedy de aquecimento, excluído da medição, seguido de exatamente 64 decodes cronometrados. O argmax fica fora da região cronometrada.
-- Startup: `Qwen4Model::open_with_precision`; não inclui o primeiro forward.
-- Agregação: mediana das três execuções para todas as métricas, inclusive RSS.
-- RSS: `maximum resident set size` em bytes, convertido para GB decimal (`bytes / 1e9`).
-- Artefato completo, com todas as execuções: `docs/tasks/TASK-002-artifacts/dumps/v2/compare_S8.json`.
+- Modes: `Precision::Bf16Emu` and `Precision::F32`.
+- N=3 per mode; the order of the modes alternates on each repetition to reduce order/page-cache bias.
+- Prefill: real P3, 156 tokens.
+- Decode: one greedy warm-up step, excluded from the measurement, followed by exactly 64 timed decodes. The argmax stays outside the timed region.
+- Startup: `Qwen4Model::open_with_precision`; does not include the first forward.
+- Aggregation: median of the three runs for every metric, RSS included.
+- RSS: `maximum resident set size` in bytes, converted to decimal GB (`bytes / 1e9`).
+- Full artifact, with every run: `docs/tasks/TASK-002-artifacts/dumps/v2/compare_S8.json`.
 
-## Antes e depois do `QLinear`
+## Before and after `QLinear`
 
-“Antes” é o mesmo benchmark N=3 executado imediatamente antes da alteração, preservado durante o trabalho em `/tmp/compare_S8_before_qlinear.json`. Bf16Emu não usa o caminho escalar otimizado e serve como controle; diferenças pequenas nesse modo são ruído de medição.
+“Before” is the same N=3 benchmark run immediately before the change, kept during the work at `/tmp/compare_S8_before_qlinear.json`. Bf16Emu does not use the optimized scalar path and serves as a control; small differences in that mode are measurement noise.
 
-| Modo | Métrica | Antes | Depois | Variação |
+| Mode | Metric | Before | After | Change |
 |---|---|---:|---:|---:|
-| Bf16Emu | decode, tok/s | 1,597727 | **1,578166** | -1,22% |
-| Bf16Emu | prefill P3, tok/s | 4,084319 | **4,080347** | -0,10% |
-| Bf16Emu | startup, s | 0,005991 | **0,006049** | +0,96% |
-| Bf16Emu | pico RSS, GB | 13,723304 | **13,724369** | +0,01% |
-| Bf16Emu | startup+prefill+primeiro decode, s | 38,821842 | **38,857388** | +0,09% |
-| F32 | decode, tok/s | 1,344123 | **2,055977** | **+52,96%** |
-| F32 | prefill P3, tok/s | 1,479344 | **2,276620** | **+53,89%** |
-| F32 | startup, s | 0,006733 | **0,006617** | -1,72% |
-| F32 | pico RSS, GB | 13,853114 | **13,812498** | -0,29% |
-| F32 | startup+prefill+primeiro decode, s | 106,170577 | **69,004030** | **-35,01%** |
+| Bf16Emu | decode, tok/s | 1.597727 | **1.578166** | -1.22% |
+| Bf16Emu | prefill P3, tok/s | 4.084319 | **4.080347** | -0.10% |
+| Bf16Emu | startup, s | 0.005991 | **0.006049** | +0.96% |
+| Bf16Emu | peak RSS, GB | 13.723304 | **13.724369** | +0.01% |
+| Bf16Emu | startup+prefill+first decode, s | 38.821842 | **38.857388** | +0.09% |
+| F32 | decode, tok/s | 1.344123 | **2.055977** | **+52.96%** |
+| F32 | prefill P3, tok/s | 1.479344 | **2.276620** | **+53.89%** |
+| F32 | startup, s | 0.006733 | **0.006617** | -1.72% |
+| F32 | peak RSS, GB | 13.853114 | **13.812498** | -0.29% |
+| F32 | startup+prefill+first decode, s | 106.170577 | **69.004030** | **-35.01%** |
 
-### Execuções finais
+### Final runs
 
-| Modo | Repetição | Decode tok/s | Prefill tok/s | Startup s | Pico RSS GB |
+| Mode | Repetition | Decode tok/s | Prefill tok/s | Startup s | Peak RSS GB |
 |---|---:|---:|---:|---:|---:|
-| Bf16Emu | 0 | 1,629392 | 4,072803 | 0,022639 | 13,723582 |
-| Bf16Emu | 1 | 1,578166 | 4,080347 | 0,006049 | 13,724369 |
-| Bf16Emu | 2 | 1,549694 | 4,085476 | 0,005323 | 13,724385 |
-| **Bf16Emu** | **mediana** | **1,578166** | **4,080347** | **0,006049** | **13,724369** |
-| F32 | 0 | 2,135155 | 2,289106 | 0,005946 | 13,812498 |
-| F32 | 1 | 2,055977 | 2,276620 | 0,006617 | 13,780582 |
-| F32 | 2 | 2,034582 | 2,212958 | 0,006946 | 13,817594 |
-| **F32** | **mediana** | **2,055977** | **2,276620** | **0,006617** | **13,812498** |
+| Bf16Emu | 0 | 1.629392 | 4.072803 | 0.022639 | 13.723582 |
+| Bf16Emu | 1 | 1.578166 | 4.080347 | 0.006049 | 13.724369 |
+| Bf16Emu | 2 | 1.549694 | 4.085476 | 0.005323 | 13.724385 |
+| **Bf16Emu** | **median** | **1.578166** | **4.080347** | **0.006049** | **13.724369** |
+| F32 | 0 | 2.135155 | 2.289106 | 0.005946 | 13.812498 |
+| F32 | 1 | 2.055977 | 2.276620 | 0.006617 | 13.780582 |
+| F32 | 2 | 2.034582 | 2.212958 | 0.006946 | 13.817594 |
+| **F32** | **median** | **2.055977** | **2.276620** | **0.006617** | **13.812498** |
 
-O outlier de startup da repetição Bf16Emu 0 inclui faults iniciais do mmap; a mediana evita que ele domine o resultado. O startup até abrir o modelo é pequeno porque o mmap é preguiçoso. Por isso também medimos startup+prefill+primeiro decode: **38,857 s em Bf16Emu** e **69,004 s em F32**. Um `/health` que só faz bind não representa o tempo até o primeiro token.
+The startup outlier of Bf16Emu repetition 0 includes initial mmap faults; the median keeps it from dominating the result. Startup up to opening the model is small because mmap is lazy. That is why we also measure startup+prefill+first decode: **38.857 s in Bf16Emu** and **69.004 s in F32**. A `/health` that only binds does not represent the time to the first token.
 
-## Otimização aplicada
+## Optimization applied
 
 `engine/crates/model/src/qlinear.rs`:
 
-1. tarefas Rayon de 64 linhas de saída (com cauda menor apenas no último chunk), em vez de uma tarefa por linha;
-2. scale/bias carregados uma vez por grupo;
-3. uma leitura de `u32` para oito nibbles q4, com shifts fixos, e para quatro valores q8;
-4. quatro acumuladores f32 no produto escalar;
-5. fallback conservador para grupos sintéticos não alinhados ao word empacotado;
-6. pesos continuam mmap e são desquantizados por linha, sem materializar tensores f32 grandes e sem pré-converter HC BF16.
+1. Rayon tasks of 64 output rows (with a smaller tail only in the last chunk), instead of one task per row;
+2. scale/bias loaded once per group;
+3. one `u32` read for eight q4 nibbles, with fixed shifts, and for four q8 values;
+4. four f32 accumulators in the dot product;
+5. a conservative fallback for synthetic groups not aligned to the packed word;
+6. weights stay mmapped and are dequantized per row, without materializing large f32 tensors and without pre-converting HC BF16.
 
-Microbenchmark oficial existente, `qlinear_bench_lm_head`, no pack real:
+Existing official microbenchmark, `qlinear_bench_lm_head`, on the real pack:
 
-| Versão | Tempo de 3 iterações | Banda | Speedup |
+| Version | Time for 3 iterations | Bandwidth | Speedup |
 |---|---:|---:|---:|
-| Antes | 0,248717 s | 6,517589 GB/s | — |
-| Depois | 0,095316 s | **17,007001 GB/s** | **2,609×** |
+| Before | 0.248717 s | 6.517589 GB/s | — |
+| After | 0.095316 s | **17.007001 GB/s** | **2.609×** |
 
-A meta informativa do plano, ≥3 tok/s de decode CPU, **não foi atingida**: o melhor modo neste gate ficou em 2,056 tok/s. Isso não é critério bloqueador da S8 e nenhum limiar foi alterado.
+The plan's informational target, ≥3 tok/s of CPU decode, **was not reached**: the best mode in this gate came in at 2.056 tok/s. This is not a blocking criterion for S8 and no threshold was changed.
 
-## Paridade e interpretação dos modos
+## Parity and interpretation of the modes
 
-As regressões oficiais S5a/S5b passaram após a otimização:
+The official S5a/S5b regressions passed after the optimization:
 
-- S5a Bf16Emu: P1 bit-exato; P2 40/40, pior `rel_l2=0,0012604219938350805`; P3 elegível `KL=0,1777126187962956`, top-1 `0,8993288590604027`, sete quase-empates excluídos. Os números de gate são idênticos aos aprovados.
-- S5b: cache F32 `rel_l2=0`, `max_abs=0`; estados preservados; greedy Bf16Emu 32/32, `first_divergence=null`.
+- S5a Bf16Emu: P1 bit-exact; P2 40/40, worst `rel_l2=0,0012604219938350805`; P3 eligible `KL=0,1777126187962956`, top-1 `0,8993288590604027`, seven near-ties excluded. The gate numbers are identical to the approved ones.
+- S5b: F32 cache `rel_l2=0`, `max_abs=0`; states preserved; greedy Bf16Emu 32/32, `first_divergence=null`.
 
-Os diagnósticos **F32 informacionais** da S5a mudaram porque quatro acumuladores alteram a ordem de redução e o roteamento MoE amplifica diferenças de arredondamento. Eles não participam do gate E1: o relatório F32 final teve P1 `rel_l2=0,0633051`, P3 `rel_l2=0,1866998` e 19 camadas P2 acima do limiar informacional de 0,01. Nenhum resultado Bf16Emu de gate mudou. A invariância estrutural F32 da S5b permaneceu exata. Essa distinção fica explícita para não confundir “F32” com paridade comprovada contra um oráculo de alta precisão (S9, deferida).
+S5a's **informational F32** diagnostics changed because four accumulators change the reduction order and MoE routing amplifies rounding differences. They are not part of the E1 gate: the final F32 report had P1 `rel_l2=0,0633051`, P3 `rel_l2=0,1866998` and 19 P2 layers above the informational threshold of 0.01. No Bf16Emu gate result changed. S5b's structural F32 invariance stayed exact. This distinction is made explicit so as not to confuse “F32” with proven parity against a high-precision oracle (S9, deferred).
 
-Comparação final F32 versus Bf16Emu:
+Final comparison F32 versus Bf16Emu:
 
-- decode: **+30,28%** em F32;
-- prefill P3: **-44,21%** em F32;
-- tempo até o primeiro token: **+77,58%** em F32;
-- RSS: +0,64% em F32.
+- decode: **+30.28%** in F32;
+- prefill P3: **-44.21%** in F32;
+- time to first token: **+77.58%** in F32;
+- RSS: +0.64% in F32.
 
-Portanto, F32 tem vantagem no decode isolado, mas um custo relevante de prefill/latência inicial. A recomendação de produção e a rota GPU estão em `docs/ADRs/003-rota-gpu-mvp.md`.
+So F32 has an advantage in isolated decode, but a significant prefill/initial-latency cost. The production recommendation and the GPU route are in `docs/ADRs/003-rota-gpu-mvp.md`.
