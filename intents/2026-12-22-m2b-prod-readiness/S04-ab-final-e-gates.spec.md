@@ -70,7 +70,7 @@ Out: new engine features; any change that has not passed its own SPEC.
       passes the rules of its scenario in the table above. A `gap` row names a hardware limit
       with its arithmetic (`gap: hardware: ...`) or a follow-up SPEC (`gap: follow-up
       LH-Innn-Snn`); `pi-real8` is the only row that may miss without one of those (Q2).
-- [ ] **AC-2** `llmh agent gates (Mac GPU)` passes at the PR head for the 20-task run, the
+- [ ] **AC-2** `llmh agent gates (Mac GPU)` passes on the PR's code for the 20-task run, the
       greenfield run, the TTFT micro A/B and the telemetry check.
 - [ ] **AC-3** The session limit is enforced by the budget: with one more session than the
       limit, new sessions queue (fake engine, and on the runner) and swap does not grow;
@@ -79,7 +79,7 @@ Out: new engine features; any change that has not passed its own SPEC.
 - [ ] **AC-4** `scripts/serve.ts` and the `bench_ab.py` base preset carry the promoted
       flags; `pi-real3` with the base preset alone has no 400 under the cap, no OOM and no
       stream error.
-- [ ] **AC-5** Engine lib tests green on the Mac runner at the PR head; 0 warnings.
+- [ ] **AC-5** Engine lib tests green on the Mac runner on the PR's code; 0 warnings.
 - [ ] **AC-6** The INTENT's criteria are checked and it carries `M2b decision: ready` or
       `M2b decision: gap`, with the report link.
 - [ ] **BC-1** Boundary check, real model and agent: the 20-task coding run of AC-2 drives
@@ -87,7 +87,10 @@ Out: new engine features; any change that has not passed its own SPEC.
 
 ## Verifier
 
-Run from the repo root in bash, on the PR head. Every command must exit 0. A missing run id,
+Run from the repo root in bash, on the PR head. Every command must exit 0. A Mac run counts
+for "the PR's code" when it ran the head or an earlier commit of the PR whose `engine/`,
+`scripts/`, `bench/` and `.github/` equal the head's (`same_code`), so a later commit that only
+touches docs or intents, like the closing one, does not void the runs. A missing run id,
 a run of another commit, a skipped or missing named test, or an AC with no named test that
 ran is a failure. Run ids are recorded in the PR body as the variables used below; bench
 artifacts last 14 days, so the verifier runs within 14 days of the last bench. The tools
@@ -103,25 +106,32 @@ ran() { f=$1; shift; for n in "$@"; do
 job() { d=$(mktemp -d); gh run view "$1" --json conclusion,workflowName \
   -q "select(.conclusion==\"success\" and .workflowName==\"$2\") | \"ok\"" | grep -qx ok || return 1
   gh run view "$1" --log > "$d/log" && echo "$d/log"; }
-# lib <run id> <test>...: `engine (Mac GPU)` passed on the PR head, ran the named tests, no warning
+# same_code <sha>: <sha> is this commit, or an ancestor whose engine, scripts, bench and CI
+# code equal this commit's (later commits only touched docs or intents, like the closing one)
+same_code() { git merge-base --is-ancestor "$1" "$head" \
+  && git diff --quiet "$1" "$head" -- engine scripts bench .github; }
+# lib <run id> <test>...: `engine (Mac GPU)` passed on this code, ran the named tests, no warning
 lib() { r=$1; shift; l=$(job "$r" "engine (Mac GPU)") || return 1
-  gh run view "$r" --json headSha -q .headSha | grep -qx "$head" || return 1
+  same_code "$(gh run view "$r" --json headSha -q .headSha)" || return 1
   ! grep -q 'warning: ' "$l" || return 1; ran "$l" "$@"; }
 # summary <run id>: download a llmh bench run; prints the path of its summary.json
 summary() { job "$1" "llmh bench (Mac GPU)" >/dev/null || return 1; d=$(mktemp -d)
   gh run download "$1" -D "$d" >/dev/null || return 1; find "$d" -name summary.json | head -1; }
-# ab <run id> <rules>: a llmh bench run of this commit passes ab_gate.py
+# ab <run id> <rules>: a llmh bench run of this code passes ab_gate.py
 ab() { f=$(summary "$1") || return 1; shift
-  python3 scripts/ab_gate.py "$f" --sha "$head" "$@"; }
+  s=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["git_sha"])' "$f")
+  same_code "$s" || return 1
+  python3 scripts/ab_gate.py "$f" --sha "$s" "$@"; }
 # ab_main <run id> <rules>: a run of an ancestor of this commit (a baseline of `main`)
 ab_main() { f=$(summary "$1") || return 1; shift
   s=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["git_sha"])' "$f")
   git merge-base --is-ancestor "$s" "$head" || return 1
   python3 scripts/ab_gate.py "$f" --sha "$s" "$@"; }
-# pack <run id> <test> <env>: the pack gate ran this test with this env on this commit
+# pack <run id> <test> <env>: the pack gate ran this test with this env on this code
 pack() { l=$(job "$1" "engine pack gate (Mac GPU)") || return 1
-  grep -q "LLMH_PACK_GATE {\"sha\":\"$head\",\"test\":\"[a-z0-9_]*\",\"filter\":\"$2\",\"env\":\"$3\"}" "$l" \
-    && ran "$l" "$2"; }
+  s=$(grep -o "LLMH_PACK_GATE {\"sha\":\"[0-9a-f]*\",\"test\":\"[a-z0-9_]*\",\"filter\":\"$2\",\"env\":\"$3\"}" "$l" \
+    | head -n 1 | sed 's/.*"sha":"\([0-9a-f]*\)".*/\1/')
+  [ -n "$s" ] && same_code "$s" && ran "$l" "$2"; }
 rep=$(ls docs/benchmarks/*-m2b-s04-final.md) || exit 1
 intent=intents/2026-12-22-m2b-prod-readiness/INTENT.md
 # AC-1: rules per scenario, as in the Scope table
@@ -146,16 +156,16 @@ for sc in "${!R[@]}"; do
     *) exit 1 ;;
   esac
 done
-# AC-2 BC-1: one dispatch per gate at the PR head
+# AC-2 BC-1: one dispatch per gate on this code
 for g in run_llmh greenfield ab_ttft telemetry; do
   v=RUN_GATE_$(echo "$g" | tr a-z A-Z)
   l=$(job "${!v}" "llmh agent gates (Mac GPU)") || exit 1
-  grep -q "LLMH_AGENT_GATE {\"gate\":\"$g\",\"sha\":\"$head\",\"passed\":true" "$l" || exit 1
+  s=$(grep -o "LLMH_AGENT_GATE {\"gate\":\"$g\",\"sha\":\"[0-9a-f]*\",\"passed\":true" "$l" \
+    | head -n 1 | sed 's/.*"sha":"\([0-9a-f]*\)".*/\1/')
+  [ -n "$s" ] && same_code "$s" || exit 1
 done
 grep -q 'LLMH_AGENT_GATE_SERVE preset=production fake=false' "$(job "$RUN_GATE_RUN_LLMH" "llmh agent gates (Mac GPU)")" || exit 1
-# AC-3 AC-4
-(cd engine && TMPDIR=$t cargo test --release -p server --lib) > "$t/s.log" 2>&1 || exit 1
-ran "$t/s.log" session_limit_queues_new_sessions || exit 1
+# AC-3 AC-4 (the `server` test runs on the Mac, in AC-5)
 ab "$RUN_LIMIT" --reps 3 --all-ok --max swap_delta_mb=0 --min metrics.final_admission.queued_total=1 || exit 1
 grep -Eq '^Session limit: [0-9]+ sessions at 64K' "$intent" || exit 1
 grep -Eq '^Session limit: [0-9]+ sessions at 64K' "$rep" || exit 1

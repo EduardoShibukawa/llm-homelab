@@ -65,7 +65,7 @@ Out: changing the cache key or the radix matching; lossy KV compression; the SSD
       evicted before any preempt.
 - [ ] **AC-3** `/metrics` reports cache pages, hits by kind (shared pages, host copy) and
       evictions caused by running slots, and the bench records them.
-- [ ] **AC-4** Engine lib tests green on the Mac runner at the PR head, including the named
+- [ ] **AC-4** Engine lib tests green on the Mac runner on the PR's code, including the named
       tests of the shared-page cache; 0 warnings.
 - [ ] **AC-5** A/B 3x against S02's flags alone, same commit: `pi-real3` warm TTFT median
       and p95 no worse than the noise (Q1: no loss beyond run-to-run noise), cache hit not
@@ -78,7 +78,10 @@ Out: changing the cache key or the radix matching; lossy KV compression; the SSD
 
 ## Verifier
 
-Run from the repo root in bash, on the PR head. Every command must exit 0. A missing run id,
+Run from the repo root in bash, on the PR head. Every command must exit 0. A Mac run counts
+for "the PR's code" when it ran the head or an earlier commit of the PR whose `engine/`,
+`scripts/`, `bench/` and `.github/` equal the head's (`same_code`), so a later commit that only
+touches docs or intents, like the closing one, does not void the runs. A missing run id,
 a run of another commit, a skipped or missing named test, or an AC with no named test that
 ran is a failure. Run ids are recorded in the PR body as the variables used below; bench
 artifacts last 14 days, so the verifier runs within 14 days of the last bench. The tools
@@ -94,29 +97,35 @@ ran() { f=$1; shift; for n in "$@"; do
 job() { d=$(mktemp -d); gh run view "$1" --json conclusion,workflowName \
   -q "select(.conclusion==\"success\" and .workflowName==\"$2\") | \"ok\"" | grep -qx ok || return 1
   gh run view "$1" --log > "$d/log" && echo "$d/log"; }
-# lib <run id> <test>...: `engine (Mac GPU)` passed on the PR head, ran the named tests, no warning
+# same_code <sha>: <sha> is this commit, or an ancestor whose engine, scripts, bench and CI
+# code equal this commit's (later commits only touched docs or intents, like the closing one)
+same_code() { git merge-base --is-ancestor "$1" "$head" \
+  && git diff --quiet "$1" "$head" -- engine scripts bench .github; }
+# lib <run id> <test>...: `engine (Mac GPU)` passed on this code, ran the named tests, no warning
 lib() { r=$1; shift; l=$(job "$r" "engine (Mac GPU)") || return 1
-  gh run view "$r" --json headSha -q .headSha | grep -qx "$head" || return 1
+  same_code "$(gh run view "$r" --json headSha -q .headSha)" || return 1
   ! grep -q 'warning: ' "$l" || return 1; ran "$l" "$@"; }
 # summary <run id>: download a llmh bench run; prints the path of its summary.json
 summary() { job "$1" "llmh bench (Mac GPU)" >/dev/null || return 1; d=$(mktemp -d)
   gh run download "$1" -D "$d" >/dev/null || return 1; find "$d" -name summary.json | head -1; }
-# ab <run id> <rules>: a llmh bench run of this commit passes ab_gate.py
+# ab <run id> <rules>: a llmh bench run of this code passes ab_gate.py
 ab() { f=$(summary "$1") || return 1; shift
-  python3 scripts/ab_gate.py "$f" --sha "$head" "$@"; }
+  s=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["git_sha"])' "$f")
+  same_code "$s" || return 1
+  python3 scripts/ab_gate.py "$f" --sha "$s" "$@"; }
 # ab_main <run id> <rules>: a run of an ancestor of this commit (a baseline of `main`)
 ab_main() { f=$(summary "$1") || return 1; shift
   s=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["git_sha"])' "$f")
   git merge-base --is-ancestor "$s" "$head" || return 1
   python3 scripts/ab_gate.py "$f" --sha "$s" "$@"; }
-# pack <run id> <test> <env>: the pack gate ran this test with this env on this commit
+# pack <run id> <test> <env>: the pack gate ran this test with this env on this code
 pack() { l=$(job "$1" "engine pack gate (Mac GPU)") || return 1
-  grep -q "LLMH_PACK_GATE {\"sha\":\"$head\",\"test\":\"[a-z0-9_]*\",\"filter\":\"$2\",\"env\":\"$3\"}" "$l" \
-    && ran "$l" "$2"; }
+  s=$(grep -o "LLMH_PACK_GATE {\"sha\":\"[0-9a-f]*\",\"test\":\"[a-z0-9_]*\",\"filter\":\"$2\",\"env\":\"$3\"}" "$l" \
+    | head -n 1 | sed 's/.*"sha":"\([0-9a-f]*\)".*/\1/')
+  [ -n "$s" ] && same_code "$s" && ran "$l" "$2"; }
 ENV_A="LLMH_KV_ONDEMAND=1"
-# AC-1 AC-2 AC-3
-(cd engine && TMPDIR=$t cargo test --release -p server -p gpu --lib) > "$t/c.log" 2>&1 || exit 1
-ran "$t/c.log" shared_page_restore_matches_host_copy \
+# AC-1 AC-2 AC-3: `server` and `gpu` compile empty on Linux, so their tests run on the Mac
+lib "$RUN_LIB" shared_page_restore_matches_host_copy \
   running_slot_evicts_cached_prefixes_before_preempt metrics_reports_prefix_pages_hits_and_evictions || exit 1
 TMPDIR=$t python3 -m unittest -v scripts/test_bench_ab.py > "$t/u.log" 2>&1 || exit 1
 ran "$t/u.log" test_records_prefix_cache_fields || exit 1
@@ -145,7 +154,8 @@ Every A/B run above uses `--env-a "$ENV_A"` and `--env-b "$ENV_A LLMH_PREFIX_PAG
 | Gate | Command or job | Where | Passes when |
 |---|---|---|---|
 | AC verifier | block above | cloud | every command exits 0 |
-| Unit tests | `cargo test --release -p server -p gpu --lib` (CPU parts), `python3 -m unittest -v scripts/test_bench_ab.py` | cloud | AC-1 to AC-3 |
+| Bench unit tests | `python3 -m unittest -v scripts/test_bench_ab.py` | cloud | AC-3 |
+| Server and gpu unit tests | `engine (Mac GPU)` (`server` and `gpu` compile empty on Linux) | mac | AC-1 to AC-3 |
 | Lib tests | `engine (Mac GPU)` | mac | AC-4 |
 | Restore identity | `engine pack gate (Mac GPU)`, `prefix_pages_restore_identity` | mac | BC-1 |
 | A/B | `llmh bench (Mac GPU)`, `--env-a "LLMH_KV_ONDEMAND=1"`, `--env-b "LLMH_KV_ONDEMAND=1 LLMH_PREFIX_PAGES=1"`, 3 reps | mac | AC-5 to AC-7 |
