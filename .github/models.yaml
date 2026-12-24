@@ -1,0 +1,21 @@
+# Every model this repo's CI calls, one entry per use (agent-harness AH-I007-S01). Workflows read a
+# value with `bun scripts/model_config.ts get <use> <field> --root <this repo>` from an agent-harness
+# checkout, and the bench-scripts workflow runs `model_config.ts check` on this repo, which fails
+# on an endpoint, a model or an *_API_KEY secret written into a workflow instead of here. `secret`
+# is the secret's name, never its value. No OpenAI: hosted calls go to NVIDIA's API (Q6).
+version: 1
+uses:
+  spec_judge:
+    provider: nvidia
+    base_url: https://integrate.api.nvidia.com/v1
+    model: nvidia/nemotron-3-ultra-550b-a55b
+    secret: OPENAI_API_KEY
+    environment: openai-integration
+    why: SPEC judge, a model family other than the Claude author (spec-judge.yml, AH-I006)
+  dogfood_local:
+    provider: local
+    base_url: http://127.0.0.1:8000/v1
+    model: llmh
+    secret: null
+    environment: null
+    why: the local engine that agent-harness dogfood jobs call on the Mac runner (agent-harness-mac.yml)
