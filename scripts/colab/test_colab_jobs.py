@@ -265,12 +265,48 @@ class RefStrataTest(unittest.TestCase):
     def setUp(self):
         # main() writes under /content in the runtime; tests stay in a temporary folder
         self.tmp = tempfile.TemporaryDirectory()
-        self.saved = ref_strata.WORK, ref_strata.MODEL_DIR
+        self.saved = ref_strata.WORK, ref_strata.MODEL_DIR, ref_strata.MODE
         ref_strata.WORK, ref_strata.MODEL_DIR = self.tmp.name, os.path.join(self.tmp.name, "model")
+        ref_strata.MODE = "measure"
 
     def tearDown(self):
-        ref_strata.WORK, ref_strata.MODEL_DIR = self.saved
+        ref_strata.WORK, ref_strata.MODEL_DIR, ref_strata.MODE = self.saved
         self.tmp.cleanup()
+
+    def test_inspect_mode_returns_the_qwen4_setup_code_without_building(self):
+        src = os.path.join(self.tmp.name, "Strata")
+        os.makedirs(os.path.join(src, "terminal"))
+        with open(os.path.join(src, "terminal", "setup.py"), "w") as handle:
+            handle.write("def other():\n    return 1\n\n"
+                         "def qwen4_engine_args(tier):\n    # Qwen4 .strata tiers\n"
+                         "    return ['--pack', tier.path, '--shape', 'qwen4']\n")
+        ref_strata.MODE = "inspect"
+        old_src = ref_strata.SRC
+        ref_strata.SRC = src
+        try:
+            deps = {"clone": lambda tag: None, "build": None, "smi": False}
+            result = ref_strata.main({}, deps=deps)
+        finally:
+            ref_strata.SRC = old_src
+        self.assertTrue(result["ok"])
+        self.assertNotIn("build", result)
+        code = "".join(result["qwen4_setup_code"])
+        self.assertIn("--shape", code)
+        self.assertNotIn("def other", code)
+
+    def test_build_picks_only_real_qwen4_targets(self):
+        calls = []
+
+        def sh(cmd, **_):
+            calls.append(cmd)
+            if cmd[-1] == "help":
+                return 0, "The following are some of the valid targets:\n... all\n... strata\n... strata_qwen4\n... tests/qwen4/test_x.o\n"
+            return 0, ""
+
+        out = ref_strata.build("v0.2.40", sh=sh, src=tempfile.mkdtemp())
+        self.assertEqual(out["qwen4_targets"], ["strata_qwen4"])
+        built = [c[c.index("--target") + 1] for c in calls if "--target" in c and c[-1] != "help"]
+        self.assertEqual(built, ["strata", "strata_qwen4"])
 
     def test_discover_mode_downloads_nothing(self):
         downloads = []

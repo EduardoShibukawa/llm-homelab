@@ -49,7 +49,9 @@ DEFAULT_TAG = "v0.2.40"
 TOKENIZER_REPO = "Qwen/Qwen4-35B-A3B"
 BASE_TOKENS = 16
 
-MODE = "measure"  # "discover" records the help and the build layout only (run of 2026-12-23)
+# "discover" records the help and the build layout (2026-12-23); "inspect" clones without building
+# and returns how Strata's own setup starts a Qwen4 pack (2026-12-25); "measure" times the runs.
+MODE = "inspect"
 
 
 def latest_tag(opener=urllib.request.urlopen):
@@ -65,7 +67,8 @@ def checked(sh, cmd):
     return out
 
 
-def build(tag, sh=run, src=SRC):
+def build(tag, sh=run, src=None):
+    src = src or SRC
     shutil.rmtree(src, ignore_errors=True)
     checked(sh, ["git", "clone", "-q", "--depth", "1", "--branch", tag, REPO + ".git", src])
     started = time.perf_counter()
@@ -74,14 +77,17 @@ def build(tag, sh=run, src=SRC):
     # Strata's setup says Qwen4 `.strata` packs run on a model-shape engine program; build every
     # target whose name mentions qwen4 next to `strata` (attempt 3 built `strata` alone).
     _, targets_text = sh(["cmake", "--build", os.path.join(src, "build"), "--target", "help"], check=False)
-    targets = sorted({t for t in re.findall(r"[A-Za-z0-9_.-]+", targets_text) if "qwen4" in t.lower()})
+    # `... name` lines are targets; object files (`tests/qwen4/x.o`) are not (attempt 4 picked "qwen4")
+    names = [line[4:].split()[0] for line in targets_text.splitlines() if line.startswith("... ") and line[4:].strip()]
+    targets = sorted({t for t in names if "qwen4" in t.lower() and "/" not in t and "." not in t})
     for target in ["strata", *targets]:
         checked(sh, ["cmake", "--build", os.path.join(src, "build"), "--target", target, "-j", str(os.cpu_count() or 2)])
     return {"tag": tag, "build_s": round(time.perf_counter() - started, 1), "cuda_arch": "75", "qwen4_targets": targets}
 
 
-def engine_binaries(src=SRC):
+def engine_binaries(src=None):
     """Executables to try, a Qwen4 shape engine first, then the main `strata`."""
+    src = src or SRC
     found = []
     for pattern in ("strata*qwen4*", "strata"):
         for path in sorted(glob.glob(os.path.join(src, "build", "**", pattern), recursive=True)):
@@ -92,11 +98,13 @@ def engine_binaries(src=SRC):
     return found
 
 
-def engine_binary(src=SRC):
+def engine_binary(src=None):
+    src = src or SRC
     return engine_binaries(src)[0]
 
 
-def discover(sh=run, src=SRC):
+def discover(sh=run, src=None):
+    src = src or SRC
     exe = engine_binary(src)
     _, help_text = sh([exe, "--help"], check=False)
     layout = sorted(os.path.relpath(p, src) for p in glob.glob(os.path.join(src, "build", "*")))
@@ -215,9 +223,41 @@ def prepare(path, fmt):
     return folder
 
 
-def repo_mentions(src=SRC, limit=30):
+def clone(tag, sh=run, src=None):
+    src = src or SRC
+    shutil.rmtree(src, ignore_errors=True)
+    checked(sh, ["git", "clone", "-q", "--depth", "1", "--branch", tag, REPO + ".git", src])
+
+
+def qwen4_setup_code(src=None, max_chars=30000):
+    """The functions of Strata's setup that build a Qwen4 engine command: every `def` whose name or
+    first lines mention qwen4 and an engine, argument list or pack (read in the runtime)."""
+    src = src or SRC
+    chunks, total = [], 0
+    for path in sorted(glob.glob(os.path.join(src, "terminal", "**", "*.py"), recursive=True)):
+        try:
+            with open(path, errors="replace") as handle:
+                lines = handle.readlines()
+        except OSError:
+            continue
+        starts = [i for i, line in enumerate(lines) if re.match(r"\s*def \w+", line)]
+        for n, start in enumerate(starts):
+            end = starts[n + 1] if n + 1 < len(starts) else len(lines)
+            head = "".join(lines[start:start + 6]).lower()
+            body = "".join(lines[start:end])
+            if "qwen4" in head and any(w in body.lower() for w in ("engine", "args", "--pack", "argv", "cmd")):
+                text = f"# {os.path.relpath(path, src)}:{start + 1}\n" + "".join(lines[start:min(end, start + 80)])
+                if total + len(text) > max_chars:
+                    return chunks
+                chunks.append(text)
+                total += len(text)
+    return chunks
+
+
+def repo_mentions(src=None, limit=30):
     """How Strata's own setup starts a Qwen4 `.strata` pack: lines that name Qwen4 together with
     an engine program or its arguments (read from the clone in the runtime)."""
+    src = src or SRC
     out = []
     for path in sorted(glob.glob(os.path.join(src, "terminal", "**", "*.py"), recursive=True)):
         try:
@@ -341,6 +381,14 @@ def main(job, deps=None, prompts_dir=None):
               "stated_requirement": "every pack starts on a graphics card with 6 GB of memory; no host RAM figure"}
     deps = deps or default_deps()
     try:
+        if MODE == "inspect":
+            deps.get("clone", clone)(tag)
+            result["mentions"] = deps.get("mentions", repo_mentions)()
+            result["qwen4_setup_code"] = deps.get("setup_code", qwen4_setup_code)()
+            for chunk in result["qwen4_setup_code"]:
+                print("STRATA_SETUP_CODE\n" + chunk, flush=True)  # the log keeps what the annotation cuts
+            result["ok"] = bool(result["qwen4_setup_code"] or result["mentions"])
+            return result
         result["build"] = deps["build"](tag)
         if MODE == "discover":
             result["discovery"] = deps["discover"]()

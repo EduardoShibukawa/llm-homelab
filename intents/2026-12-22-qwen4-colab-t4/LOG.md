@@ -83,3 +83,11 @@ benchmark JSON stays out of git.
 - Result: no numbers, but the downloads now finish. The `.strata` file is not an archive (magic `STRATA\0`, a single-file format). Every run stopped on `unknown argument: generate`: the help's `strata generate` line names the program, not a subcommand. Strata's own setup says Qwen4's `.strata` v1.2 packs run on a model-shape engine program (the line was cut before the program's name).
 - Why: the job called `strata generate ...` and built only the `strata` target.
 - Decision: attempt 4 drops the `generate` word, builds every CMake target whose name mentions qwen4 and tries that engine first, records the setup lines that name Qwen4 with an engine or its arguments, and gets 210 minutes.
+
+## 2026-12-24 — LH-I002-S01 — R1 Strata, measure attempt 4
+- Intent: run the pack without the `generate` word, on a Qwen4 engine target if the build has one.
+- Change: `ref_strata.py` at `fb934f9`.
+- Run: [cuda (Colab T4) ref-strata (lh-i002-s01-strata4)](https://github.com/EduardoShibukawa/llm-homelab/actions/runs/51668460356); stopped after the main build.
+- Result: no numbers. The build has no Qwen4 engine target; the job read `qwen4` out of an object-file path in CMake's target list and asked to build it.
+- Why: a loose target filter (our bug). The day's four Colab sessions are used.
+- Decision: the target filter keeps only real target names; attempt 5 starts with an `inspect` run that clones Strata without building (a couple of minutes) and prints the setup functions that build a Qwen4 engine command, so the measure run uses Strata's own arguments instead of guesses.
