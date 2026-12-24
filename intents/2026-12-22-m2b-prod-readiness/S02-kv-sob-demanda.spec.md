@@ -4,19 +4,30 @@ id: LH-I001-S02
 intent: LH-I001
 milestone: M2b
 title: "One KV budget: on-demand paged KV and a preempt that requeues"
-state: judging         # draft | questions | judging | aligned | approved | running | blocked | done | dropped
+state: approved        # draft | questions | judging | aligned | approved | running | blocked | done | dropped
+exec: duet
 priority: 1
 depends_on: [LH-I001-S01]
 needs_mac: true
 draft: S02-kv-sob-demanda.draft.md
 approval:
-  by: null
-  at: null
-  spec_hash: null
-  evidence: null
-  quote: null
+  by: owner
+  at: 2026-12-23T19:10:00Z
+  spec_hash: f9b2ab4c48ddee2ed0bc1b724b479de514e16882c9248d471b50f64c2ccc2107
+  evidence: chat:cmsg_01UxSukBWj4nVfUtqr2oC2zE4XFJz5Vbc5soFtZSUvg2FA   # the owner's delegation: approve a SPEC by its hash when it passes the judge
+  quote: "Apeove sozinho se eles passarem no hudge nao precisa de mim"
+  delegation: chat:cmsg_01UxSukBWj4nVfUtqr2oC2zE4XFJz5Vbc5soFtZSUvg2FA
+judge:
+  verdict: ready
+  family: nvidia
+  model: nvidia/nemotron-3-ultra-550b-a55b
+  rubric: "RUBRIC v3 §C"
+  spec_hash: f9b2ab4c48ddee2ed0bc1b724b479de514e16882c9248d471b50f64c2ccc2107
+  at: 2026-12-23T18:27:58Z
+  findings: https://github.com/EduardoShibukawa/llm-homelab/actions/runs/51402474474
+owner_only: true   # its gates and benches run on the owner's Mac GPU runner
 pr: null
-updated: 2026-12-22
+updated: 2026-12-23
 ---
 
 # LH-I001-S02 — One KV budget: on-demand paged KV and a preempt that requeues

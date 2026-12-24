@@ -84,7 +84,16 @@ updated: 2026-12-22
   [SPEC-H80 §4](https://github.com/EduardoShibukawa/agent-harness/blob/main/docs/apps/hkit/specs/SPEC-H80-pr-intent-result-and-artifacts.md).
   This is checked by the `pr-artifacts` status, which must be `success` (agent-harness
   AH-I010-S01; the workflow runs agent-harness's rule).
+- **CI passing** (owner, 2026-12-24, LH-I004-S01) means, for a PR opened by Claude: it is
+  not a draft; every check run and status on the head SHA has completed; none failed, except
+  one that also fails on `main`; `pr-artifacts` is `success`; and the rubric review is not
+  "Blocked". The review is done by an agent, so the owner is not waited for. This needs no
+  change to branch protection or to the review.
 - **A PR opened by the owner** gets only a review and a comment; the owner merges it.
+- **`autoresearch/*` PRs** (owner, 2026-12-22, [LH-I003](../intents/2026-12-22-autoresearch-kernels/INTENT.md)
+  Q1): the first rule does not apply to them. They are merged only by the owner, after the
+  confirmation run on the head SHA (`main` against the branch, paired, and the target's pack
+  gates).
 - **Pause:** with `pause: true` at the top of this file, no routine merges until the owner
   sets it back to `pause: false`.
 - "Opened by Claude" = commits authored or co-authored by Claude and a description with
@@ -92,6 +101,22 @@ updated: 2026-12-22
 - The engine's lib tests run on the Mac through the self-hosted runner (`engine (Mac GPU)`,
   only for PRs that touch `engine/**`), but the parity gates with the pack do not run in
   CI yet: a kernel PR can merge by itself without them. The parity gates stay on the Mac.
+
+## Autonomy (owner decision, 2026-12-24)
+
+llm-homelab iterates without waiting for the owner at each step
+([LH-I004](../intents/2026-12-24-autonomous-iterations/INTENT.md)).
+
+- A SPEC of this repo has `owner_only: false` when its work only edits code and docs,
+  dispatches workflows that already are on `main`, or uses free Colab. The judge rule then
+  approves it and the executor runs it with no step waiting for the owner.
+- `owner_only: true` stays for work that spends money, changes secrets or repo configuration
+  (settings, branch protection, variables, environments, a workflow that runs on the owner's
+  runners), needs a login, install or service on the owner's Mac, runs third-party code
+  outside Colab, or edits the ratchet, `pause` or this file.
+- One GPU job at a time. `pause: true` still stops everything.
+- Each bench round leaves a report in [`benchmarks/iterations/`](benchmarks/iterations/README.md),
+  with the expectation fixed before the run.
 
 ## Open for the owner to decide here
 

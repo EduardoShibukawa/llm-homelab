@@ -4,19 +4,30 @@ id: LH-I001-S04
 intent: LH-I001
 milestone: M2b
 title: "Real pi sessions: final A/B, the AGENTS.md gates and the decision"
-state: judging         # draft | questions | judging | aligned | approved | running | blocked | done | dropped
+state: approved        # draft | questions | judging | aligned | approved | running | blocked | done | dropped
+exec: duet
 priority: 1
 depends_on: [LH-I001-S02, LH-I001-S03, LH-I001-S05]
 needs_mac: true
 draft: S04-ab-final-e-gates.draft.md
 approval:
-  by: null
-  at: null
-  spec_hash: null
-  evidence: null
-  quote: null
+  by: owner
+  at: 2026-12-23T19:30:00Z
+  spec_hash: 0749c9abf210666bd83bcf55666cd9f1771bf08b6f584d354314b223be7ce1dd
+  evidence: chat:cmsg_01UxSukBWj4nVfUtqr2oC2zE4XFJz5Vbc5soFtZSUvg2FA   # the owner's delegation: approve a SPEC by its hash when it passes the judge
+  quote: "Apeove sozinho se eles passarem no hudge nao precisa de mim"
+  delegation: chat:cmsg_01UxSukBWj4nVfUtqr2oC2zE4XFJz5Vbc5soFtZSUvg2FA
+judge:
+  verdict: ready_with_caveats
+  family: nvidia
+  model: nvidia/nemotron-3-ultra-550b-a55b
+  rubric: "RUBRIC v3 §C"
+  spec_hash: 0749c9abf210666bd83bcf55666cd9f1771bf08b6f584d354314b223be7ce1dd
+  at: 2026-12-23T19:16:43Z
+  findings: https://github.com/EduardoShibukawa/llm-homelab/actions/runs/51414920757
+owner_only: true   # adds a runner workflow and changes the production preset; runs on the owner's Mac
 pr: null
-updated: 2026-12-22
+updated: 2026-12-23
 ---
 
 # LH-I001-S04 — Real pi sessions: final A/B, the AGENTS.md gates and the decision

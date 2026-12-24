@@ -1,0 +1,34 @@
+# Iteration reports (SPEC LH-I004-S01, docs/benchmarks/iterations/README.md): checks every
+# report, and that a PR which needs one has it. It runs on every PR, so it has no path filter;
+# `labeled` covers a `bench` label added later.
+name: iteration-report
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled]
+
+permissions:
+  contents: read
+  pull-requests: read
+  actions: read
+
+concurrency:
+  group: iteration-report-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: iteration report
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Checker tests
+        run: python3 -m unittest -v scripts/test_iteration_report.py
+      - name: Check the reports of this PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: python3 scripts/iteration_report.py pr --pr "$PR"

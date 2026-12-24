@@ -252,6 +252,12 @@ Reviewed SHA `<sha>` · overall **<x.x>** · CI `<state on the SHA>` · reviewer
 Full review: Artifacts tab → `Review` and `Fixes and decisions`. Record: `docs/reviews/<date>-pr-<n>.md`
 ```
 
+### 4.3 Publishing
+
+Publish with the agent-harness scripts, as in
+[agent-harness RUBRIC §4.3](https://github.com/EduardoShibukawa/agent-harness/blob/main/docs/review/RUBRIC.md#43-publishing)
+(`review_render.ts`, then `pr_artifacts.ts publish --repo EduardoShibukawa/llm-homelab ...`).
+
 ## 5. Record in `docs/reviews/`
 
 Artifacts can be deleted and have no stated retention, so a short record stays in git at

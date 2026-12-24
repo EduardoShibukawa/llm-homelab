@@ -64,11 +64,8 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  # Pinned defaults: the judge model on NVIDIA's OpenAI-compatible API (not a
-  # Claude model, so the judge's family differs from the author's) and the
-  # codex version. Same defaults as the agent-harness Spec judge (#110, self-test green).
-  AH_SPEC_JUDGE_MODEL: nvidia/nemotron-3-ultra-550b-a55b
-  AH_SPEC_JUDGE_BASE_URL: https://integrate.api.nvidia.com/v1
+  # The judge's default model and endpoint come from .github/models.yaml on main (use
+  # `spec_judge`, agent-harness AH-I007-S01); the `model` and `base_url` inputs override them.
   CODEX_VERSION: 0.94.0
   BUN_VERSION: 1.4.4
   GITLEAKS_VERSION: 8.30.1
@@ -161,6 +158,29 @@ jobs:
           npm install -g "bun@$BUN_VERSION" "@openai/codex@$CODEX_VERSION"
           GOBIN="$RUNNER_TEMP/bin" go install "github.com/zricethezav/gitleaks/v8@v$GITLEAKS_VERSION"
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      - name: Read the model config (main's .github/models.yaml)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # Read from the commit this workflow runs on (main), never from the PR under review.
+          cfg="$RUNNER_TEMP/cfg"
+          mkdir -p "$cfg/.github"
+          gh api -H "Accept: application/vnd.github.raw" \
+            "repos/$GITHUB_REPOSITORY/contents/.github/models.yaml?ref=$GITHUB_SHA" > "$cfg/.github/models.yaml"
+          get() { bun harness/scripts/model_config.ts get spec_judge "$1" --root "$cfg"; }
+          model=$(get model)
+          base=$(get base_url)
+          secret=$(get secret)
+          [ "$secret" = OPENAI_API_KEY ] || { echo "::error::spec_judge names secret $secret in .github/models.yaml; this workflow passes OPENAI_API_KEY"; exit 1; }
+          # A `model` or `base_url` input, set in the first step, wins over the file.
+          input_model=$(printenv AH_SPEC_JUDGE_MODEL || true)
+          input_base=$(printenv AH_SPEC_JUDGE_BASE_URL || true)
+          [ -n "$input_model" ] || echo "AH_SPEC_JUDGE_MODEL=$model" >> "$GITHUB_ENV"
+          [ -n "$input_base" ] || echo "AH_SPEC_JUDGE_BASE_URL=$base" >> "$GITHUB_ENV"
+          [ -z "$input_model" ] || model=$input_model
+          echo "AH_MODEL_CONFIG use=spec_judge provider=$(get provider) model=$model"
 
       - name: Pre-check (no key, fail-closed)
         working-directory: harness
