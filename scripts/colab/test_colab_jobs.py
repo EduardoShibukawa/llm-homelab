@@ -6,6 +6,7 @@ Run: python3 -m unittest discover -s scripts/colab -p 'test_*.py'
 import io
 import json
 import os
+import statistics
 import sys
 import tarfile
 import tempfile
@@ -211,11 +212,13 @@ class RefLlamaCppTest(unittest.TestCase):
         self.assertEqual(cmd[cmd.index("--host") + 1], "127.0.0.1")
         self.assertIn("draft-mtp", cmd)
         self.assertEqual(stopped, [True])
-        self.assertEqual(len(posted), 8)  # 2 prompts x (1 warm-up + 3 timed)
+        reps = ref_llamacpp.REPS
+        self.assertEqual(len(posted), 2 * (reps + 1))  # 2 prompts x (1 warm-up + REPS timed)
         self.assertTrue(all(p["temperature"] == 0 and p["n_predict"] == 256 for _, p in posted))
         self.assertTrue(all(p["prompt"] == "512 tokens" for _, p in posted))
-        self.assertEqual(len(out["code_edit_512"]["reps"]), 3)
-        self.assertEqual(out["code_edit_512"]["decode_median"], 43.0)  # warm-up (41) dropped
+        self.assertEqual(len(out["code_edit_512"]["reps"]), reps)
+        # the warm-up reply (41 tok/s) is dropped; the timed ones are 42 .. 41 + REPS
+        self.assertEqual(out["code_edit_512"]["decode_median"], statistics.median(range(42, 42 + reps)))
 
     def test_main_dry_run_picks_r2_and_records_failures(self):
         calls = {"bench": 0}

@@ -48,7 +48,7 @@ PORT = 8089  # loopback only
 WIKITEXT_URL = "https://huggingface.co/datasets/ggml-org/ci/resolve/main/wikitext-2-raw-v1.zip"
 VRAM_RESERVE_GB = 1.0  # free VRAM kept for KV, compute buffers and the MTP head (run 1 peaks: ~0.3 GB)
 OOM_STEP = 2
-REPS = 3
+REPS = 4  # run 3: G2 asks for a fourth repetition when the decode spread passes 5% (runs 1-2 used 3)
 
 
 # --- small helpers ----------------------------------------------------------------
