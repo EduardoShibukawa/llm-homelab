@@ -87,4 +87,4 @@ None.
 
 | SPEC | Title | State | Depends on |
 |---|---|---|---|
-| LH-I004-S01 | Autonomy rule, iteration report and its CI check | approved | none |
+| LH-I004-S01 | Autonomy rule, iteration report and its CI check | done | none |
