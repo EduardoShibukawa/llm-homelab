@@ -5,6 +5,7 @@ intent: LH-I001
 milestone: M2b
 title: "One KV budget: on-demand paged KV and a preempt that requeues"
 state: approved        # draft | questions | judging | aligned | approved | running | blocked | done | dropped
+exec: duet
 priority: 1
 depends_on: [LH-I001-S01]
 needs_mac: true
@@ -24,6 +25,7 @@ judge:
   spec_hash: f9b2ab4c48ddee2ed0bc1b724b479de514e16882c9248d471b50f64c2ccc2107
   at: 2026-12-23T18:27:58Z
   findings: https://github.com/EduardoShibukawa/llm-homelab/actions/runs/51402474474
+owner_only: true   # its gates and benches run on the owner's Mac GPU runner
 pr: null
 updated: 2026-12-23
 ---
