@@ -91,3 +91,10 @@ benchmark JSON stays out of git.
 - Result: no numbers. The build has no Qwen4 engine target; the job read `qwen4` out of an object-file path in CMake's target list and asked to build it.
 - Why: a loose target filter (our bug). The day's four Colab sessions are used.
 - Decision: the target filter keeps only real target names; attempt 5 starts with an `inspect` run that clones Strata without building (a couple of minutes) and prints the setup functions that build a Qwen4 engine command, so the measure run uses Strata's own arguments instead of guesses.
+
+## 2026-12-24 — LH-I002 — reference added: LocalMaxxer
+- Intent: the owner sent LocalMaxxer as one more reference.
+- Change: research doc §3.5 (no code run, README read).
+- Result: Rust + Vulkan engine for Qwen4-35B-A3B; self-reported 70 tok/s decode and 240 tok/s prefill on an RTX 3050 8 GB (224 GB/s); hot-expert GPU cache, cold experts on the CPU, DFlash2 drafter.
+- Why: if its number holds, it beats R2 on similar bandwidth, so it is a candidate bar; its levers match F2/F3.
+- Decision: recorded as a reference; measuring it on the T4 is outside S01's scope and waits for the owner.
