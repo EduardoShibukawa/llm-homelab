@@ -63,7 +63,11 @@ In:
    `/metrics` telemetry checked against the bench (requests, admissions, memory ledger).
    The 20-task run, the greenfield run, the TTFT micro A/B and the telemetry check run in one
    new runner job, `llmh agent gates (Mac GPU)`, which prints
-   `LLMH_AGENT_GATE {"gate":...,"sha":...,"passed":...}` per gate, and
+   `LLMH_AGENT_GATE {"gate":...,"sha":...,"passed":...,"result":{...}}` per gate, where
+   `result` holds what was observed: `run_llmh` `{"tasks","completed","errors","solved"}`,
+   `greenfield` `{"pages","vision_failures"}`, `ab_ttft` `{"reps","ttft_a_s","ttft_b_s"}`,
+   `telemetry` `{"requests_bench","requests_metrics","admissions_bench","admissions_metrics",
+   "ledger_sum_mb","ledger_total_mb"}`, and
    `LLMH_AGENT_GATE_SERVE preset=production fake=false` when it starts the real `serve`.
 3. **The session limit:** how many `pi-real` sessions at 64K run without swap growth, and
    the budget setting that enforces it (new sessions wait in the queue instead of pushing
@@ -83,8 +87,12 @@ Out: new engine features; any change that has not passed its own SPEC.
       passes the rules of its scenario in the table above. A `gap` row names a hardware limit
       with its arithmetic (`gap: hardware: ...`) or a follow-up SPEC (`gap: follow-up
       LH-Innn-Snn`); `pi-real8` is the only row that may miss without one of those (Q2).
-- [ ] **AC-2** `llmh agent gates (Mac GPU)` passes on the PR's code for the 20-task run, the
-      greenfield run, the TTFT micro A/B and the telemetry check.
+- [ ] **AC-2** `llmh agent gates (Mac GPU)` passes on the PR's code, judged on its results:
+      the 20-task run completes 20 of 20 with 0 errors (the number solved is reported); the
+      greenfield run renders at least one page with 0 vision failures; the TTFT micro A/B has
+      3 or more reps and the production preset's cold TTFT is at most 10% above the flags-off
+      one; `/metrics` request and admission counts equal the bench's and the memory ledger
+      sums to its total within 1 MB.
 - [ ] **AC-3** The session limit is enforced by the budget: with one more session than the
       limit, new sessions queue (fake engine, and on the runner) and swap does not grow;
       the limit is written as `Session limit: <N> sessions at 64K` in the INTENT and in the
@@ -170,13 +178,29 @@ for sc in "${!R[@]}"; do
     *) exit 1 ;;
   esac
 done
-# AC-2 BC-1: one dispatch per gate on this code
+# AC-2 BC-1: one dispatch per gate on this code; the results are checked, not the flag alone
 for g in run_llmh greenfield ab_ttft telemetry; do
   v=RUN_GATE_$(echo "$g" | tr a-z A-Z)
   l=$(job "${!v}" "llmh agent gates (Mac GPU)") || exit 1
-  s=$(grep -o "LLMH_AGENT_GATE {\"gate\":\"$g\",\"sha\":\"[0-9a-f]*\",\"passed\":true" "$l" \
-    | head -n 1 | sed 's/.*"sha":"\([0-9a-f]*\)".*/\1/')
-  [ -n "$s" ] && same_code "$s" || exit 1
+  j=$(grep -o "LLMH_AGENT_GATE {\"gate\":\"$g\",.*}" "$l" | head -n 1 | sed 's/^LLMH_AGENT_GATE //')
+  s=$(python3 - "$g" "$j" <<'PY'
+import json, sys
+g, d = sys.argv[1], json.loads(sys.argv[2])
+r = d["result"]
+ok = d["gate"] == g and d["passed"] is True and {
+    "run_llmh": lambda: r["tasks"] == 20 and r["completed"] == 20 and r["errors"] == 0 and "solved" in r,
+    "greenfield": lambda: r["pages"] >= 1 and r["vision_failures"] == 0,
+    "ab_ttft": lambda: r["reps"] >= 3 and 0 < r["ttft_b_s"] <= r["ttft_a_s"] * 1.10,
+    "telemetry": lambda: r["requests_bench"] == r["requests_metrics"] > 0
+    and r["admissions_bench"] == r["admissions_metrics"]
+    and abs(r["ledger_sum_mb"] - r["ledger_total_mb"]) <= 1,
+}[g]()
+if not ok:
+    sys.exit(1)
+print(d["sha"])
+PY
+  ) || exit 1
+  same_code "$s" || exit 1
 done
 grep -q 'LLMH_AGENT_GATE_SERVE preset=production fake=false' "$(job "$RUN_GATE_RUN_LLMH" "llmh agent gates (Mac GPU)")" || exit 1
 # AC-3 AC-4 (the `server` test runs on the Mac, in AC-5)
@@ -249,13 +273,12 @@ What was left out on purpose: new engine features; any flag that has not passed 
 
 ## Risks and rollback
 
-- `bench/run_llmh.py` is not in the repo today (only `scripts/ab_ttft.py` and
-  `scripts/greenfield_visual.py` are). Slice 1 versions it with its task files (Q1); its size
-  is known only once the file is read on the Mac, so slice 1 splits by file if it passes 300
-  lines.
-- The greenfield gate needs the local vision model on the Mac; the job checks for it and
-  fails with a clear message when it is missing.
-- Rollback: the preset change is one commit; the flags stay switchable.
+| Failure | Limit | Rollback |
+|---|---|---|
+| The production preset makes a real session slower or fail | `pi-real3` with the base preset: 0 stream errors, 0 400 under the cap (AC-4); cold TTFT at most 10% above flags off (AC-2) | revert the preset commit |
+| The session limit is too high and the Mac swaps | 0 MB of swap growth with one session over the limit (AC-3) | lower the limit by one and measure again; reverting the slice removes the queueing |
+| The new runner job holds the GPU or fails to start | 240 minutes per dispatch; one gate per dispatch; it fails with a message when the vision model is missing | delete `llmh-agent-gates.yml` |
+| `bench/run_llmh.py` is larger than expected | 300 diff lines per PR; above that it is split by file (1a, 1b) | revert the slice |
 
 ## Questions for the owner
 

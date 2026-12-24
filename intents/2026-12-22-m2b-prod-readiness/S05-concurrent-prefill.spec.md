@@ -79,7 +79,8 @@ In:
    slot is decoding, pending prompts prefill in chunks of up to the full prompt; once a slot
    decodes, chunks drop back to the size that keeps the time between its tokens at or under
    100 ms (Q2).
-4. **Batched prefill of several pending prompts** (behind `LLMH_PREFILL_MULTI=1`): one step
+4. **Batched prefill of several pending prompts** (behind `LLMH_PREFILL_MULTI=1`, Plain engine
+   only; under the Spec engine admission stays one prompt at a time): one step
    prefills chunks of up to N pending prompts together, so the MoE experts see more tokens
    per weight read; needs a multi-sequence prefill entry in the engine (today the trunk
    prefills one sequence at a time).
@@ -130,6 +131,10 @@ Out: KV memory (S02, S03); decode speed per slot; changes to the prefill kernels
       stores, for the Plain engine and for the Spec engine under the Exact policy (nothing
       under other policies), and the same session's next turn restores it instead of
       prefilling it again (fake engines).
+- [ ] **AC-10** The `engine pack gate (Mac GPU)` job on `main` runs an existing pack test
+      (`batch_engine_splitk_long_ctx_parity_and_step_time`) and prints its `LLMH_PACK_GATE`
+      line.
+- [ ] **AC-11** The INTENT carries `S05 decision: <preset|adaptive|multi> (<reason>)`.
 - [ ] **BC-1** Boundary check, real GPU and pack: the greedy tokens of a prompt prefilled
       through each new path (adaptive chunk; multi-prompt if built) equal the
       single-stream prefill, byte for byte, in the pack gate job on the runner.
@@ -147,7 +152,7 @@ builds `scripts/ab_gate.py` and the `engine pack gate (Mac GPU)` job (slices 1 a
 
 ```sh
 head=$(git rev-parse HEAD)
-t=$(mktemp -d)
+t=$(mktemp -d) || exit 1
 # ran <log> <test>...: each named Rust or unittest test ran and passed
 ran() { f=$1; shift; for n in "$@"; do
   grep -Eq "^test (.*::)?$n \.\.\. ok\$|^$n \(.*\) \.\.\. ok\$" "$f" || return 1; done; }
@@ -182,23 +187,36 @@ pack() { l=$(job "$1" "engine pack gate (Mac GPU)") || return 1
   s=$(grep -o "LLMH_PACK_GATE {\"sha\":\"[0-9a-f]*\",\"test\":\"[a-z0-9_]*\",\"filter\":\"$2\",\"env\":\"$3\"}" "$l" \
     | head -n 1 | sed 's/.*"sha":"\([0-9a-f]*\)".*/\1/')
   [ -n "$s" ] && same_code "$s" && ran "$l" "$2"; }
+# envs <run id> <side a|b> <KEY> <VALUE>: that side of the bench run had this env
+envs() { f=$(summary "$1") || return 1
+  python3 -c 'import json,sys;sys.exit((json.load(open(sys.argv[1]))["env_"+sys.argv[2]] or {}).get(sys.argv[3])!=sys.argv[4])' "$f" "$2" "$3" "$4"; }
 # AC-1
 TMPDIR=$t python3 -m unittest -v scripts/test_ab_gate.py > "$t/u.log" 2>&1 || exit 1
 ran "$t/u.log" test_passes_good_summary test_fails_run_not_ok test_fails_missing_rep \
   test_fails_missing_metric test_fails_bound test_fails_worse_than_noise test_fails_delta \
   test_fails_spread test_fails_against_baseline test_fails_other_commit || exit 1
-# AC-2 AC-3 AC-9: the `server` crate compiles empty on Linux, so its tests run on the Mac
+# AC-2 AC-3 AC-9 (the AC-3 fake-engine test is pending_order_bounds_first_token_wait): the `server` crate compiles empty on Linux, so its tests run on the Mac
 lib "$RUN_LIB" wave_summary_reports_prefill_rate_per_mode wave_summary_reports_lost_decode_steps \
   wave_summary_reports_first_token_per_slot pending_order_bounds_first_token_wait \
   interleaved_admission_stores_prefix_checkpoint interleaved_next_turn_restores_stored_prefix \
   interleaved_spec_admission_stores_exact_prefix interleaved_spec_admission_stores_nothing_off_exact \
+  interleaved_admission_stores_same_entries_as_blocking interleaved_spec_next_turn_restores_stored_prefix \
   || exit 1
-# AC-4: the sweep runs measured this PR after slice 3, before any other code change
-f=docs/benchmarks/2026-12-22-m2b-s01-baseline.md
-[ "$(grep -c '^| sweep |.*run:[0-9]\+' "$f")" -ge 21 ] || exit 1
-for r in $(grep '^| sweep |' "$f" | grep -o 'run:[0-9]\+' | cut -d: -f2); do
-  ab_main "$r" --reps 3 --all-ok || exit 1; done
-grep -q '^Sweep decision: ' "$f" || exit 1
+# AC-4: one row per scenario and setting, each run with that env; measured after slice 3
+# the helpers set `f`, so the report has its own name
+report=docs/benchmarks/2026-12-22-m2b-s01-baseline.md
+for sc in batch8x8k batch4x8k session8k; do
+  for set in "0 1" "256 1" "256 4" "1024 1" "1024 4" "2048 1" "2048 4"; do
+    read -r c st <<< "$set"
+    r=$(grep "^| sweep | $sc | chunk=$c stride=$st | run:[0-9]* |" "$report" | grep -o 'run:[0-9]*' | cut -d: -f2)
+    [ -n "$r" ] && ab_main "$r" --reps 3 --all-ok || exit 1
+    envs "$r" a LLMH_BATCH_PREFILL_CHUNK "$c" && envs "$r" a LLMH_BATCH_ADMISSION_STRIDE "$st" || exit 1
+    python3 -c 'import json,sys;sys.exit(json.load(open(sys.argv[1]))["scenario"]!=sys.argv[2])' \
+      "$(summary "$r")" "$sc" || exit 1
+    [ "$sc" != session8k ] || envs "$r" a LLMH_BATCH_CAP 65536 || exit 1
+  done
+done
+grep -q '^Sweep decision: ' "$report" || exit 1
 # AC-5
 lib "$RUN_LIB" adaptive_chunk_grows_while_no_slot_decodes adaptive_chunk_bounds_step_time || exit 1
 # AC-6
@@ -207,6 +225,7 @@ ab "$RUN_AB_8X8K" --reps 3 --all-ok --min batch.successes=8 --max batch.errors=0
   && { ab "$RUN_AB_8X8K" --max batch.batch_wall_s=80 --max-spread batch.batch_wall_s=20 \
        || ab "$RUN_AB_8X8K" --min batch.prefill_tok_s=1150; } || exit 1
 # AC-7
+envs "$RUN_AB_S8K" a LLMH_BATCH_CAP 65536 && envs "$RUN_AB_S8K" b LLMH_BATCH_CAP 65536 || exit 1
 ab "$RUN_AB_S8K" --reps 3 --all-ok --max session.summary.cold_t1_ttft_s=8.5 \
   --no-worse session.summary.warm_ttft_s_median --no-worse session.summary.decode_tok_s_median \
   || exit 1
@@ -215,10 +234,24 @@ for r in "$RUN_AB_4X8K" "$RUN_AB_8X2K"; do
   ab "$r" --reps 3 --all-ok --no-worse batch.batch_wall_s --no-worse batch.tpot_p95_ms \
     --no-worse batch.agg_tok_s --max batch.tpot_p95_ms=100 || exit 1; done
 ab "$RUN_AB_QUALITY" --reps 3 --all-ok --no-worse quality.passed || exit 1
+# "quality passed not lower", with no noise margin
+python3 -c 'import json,sys
+m={r["metric"]:r for r in json.load(open(sys.argv[1]))["metrics"]}["quality.passed"]
+sys.exit(not m["B"]>=m["A"])' "$(summary "$RUN_AB_QUALITY")" || exit 1
 # BC-1: one pack gate run per new path, with its flag on
 pack "$RUN_GATE_ADAPTIVE" prefill_identity_adaptive_chunk LLMH_PREFILL_ADAPTIVE_CHUNK=1 || exit 1
-[ -z "${RUN_GATE_MULTI:-}" ] \
-  || pack "$RUN_GATE_MULTI" prefill_identity_multi_prompt LLMH_PREFILL_MULTI=1 || exit 1
+if [ -n "${RUN_GATE_MULTI:-}" ]; then
+  pack "$RUN_GATE_MULTI" prefill_identity_multi_prompt LLMH_PREFILL_MULTI=1 || exit 1
+else
+  grep -q '^Multi-prompt prefill: not built (' "$report" || exit 1
+  ! git grep -q LLMH_PREFILL_MULTI -- engine || exit 1
+fi
+# AC-10: the pack gate job itself, on main
+[ "$(gh run view "$RUN_GATE_MAIN" --json headBranch -q .headBranch)" = main ] || exit 1
+l=$(job "$RUN_GATE_MAIN" "engine pack gate (Mac GPU)") || exit 1
+grep -q '^LLMH_PACK_GATE {"sha":"[0-9a-f]*","test":"batch_engine_smoke","filter":"batch_engine_splitk_long_ctx_parity_and_step_time"' "$l" || exit 1
+# AC-11
+grep -Eq '^S05 decision: (preset|adaptive|multi) \(.+\)$' intents/2026-12-22-m2b-prod-readiness/INTENT.md || exit 1
 ```
 
 ## Gates
@@ -250,13 +283,17 @@ Front matter: depends_on: LH-I001-S01; needs_mac: true; priority: 1.
   and 2 of this SPEC; their verifiers call it, so it reaches `main` before their A/B.
 - **Runner:** one GPU job at a time on the Mac; the sweep (21 runs) and the A/B queue there
   with S02's work and the qwen4 front, and M2b decides conflicts (`docs/INTENT.md`).
+- **Open PRs (2026-12-24):** llm-homelab #26 (qwen4 on Colab), #58 (docs) and #61 (these
+  SPEC texts) edit no file under `engine/`; #26 queues on the same Mac runner, one GPU job at a
+  time. An engine PR that opens later and touches the prefill plan: whoever merges second merges
+  `main` and runs the Mac gates again.
 - **CUDA front:** item 4 touches the trunk engine's prefill plan in `engine/crates/gpu`,
   never `engine/crates/cuda`.
 
 ## Size and risk
 
 - Risk class: **high (engine prefill path and a new runner workflow; behind flags)**.
-- 10 slices, the largest about 280 diff lines (limit 300, tests included). A slice that grows
+- 10 slices, the DRAFT's 10 tasks (1 and 2 are delivered by #51), the largest about 280 diff lines (limit 300, tests included). A slice that grows
   past 300 is split, not squeezed.
 
 Touch files:
@@ -282,15 +319,12 @@ decode path.
 
 ## Risks and rollback
 
-- Larger chunks raise the step time of decoding slots (worse time between tokens). The
-  adaptive chunk bounds it; Q2 sets the bound.
-- Multi-prompt prefill touches the trunk engine's prefill plan, which the CUDA work may also
-  touch; it stays behind its flag and in `engine/crates/gpu`.
-- Item 6 has no flag: interleaved admissions now fill the prefix cache like blocking ones,
-  so the cache holds more under concurrent load. Its byte limit
-  (`LLMH_PREFIX_CACHE_MAX_MB`) and LRU eviction still bound it; the sweep and the A/B record
-  the peak memory.
-- Rollback: the flags and the preset; slice 3 is one revert.
+| Failure | Limit | Rollback |
+|---|---|---|
+| Larger chunks slow the sessions that are decoding | p95 time between tokens at most 100 ms (AC-6, AC-8) | unset `LLMH_PREFILL_ADAPTIVE_CHUNK`; revert the preset |
+| The multi-prompt prefill disturbs output or decode | 0 differing greedy tokens (BC-1); wall and p95 no worse than the noise (AC-8) | unset `LLMH_PREFILL_MULTI` |
+| Interleaved admissions fill the prefix cache | at most `LLMH_PREFIX_CACHE_MAX_MB` (6,144) with LRU eviction; memory pressure stays normal in the A/B | revert slice 3 (one commit) |
+| The pack gate job or `ab_gate.py` misbehaves | 90 minutes per dispatch, under the GPU lock; a bad rule or missing metric fails | revert the tools PR (#51): it removes the workflow and the script |
 
 ## Questions for the owner
 
