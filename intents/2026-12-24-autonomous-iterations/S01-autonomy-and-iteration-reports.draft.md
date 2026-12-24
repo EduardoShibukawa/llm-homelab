@@ -8,7 +8,7 @@ updated: 2026-12-24
 
 | # | Task | Acceptance | Size (diff lines) | Where | Depends on |
 |---|---|---|---|---|---|
-| 1 | Report format README with an example, and `iteration_report.py` (`check`, `find`, `hash`, `check-run`) with tests | AC-3, AC-5, BC-1 | ~290 | cloud | none |
+| 1 | Report format README with an example, and `iteration_report.py` (`check`, `find`, `hash`, `check-run`) with tests | AC-3, AC-5, AC-7, AC-8, BC-1 | ~290 | cloud | none |
 | 2 | `pr` mode with cutoff, its tests, and `iteration-report.yml` | AC-4, AC-6 | ~120 | cloud | 1 |
 | 3 | "Autonomy" section and CI definition in `docs/INTENT.md`; note in `intents/README.md` | AC-1, AC-2 | ~50 | cloud | 2 |
 

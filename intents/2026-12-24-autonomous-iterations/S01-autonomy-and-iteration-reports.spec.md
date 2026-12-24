@@ -70,11 +70,14 @@ In:
      met is `met`, some `partly`, none `missed`; a run that failed is `invalid`.
 4. **Expected before run.** For `llmh bench`, the dispatch `label` is
    `<spec id>-<n>-<first 8 hex of the sha256 of the Expected section>`. The run title is public
-   and cannot be edited, so an expectation changed after the run no longer matches. Runners with
-   no `label` input (Colab) record the run id only.
+   and cannot be edited, so an expectation changed after the run no longer matches. For a runner
+   with no `label` input (Colab), the report with its "Expected" section is committed and
+   pushed before the dispatch, and `check-run` compares that section as it is at the run's
+   head commit with `expected_hash`.
 5. **Reuse, to go faster.** `scripts/iteration_report.py find --scenario S --sha X` lists valid
    reports of the same scenario, commit and env. An identical bench is not dispatched again; the
-   new report cites the old one. The next "Change and why" names the reports it starts from.
+   new report cites the old one. A report with `n` above 1 links an earlier report of the same
+   SPEC in "Change and why".
 6. **CI check.** `iteration-report.yml` (hosted runner, every PR, `labeled` included) runs the
    checker on every report file, and fails a PR that has no report when it has the `bench` label
    or changes a `.spec.md` that has a "Decision (A/B)" section and `state: done`. PRs created
@@ -96,35 +99,54 @@ Out:
 - [ ] **AC-2** `intents/README.md` says, under "What belongs to this repo", that `owner_only`
   here follows the "Autonomy" section.
 - [ ] **AC-3** The checker rejects a report with a missing field or section, a wrong `outcome`,
-  an `Expected` section that does not match `expected_hash`, or a home path or non-loopback IPv4.
+  an `Expected` section that does not match `expected_hash`, a home path or non-loopback IPv4,
+  or `n` above 1 with no link to an earlier report.
 - [ ] **AC-4** The checker's `pr` mode fails a `bench` PR with no report, passes one with a valid
   report, and passes a PR created before the cutoff.
 - [ ] **AC-5** `find` returns a report only for the same scenario, commit and env.
 - [ ] **AC-6** The workflow runs the checker on every PR, including on `labeled`.
 - [ ] **BC-1** Against the real GitHub API, `check-run` accepts run 51106486871 with its label
   `s01-base-log3` and rejects it with any other label.
+- [ ] **AC-7** The format README says that a discarded change keeps its report (item 7).
+- [ ] **AC-8** For a run with no label input, `check-run` rejects a report whose "Expected"
+  section at the run's head commit differs from `expected_hash`.
 
 ## Verifier
 
 ```sh
+set -euo pipefail
 export TMPDIR="$(mktemp -d)"
-# AC-1
-grep -q '^## Autonomy' docs/INTENT.md && grep -q 'every check run and status on the head SHA has completed' docs/INTENT.md
-# AC-2
-grep -q 'Autonomy' intents/README.md
-# AC-3 AC-4 AC-5: each named test must run and pass
+# AC-1: the section and each part of the CI definition
+autonomy="$(awk '/^## Autonomy/{f=1;next} /^## /{f=0} f' docs/INTENT.md)"
+for w in owner_only 'judge rule' 'One GPU job'; do grep -q "$w" <<<"$autonomy"; done
+merge="$(awk '/^## Merge/{f=1;next} /^## /{f=0} f' docs/INTENT.md | tr '\n' ' ' | tr -s ' ')"
+for w in 'not a draft' 'every check run and status on the head SHA has completed' 'also fails on `main`' \
+  '`pr-artifacts`' 'Blocked'; do grep -qF "$w" <<<"$merge"; done
+# AC-2: inside the named section only
+belongs="$(awk '/^## What belongs to this repo/{f=1;next} /^## /{f=0} f' intents/README.md)"
+grep -q 'owner_only.*Autonomy' <<<"$(tr '\n' ' ' <<<"$belongs")"
+# AC-3 AC-4 AC-5 AC-8: each named test must run and pass
 out="$(python3 -m unittest -v scripts/test_iteration_report.py 2>&1)"; echo "$out"
-! echo "$out" | grep -Eq 'skipped|FAIL|ERROR'
+if grep -Eq 'skipped|FAIL|ERROR' <<<"$out"; then exit 1; fi
 for t in test_rejects_missing_field test_rejects_wrong_outcome test_rejects_changed_expected \
-  test_rejects_leak test_pr_bench_without_report_fails test_pr_with_report_passes \
-  test_pr_before_cutoff_passes test_find_matches_scenario_sha_env; do
-  echo "$out" | grep -q "^$t .* ok$" || { echo "missing $t"; exit 1; }
+  test_rejects_leak test_rejects_missing_earlier_link test_pr_bench_without_report_fails \
+  test_pr_with_report_passes test_pr_before_cutoff_passes test_find_matches_scenario_sha_env \
+  test_check_run_rejects_expected_changed_at_head; do
+  grep -q "^$t .* ok$" <<<"$out" || { echo "missing $t"; exit 1; }
 done
-# AC-6
-grep -q 'labeled' .github/workflows/iteration-report.yml && grep -q 'iteration_report.py pr' .github/workflows/iteration-report.yml
+# AC-6: a pull_request trigger with no path or branch filter, labeled included
+python3 - <<'PY'
+import re
+t = open('.github/workflows/iteration-report.yml').read()
+on = re.search(r'^on:\n((?:[ \t].*\n|\n)+)', t, re.M).group(1)
+assert 'pull_request:' in on and 'labeled' in on and not re.search(r'(paths|branches)', on)
+assert 'iteration_report.py pr' in t
+PY
+# AC-7
+grep -qi 'discarded change keeps its report' docs/benchmarks/iterations/README.md
 # BC-1
 python3 scripts/iteration_report.py check-run --run 51106486871 --label s01-base-log3
-! python3 scripts/iteration_report.py check-run --run 51106486871 --label s01-other
+if python3 scripts/iteration_report.py check-run --run 51106486871 --label s01-other; then exit 1; fi
 ```
 
 ## Gates
