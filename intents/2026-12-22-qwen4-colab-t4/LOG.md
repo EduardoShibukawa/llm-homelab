@@ -75,3 +75,11 @@ benchmark JSON stays out of git.
 - Result: no numbers. The tokenizer loaded through the fallback (`transformers` refuses the checkpoint without running its remote code, which the job does not allow). 105 s into the 11.5 GB pack download, the Colab CLI stopped: "no message from the kernel for 30s", its default silence limit, so the job's result never came back.
 - Why: the job prints a heartbeat every 15 s, so the kernel itself went quiet for 30 s while the download saturated the 2 vCPUs and the disk; the CLI's limit, not the job, ended the run.
 - Decision: `run.sh` passes `--timeout 600` to `colab exec` for measurement jobs (`LLMH_COLAB_SILENCE_S`), and attempt 3 runs the same job.
+
+## 2026-12-24 — LH-I002-S01 — R1 Strata, measure attempt 3
+- Intent: measure the Compact pack with the 600 s silence limit.
+- Change: `run.sh` at `9911f44`.
+- Run: [cuda (Colab T4) ref-strata (lh-i002-s01-strata3)](https://github.com/EduardoShibukawa/llm-homelab/actions/runs/51662153923); build 2,213 s, downloads 295 s.
+- Result: no numbers, but the downloads now finish. The `.strata` file is not an archive (magic `STRATA\0`, a single-file format). Every run stopped on `unknown argument: generate`: the help's `strata generate` line names the program, not a subcommand. Strata's own setup says Qwen4's `.strata` v1.2 packs run on a model-shape engine program (the line was cut before the program's name).
+- Why: the job called `strata generate ...` and built only the `strata` target.
+- Decision: attempt 4 drops the `generate` word, builds every CMake target whose name mentions qwen4 and tries that engine first, records the setup lines that name Qwen4 with an engine or its arguments, and gets 210 minutes.

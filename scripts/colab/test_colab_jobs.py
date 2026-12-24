@@ -346,6 +346,7 @@ class RefStrataTest(unittest.TestCase):
         self.assertEqual(m["mtp_args"][:2], ["--mtp", "Qwen4-35B-A3B-MTP"])
         self.assertEqual(m["repo_mentions"], ["terminal/x.py:1: unpack .strata"])
         self.assertIn("--ignore-eos", runs[-1])
+        self.assertNotIn("generate", runs[-1])  # attempt 3: "unknown argument: generate"
         self.assertAlmostEqual(m["without_mtp"]["decode_prose_512"]["median"], 20.0, places=1)
         self.assertAlmostEqual(m["with_mtp"]["decode_prose_512"]["median"], 40.0, places=1)
         self.assertAlmostEqual(m["without_mtp"]["prefill_4096"]["median"], 500.0, places=1)

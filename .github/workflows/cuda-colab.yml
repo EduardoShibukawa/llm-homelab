@@ -64,7 +64,7 @@ jobs:
        contains(fromJSON('["EduardoShibukawa", "claude[bot]"]'), github.event.pull_request.user.login))
     runs-on: [self-hosted, macOS, ARM64, llmh-gpu]
     # Per job: the reference jobs build an engine and download 11-29 GB of weights.
-    timeout-minutes: ${{ fromJSON('{"tests":60,"probe":60,"ref-strata":150,"ref-llamacpp":240}')[inputs.job || 'tests'] }}
+    timeout-minutes: ${{ fromJSON('{"tests":60,"probe":60,"ref-strata":210,"ref-llamacpp":240}')[inputs.job || 'tests'] }}
     env:
       TESTS: ${{ github.event.inputs.tests || 'nvrtc_compile v0_infra' }}
       LLMH_COLAB_JOB: ${{ inputs.job || 'tests' }}

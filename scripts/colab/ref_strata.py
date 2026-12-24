@@ -26,6 +26,7 @@ figure is published).
 
 import glob
 import json
+import re
 import os
 import shutil
 import statistics
@@ -70,15 +71,29 @@ def build(tag, sh=run, src=SRC):
     started = time.perf_counter()
     checked(sh, ["cmake", "-S", os.path.join(src, "engine"), "-B", os.path.join(src, "build"),
                  "-DCMAKE_BUILD_TYPE=Release", "-DSTRATA_ENABLE_CUDA=ON", "-DCMAKE_CUDA_ARCHITECTURES=75"])
-    checked(sh, ["cmake", "--build", os.path.join(src, "build"), "--target", "strata", "-j", str(os.cpu_count() or 2)])
-    return {"tag": tag, "build_s": round(time.perf_counter() - started, 1), "cuda_arch": "75"}
+    # Strata's setup says Qwen4 `.strata` packs run on a model-shape engine program; build every
+    # target whose name mentions qwen4 next to `strata` (attempt 3 built `strata` alone).
+    _, targets_text = sh(["cmake", "--build", os.path.join(src, "build"), "--target", "help"], check=False)
+    targets = sorted({t for t in re.findall(r"[A-Za-z0-9_.-]+", targets_text) if "qwen4" in t.lower()})
+    for target in ["strata", *targets]:
+        checked(sh, ["cmake", "--build", os.path.join(src, "build"), "--target", target, "-j", str(os.cpu_count() or 2)])
+    return {"tag": tag, "build_s": round(time.perf_counter() - started, 1), "cuda_arch": "75", "qwen4_targets": targets}
+
+
+def engine_binaries(src=SRC):
+    """Executables to try, a Qwen4 shape engine first, then the main `strata`."""
+    found = []
+    for pattern in ("strata*qwen4*", "strata"):
+        for path in sorted(glob.glob(os.path.join(src, "build", "**", pattern), recursive=True)):
+            if os.path.isfile(path) and os.access(path, os.X_OK) and path not in found:
+                found.append(path)
+    if not found:
+        raise RuntimeError("no strata engine binary under build/")
+    return found
 
 
 def engine_binary(src=SRC):
-    for path in sorted(glob.glob(os.path.join(src, "build", "**", "strata"), recursive=True)):
-        if os.path.isfile(path) and os.access(path, os.X_OK):
-            return path
-    raise RuntimeError("strata binary not found under build/")
+    return engine_binaries(src)[0]
 
 
 def discover(sh=run, src=SRC):
@@ -157,7 +172,8 @@ class Generator:
         path = os.path.join(self.work, "prompt.tokens")
         with open(path, "w") as handle:
             handle.write(",".join(str(t) for t in tokens))
-        return [self.exe, "generate", *self.pack_args, "--ple-gguf", self.ple, "--tokens-file", path,
+        # attempt 3: the binary takes no `generate` word ("unknown argument: generate")
+        return [self.exe, *self.pack_args, "--ple-gguf", self.ple, "--tokens-file", path,
                 "--max-new", str(max_new), "--max-context", "8192", *self.common, *extra]
 
     def run(self, tokens, max_new, extra=()):
@@ -199,17 +215,22 @@ def prepare(path, fmt):
     return folder
 
 
-def repo_mentions(src=SRC, limit=25):
-    """Where Strata's own tools handle `.strata` files (read from the clone in the runtime)."""
+def repo_mentions(src=SRC, limit=30):
+    """How Strata's own setup starts a Qwen4 `.strata` pack: lines that name Qwen4 together with
+    an engine program or its arguments (read from the clone in the runtime)."""
     out = []
-    for path in glob.glob(os.path.join(src, "terminal", "**", "*.py"), recursive=True):
+    for path in sorted(glob.glob(os.path.join(src, "terminal", "**", "*.py"), recursive=True)):
         try:
             with open(path, errors="replace") as handle:
-                for number, line in enumerate(handle, 1):
-                    if ".strata" in line and len(out) < limit:
-                        out.append(f"{os.path.relpath(path, src)}:{number}: {line.strip()[:160]}")
+                lines = handle.readlines()
         except OSError:
-            pass
+            continue
+        for number, line in enumerate(lines, 1):
+            low = line.lower()
+            if "qwen4" in low and any(w in low for w in ("engine", "program", "args", "--pack", "binary")):
+                out.append(f"{os.path.relpath(path, src)}:{number}: {line.strip()[:400]}")
+                if len(out) >= limit:
+                    return out
     return out
 
 
@@ -279,7 +300,7 @@ def measure(exe, deps, prompts_dir, out=None):
     out = {} if out is None else out
     os.makedirs(MODEL_DIR, exist_ok=True)
     out["repo_mentions"] = deps.get("mentions", repo_mentions)()
-    _, help_text = deps["sh"]([exe, "generate", "--help"], check=False)
+    _, help_text = deps["sh"]([exe, "--help"], check=False)
     out["help_chars"] = len(help_text)
     # tokenizer before the 23 GB download, so a tokenizer failure costs nothing
     prompts = token_prompts(prompts_dir, deps["encoder"](MODEL_DIR))
@@ -327,7 +348,9 @@ def main(job, deps=None, prompts_dir=None):
             return result
         prompts_dir = prompts_dir or os.path.join(os.path.dirname(os.path.abspath(__file__)), "prompts")
         result["measure"] = {}
-        measure(deps.get("binary") or engine_binary(), deps, prompts_dir, out=result["measure"])
+        exes = [deps["binary"]] if deps.get("binary") else engine_binaries()
+        result["measure"]["binaries"] = [os.path.basename(e) for e in exes]
+        measure(exes[0], deps, prompts_dir, out=result["measure"])
         result["ok"] = True
     except Exception as error:
         result["ok"], result["error"] = False, f"{type(error).__name__}: {error}"
