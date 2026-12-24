@@ -4,7 +4,7 @@ id: LH-I004-S01
 intent: LH-I004
 milestone: M1
 title: "Autonomy rule, iteration report and its CI check"
-state: aligned         # draft | questions | judging | aligned | approved | running | blocked | done | dropped
+state: approved         # draft | questions | judging | aligned | approved | running | blocked | done | dropped
 exec: claude           # duet | claude | opencode | antigravity | any (who may run it)
 priority: 2
 depends_on: []
@@ -12,12 +12,11 @@ needs_mac: false
 draft: S01-autonomy-and-iteration-reports.draft.md
 source: null
 approval:
-  by: null
-  at: null
-  spec_hash: null
-  evidence: null
-  quote: null
-  rule: null
+  by: owner
+  at: 2026-12-24T22:23:40Z
+  spec_hash: 6dd1368a5a4eb8c98612b67ba782d76763831f41613de1894475fc21280ef328
+  evidence: chat:cmsg_01UxSukBWj4nVfUtqr2oC2zE9QThBVYRR5FXnk1b2D9bwA
+  quote: "Aprovo a LH-I004-S01"
 judge:
   verdict: ready_with_caveats
   family: qwen

@@ -2,7 +2,7 @@
 kind: intent
 id: LH-I004
 title: "llm-homelab iterates on its own, with one report per iteration"
-state: aligning        # open | aligning | active | done | dropped
+state: active          # open | aligning | active | done | dropped
 priority: 2            # 1 (highest) to 4
 requested_at: 2026-12-24
 source: "owner chat, 2026-12-24 (cmsg_01UxSukBWj4nVfUtqr2oC2zEPTyPNc31pUCJBPNegWCXAa)"
@@ -87,4 +87,4 @@ None.
 
 | SPEC | Title | State | Depends on |
 |---|---|---|---|
-| LH-I004-S01 | Autonomy rule, iteration report and its CI check | aligned | none |
+| LH-I004-S01 | Autonomy rule, iteration report and its CI check | approved | none |
