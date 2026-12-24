@@ -19,12 +19,12 @@ approval:
   quote: null
   rule: null
 judge:
-  verdict: blocked
+  verdict: adjust
   family: openai
   model: local Codex CLI (Mac session; model not reported)
   rubric: "RUBRIC v3 §C"
-  spec_hash: c9e9cfdb69ad2434888a0913e88b5871f8921ff526ba077b8f566d12b35096e7
-  at: 2026-12-24T22:26:10Z
+  spec_hash: e188de7025755871563c61cf90b1357cea1b2406690e40b72e759b21e23aee82
+  at: 2026-12-24T23:01:00Z
   findings: https://github.com/EduardoShibukawa/llm-homelab/pull/58
 owner_only: true   # adds a job to a workflow; dispatched through the owner's Mac runner
 pr: 58
@@ -60,7 +60,10 @@ In (each item names the AC that proves it):
    built inside the runtime, which is discarded at the end of the job. `ref_localmaxxer.main`
    refuses to run outside the runtime (no `/content/llmh_job.json`). Its commands write only
    under `/content` and `/tmp`, pass no environment variable named like a token, key, secret or
-   password, and bind any server to 127.0.0.1. The PR adds no secret reference to `run.sh` or
+   password, and bind any server to 127.0.0.1. `ref_localmaxxer.py --plan <mode>` prints, as
+   JSON and without running anything, every command the mode would run (`argv`, `cwd`, the
+   paths it writes, the names of the environment variables it passes, the address any server
+   binds), so a command can check the rule; it runs nothing, so it also works outside the runtime. The PR adds no secret reference to `run.sh` or
    the workflow; the Mac runner only drives the Colab CLI, as for R1 and R2.
 3. **Vulkan in the runtime** (AC-3, AC-5). The job runs `vulkaninfo --summary`; with no device
    it installs the Vulkan loader and the NVIDIA ICD in the runtime (question 5) and checks
@@ -68,17 +71,18 @@ In (each item names the AC that proves it):
    device name, or null).
 4. **Headless engine, found by an inspect run** (AC-5). `mode = inspect` clones at the pin
    without building and returns `build_cmds`, `entry_points` (the engine's CLI, bench command or
-   loopback API, read from its README and sources) and `headless` (true, or false with the
-   reason). The measure run uses only those commands. No headless path fails at stage `headless`.
+   loopback API, read from its README and sources), `headless` (true, or false with the
+   reason) and `ppl_tool` (the engine's perplexity command, or null). The measure run uses only those commands. No headless path fails at stage `headless`.
 5. **Measurement, as R1 and R2** (AC-3). The Compact 2-bit build (23.4 GB; question 2); the
    fixed prompts of `scripts/colab/prompts/` cut to exactly 512 and 4096 tokens with the official
    tokenizer (`prompt_tokens` in the result); prefill at 512 and 4096; 256 greedy decode tokens on
    the code-edit and prose prompts, with and without its DFlash2 drafter ("Turbo"), or the
    drafter side null with `drafter_reason` when the engine has no switch; 4 repetitions after one
-   discarded warm-up; VRAM and host RAM peaks. Quality (question 3): perplexity on R2's
-   WikiText-2 slice when the engine has a perplexity tool, otherwise greedy token agreement with
-   R2: the share of the 256 tokens, compared position by position with the official tokenizer,
-   that equal R2's greedy output on the same prompts (`quality.kind` is `ppl` or `agreement`).
+   discarded warm-up; VRAM and host RAM peaks. Quality (question 3): when `ppl_tool` is not null,
+   perplexity on R2's WikiText-2 slice (`quality.kind = ppl`); when it is null, greedy token
+   agreement with R2 (`quality.kind = agreement`): the share of the 256 tokens, compared position
+   by position with the official tokenizer, that equal R2's greedy output on the same prompts.
+   The result carries `ppl_tool` so the two can be checked against each other.
 6. **Results** (AC-4). The baseline doc gains an `### R3: LocalMaxxer` table next to R1 and R2,
    and `LOG.md` one entry per `ref-localmaxxer` run.
 
@@ -88,10 +92,10 @@ image, video, voice and agent features; the Standard 4-bit build (question 2).
 ## Done when
 
 - [ ] **AC-1** The workflow offers `ref-localmaxxer` with a 240-minute timeout, `run.sh` accepts it, and `colab_job.py` maps it; the result line comes out on each exit path of Scope 1 (tests `test_localmaxxer_job_map`, `test_localmaxxer_result_line_on_every_exit_path`).
-- [ ] **AC-2** The rule on third-party code holds: the pin is a full SHA that the clone checks out, `main` refuses outside the runtime, commands stay under `/content` and `/tmp` with no secret-like variable and servers on 127.0.0.1 (tests `test_localmaxxer_pin_is_a_full_sha`, `test_localmaxxer_refuses_outside_the_runtime`, `test_localmaxxer_commands_stay_in_the_runtime`), and the PR's diff of `run.sh` and the workflow adds no secret reference.
-- [ ] **AC-3** The measure run's result is `ok` with 4 repetitions in every prefill and decode cell (a drafter side may be null with `drafter_reason`), `prompt_tokens` 512 and 4096, `quality.kind` `ppl` or `agreement` with a number, peaks and `vulkan`; or `failed` with `stage`, `error` and `log_tail` (tests `test_localmaxxer_vulkan_install_then_fail`, `test_localmaxxer_prompts_cut_to_exact_tokens`, `test_localmaxxer_measure_dry_run_records_four_reps`, `test_localmaxxer_agreement_with_r2`; checked on the real log).
+- [ ] **AC-2** The rule on third-party code holds: the pin is a full SHA that the clone checks out, `main` refuses outside the runtime, and the `--plan` output of both modes shows every write under `/content` or `/tmp`, no secret-like variable name and every server on 127.0.0.1 (tests `test_localmaxxer_pin_is_a_full_sha`, `test_localmaxxer_refuses_outside_the_runtime`, `test_localmaxxer_commands_stay_in_the_runtime`), and the PR's diff of `run.sh` and the workflow adds no secret reference.
+- [ ] **AC-3** The measure run's result is `ok` with 4 repetitions in every prefill and decode cell (a drafter side may be null with `drafter_reason`), `prompt_tokens` 512 and 4096, `quality.kind` `ppl` when `ppl_tool` is set and `agreement` when it is null, with a number, peaks and `vulkan`; or `failed` with `stage`, `error` and `log_tail` (tests `test_localmaxxer_vulkan_install_then_fail`, `test_localmaxxer_prompts_cut_to_exact_tokens`, `test_localmaxxer_measure_dry_run_records_four_reps`, `test_localmaxxer_agreement_with_r2`; checked on the real log).
 - [ ] **AC-4** The baseline doc's `### R3: LocalMaxxer` section has at least one row with all 11 cells filled (run link, build, pp512, pp4096, decode code edit, decode prose, both with the drafter, quality, VRAM, RAM; `—` with a note for a null side), and `LOG.md` has at least as many `LH-I002-S09` entries as there are `ref-localmaxxer` runs.
-- [ ] **AC-5** The inspect run returns `build_cmds`, `entry_points`, `headless` and `vulkan` without building (test `test_localmaxxer_inspect_does_not_build`; checked on the real log).
+- [ ] **AC-5** The inspect run returns `build_cmds`, `entry_points`, `headless`, `ppl_tool` and `vulkan` without building (test `test_localmaxxer_inspect_does_not_build`; checked on the real log).
 - [ ] **BC-1** The real runs: a `cuda (Colab T4) ref-localmaxxer` run for inspect and one for measure, each with a `LLMH_COLAB_RESULT` line whose `gpu` names a Tesla T4 and whose `pin` equals `PIN` in `ref_localmaxxer.py`.
 
 ## Verifier
@@ -112,8 +116,26 @@ done
 ! grep -qiE "skipped|^(ERROR|FAIL):" "$T/ut.log"
 # AC-1: workflow choice and timeout, run.sh case
 grep -qE "^\s+- ref-localmaxxer$" .github/workflows/cuda-colab.yml
-grep -q '"ref-localmaxxer":240' .github/workflows/cuda-colab.yml
+python3 - <<'PY'
+import json, re
+wf = open(".github/workflows/cuda-colab.yml").read()
+m = re.search(r"timeout-minutes: \$\{\{ fromJSON\('(\{.*?\})'\)", wf)
+assert m and json.loads(m.group(1))["ref-localmaxxer"] == 240, "AC-1 timeout"
+PY
 grep -qE "ref-llamacpp\|ref-localmaxxer\)" scripts/colab/run.sh
+# AC-2: the plan of both modes keeps to the runtime rule
+for m in inspect measure; do python3 scripts/colab/ref_localmaxxer.py --plan "$m" > "$T/plan-$m.json"; done
+python3 - "$T/plan-inspect.json" "$T/plan-measure.json" <<'PY'
+import json, re, sys
+secret = re.compile(r"TOKEN|SECRET|KEY|PASSW|CREDENTIAL|AUTH", re.I)
+for path in sys.argv[1:]:
+    cmds = json.load(open(path))["commands"]
+    assert cmds, path
+    for c in cmds:
+        assert all(w.startswith(("/content/", "/tmp/")) for w in c["writes"]), ("write", c["argv"])
+        assert not any(secret.search(k) for k in c["env"]), ("env", c["argv"])
+        assert c.get("bind") in (None, "127.0.0.1"), ("bind", c["argv"])
+PY
 # AC-2: no secret reference added on the runner side
 ! git diff origin/main -- scripts/colab/run.sh .github/workflows/cuda-colab.yml | grep -E "^\+.*(secrets\.|TOKEN|PASSWORD|API_KEY)"
 # AC-3, AC-5, BC-1: the real runs (INSPECT and MEASURE are the run ids in LOG.md)
@@ -131,7 +153,7 @@ for r in (ins, mea):
 if ins["status"] == "ok":
     assert ins["mode"] == "inspect" and not ins.get("built"), "AC-5 built"
     assert isinstance(ins["build_cmds"], list) and isinstance(ins["entry_points"], list), "AC-5 lists"
-    assert "headless" in ins and "vulkan" in ins, "AC-5 fields"
+    assert "headless" in ins and "vulkan" in ins and "ppl_tool" in ins, "AC-5 fields"
 else:
     assert ins["stage"] and ins["error"] and ins["log_tail"], "AC-5 failure record"
 if mea["status"] == "ok":
@@ -145,7 +167,8 @@ if mea["status"] == "ok":
             cells.append(d["drafter"])
     assert all(len(c) == 4 for c in cells), "4 reps"
     assert mea["prompt_tokens"] == [512, 4096], "prompt tokens"
-    assert mea["quality"]["kind"] in ("ppl", "agreement") and isinstance(mea["quality"]["value"], (int, float)), "quality"
+    want = "ppl" if mea["ppl_tool"] else "agreement"
+    assert mea["quality"]["kind"] == want and isinstance(mea["quality"]["value"], (int, float)), "quality (question 3)"
     assert mea["peaks"]["vram_mib"] and mea["peaks"]["ram_mib"] and "vulkan" in mea, "AC-3 fields"
 else:
     assert mea["stage"] and mea["error"] and mea["log_tail"], "AC-3 failure record"
