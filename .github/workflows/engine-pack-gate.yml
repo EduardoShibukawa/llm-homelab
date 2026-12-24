@@ -1,0 +1,82 @@
+# One pack test on the owner's Mac (LH-I001-S05): `--ignored`, the model pack and
+# the repo's GPU lock. Prints one `LLMH_PACK_GATE {json}` line after the named
+# test passed, which the SPEC verifiers read from the job log.
+#
+# Security: this job runs branch code on the owner's machine. Only users with
+# write access can dispatch it, and only a branch of this repo is accepted.
+name: engine pack gate (Mac GPU)
+run-name: engine pack gate ${{ inputs.test }} ${{ inputs.filter }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Branch of this repo (no SHA, no pull/ refs)"
+        required: true
+        default: main
+      test:
+        description: "Test target in engine/crates/gpu/tests, e.g. batch_engine_smoke"
+        required: true
+      filter:
+        description: "Test name, e.g. prefill_identity_adaptive_chunk"
+        required: true
+      env:
+        description: "Extra env, space separated LLMH_NAME=value"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  pack-gate:
+    name: pack gate ${{ inputs.test }}
+    runs-on: [self-hosted, macOS, ARM64, llmh-gpu]
+    timeout-minutes: 90
+    env:
+      GATE_REF: ${{ inputs.ref }}
+      GATE_TEST: ${{ inputs.test }}
+      GATE_FILTER: ${{ inputs.filter }}
+      GATE_ENV: ${{ inputs.env }}
+    steps:
+      - name: Mask the home path in the log
+        run: echo "::add-mask::$HOME"
+      - name: Validate inputs
+        run: |
+          [[ "$GATE_TEST" =~ ^[a-z0-9_]{1,80}$ ]] || { echo "::error::bad test target"; exit 1; }
+          [[ "$GATE_FILTER" =~ ^[a-z0-9_]{1,120}$ ]] || { echo "::error::bad test name"; exit 1; }
+          [[ "$GATE_ENV" =~ ^(LLMH_[A-Z0-9_]+=[A-Za-z0-9_.,:/+-]*( |$))*$ ]] \
+            || { echo "::error::env must be LLMH_NAME=value tokens"; exit 1; }
+          [[ "$GATE_REF" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$ ]] || { echo "::error::bad ref"; exit 1; }
+          case "$GATE_REF" in *..*|refs/*|pull/*|*.lock|*/) echo "::error::ref must be a plain branch name"; exit 1 ;; esac
+          git ls-remote --exit-code --heads "https://github.com/${GITHUB_REPOSITORY}" "refs/heads/$GATE_REF" >/dev/null \
+            || { echo "::error::branch $GATE_REF not found"; exit 1; }
+
+      - uses: actions/checkout@v5
+        with:
+          ref: refs/heads/${{ inputs.ref }}
+          persist-credentials: false
+
+      - name: Machine state (before)
+        run: .github/scripts/machine_state.sh pre
+
+      - name: Pack test (--ignored, under the GPU lock)
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:$PATH"
+          (cd engine && rustup toolchain install && rustc --version)
+          read -ra extra <<< "$GATE_ENV"
+          log="$RUNNER_TEMP/llmh-pack-gate.log"
+          lockf -k /tmp/llmh-pack.lock \
+            env LLMH_PACK="$HOME/.cache/llm-homelab/pack-aligned" ${extra[@]+"${extra[@]}"} \
+            cargo test --manifest-path engine/Cargo.toml --release -p gpu --test "$GATE_TEST" \
+            "$GATE_FILTER" -- --ignored --test-threads=1 2>&1 | tee "$log"
+          # A filter that selects nothing exits 0; the named test must have passed.
+          grep -Eq "^test (.*::)?${GATE_FILTER} \.\.\. ok$" "$log" \
+            || { echo "::error::$GATE_FILTER did not run"; exit 1; }
+          printf 'LLMH_PACK_GATE {"sha":"%s","test":"%s","filter":"%s","env":"%s"}\n' \
+            "$(git rev-parse HEAD)" "$GATE_TEST" "$GATE_FILTER" "$GATE_ENV"
+
+      - name: Machine state (after)
+        if: always()
+        run: .github/scripts/machine_state.sh post
