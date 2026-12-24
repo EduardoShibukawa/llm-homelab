@@ -4,7 +4,7 @@ id: LH-I004-S01
 intent: LH-I004
 milestone: M1
 title: "Autonomy rule, iteration report and its CI check"
-state: judging         # draft | questions | judging | aligned | approved | running | blocked | done | dropped
+state: aligned         # draft | questions | judging | aligned | approved | running | blocked | done | dropped
 exec: claude           # duet | claude | opencode | antigravity | any (who may run it)
 priority: 2
 depends_on: []
@@ -19,13 +19,13 @@ approval:
   quote: null
   rule: null
 judge:
-  verdict: null
-  family: null
-  model: null
-  rubric: null
-  spec_hash: null
-  at: null
-  findings: null
+  verdict: ready_with_caveats
+  family: qwen
+  model: qwen/qwen4-35b-a3b
+  rubric: "RUBRIC v3 §C"
+  spec_hash: 6dd1368a5a4eb8c98612b67ba782d76763831f41613de1894475fc21280ef328
+  at: 2026-12-24T22:20:05Z
+  findings: https://github.com/EduardoShibukawa/llm-homelab/pull/59#issuecomment-8048033591
 owner_only: true       # changes the merge and approval rules and adds a workflow
 pr: null
 updated: 2026-12-24
