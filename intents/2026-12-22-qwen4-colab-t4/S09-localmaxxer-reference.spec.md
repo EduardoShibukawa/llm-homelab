@@ -4,7 +4,7 @@ id: LH-I002-S09
 intent: LH-I002
 milestone: M1
 title: "Measure LocalMaxxer on the free T4 as a third reference (R3)"
-state: questions       # draft | questions | judging | aligned | approved | running | blocked | done | dropped
+state: judging         # draft | questions | judging | aligned | approved | running | blocked | done | dropped
 exec: duet
 priority: 2
 depends_on: [LH-I002-S01]
@@ -152,8 +152,8 @@ Rollback: revert the PR; the workflow keeps `tests` as the default job.
 
 | # | Question | Options | Recommendation | Answer | Evidence | Incorporated in |
 |---|---|---|---|---|---|---|
-| 1 | Is running LocalMaxxer's code (a third-party project, 14 commits) inside the free Colab runtime OK, under the rule in Scope 2 (runtime only, pinned, no secrets, nothing on the Mac or CI)? | (a) yes, as written; (b) only a release binary with its hash, never a build from source; (c) no | (a): the runtime is discarded and holds nothing of yours; a source build lets us pin a commit we can read | | | Scope 2 |
-| 2 | Which LocalMaxxer build to measure? | (a) Compact 2-bit (23.4 GB) only; (b) Compact and Standard 4-bit (32.9 GB) | (a): it is the one sized for small GPUs, like R2's UD-IQ2_M; one session | | | Scope 5 |
-| 3 | Quality when LocalMaxxer has no perplexity tool: greedy token agreement with R2 on the fixed prompts, or no quality number? | (a) token agreement with R2; (b) record "no quality number" | (a): a speed bar without a quality check could be a lossier model | | | Scope 5 |
-| 4 | If R3 is faster than R2 at equal or better quality, does it become the speed bar for S07 and S08? | (a) yes, the fastest at equal or better quality; (b) keep R1/R2 as the bar, R3 for information | (a): "beat the references" means the best one we can reproduce | | | Decision (A/B) |
-| 5 | May the job install the Vulkan loader and NVIDIA ICD inside the runtime when the free T4 lacks them? | (a) yes, runtime only; (b) no, record the failure | (a): it is part of running the engine, and the runtime is discarded | | | Scope 3 |
+| 1 | Is running LocalMaxxer's code (a third-party project, 14 commits) inside the free Colab runtime OK, under the rule in Scope 2 (runtime only, pinned, no secrets, nothing on the Mac or CI)? | (a) yes, as written; (b) only a release binary with its hash, never a build from source; (c) no | (a): the runtime is discarded and holds nothing of yours; a source build lets us pin a commit we can read | (a), the recommendation (owner, 2026-12-24) | chat:cmsg_01UxSukBWj4nVfUtqr2oC2zEQipu9Ru5dUrnYEk5at3XSr, "Sim" | Scope 2 |
+| 2 | Which LocalMaxxer build to measure? | (a) Compact 2-bit (23.4 GB) only; (b) Compact and Standard 4-bit (32.9 GB) | (a): it is the one sized for small GPUs, like R2's UD-IQ2_M; one session | (a), the recommendation (owner, 2026-12-24) | chat:cmsg_01UxSukBWj4nVfUtqr2oC2zEQipu9Ru5dUrnYEk5at3XSr, "Sim" | Scope 5 |
+| 3 | Quality when LocalMaxxer has no perplexity tool: greedy token agreement with R2 on the fixed prompts, or no quality number? | (a) token agreement with R2; (b) record "no quality number" | (a): a speed bar without a quality check could be a lossier model | (a), the recommendation (owner, 2026-12-24) | chat:cmsg_01UxSukBWj4nVfUtqr2oC2zEQipu9Ru5dUrnYEk5at3XSr, "Sim" | Scope 5 |
+| 4 | If R3 is faster than R2 at equal or better quality, does it become the speed bar for S07 and S08? | (a) yes, the fastest at equal or better quality; (b) keep R1/R2 as the bar, R3 for information | (a): "beat the references" means the best one we can reproduce | (a), the recommendation (owner, 2026-12-24) | chat:cmsg_01UxSukBWj4nVfUtqr2oC2zEQipu9Ru5dUrnYEk5at3XSr, "Sim" | Decision (A/B) |
+| 5 | May the job install the Vulkan loader and NVIDIA ICD inside the runtime when the free T4 lacks them? | (a) yes, runtime only; (b) no, record the failure | (a): it is part of running the engine, and the runtime is discarded | (a), the recommendation (owner, 2026-12-24) | chat:cmsg_01UxSukBWj4nVfUtqr2oC2zEQipu9Ru5dUrnYEk5at3XSr, "Sim" | Scope 3 |
