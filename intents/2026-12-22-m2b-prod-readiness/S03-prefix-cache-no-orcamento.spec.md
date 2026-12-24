@@ -4,30 +4,30 @@ id: LH-I001-S03
 intent: LH-I001
 milestone: M2b
 title: "Prefix cache inside the KV budget, sharing pages instead of copying them"
-state: approved        # draft | questions | judging | aligned | approved | running | blocked | done | dropped
+state: judging        # draft | questions | judging | aligned | approved | running | blocked | done | dropped
 exec: duet
 priority: 1
 depends_on: [LH-I001-S02]
 needs_mac: true
 draft: S03-prefix-cache-no-orcamento.draft.md
+# Earlier approval (spec_hash b261465d97ea) fell: the verifier's log check was corrected.
 approval:
-  by: owner
-  at: 2026-12-23T19:10:00Z
-  spec_hash: b261465d97eac127a7b1a9ac1c102708ca6d139aa5b306cfbdca2602e4566973
-  evidence: chat:cmsg_01UxSukBWj4nVfUtqr2oC2zE4XFJz5Vbc5soFtZSUvg2FA   # the owner's delegation: approve a SPEC by its hash when it passes the judge
-  quote: "Apeove sozinho se eles passarem no hudge nao precisa de mim"
-  delegation: chat:cmsg_01UxSukBWj4nVfUtqr2oC2zE4XFJz5Vbc5soFtZSUvg2FA
+  by: null
+  at: null
+  spec_hash: null
+  evidence: null
+  quote: null
 judge:
-  verdict: ready
-  family: nvidia
-  model: nvidia/nemotron-3-ultra-550b-a55b
-  rubric: "RUBRIC v3 §C"
-  spec_hash: b261465d97eac127a7b1a9ac1c102708ca6d139aa5b306cfbdca2602e4566973
-  at: 2026-12-23T18:53:46Z
-  findings: https://github.com/EduardoShibukawa/llm-homelab/actions/runs/51407127550
+  verdict: null
+  family: null
+  model: null
+  rubric: null
+  spec_hash: null
+  at: null
+  findings: null
 owner_only: true   # its gates and benches run on the owner's Mac GPU runner
 pr: null
-updated: 2026-12-23
+updated: 2026-12-24
 ---
 
 # LH-I001-S03 — Prefix cache inside the KV budget, sharing pages instead of copying them
@@ -107,7 +107,8 @@ ran() { f=$1; shift; for n in "$@"; do
 # job <run id> <workflow name>: the run succeeded; prints the path of its private log
 job() { d=$(mktemp -d); gh run view "$1" --json conclusion,workflowName \
   -q "select(.conclusion==\"success\" and .workflowName==\"$2\") | \"ok\"" | grep -qx ok || return 1
-  gh run view "$1" --log > "$d/log" && echo "$d/log"; }
+  # --log prefixes each line with "job<TAB>step<TAB>time "; drop it so `ran` can match "^test"
+  gh run view "$1" --log > "$d/raw" && cut -f3- "$d/raw" | sed 's/^[^ ]* //' > "$d/log" && echo "$d/log"; }
 # same_code <sha>: <sha> is this commit, or an ancestor whose engine, scripts, bench and CI
 # code equal this commit's (later commits only touched docs or intents, like the closing one)
 same_code() { git merge-base --is-ancestor "$1" "$head" \
