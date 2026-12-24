@@ -9,7 +9,7 @@ source: "owner chat, 2026-12-22 (cmsg_01UxSukBWj4nVfUtqr2oC2zETS9B4vskp86a7BPUmG
 milestones:            # only group SPECs, for progress summaries
   - id: M1
     title: "measure the box and set the bar"
-    specs: [LH-I002-S01]
+    specs: [LH-I002-S01, LH-I002-S09]
   - id: M2
     title: "first tokens on the T4"
     specs: [LH-I002-S02, LH-I002-S03, LH-I002-S04, LH-I002-S05]
@@ -179,3 +179,4 @@ second backend that keeps the engine honest about its design.
 | LH-I002-S06 | Refactor: move the backend-neutral speculative logic (`gpu/src/spec/` `policy`, `depth`, `math`, `lookup`) to a neutral crate that `gpu` and `cuda` both use. Gates: Metal identity hashes (`idxk_spec_identity`, `idxj_verify_identity`) unchanged, `engine (Mac GPU)` green, `llmh bench` decode and TTFT A/B vs `main` within 2%, 3 reps | sketch | S05 |
 | LH-I002-S07 | Decode speed loop: CUDA Graphs, expert residency and prefetch, MTP depth for the T4, engram reads | sketch | S06 |
 | LH-I002-S08 | Prefill speed loop: FP16/INT8 tensor-core GEMMs, tiled QSA attention for `sm_75`, chunked GDN | sketch | S05 |
+| [LH-I002-S09](S09-localmaxxer-reference.spec.md) | Measure LocalMaxxer on the free T4 as a third reference (R3), after Strata (owner, 2026-12-24) | questions | S01 |
