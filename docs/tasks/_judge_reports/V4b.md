@@ -2,7 +2,7 @@
 
 Modelo juiz: nvidia/stepfun-ai/step-5-preview
 
-Data: 2026-12-12 · Raiz: `/Users/shibuka/Projetos/llm-homelab` · Máquina: M3 Max 48 GB (`05f31e0b530b`), Apple GPU 40 núcleos, macOS 27, na tomada (`pmset -g batt` = **AC Power**), `ollama ps` vazio.
+Data: 2026-12-12 · Raiz: `~/Projetos/llm-homelab` · Máquina: M3 Max 48 GB (`05f31e0b530b`), Apple GPU 40 núcleos, macOS 27, na tomada (`pmset -g batt` = **AC Power**), `ollama ps` vazio.
 
 Base do julgamento: `docs/tasks/_judge_specs/COMMON.md`, `docs/reviews/2026-12-12-plano-v1-fatias.md` (§2, §3 V4b com errata 21:10, §4), `docs/reviews/2026-12-12-juiz-plano-v1.md`, `docs/tasks/_worker_specs/V4b.md` + `COMMON.md`, `docs/tasks/_worker_reports/V4b.md` (com "Rodada de correção"), o veredito anterior `docs/tasks/_judge_reports/V4b.attempt2.prev.md` (FAIL, P1–P6) e a referência MTPLX read-only `/tmp/mtplx-clean-v2/mtplx`.
 
@@ -54,7 +54,7 @@ Todo comando com pack/GPU levou `lockf -k /tmp/llmh-pack.lock` e `--release` ond
 ### 3.1 Gate obrigatório da fatia (execução 1 do juiz)
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine
+cd ~/Projetos/llm-homelab/engine
 lockf -k /tmp/llmh-pack.lock cargo test --release -p gpu --test v4b_hc_top -- --ignored --nocapture
 ```
 
@@ -113,7 +113,7 @@ O aviso de `ngram-table.safetensors` não alinhado a 16 KiB é esperado: o sidec
 ### 3.3 Workspace literal e atribuição da falha alheia
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine
+cd ~/Projetos/llm-homelab/engine
 lockf -k /tmp/llmh-pack.lock cargo test --workspace
 ```
 
@@ -143,7 +143,7 @@ lockf -k /tmp/llmh-pack.lock cargo test --workspace --release -- --skip blk_gdn:
 ### 3.4 Ratchet
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab && python3 docs/tasks/_runner/ratchet.py check
+cd ~/Projetos/llm-homelab && python3 docs/tasks/_runner/ratchet.py check
 ...
 V6.ple_decode_us      best=534.708   now=534.708   ok
 RATCHET OK

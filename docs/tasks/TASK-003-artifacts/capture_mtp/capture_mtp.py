@@ -25,7 +25,7 @@ positions come from the cache offset (``mtp_position_mode="cache"``).
 Full gate (must hold /tmp/llmh-pack.lock):
 
   lockf -k /tmp/llmh-pack.lock \\
-    /Users/shibuka/Projetos/mtplx/.venv/bin/python -I \\
+    ~/Projetos/mtplx/.venv/bin/python -I \\
     docs/tasks/TASK-003-artifacts/capture_mtp/capture_mtp.py \\
     --out "$HOME/.cache/llm-homelab/dumps/v2/MTP"
   python3 -I docs/tasks/TASK-003-artifacts/capture_mtp/capture_mtp.py \\
@@ -79,7 +79,7 @@ for _key, _value in KILL_SWITCHES.items():
     os.environ[_key] = _value
 
 ARTIFACT_DIR = Path(__file__).resolve().parent
-MTPLX_REPO = Path("/Users/shibuka/Projetos/mtplx")
+MTPLX_REPO = Path("~/Projetos/mtplx")
 MTPLX_COMMIT = "3e6782b2"
 CLEAN_DIR = Path("/tmp/mtplx-clean-v2")
 PACK_DIR = Path(

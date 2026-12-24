@@ -1130,11 +1130,19 @@ fn v15_canonical_frspec_matches_mtplx_list() -> Result<()> {
     let builtin = canonical_frspec_ids()?;
     assert_eq!(builtin.len(), 65_536);
     assert!(builtin.windows(2).all(|w| w[0] < w[1]));
-    for path_str in [
+    // Optional external copies of the MTPLX list; the local checkout is found
+    // through MTPLX_ROOT or $HOME, so no home path is written in the repo.
+    let mut candidates = vec![PathBuf::from(
         "/tmp/mtplx-clean-v2/mtplx/data/qwen38_code_ranked_64k.npy",
-        "/Users/shibuka/Projetos/MTPLX/mtplx/data/qwen38_code_ranked_64k.npy",
-    ] {
-        let p = Path::new(path_str);
+    )];
+    let mtplx_root = std::env::var_os("MTPLX_ROOT")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Projetos/MTPLX")));
+    if let Some(root) = mtplx_root {
+        candidates.push(root.join("mtplx/data/qwen38_code_ranked_64k.npy"));
+    }
+    for p in &candidates {
+        let path_str = p.display();
         if p.exists() {
             let external = read_u32_npy(p)?;
             assert_eq!(

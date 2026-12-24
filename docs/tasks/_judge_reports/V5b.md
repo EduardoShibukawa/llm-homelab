@@ -16,7 +16,7 @@ O veredito anterior (`docs/tasks/_judge_reports/V5b.md`, `VERDICT: FAIL`) identi
 ### 1. Testes não ignorados da fatia (release, sem lock — apenas sintéticos)
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine
+cd ~/Projetos/llm-homelab/engine
 cargo test --release -p gpu --test v5b_gdn_block -- --nocapture
 ```
 
@@ -31,7 +31,7 @@ test result: ok. 2 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; fini
 ### 2. Workspace completo
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine
+cd ~/Projetos/llm-homelab/engine
 lockf -k /tmp/llmh-pack.lock cargo test --workspace
 ```
 
@@ -48,7 +48,7 @@ test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 ### 3. Gate real V5b — N=3, pack alinhado, dumps v2, release, lock
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine
+cd ~/Projetos/llm-homelab/engine
 export LLMH_PACK=$HOME/.cache/llm-homelab/pack-aligned \
        LLMH_DUMPS=$HOME/.cache/llm-homelab/dumps/v2
 lockf -k /tmp/llmh-pack.lock \
@@ -84,7 +84,7 @@ test v5b_gdn_block_gate ... ok
 ### 4. Ratchet check
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab
+cd ~/Projetos/llm-homelab
 python3 docs/tasks/_runner/ratchet.py check
 ```
 

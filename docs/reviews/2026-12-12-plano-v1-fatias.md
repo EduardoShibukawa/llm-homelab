@@ -95,7 +95,7 @@ O prefill é limitado por compute: ~2 × 3 B parâmetros ativos ≈ 6 GFLOP/toke
 
 ## 2. Convenções comuns a todas as fatias V (copiar para cada spec de worker)
 
-- Raiz `/Users/shibuka/Projetos/llm-homelab`, Rust em `engine/`. Git **só leitura**. O coordenador cria `pre-V<x>` e faz o commit `V<x> PASS`.
+- Raiz `~/Projetos/llm-homelab`, Rust em `engine/`. Git **só leitura**. O coordenador cria `pre-V<x>` e faz o commit `V<x> PASS`.
 - **Pack realinhado** (depois da V0a): `LLMH_PACK=$HOME/.cache/llm-homelab/pack-aligned` em **todos** os testes, inclusive os do oráculo CPU, para que GPU e CPU dividam o mesmo page cache (ver R2). O servidor usa `QWEN4_PACK` com o mesmo valor.
 - Dumps: `LLMH_DUMPS=$HOME/.cache/llm-homelab/dumps/v2`. Artefatos novos ficam em `docs/tasks/TASK-003-artifacts/` (`compare_V<x>.json`, `bench_V<x>.json`) e os relatórios em `docs/tasks/_worker_reports/V<x>.md`.
 - **Lock:** todo comando que toca o pack, a GPU ou o MLX leva o prefixo `lockf -k /tmp/llmh-pack.lock`. Sempre `--release`. Nenhum `local.mtplx.qwen4`, Ollama ou llama-server ativo. Medidas de tempo são feitas **na tomada** (`pmset -g batt` = AC), com a máquina ociosa, N = 3 processos e mediana.
@@ -109,7 +109,7 @@ O prefill é limitado por compute: ~2 × 3 B parâmetros ativos ≈ 6 GFLOP/toke
 - Proibido em todas as fatias: criar `MTLBuffer` de peso por cópia (`backend/src/metal.rs:35` `buffer_from_bytes` copia; só serve para ativações pequenas e testes sintéticos); ler peso em f32 materializado; `waitUntilCompleted` dentro de um passo de decode, fora do harness de teste; atomics em reduções; editar arquivo fora da lista; relaxar limiar.
 - Template de gate (cada fatia indica o nome do teste):
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine
+cd ~/Projetos/llm-homelab/engine
 cargo test --workspace
 export LLMH_PACK=$HOME/.cache/llm-homelab/pack-aligned LLMH_DUMPS=$HOME/.cache/llm-homelab/dumps/v2
 lockf -k /tmp/llmh-pack.lock cargo test --release -p gpu --test <TESTE> -- --ignored --nocapture
@@ -151,7 +151,7 @@ Lotes paralelos seguros (arquivos disjuntos): {V0a, V0b, V13a}; {V1, V3, V4a}; {
 - **Arquivos editáveis:** `engine/crates/loader/src/align.rs` (novo), `engine/crates/loader/src/bin/pack_align.rs` (novo), a linha `pub mod align;` em `engine/crates/loader/src/lib.rs`, `engine/crates/loader/tests/pack_align.rs` (novo), `engine/crates/loader/Cargo.toml` (só `sha2` se precisar).
 - **Gate:**
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine && cargo test --workspace
+cd ~/Projetos/llm-homelab/engine && cargo test --workspace
 lockf -k /tmp/llmh-pack.lock cargo run --release -p loader --bin pack_align -- \
   --src $HOME/.mtplx/models/Youssofal--Qwen4-35B-A3B-MTPLX-Bare-Speed --dst $HOME/.cache/llm-homelab/pack-aligned
 lockf -k /tmp/llmh-pack.lock cargo test --release -p loader --test pack_align -- --ignored --nocapture
@@ -352,8 +352,8 @@ LLMH_PACK=$HOME/.cache/llm-homelab/pack-aligned lockf -k /tmp/llmh-pack.lock \
 - **Arquivos editáveis:** o script acima e o `README.md` ao lado; `engine/crates/model/src/mtp.rs` (novo); linha `pub mod mtp;` em `model/src/lib.rs`; **construtores com prefixo e group size** em `model/src/qsa.rs` (`Qsa::new_with_prefix`, hoje fixo em :53), `model/src/moe_block.rs` (`open_with_prefix`), `model/src/hc.rs` (`load_with_prefix`, hoje fixo em :161) e `model/src/decoder.rs` (`load_mtp`). São só aditivos: as funções antigas delegam para as novas com o prefixo atual. Teste `engine/crates/model/tests/parity_v13a_mtp.rs`.
 - **Gate:**
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab
-lockf -k /tmp/llmh-pack.lock /Users/shibuka/Projetos/mtplx/.venv/bin/python -I docs/tasks/TASK-003-artifacts/capture_mtp/capture_mtp.py --out $HOME/.cache/llm-homelab/dumps/v2/MTP
+cd ~/Projetos/llm-homelab
+lockf -k /tmp/llmh-pack.lock ~/Projetos/mtplx/.venv/bin/python -I docs/tasks/TASK-003-artifacts/capture_mtp/capture_mtp.py --out $HOME/.cache/llm-homelab/dumps/v2/MTP
 cd engine && cargo test --workspace
 lockf -k /tmp/llmh-pack.lock cargo test --release -p model --test parity_v13a_mtp -- --ignored --nocapture
 for t in parity_s3a_hc parity_s3b_moe parity_s4b_qsa parity_s5a_full parity_s5b_decode; do lockf -k /tmp/llmh-pack.lock cargo test --release -p model --test $t -- --ignored --nocapture || exit 1; done

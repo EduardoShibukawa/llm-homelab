@@ -1,28 +1,28 @@
 ---
 id: SPEC-CHORO-INTERLEAVED-PREFILL
-title: "Chunked-Prefill Interleaved no BatchEngine"
+title: "Interleaved Chunked-Prefill in the BatchEngine"
 type: spec
 status: draft
 layer: "5. Technical Specifications (Specs)"
 updated: 2026-12-21
 ---
 
-# Spec — Chunked-Prefill Interleaved (`choro`)
+# Spec — Interleaved Chunked-Prefill (`choro`)
 
-Inspirado no overlap scheduler / chunked-prefill do `sgl-project/sglang`.
+Inspired by the overlap scheduler / chunked-prefill of `sgl-project/sglang`.
 
-## Problema
-No `BatchEngine` (`gpu/src/batch_engine/` + `server/src/batch_rt.rs`), admitir um novo agente roda um prefill frio bloqueante (`n=4` frio: `4 × ~0.7s`) que domina o wall-time e causa spikes de TPOT nos slots que já estão decodando.
+## Problem
+In the `BatchEngine` (`gpu/src/batch_engine/` + `server/src/batch_rt.rs`), admitting a new agent runs a blocking cold prefill (`n=4` cold: `4 × ~0.7s`) that dominates wall-time and causes TPOT spikes in the slots that are already decoding.
 
-## Escopo (2 fatias pequenas)
-1. **IP1 — Orçamento de chunk na admissão (`server/src/batch_rt.rs`):**
-   - Introduzir `PrefillBudget` configurável (`LLMH_BATCH_PREFILL_CHUNK`, default conservador ex.: `256` ou `512` tokens, opt-in `0` = comportamento atual).
-   - Em vez de prefillar todo o prompt frio de uma vez antes de voltar para a wave de decode, avançar **1 chunk** do slot em admissão por `N` steps de decode (ou alternado).
-2. **IP2 — Telemetria e A/B multi-agente (`bench_coding_agent.py --mode batch`):**
-   - Logar `tpot_p95_ms` e `ttft_admit_ms` durante a admissão de um 4º agente enquanto 3 já estão em decode.
-   - Comparar `interleaved` vs `blocking` no mesmo M3 Max (AC power, `lockf`).
+## Scope (2 small slices)
+1. **IP1 — Chunk budget at admission (`server/src/batch_rt.rs`):**
+   - Introduce a configurable `PrefillBudget` (`LLMH_BATCH_PREFILL_CHUNK`, conservative default e.g. `256` or `512` tokens, opt-in `0` = current behavior).
+   - Instead of prefilling the whole cold prompt at once before returning to the decode wave, advance **1 chunk** of the slot under admission every `N` decode steps (or alternating).
+2. **IP2 — Telemetry and multi-agent A/B (`bench_coding_agent.py --mode batch`):**
+   - Log `tpot_p95_ms` and `ttft_admit_ms` during the admission of a 4th agent while 3 are already decoding.
+   - Compare `interleaved` vs `blocking` on the same M3 Max (AC power, `lockf`).
 
-## Critérios de aceite
-- Redução mensurável do **TPOT p95** dos slots ativos durante a entrada de novo agente, sem degradar o throughput agregado (`agg tok/s`) acima de `3%`.
+## Acceptance criteria
+- Measurable reduction of the **TPOT p95** of the active slots while a new agent enters, without degrading aggregate throughput (`agg tok/s`) by more than `3%`.
 - `cargo check --release --workspace --tests` → **0 warnings, 0 errors**.
 - `gpu --lib` + `server --lib` **100% PASS**.

@@ -1,65 +1,65 @@
 ---
 id: SPEC-PALCO-UI-V3
-title: "Palco UI V3 — dashboard educativa, realtime, orientada a debug"
+title: "Palco UI V3 — educational, realtime, debug-oriented dashboard"
 type: spec
 status: draft
 layer: "5. Technical Specifications (Specs)"
 updated: 2026-12-21
 ---
 
-# Spec — Palco UI V3 (redesign UX)
+# Spec — Palco UI V3 (UX redesign)
 
-## Por quê
-A UI atual expõe métricas cruas sem contexto. O usuário não sabe o que olhar, os
-controles não refletem estado real e os logs não são realtime. A visão do `choro/palco`
-(README) é ser **educativa e honesta**: mostrar o que acontece, por que importa e o que fazer.
+## Why
+The current UI exposes raw metrics without context. The user does not know what to look at, the
+controls do not reflect the real state and the logs are not realtime. The vision of `choro/palco`
+(README) is to be **educational and honest**: show what happens, why it matters and what to do.
 
-## Princípios
-- **Poucos números, bem explicados** (progressive disclosure: Overview → detalhe).
-- **Realtime de verdade** (SSE `/api/logs/stream`; métricas por poll leve).
-- **Estado explícito**: botões desabilitados conforme estado (`rodando`/`iniciando`/`parando`/`offline`).
-- **Componente único de Conversa/Artefatos** reutilizado em Sessões e Benchmarks.
-- **Fonte de dados ≠ aba**: agentsview alimenta sessões, mas não tem aba própria.
-- **Seguro por padrão**: mexer em config = "aplicar & reiniciar" (confirmação); benchmark só com GPU livre (`serve_process_count==1`, fila drenada).
+## Principles
+- **Few numbers, well explained** (progressive disclosure: Overview → detail).
+- **Truly realtime** (SSE `/api/logs/stream`; metrics via light polling).
+- **Explicit state**: buttons disabled according to state (`rodando`/`iniciando`/`parando`/`offline`).
+- **Single Conversation/Artifacts component** reused in Sessions and Benchmarks.
+- **Data source ≠ tab**: agentsview feeds sessions, but has no tab of its own.
+- **Safe by default**: touching config = "apply & restart" (confirmation); benchmark only with a free GPU (`serve_process_count==1`, drained queue).
 
-## IA (abas)
+## IA (tabs)
 
 ### 1. Overview (home)
-- **Controles**: Start/Stop/Restart com estado real (`/health` + ação em voo). Start desabilitado se rodando.
-- **4 KPIs** (com 1 linha educativa cada): `tok/s` decode, `TTFT/prefill`, `cache KV` (% + hit/disk), `memória/pressão` (RSS, swap, pressure, OOM=0).
-- **Logs realtime** (SSE `/api/logs/stream`) + filtro (texto, nível, `spec_prof|ttft_prof|erro|aviso`).
-- **Config ativa (read-only)**: flags `LLMH_*` + selo otimizado/padrão/ajustar. Edição = "Aplicar & reiniciar" (futuro, confirmação explícita).
+- **Controls**: Start/Stop/Restart with real state (`/health` + in-flight action). Start disabled if running.
+- **4 KPIs** (with 1 educational line each): decode `tok/s`, `TTFT/prefill`, `cache KV` (% + hit/disk), `memória/pressão` (RSS, swap, pressure, OOM=0).
+- **Realtime logs** (SSE `/api/logs/stream`) + filter (text, level, `spec_prof|ttft_prof|erro|aviso`).
+- **Active config (read-only)**: `LLMH_*` flags + optimized/default/adjust badge. Editing = "Apply & restart" (future, explicit confirmation).
 
-### 2. Métricas (debug profundo)
-Agrupadas, cada card = valor + sparkline + "o que significa / quando preocupar / o que ajustar":
-- **Desempenho**: TTFT, TPOT, queue_wait, prefill vs decode, accept_rate/rollbacks (spec).
-- **Cache & Memória**: cache_mb/%/cliff, hits (ram/disk), disk spill, RSS, swap, memory_pressure.
-- **GPU & Sistema**: gpu_busy, cpu/load, ncpu, serve_process_count (deve ser 1), gpu_oom.
-- **Erros**: requests_ok/err, últimos erros.
+### 2. Metrics (deep debug)
+Grouped, each card = value + sparkline + "what it means / when to worry / what to adjust":
+- **Performance**: TTFT, TPOT, queue_wait, prefill vs decode, accept_rate/rollbacks (spec).
+- **Cache & Memory**: cache_mb/%/cliff, hits (ram/disk), disk spill, RSS, swap, memory_pressure.
+- **GPU & System**: gpu_busy, cpu/load, ncpu, serve_process_count (must be 1), gpu_oom.
+- **Errors**: requests_ok/err, latest errors.
 
-### 3. Sessões
-- Lista (agentsview) com métricas gerais por sessão (prompt tokens, TTFT/TPOT, cache hit, status).
-- Drill-down por sessão: métricas + logs filtrados da sessão + **Conversa** (transcript realtime formatado) + **Artefatos**.
-- Depende de M2 (`x-llmh-session`, `/metrics/sessions`) para métricas/log por sessão reais; transcript já via agentsview.
+### 3. Sessions
+- List (agentsview) with overall metrics per session (prompt tokens, TTFT/TPOT, cache hit, status).
+- Drill-down per session: metrics + the session's filtered logs + **Conversation** (formatted realtime transcript) + **Artifacts**.
+- Depends on M2 (`x-llmh-session`, `/metrics/sessions`) for real per-session metrics/logs; transcript already via agentsview.
 
-### 4. Benchmarks (runner integrado)
-- Presets: greenfield / coding-agent / quality, com parâmetros.
-- Roda via backend (spawn controlado), **somente se GPU livre** (lockf + fila drenada); mostra progresso ao vivo.
-- Reusa o componente **Conversa/Artefatos** (replay das iterações). Comparador Visual vira parte daqui (entrada: prompt+system+artefato inicial; saída: artefatos gerados).
+### 4. Benchmarks (integrated runner)
+- Presets: greenfield / coding-agent / quality, with parameters.
+- Runs via the backend (controlled spawn), **only if the GPU is free** (lockf + drained queue); shows live progress.
+- Reuses the **Conversation/Artifacts** component (replay of the iterations). The Visual comparator becomes part of this (input: prompt+system+initial artifact; output: generated artifacts).
 
-## Componentes compartilhados
-- `ChatTranscript` (mensagens+artefatos, realtime, colapsar blocos grandes) — usado em Sessões e Benchmarks.
-- `KpiCard` (valor, rótulo, hint educativa, estado ok/warn/bad).
-- `LogTail` (SSE, filtro, autoscroll).
+## Shared components
+- `ChatTranscript` (messages+artifacts, realtime, collapse large blocks) — used in Sessions and Benchmarks.
+- `KpiCard` (value, label, educational hint, ok/warn/bad state).
+- `LogTail` (SSE, filter, autoscroll).
 
-## Fatias
-- **V3.0**: shell de navegação novo + Overview (KPIs+controles com estado real confirmado via `/health`, Start desabilitado se rodando) + `LogTail` SSE realtime (onopen/onerror, pausa/autoscroll, filtro texto/nível). Consolidar polling numa store. Remover rótulo "AgentsView" (fonte de dados segue).
-- **V3.1**: aba Métricas agrupada + textos educativos (o que é / quando preocupar / o que fazer) + Config ativa read-only (diff+confirmar+restart só em fatia explícita).
-- **V3.2**: Sessões drill-down + `ChatTranscript` compartilhado + artefatos (depende M2 para métricas/log por sessão; agentsview como fonte transitória do transcript).
-- **V3.3**: Benchmarks runner unificado + replay + visual integrado (fail-closed: lockf, GPU livre, fila drenada, 1 run, cancel/timeout).
-- **V3.4**: aba **Insights** — análise determinística (regras advisor M3) + explicação pelo modelo local (`:8011`) com prompt bounded, só com fila drenada, rótulo "sugestão (pode errar)", nunca auto-aplicar.
-- **V3.5**: aba **Evolução** (experimentos) — linha do tempo de cada mudança de perf: hipótese, workload, baseline→resultado, delta, badge **melhorou / neutro / regressão** (regressão = vermelho, nunca promovida), teoria/decisão. Fonte: registros de experimento (`docs/benchmarks/`/JSONL) exigidos pelo perf-loop. Permite entender a sessão de otimização e garantir zero regressões.
+## Slices
+- **V3.0**: new navigation shell + Overview (KPIs+controls with real state confirmed via `/health`, Start disabled if running) + realtime SSE `LogTail` (onopen/onerror, pause/autoscroll, text/level filter). Consolidate polling into a store. Remove the "AgentsView" label (the data source stays).
+- **V3.1**: grouped Metrics tab + educational texts (what it is / when to worry / what to do) + read-only active Config (diff+confirm+restart only in an explicit slice).
+- **V3.2**: Sessions drill-down + shared `ChatTranscript` + artifacts (depends on M2 for per-session metrics/logs; agentsview as the transitional transcript source).
+- **V3.3**: unified Benchmarks runner + replay + integrated visual (fail-closed: lockf, free GPU, drained queue, 1 run, cancel/timeout).
+- **V3.4**: **Insights** tab — deterministic analysis (M3 advisor rules) + explanation by the local model (`:8011`) with a bounded prompt, only with a drained queue, "suggestion (may be wrong)" label, never auto-apply.
+- **V3.5**: **Evolution** tab (experiments) — timeline of each perf change: hypothesis, workload, baseline→result, delta, badge **improved / neutral / regression** (regression = red, never promoted), theory/decision. Source: experiment records (`docs/benchmarks/`/JSONL) required by the perf-loop. Makes it possible to understand the optimization session and guarantee zero regressions.
 
 ## Gates
-- `cd ui && bun test && bunx tsc --noEmit && bun run build` verde.
-- Não commitar `ui/node_modules/` nem `ui/dist/`. Sem push/deploy.
+- `cd ui && bun test && bunx tsc --noEmit && bun run build` green.
+- Do not commit `ui/node_modules/` or `ui/dist/`. No push/deploy.

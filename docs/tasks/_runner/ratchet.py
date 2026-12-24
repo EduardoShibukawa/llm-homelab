@@ -6,7 +6,7 @@ usage: ratchet.py check   -> exit 1 if any tracked metric is worse than its best
 Registry: docs/benchmarks/ratchet.json. Metric sources are our own compare_*.json files.
 """
 import json, sys, datetime, pathlib
-ROOT = pathlib.Path('/Users/shibuka/Projetos/llm-homelab')
+ROOT = pathlib.Path('~/Projetos/llm-homelab')
 REG = ROOT / 'docs/benchmarks/ratchet.json'
 DUMPS = ROOT / 'docs/tasks/TASK-002-artifacts/dumps/v2'
 

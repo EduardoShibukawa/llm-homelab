@@ -30,14 +30,16 @@ Os gates de identidade e paridade com o pack (`--ignored`) continuam locais.
    runner** > macOS, ARM64. A página mostra os comandos com um token que vale 1 h.
 2. No Terminal do Mac, rode os comandos de **Download** da página numa pasta própria,
    por exemplo `~/actions-runner-llmh` (fora do repo).
-3. Rode o `./config.sh` da página e acrescente o label `llmh-gpu`:
+3. Run the page's `./config.sh` with the runner name and the `llmh-gpu` label:
 
    ```
-   ./config.sh --url https://github.com/EduardoShibukawa/llm-homelab --token <TOKEN DA PÁGINA> --labels llmh-gpu
+   ./config.sh --url https://github.com/EduardoShibukawa/llm-homelab --token <TOKEN FROM THE PAGE> --name llmh-m3max --labels llmh-gpu
    ```
 
-   Aceite o nome e a pasta de trabalho padrão. Os labels `self-hosted`, `macOS` e
-   `ARM64` entram sozinhos.
+   `--name llmh-m3max` is the name of the runner already registered, so the runner name
+   does not repeat the Mac's name (the `Machine name` line still shows it; owner exception
+   in `docs/INTENT.md`). Accept the default work folder. The `self-hosted`, `macOS` and
+   `ARM64` labels are added on their own.
 4. Deixe o runner como serviço, para ligar com o login:
 
    ```

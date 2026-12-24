@@ -4,7 +4,7 @@
 
 Data: 2026-12-12 ~17:15 · Máquina: M3 Max, na tomada (`pmset -g batt` = AC Power, 100%), `ollama ps` vazio, nenhum servidor local ativo, V7 em paralelo sem tocar a GPU durante as minhas medições.
 Plano autoritativo: `docs/reviews/2026-12-12-plano-v1-fatias.md` (§2 convenções, seção "### V8a", §4, §5.1) + correções de `docs/reviews/2026-12-12-juiz-plano-v1.md`, **com a Emenda E3 aprovada** (`docs/reviews/2026-12-12-emenda-e3-v8a-qmv-wide.md`, aplicada ao plano em `pre-V8a`→worktree, +2 linhas na §1.9) prevalecendo nos pontos que altera.
-Sessão somente leitura: **nenhum arquivo do repo editado além deste relatório** (git só leitura, sem commit/reset/checkout, sem `cargo clean`; `/Users/shibuka/Projetos/mtplx` intocado; scripts de análise próprios só em `/tmp`, já removidos). `pre-V8a` = `6b4306d`.
+Sessão somente leitura: **nenhum arquivo do repo editado além deste relatório** (git só leitura, sem commit/reset/checkout, sem `cargo clean`; `~/Projetos/mtplx` intocado; scripts de análise próprios só em `/tmp`, já removidos). `pre-V8a` = `6b4306d`.
 
 ---
 

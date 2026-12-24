@@ -1,28 +1,28 @@
-# IDXm2 — decode depois do prefill em lote novo × legado (2026-12-16)
+# IDXm2 — decode after the new × legacy batched prefill (2026-12-16)
 
-Máquina: M3 Max, 48 GiB, na tomada. Binário: HEAD `8fbc360` (`judge-IDXm`). Relatório completo: `docs/tasks/_worker_reports/IDXm2.md`.
+Machine: M3 Max, 48 GiB, on AC power. Binary: HEAD `8fbc360` (`judge-IDXm`). Full report: `docs/tasks/_worker_reports/IDXm2.md`.
 
-## Resultado
+## Result
 
-Não há regressão de decode atribuível ao prefill novo. A × B (novo × `LLMH_IDXM_LEGACY_QSA=1`), pareados passo a passo no mesmo processo (`tests/idxm2_decode_ab.rs::decode_paired`), mediana da razão A/B:
+There is no decode regression attributable to the new prefill. A × B (new × `LLMH_IDXM_LEGACY_QSA=1`), paired step by step in the same process (`tests/idxm2_decode_ab.rs::decode_paired`), median of the A/B ratio:
 
-| Ctx | decode M=1, tokens forçados | decode greedy | verify k=2 |
+| Ctx | decode M=1, forced tokens | decode greedy | verify k=2 |
 |---|---|---|---|
-| 1K, controle A/A | 1,0145 | 0,995 | 0,989 |
-| 1K, A × B (2 execuções) | 1,014–1,016 | 0,948–0,991 | 0,996–1,016 |
-| 8K, A × B | 0,992 | 1,006 | 0,996 |
+| 1K, A/A control | 1.0145 | 0.995 | 0.989 |
+| 1K, A × B (2 runs) | 1.014–1.016 | 0.948–0.991 | 0.996–1.016 |
+| 8K, A × B | 0.992 | 1.006 | 0.996 |
 
-## Por que o A/B entre binários pareceu regressão
+## Why the A/B between binaries looked like a regression
 
-- **Clock da GPU:** 807–1261 MHz entre servidores na mesma tarde.
-- **Profundidade efetiva do controlador adaptativo:** varia por processo.
-- **DVFS logo após o prefill:** o prefill legado, mais longo, deixa a GPU num P-state mais alto quando o decode começa.
-- **Texto greedy diferente:** a numérica do prefill muda o texto, e com ele o MoE e a aceitação.
+- **GPU clock:** 807–1261 MHz across servers on the same afternoon.
+- **Effective depth of the adaptive controller:** varies per process.
+- **DVFS right after prefill:** the longer legacy prefill leaves the GPU in a higher P-state when decode starts.
+- **Different greedy text:** the prefill numerics change the text, and with it the MoE and the acceptance.
 
-Com `LLMH_MTP_DEPTH=1` no servidor, a aceitação é idêntica entre A e B.
+With `LLMH_MTP_DEPTH=1` on the server, acceptance is identical between A and B.
 
-## Protocolo recomendado para diferenças < 5% no decode
+## Recommended protocol for differences < 5% in decode
 
-1. Pareado por passo no mesmo processo (`decode_paired`), com tokens forçados para custo puro.
-2. Controle A/A na mesma janela.
-3. No servidor, fixar `LLMH_MTP_DEPTH=1` e gravar o clock.
+1. Paired per step in the same process (`decode_paired`), with forced tokens for pure cost.
+2. A/A control in the same window.
+3. On the server, pin `LLMH_MTP_DEPTH=1` and record the clock.

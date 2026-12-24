@@ -20,14 +20,14 @@ Os goldens usam uma fixture determinística e lossless: bytes UTF-8 nos IDs 0–
 Comandos executados:
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab && PYTHONPATH=/tmp/mtplx-clean-v2 /Users/shibuka/Projetos/mtplx/.venv/bin/python docs/tasks/TASK-002-artifacts/generate_toolcall_goldens.py
+cd ~/Projetos/llm-homelab && PYTHONPATH=/tmp/mtplx-clean-v2 ~/Projetos/mtplx/.venv/bin/python docs/tasks/TASK-002-artifacts/generate_toolcall_goldens.py
 cd engine && cargo test --release -p tokenizer --test golden_toolcall -- --ignored --nocapture
 ```
 
 Saída relevante final:
 
 ```text
-Wrote /Users/shibuka/Projetos/llm-homelab/docs/tasks/TASK-002-artifacts/goldens/toolcall_parser.json (51 cases; 9 expected errors)
+Wrote ~/Projetos/llm-homelab/docs/tasks/TASK-002-artifacts/goldens/toolcall_parser.json (51 cases; 9 expected errors)
 running 1 test
 tool-call goldens passed: 51/51 (9 expected errors)
 test golden_toolcall_parser ... ok
@@ -42,7 +42,7 @@ test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 Comando:
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine && cargo test --workspace
+cd ~/Projetos/llm-homelab/engine && cargo test --workspace
 ```
 
 Resultado: todos os suites e doc-tests passaram, sem `--ignored`; **47 passed, 0 failed, 11 ignored**. Trechos finais:

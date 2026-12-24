@@ -2,7 +2,7 @@
 
 Modelo juiz: nvidia/minimaxai/minimax-m3.1-flash
 
-- **Raiz:** `/Users/shibuka/Projetos/llm-homelab`
+- **Raiz:** `~/Projetos/llm-homelab`
 - **Data:** 2026-12-12
 - **Avaliada:** fatia S7b do plano J1
 - **Fontes lidas:** `docs/tasks/_judge_specs/COMMON.md`, `docs/tasks/_worker_specs/{COMMON,S7b}.md`, o plano J1 (convenções comuns, seção S7b e tabela da seção 3), as Emendas E1/E2, o relatório do worker e todo o código/artefato alterado pela fatia.
@@ -52,7 +52,7 @@ O daemon do Ollama já estava ocioso e `ollama ps` não mostrou modelo carregado
 ### 2.1 Gate oficial 1 — mock da API em release
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine
+cd ~/Projetos/llm-homelab/engine
 cargo test --release -p server --test toolcalls_mock
 ```
 
@@ -72,7 +72,7 @@ GATE1_EXIT=0
 ### 2.2 Gate oficial 2 — smoke real no pack, em release e sob lock exclusivo
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine
+cd ~/Projetos/llm-homelab/engine
 lockf -k /tmp/llmh-pack.lock cargo test --release -p server --test toolcalls_real -- --ignored --nocapture
 ```
 
@@ -111,7 +111,7 @@ reasoning_tokens=0
 ### 2.3 Suíte obrigatória do workspace
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine
+cd ~/Projetos/llm-homelab/engine
 cargo test --workspace
 ```
 
@@ -141,7 +141,7 @@ Os 31 ignorados são os testes de pack/goldens já ignorados por natureza; o smo
 ### 2.4 Ratchet obrigatório (Emenda E2)
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab
+cd ~/Projetos/llm-homelab
 python3 docs/tasks/_runner/ratchet.py check
 ```
 
@@ -168,7 +168,7 @@ Nenhuma métrica rastreada regrediu. A nova métrica `S7b.api.get_weather_smoke`
 ### 2.5 Checagens de qualidade adicionais
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine
+cd ~/Projetos/llm-homelab/engine
 cargo fmt -p server -- --check
 cargo clippy --release -p server --all-targets --no-deps -- -D warnings
 ```

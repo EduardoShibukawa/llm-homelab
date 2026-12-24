@@ -28,7 +28,7 @@ Modelo worker: nvidia/moonshotai/kimi-k3.1-pro
 Comando:
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine
+cd ~/Projetos/llm-homelab/engine
 lockf -k /tmp/llmh-pack.lock cargo test --release -p model --test parity_s4a_ple -- --ignored --nocapture
 ```
 
@@ -42,7 +42,7 @@ Saída relevante:
 {"test":"S4a","tensor":"P2/decode/ple_rows","rel_l2":0.0,"max_abs":0.0,"cos":1.0,"pass":true}
 {"test":"S4a","tensor":"P2/decode/ple_emb","rel_l2":0.0,"max_abs":0.0,"cos":0.9999999999999998,"pass":true}
 {"test":"S4a","tensor":"P2/decode/ple_out","rel_l2":0.005116753782568661,"max_abs":0.0021852850914001465,"cos":0.9999889873245194,"pass":true}
-S4a: 7 parity checks passed; report=/Users/shibuka/Projetos/llm-homelab/engine/crates/model/../../../docs/tasks/TASK-002-artifacts/dumps/v2/compare_S4a.json
+S4a: 7 parity checks passed; report=~/Projetos/llm-homelab/engine/crates/model/../../../docs/tasks/TASK-002-artifacts/dumps/v2/compare_S4a.json
 test parity_p1_p2_and_decode_against_v2 ... ok
 
 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.06s
@@ -65,7 +65,7 @@ Aceite medido:
 Comando:
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine
+cd ~/Projetos/llm-homelab/engine
 cargo test --workspace
 ```
 
@@ -99,7 +99,7 @@ O build emitiu apenas warnings preexistentes em arquivos de outras fatias; nenhu
 Comando adicional:
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine
+cd ~/Projetos/llm-homelab/engine
 cargo test --release -p model --test parity_s4a_ple
 ```
 

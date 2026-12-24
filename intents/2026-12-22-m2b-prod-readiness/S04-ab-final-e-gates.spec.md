@@ -4,19 +4,28 @@ id: LH-I001-S04
 intent: LH-I001
 milestone: M2b
 title: "Real pi sessions: final A/B, the AGENTS.md gates and the decision"
-state: judging         # draft | questions | judging | aligned | approved | running | blocked | done | dropped
+state: approved        # draft | questions | judging | aligned | approved | running | blocked | done | dropped
 priority: 1
 depends_on: [LH-I001-S02, LH-I001-S03, LH-I001-S05]
 needs_mac: true
 draft: S04-ab-final-e-gates.draft.md
 approval:
-  by: null
-  at: null
-  spec_hash: null
-  evidence: null
-  quote: null
+  by: owner
+  at: 2026-12-23T19:30:00Z
+  spec_hash: 0749c9abf210666bd83bcf55666cd9f1771bf08b6f584d354314b223be7ce1dd
+  evidence: chat:cmsg_01UxSukBWj4nVfUtqr2oC2zE4XFJz5Vbc5soFtZSUvg2FA   # the owner's delegation: approve a SPEC by its hash when it passes the judge
+  quote: "Apeove sozinho se eles passarem no hudge nao precisa de mim"
+  delegation: chat:cmsg_01UxSukBWj4nVfUtqr2oC2zE4XFJz5Vbc5soFtZSUvg2FA
+judge:
+  verdict: ready_with_caveats
+  family: nvidia
+  model: nvidia/nemotron-3-ultra-550b-a55b
+  rubric: "RUBRIC v3 §C"
+  spec_hash: 0749c9abf210666bd83bcf55666cd9f1771bf08b6f584d354314b223be7ce1dd
+  at: 2026-12-23T19:16:43Z
+  findings: https://github.com/EduardoShibukawa/llm-homelab/actions/runs/51414920757
 pr: null
-updated: 2026-12-22
+updated: 2026-12-23
 ---
 
 # LH-I001-S04 — Real pi sessions: final A/B, the AGENTS.md gates and the decision
@@ -32,7 +41,9 @@ This SPEC runs that final check, writes the session limit the budget enforces, a
 
 In:
 1. **Final A/B on the runner**, on `main` after S02, S03 and S05: side A with their flags
-   off (the behavior before them), side B with the promoted flags, 3 reps: `pi-real3` (gate), `pi-real8` (stretch), session8k and session32k at cap 65536,
+   off (the behavior before them), side B with the production preset (item 4: the promoted
+   flags and the session limit of item 3), 3 reps; it runs after items 3 and 4, so it
+   measures what production runs: `pi-real3` (gate), `pi-real8` (stretch), session8k and session32k at cap 65536,
    batch8x8k, batch4x8k, batch8x2k, long44k, long44kx2, quality. Each row against the
    confirmed target table, which this SPEC writes as bench rules:
 
@@ -205,6 +216,9 @@ Front matter: depends_on: LH-I001-S02, LH-I001-S03, LH-I001-S05; needs_mac: true
 - **S05** slices 1 and 2 give `ab_gate.py` and the pack gate job.
 - **Q1** lets slice 1 version `bench/run_llmh.py`; the file is on the owner's Mac, so slice 1
   runs there or the owner pushes it.
+- **Order inside this SPEC:** session limit (slice 3), then the production preset (slice 4),
+  then the final A/B (slice 5) on that preset, then the AGENTS.md gates (slice 6) and the
+  report (slice 7).
 - **Runner:** the final A/B is about 11 runs of 3 reps per side; it queues behind any other
   GPU job (one at a time), and M2b decides conflicts with the qwen4 front.
 

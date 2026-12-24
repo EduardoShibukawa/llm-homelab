@@ -34,7 +34,7 @@ import numpy as np
 ARTIFACT_DIR = Path(__file__).resolve().parent
 V1_DUMPS = ARTIFACT_DIR / "dumps"
 REPO_V2_DIR = ARTIFACT_DIR / "dumps" / "v2"
-MTPLX_REPO = Path("/Users/shibuka/Projetos/mtplx")
+MTPLX_REPO = Path("~/Projetos/mtplx")
 MTPLX_COMMIT = "3e6782b2"
 CLEAN_DIR = Path("/tmp/mtplx-clean-v2")
 PACK_DIR = Path(os.path.expanduser(

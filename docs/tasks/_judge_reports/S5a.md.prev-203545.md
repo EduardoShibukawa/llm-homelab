@@ -2,7 +2,7 @@
 
 Modelo juiz: nvidia/minimaxai/minimax-m3.1-flash
 
-Raiz: `/Users/shibuka/Projetos/llm-homelab`
+Raiz: `~/Projetos/llm-homelab`
 
 Lidos: plano autoritativo (`docs/reviews/2026-12-10-juiz-j1-plano-fatias-mvp.md`, convenções comuns, seção S5a, seção 3 e item 1 do MVP-α), emenda aprovada `docs/reviews/2026-12-11-emenda-e1-gate-p3-s5a.md`, specs (`docs/tasks/_worker_specs/S5a.md` e `COMMON.md`), relatório do worker (`docs/tasks/_worker_reports/S5a.md`), código da fatia e dependências (`engine/crates/model/src/{model40.rs,mlx_emu.rs,decoder.rs,gdn.rs,hc.rs,ple.rs,qsa.rs,moe_block.rs,top_head.rs,lib.rs}`), gate (`engine/crates/model/tests/parity_s5a_full.rs`), artefato `docs/tasks/TASK-002-artifacts/dumps/v2/compare_S5a.json`, probes da fatia e referência MTPLX read-only em `/tmp/mtplx-clean-v2/mtplx`.
 
@@ -11,7 +11,7 @@ Lidos: plano autoritativo (`docs/reviews/2026-12-10-juiz-j1-plano-fatias-mvp.md`
 ### 1.1 Gate oficial S5a
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine
+cd ~/Projetos/llm-homelab/engine
 lockf -k /tmp/llmh-pack.lock /usr/bin/time -l \
   cargo test --release -p model --test parity_s5a_full -- --ignored --nocapture
 ```
@@ -37,7 +37,7 @@ O `compare_S5a.json` relido após o gate contém `pass:true`, `failures:[]`, 40/
 ### 1.2 Workspace
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine && cargo test --workspace
+cd ~/Projetos/llm-homelab/engine && cargo test --workspace
 ```
 
 Exit code: **0**. Todos os blocos executados terminaram com `test result: ok`; zero falhas. O gate real do pack permaneceu corretamente `ignored` fora da execução explícita.
@@ -47,7 +47,7 @@ Exit code: **0**. Todos os blocos executados terminaram com `test result: ok`; z
 Executadas sequencialmente sob o mesmo lock:
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine
+cd ~/Projetos/llm-homelab/engine
 for t in parity_s1_top_head parity_s3a_hc parity_s3b_moe parity_s3c_gdn \
          parity_s4a_ple parity_s4b_qsa parity_s4c_layers04; do
   lockf -k /tmp/llmh-pack.lock cargo test --release -p model --test "$t" -- --ignored --nocapture || exit $?
@@ -71,9 +71,9 @@ No S3b, as linhas `precision:"f32"` com `pass:false` são comparações informat
 ### 1.4 Reprodução do piso da Emenda E1
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab
+cd ~/Projetos/llm-homelab
 lockf -k /tmp/llmh-pack.lock /usr/bin/time -l \
-  /Users/shibuka/Projetos/mtplx/.venv/bin/python \
+  ~/Projetos/mtplx/.venv/bin/python \
   docs/tasks/TASK-002-artifacts/s5a_bf16emu_probes/floor.py
 ```
 

@@ -15,7 +15,7 @@ Modelo juiz: opencode-go/deepseek-v4-pro
 ### Gate de paridade (da fatia)
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine
+cd ~/Projetos/llm-homelab/engine
 lockf -k /tmp/llmh-pack.lock cargo test --release -p model --test parity_s4a_ple -- --ignored --nocapture
 ```
 
@@ -38,7 +38,7 @@ test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; fini
 ### Teste unitário (EOS no meio do prompt)
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine
+cd ~/Projetos/llm-homelab/engine
 cargo test --release -p model --test parity_s4a_ple
 ```
 
@@ -50,7 +50,7 @@ test result: ok. 1 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; fini
 ### Workspace
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine
+cd ~/Projetos/llm-homelab/engine
 cargo test --workspace --no-fail-fast
 ```
 

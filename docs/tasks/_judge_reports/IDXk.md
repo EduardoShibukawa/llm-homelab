@@ -17,7 +17,7 @@ As metas de servidor não foram atingidas de forma reproduzível. Uma rodada nov
 Comando de escopo:
 
 ```sh
-git -C /Users/shibuka/Projetos/llm-homelab diff --stat judge-IDXij judge-IDXk -- engine
+git -C ~/Projetos/llm-homelab diff --stat judge-IDXij judge-IDXk -- engine
 ```
 
 Saída:

@@ -1,7 +1,7 @@
-"""P-2 (juiz V7): desvio do próprio MLX 0.32.2 (mx.fast.scaled_dot_product_attention,
-regime sdpa_vector_2pass: q_len<=4, kL=1100>=1024, dispositivo 's') contra
-dense_attention_head (referência densa exportada pelo teste v7_qsa).
-Uso: python mlx_2pass_vs_dense.py <dir_export> [out.json]"""
+"""P-2 (judge V7): deviation of MLX 0.32.2 itself (mx.fast.scaled_dot_product_attention,
+sdpa_vector_2pass regime: q_len<=4, kL=1100>=1024, device 's') against
+dense_attention_head (dense reference exported by the v7_qsa test).
+Usage: python mlx_2pass_vs_dense.py <dir_export> [out.json]"""
 import json, math, sys, pathlib
 import numpy as np
 import mlx.core as mx
@@ -33,7 +33,7 @@ def metrics(ref, cand):
     u = ulp_dist(ref, cand)
     mism = float(np.mean(bf16_bits(ref) != bf16_bits(cand)))
     rel = float(np.linalg.norm(ref - cand) / max(np.linalg.norm(ref), 1e-300))
-    # classe de cancelamento (mesma definição diagnóstica do teste): |ref| <= 1e-3 * norma L2 da linha
+    # cancellation class (same diagnostic definition as the test): |ref| <= 1e-3 * L2 norm of the row
     r = ref.reshape(-1, 256); uu = u.reshape(-1, 256)
     norms = np.linalg.norm(r, axis=1, keepdims=True)
     cancel = (np.abs(r) <= 1e-3 * norms)
@@ -67,7 +67,7 @@ for case in sorted(root.glob("kL*_rows*")):
     print(case.name)
     for key in ("mlx_vs_dense", "gpu_vs_dense", "gpu_vs_mlx", "structure_oracle_vs_mlx", "gpu_vs_structure_oracle"):
         m = entry[key]
-        print(f"  {key:<24} ulp_max={m['max_ulp_bf16']:<5} (fora cancel. {m['max_ulp_outside_cancellation']:<4}) "
+        print(f"  {key:<24} ulp_max={m['max_ulp_bf16']:<5} (outside cancel. {m['max_ulp_outside_cancellation']:<4}) "
               f"ulp>1={m['elements_ulp_gt1']:<5} mismatch={m['mismatch_frac']:.3e} rel_l2={m['rel_l2']:.3e}")
 if len(sys.argv) > 2:
     pathlib.Path(sys.argv[2]).write_text(json.dumps(report, indent=2))

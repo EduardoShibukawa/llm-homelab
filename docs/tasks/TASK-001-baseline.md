@@ -50,12 +50,12 @@ Carregar modelo Qwen4-35B-A3B, fazer inferência básica, medir tok/s.
 
 ## Referências
 
-- MTPLX: /Users/shibuka/Projetos/mtplx (Apache 2.0, referência nº 1 para Qwen4)
+- MTPLX: ~/Projetos/mtplx (Apache 2.0, referência nº 1 para Qwen4)
 - MTPLX pack: `~/.mtplx/models/Youssofal--Qwen4-35B-A3B-MTPLX-Bare-Speed`
 - MTPLX modelo: `mtplx/models/qwen4_exp.py` (7.647 linhas)
 - MTPLX gdn_capture: `mtplx/gdn_capture.py` (3.276 linhas)
 - MTPLX geometry: `mtplx/kernels/qwen4_m4_geometry.py`
-- oMLX: /Users/shibuka/Projetos/omlx (Apache 2.0, sampling, thinking) — blocos reutilizados
+- oMLX: ~/Projetos/omlx (Apache 2.0, sampling, thinking) — blocos reutilizados
 - llama.cpp: ggml-metal kernels (referência Metal)
 - tiktoken: https://github.com/openai/tiktoken
 - xgrammar: constrained decoding para tool calls

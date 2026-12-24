@@ -19,7 +19,7 @@ Artefatos gerados pelo gate: `docs/tasks/TASK-003-artifacts/compare_V2a.json` (9
 ## 2. Comandos do gate (executados na íntegra, nesta ordem)
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine
+cd ~/Projetos/llm-homelab/engine
 cargo test --workspace                          # verde, salvo 2 arquivos de outros workers em edição (ver §6)
 export LLMH_PACK=$HOME/.cache/llm-homelab/pack-aligned LLMH_DUMPS=$HOME/.cache/llm-homelab/dumps/v2
 lockf -k /tmp/llmh-pack.lock cargo test --release -p gpu --test v2a_router_gather -- --ignored --nocapture

@@ -2,9 +2,9 @@
 
 **Modelo juiz: nvidia/stepfun-ai/step-5-preview**
 
-Fontes lidas: `docs/tasks/_judge_specs/COMMON.md`, plano `docs/reviews/2026-12-10-juiz-j1-plano-fatias-mvp.md` (convenções ≈97-109, seção `### S3b`, linha S3b da tabela da seção 3), `docs/tasks/_worker_specs/S3b.md` (incl. as duas corrigendas do coordenador) + `COMMON.md`, relatório `docs/tasks/_worker_reports/S3b.md`, os dois vereditos anteriores (`docs/tasks/_judge_reports/S3b.attempt{1,2}.prev.md`), o código `engine/crates/model/src/moe_block.rs` e `engine/crates/model/tests/parity_s3b_moe.rs`, a fundação reusada (`qlinear.rs`, `precision.rs`, `harness_io/src/metrics.rs`), os dumps `~/.cache/llm-homelab/dumps/v2/P2` e `docs/tasks/TASK-002-artifacts/dumps/v2/{CAPTURE_MANIFEST.json,compare_S3b.json}`, e a referência `/tmp/mtplx-clean-v2/mtplx/models/qwen4_exp.py:1382-1475` + `$V/qwen3_next.py:327-353`, `$V/switch_layers.py` (`SwitchGLU`, `QuantizedSwitchLinear`, `_gather_sort`, `do_sort`) e `$V/activations.py:10` (`swiglu`), com `V=/Users/shibuka/Projetos/mtplx/.venv/lib/python3.13/site-packages/mlx_lm/models`, mais os headers Metal do venv (`mlx/include/mlx/backend/metal/kernels/quantized.h:486-500, 570-660`).
+Fontes lidas: `docs/tasks/_judge_specs/COMMON.md`, plano `docs/reviews/2026-12-10-juiz-j1-plano-fatias-mvp.md` (convenções ≈97-109, seção `### S3b`, linha S3b da tabela da seção 3), `docs/tasks/_worker_specs/S3b.md` (incl. as duas corrigendas do coordenador) + `COMMON.md`, relatório `docs/tasks/_worker_reports/S3b.md`, os dois vereditos anteriores (`docs/tasks/_judge_reports/S3b.attempt{1,2}.prev.md`), o código `engine/crates/model/src/moe_block.rs` e `engine/crates/model/tests/parity_s3b_moe.rs`, a fundação reusada (`qlinear.rs`, `precision.rs`, `harness_io/src/metrics.rs`), os dumps `~/.cache/llm-homelab/dumps/v2/P2` e `docs/tasks/TASK-002-artifacts/dumps/v2/{CAPTURE_MANIFEST.json,compare_S3b.json}`, e a referência `/tmp/mtplx-clean-v2/mtplx/models/qwen4_exp.py:1382-1475` + `$V/qwen3_next.py:327-353`, `$V/switch_layers.py` (`SwitchGLU`, `QuantizedSwitchLinear`, `_gather_sort`, `do_sort`) e `$V/activations.py:10` (`swiglu`), com `V=~/Projetos/mtplx/.venv/lib/python3.13/site-packages/mlx_lm/models`, mais os headers Metal do venv (`mlx/include/mlx/backend/metal/kernels/quantized.h:486-500, 570-660`).
 
-Não editei nenhum arquivo além deste relatório. Não usei git, não rodei `cargo clean`, não toquei `/Users/shibuka/Projetos/mtplx`. Todos os comandos que tocam o pack foram prefixados com `lockf -k /tmp/llmh-pack.lock` e `--release`.
+Não editei nenhum arquivo além deste relatório. Não usei git, não rodei `cargo clean`, não toquei `~/Projetos/mtplx`. Todos os comandos que tocam o pack foram prefixados com `lockf -k /tmp/llmh-pack.lock` e `--release`.
 
 ---
 
@@ -13,7 +13,7 @@ Não editei nenhum arquivo além deste relatório. Não usei git, não rodei `ca
 ### 1.1 Gate da fatia — **PASSOU**
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine
+cd ~/Projetos/llm-homelab/engine
 lockf -k /tmp/llmh-pack.lock cargo test --release -p model --test parity_s3b_moe -- --ignored --nocapture
 ```
 

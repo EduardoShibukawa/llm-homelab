@@ -20,8 +20,8 @@ shared expert em g64).
 ## Gate
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab
-lockf -k /tmp/llmh-pack.lock /Users/shibuka/Projetos/mtplx/.venv/bin/python -I \
+cd ~/Projetos/llm-homelab
+lockf -k /tmp/llmh-pack.lock ~/Projetos/mtplx/.venv/bin/python -I \
   docs/tasks/TASK-003-artifacts/capture_mtp/capture_mtp.py \
   --out "$HOME/.cache/llm-homelab/dumps/v2/MTP"
 python3 -I docs/tasks/TASK-003-artifacts/capture_mtp/capture_mtp.py \

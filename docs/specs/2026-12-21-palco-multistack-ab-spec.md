@@ -1,21 +1,21 @@
-# Spec/Intent — Palco Multi-stack A/B (TS referência + LiveView + Slint)
+# Spec/Intent — Palco Multi-stack A/B (TS reference + LiveView + Slint)
 
-## Objetivo
-Validar o motor (`:8011` qwen4 local) com tarefas reais e, em paralelo, prototipar 2 stacks alternativas para o Palco. A UI atual (TS) é a **referência**.
+## Goal
+Validate the engine (`:8011` local qwen4) with real tasks and, in parallel, prototype 2 alternative stacks for the Palco. The current UI (TS) is the **reference**.
 
-## Trilhas
-- **A (referência, agora):** `ui/` atual (Bun+Hono+Vite+React TS) + **Playwright e2e** (gate agent-first). Melhorar UX/visão conforme rubrica 2 eixos.
-- **B (protótipo):** `ui-liveview/` — Elixir + Phoenix LiveView. Fit realtime; `LiveViewTest` (sem browser) para verificação agêntica.
-- **C (protótipo):** `ui-slint/` — Rust + Slint. Nativo/MCP + headless test backend; reuso do core Rust.
+## Tracks
+- **A (reference, now):** current `ui/` (Bun+Hono+Vite+React TS) + **Playwright e2e** (agent-first gate). Improve UX/vision according to the 2-axis rubric.
+- **B (prototype):** `ui-liveview/` — Elixir + Phoenix LiveView. Realtime fit; `LiveViewTest` (no browser) for agentic verification.
+- **C (prototype):** `ui-slint/` — Rust + Slint. Native/MCP + headless test backend; reuse of the Rust core.
 
-Mesmo escopo para A/B/C (PoC): Overview (4 KPIs + "o que fazer agora" + estado engine + log tail + start/stop) lendo `:8011`.
+Same scope for A/B/C (PoC): Overview (4 KPIs + "what to do now" + engine state + log tail + start/stop) reading `:8011`.
 
-## Quando
-- Agora: fortalecer A (Playwright + correções UX) e **especificar** B/C.
-- Após motor em nível decente: implementar PoCs B/C e fazer judge das 3 (UX, perf, DX, verificação agêntica, estabilidade). Métricas por sessão/sofrimento/latência.
+## When
+- Now: strengthen A (Playwright + UX fixes) and **specify** B/C.
+- Once the engine is at a decent level: implement the B/C PoCs and judge all 3 (UX, perf, DX, agentic verification, stability). Metrics per session/suffering/latency.
 
-## Critérios (judge das 3)
-UX/clareza, educativo, realtime, verificação agêntica (determinismo), perf (startup/RSS), DX/manutenção, reuso com engine.
+## Criteria (judge of the 3)
+UX/clarity, educational, realtime, agentic verification (determinism), perf (startup/RSS), DX/maintenance, reuse with the engine.
 
-## Convenções (AI-first)
-Core de estado/regras separado da view; contratos `/health,/metrics,/metrics/sessions,/config`; Playwright/LiveViewTest/Slint tests como gate; sem regressão; registrar decisões em docs.
+## Conventions (AI-first)
+State/rules core separate from the view; contracts `/health,/metrics,/metrics/sessions,/config`; Playwright/LiveViewTest/Slint tests as the gate; no regression; record decisions in docs.

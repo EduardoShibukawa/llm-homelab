@@ -1,126 +1,126 @@
 ---
 id: ADR-006
-title: "ADR 006: Estruturação do engine como runtime de inferência em camadas"
+title: "ADR 006: Structuring the engine as a layered inference runtime"
 type: adr
 status: proposed
 layer: "2. Architectural Decision Records (ADRs)"
 updated: 2026-12-15
 ---
 
-# ADR 006: Estruturação do engine como runtime de inferência em camadas
+# ADR 006: Structuring the engine as a layered inference runtime
 
 ## Status
 
-Proposto em 2026-12-15. Execução **depois** de fechar as métricas da trilha T-IDX. É estruturação do que já existe: nenhuma mudança de algoritmo, kernel ou número.
+Proposed on 2026-12-15. Execution **after** closing the T-IDX track metrics. It structures what already exists: no change of algorithm, kernel or number.
 
-## Contexto
+## Context
 
-O engine (`engine/crates/`) já é, na prática, um runtime de inferência: kernels Metal, blocos que os compõem, planos capturados uma vez e reexecutados por passo, e um runtime com estado (KV, GDN, PLE). As camadas não estão escritas em lugar nenhum, e o código fura essa ordem em vários pontos. Levantamento por `use crate::` em 2026-12-15:
+The engine (`engine/crates/`) is already, in practice, an inference runtime: Metal kernels, blocks that compose them, plans captured once and re-executed per step, and a stateful runtime (KV, GDN, PLE). The layers are not written down anywhere, and the code breaks that order in several places. Survey by `use crate::` on 2026-12-15:
 
-| Violação | Efeito |
+| Violation | Effect |
 |---|---|
-| `k_index.rs` → `metal_engine`, `blk_qsa`; `k_attn.rs` → `blk_qsa` | Kernel depende de runtime e de bloco. |
-| `blk_hc.rs` ↔ `blk_top.rs` | Ciclo entre blocos. |
-| `metal_engine.rs` ↔ `verify`, `prefill`, `mtp`, `spec` | Ciclo runtime ↔ estratégias: quase toda fatia precisa tocar `metal_engine.rs`. |
-| `plan.rs` → `metal_engine` | O plano consulta o runtime em vez de receber o que precisa. |
+| `k_index.rs` → `metal_engine`, `blk_qsa`; `k_attn.rs` → `blk_qsa` | Kernel depends on runtime and on block. |
+| `blk_hc.rs` ↔ `blk_top.rs` | Cycle between blocks. |
+| `metal_engine.rs` ↔ `verify`, `prefill`, `mtp`, `spec` | Runtime ↔ strategies cycle: almost every slice needs to touch `metal_engine.rs`. |
+| `plan.rs` → `metal_engine` | The plan queries the runtime instead of receiving what it needs. |
 
-Arquivos grandes demais: `verify.rs` (3.740 linhas, das quais ~2.000 são fonte MSL) e `spec.rs` (3.146). Juntos, eles e os ciclos obrigaram a serializar fatias na T-IDX: IDXg×IDXh contaminaram medições, IDXi coordenou cada mudança em `spec.rs`, e IDXj/IDXk precisaram ser donas de quase todo o crate `gpu`.
+Files that are too large: `verify.rs` (3,740 lines, of which ~2,000 are MSL source) and `spec.rs` (3,146). Together, they and the cycles forced slices to be serialized in T-IDX: IDXg×IDXh contaminated measurements, IDXi coordinated every change in `spec.rs`, and IDXj/IDXk had to own almost the whole `gpu` crate.
 
-Avaliado e descartado: Vertical Slice Architecture como arquitetura do engine, porque o núcleo é compartilhado e a paridade exige uma fonte de verdade por kernel (`docs/reference/architecture-vertical-slices.md`).
+Evaluated and discarded: Vertical Slice Architecture as the engine architecture, because the core is shared and parity requires one source of truth per kernel (`docs/reference/architecture-vertical-slices.md`).
 
-## Decisão
+## Decision
 
-### Camadas (cada uma só depende das de baixo)
+### Layers (each one depends only on the ones below)
 
 ```
-server        HTTP/SSE, thinking, toolcalls, detok          borda de entrada (depende só de LmEngine/SpecLmEngine)
-runtime       metal_engine: estado KV/GDN/PLE, ciclo de vida, commit/rollback
-strategies    decode · prefill · verify · spec (MTP, DepthController, FRSpec)  — um módulo por estratégia
-plans         captura uma vez, reexecuta por passo
+server        HTTP/SSE, thinking, toolcalls, detok          input edge (depends only on LmEngine/SpecLmEngine)
+runtime       metal_engine: KV/GDN/PLE state, lifecycle, commit/rollback
+strategies    decode · prefill · verify · spec (MTP, DepthController, FRSpec)  — one module per strategy
+plans         capture once, replay per step
 blocks        blk_gdn · blk_qsa · blk_moe · blk_hc · blk_ple · blk_top
-kernels       k_* (uma fonte de verdade por kernel; fonte MSL em arquivo próprio)
-backend       Metal: recorder, no-copy, arena                borda de hardware
-loader/pack   pesos, mmap, sidecar PLE
-model (CPU f64) = oráculo de referência, só para testes de paridade
+kernels       k_* (one source of truth per kernel; MSL source in its own file)
+backend       Metal: recorder, no-copy, arena                hardware edge
+loader/pack   weights, mmap, PLE sidecar
+model (CPU f64) = reference oracle, only for parity tests
 ```
 
-### Invariantes arquiteturais (as que valem ser checadas)
+### Architectural invariants (the ones worth checking)
 
-1. Kernel não importa bloco, plano, estratégia nem runtime.
-2. Estratégia não chama o runtime de volta: recebe um contexto (buffers, pipelines, estado emprestado) do runtime.
-3. Plano é montado uma vez; o replay por passo não aloca, não lê variável de ambiente e não clona.
-4. Um command buffer por verify (já existe `ensure!`).
-5. Mudança de estrutura é bit-idêntica: hash de `idxj_verify_identity` e saída greedy iguais antes/depois.
-6. `server` não conhece tipos de `gpu` além dos traits de engine.
+1. A kernel does not import a block, plan, strategy or runtime.
+2. A strategy does not call back into the runtime: it receives a context (buffers, pipelines, borrowed state) from the runtime.
+3. A plan is built once; the per-step replay does not allocate, does not read environment variables and does not clone.
+4. One command buffer per verify (an `ensure!` already exists).
+5. A structural change is bit-identical: `idxj_verify_identity` hash and greedy output equal before/after.
+6. `server` knows no `gpu` types beyond the engine traits.
 
-### Padrões de design em Rust (usar onde o código já pede)
+### Design patterns in Rust (use where the code already calls for them)
 
-Rust usa padrões, mas expressos com tipos e traits, não com hierarquias de classe. Os que se aplicam aqui, ancorados no código atual:
+Rust uses patterns, but expressed with types and traits, not with class hierarchies. The ones that apply here, anchored in the current code:
 
-| Padrão | Onde já existe / onde aplicar |
+| Pattern | Where it already exists / where to apply it |
 |---|---|
-| **Strategy** (trait ou enum) | `TokenPolicy`, `DepthController`. Escolha de layout (`qmv_wide_rows_per_sg`) pode virar enum. Preferir `enum` + `match` quando o conjunto é fechado (sem `dyn`, sem custo). |
-| **Command / Interpreter** | `Recorder` grava dispatches; `DecodePlan`/`VerifyPlan` são programas reexecutados. Manter explícito: "montar" e "executar" são tipos diferentes. |
-| **Typestate** | `PendingVerify` → `commit`/`rollback`. Hoje o pulo do checkpoint do slot 0 é uma flag one-shot (`skip_slot0_checkpoint_once`) e `commit(0)` é recusado em runtime; com typestate (`Verified<SkipSlot0>`) o compilador recusaria. Aplicar onde houver protocolo de chamadas em ordem. |
-| **Newtype** | Posições, índices de slot, ids de token, contagem de linhas (`rows`) como tipos distintos em vez de `usize`/`u32` soltos: evita trocar `pos` por `slot`. |
-| **RAII guard** | Lock do pack, servidores de bench e buffers temporários liberados no `Drop`. |
-| **Builder** | Configuração de plano e de engine (`FusionConfig`, opções de verify) em vez de vários `bool` posicionais. |
-| **Enum no lugar de `bool`** (guia do Google) | `keep_slot0`, `copy_logits` e afins em assinaturas públicas. |
+| **Strategy** (trait or enum) | `TokenPolicy`, `DepthController`. Layout choice (`qmv_wide_rows_per_sg`) can become an enum. Prefer `enum` + `match` when the set is closed (no `dyn`, no cost). |
+| **Command / Interpreter** | `Recorder` records dispatches; `DecodePlan`/`VerifyPlan` are re-executed programs. Keep it explicit: "build" and "execute" are different types. |
+| **Typestate** | `PendingVerify` → `commit`/`rollback`. Today skipping the slot 0 checkpoint is a one-shot flag (`skip_slot0_checkpoint_once`) and `commit(0)` is refused at runtime; with typestate (`Verified<SkipSlot0>`) the compiler would refuse it. Apply where there is a protocol of ordered calls. |
+| **Newtype** | Positions, slot indices, token ids, row counts (`rows`) as distinct types instead of loose `usize`/`u32`: avoids swapping `pos` for `slot`. |
+| **RAII guard** | Pack lock, bench servers and temporary buffers released in `Drop`. |
+| **Builder** | Plan and engine configuration (`FusionConfig`, verify options) instead of several positional `bool`s. |
+| **Enum instead of `bool`** (Google guide) | `keep_slot0`, `copy_logits` and the like in public signatures. |
 
-Não usar padrão por ornamento: trait só para programação genérica ou fronteira (guia do Google: "don't use traits merely to organize code").
+Do not use a pattern as ornament: a trait only for generic programming or a boundary (Google guide: "don't use traits merely to organize code").
 
-### Legibilidade para humanos e agentes
+### Readability for humans and agents
 
-1. **`engine/ARCHITECTURE.md`** no formato do matklad (rust-analyzer):
-   - visão geral;
-   - **codemap**: onde mora cada comportamento ("verify esparso: `verify/state.rs` + `k_index`");
-   - **invariantes**, inclusive as de ausência ("kernel não importa runtime");
-   - preocupações transversais (paridade, ratchet, lock da GPU).
+1. **`engine/ARCHITECTURE.md`** in matklad's format (rust-analyzer):
+   - overview;
+   - **codemap**: where each behavior lives ("sparse verify: `verify/state.rs` + `k_index`");
+   - **invariants**, including absence ones ("kernel does not import runtime");
+   - cross-cutting concerns (parity, ratchet, GPU lock).
 
-   É o primeiro arquivo que um agente lê.
-2. **Doc de módulo `//!`** no topo de cada arquivo:
-   - o que é;
-   - em que camada fica;
-   - quem pode depender dele;
-   - qual teste prova a paridade.
-3. **Arquivos por abstração**, nomeados pelo item principal, com tamanho que caiba no contexto de um agente: ~800 linhas como alvo, fonte MSL fora do Rust.
-4. **Testes como especificação:** cada estratégia aponta o seu gate (`v14_verify`, `v15_spec`, `idxg_long_mtp`) no `//!`.
-5. **Lints que codificam as regras:**
-   - `[workspace.lints]` com `undocumented_unsafe_blocks`, `clippy::perf` e `redundant_clone`;
-   - opcional: um teste de arquitetura que falha se `k_*.rs` importar camada de cima (grep em `use crate::`).
-6. **Specs de fatia com posse por módulo**, não por arquivo gigante.
+   It is the first file an agent reads.
+2. **`//!` module doc** at the top of each file:
+   - what it is;
+   - which layer it sits in;
+   - who may depend on it;
+   - which test proves parity.
+3. **Files per abstraction**, named after the main item, with a size that fits in an agent's context: ~800 lines as the target, MSL source outside the Rust.
+4. **Tests as specification:** each strategy points to its gate (`v14_verify`, `v15_spec`, `idxg_long_mtp`) in the `//!`.
+5. **Lints that encode the rules:**
+   - `[workspace.lints]` with `undocumented_unsafe_blocks`, `clippy::perf` and `redundant_clone`;
+   - optional: an architecture test that fails if `k_*.rs` imports an upper layer (grep on `use crate::`).
+6. **Slice specs with ownership per module**, not per giant file.
 
-## Plano de execução (próximos passos, após a T-IDX)
+## Execution plan (next steps, after T-IDX)
 
-Backlog priorizado, specs e ordem: `docs/tasks/TASK-004-estruturacao.md` (fatias ARQ0a…ARQ8). Correspondência: S1→ARQ1, S2→ARQ2, S3→ARQ3, S4→ARQ4, S5→ARQ5, S6→ARQ8; a higiene (toolchain, guardas de bench, justfile, config única, tracing, proptest) entra como ARQ0a–d, ARQ6 e ARQ7.
+Prioritized backlog, specs and order: `docs/tasks/TASK-004-estruturacao.md` (slices ARQ0a…ARQ8). Mapping: S1→ARQ1, S2→ARQ2, S3→ARQ3, S4→ARQ4, S5→ARQ5, S6→ARQ8; hygiene (toolchain, bench guards, justfile, single config, tracing, proptest) comes in as ARQ0a–d, ARQ6 and ARQ7.
 
-Cada passo é uma fatia mecânica, numa janela sem outras fatias abertas, com dois gates:
-- **saída**: `cargo test --workspace`, gates de pack e hash de `idxj_verify_identity` iguais;
-- **velocidade**: A/B alternado de servidor 1K/8K dentro do ruído.
+Each step is a mechanical slice, in a window with no other open slices, with two gates:
+- **output**: `cargo test --workspace`, pack gates and `idxj_verify_identity` hash equal;
+- **speed**: alternating server A/B at 1K/8K within noise.
 
-| # | Passo | Risco de desempenho |
+| # | Step | Performance risk |
 |---|---|---|
-| S1 | `engine/ARCHITECTURE.md` + `//!` por módulo (só documentação) | nenhum |
-| S2 | Dividir `verify.rs` em `verify/{kernels, weights, state, result}` e `spec.rs` em `spec/{math, policy, depth, frspec, fast_mtp, engine}` | nenhum (mesmo crate, inline livre) |
-| S3 | Cortar ciclos: tipos usados por `k_index`/`k_attn` descem para a camada de kernels; estratégias recebem contexto em vez de chamar `metal_engine` | desprezível (parâmetro a mais, na montagem do plano) |
-| S4 | `[workspace.lints]`, `SAFETY:` faltantes, `unwrap` → `expect` em produção, enums no lugar de `bool` públicos | nenhum |
-| S5 | Perfil de release (LTO, `codegen-units = 1`) em A/B; `panic = "abort"` só com decisão do owner | pode melhorar; medir |
-| S6 | (Opcional, só se a disciplina de camadas não se sustentar) separar `gpu` em crates `gpu-kernels`/`gpu-runtime` | pequeno sem LTO (inline entre crates); mitigar com `#[inline]`/LTO |
+| S1 | `engine/ARCHITECTURE.md` + `//!` per module (documentation only) | none |
+| S2 | Split `verify.rs` into `verify/{kernels, weights, state, result}` and `spec.rs` into `spec/{math, policy, depth, frspec, fast_mtp, engine}` | none (same crate, free inlining) |
+| S3 | Cut cycles: types used by `k_index`/`k_attn` move down to the kernels layer; strategies receive a context instead of calling `metal_engine` | negligible (one more parameter, at plan build time) |
+| S4 | `[workspace.lints]`, missing `SAFETY:`, `unwrap` → `expect` in production, enums instead of public `bool`s | none |
+| S5 | Release profile (LTO, `codegen-units = 1`) in A/B; `panic = "abort"` only with an owner decision | may improve; measure |
+| S6 | (Optional, only if layer discipline does not hold) split `gpu` into `gpu-kernels`/`gpu-runtime` crates | small without LTO (cross-crate inlining); mitigate with `#[inline]`/LTO |
 
-Typestate e newtypes entram oportunisticamente, quando uma fatia tocar a API correspondente, não como refatoração em massa.
+Typestate and newtypes come in opportunistically, when a slice touches the corresponding API, not as a mass refactor.
 
-## Consequências
+## Consequences
 
-- Mais fatias em paralelo com posse por módulo; menos contaminação de medição.
-- Agentes encontram o lugar certo pelo codemap em vez de ler 3.700 linhas.
-- Custo: algumas janelas de trabalho sem ganho de tok/s e risco de conflito de merge, mitigado por janela exclusiva e passos pequenos.
-- Desempenho: sem efeito esperado em S1–S4. S5 é medido. S6 fica adiado.
+- More slices in parallel with ownership per module; less measurement contamination.
+- Agents find the right place through the codemap instead of reading 3,700 lines.
+- Cost: some work windows with no tok/s gain and a risk of merge conflicts, mitigated by an exclusive window and small steps.
+- Performance: no expected effect in S1–S4. S5 is measured. S6 is deferred.
 
-## Referências
+## References
 
-- [ARCHITECTURE.md (matklad) — resumo e exemplos](https://skalt.github.io/notes/culture/architecture_md/); exemplo canônico: `docs/dev/architecture.md` do rust-analyzer
+- [ARCHITECTURE.md (matklad) — summary and examples](https://skalt.github.io/notes/culture/architecture_md/); canonical example: rust-analyzer's `docs/dev/architecture.md`
 - [Rust Design Patterns (rust-unofficial)](https://rust-unofficial.github.io/patterns/toc.html): Newtype, RAII Guards, Builder, Strategy
-- [Newtype e typestate (Microsoft Rust Training)](https://microsoft.github.io/RustTraining/rust-patterns-book/ch03-the-newtype-and-type-state-patterns.html)
+- [Newtype and typestate (Microsoft Rust Training)](https://microsoft.github.io/RustTraining/rust-patterns-book/ch03-the-newtype-and-type-state-patterns.html)
 - [Rust API Guidelines — checklist](https://rust-lang.github.io/api-guidelines/checklist.html)
 - [Google Rust Style Guide](https://google.github.io/styleguide/rustguide.html)
 - `docs/reference/rust-perf-conventions.md`, `docs/reference/architecture-vertical-slices.md`

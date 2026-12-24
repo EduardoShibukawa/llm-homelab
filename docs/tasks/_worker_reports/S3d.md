@@ -36,7 +36,7 @@ Nenhum arquivo de outra fatia foi editado; não houve alteração de testes de r
 ### Testes unitários e compilação do alvo
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine
+cd ~/Projetos/llm-homelab/engine
 cargo test -p model --lib decoder::
 cargo test -p model --test parity_s3d_layer0
 ```
@@ -55,7 +55,7 @@ test result: ok. 0 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out
 ### Gate real S3d
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine
+cd ~/Projetos/llm-homelab/engine
 lockf -k /tmp/llmh-pack.lock cargo test --release -p model --test parity_s3d_layer0 -- --ignored --nocapture
 ```
 
@@ -75,7 +75,7 @@ test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 ### Workspace sem `--ignored`
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine
+cd ~/Projetos/llm-homelab/engine
 cargo test --workspace
 ```
 

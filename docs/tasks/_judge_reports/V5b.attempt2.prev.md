@@ -3,7 +3,7 @@
 Modelo juiz: nvidia/stepfun-ai/step-5-preview
 
 Data: 2026-12-12 (sessão 21:30–22:0x, M3 Max, na tomada, ociosa exceto pela sessão do juiz V4b#2 que dividiu a máquina).
-Escopo: `docs/reviews/2026-12-12-plano-v1-fatias.md` §2 + seção "### V5b" + §4 + correções JV1 (P1–P4, já aplicadas pelo coordenador); spec `docs/tasks/_worker_specs/V5b.md` e `_worker_specs/COMMON.md`. Nenhum arquivo além deste relatório foi editado por mim; git somente leitura; nada de commit/checkout/reset; `/Users/shibuka/Projetos/mtplx` intocado.
+Escopo: `docs/reviews/2026-12-12-plano-v1-fatias.md` §2 + seção "### V5b" + §4 + correções JV1 (P1–P4, já aplicadas pelo coordenador); spec `docs/tasks/_worker_specs/V5b.md` e `_worker_specs/COMMON.md`. Nenhum arquivo além deste relatório foi editado por mim; git somente leitura; nada de commit/checkout/reset; `~/Projetos/mtplx` intocado.
 
 **Estado entregue:** HEAD = `2f657d6` (V6 PASS). O commit `216098d` (rotulado "V7 PASS") é o que trouxe o código da V5b (`blk_gdn.rs`, `k_gdn_rec.metal`, `tests/v5b_gdn_block.rs`). Worktree ainda carrega edições **não commitadas e inacabadas** do worker V5b (`k_gdn_rec.metal`, `blk_gdn.rs`, `v5b_gdn_block.rs`) — a sessão do worker (`_logs/V5b-worker-182959.log`) morreu com erros HTTP 503 consecutivos ("router policy … max_wait_ms limit reached") durante uma limpeza cosmética do código:
 

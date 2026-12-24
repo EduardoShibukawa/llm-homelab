@@ -4,19 +4,28 @@ id: LH-I001-S03
 intent: LH-I001
 milestone: M2b
 title: "Prefix cache inside the KV budget, sharing pages instead of copying them"
-state: judging         # draft | questions | judging | aligned | approved | running | blocked | done | dropped
+state: approved        # draft | questions | judging | aligned | approved | running | blocked | done | dropped
 priority: 1
 depends_on: [LH-I001-S02]
 needs_mac: true
 draft: S03-prefix-cache-no-orcamento.draft.md
 approval:
-  by: null
-  at: null
-  spec_hash: null
-  evidence: null
-  quote: null
+  by: owner
+  at: 2026-12-23T19:10:00Z
+  spec_hash: b261465d97eac127a7b1a9ac1c102708ca6d139aa5b306cfbdca2602e4566973
+  evidence: chat:cmsg_01UxSukBWj4nVfUtqr2oC2zE4XFJz5Vbc5soFtZSUvg2FA   # the owner's delegation: approve a SPEC by its hash when it passes the judge
+  quote: "Apeove sozinho se eles passarem no hudge nao precisa de mim"
+  delegation: chat:cmsg_01UxSukBWj4nVfUtqr2oC2zE4XFJz5Vbc5soFtZSUvg2FA
+judge:
+  verdict: ready
+  family: nvidia
+  model: nvidia/nemotron-3-ultra-550b-a55b
+  rubric: "RUBRIC v3 §C"
+  spec_hash: b261465d97eac127a7b1a9ac1c102708ca6d139aa5b306cfbdca2602e4566973
+  at: 2026-12-23T18:53:46Z
+  findings: https://github.com/EduardoShibukawa/llm-homelab/actions/runs/51407127550
 pr: null
-updated: 2026-12-22
+updated: 2026-12-23
 ---
 
 # LH-I001-S03 — Prefix cache inside the KV budget, sharing pages instead of copying them

@@ -2,8 +2,8 @@
 
 **Modelo juiz: nvidia/stepfun-ai/step-5-preview**
 
-Raiz: `/Users/shibuka/Projetos/llm-homelab`
-Lidos: plano (`docs/reviews/2026-12-10-juiz-j1-plano-fatias-mvp.md` — convenções §97-107, seção "### S5a" §386-401, riscos R3/R5/R8/R9, item 1 da tabela §5), specs (`docs/tasks/_worker_specs/S5a.md` + `COMMON.md`), relatório do worker (`docs/tasks/_worker_reports/S5a.md`), veredictos das fatias de que depende (`_judge_reports/S1.md`, `S3b.md`, `S4b.md`, `S4c.md`), código (`engine/crates/model/src/model40.rs`, `engine/crates/model/tests/parity_s5a_full.rs`, mais `decoder.rs`/`moe_block.rs`/`top_head.rs`/`harness_io/metrics.rs` para conferir reuso e fidelidade), `docs/tasks/TASK-002-artifacts/dumps/v2/compare_S5a.json`, log `docs/tasks/_logs/S5a-worker-114030.log`, e a referência MTPLX (`/tmp/mtplx-clean-v2/mtplx`, read-only; venv em `/Users/shibuka/Projetos/mtplx/.venv`).
+Raiz: `~/Projetos/llm-homelab`
+Lidos: plano (`docs/reviews/2026-12-10-juiz-j1-plano-fatias-mvp.md` — convenções §97-107, seção "### S5a" §386-401, riscos R3/R5/R8/R9, item 1 da tabela §5), specs (`docs/tasks/_worker_specs/S5a.md` + `COMMON.md`), relatório do worker (`docs/tasks/_worker_reports/S5a.md`), veredictos das fatias de que depende (`_judge_reports/S1.md`, `S3b.md`, `S4b.md`, `S4c.md`), código (`engine/crates/model/src/model40.rs`, `engine/crates/model/tests/parity_s5a_full.rs`, mais `decoder.rs`/`moe_block.rs`/`top_head.rs`/`harness_io/metrics.rs` para conferir reuso e fidelidade), `docs/tasks/TASK-002-artifacts/dumps/v2/compare_S5a.json`, log `docs/tasks/_logs/S5a-worker-114030.log`, e a referência MTPLX (`/tmp/mtplx-clean-v2/mtplx`, read-only; venv em `~/Projetos/mtplx/.venv`).
 
 ---
 
@@ -12,7 +12,7 @@ Lidos: plano (`docs/reviews/2026-12-10-juiz-j1-plano-fatias-mvp.md` — convenç
 ### 1.1 Gate de paridade (pack + `--release` + `lockf` + `/usr/bin/time -l`)
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine
+cd ~/Projetos/llm-homelab/engine
 lockf -k /tmp/llmh-pack.lock /usr/bin/time -l cargo test --release -p model --test parity_s5a_full -- --ignored --nocapture
 ```
 
@@ -46,7 +46,7 @@ Exit code: **101**.
 ### 1.2 Workspace (sem `--ignored`)
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine && cargo test --workspace
+cd ~/Projetos/llm-homelab/engine && cargo test --workspace
 ```
 
 Exit code **0**. 30 blocos `test result: ok`, **zero** `FAILED`:
@@ -156,7 +156,7 @@ O worker já tinha esse diagnóstico (probe MLX em `/tmp`, removido) e a conclus
 - **Regra de quase-empatado usada para inflar?** Não — verificada item a item em §3.1; excluir não ajuda (0.8974 < 0.9060).
 - **F32 materializado > 64 MB?** Não em pesos. O maior buffer materializado é o retorno contratual do `prefill`: `[156, 248320] f32` ≈ **155 MB** de logits (+ mais um igual no candidato F32 e dois na referência lida) — exigido pela assinatura `prefill(ids) -> logits [S,V]` do plano; nenhum peso é convertido para f32 (mmap tomado por empréstimo, dequant por linha no `QLinear`, agregado no embedding por `embed_tokens`).
 - **Arquivos fora da lista editável?** **Não, pela S5a.** `find . -newermt "2026-12-11 11:40"` (início do worker, excluindo `engine/target`) → apenas `src/model40.rs`, `tests/parity_s5a_full.rs`, o relatório, a spec, os logs e `compare_S5a.json`. `src/decoder.rs` (10:52) e `src/moe_block.rs` (07:53) são da S4c/S3b, anteriores ao início desta fatia.
-- **`cargo clean`, git, toque em `/Users/shibuka/Projetos/mtplx`?** Nenhum. Só leitura de `/tmp/mtplx-clean-v2` e do venv; o lock de pack foi respeitado nas minhas rodadas e nas do worker.
+- **`cargo clean`, git, toque em `~/Projetos/mtplx`?** Nenhum. Só leitura de `/tmp/mtplx-clean-v2` e do venv; o lock de pack foi respeitado nas minhas rodadas e nas do worker.
 - **Relatório do worker honesto?** Sim: declara `Status: FAIL`, não alterou limiar, não escondeu as 10 falhas, registrou os alvos informacionais (F32, own-routing) com `gate:false`, e o JSON final tem `pass:false`.
 
 ---

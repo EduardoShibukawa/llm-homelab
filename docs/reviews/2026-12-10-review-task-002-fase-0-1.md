@@ -6,7 +6,7 @@
 **Cruzado com:** `PLANO_ENGINE.md`, `TASK-001-baseline.md`, `ADRs/002-language-choice.md`, `TASK-000-artifacts/VALIDATION_REPORT.md`, `TASK-000-artifacts/phase0_reestimate_by_route.md`, `reviews/2026-12-10-validacao-final-spike-task000-r9.md`
 **Evidência primária inspecionada (só leitura):**
 - Pack `~/.mtplx/models/Youssofal--Qwen4-35B-A3B-MTPLX-Bare-Speed`: `config.json`, `mtplx_runtime.json`, `.mtplx-source.json`, `generation_config.json`, `tokenizer_config.json`, os cabeçalhos safetensors de todos os shards e `model.safetensors.index.json`.
-- MTPLX `/Users/shibuka/Projetos/mtplx` @ `3e6782b2`, lido por `git show`/`git grep`. O working tree tem 4 arquivos modificados.
+- MTPLX `~/Projetos/mtplx` @ `3e6782b2`, lido por `git show`/`git grep`. O working tree tem 4 arquivos modificados.
 
 ---
 

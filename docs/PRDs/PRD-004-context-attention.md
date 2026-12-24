@@ -9,56 +9,56 @@ updated: 2026-12-10
 
 # PRD-004: Context Attention (QSA indexer_budget)
 
-## Contexto
+## Context
 
-O vídeo sobre otimização do Qwen 4 35B sugere ajustar a atenção ao contexto. No entanto, o Qwen4-35B-A3B **não tem sliding window**. O que ele tem é o **QSA** (Qwen Sparse Attention): um indexer que seleciona blocos de tokens até `indexer_budget` (2048). Acima de 2048 tokens, a atenção é **esparsa** (top 512 blocos de 4 tokens + cauda). Abaixo de 2048, é **densa**. Em agente de código, praticamente todo prompt passa de 2K tokens, então o modo normal de operação é esparso.
+The video on optimizing Qwen 4 35B suggests tuning attention over the context. However, Qwen4-35B-A3B **has no sliding window**. What it has is **QSA** (Qwen Sparse Attention): an indexer that selects blocks of tokens up to `indexer_budget` (2048). Above 2048 tokens, attention is **sparse** (top 512 blocks of 4 tokens + tail). Below 2048, it is **dense**. In a coding agent practically every prompt goes over 2K tokens, so the normal operating mode is sparse.
 
-## Fatos corrigidos
+## Corrected facts
 
-- O Qwen4-35B-A3B **não tem sliding window** — QSA (sparse) acima de 2048 tokens, densa abaixo
-- As camadas GDN são recorrentes e não podem ser "full"
-- O que ele tem é o **QSA**: indexer com `indexer_budget` (padrão 2048, compress_ratio 4)
-- **Attention sink (StreamingLLM)** só faz sentido com KV descartado (janela deslizante). Com KV completo, os primeiros tokens já são atendidos. Remover.
-- **"chunked"** (atender chunks separadamente) é mudança de arquitetura que precisa de treino. Em inferência, piora. Remover.
+- Qwen4-35B-A3B **has no sliding window** — QSA (sparse) above 2048 tokens, dense below
+- The GDN layers are recurrent and cannot be "full"
+- What it has is **QSA**: an indexer with `indexer_budget` (default 2048, compress_ratio 4)
+- **Attention sink (StreamingLLM)** only makes sense with discarded KV (sliding window). With the full KV, the first tokens are already attended to. Remove.
+- **"chunked"** (attending to chunks separately) is an architecture change that needs training. At inference it makes things worse. Remove.
 
-## O único knob real: indexer_budget
+## The only real knob: indexer_budget
 
-- `indexer_budget`: número de tokens que o indexer seleciona
-  - Default: 2048 (código)
-  - Aumentar → mais contexto atendido, mais compute (O(n) em atenção)
-  - Desligar seleção → atenção densa (mais compute, menos alucinações?)
-  - Testável no MTPLX hoje
+- `indexer_budget`: number of tokens the indexer selects
+  - Default: 2048 (code)
+  - Increase → more context attended to, more compute (O(n) in attention)
+  - Turn selection off → dense attention (more compute, fewer hallucinations?)
+  - Testable on MTPLX today
 
 ## YaRN > 262K
 
-- Viável, MTPLX já faz YaRN estático para 1M
-- Memória do KV:
-  - Por token: ~25.5 KB (KV 20 KB + raw_keys 2.5 KB + pooled 0.6 KB + cabeça MTP)
-  - Em 262K: ~6.6 GB
-  - Em 1M: ~25,5 GiB (requer KV q4)
-- Definir quantização de KV para contextos longos
+- Feasible; MTPLX already does static YaRN up to 1M
+- KV memory:
+  - Per token: ~25.5 KB (KV 20 KB + raw_keys 2.5 KB + pooled 0.6 KB + MTP head)
+  - At 262K: ~6.6 GB
+  - At 1M: ~25.5 GiB (requires q4 KV)
+- Define KV quantization for long contexts
 
-## Classificação
+## Classification
 
-**Experimento** — testar no MTPLX antes de escrever no engine.
+**Experiment** — test on MTPLX before writing it into the engine.
 
-- Hipótese: aumentar indexer_budget reduz alucinações
-- Eval: subconjunto de código + 3D + s2_kv_wal, N ≥ 3 seeds
-- Medir: tok/s, pass@1, alucinações
-- Variantes: indexer_budget padrão (2048) × 4× (8192) × denso (sem seleção)
+- Hypothesis: increasing indexer_budget reduces hallucinations
+- Eval: code + 3D subset + s2_kv_wal, N ≥ 3 seeds
+- Measure: tok/s, pass@1, hallucinations
+- Variants: default indexer_budget (2048) × 4× (8192) × dense (no selection)
 
-## Critérios de aceite (experimento)
+## Acceptance criteria (experiment)
 
-- [ ] indexer_budget 4× vs padrão: alucinações reduzem ≥ 20%?
-- [ ] indexer_budget 4× vs padrão: tok/s não cai mais de 30%?
-- [ ] indexer_budget denso vs padrão: alucinações reduzem ≥ 30%?
-- [ ] indexer_budget denso vs padrão: tok/s não cai mais de 50%?
-- Se sim → o engine implementa como perfil de carga (fixado na carga, ver SPEC-001 › Campos de configuração de carga); no MTPLX o experimento usa o parâmetro de request
-- Se não → descartar
+- [ ] indexer_budget 4× vs default: do hallucinations drop by ≥ 20%?
+- [ ] indexer_budget 4× vs default: does tok/s drop by no more than 30%?
+- [ ] indexer_budget dense vs default: do hallucinations drop by ≥ 30%?
+- [ ] indexer_budget dense vs default: does tok/s drop by no more than 50%?
+- If yes → the engine implements it as a load profile (fixed at load, see SPEC-001 › Load configuration fields); on MTPLX the experiment uses the request parameter
+- If not → discard
 
-## Removidos (não aplicáveis)
+## Removed (not applicable)
 
-- ~~attention_sink~~ (no-op com KV completo, degrada se implementado como eviction)
-- ~~chunked attention~~ (mudança de arquitetura, precisa de treino)
-- ~~sliding window~~ (modelo não tem)
-- ~~full context attention~~ (não existe; o padrão é esparsa acima de 2048)
+- ~~attention_sink~~ (no-op with full KV, degrades quality if implemented as eviction)
+- ~~chunked attention~~ (architecture change, needs training)
+- ~~sliding window~~ (the model does not have it)
+- ~~full context attention~~ (does not exist; the default is sparse above 2048)

@@ -2,7 +2,7 @@
 
 **Modelo juiz: opencode/deepseek-v4.1-flash-free**
 
-Fontes lidas: `docs/tasks/_judge_specs/COMMON.md`; plano `docs/reviews/2026-12-10-juiz-j1-plano-fatias-mvp.md` (convenções ≈97-107, seção `### S3b` em 235-253, linha S3b da tabela da seção 3 em 574); `docs/tasks/_worker_specs/{S3b.md,COMMON.md}`; relatório `docs/tasks/_worker_reports/S3b.md`; código `engine/crates/model/src/moe_block.rs` e `engine/crates/model/tests/parity_s3b_moe.rs`; fundação reusada (`engine/crates/model/src/{qlinear.rs,precision.rs}`); dumps `~/.cache/llm-homelab/dumps/v2/P2` + `docs/tasks/TASK-002-artifacts/dumps/v2/{CAPTURE_MANIFEST.json,compare_S3b.json}`; referência `/Users/shibuka/Projetos/mtplx/.venv/lib/python3.13/site-packages/mlx_lm/models/qwen3_next.py:325-355` e `/tmp/mtplx-clean-v2/mtplx/models/qwen4_exp.py:1382-1478`.
+Fontes lidas: `docs/tasks/_judge_specs/COMMON.md`; plano `docs/reviews/2026-12-10-juiz-j1-plano-fatias-mvp.md` (convenções ≈97-107, seção `### S3b` em 235-253, linha S3b da tabela da seção 3 em 574); `docs/tasks/_worker_specs/{S3b.md,COMMON.md}`; relatório `docs/tasks/_worker_reports/S3b.md`; código `engine/crates/model/src/moe_block.rs` e `engine/crates/model/tests/parity_s3b_moe.rs`; fundação reusada (`engine/crates/model/src/{qlinear.rs,precision.rs}`); dumps `~/.cache/llm-homelab/dumps/v2/P2` + `docs/tasks/TASK-002-artifacts/dumps/v2/{CAPTURE_MANIFEST.json,compare_S3b.json}`; referência `~/Projetos/mtplx/.venv/lib/python3.13/site-packages/mlx_lm/models/qwen3_next.py:325-355` e `/tmp/mtplx-clean-v2/mtplx/models/qwen4_exp.py:1382-1478`.
 
 Estado encontrado: o código e o relatório do worker são os mesmos da rodada anterior (mtimes 05:45 / 05:32 / 05:52), e a rodada de correção disparada depois (`docs/tasks/_logs/S3b-worker-060223.log`) foi interrompida (`exit=143`) antes de editar qualquer coisa. O julgamento anterior (`S3b.attempt2.prev.md`) permanece válido; este relatório o reproduz de forma independente.
 
@@ -11,7 +11,7 @@ Estado encontrado: o código e o relatório do worker são os mesmos da rodada a
 ### 1.1 Gate da fatia — **FALHOU**
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine
+cd ~/Projetos/llm-homelab/engine
 lockf -k /tmp/llmh-pack.lock cargo test --release -p model --test parity_s3b_moe -- --ignored --nocapture
 # EXIT=101
 ```

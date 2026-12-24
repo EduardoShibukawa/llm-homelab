@@ -1,135 +1,135 @@
 ---
 id: ADR-005
-title: "ADR 005: Decodificação especulativa MTP com verify e rollback"
+title: "ADR 005: MTP speculative decoding with verify and rollback"
 type: adr
 status: accepted
 layer: "2. Architectural Decision Records (ADRs)"
 updated: 2026-12-14
 ---
 
-# ADR 005: Decodificação especulativa MTP com verify e rollback
+# ADR 005: MTP speculative decoding with verify and rollback
 
 ## Status
 
-Aceito para o gate V1 da decode (`V-M3`/`V-M4`). A cabeça de draft contínua é opcional e não faz parte desta decisão.
+Accepted for the decode V1 gate (`V-M3`/`V-M4`). The continuous draft head is optional and is not part of this decision.
 
-## Contexto
+## Context
 
-O tronco Qwen4 possui uma cabeça MTP com 58 tensores. O contrato do pack é:
+The Qwen4 trunk has an MTP head with 58 tensors. The pack contract is:
 
-- quantização q4 com group size 32;
+- q4 quantization with group size 32;
 - `mtp_position_mode = cache`;
 - `mtp_depth_max = 3`;
-- `post_norm` no hidden final.
+- `post_norm` on the final hidden.
 
-Um draft especulativo só é seguro quando o tronco verifica todas as posições em largura `r` e quando um rollback restaura exatamente os estados recorrentes. O modelo tem GDN, PLE, QSA e cache KV; mutar qualquer um deles antes da decisão de aceitação contaminaria os tokens seguintes.
+A speculative draft is only safe when the trunk verifies all positions at width `r` and when a rollback restores the recurrent states exactly. The model has GDN, PLE, QSA and a KV cache; mutating any of them before the acceptance decision would contaminate the following tokens.
 
-A implementação também precisa preservar o sampler e o processador de thinking do servidor, inclusive penalidades e orçamento por posição.
+The implementation must also preserve the server's sampler and thinking processor, including penalties and the per-position budget.
 
-## Decisão
+## Decision
 
-### 1. Fiação do draft
+### 1. Draft wiring
 
-A cabeça MTP é executada na GPU e compartilha o contexto Metal, o pack no-copy e os buffers de ativação com o tronco. O depth é configurável por `LLMH_MTP_DEPTH`:
+The MTP head runs on the GPU and shares the Metal context, the no-copy pack and the activation buffers with the trunk. The depth is configurable via `LLMH_MTP_DEPTH`:
 
-- `0`: desliga o draft;
-- `1..=3`: número de drafts por passo;
+- `0`: turns the draft off;
+- `1..=3`: number of drafts per step;
 - default: `2`;
-- máximo: `3`, conforme `mtp_depth_max`.
+- maximum: `3`, according to `mtp_depth_max`.
 
-O hidden pré-mixer é propagado recursivamente entre os drafts. A cabeça MTP usa o mesmo `lm_head` q8 do tronco; não há uma segunda cópia de 508 MB.
+The pre-mixer hidden is propagated recursively between drafts. The MTP head uses the same q8 `lm_head` as the trunk; there is no second 508 MB copy.
 
-### 2. FRSpec canônico
+### 2. Canonical FRSpec
 
-O draft determinístico usa a lista FRSpec canônica do MTPLX, com 65.536 IDs (`qwen38_code_ranked_64k.npy`), embutida como bitset com checksum. O target continua usando o vocabulário completo (248.320 tokens).
+The deterministic draft uses MTPLX's canonical FRSpec list, with 65,536 IDs (`qwen38_code_ranked_64k.npy`), embedded as a bitset with a checksum. The target keeps using the full vocabulary (248,320 tokens).
 
-Essa divisão não altera a distribuição do target:
+This split does not change the target distribution:
 
-- modo greedy: o argmax do target decide a aceitação;
-- modo estocástico: o draft tem uma distribuição `q` no suporte FRSpec e o residual define a massa fora do suporte;
-- o verificador recebe o vocabulário completo quando a política precisa dos logits completos.
+- greedy mode: the target argmax decides acceptance;
+- stochastic mode: the draft has a distribution `q` on the FRSpec support and the residual defines the mass outside the support;
+- the verifier receives the full vocabulary when the policy needs the full logits.
 
-A implementação falha fechada se a lista embutida for truncada ou se um identificador FRSpec externo for desconhecido.
+The implementation fails closed if the embedded list is truncated or if an external FRSpec identifier is unknown.
 
-### 3. Verify de largura `r` e rollback
+### 3. Width-`r` verify and rollback
 
-Cada passo speculativo:
+Each speculative step:
 
-1. produz `k` drafts;
-2. verifica `r = k + 1` posições do tronco em paralelo;
-3. decide a aceitação por posição;
-4. faz commit apenas do prefixo aceito;
-5. atualiza o histórico MTP.
+1. produces `k` drafts;
+2. verifies `r = k + 1` trunk positions in parallel;
+3. decides acceptance per position;
+4. commits only the accepted prefix;
+5. updates the MTP history.
 
-O verify mantém checkpoints por linha para:
+The verify keeps per-row checkpoints for:
 
-- estado e conv da GDN;
-- histórico e conv da PLE;
-- cache KV da QSA;
-- hidden pré-mixer e histórico da MTP.
+- GDN state and conv;
+- PLE history and conv;
+- QSA KV cache;
+- MTP pre-mixer hidden and history.
 
-O rollback restaura o checkpoint exato quando o número aceito é menor que `r`. Os testes V14 mediram zero bits diferentes em logits e nos estados de 40 camadas para rollback e commit.
+The rollback restores the exact checkpoint when the accepted count is less than `r`. The V14 tests measured zero differing bits in logits and in the 40-layer states for rollback and commit.
 
-### 4. Regra de aceitação
+### 4. Acceptance rule
 
 #### Greedy
 
-Um draft é aceito enquanto `argmax(target) == draft`. Na primeira divergência, o token alvo substitui o draft e a sequência continua no estado já verificado.
+A draft is accepted while `argmax(target) == draft`. At the first divergence, the target token replaces the draft and the sequence continues from the already verified state.
 
-A regra E1(b) permite considerar empates próximos entre logits AR e GPU para o teste de paridade, mas nunca para aceitar um token no produto: o servidor compara os tokens escolhidos.
+The E1(b) rule allows considering near-ties between AR and GPU logits for the parity test, but never for accepting a token in the product: the server compares the chosen tokens.
 
-#### Amostragem
+#### Sampling
 
-A aceitação estocástica segue o protocolo probability-ratio + residual do MTPLX:
+Stochastic acceptance follows MTPLX's probability-ratio + residual protocol:
 
-- calcula a razão entre a probabilidade do target e a do draft;
-- amostra a aceitação;
-- quando rejeita, amostra do residual;
-- aplica penalidades ao histórico aceito antes da próxima posição.
+- computes the ratio between the target probability and the draft probability;
+- samples the acceptance;
+- when it rejects, samples from the residual;
+- applies penalties to the accepted history before the next position.
 
-O gate V15 verifica a marginal por χ² em 10.000 amostras e exige `p ≥ 0,01`, além de um rollout estocástico real no pack.
+The V15 gate checks the marginal with χ² over 10,000 samples and requires `p ≥ 0,01`, in addition to a real stochastic rollout on the pack.
 
-### 5. Thinking e servidor
+### 5. Thinking and server
 
-O thinking continua sendo processado por posição. O `ThinkingLogitProcessor` pode antecipar o fechamento do orçamento antes de uma posição aceita, e o sampler estocástico continua usando o histórico aceito.
+Thinking is still processed per position. The `ThinkingLogitProcessor` can bring forward the closing of the budget before an accepted position, and the stochastic sampler keeps using the accepted history.
 
-O servidor usa o caminho speculativo quando o engine implementa `SpecLmEngine`; a API OpenAI-compatible, SSE, usage e tool-calls não mudam. O comportamento com spec ligado/desligado deve ter o mesmo orçamento de thinking e as mesmas penalidades.
+The server uses the speculative path when the engine implements `SpecLmEngine`; the OpenAI-compatible API, SSE, usage and tool-calls do not change. Behavior with spec on/off must have the same thinking budget and the same penalties.
 
-### 6. Contexto e operação
+### 6. Context and operation
 
-O verify de largura `r` e o rollback só podem operar dentro do estado atual de QSA KV/GDN. O engine V1 mantém o cap do servidor de 2.048 tokens; contexto além desse limite depende da trilha T-IDX.
+The width-`r` verify and the rollback can only operate within the current QSA KV/GDN state. The V1 engine keeps the server cap of 2,048 tokens; context beyond that limit depends on the T-IDX track.
 
-O MTP é habilitado somente no backend Metal. O backend CPU continua usando decodificação autorregressiva.
+MTP is enabled only on the Metal backend. The CPU backend keeps using autoregressive decoding.
 
-## Consequências
+## Consequences
 
-### Positivas
+### Positive
 
-- O throughput de decode melhora de aproximadamente 66,6 tok/s em AR para aproximadamente 99 tok/s com depth 2.
-- A taxa de aceitação é aproximadamente 0,62 no modo `off` e aproximadamente 0,60 em thinking `low`, ambas acima de 95% do MTPLX medido no mesmo gate.
-- A paridade greedy, a marginal estocástica e o orçamento de thinking têm testes independentes no pack real.
-- Checkpoints e rollback evitam contaminação do estado após um draft rejeitado.
+- Decode throughput improves from approximately 66.6 tok/s in AR to approximately 99 tok/s with depth 2.
+- The acceptance rate is approximately 0.62 in `off` mode and approximately 0.60 in thinking `low`, both above 95% of MTPLX measured on the same gate.
+- Greedy parity, the stochastic marginal and the thinking budget have independent tests on the real pack.
+- Checkpoints and rollback avoid state contamination after a rejected draft.
 
-### Negativas e riscos
+### Negative and risks
 
-- Depth 3 não melhora o throughput no sweep medido: a aceitação diminui e o custo do verify domina.
-- O caminho especulativo é mais complexo que AR e exige snapshots exatos do estado.
-- Uma mudança futura no contrato MTP (group size, `post_norm`, position mode) invalida a fiação da cabeça e os gates de paridade.
-- O cap de 2.048 tokens continua sendo o limite de contexto desta entrega V1.
+- Depth 3 does not improve throughput in the measured sweep: acceptance drops and the verify cost dominates.
+- The speculative path is more complex than AR and requires exact state snapshots.
+- A future change in the MTP contract (group size, `post_norm`, position mode) invalidates the head wiring and the parity gates.
+- The 2,048-token cap remains the context limit of this V1 delivery.
 
-## Alternativas consideradas
+## Alternatives considered
 
-- **Aceitar drafts por distância aproximada de logits**: rejeitado; pode alterar a distribuição de saída e não substitui a verificação pelo target.
-- **Ignorar o processador de thinking nas posições verificadas**: rejeitado; quebra o orçamento e a equivalência token a token.
-- **Desligar penalidades no caminho speculativo**: rejeitado; altera a distribuição aceita.
-- **Usar um lm_head de draft separado e barato**: adiado para V16b; só é útil se V15 permanecer abaixo da meta de throughput.
-- **Depth 3 como padrão**: rejeitado; o throughput medido foi menor que com depth 2.
+- **Accept drafts by approximate logit distance**: rejected; it can change the output distribution and does not replace verification by the target.
+- **Ignore the thinking processor at verified positions**: rejected; it breaks the budget and token-by-token equivalence.
+- **Turn off penalties in the speculative path**: rejected; it changes the accepted distribution.
+- **Use a separate, cheap draft lm_head**: deferred to V16b; only useful if V15 stays below the throughput target.
+- **Depth 3 as the default**: rejected; the measured throughput was lower than with depth 2.
 
-## Referências
+## References
 
-- `docs/reviews/2026-12-12-plano-v1-fatias.md` — V13a, V13b, V14 e V15.
-- `docs/tasks/_worker_reports/V13a.md` — oráculo CPU e captura MTPLX.
-- `docs/tasks/_worker_reports/V13b.md` — cabeça MTP na GPU.
-- `docs/tasks/_worker_reports/V14.md` — verify e rollback.
-- `docs/tasks/_worker_reports/V15.md` — laço especulativo, sampler e integração com o servidor.
-- `docs/benchmarks/2026-12-xx-gate-v1.md` — gate oficial V1.
+- `docs/reviews/2026-12-12-plano-v1-fatias.md` — V13a, V13b, V14 and V15.
+- `docs/tasks/_worker_reports/V13a.md` — CPU oracle and MTPLX capture.
+- `docs/tasks/_worker_reports/V13b.md` — MTP head on the GPU.
+- `docs/tasks/_worker_reports/V14.md` — verify and rollback.
+- `docs/tasks/_worker_reports/V15.md` — speculative loop, sampler and server integration.
+- `docs/benchmarks/2026-12-xx-gate-v1.md` — official V1 gate.

@@ -297,8 +297,8 @@ make judge-copy TAG=judge-IDXr2
 ```text
 commit=b103266d5346d4a94386acd2a0d9052fc6906d71
 destination=/tmp/arq0c/judge-copy/judge-IDXr2
-bench -> /Users/shibuka/Projetos/llm-homelab/bench
-ratchet -> /Users/shibuka/Projetos/llm-homelab/docs/benchmarks/ratchet.json
+bench -> ~/Projetos/llm-homelab/bench
+ratchet -> ~/Projetos/llm-homelab/docs/benchmarks/ratchet.json
 tooling -> .../docs/tasks/_runner/arq0c.py
 MAKE_JUDGE_COPY_EXIT=0
 ```

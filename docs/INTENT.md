@@ -82,7 +82,13 @@ updated: 2026-12-22
   `Review` and `Fixes and decisions` artifacts pinned to the reviewed SHA, and a PR that
   adds or changes a SPEC also has `Intent`. Names and content:
   [SPEC-H80 §4](https://github.com/EduardoShibukawa/agent-harness/blob/main/docs/apps/hkit/specs/SPEC-H80-pr-intent-result-and-artifacts.md).
+  This is checked by the `pr-artifacts` status, which must be `success` (agent-harness
+  AH-I010-S01; the workflow runs agent-harness's rule).
 - **A PR opened by the owner** gets only a review and a comment; the owner merges it.
+- **`autoresearch/*` PRs** (owner, 2026-12-22, [LH-I003](../intents/2026-12-22-autoresearch-kernels/INTENT.md)
+  Q1): the first rule does not apply to them. They are merged only by the owner, after the
+  confirmation run on the head SHA (`main` against the branch, paired, and the target's pack
+  gates).
 - **Pause:** with `pause: true` at the top of this file, no routine merges until the owner
   sets it back to `pause: false`.
 - "Opened by Claude" = commits authored or co-authored by Claude and a description with

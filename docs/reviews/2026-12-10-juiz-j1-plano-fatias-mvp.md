@@ -27,7 +27,7 @@ Todas rodadas fora do repo: scripts e `CARGO_TARGET_DIR` no scratchpad. Nenhum p
 | E7 | QSA com contexto curto | `qwen4_exp.py:4589-4590`: `if last_nb <= self.block_topk: return None  # dense == sparse`. Com `block_topk=2048/4=512`, **contexto T ≤ 2048 é atenção densa causal exata**, e o indexer não altera nada. |
 | E8 | Dumps v1 | Todos de **1 token** (`[9419]`, posição 0). Ver risco R1. |
 
-Script de E1–E3: `/private/tmp/claude-501/-Users-shibuka-Projetos-llm-homelab/7ccd27a6-45fd-4944-9ff4-8b7cf40c492a/scratchpad/s1check.py` (efêmero; a lógica está descrita em S1).
+Script de E1–E3: `/private/tmp/<session>/7ccd27a6-45fd-4944-9ff4-8b7cf40c492a/scratchpad/s1check.py` (efêmero; a lógica está descrita em S1).
 
 ---
 
@@ -96,7 +96,7 @@ Caminho crítico: **S0 → S2 → S3c/S4a/S4b → S3d → S4c → S5a → S5b �
 
 ### Convenções comuns a todas as fatias (copiar para cada spec)
 
-- Raiz: `/Users/shibuka/Projetos/llm-homelab`. Rust em `engine/`. **Não tocar** `/Users/shibuka/Projetos/mtplx` (o venv `/Users/shibuka/Projetos/mtplx/.venv/bin/python` só é usado como interpretador).
+- Raiz: `~/Projetos/llm-homelab`. Rust em `engine/`. **Não tocar** `~/Projetos/mtplx` (o venv `~/Projetos/mtplx/.venv/bin/python` só é usado como interpretador).
 - Pack: `PACK=~/.mtplx/models/Youssofal--Qwen4-35B-A3B-MTPLX-Bare-Speed`.
 - Dumps v2: `LLMH_DUMPS=~/.cache/llm-homelab/dumps/v2` (fora do repo, por tamanho). No repo ficam só `docs/tasks/TASK-002-artifacts/dumps/v2/CAPTURE_MANIFEST.json` (com sha256 de cada arquivo) e os JSONs de comparação.
 - **Lock de pack/GPU:** todo comando que carrega MLX ou roda teste Rust `--ignored` sobre o pack é prefixado por `lockf -k /tmp/llmh-pack.lock`.
@@ -128,7 +128,7 @@ Caminho crítico: **S0 → S2 → S3c/S4a/S4b → S3d → S4c → S5a → S5b �
 
 **Gate**
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine
+cd ~/Projetos/llm-homelab/engine
 cargo test --workspace
 cargo test --release -p harness-io
 cargo test --release -p model --test s0_foundation
@@ -155,7 +155,7 @@ lockf -k /tmp/llmh-pack.lock cargo test --release -p model --test s0_foundation 
 
 **Gate**
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine
+cd ~/Projetos/llm-homelab/engine
 lockf -k /tmp/llmh-pack.lock cargo test --release -p model --test parity_s1_top_head -- --ignored --nocapture
 ```
 
@@ -188,7 +188,7 @@ lockf -k /tmp/llmh-pack.lock cargo test --release -p model --test parity_s1_top_
 
 **Pré-condições (o script verifica e aborta se falhar)**
 - `pgrep -fl "ollama|llama-server|mtplx serve"` vazio.
-- Re-extração limpa num diretório novo: `rm -rf /tmp/mtplx-clean-v2 && mkdir /tmp/mtplx-clean-v2 && git -C /Users/shibuka/Projetos/mtplx archive --format=tar 3e6782b2 mtplx | tar -x -C /tmp/mtplx-clean-v2`. Grava `git -C /Users/shibuka/Projetos/mtplx rev-parse 3e6782b2^{tree}`.
+- Re-extração limpa num diretório novo: `rm -rf /tmp/mtplx-clean-v2 && mkdir /tmp/mtplx-clean-v2 && git -C ~/Projetos/mtplx archive --format=tar 3e6782b2 mtplx | tar -x -C /tmp/mtplx-clean-v2`. Grava `git -C ~/Projetos/mtplx rev-parse 3e6782b2^{tree}`.
 - Asserção da classe do tokenizer `Qwen4Tokenizer` (lição registrada: fallback silencioso).
 
 **Manifest** `docs/tasks/TASK-002-artifacts/dumps/v2/CAPTURE_MANIFEST.json`: commit e árvore MTPLX, método de extração, versões (python, mlx, mlx_lm, numpy), env `MTPLX_*` completo (mesmo vazio), `resolved_sha` de `$PACK/.mtplx-source.json`, sha256 de `config.json` e `model.safetensors.index.json`, sha256 do próprio script, prompts, ids, `eos_token_id=248044`, e para cada arquivo `{path, shape, dtype, sha256}`. Inclui também timestamp, duração e `mx.default_device()`.
@@ -197,9 +197,9 @@ lockf -k /tmp/llmh-pack.lock cargo test --release -p model --test parity_s1_top_
 
 **Gate**
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab
-lockf -k /tmp/llmh-pack.lock env PYTHONPATH=/tmp/mtplx-clean-v2 /Users/shibuka/Projetos/mtplx/.venv/bin/python docs/tasks/TASK-002-artifacts/capture_blocks_v2.py --out ~/.cache/llm-homelab/dumps/v2 --prompts P1,P2,P3 --decode-steps 1 --greedy 32
-/Users/shibuka/Projetos/mtplx/.venv/bin/python -I docs/tasks/TASK-002-artifacts/capture_blocks_v2.py --self-check ~/.cache/llm-homelab/dumps/v2
+cd ~/Projetos/llm-homelab
+lockf -k /tmp/llmh-pack.lock env PYTHONPATH=/tmp/mtplx-clean-v2 ~/Projetos/mtplx/.venv/bin/python docs/tasks/TASK-002-artifacts/capture_blocks_v2.py --out ~/.cache/llm-homelab/dumps/v2 --prompts P1,P2,P3 --decode-steps 1 --greedy 32
+~/Projetos/mtplx/.venv/bin/python -I docs/tasks/TASK-002-artifacts/capture_blocks_v2.py --self-check ~/.cache/llm-homelab/dumps/v2
 ```
 
 **Aceite (`--self-check`, só numpy, sem MLX)**
@@ -520,7 +520,7 @@ O teste sobe o server em uma porta efêmera e faz `POST /v1/chat/completions` co
 
 **Gate**
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab && PYTHONPATH=/tmp/mtplx-clean-v2 /Users/shibuka/Projetos/mtplx/.venv/bin/python docs/tasks/TASK-002-artifacts/generate_toolcall_goldens.py
+cd ~/Projetos/llm-homelab && PYTHONPATH=/tmp/mtplx-clean-v2 ~/Projetos/mtplx/.venv/bin/python docs/tasks/TASK-002-artifacts/generate_toolcall_goldens.py
 cd engine && cargo test --release -p tokenizer --test golden_toolcall -- --ignored --nocapture
 ```
 
@@ -563,7 +563,7 @@ cd engine && cargo test --release -p tokenizer --test golden_toolcall -- --ignor
 
 ## 3. Detalhes arquiteturais críticos por fatia (colar nas specs)
 
-Todos os caminhos são relativos a `/tmp/mtplx-clean/mtplx` (equivalente a `mtplx@3e6782b2`). `V=/Users/shibuka/Projetos/mtplx/.venv/lib/python3.13/site-packages/mlx_lm/models`.
+Todos os caminhos são relativos a `/tmp/mtplx-clean/mtplx` (equivalente a `mtplx@3e6782b2`). `V=~/Projetos/mtplx/.venv/lib/python3.13/site-packages/mlx_lm/models`.
 
 | Fatia | Onde ler | O que importa |
 |---|---|---|

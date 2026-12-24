@@ -1,118 +1,118 @@
 ---
 id: ADR-004
-title: "ADR 004: Backend Metal direto em Rust com pack realinhado e no-copy"
+title: "ADR 004: Direct Metal backend in Rust with a realigned, no-copy pack"
 type: adr
 status: accepted
 layer: "2. Architectural Decision Records (ADRs)"
 updated: 2026-12-14
 ---
 
-# ADR 004: Backend Metal direto em Rust com pack realinhado e no-copy
+# ADR 004: Direct Metal backend in Rust with a realigned, no-copy pack
 
 ## Status
 
-Aceito para o gate V1 da decode (`V-M4`). A T-IDX e o suporte a contexto maior que 2.048 tokens permanecem fora desta entrega.
+Accepted for the decode V1 gate (`V-M4`). T-IDX and support for context larger than 2,048 tokens remain outside this delivery.
 
-## Contexto
+## Context
 
-O Qwen4-35B-A3B é híbrido: combina MoE, GDN, QSA, PLE, hyper-connections e uma cabeça MTP. O backend CPU `Bf16Emu` é a referência numérica, mas não atinge o throughput de decode exigido pelo gate V1.
+Qwen4-35B-A3B is hybrid: it combines MoE, GDN, QSA, PLE, hyper-connections and an MTP head. The CPU backend `Bf16Emu` is the numerical reference, but it does not reach the decode throughput required by the V1 gate.
 
-A portabilidade direta dos kernels do MTPLX não é suficiente: o engine usa Metal/MSL diretamente, precisa preservar a ordem de operações do MLX quantizado e não pode copiar o pack inteiro para a RAM. O launch congelado do MTPLX também não é um contrato de memória: `phys_footprint`, páginas de arquivo mapeadas, buffers Metal e o sidecar n-gram não são equivalentes entre as duas implementações.
+Directly porting the MTPLX kernels is not enough: the engine uses Metal/MSL directly, must preserve the order of operations of quantized MLX, and cannot copy the whole pack into RAM. The frozen MTPLX launch is not a memory contract either: `phys_footprint`, mapped file pages, Metal buffers and the n-gram sidecar are not equivalent between the two implementations.
 
-## Decisão
+## Decision
 
-### 1. Metal direto em Rust
+### 1. Direct Metal in Rust
 
-O backend de produção é Rust + Metal (`objc2-metal`) com kernels MSL compilados no processo. Python/MLX permanece somente como oráculo e ferramenta de captura, nunca no caminho de serving.
+The production backend is Rust + Metal (`objc2-metal`) with MSL kernels compiled in-process. Python/MLX remains only as an oracle and capture tool, never in the serving path.
 
-O backend é selecionado por `LLMH_BACKEND=metal`; o servidor expõe a API OpenAI-compatible, SSE, thinking e tool-calls. `QWEN4_PACK`/`LLMH_PACK` devem apontar para o mesmo pack realinhado usado nos testes.
+The backend is selected by `LLMH_BACKEND=metal`; the server exposes the OpenAI-compatible API, SSE, thinking and tool-calls. `QWEN4_PACK`/`LLMH_PACK` must point to the same realigned pack used in the tests.
 
-### 2. Pack realinhado e no-copy
+### 2. Realigned, no-copy pack
 
-O pack operacional é `$HOME/.cache/llm-homelab/pack-aligned`:
+The operational pack is `$HOME/.cache/llm-homelab/pack-aligned`:
 
-- cada arquivo safetensors é reescrito com header válido preenchido por espaços;
-- a área de dados começa em múltiplo de 16 KiB;
-- cada tensor começa em offset absoluto múltiplo de 256 B;
-- os arquivos terminam em múltiplo de 16 KiB;
-- os hashes de conteúdo são preservados;
-- `ngram-table.safetensors` é CPU-only e pode permanecer como symlink.
+- each safetensors file is rewritten with a valid header padded with spaces;
+- the data area starts at a multiple of 16 KiB;
+- each tensor starts at an absolute offset that is a multiple of 256 B;
+- the files end at a multiple of 16 KiB;
+- the content hashes are preserved;
+- `ngram-table.safetensors` is CPU-only and may remain a symlink.
 
-Pesos quantizados são mapeados em buffers Metal sem cópia integral. Ativações e estados pertencem ao engine. É proibido materializar o lm_head ou qualquer shard em `f32`.
+Quantized weights are mapped into Metal buffers without a full copy. Activations and states belong to the engine. Materializing the lm_head or any shard in `f32` is forbidden.
 
-### 3. Contrato de dispatch e precisão
+### 3. Dispatch and precision contract
 
-A receita autoritativa é `docs/reference/mlx-0.32.2-quantized-dispatch.md`. O engine preserva:
+The authoritative recipe is `docs/reference/mlx-0.32.2-quantized-dispatch.md`. The engine preserves:
 
-- seleção `qmv_fast`/`qmv`/`qmv_wide`/`qmm` pela geometria real;
-- layout U32 + scales/biases BF16;
-- ordem de soma BF16 do MLX;
-- `#pragma METAL fp contract(off)` e funções `precise::` onde FMA ou `fast::exp` alterariam o resultado.
+- `qmv_fast`/`qmv`/`qmv_wide`/`qmm` selection by the real geometry;
+- U32 layout + BF16 scales/biases;
+- MLX BF16 summation order;
+- `#pragma METAL fp contract(off)` and `precise::` functions where FMA or `fast::exp` would change the result.
 
-A validação usa três tiers:
+Validation uses three tiers:
 
-- **T0**: bit-idêntico ao oráculo CPU `Bf16Emu`;
-- **T1**: no máximo 1 ULP BF16, `mismatch_frac` e `rel_l2` conforme o plano;
-- **T2**: estado recorrente em `f32`, com deriva limitada por passo e ao longo de 156 passos.
+- **T0**: bit-identical to the `Bf16Emu` CPU oracle;
+- **T1**: at most 1 BF16 ULP, `mismatch_frac` and `rel_l2` according to the plan;
+- **T2**: recurrent state in `f32`, with drift bounded per step and over 156 steps.
 
-O E2E exige P1, P2 nas 40 camadas e P3 nos pisos E1, greedy E1(b) e duas execuções bit-idênticas. Reduções não usam atomics.
+The E2E requires P1, P2 on all 40 layers and P3 at the E1 floors, greedy E1(b) and two bit-identical runs. Reductions do not use atomics.
 
-### 4. Pipeline e blocos da GPU
+### 4. GPU pipeline and blocks
 
-O engine Metal cobre:
+The Metal engine covers:
 
-- `qmv` q4/q8, `qmv_wide` e `qmm`/split-k;
-- router MoE, gather de experts e bloco MoE de decode;
-- elementwise, norms e embedding;
-- GDN (conv, recurrence, gates e norm);
+- `qmv` q4/q8, `qmv_wide` and `qmm`/split-k;
+- MoE router, expert gather and the decode MoE block;
+- elementwise, norms and embedding;
+- GDN (conv, recurrence, gates and norm);
 - PLE;
-- QSA (projeções, RoPE parcial, KV e SDPA);
-- hyper-connection, top mixer e lm_head;
-- fusões de decode e prefill em lote;
-- verify de largura `r` e rollback de checkpoints;
-- cabeça MTP e laço especulativo (ADR-005).
+- QSA (projections, partial RoPE, KV and SDPA);
+- hyper-connection, top mixer and lm_head;
+- decode fusions and batched prefill;
+- width-`r` verify and checkpoint rollback;
+- MTP head and speculative loop (ADR-005).
 
-### 5. Protocolo operacional
+### 5. Operational protocol
 
-Todo acesso concorrente a pack/GPU/MLX usa `lockf -k /tmp/llmh-pack.lock`. Testes Rust são executados em release. Medidas de desempenho são tomadas na alimentação AC, com máquina ociosa, cooldown e comparação no mesmo dia.
+All concurrent access to the pack/GPU/MLX uses `lockf -k /tmp/llmh-pack.lock`. Rust tests are run in release. Performance measurements are taken on AC power, with an idle machine, cooldown and same-day comparison.
 
-O ratchet é por máquina. Novos números de cada fatia vão para `docs/tasks/TASK-003-artifacts/ratchet_pending/`; o coordenador faz o merge após o PASS do juiz.
+The ratchet is per machine. New numbers from each slice go to `docs/tasks/TASK-003-artifacts/ratchet_pending/`; the coordinator merges them after the judge's PASS.
 
-### 6. Contexto da entrega V1
+### 6. V1 delivery context
 
-A entrega atual é **V1-decode**: o servidor rejeita prompt + geração acima de 2.048 tokens. TTFT 8K/32K e janela de 65.536 dependem da trilha T-IDX. O cap é documentado aqui e no relatório do gate; a exposição estruturada do cap pelo payload de `/health` é uma lacuna de interface a ser corrigida pelo responsável pelo servidor, fora da lista editável da V16a.
+The current delivery is **V1-decode**: the server rejects prompt + generation above 2,048 tokens. 8K/32K TTFT and the 65,536 window depend on the T-IDX track. The cap is documented here and in the gate report; structured exposure of the cap in the `/health` payload is an interface gap to be fixed by the server owner, outside the V16a editable list.
 
-## Consequências
+## Consequences
 
-### Positivas
+### Positive
 
-- O engine atinge o gate de throughput sem usar Python/MLX no serving.
-- Pesos não são copiados para a RAM e o startup é rápido.
-- A paridade é verificável contra um oráculo CPU independente.
-- O servidor mantém SSE, thinking e tool-calls sobre a mesma API.
+- The engine reaches the throughput gate without using Python/MLX in serving.
+- Weights are not copied into RAM and startup is fast.
+- Parity is verifiable against an independent CPU oracle.
+- The server keeps SSE, thinking and tool-calls over the same API.
 
-### Negativas e riscos
+### Negative and risks
 
-- Metal/MSL exige atenção explícita à ordem de soma, FMA e contratos de redução.
-- O cap de 2.048 tokens impede declarar contexto longo/65K.
-- A comparação de `phys_footprint` entre no-copy e MTPLX é apenas informativa: páginas mapeadas, buffers Metal e sidecar n-gram têm contabilidade diferente (risco R4 do plano).
-- Alterações no layout do pack invalidam offsets e exigem revalidação do manifesto.
+- Metal/MSL requires explicit attention to summation order, FMA and reduction contracts.
+- The 2,048-token cap prevents declaring long/65K context.
+- The `phys_footprint` comparison between no-copy and MTPLX is informative only: mapped pages, Metal buffers and the n-gram sidecar are accounted differently (risk R4 of the plan).
+- Changes to the pack layout invalidate offsets and require revalidating the manifest.
 
-## Alternativas consideradas
+## Alternatives considered
 
-- **MLX via `mlx-c`**: rejeitada para o hot path; o spike de `mlx-c` terminou em `SIGSEGV` e o Metal direto em Rust já atingiu 314,5 GB/s no chained GEMV.
-- **Servir pelo MTPLX/MLX**: não atende ao requisito de engine próprio e aumenta acoplamento/custo operacional.
-- **Copiar pesos para a RAM**: simples, mas viola o objetivo de memória/startup e não é necessário com o pack realinhado.
-- **Backend CPU como padrão V1**: mantido apenas como fallback explícito; não passa o gate de throughput.
+- **MLX via `mlx-c`**: rejected for the hot path; the `mlx-c` spike ended in `SIGSEGV` and direct Metal in Rust had already reached 314.5 GB/s on chained GEMV.
+- **Serve through MTPLX/MLX**: does not meet the own-engine requirement and increases coupling/operational cost.
+- **Copy weights into RAM**: simple, but violates the memory/startup goal and is not necessary with the realigned pack.
+- **CPU backend as the V1 default**: kept only as an explicit fallback; it does not pass the throughput gate.
 
-## Referências
+## References
 
-- `docs/reviews/2026-12-12-plano-v1-fatias.md` — convenções V e V16a.
-- `docs/reference/mlx-0.32.2-quantized-dispatch.md` — dispatch e aritmética.
-- `docs/tasks/_worker_reports/V0a.md` — realinhamento do pack.
-- `docs/tasks/_worker_reports/V9.md` — E2E Metal.
-- `docs/tasks/_worker_reports/V11b.md` — fusões e eficiência.
-- `docs/tasks/_worker_reports/V12.md` — prefill em lote.
+- `docs/reviews/2026-12-12-plano-v1-fatias.md` — V conventions and V16a.
+- `docs/reference/mlx-0.32.2-quantized-dispatch.md` — dispatch and arithmetic.
+- `docs/tasks/_worker_reports/V0a.md` — pack realignment.
+- `docs/tasks/_worker_reports/V9.md` — Metal E2E.
+- `docs/tasks/_worker_reports/V11b.md` — fusions and efficiency.
+- `docs/tasks/_worker_reports/V12.md` — batched prefill.
 - `docs/tasks/_worker_reports/V14.md` — verify/rollback.
-- `docs/tasks/_worker_reports/V15.md` — MTP integrado.
-- `docs/benchmarks/2026-12-xx-gate-v1.md` — evidência do gate V1.
+- `docs/tasks/_worker_reports/V15.md` — integrated MTP.
+- `docs/benchmarks/2026-12-xx-gate-v1.md` — V1 gate evidence.

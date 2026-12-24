@@ -1,7 +1,7 @@
 #!/bin/zsh
 # Coordenadora automática da V1 (pi + Ergo free via numes). Uma rodada a cada ~30 min, sessão nova por rodada.
 # Para parar: echo "$(date '+%m-%d %H:%M') COORD STOP" >> docs/tasks/_runner/status.txt
-ROOT=/Users/shibuka/Projetos/llm-homelab; R=$ROOT/docs/tasks/_runner; ST=$R/status.txt
+ROOT=~/Projetos/llm-homelab; R=$ROOT/docs/tasks/_runner; ST=$R/status.txt
 M=${COORD_MODEL:-numes/amazon/ergo-1.0:free}
 cd $ROOT
 while true; do
