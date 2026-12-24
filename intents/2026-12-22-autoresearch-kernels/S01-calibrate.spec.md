@@ -5,6 +5,7 @@ intent: LH-I003
 milestone: K1
 title: "Calibrate the autoresearch loop on the runner: A/A noise, clock per sample, rebuild and gate times, target list"
 state: approved
+exec: duet
 priority: 4
 depends_on: []
 needs_mac: true

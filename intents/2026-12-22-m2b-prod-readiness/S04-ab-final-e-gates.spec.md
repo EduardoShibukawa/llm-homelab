@@ -5,6 +5,7 @@ intent: LH-I001
 milestone: M2b
 title: "Real pi sessions: final A/B, the AGENTS.md gates and the decision"
 state: approved        # draft | questions | judging | aligned | approved | running | blocked | done | dropped
+exec: duet
 priority: 1
 depends_on: [LH-I001-S02, LH-I001-S03, LH-I001-S05]
 needs_mac: true

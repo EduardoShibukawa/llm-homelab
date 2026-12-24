@@ -5,6 +5,7 @@ intent: LH-I001
 milestone: M2b
 title: "One KV budget: on-demand paged KV and a preempt that requeues"
 state: approved        # draft | questions | judging | aligned | approved | running | blocked | done | dropped
+exec: duet
 priority: 1
 depends_on: [LH-I001-S01]
 needs_mac: true
