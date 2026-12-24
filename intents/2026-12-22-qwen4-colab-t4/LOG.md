@@ -67,3 +67,11 @@ benchmark JSON stays out of git.
 - Result: `--n-cpu-moe 2` (VRAM budget 14.64 GB), peak VRAM 14,893 MiB, host RAM 2,733 MiB. pp512 132.0, pp4096 143.5, tg128 28.4 tok/s (median of 3). MTP decode, 512-token prompts: 36.9 (code edit), 37.9 (prose). With the GPU expert cache (`--cpu-moe --moe-cache-mib 13128`): 38.9 (code edit), 42.8 (prose). PPL 7.515 ± 0.300 (same as run 1). MTP acceptance 81% (code edit), 74% (prose).
 - Why: 6 fewer MoE layers on the CPU doubled decode (13.7 to 28.4 tok/s): on 2 vCPUs every CPU layer costs. The expert cache matches the published High-RAM number (~42 tok/s) on the free box, because the cache holds the hot experts and the host only serves misses. Spreads stay above 5% on decode (13% tg128, 19–22% MTP code edit): single fast or slow repetitions, not a trend; the free runtime shares its host.
 - Decision: R2 = llama.cpp `v1.2.0`, UD-IQ2_M with the GPU expert cache: **38.9 / 42.8 tok/s MTP decode, 28.4 tok/s without MTP, 132 / 144 tok/s prefill, PPL 7.515**. G2 asks for a fourth repetition when the spread passes 5%: run 3 repeats the same setup with 4 repetitions, after the Strata run (one Colab job at a time).
+
+## 2026-12-24 — LH-I002-S01 — R1 Strata, measure attempt 2
+- Intent: measure the Compact pack with the tokenizer fix of attempt 1.
+- Change: `ref_strata.py` at `3f591c5` (run from `fb90a91`).
+- Run: [cuda (Colab T4) ref-strata (lh-i002-s01-strata2)](https://github.com/EduardoShibukawa/llm-homelab/actions/runs/51656147453); build 2,190 s.
+- Result: no numbers. The tokenizer loaded through the fallback (`transformers` refuses the checkpoint without running its remote code, which the job does not allow). 105 s into the 11.5 GB pack download, the Colab CLI stopped: "no message from the kernel for 30s", its default silence limit, so the job's result never came back.
+- Why: the job prints a heartbeat every 15 s, so the kernel itself went quiet for 30 s while the download saturated the 2 vCPUs and the disk; the CLI's limit, not the job, ended the run.
+- Decision: `run.sh` passes `--timeout 600` to `colab exec` for measurement jobs (`LLMH_COLAB_SILENCE_S`), and attempt 3 runs the same job.

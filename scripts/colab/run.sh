@@ -13,6 +13,8 @@
 #   LLMH_COLAB_GPU=T4      GPU pedida (padrão T4, a da conta grátis)
 #   LLMH_COLAB_CPU=1       roda também os testes de CPU do workspace
 #   LLMH_COLAB_AUTH=adc    usa as credenciais do gcloud (ADC) em vez do OAuth2 padrão do CLI
+#   LLMH_COLAB_SILENCE_S=600  measurement jobs: seconds `colab exec` waits for a silent kernel
+#                          (the CLI's default is 30 s; a 12 GB download on 2 vCPUs went past it)
 #   LLMH_COLAB_OUT=<dir>   onde gravar o relatório (padrão: $RUNNER_TEMP no CI,
 #                          senão ~/.cache/llm-homelab/colab-runs)
 #
@@ -86,7 +88,7 @@ if [ "$job" != tests ]; then
     colab_ new -s "$session" --gpu "$gpu" &&
       colab_ upload -s "$session" "$tmp/llmh_src.tgz" /content/llmh_src.tgz &&
       colab_ upload -s "$session" "$tmp/llmh_job.json" /content/llmh_job.json &&
-      colab_ exec -s "$session" -f scripts/colab/colab_job.py
+      colab_ exec -s "$session" --timeout "${LLMH_COLAB_SILENCE_S:-600}" -f scripts/colab/colab_job.py
     colab_ download -s "$session" /content/llmh_result.json "$result"
   } || status=$?
   # Uma linha de resultado em todo caminho de saída, mesmo sem o JSON do runtime.
