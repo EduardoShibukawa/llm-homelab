@@ -5,6 +5,7 @@ intent: LH-I002
 milestone: M1
 title: "Measure the free T4 and its ceiling, set the bar with Strata and llama.cpp, decide fit and architecture"
 state: approved        # draft | aligned | approved | running | blocked | done | dropped
+exec: duet
 priority: 2
 depends_on: []         # PR #10 (workflow `cuda (Colab T4)` and run.sh) merged 2026-12-22
 needs_mac: true        # Colab jobs are dispatched by the Mac runner; the Mac GPU is not used

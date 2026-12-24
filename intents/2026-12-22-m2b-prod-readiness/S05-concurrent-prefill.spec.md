@@ -5,6 +5,7 @@ intent: LH-I001
 milestone: M2b
 title: "Prefill throughput when several sessions start at once"
 state: approved        # draft | questions | judging | aligned | approved | running | blocked | done | dropped
+exec: claude
 priority: 1
 depends_on: [LH-I001-S01]
 needs_mac: true
