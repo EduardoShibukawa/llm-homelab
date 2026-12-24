@@ -4,7 +4,7 @@ id: LH-I004-S01
 intent: LH-I004
 milestone: M1
 title: "Autonomy rule, iteration report and its CI check"
-state: approved         # draft | questions | judging | aligned | approved | running | blocked | done | dropped
+state: done             # draft | questions | judging | aligned | approved | running | blocked | done | dropped
 exec: claude           # duet | claude | opencode | antigravity | any (who may run it)
 priority: 2
 depends_on: []
@@ -26,7 +26,7 @@ judge:
   at: 2026-12-24T22:20:05Z
   findings: https://github.com/EduardoShibukawa/llm-homelab/pull/59#issuecomment-8048033591
 owner_only: true       # changes the merge and approval rules and adds a workflow
-pr: null
+pr: https://github.com/EduardoShibukawa/llm-homelab/pull/60
 updated: 2026-12-24
 ---
 
@@ -94,20 +94,20 @@ Out:
 
 ## Done when
 
-- [ ] **AC-1** `docs/INTENT.md` has the "Autonomy" section and the CI definition of item 2.
-- [ ] **AC-2** `intents/README.md` says, under "What belongs to this repo", that `owner_only`
+- [x] **AC-1** `docs/INTENT.md` has the "Autonomy" section and the CI definition of item 2.
+- [x] **AC-2** `intents/README.md` says, under "What belongs to this repo", that `owner_only`
   here follows the "Autonomy" section.
-- [ ] **AC-3** The checker rejects a report with a missing field or section, a wrong `outcome`,
+- [x] **AC-3** The checker rejects a report with a missing field or section, a wrong `outcome`,
   an `Expected` section that does not match `expected_hash`, a home path or non-loopback IPv4,
   or `n` above 1 with no link to an earlier report.
-- [ ] **AC-4** The checker's `pr` mode fails a `bench` PR with no report, passes one with a valid
+- [x] **AC-4** The checker's `pr` mode fails a `bench` PR with no report, passes one with a valid
   report, and passes a PR created before the cutoff.
-- [ ] **AC-5** `find` returns a report only for the same scenario, commit and env.
-- [ ] **AC-6** The workflow runs the checker on every PR, including on `labeled`.
-- [ ] **BC-1** Against the real GitHub API, `check-run` accepts run 51106486871 with its label
+- [x] **AC-5** `find` returns a report only for the same scenario, commit and env.
+- [x] **AC-6** The workflow runs the checker on every PR, including on `labeled`.
+- [x] **BC-1** Against the real GitHub API, `check-run` accepts run 51106486871 with its label
   `s01-base-log3` and rejects it with any other label.
-- [ ] **AC-7** The format README says that a discarded change keeps its report (item 7).
-- [ ] **AC-8** For a run with no label input, `check-run` rejects a report whose "Expected"
+- [x] **AC-7** The format README says that a discarded change keeps its report (item 7).
+- [x] **AC-8** For a run with no label input, `check-run` rejects a report whose "Expected"
   section at the run's head commit differs from `expected_hash`.
 
 ## Verifier
