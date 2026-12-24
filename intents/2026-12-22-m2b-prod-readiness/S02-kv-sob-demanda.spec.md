@@ -4,7 +4,7 @@ id: LH-I001-S02
 intent: LH-I001
 milestone: M2b
 title: "One KV budget: on-demand paged KV and a preempt that requeues"
-state: judging        # draft | questions | judging | aligned | approved | running | blocked | done | dropped
+state: approved        # draft | questions | judging | aligned | approved | running | blocked | done | dropped
 exec: duet
 priority: 1
 depends_on: [LH-I001-S01]
@@ -12,19 +12,19 @@ needs_mac: true
 draft: S02-kv-sob-demanda.draft.md
 # Earlier approval (spec_hash f9b2ab4c48dd) fell: the verifier's log check was corrected.
 approval:
-  by: null
-  at: null
-  spec_hash: null
-  evidence: null
-  quote: null
+  by: owner
+  at: 2026-12-24T23:43:18Z
+  spec_hash: 4690deaac1b8561b162c007c36302c60c190bb5830cc0478b3ed52cfab7dbcf7
+  evidence: chat:cmsg_01UxSukBWj4nVfUtqr2oC2zEDUU1WMuJBrtUU7VUdf8ass
+  quote: "Ok"   # reply to "Aprova a S02 do M2b?" (cmsg_01UxSukBWj4nVfUtqr2oC2zE3xzr8CNymxPsKW8gESpXpX)
 judge:
-  verdict: null
-  family: null
-  model: null
-  rubric: null
-  spec_hash: null
-  at: null
-  findings: null
+  verdict: ready_with_caveats
+  family: openai
+  model: codex-cli
+  rubric: "RUBRIC v3 §C"
+  spec_hash: 4690deaac1b8561b162c007c36302c60c190bb5830cc0478b3ed52cfab7dbcf7
+  at: 2026-12-24T23:23:00Z
+  findings: https://github.com/EduardoShibukawa/llm-homelab/pull/61#issuecomment-8049848527
 owner_only: true   # its gates and benches run on the owner's Mac GPU runner
 pr: null
 updated: 2026-12-24
