@@ -4,7 +4,7 @@ title: "Free Colab T4: machine specs, ceiling, references and fit plan for Qwen4
 type: benchmark
 status: draft
 layer: "8. Benchmarks & Empirical Performance"
-updated: 2026-12-23
+updated: 2026-12-24
 ---
 
 # Free Colab T4 baseline (LH-I002-S01)
@@ -15,7 +15,7 @@ why is in [LOG.md](../../intents/2026-12-22-qwen4-colab-t4/LOG.md). Benchmark JS
 of git; each run prints it as the `LLMH_COLAB_RESULT` annotation of its job. Lines marked
 **model** come from `scripts/byte_budget.py`, not from a measurement.
 
-Status: machine specs and R2 run 1 measured; R1 (Strata) and R2 run 2 pending.
+Status: machine specs and R2 measured; R1 (Strata) and R2 run 3 (fourth repetition, G2) pending.
 
 ## 1. Machine specs (G1)
 
@@ -80,22 +80,26 @@ bandwidth (238 GB/s) and GEMM throughput (47.4 TFLOPS):
 
 ## 4. References
 
-### R2: llama.cpp (run 1)
+### R2: llama.cpp
 
-[Run 1](https://github.com/EduardoShibukawa/llm-homelab/actions/runs/51273076537), llama.cpp
-`v1.2.0` built for `sm_75`, FlashAttention on, q8_0 KV, engram on the CPU (mmap, lazy),
-median of 3 (tok/s):
+llama.cpp `v1.2.0` built for `sm_75`, FlashAttention on, q8_0 KV, engram on the CPU (mmap,
+lazy), MTP draft 2, greedy 256 tokens; median of 3 (tok/s).
 
-| Candidate | CPU MoE layers | pp512 | pp4096 | tg128 | MTP code edit | MTP prose | PPL | VRAM | RAM |
-|---|---|---|---|---|---|---|---|---|---|
-| UD-IQ2_M | 8 | 108.0 | 130.5 | 13.7 | 13.9 | 15.0 | 7.515 ± 0.300 | 12.7 GiB | 2.7 GiB |
-| UD-IQ3_XXS | 13 | 76.0 | 122.0 | 8.0 | 9.0 | 8.2 | 7.522 ± 0.304 | 12.9 GiB | 2.7 GiB |
+| Run | Candidate | Placement | pp512 | pp4096 | tg128 | MTP code edit | MTP prose | PPL | VRAM | RAM |
+|---|---|---|---|---|---|---|---|---|---|---|
+| [1](https://github.com/EduardoShibukawa/llm-homelab/actions/runs/51273076537) | UD-IQ3_XXS | 13 MoE layers on CPU | 76.0 | 122.0 | 8.0 | 9.0 | 8.2 | 7.522 ± 0.304 | 12.9 GiB | 2.7 GiB |
+| [1](https://github.com/EduardoShibukawa/llm-homelab/actions/runs/51273076537) | UD-IQ2_M | 8 MoE layers on CPU | 108.0 | 130.5 | 13.7 | 13.9 | 15.0 | 7.515 ± 0.300 | 12.7 GiB | 2.7 GiB |
+| [2](https://github.com/EduardoShibukawa/llm-homelab/actions/runs/51641247795) | UD-IQ2_M | 2 MoE layers on CPU | 132.0 | 143.5 | 28.4 | 36.9 | 37.9 | 7.515 ± 0.300 | 14.5 GiB | 2.7 GiB |
+| [2](https://github.com/EduardoShibukawa/llm-homelab/actions/runs/51641247795) | UD-IQ2_M | all experts on CPU + 12.8 GiB GPU expert cache | — | — | — | **38.9** | **42.8** | same file | 14.5 GiB | 2.7 GiB |
 
-Perplexity: `llama-perplexity`, first 16 chunks of 512 tokens of WikiText-2 raw test (zip
-sha256 `ef7edb566e3e2b2d31b29c1fdb0c89a4cc683597484c3dc2517919c615435a11`).
+Run 1's prompts were 1,038 and 1,370 tokens and its first repetition ran cold; run 2 cuts
+them to 512 tokens and drops one warm-up request. Perplexity: `llama-perplexity`, first 16
+chunks of 512 tokens of WikiText-2 raw test (zip sha256
+`ef7edb566e3e2b2d31b29c1fdb0c89a4cc683597484c3dc2517919c615435a11`).
 
-UD-IQ2_M leads; run 2 (filled VRAM, warm-up, 512-token prompts, GPU expert cache)
-decides the R2 numbers. See LOG.md for why run 1 is not yet the bar.
+**R2 = UD-IQ2_M with the GPU expert cache:** 38.9 / 42.8 tok/s MTP decode on the free T4,
+the same as the published High-RAM run (~42 tok/s), at about a quarter of the ceiling.
+Decode spreads in run 2 pass 5% (13–22%); run 3 repeats the setup with 4 repetitions (G2).
 
 ### R1: Strata
 
@@ -124,5 +128,6 @@ The engram stays on disk for all three: one row per token, and the disk does 56K
 Pending R1 and R2 run 2. Provisional reading: **F1 with ~2.5–3 bit experts** is the only
 option that keeps every expert byte on the 238 GB/s side; F2 cannot hold 3-bit experts in
 11.6 GB of host RAM, and every F3 miss crosses a 12.3 GB/s link, 19x slower than VRAM.
-llama.cpp run 1 confirms the cost of the host side: with 8 of 40 MoE layers on 2 vCPUs it
-decodes at 14 tok/s, a tenth of the ceiling.
+llama.cpp confirms the cost of the host side: 8 of 40 MoE layers on 2 vCPUs decode at 14 tok/s,
+2 layers at 28 tok/s, and its GPU expert cache (only misses go to the host) reaches 39–43 tok/s
+with MTP, a quarter of the ceiling.
