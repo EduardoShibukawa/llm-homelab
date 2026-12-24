@@ -5,7 +5,7 @@ intent: LH-I001
 milestone: M2b
 title: "Prefill throughput when several sessions start at once"
 state: judging        # draft | questions | judging | aligned | approved | running | blocked | done | dropped
-exec: claude
+exec: duet
 priority: 1
 depends_on: [LH-I001-S01]
 needs_mac: true
@@ -26,7 +26,7 @@ judge:
   at: null
   findings: null
 owner_only: true   # adds a runner workflow and edits another; runs on the owner's Mac
-pr: null
+pr: https://github.com/EduardoShibukawa/llm-homelab/pull/51
 updated: 2026-12-24
 ---
 

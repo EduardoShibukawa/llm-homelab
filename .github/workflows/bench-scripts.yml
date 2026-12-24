@@ -11,6 +11,8 @@ on:
       - "scripts/test_bench_ab.py"
       - "scripts/bench_report.py"
       - "scripts/test_bench_report.py"
+      - "scripts/ab_gate.py"
+      - "scripts/test_ab_gate.py"
       - ".github/scripts/machine_state.sh"
       - ".github/workflows/**"
       - ".github/models.yaml"
@@ -32,7 +34,7 @@ jobs:
         with:
           python-version: "3.13"
       - name: unittest
-        run: python3 -m unittest -v scripts/test_bench_ab.py scripts/test_bench_report.py
+        run: python3 -m unittest -v scripts/test_bench_ab.py scripts/test_bench_report.py scripts/test_ab_gate.py
 
   model-config:
     name: model config check (agent-harness AH-I007-S01)
