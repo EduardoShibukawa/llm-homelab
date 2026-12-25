@@ -28,6 +28,6 @@ why, decision) in the same commit.
 | 8 | Results doc `docs/benchmarks/2026-12-23-colab-t4-baseline.md`: machine specs, T4 ceiling (decode and prefill), R1, R2, fit table F1/F2/F3, per-session weight time, S02 recommendation and its rule | AC-7 | ~150 | cloud | 3, 6a, 6b, 7 |
 | 9 | ADR 007 `proposed`: options A/B/C, patterns with the problem and the second user each one serves, recommendation; contention map of every LH-I002 SPEC against the open M2b SPECs and PRs | AC-8 | ~120 | cloud | 8 |
 | 10 | CUDA spec §1 and §6 point to LH-I002 (owner said yes to INTENT question 6) | AC-10 | ~10 | cloud | — |
-| 11a | Close the SPEC: state `done`, the INTENT's SPEC table row | the INTENT row reads `done` and the SPEC's front matter agrees | ~10 | cloud | 1–10 |
-| 11b | The full Verifier run on the head, its output published as the PR's `Verification` artifact pinned to the SHA | AC-1 to AC-11 and BC-1, with the run ids from `LOG.md`; G4 | ~0 | cloud | 11a |
-| 11c | The PR body's Result and Decision name R1, R2 and the T4 ceiling, linked to the results doc | the PR body links the doc and states the three numbers | ~0 | cloud | 11b |
+| 11a | The full Verifier run on the head, its output published as the PR's `Verification` artifact pinned to the SHA | AC-1 to AC-11 and BC-1, with the run ids from `LOG.md`; G4 | ~0 | cloud | 1–10 |
+| 11b | The PR body's Result and Decision name R1, R2 and the T4 ceiling, linked to the results doc | the PR body links the doc and states the three numbers | ~0 | cloud | 11a |
+| 11c | Close the SPEC after the Verifier passed: state `done`, the INTENT's SPEC table row | the INTENT row reads `done` and the SPEC's front matter agrees | ~10 | cloud | 11a, 11b |

@@ -22,8 +22,8 @@ judge:
   family: openai
   model: local Codex CLI (Mac session; model not reported)
   rubric: "RUBRIC v3 §C"
-  spec_hash: 7a4578a094f91509e161c6dd21022a04aff1a74e01b302d40f4fe9c36a12c49c
-  at: 2026-12-25T03:17:00Z
+  spec_hash: 906f3e77bc2611d405db02e80dd26e0fcd9e412a9d12c4bada411e4ac38d3ef1
+  at: 2026-12-25T03:38:00Z
   findings: https://github.com/EduardoShibukawa/llm-homelab/pull/26
 owner_only: true   # changes a workflow; dispatched through the owner's Mac runner
 pr: https://github.com/EduardoShibukawa/llm-homelab/pull/26
@@ -129,14 +129,14 @@ on the Mac (S05).
 - [ ] **AC-1** The workflow offers `probe`, `ref-strata` and `ref-llamacpp` with their own timeouts, `run.sh` accepts them, `colab_job.py` maps each to its module and writes a failed result for an unknown job, `scripts/colab/README.md` lists the three jobs, and `bench scripts` runs both test files (tests `test_dispatches_to_the_job_module`, `test_unknown_or_missing_job_writes_a_failed_result`).
 - [ ] **AC-2** Machine specs (G1): two `probe` runs whose results are `ok` with an empty `missing` list, and the probe's parts are tested (tests `test_gpu_specs_parses_nvidia_smi`, `test_host_specs_reads_proc_files`, `test_disk_speed_small_file_is_cleaned_up`, `test_pick_shard_takes_smallest_over_1gb`, `test_weight_source_times_download_and_hf2pack`, `test_main_reports_missing_and_errors`).
 - [ ] **AC-3** The fixed prompts match their manifest's sha256 (test `test_manifest_matches_the_prompt_files`).
-- [ ] **AC-4** R1 (G2): the Strata measure run's result is `ok` with `measure.prefill` for 512 and 4096 tokens and `measure.decode` for the code-edit and prose prompts, each holding a `reps` list of at least 3 positive numbers; or it is not `ok` and carries a non-empty `error` and `stated_requirement`; either way the run has a `LOG.md` entry (tests `test_inspect_mode_returns_the_qwen4_setup_code_without_building`, `test_inspect_mode_dumps_the_engine_argument_code`, `test_inspect_mode_dumps_the_tier_conversion_code`, `test_inspect_mode_dumps_the_whole_main_install`, `test_build_picks_only_real_qwen4_targets`, `test_discover_mode_downloads_nothing`, `test_build_failure_keeps_the_output_tail`, `test_prepare_extracts_an_archive_pack`, `test_measure_mode_times_generate_runs`).
+- [ ] **AC-4** R1 (G2): the Strata measure run's result is `ok` and its `measure` holds a `reps` list of at least 3 positive numbers for prefill at 512 and 4096 tokens and for decode on the code-edit and prose prompts; an `mtp` block with the same two decode lists, or a non-empty `mtp_reason` when Strata exposes no MTP switch; a positive `ppl`, or a non-empty `ppl_reason` when it has no perplexity tool; and positive `peak_vram_mib` and `peak_host_ram_mib`. Or the result is not `ok` and carries a non-empty `error` and `stated_requirement`. Either way the run has a `LOG.md` entry (tests `test_inspect_mode_returns_the_qwen4_setup_code_without_building`, `test_inspect_mode_dumps_the_engine_argument_code`, `test_inspect_mode_dumps_the_tier_conversion_code`, `test_inspect_mode_dumps_the_whole_main_install`, `test_build_picks_only_real_qwen4_targets`, `test_discover_mode_downloads_nothing`, `test_build_failure_keeps_the_output_tail`, `test_prepare_extracts_an_archive_pack`, `test_measure_mode_times_generate_runs`).
 - [ ] **AC-5** R2 (G2): the llama.cpp run's result names `r2`, which is the `quant` of a candidate with `ok: true`; every candidate with `ok: true` has at least 3 positive bench samples for each of `pp512`, `pp4096` and `tg128`, at least 3 positive MTP repetitions for each of the two prompts, a positive perplexity and positive VRAM and host RAM peaks; every other candidate carries a non-empty `error` (tests `test_parsers`, `test_cpu_moe_layers_and_oom`, `test_mtp_decode_talks_to_a_loopback_server`, `test_main_dry_run_picks_r2_and_records_failures`).
 - [ ] **AC-6** Budget and fit (G3): `byte_budget.py` on the official `config.json` (`scripts/testdata/`) with the probe's VRAM prints a fit block with options F1, F2 and F3 (tests `test_parameter_breakdown_matches_the_published_size`, `test_ceilings_follow_the_measured_numbers`, `test_fit_options`, `test_cli_json_has_the_fit_block_only_when_asked`).
 - [ ] **AC-7** The results doc `docs/benchmarks/2026-12-23-colab-t4-baseline.md` has the sections machine specs, weight source, parameters and the T4 ceiling, R2, R1, fit options and the S02 recommendation, and every Actions link in it points to a run of this repository.
 - [ ] **AC-8** ADR 007 has status `proposed`, the three options A, B and C, a patterns section and the contention map with M2b, and `docs/README.md` indexes it.
 - [ ] **AC-9** `LOG.md` has an entry linking every `cuda (Colab T4)` run labelled `lh-i002-s01-*`.
 - [ ] **AC-10** Sections 1 and 6 of the CUDA spec each point to LH-I002.
-- [ ] **AC-11** G4: no readable `lh-i002-s01-*` Colab job log holds a private or tailnet IPv4 address, a home path or an e-mail address, and every run whose logs `LOG.md` records as deleted answers 404 for them.
+- [ ] **AC-11** G4: no readable `lh-i002-s01-*` Colab job log holds a private or tailnet IPv4 address, a home path or an e-mail address; a job log that cannot be read belongs to a run `LOG.md` records as "log deleted" or to a cancelled run; and for every run `LOG.md` records as "log deleted", each of its job logs answers HTTP 404.
 - [ ] **BC-1** The real runs: two `probe` runs whose `probe.gpu.name` names a Tesla T4, one `ref-llamacpp` run and one `ref-strata` measure run, each with a `LLMH_COLAB_RESULT` line and the same JSON as a job annotation (`##[notice]`).
 
 ## Verifier
@@ -168,14 +168,19 @@ want = {
 def flat(s):
     for t in s:
         yield from (flat(t) if isinstance(t, unittest.TestSuite) else [t])
+skipped = []
 for module, names in want.items():
     suite = unittest.defaultTestLoader.loadTestsFromName(module)
+    if any(isinstance(t, unittest.loader._FailedTest) for t in flat(suite)):
+        raise SystemExit(f"unittest: {module} did not import")
     ran = {t.id().rsplit(".", 1)[1] for t in flat(suite)}
     result = unittest.TextTestRunner(stream=io.StringIO()).run(suite)
     bad = {t.id().rsplit(".", 1)[1] for t, _ in result.failures + result.errors + result.skipped}
     missing = [n for n in names if n not in ran]
     assert result.testsRun > 0 and not missing, (module, "missing", missing)
-    assert result.wasSuccessful() and not result.skipped and not (bad & set(names)), (module, sorted(bad))
+    skipped += [t.id() for t, _ in result.skipped]
+    assert result.wasSuccessful() and not (bad & set(names)), (module, sorted(bad))
+assert not skipped, ("skipped tests in the suite", skipped)
 PY
 
 # AC-1: workflow choices and timeouts, run.sh case, README, CI runs both test files
@@ -207,7 +212,8 @@ PY
 for run in "$PROBE1" "$PROBE2" "$STRATA" "$LLAMA"; do
   job=$(gh api "$R/actions/runs/$run/jobs" --jq '.jobs[0].id')
   gh api "$R/actions/jobs/$job/logs" > "$T/$run.log"
-  grep -m1 "LLMH_COLAB_RESULT {" "$T/$run.log" | sed 's/.*LLMH_COLAB_RESULT //' > "$T/$run.json"
+  grep -m1 "LLMH_COLAB_RESULT {" "$T/$run.log" | sed 's/.*LLMH_COLAB_RESULT //' > "$T/$run.json" || true
+  python3 -c "import json,sys; json.load(open(sys.argv[1]))" "$T/$run.json" 2>/dev/null || { echo "BC-1: run $run has no readable result line"; exit 1; }
   grep -m1 "LLMH_COLAB_RESULT {" "$T/$run.log" | sed 's/.*LLMH_COLAB_RESULT //' > "$T/$run.line"
   grep -m1 "##\[notice\]{" "$T/$run.log" | sed 's/.*##\[notice\]//' > "$T/$run.notice"
 done
@@ -229,10 +235,20 @@ for k in ("PROBE1", "PROBE2"):  # AC-2, BC-1
     p = res[k]
     assert p["ok"] is True and p["missing"] == [] and "T4" in p["probe"]["gpu"]["name"], f"AC-2 {k}"
 st = res["STRATA"]  # AC-4
+assert st.get("mode") == "measure", "BC-1 Strata measure run"
+def reps_ok(c):
+    return isinstance(c, list) and len(c) >= 3 and all(num(v) for v in c)
 if st.get("ok") is True:
     m = st["measure"]
-    cells = [m["prefill"][n]["reps"] for n in ("512", "4096")] + [m["decode"][p]["reps"] for p in ("code_edit_512", "prose_512")]
-    assert all(len(c) >= 3 and all(num(v) for v in c) for c in cells), "AC-4 reps"
+    prompts = ("code_edit_512", "prose_512")
+    cells = [m["prefill"][n]["reps"] for n in ("512", "4096")] + [m["decode"][p]["reps"] for p in prompts]
+    assert all(reps_ok(c) for c in cells), "AC-4 prefill and decode reps"
+    if m.get("mtp") is not None:
+        assert all(reps_ok(m["mtp"][p]["reps"]) for p in prompts), "AC-4 MTP reps"
+    else:
+        assert isinstance(m.get("mtp_reason"), str) and m["mtp_reason"], "AC-4 MTP reason"
+    assert num(m.get("ppl")) or (isinstance(m.get("ppl_reason"), str) and m["ppl_reason"]), "AC-4 perplexity"
+    assert num(m.get("peak_vram_mib")) and num(m.get("peak_host_ram_mib")), "AC-4 peaks"
 else:
     assert isinstance(st.get("error"), str) and st["error"] and isinstance(st.get("stated_requirement"), str) and st["stated_requirement"], "AC-4 failure record"
 assert f"actions/runs/{env['STRATA']}" in open(env["LOG"]).read(), "AC-4 LOG entry"
@@ -282,7 +298,10 @@ PY
 PRIVATE_IP='(^|[^0-9.])(10\.[0-9]{1,3}|192\.168|172\.(1[6-9]|2[0-9]|3[01])|100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7]))\.[0-9]{1,3}\.[0-9]{1,3}([^0-9.]|$)'
 deleted=$(grep -A6 "log deleted" "$LOG" | grep -oE "actions/runs/[0-9]+" | grep -oE "[0-9]+$" | sort -u)
 for run in $deleted; do
-  ! gh api "$R/actions/runs/$run/logs" > /dev/null 2>&1 || { echo "AC-11: run $run's logs are back"; exit 1; }
+  for job in $(gh api "$R/actions/runs/$run/jobs" --jq '.jobs[].id'); do
+    if gh api "$R/actions/jobs/$job/logs" > /dev/null 2> "$T/err"; then echo "AC-11: job $job's log is back"; exit 1; fi
+    grep -q "HTTP 404" "$T/err" || { echo "AC-11: job $job's log did not answer 404"; cat "$T/err"; exit 1; }
+  done
 done
 for run in $runs; do
   job=$(gh api "$R/actions/runs/$run/jobs" --jq '.jobs[0].id')
@@ -305,13 +324,10 @@ done
 
 ## Decision (A/B)
 
-No A/B here. R1 and R2 become the bar for every speed SPEC of LH-I002 (S07, S08), and the
-T4 ceiling the end point. The iteration rule for those SPECs, from the owner: one hypothesis per iteration behind an
-`LLMH_*` flag; A (previous best) and B alternated 3 times in the same Colab session, because
-different sessions can land on different hosts; median per side; promote only with a gain
-and no regression past the SPEC's limit; intent, result and why in `LOG.md` and in the PR.
-The architecture option (A, B or C in ADR 007) is the owner's choice at the review of this PR
-(question 3); until then the ADR stays `proposed`.
+No A/B here. R1 and R2 become the bar for the speed SPECs of LH-I002 (S07, S08) and the T4
+ceiling their end point (AC-7); the iteration rule for those SPECs is the INTENT's. The
+architecture option (A, B or C in ADR 007) is the owner's choice at the review of this PR
+(question 3); until then the ADR stays `proposed` (AC-8).
 
 ## Dependencies and order
 
@@ -336,7 +352,7 @@ Touch files:
 - `.github/workflows/bench-scripts.yml` (AC-1: CI runs both test files)
 - `scripts/colab/run.sh` (AC-1, AC-11: the result line, the annotation and the scrub)
 - `scripts/colab/README.md` (AC-1)
-- `scripts/colab/common.py` (AC-1 to AC-5: shared by the jobs)
+- `scripts/colab/common.py` (`result_line` AC-1 and BC-1; `missing_fields` AC-2; `run`, `Heartbeat`, `rust_env` and `install_rust` AC-4 and AC-5, proven by the real runs that use them)
 - `scripts/colab/colab_job.py` (AC-1)
 - `scripts/colab/probe.py` (AC-2)
 - `scripts/colab/ref_strata.py` (AC-4)
@@ -356,7 +372,7 @@ Touch files:
 
 | Risk | Limit |
 |---|---|
-| The free tier gives no T4 at that moment | the job fails fast on `nvidia-smi`; retry later; no retry loop |
+| The free tier gives no T4 at that moment | the job fails fast on `nvidia-smi`; at most 2 retries a day, an hour apart, each counting against the 4 sessions; after 2 days with no T4 the SPEC goes `blocked` and the owner hears it with the runs' links |
 | Usage limits | at most 4 Colab sessions a day; a quota error stops for the day (INTENT question 7) |
 | A candidate does not fit (RAM or disk) | that is a result: recorded, the other candidate kept |
 | A long silent step trips the Colab CLI's silence limit | the job prints a heartbeat every 15 s and `run.sh` passes `--timeout 600` |
@@ -368,8 +384,13 @@ Rollback: the workflow change is one input with `tests` as default; the scripts 
 
 ## Questions for the owner
 
+The INTENT's questions 2 (quality bar) and 3 (speed bar) are answered in the INTENT's table and bind S05 and S07, not this SPEC; the INTENT's other questions that bind this SPEC are rows 1, 4, 5 and 6 below.
+
 | # | Question | Options | Recommendation | Answer | Evidence | Incorporated in |
 |---|---|---|---|---|---|---|
 | 1 | INTENT question 6: this INTENT replaces the CUDA spec's "does not fit the free T4" and the ≥ 24 GB plan for C5/C6. OK? | (a) yes; (b) no | (a) | (a), yes (owner, 2026-12-22), with "Ok para tudo" for every open question of this INTENT | chat:cmsg_01UxSukBWj4nVfUtqr2oC2zEQ92mcGpnDp6PbEkCxHS3ZP, "Ok para tudo" | Scope 9, AC-10 |
 | 2 | OK to build Strata and llama.cpp and download Strata's Compact pack (11.5 GB) and the public Unsloth GGUFs (about 27–29 GB each) inside Colab for the references? | (a) yes; (b) no | (a) | (a), yes (owner, 2026-12-22) | chat:cmsg_01UxSukBWj4nVfUtqr2oC2zEQ92mcGpnDp6PbEkCxHS3ZP, "Ok para tudo" | Scope 4 and 5 |
 | 3 | ADR 007: when do you pick A, B or C? | (a) at the review of this PR, with the ADR `proposed` until then; (b) now, before the measurements | (a): the measurements decide how much offload matters; my starting view is C | (a), at the PR review (owner, 2026-12-22, approving S01 as written) | chat:cmsg_01UxSukBWj4nVfUtqr2oC2zEQWPMjGLgtxmPqheANUXydb, "Sim, vale para as duas" | Scope 7, Decision (A/B), AC-8 |
+| 4 | INTENT question 1: where do the weights come from in each Colab session? | (a) the official checkpoint converted with `hf2pack` in the session; (b) a pack kept in a Hugging Face repo; (c) Google Drive | (a) | (a), as on the Mac (owner, 2026-12-22) | chat:cmsg_01UxSukBWj4nVfUtqr2oC2zEADMGVUTKrNhXJvfHZj5y5E, "Igual fizemos no mac ueh" | Scope 3, AC-2 |
+| 5 | INTENT question 5: priority 2, in parallel with M2b? | (a) yes; (b) after M2b | (a) | (a), parallel (owner, 2026-12-22) | chat:cmsg_01UxSukBWj4nVfUtqr2oC2zEADMGVUTKrNhXJvfHZj5y5E, "Paralelo ok." | Dependencies and order |
+| 6 | INTENT questions 4 and 7: text only, batch 1, up to 32K; one session per iteration, at most 4 a day, stop on a quota error? | (a) yes; (b) other limits | (a) | (a), yes (owner, 2026-12-22) | chat:cmsg_01UxSukBWj4nVfUtqr2oC2zEQ92mcGpnDp6PbEkCxHS3ZP, "Ok para tudo" | Risks and rollback |
