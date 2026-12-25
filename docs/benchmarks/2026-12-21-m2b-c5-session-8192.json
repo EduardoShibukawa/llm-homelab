@@ -5,7 +5,7 @@
     "host": "127.0.0.1",
     "port": 8011,
     "model": "qwen4_moe",
-    "model_path": "/Users/shibuka/.cache/llm-homelab/qwen4-hf-q4pack",
+    "model_path": "$HOME/.cache/llm-homelab/qwen4-hf-q4pack",
     "lock": "/tmp/llmh-pack.lock",
     "env": [],
     "no_start": false,

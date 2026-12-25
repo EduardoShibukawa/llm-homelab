@@ -3,7 +3,7 @@
   "metric_policy": "mean KL(oracle||candidate) and top-1 over all positions",
   "num_layers": 40,
   "oracle": "independent sequential f64 forward",
-  "pack": "/Users/shibuka/.cache/llm-homelab/pack-aligned",
+  "pack": "$HOME/.cache/llm-homelab/pack-aligned",
   "pass": true,
   "prompts": {
     "P1": {
@@ -76,7 +76,7 @@
         "top1_accuracy_vs_oracle": 1.0,
         "top1_matches": 1
       },
-      "oracle_logits": "/Users/shibuka/.cache/llm-homelab/oracle64/P1_logits.npy",
+      "oracle_logits": "$HOME/.cache/llm-homelab/oracle64/P1_logits.npy",
       "oracle_seconds": 0.438776958,
       "tokens": 1
     },
@@ -744,7 +744,7 @@
         "top1_accuracy_vs_oracle": 1.0,
         "top1_matches": 23
       },
-      "oracle_logits": "/Users/shibuka/.cache/llm-homelab/oracle64/P2_logits.npy",
+      "oracle_logits": "$HOME/.cache/llm-homelab/oracle64/P2_logits.npy",
       "oracle_seconds": 9.286369834,
       "tokens": 23
     },
@@ -5003,7 +5003,7 @@
         "top1_accuracy_vs_oracle": 0.8974358974358975,
         "top1_matches": 140
       },
-      "oracle_logits": "/Users/shibuka/.cache/llm-homelab/oracle64/P3_logits.npy",
+      "oracle_logits": "$HOME/.cache/llm-homelab/oracle64/P3_logits.npy",
       "oracle_seconds": 63.283132792,
       "tokens": 156
     }
