@@ -46,7 +46,7 @@ class Qwen4Engine {
   // Batched forward (GPU path, 1..4 tokens): returns logits per token (all_logits)
   // or only the last token's logits in out.back().
   std::vector<std::vector<float>> forward_tokens(const std::vector<uint32_t>& tokens, int pos,
-                                                 bool all_logits);
+                                                 bool all_logits, bool compute_logits = true);
   // Speculative greedy decode (GPU path): prefill prompt and then run verify
   // rounds with MTP drafts up to `depth` (1..4).
   bool spec_prefill(const std::vector<uint32_t>& prompt);
@@ -64,7 +64,8 @@ class Qwen4Engine {
   int slot_position(int slot) const;
   void slot_reset(int slot);
   void release_idle_slots();
-  std::vector<float> slot_prefill(int slot, const std::vector<uint32_t>& tokens);
+  std::vector<float> slot_prefill(int slot, const std::vector<uint32_t>& tokens,
+                                  bool need_logits = true, bool* ok_out = nullptr);
   std::vector<std::vector<float>> slot_step(const std::vector<int>& slots,
                                             const std::vector<uint32_t>& tokens);
   // Multimodal prefill: 3D interleaved mRoPE positions + optional per-token embedding overrides.
@@ -76,7 +77,8 @@ class Qwen4Engine {
                                         int kv_pos);
   std::vector<float> slot_prefill_multimodal(int slot, const std::vector<uint32_t>& tokens,
                                              const std::vector<std::array<int, 3>>& pos3d,
-                                             const std::vector<const float*>& embed_overrides);
+                                             const std::vector<const float*>& embed_overrides,
+                                             bool need_logits = true, bool* ok_out = nullptr);
 
   const std::vector<float>& logits() const;
   int vocab_size() const;

@@ -42,6 +42,21 @@ static inline uint32_t rd32(device const uint32_t* buf, uint64_t i, uint64_t n) 
   return i < n ? buf[i] : 0u;
 }
 
+static inline uint32_t ld_u32_sh(device const uint32_t* buf, uint64_t i, uint32_t sh, uint64_t n) {
+  uint32_t lo = rd32(buf, i, n);
+  if (sh == 0u) return lo;
+  uint32_t hi = rd32(buf, i + 1ULL, n);
+  return (lo >> sh) | (hi << (32u - sh));
+}
+
+static inline ushort ld_bf16(device const uint32_t* buf, uint64_t base, int shift0, int g,
+                             uint64_t n) {
+  uint32_t bit = (uint32_t)shift0 + (uint32_t)g * 16u;
+  uint64_t idx = base + (uint64_t)(bit >> 5);
+  uint32_t sh = bit & 31u;
+  return (ushort)(ld_u32_sh(buf, idx, sh, n) & 0xffffu);
+}
+
 static inline float affine_dot_row(device const uint32_t* wbuf, device const uint32_t* sbuf,
                                    device const uint32_t* bbuf, AffineParams P,
                                    uint64_t row_idx, device const float* x) {
@@ -417,24 +432,117 @@ static inline float affine_lane_spec(device const uint32_t* wbuf,
     uint32_t p0 = (uint32_t)P.w_bitsh + (uint32_t)c0 * (uint32_t)BITS;
     uint32_t wi = p0 >> 5;
     uint32_t sh = p0 & 31u;
-    uint64_t buf = (uint64_t)rd32(wbuf, wbase + (uint64_t)wi, P.w_len) >> sh;
-    int have = 32 - (int)sh;
-    uint32_t nwi = wi + 1u;
     float s = 0.0f;
     float xs = 0.0f;
-    int c = c0;
-    for (int i = 0; i < chunk; ++i, ++c) {
-      if (have < BITS) {
-        buf |= (uint64_t)rd32(wbuf, wbase + (uint64_t)nwi, P.w_len) << have;
-        ++nwi;
-        have += 32;
+    if (BITS == 8 && (chunk & 3) == 0 && (sh & 7u) == 0u) {
+      uint64_t widx = wbase + (uint64_t)wi;
+      const uint32_t nw = (uint32_t)(chunk >> 2);
+      const bool fast = (widx + (uint64_t)nw < P.w_len);
+      if (fast && sh == 0u) {
+        for (int i = 0; i < chunk; i += 4, ++widx) {
+          uint32_t w = wbuf[widx];
+          float4 xv = *((device const float4*)(x + c0 + i));
+          float4 qv = float4((float)(w & 0xffu), (float)((w >> 8) & 0xffu),
+                             (float)((w >> 16) & 0xffu), (float)(w >> 24));
+          s += dot(xv, qv);
+          xs += xv.x + xv.y + xv.z + xv.w;
+        }
+      } else if (fast) {
+        uint32_t prev = wbuf[widx];
+        uint32_t rsh = 32u - sh;
+        for (int i = 0; i < chunk; i += 4, ++widx) {
+          uint32_t nxt = wbuf[widx + 1ULL];
+          uint32_t w = (prev >> sh) | (nxt << rsh);
+          prev = nxt;
+          float4 xv = *((device const float4*)(x + c0 + i));
+          float4 qv = float4((float)(w & 0xffu), (float)((w >> 8) & 0xffu),
+                             (float)((w >> 16) & 0xffu), (float)(w >> 24));
+          s += dot(xv, qv);
+          xs += xv.x + xv.y + xv.z + xv.w;
+        }
+      } else {
+        for (int i = 0; i < chunk; i += 4, ++widx) {
+          uint32_t w = ld_u32_sh(wbuf, widx, sh, P.w_len);
+          float4 xv = *((device const float4*)(x + c0 + i));
+          float4 qv = float4((float)(w & 0xffu), (float)((w >> 8) & 0xffu),
+                             (float)((w >> 16) & 0xffu), (float)(w >> 24));
+          s += dot(xv, qv);
+          xs += xv.x + xv.y + xv.z + xv.w;
+        }
       }
-      uint32_t q = (uint32_t)(buf & (uint64_t)((1u << BITS) - 1u));
-      buf >>= BITS;
-      have -= BITS;
-      float xv = x[c];
-      s += xv * (float)q;
-      xs += xv;
+    } else if (BITS == 4 && (chunk & 7) == 0 && (sh & 3u) == 0u) {
+      uint64_t widx = wbase + (uint64_t)wi;
+      const uint32_t nw = (uint32_t)(chunk >> 3);
+      const bool fast = (widx + (uint64_t)nw < P.w_len);
+      if (fast && sh == 0u) {
+        for (int i = 0; i < chunk; i += 8, ++widx) {
+          uint32_t w = wbuf[widx];
+          float4 xv0 = *((device const float4*)(x + c0 + i));
+          float4 xv1 = *((device const float4*)(x + c0 + i + 4));
+          float4 qv0 = float4((float)(w & 0xfu), (float)((w >> 4) & 0xfu),
+                              (float)((w >> 8) & 0xfu), (float)((w >> 12) & 0xfu));
+          float4 qv1 = float4((float)((w >> 16) & 0xfu), (float)((w >> 20) & 0xfu),
+                              (float)((w >> 24) & 0xfu), (float)(w >> 28));
+          s += dot(xv0, qv0) + dot(xv1, qv1);
+          xs += (xv0.x + xv0.y + xv0.z + xv0.w) + (xv1.x + xv1.y + xv1.z + xv1.w);
+        }
+      } else if (fast) {
+        uint32_t prev = wbuf[widx];
+        uint32_t rsh = 32u - sh;
+        for (int i = 0; i < chunk; i += 8, ++widx) {
+          uint32_t nxt = wbuf[widx + 1ULL];
+          uint32_t w = (prev >> sh) | (nxt << rsh);
+          prev = nxt;
+          float4 xv0 = *((device const float4*)(x + c0 + i));
+          float4 xv1 = *((device const float4*)(x + c0 + i + 4));
+          float4 qv0 = float4((float)(w & 0xfu), (float)((w >> 4) & 0xfu),
+                              (float)((w >> 8) & 0xfu), (float)((w >> 12) & 0xfu));
+          float4 qv1 = float4((float)((w >> 16) & 0xfu), (float)((w >> 20) & 0xfu),
+                              (float)((w >> 24) & 0xfu), (float)(w >> 28));
+          s += dot(xv0, qv0) + dot(xv1, qv1);
+          xs += (xv0.x + xv0.y + xv0.z + xv0.w) + (xv1.x + xv1.y + xv1.z + xv1.w);
+        }
+      } else {
+        for (int i = 0; i < chunk; i += 8, ++widx) {
+          uint32_t w = ld_u32_sh(wbuf, widx, sh, P.w_len);
+          float4 xv0 = *((device const float4*)(x + c0 + i));
+          float4 xv1 = *((device const float4*)(x + c0 + i + 4));
+          float4 qv0 = float4((float)(w & 0xfu), (float)((w >> 4) & 0xfu),
+                              (float)((w >> 8) & 0xfu), (float)((w >> 12) & 0xfu));
+          float4 qv1 = float4((float)((w >> 16) & 0xfu), (float)((w >> 20) & 0xfu),
+                              (float)((w >> 24) & 0xfu), (float)(w >> 28));
+          s += dot(xv0, qv0) + dot(xv1, qv1);
+          xs += (xv0.x + xv0.y + xv0.z + xv0.w) + (xv1.x + xv1.y + xv1.z + xv1.w);
+        }
+      }
+    } else if (BITS == 6 && (chunk & 3) == 0 && (sh & 7u) == 0u) {
+      for (int i = 0; i < chunk; i += 4) {
+        uint32_t pi = p0 + (uint32_t)i * 6u;
+        uint32_t w = ld_u32_sh(wbuf, wbase + (uint64_t)(pi >> 5), pi & 31u, P.w_len);
+        float4 xv = *((device const float4*)(x + c0 + i));
+        float4 qv = float4((float)(w & 0x3fu), (float)((w >> 6) & 0x3fu),
+                           (float)((w >> 12) & 0x3fu), (float)((w >> 18) & 0x3fu));
+        s += dot(xv, qv);
+        xs += xv.x + xv.y + xv.z + xv.w;
+      }
+    } else {
+      uint64_t buf = (uint64_t)rd32(wbuf, wbase + (uint64_t)wi, P.w_len) >> sh;
+      int have = 32 - (int)sh;
+      uint32_t nwi = wi + 1u;
+      int c = c0;
+      for (int i = 0; i < chunk; ++i, ++c) {
+        if (have < BITS) {
+          buf |= (uint64_t)rd32(wbuf, wbase + (uint64_t)nwi, P.w_len) << have;
+          ++nwi;
+          have += 32;
+        }
+        uint32_t q = (uint32_t)(buf & (uint64_t)((1u << BITS) - 1u));
+        buf >>= BITS;
+        have -= BITS;
+        float xv = x[c];
+        s += xv * (float)q;
+        xs += xv;
+      }
     }
     if (lpg > 1) {
       for (int off = 1; off < lpg; off <<= 1) {
@@ -1116,15 +1224,18 @@ kernel void gdn_step(device const float* q [[buffer(0)]],
                      device float* state [[buffer(5)]],
                      device float* y [[buffer(6)]],
                      constant int* prm [[buffer(7)]],
-                     uint gid [[thread_position_in_grid]]) {
+                     uint tg [[threadgroup_position_in_grid]],
+                     uint sgid [[simdgroup_index_in_threadgroup]],
+                     uint lane [[thread_index_in_simdgroup]]) {
   int nk = prm[0];
   int nv = prm[1];
   int dk = prm[2];
   int dv = prm[3];
   int v_off = prm[4];
-  if ((int)gid >= nv * dv) return;
-  int hv = (int)gid / dv;
-  int dvv = (int)gid - hv * dv;
+  int row_id = (int)tg * 4 + (int)sgid;
+  if (row_id >= nv * dv) return;
+  int hv = row_id / dv;
+  int dvv = row_id - hv * dv;
   int repeat = nv / nk;
   int kh = hv / repeat;
   device float* row = state + ((uint64_t)hv * dv + dvv) * dk;
@@ -1132,18 +1243,37 @@ kernel void gdn_step(device const float* q [[buffer(0)]],
   const device float* qp = q + kh * dk;
   float gs = g[hv];
   float bt = beta[hv];
+  float vval = conv_out[v_off + hv * dv + dvv];
+  if (dk == 128) {
+    device float4* row4 = (device float4*)row;
+    const device float4* kp4 = (const device float4*)kp;
+    const device float4* qp4 = (const device float4*)qp;
+    float4 r = row4[lane] * gs;
+    float4 k4 = kp4[lane];
+    float kv = simd_sum(dot(r, k4));
+    float delta = (vval - kv) * bt;
+    r += k4 * delta;
+    row4[lane] = r;
+    float yy = simd_sum(dot(r, qp4[lane]));
+    if (lane == 0) y[row_id] = yy;
+    return;
+  }
   float kv = 0.0f;
-  for (int i = 0; i < dk; ++i) {
-    row[i] *= gs;
-    kv += row[i] * kp[i];
+  for (int i = (int)lane; i < dk; i += 32) {
+    float r = row[i] * gs;
+    row[i] = r;
+    kv += r * kp[i];
   }
-  float delta = (conv_out[v_off + hv * dv + dvv] - kv) * bt;
+  kv = simd_sum(kv);
+  float delta = (vval - kv) * bt;
   float yy = 0.0f;
-  for (int i = 0; i < dk; ++i) {
-    row[i] += kp[i] * delta;
-    yy += row[i] * qp[i];
+  for (int i = (int)lane; i < dk; i += 32) {
+    float r = row[i] + kp[i] * delta;
+    row[i] = r;
+    yy += r * qp[i];
   }
-  y[hv * dv + dvv] = yy;
+  yy = simd_sum(yy);
+  if (lane == 0) y[row_id] = yy;
 }
 
 kernel void gdn_out_norm(device const float* y [[buffer(0)]],
@@ -1222,30 +1352,81 @@ static inline void affine_lane_spec_batch8(device const uint32_t* wbuf,
     uint32_t p0 = (uint32_t)P.w_bitsh + (uint32_t)c0 * (uint32_t)BITS;
     uint32_t wi = p0 >> 5;
     uint32_t sh = p0 & 31u;
-    uint64_t buf = (uint64_t)rd32(wbuf, wbase + (uint64_t)wi, P.w_len) >> sh;
-    int have = 32 - (int)sh;
-    uint32_t nwi = wi + 1u;
     float s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0;
     float xs0 = 0, xs1 = 0, xs2 = 0, xs3 = 0, xs4 = 0, xs5 = 0, xs6 = 0, xs7 = 0;
-    int c = c0;
-    for (int i = 0; i < chunk; ++i, ++c) {
-      if (have < BITS) {
-        buf |= (uint64_t)rd32(wbuf, wbase + (uint64_t)nwi, P.w_len) << have;
-        ++nwi;
-        have += 32;
+    if (BITS == 8 && (chunk & 3) == 0 && (sh & 7u) == 0u) {
+      uint64_t widx = wbase + (uint64_t)wi;
+      for (int i = 0; i < chunk; i += 4, ++widx) {
+        uint32_t w = ld_u32_sh(wbuf, widx, sh, P.w_len);
+        float4 qv = float4((float)(w & 0xffu), (float)((w >> 8) & 0xffu),
+                           (float)((w >> 16) & 0xffu), (float)(w >> 24));
+        int ci = c0 + i;
+        #define ACC8_PG_B8(K) { \
+          float4 v = *((device const float4*)(x##K + ci)); \
+          s##K += dot(v, qv); xs##K += v.x+v.y+v.z+v.w; \
+        }
+        ACC8_PG_B8(0) ACC8_PG_B8(1) ACC8_PG_B8(2) ACC8_PG_B8(3)
+        ACC8_PG_B8(4) ACC8_PG_B8(5) ACC8_PG_B8(6) ACC8_PG_B8(7)
+        #undef ACC8_PG_B8
       }
-      uint32_t q = (uint32_t)(buf & (uint64_t)((1u << BITS) - 1u));
-      buf >>= BITS;
-      have -= BITS;
-      float qf = (float)q;
-      float v0 = x0[c]; s0 += v0 * qf; xs0 += v0;
-      float v1 = x1[c]; s1 += v1 * qf; xs1 += v1;
-      float v2 = x2[c]; s2 += v2 * qf; xs2 += v2;
-      float v3 = x3[c]; s3 += v3 * qf; xs3 += v3;
-      float v4 = x4[c]; s4 += v4 * qf; xs4 += v4;
-      float v5 = x5[c]; s5 += v5 * qf; xs5 += v5;
-      float v6 = x6[c]; s6 += v6 * qf; xs6 += v6;
-      float v7 = x7[c]; s7 += v7 * qf; xs7 += v7;
+    } else if (BITS == 4 && (chunk & 7) == 0 && (sh & 3u) == 0u) {
+      uint64_t widx = wbase + (uint64_t)wi;
+      for (int i = 0; i < chunk; i += 8, ++widx) {
+        uint32_t w = ld_u32_sh(wbuf, widx, sh, P.w_len);
+        float4 q0 = float4((float)(w & 0xfu), (float)((w >> 4) & 0xfu),
+                           (float)((w >> 8) & 0xfu), (float)((w >> 12) & 0xfu));
+        float4 q1 = float4((float)((w >> 16) & 0xfu), (float)((w >> 20) & 0xfu),
+                           (float)((w >> 24) & 0xfu), (float)(w >> 28));
+        int ci = c0 + i;
+        #define ACC8_PG_B4(K) { \
+          float4 va = *((device const float4*)(x##K + ci)); \
+          float4 vb = *((device const float4*)(x##K + ci + 4)); \
+          s##K += dot(va, q0) + dot(vb, q1); \
+          xs##K += (va.x+va.y+va.z+va.w) + (vb.x+vb.y+vb.z+vb.w); \
+        }
+        ACC8_PG_B4(0) ACC8_PG_B4(1) ACC8_PG_B4(2) ACC8_PG_B4(3)
+        ACC8_PG_B4(4) ACC8_PG_B4(5) ACC8_PG_B4(6) ACC8_PG_B4(7)
+        #undef ACC8_PG_B4
+      }
+    } else if (BITS == 6 && (chunk & 3) == 0 && (sh & 7u) == 0u) {
+      for (int i = 0; i < chunk; i += 4) {
+        uint32_t pi = p0 + (uint32_t)i * 6u;
+        uint32_t w = ld_u32_sh(wbuf, wbase + (uint64_t)(pi >> 5), pi & 31u, P.w_len);
+        float4 qv = float4((float)(w & 0x3fu), (float)((w >> 6) & 0x3fu),
+                           (float)((w >> 12) & 0x3fu), (float)((w >> 18) & 0x3fu));
+        int ci = c0 + i;
+        #define ACC8_PG_B6(K) { \
+          float4 v = *((device const float4*)(x##K + ci)); \
+          s##K += dot(v, qv); xs##K += v.x+v.y+v.z+v.w; \
+        }
+        ACC8_PG_B6(0) ACC8_PG_B6(1) ACC8_PG_B6(2) ACC8_PG_B6(3)
+        ACC8_PG_B6(4) ACC8_PG_B6(5) ACC8_PG_B6(6) ACC8_PG_B6(7)
+        #undef ACC8_PG_B6
+      }
+    } else {
+      uint64_t buf = (uint64_t)rd32(wbuf, wbase + (uint64_t)wi, P.w_len) >> sh;
+      int have = 32 - (int)sh;
+      uint32_t nwi = wi + 1u;
+      int c = c0;
+      for (int i = 0; i < chunk; ++i, ++c) {
+        if (have < BITS) {
+          buf |= (uint64_t)rd32(wbuf, wbase + (uint64_t)nwi, P.w_len) << have;
+          ++nwi;
+          have += 32;
+        }
+        uint32_t q = (uint32_t)(buf & (uint64_t)((1u << BITS) - 1u));
+        buf >>= BITS;
+        have -= BITS;
+        float qf = (float)q;
+        float v0 = x0[c]; s0 += v0 * qf; xs0 += v0;
+        float v1 = x1[c]; s1 += v1 * qf; xs1 += v1;
+        float v2 = x2[c]; s2 += v2 * qf; xs2 += v2;
+        float v3 = x3[c]; s3 += v3 * qf; xs3 += v3;
+        float v4 = x4[c]; s4 += v4 * qf; xs4 += v4;
+        float v5 = x5[c]; s5 += v5 * qf; xs5 += v5;
+        float v6 = x6[c]; s6 += v6 * qf; xs6 += v6;
+        float v7 = x7[c]; s7 += v7 * qf; xs7 += v7;
+      }
     }
     if (lpg > 1) {
       for (int off = 1; off < lpg; off <<= 1) {
@@ -3205,7 +3386,10 @@ bool MetalOps::enc_gdn_step(void* q, void* k, void* v, void* g, void* beta, void
   [I->enc setBuffer:(__bridge id<MTLBuffer>)state offset:0 atIndex:5];
   [I->enc setBuffer:(__bridge id<MTLBuffer>)y_out offset:0 atIndex:6];
   [I->enc setBytes:prm length:sizeof(prm) atIndex:7];
-  return dispatch1d(I->enc, I->p_gdn_step, nv * dv, 64);
+  [I->enc setComputePipelineState:I->p_gdn_step];
+  [I->enc dispatchThreadgroups:MTLSizeMake((NSUInteger)((nv * dv + 3) / 4), 1, 1)
+          threadsPerThreadgroup:MTLSizeMake(128, 1, 1)];
+  return true;
 }
 
 bool MetalOps::enc_gdn_out_norm(void* y, void* z, void* norm_w, int nv, int dv, float eps,

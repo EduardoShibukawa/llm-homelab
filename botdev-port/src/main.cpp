@@ -685,7 +685,7 @@ int cmd_qwen4(int argc, char** argv) {
     cur += std::max(ve.merged_h, ve.merged_w);
     mm_toks.push_back(ve_id); pos3d.push_back({cur, cur, cur}); ovr.push_back(nullptr); ++cur;
     add_text(prompt);
-    add_text("<|im_end|>\n<|im_start|>assistant\n thinking\n\n</think>\n\n");
+    add_text("<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n");
     eng.set_rope_delta(cur - static_cast<int>(mm_toks.size()));
     prefill_logits = eng.forward_multimodal(mm_toks, pos3d, ovr, 0);
     if (prefill_logits.empty()) {
@@ -698,14 +698,17 @@ int cmd_qwen4(int argc, char** argv) {
   } else if (use_metal) {
     while (pos < static_cast<int>(ids.size())) {
       const int T = std::min(8, static_cast<int>(ids.size()) - pos);
+      const bool is_last = (pos + T >= static_cast<int>(ids.size()));
       std::vector<uint32_t> chunk(ids.begin() + pos, ids.begin() + pos + T);
-      auto res = eng.forward_tokens(chunk, pos, false);
-      if (res[T - 1].empty()) {
-        std::fprintf(stderr, "qwen4: prefill falhou em pos %d\n", pos);
-        return 1;
+      auto res = eng.forward_tokens(chunk, pos, false, is_last);
+      if (is_last) {
+        if (res[T - 1].empty()) {
+          std::fprintf(stderr, "qwen4: prefill falhou em pos %d\n", pos);
+          return 1;
+        }
+        prefill_logits = std::move(res[T - 1]);
+        logits = &prefill_logits;
       }
-      prefill_logits = std::move(res[T - 1]);
-      logits = &prefill_logits;
       pos += T;
     }
   } else {

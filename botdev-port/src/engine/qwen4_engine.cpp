@@ -1877,7 +1877,9 @@ struct Qwen4Engine::Impl {
       const std::vector<GpuStateSet*>& states, const std::vector<GpuBatchSlot*>& scratch,
       int ctx_cap, bool all_logits,
       const std::vector<std::array<int, 3>>* pos3d_opt = nullptr,
-      const std::vector<const float*>* embed_ovr = nullptr) {
+      const std::vector<const float*>* embed_ovr = nullptr,
+      bool compute_logits = true, bool* ok_out = nullptr) {
+    if (ok_out) *ok_out = false;
     const int T = static_cast<int>(tokens.size());
     std::vector<std::vector<float>> out(T);
     if (T < 1 || T > 8) return out;
@@ -2135,7 +2137,7 @@ struct Qwen4Engine::Impl {
         enc(M.enc_inject_add(b.h, b.y, b.inject, d, hc));
       }
     }
-    if (ok) {
+    if (ok && compute_logits) {
       if (!all_logits) {
         GpuBatchSlot& b = *scratch[T - 1];
         enc(M.enc_rmsnorm(b.h, G.final_norm, 1, hc_dim, d, eps, b.normed));
@@ -2166,6 +2168,8 @@ struct Qwen4Engine::Impl {
       std::fprintf(stderr, "[gpu] batch forward failed (T=%d)\n", T);
       return out;
     }
+    if (ok_out) *ok_out = true;
+    if (!compute_logits) return out;
     if (!all_logits) {
       out[T - 1].resize(vocab);
       M.read_buffer(scratch[T - 1]->logits_dev, out[T - 1].data(), 0,
@@ -2180,9 +2184,11 @@ struct Qwen4Engine::Impl {
     return out;
   }
 
-  // Batched GPU forward for T tokens (1..4) of one sequence at pos..pos+T-1.
+  // Batched GPU forward for T tokens (1..8) of one sequence at pos..pos+T-1.
   std::vector<std::vector<float>> forward_batch_gpu(const std::vector<uint32_t>& tokens,
-                                                    int pos, bool all_logits) {
+                                                    int pos, bool all_logits,
+                                                    bool compute_logits = true,
+                                                    bool* ok_out = nullptr) {
     const int T = static_cast<int>(tokens.size());
     std::vector<int> positions(static_cast<size_t>(T));
     std::vector<GpuStateSet*> states(static_cast<size_t>(T), nullptr);
@@ -2191,7 +2197,8 @@ struct Qwen4Engine::Impl {
       positions[t] = pos + t;
       scratch[t] = &gs.slots[t];
     }
-    return forward_batch_impl(tokens, positions, states, scratch, gs.ctx, all_logits);
+    return forward_batch_impl(tokens, positions, states, scratch, gs.ctx, all_logits, nullptr,
+                              nullptr, compute_logits, ok_out);
   }
 
   // ---- Continuous batch pool (independent sequence states) ----
@@ -2227,8 +2234,11 @@ struct Qwen4Engine::Impl {
     if (mtp_track_slot == s) mtp_track_slot = -1;
   }
 
-  // Prefill up to 4 tokens of one sequence on a pool slot. Returns the last logits.
-  std::vector<float> slot_prefill(int s, const std::vector<uint32_t>& tokens) {
+  // Prefill up to 8 tokens of one sequence on a pool slot.
+  // When need_logits=false, skips final norm/lm_head and logits readback.
+  std::vector<float> slot_prefill(int s, const std::vector<uint32_t>& tokens,
+                                  bool need_logits = true, bool* ok_out = nullptr) {
+    if (ok_out) *ok_out = false;
     std::vector<float> none;
     if (!use_metal || !gs.ready || s < 0 || s >= static_cast<int>(gs.pool.size())) return none;
     const int T = static_cast<int>(tokens.size());
@@ -2243,21 +2253,34 @@ struct Qwen4Engine::Impl {
       positions[t] = p0 + t;
       scratch[t] = &gs.slots[t];
     }
-    auto res = forward_batch_impl(tokens, positions, states, scratch, ps->ctx, false);
-    if (res[T - 1].empty()) return none;
+    bool fwd_ok = false;
+    auto res = forward_batch_impl(tokens, positions, states, scratch, ps->ctx, false, nullptr,
+                                  nullptr, need_logits, &fwd_ok);
+    if (!fwd_ok || (need_logits && res[T - 1].empty())) return none;
     if (has_mtp && mtp_track_slot == s) {
-      std::vector<float> ml;
-      bool mtp_ok = true;
-      for (int i = 0; i < T; ++i) {
-        if (!mtp_step_gpu(tokens[i], p0 + i, gs.slots[i].h, ml)) {
-          mtp_ok = false;
-          break;
+      if (p0 + T > 4096) {
+        // Avoid O(N^2) dense MTP attention and oversized MTP KV on long contexts.
+        mtp_track_slot = -1;
+      } else {
+        std::vector<float> ml;
+        bool mtp_ok = true;
+        for (int i = 0; i < T; ++i) {
+          const bool want_ml = need_logits && (i == T - 1);
+          if (!mtp_step_gpu(tokens[i], p0 + i, gs.slots[i].h, ml, want_ml)) {
+            mtp_ok = false;
+            break;
+          }
+        }
+        if (mtp_ok) {
+          if (need_logits) slot_mtp_logits = std::move(ml);
+        } else {
+          mtp_track_slot = -1;
         }
       }
-      if (mtp_ok) slot_mtp_logits = std::move(ml);
-      else mtp_track_slot = -1;
     }
     slot_pos[s] = p0 + T;
+    if (ok_out) *ok_out = true;
+    if (!need_logits) return none;
     logits = res[T - 1];
     return res[T - 1];
   }
@@ -2285,9 +2308,12 @@ struct Qwen4Engine::Impl {
         positions[t] = kv_pos + off + t;
         scratch[t] = &gs.slots[t];
       }
-      auto res = forward_batch_impl(ct, positions, states, scratch, gs.ctx, false, &cp, &ce);
-      if (res[T - 1].empty()) return none;
-      last_lg = std::move(res[T - 1]);
+      const bool want_lg = (off + T >= static_cast<int>(tokens.size()));
+      bool fwd_ok = false;
+      auto res = forward_batch_impl(ct, positions, states, scratch, gs.ctx, false, &cp, &ce,
+                                    want_lg, &fwd_ok);
+      if (!fwd_ok || (want_lg && res[T - 1].empty())) return none;
+      if (want_lg) last_lg = std::move(res[T - 1]);
       off += T;
     }
     logits = last_lg;
@@ -2296,7 +2322,9 @@ struct Qwen4Engine::Impl {
 
   std::vector<float> slot_prefill_multimodal(int s, const std::vector<uint32_t>& tokens,
                                              const std::vector<std::array<int, 3>>& pos3d,
-                                             const std::vector<const float*>& embed_overrides) {
+                                             const std::vector<const float*>& embed_overrides,
+                                             bool need_logits = true, bool* ok_out = nullptr) {
+    if (ok_out) *ok_out = false;
     std::vector<float> none;
     if (!use_metal || !gs.ready || s < 0 || s >= static_cast<int>(gs.pool.size())) return none;
     if (tokens.empty() || pos3d.size() != tokens.size() || embed_overrides.size() != tokens.size())
@@ -2318,12 +2346,17 @@ struct Qwen4Engine::Impl {
         positions[t] = p0 + off + t;
         scratch[t] = &gs.slots[t];
       }
-      auto res = forward_batch_impl(ct, positions, states, scratch, ps->ctx, false, &cp, &ce);
-      if (res[T - 1].empty()) return none;
-      last_lg = std::move(res[T - 1]);
+      const bool want_lg = need_logits && (off + T >= static_cast<int>(tokens.size()));
+      bool fwd_ok = false;
+      auto res = forward_batch_impl(ct, positions, states, scratch, ps->ctx, false, &cp, &ce,
+                                    want_lg, &fwd_ok);
+      if (!fwd_ok || (want_lg && res[T - 1].empty())) return none;
+      if (want_lg) last_lg = std::move(res[T - 1]);
       off += T;
     }
     slot_pos[s] = p0 + static_cast<int>(tokens.size());
+    if (ok_out) *ok_out = true;
+    if (!need_logits) return none;
     logits = last_lg;
     return last_lg;
   }
@@ -2358,7 +2391,8 @@ struct Qwen4Engine::Impl {
 
   // One MTP layer step on the GPU: consumes token + hidden hsrc at position pos,
   // appends to the MTP KV cache, leaves its layer hidden in G.mtp_h and returns logits.
-  bool mtp_step_gpu(uint32_t token, int pos, void* hsrc, std::vector<float>& out_logits) {
+  bool mtp_step_gpu(uint32_t token, int pos, void* hsrc, std::vector<float>& out_logits,
+                    bool compute_logits = true) {
     out_logits.clear();
     if (!has_mtp) return false;
     GpuState& G = gs;
@@ -2479,14 +2513,18 @@ struct Qwen4Engine::Impl {
     enc(M.enc_moe_reduce(G.moe_tmp, G.moe_w, G.sh_out, G.sh_gate, d, topk, G.mtp_y));
     enc(M.enc_inject_add(G.mtp_h, G.mtp_y, G.mtp_inject, d, hc));
     // Final mixer + lm_head.
-    mtp_hc(m.hc, G.mtp_final_norm, G.mtp_x, G.mtp_inject);
-    aff(lm_head, G.mtp_x, G.logits_dev);
+    if (compute_logits) {
+      mtp_hc(m.hc, G.mtp_final_norm, G.mtp_x, G.mtp_inject);
+      aff(lm_head, G.mtp_x, G.logits_dev);
+    }
     if (!M.end() || !ok) {
       std::fprintf(stderr, "[gpu] mtp step failed (pos=%d)\n", pos);
       return false;
     }
-    out_logits.resize(vocab);
-    M.read_buffer(G.logits_dev, out_logits.data(), 0, static_cast<size_t>(vocab) * 4);
+    if (compute_logits) {
+      out_logits.resize(vocab);
+      M.read_buffer(G.logits_dev, out_logits.data(), 0, static_cast<size_t>(vocab) * 4);
+    }
     return true;
   }
 
@@ -2545,28 +2583,32 @@ struct Qwen4Engine::Impl {
   bool spec_prefill_gpu(const std::vector<uint32_t>& ids) {
     GpuState& G = gs;
     std::vector<float> ml;
+    const int total = static_cast<int>(ids.size());
     int pos = 0;
     spec_pos = 0;
-    while (pos < static_cast<int>(ids.size())) {
-      const int T = std::min(4, static_cast<int>(ids.size()) - pos);
+    while (pos < total) {
+      const int T = std::min(8, total - pos);
+      const bool is_last = (pos + T == total);
       if (T == 1) {
         const uint32_t tk = ids[pos];
         const std::vector<float>& lg = forward_token_gpu(tk, pos);
         if (lg.empty()) return false;
         spec_logits = lg;
-        if (!mtp_step_gpu(tk, pos, G.h, ml)) return false;
-        spec_mtp_logits = ml;
+        if (!mtp_step_gpu(tk, pos, G.h, ml, is_last)) return false;
+        if (is_last) spec_mtp_logits = ml;
         pos += 1;
         continue;
       }
       std::vector<uint32_t> chunk(ids.begin() + pos, ids.begin() + pos + T);
-      auto res = forward_batch_gpu(chunk, pos, false);
-      if (res[T - 1].empty()) return false;
-      spec_logits = res[T - 1];
+      bool fwd_ok = false;
+      auto res = forward_batch_gpu(chunk, pos, false, is_last, &fwd_ok);
+      if (!fwd_ok || (is_last && res[T - 1].empty())) return false;
+      if (is_last) spec_logits = res[T - 1];
       for (int i = 0; i < T; ++i) {
-        if (!mtp_step_gpu(chunk[i], pos + i, G.slots[i].h, ml)) return false;
+        const bool want_ml = is_last && (i == T - 1);
+        if (!mtp_step_gpu(chunk[i], pos + i, G.slots[i].h, ml, want_ml)) return false;
       }
-      spec_mtp_logits = ml;
+      if (is_last) spec_mtp_logits = ml;
       pos += T;
     }
     spec_pos = static_cast<int>(ids.size());
@@ -2722,6 +2764,7 @@ struct Qwen4Engine::Impl {
     GpuState& G = gs;
     GpuStateSet& ps = G.pool[s];
     const int p0 = slot_pos[s];
+    if (p0 >= 4096) return out;
     if (depth < 1) depth = 1;
     if (depth > 4) depth = 4;
     int K = std::min(depth, ps.ctx - p0);
@@ -2767,7 +2810,7 @@ struct Qwen4Engine::Impl {
       committed = drafts;
       out_next_logits = std::move(vlog[K - 1]);
       for (int i = 0; i < K; ++i) {
-        if (!mtp_step_gpu(committed[i], p0 + i, G.slots[i].h, ml)) {
+        if (!mtp_step_gpu(committed[i], p0 + i, G.slots[i].h, ml, i == K - 1)) {
           mtp_track_slot = -1;
           break;
         }
@@ -2790,7 +2833,7 @@ struct Qwen4Engine::Impl {
       if (rlog[nc - 1].empty()) return out;
       out_next_logits = std::move(rlog[nc - 1]);
       for (int i = 0; i < nc; ++i) {
-        if (!mtp_step_gpu(committed[i], p0 + i, G.slots[i].h, ml)) {
+        if (!mtp_step_gpu(committed[i], p0 + i, G.slots[i].h, ml, i == nc - 1)) {
           mtp_track_slot = -1;
           break;
         }
@@ -3029,13 +3072,14 @@ const std::vector<float>& Qwen4Engine::forward_token(uint32_t token, int pos) {
 std::vector<float> Qwen4Engine::mtp_forward() { return impl_->mtp_forward(); }
 
 std::vector<std::vector<float>> Qwen4Engine::forward_tokens(const std::vector<uint32_t>& tokens,
-                                                            int pos, bool all_logits) {
+                                                            int pos, bool all_logits,
+                                                            bool compute_logits) {
   if (impl_->use_metal && impl_->gs.ready)
-    return impl_->forward_batch_gpu(tokens, pos, all_logits);
+    return impl_->forward_batch_gpu(tokens, pos, all_logits, compute_logits);
   std::vector<std::vector<float>> out(tokens.size());
   for (size_t i = 0; i < tokens.size(); ++i) {
     const std::vector<float>& lg = impl_->forward_token(tokens[i], pos + static_cast<int>(i));
-    if (all_logits || i + 1 == tokens.size()) out[i] = lg;
+    if (compute_logits && (all_logits || i + 1 == tokens.size())) out[i] = lg;
   }
   return out;
 }
@@ -3066,8 +3110,9 @@ int Qwen4Engine::slot_context() const { return impl_->pool_slot_ctx(); }
 int Qwen4Engine::slot_position(int slot) const { return impl_->slot_position(slot); }
 void Qwen4Engine::slot_reset(int slot) { impl_->slot_reset(slot); }
 void Qwen4Engine::release_idle_slots() { impl_->release_idle_slots(); }
-std::vector<float> Qwen4Engine::slot_prefill(int slot, const std::vector<uint32_t>& tokens) {
-  return impl_->slot_prefill(slot, tokens);
+std::vector<float> Qwen4Engine::slot_prefill(int slot, const std::vector<uint32_t>& tokens,
+                                              bool need_logits, bool* ok_out) {
+  return impl_->slot_prefill(slot, tokens, need_logits, ok_out);
 }
 std::vector<std::vector<float>> Qwen4Engine::slot_step(const std::vector<int>& slots,
                                                        const std::vector<uint32_t>& tokens) {
@@ -3085,8 +3130,8 @@ std::vector<float> Qwen4Engine::forward_multimodal(
 }
 std::vector<float> Qwen4Engine::slot_prefill_multimodal(
     int slot, const std::vector<uint32_t>& tokens, const std::vector<std::array<int, 3>>& pos3d,
-    const std::vector<const float*>& embed_overrides) {
-  return impl_->slot_prefill_multimodal(slot, tokens, pos3d, embed_overrides);
+    const std::vector<const float*>& embed_overrides, bool need_logits, bool* ok_out) {
+  return impl_->slot_prefill_multimodal(slot, tokens, pos3d, embed_overrides, need_logits, ok_out);
 }
 
 const std::vector<float>& Qwen4Engine::logits() const { return impl_->logits; }

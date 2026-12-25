@@ -204,7 +204,7 @@ std::string build_chat_prompt(const Json& body, bool* thinking_out) {
     }
   }
   out += "<|im_start|>assistant\n";
-  out += thinking ? " thinking\n" : " thinking\n\n</think>\n\n";
+  out += thinking ? "<think>\n" : "<think>\n\n</think>\n\n";
   return out;
 }
 
@@ -726,6 +726,9 @@ void scheduler_loop(ServerState* st) {
       const size_t take = std::min<size_t>(8, prefill_job->prompt_ids.size() - prefill_job->prompt_pos);
       std::vector<uint32_t> chunk(prefill_job->prompt_ids.begin() + prefill_job->prompt_pos,
                                   prefill_job->prompt_ids.begin() + prefill_job->prompt_pos + take);
+      const bool is_last_chunk =
+          (prefill_job->prompt_pos + take >= prefill_job->prompt_ids.size());
+      bool pf_ok = false;
       std::vector<float> lg;
       if (prefill_job->is_multimodal) {
         std::vector<std::array<int, 3>> cp(
@@ -734,16 +737,16 @@ void scheduler_loop(ServerState* st) {
         std::vector<const float*> ce(
             prefill_job->embed_overrides.begin() + prefill_job->prompt_pos,
             prefill_job->embed_overrides.begin() + prefill_job->prompt_pos + take);
-        lg = eng.slot_prefill_multimodal(prefill_job->slot, chunk, cp, ce);
+        lg = eng.slot_prefill_multimodal(prefill_job->slot, chunk, cp, ce, is_last_chunk, &pf_ok);
       } else {
-        lg = eng.slot_prefill(prefill_job->slot, chunk);
+        lg = eng.slot_prefill(prefill_job->slot, chunk, is_last_chunk, &pf_ok);
       }
-      if (lg.empty()) {
+      if (!pf_ok || (is_last_chunk && lg.empty())) {
         job_finish(*st, *prefill_job);
         drop(prefill_job);
       } else {
         prefill_job->prompt_pos += take;
-        if (prefill_job->prompt_pos >= prefill_job->prompt_ids.size()) {
+        if (is_last_chunk) {
           prefill_job->prefilling = false;
           prefill_job->logits = std::move(lg);
           prefill_job->need_sample = true;
@@ -777,7 +780,7 @@ void scheduler_loop(ServerState* st) {
     // (b) speculative MTP step for single greedy job (--dspark), or batched decode step.
     if (!work.empty()) {
       if (work.size() == 1 && st->active_jobs.size() == 1 && st->cfg.dspark && eng.has_mtp() &&
-          work[0]->p.temperature == 0.0 &&
+          work[0]->p.temperature == 0.0 && work[0]->pos < 4096 &&
           work[0]->max_tokens - static_cast<int>(work[0]->gen.size()) >= 2 &&
           work[0]->slot == eng.mtp_tracked_slot()) {
         auto j = work[0];
@@ -1002,10 +1005,13 @@ void handle_chat_completions(int fd, ServerState& st, const HttpRequest& req) {
   }
   bool thinking = true;
   if (const Json* re = body.get("reasoning_effort"); re && re->is_string()) {
-    if (re->as_string() == "none") thinking = false;
+    if (re->as_string() == "none" || re->as_string() == "off") thinking = false;
   }
+  if (body.has("enable_thinking")) thinking = get_bool_field(body, "enable_thinking", thinking);
+  if (body.has("thinking")) thinking = get_bool_field(body, "thinking", thinking);
   if (const Json* ct = body.get("chat_template_kwargs"); ct && ct->is_object()) {
-    if (!get_bool_field(*ct, "enable_thinking", thinking)) thinking = false;
+    if (ct->has("enable_thinking")) thinking = get_bool_field(*ct, "enable_thinking", thinking);
+    if (ct->has("thinking")) thinking = get_bool_field(*ct, "thinking", thinking);
   }
   std::vector<PromptPart> parts;
   const Json* msgs = body.get("messages");
@@ -1041,7 +1047,7 @@ void handle_chat_completions(int fd, ServerState& st, const HttpRequest& req) {
     }
   }
   append_text_part(parts, "<|im_start|>assistant\n");
-  append_text_part(parts, thinking ? " thinking\n" : " thinking\n\n</think>\n\n");
+  append_text_part(parts, thinking ? "<think>\n" : "<think>\n\n</think>\n\n");
   bool has_img = false;
   for (const auto& pt : parts) if (pt.is_image) has_img = true;
   std::shared_ptr<MultimodalPrompt> mm;
@@ -1252,7 +1258,7 @@ void handle_messages(int fd, ServerState& st, const HttpRequest& req) {
     }
   }
   append_text_part(parts, "<|im_start|>assistant\n");
-  append_text_part(parts, thinking ? " thinking\n" : " thinking\n\n</think>\n\n");
+  append_text_part(parts, thinking ? "<think>\n" : "<think>\n\n</think>\n\n");
   bool has_img = false;
   for (const auto& pt : parts) if (pt.is_image) has_img = true;
   std::shared_ptr<MultimodalPrompt> mm;
