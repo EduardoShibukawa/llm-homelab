@@ -442,3 +442,52 @@ Limitações conhecidas:
   - HTTP OpenAI `/v1/chat/completions`: HTTP 200 (2.65 s), `"I see a red square centered on a blue background."`.
   - HTTP Anthropic `/v1/messages`: HTTP 200 (3.89 s), `"HELLO 2026"`.
   - HTTP `--no-vision`: HTTP 400 (`Vision is disabled or unsupported for this model`).
+
+## Iteração 23 — Otimizações de contexto longo, MTP, `<think>` e kernels Metal (`c841100`)
+
+- `forward_batch_impl` / `slot_prefill` / `slot_prefill_multimodal` / `main.cpp`:
+  `compute_logits=false` nos chunks intermediários de prefill (pula `final_norm`,
+  `final_hc`, `lm_head` de 508M params e readback de 1 MiB).
+- `mtp_step_gpu` limitado a `pos <= 4096` (evita atenção densa O(N²) + KV MTP gigante
+  em contexto longo) e `compute_logits=false` nos tokens intermediários.
+- Template de chat corrigido: `" thinking\n"` → `"<think>\n"` (token especial `248068`),
+  alinhando `reasoning_effort: "none"|"off"` e `chat_template_kwargs.enable_thinking`.
+- `metal_ops.mm`:
+  - `gdn_step` (30 camadas) reescrito para 1 simdgroup/linha com `float4` coalescido
+    (1 leitura + 1 escrita em vez de 2 leituras + 2 escritas com stride 512 B).
+  - Fast paths branchless `b8`/`b4`/`b6` por grupo com bounds-check hoisted e
+    funnel shift deslizante (`prev`/`nxt`) em `affine_lane_spec` e `affine_lane_spec_batch8`.
+  - Experimento com `simd_shuffle` coalescido por palavra regrediu para `31.7 ms` e foi descartado.
+- Verificação (M3 Max, 0 warnings / 0 errors, `--self-test: OK`, golden exato):
+  - `gpu_wait`: `27.85 ms → 20.6 ms` (**-26%**, `129.7 GB/s` em 2.67 GB ativos/token).
+  - Golden prefill: `40.0 → 71.4 tok/s` (**+78%**); decode: `40.3 → 54.8 tok/s` (**+36%**).
+  - `med_1k` (1.794 tok): corrigiu saída confusa → `"MAPLE-402"` exato.
+  - `qsa_4k` (7.538 tok): prefill `22.04 → 30.66` (`+39%`), decode `6.84 → 16.49 tok/s` (`2.4×`).
+
+## Iteração 24 — Validação 3-way (`botdev-metal` v0.12.0 vs `botdev-port` vs `mtplx 3.1.0`)
+
+- Executado sob `lockf -k /tmp/gpu.lock` na porta `18120` (M3 Max, AC, `temperature=0.0`,
+  thinking desativado).
+- **`botdev-metal` v0.12.0** (`Qwen4-35B-A3B-MLX-32GB`):
+  - Throughput bruto: 718–843 tok/s prefill, 40–113 tok/s decode, foi até `70.510 tok` (64k) em 88,8 s.
+  - Exatidão/visão: **0/5 válidas** (texto repetido/corrompido `"List!!!!..."`, eco do prompt, ``"`\n\n`..."``)
+    em **todas** as 4 combinações (`tq4`/`bf16` × `dspark`/`--no-dspark`); visão HTTP 400.
+- **`mtplx 3.1.0`**:
+  - Não carregou `Qwen4-35B-A3B-MLX-32GB` (`ValueError: 48 parameters not in model: layers.1.ple.ple_embedding.ngram_embedding.{0..15}.*`) e fez downgrade de `kv-quant q4` → `off` em QSA.
+  - No pack nativo `Youssofal/Qwen4-35B-A3B-MTPLX-Bare-Speed` (35,4 GB, `contract=true`): **7/7 exatas**
+    (`short`, `merge_sort`, `1.8k MAPLE-402`, `7.5k COBALT-7419`, `16k AMBER-3852`, `32k QUARTZ-5518`,
+    `64k/70.521 tok ONYX-8841`), prefill `645–1.412 tok/s`, decode `135,4 tok/s` com MTP vs `41,1 tok/s`
+    `--no-mtp` (**3,3×**), SSD cache `4.377/4.398` (`4,14 s → 0,595 s`), conc 4/4 (`2,86 s`) e 8/8 (`1,34 s`),
+    visão OK (`red/blue` 1,37 s, `"hello 2026"` 0,80 s), RSS ocioso `11,6–12,1 GiB`.
+- **`botdev-port` (`c841100`, `Qwen4-35B-A3B-MLX-32GB`)**:
+  - **100% de acerto** em todos os prompts: `short` (`2, 3, ..., 37`), `merge_sort`, `1.8k MAPLE-402`
+    (`45,9 tok/s`), `7.5k COBALT-7419` (`38,6 / 17,3 tok/s`), `16k AMBER-3852` (`37,6 / 17,2 tok/s`),
+    `32k/35.230 tok QUARTZ-5518` (`36,1 / 17,1 tok/s`, decode constante via QSA esparso).
+  - Concorrência `ctx=262144`: `conc_4` 4/4 em **`1,51 s`**, `conc_8` 8/8 em **`3,09 s`**.
+  - Visão: OpenAI `red/blue` (`1,85 s`), OpenAI `HELLO 2026` (`2,72 s`), Anthropic `HELLO 2026` (`2,73 s`),
+    `--no-vision` HTTP 400.
+  - SSD prefix cache (`port_D`): Turn 1 cold `4.358 tok` em `108,84 s` → Turn 2 warm
+    `cached_tokens=4.358/4.385` em **`1,046 s`** (`prompt_ms=800,8 ms`, **135×** speedup de TTFT;
+    nota: resposta do Turn 2 truncou para `"104"`, a investigar em `import_slot_state`/`ple_prev`).
+  - Memória ociosa em `8k`: `516,6 MiB` (`tq4`) / `786,9 MiB` (`f32`), boot `1,03 s`.
+  - Swap estável (`856 → 792 MiB`), 0 OOMs.

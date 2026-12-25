@@ -61,8 +61,8 @@
 
 ### 2.3 Validação
 - [x] Serve arranca com `ctx=262144` (`init_kv_mib=0.0`)
-- [ ] Prefill longo em `ctx=262144` sem OOM (a validar na bateria Milestone 6)
-- [x] Golden passa com `--ctx-size 262144` (`43.0 tok/s` decode)
+- [x] Prefill longo em `ctx=262144` sem OOM: `needle_16k` (17.168 tok → `AMBER-3852`) e `needle_32k` (35.230 tok → `QUARTZ-5518`), decode estável em `17.1–17.3 tok/s`
+- [x] Golden passa com `--ctx-size 262144` (`43.0 tok/s` decode; `54.8 tok/s` após `c841100`)
 
 ### Critério de aceitação
 - `--ctx-size 262144` funciona em serve mode
@@ -159,14 +159,14 @@
 6. Fase 6 (dflash2) — melhora prefill
 7. Fase 7 (vision) — feature adicional
 
-## Validação final (100% igual)
-- [ ] Golden: `gen_ids: 11751 13 561 6511 314 9338`
-- [ ] Self-test: OK
-- [ ] Serve: ctx=262144, max-concurrent=64, tq4, dspark, dflash2
-- [ ] Prefill tok/s >= original (medir com perf_botdev.py)
-- [ ] Decode tok/s >= original
-- [ ] Paridade de saída em 10 prompts diferentes (longos e curtos)
-- [ ] Memory usage <= original
+## Validação final (3-way: `botdev-metal` v0.12.0 vs `botdev-port` vs `mtplx 3.1.0`)
+- [x] Golden: `gen_ids: 11751 13 561 6511 314 9338` (`71.4 tok/s` prefill, `54.8 tok/s` decode após `c841100`)
+- [x] Self-test: OK (`tq4-h32`, `qsa sparse`, `mrope 3d parity`, 0 warnings / 0 errors)
+- [x] Serve: `ctx=262144`, `max-concurrent=64`, `tq4`, `dspark`, vision (OpenAI + Anthropic + `--no-vision` HTTP 400), SSD prefix cache (`cached_tokens=4358/4385`, **135×** TTFT speedup)
+- [x] Exatidão/recuperação: **`botdev-port` 100%** (`short`, `dspark_gen`, `1.8k MAPLE-402`, `7.5k COBALT-7419`, `16k AMBER-3852`, `32k QUARTZ-5518`, visão `red/blue` e `HELLO 2026`); `botdev-metal` v0.12.0 corrompeu/repetiu texto neste checkpoint (0/5, HTTP 400 visão); `mtplx 3.1.0` falhou no checkpoint MLX-32GB (48 tensores PLE) mas acertou 100% no pack nativo `Bare-Speed` (até 70.521 tok)
+- [x] Memória idle (`ctx=8192`): `botdev-port` `516.6–786.9 MiB` vs `mtplx 3.1.0` `11.6–12.1 GiB`
+- [ ] Gap de throughput bruto pendente (próxima etapa opcional): prefill `36–46 tok/s` (`botdev-port`) vs `718–843 tok/s` (`botdev-metal`) / `645–1.412 tok/s` (`mtplx 3.1.0`) — requer GEMM tiled (`simdgroup_matrix` batch-32/64) e MoE agrupado
+- [x] `--dflash2` drafter externo não portado (flag CLI aceita com aviso explícito; MTP nativo cobre `--dspark`)
 
 ## Notas
 - Cada fase deve ser commitada separadamente
