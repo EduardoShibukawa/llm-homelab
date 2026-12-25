@@ -81,6 +81,94 @@ pub fn kv_budget_bytes_from_env() -> usize {
     mb * 1024 * 1024
 }
 
+/// What stays free for macOS and other apps (`LLMH_BATCH_MEM_RESERVE_MB`).
+pub const DEFAULT_KV_RESERVE_MB: u64 = 12288;
+/// Share of the remaining memory the KV budget uses (`LLMH_BATCH_BUDGET_SAFETY`).
+pub const DEFAULT_KV_SAFETY: f64 = 0.80;
+
+/// The one KV budget in bytes, by the batch pool's rule applied to the whole of it:
+/// keep the reserve free, use `safety` of the rest and take the weights out. An
+/// explicit `LLMH_KV_GLOBAL_BUDGET_MB` replaces that, but never eats the reserve.
+pub fn global_kv_budget_bytes(
+    detected_bytes: u64,
+    weights_bytes: u64,
+    reserve_mb: Option<u64>,
+    safety: Option<f64>,
+    explicit_mb: Option<u64>,
+) -> usize {
+    const MIB: u64 = 1024 * 1024;
+    let reserve = reserve_mb.unwrap_or(DEFAULT_KV_RESERVE_MB);
+    let free = detected_bytes.saturating_sub(reserve.saturating_mul(MIB));
+    if let Some(mb) = explicit_mb {
+        return mb.saturating_mul(MIB).min(free) as usize;
+    }
+    let safety = safety.unwrap_or(DEFAULT_KV_SAFETY).clamp(0.5, 0.95);
+    ((free as f64 * safety) as u64).saturating_sub(weights_bytes) as usize
+}
+
+/// [`global_kv_budget_bytes`] with its three settings read from the environment.
+pub fn global_kv_budget_bytes_from_env(detected_bytes: u64, weights_bytes: u64) -> usize {
+    fn read<T: std::str::FromStr>(name: &str) -> Option<T> {
+        std::env::var(name).ok()?.trim().parse().ok()
+    }
+    global_kv_budget_bytes(
+        detected_bytes,
+        weights_bytes,
+        read("LLMH_BATCH_MEM_RESERVE_MB"),
+        read("LLMH_BATCH_BUDGET_SAFETY"),
+        read("LLMH_KV_GLOBAL_BUDGET_MB"),
+    )
+}
+
+/// Accounting for the one KV budget: the trunk KV is taken up front and the batch
+/// takes pages from what is left.
+#[derive(Debug)]
+pub struct KvBudget {
+    total_bytes: usize,
+    trunk_bytes: usize,
+    page_bytes: usize,
+    used_pages: usize,
+}
+
+impl KvBudget {
+    /// Fails when the trunk KV alone does not fit.
+    pub fn new(total_bytes: usize, trunk_bytes: usize, page_bytes: usize) -> Result<Self> {
+        ensure!(page_bytes > 0, "KvBudget: page_bytes must be > 0");
+        ensure!(
+            trunk_bytes <= total_bytes,
+            "KvBudget: trunk KV ({trunk_bytes} B) exceeds the budget ({total_bytes} B)"
+        );
+        Ok(Self {
+            total_bytes,
+            trunk_bytes,
+            page_bytes,
+            used_pages: 0,
+        })
+    }
+
+    pub fn free_pages(&self) -> usize {
+        (self.total_bytes - self.trunk_bytes) / self.page_bytes - self.used_pages
+    }
+
+    /// Takes `pages` when they all fit; takes nothing otherwise.
+    pub fn try_take(&mut self, pages: usize) -> bool {
+        let fits = pages <= self.free_pages();
+        if fits {
+            self.used_pages += pages;
+        }
+        fits
+    }
+
+    pub fn release(&mut self, pages: usize) {
+        self.used_pages = self.used_pages.saturating_sub(pages);
+    }
+
+    /// Trunk KV plus the pages taken.
+    pub fn used_bytes(&self) -> usize {
+        self.trunk_bytes + self.used_pages * self.page_bytes
+    }
+}
+
 /// Read `LLMH_PAGED_KV=1` feature flag.
 pub fn paged_kv_enabled() -> bool {
     std::env::var("LLMH_PAGED_KV").is_ok_and(|v| v == "1" || v.eq_ignore_ascii_case("true"))
@@ -1110,5 +1198,33 @@ mod tests {
             }
         }
         assert!(max_abs < 1e-4, "paged_kv mismatch: max_abs={max_abs}");
+    }
+
+    #[test]
+    fn kv_budget_counts_trunk_and_pages() {
+        let mut b = KvBudget::new(1000, 300, 100).unwrap();
+        assert_eq!((b.free_pages(), b.used_bytes()), (7, 300));
+        assert!(b.try_take(5));
+        assert!(!b.try_take(3), "more than what is left");
+        assert_eq!((b.free_pages(), b.used_bytes()), (2, 800));
+        b.release(5);
+        assert_eq!((b.free_pages(), b.used_bytes()), (7, 300));
+        assert!(KvBudget::new(1000, 1001, 100).is_err());
+    }
+
+    #[test]
+    fn kv_budget_default_keeps_12gib_and_80pct() {
+        const GIB: u64 = 1024 * 1024 * 1024;
+        let free = (64 - 12) * GIB;
+        let expected = (free as f64 * 0.80) as u64 - 20 * GIB;
+        let got = global_kv_budget_bytes(64 * GIB, 20 * GIB, None, None, None);
+        assert_eq!(got as u64, expected);
+        // Weights larger than the share leave nothing, and an override keeps the reserve.
+        assert_eq!(
+            global_kv_budget_bytes(32 * GIB, 30 * GIB, None, None, None),
+            0
+        );
+        let got = global_kv_budget_bytes(16 * GIB, 0, None, None, Some(1 << 20));
+        assert_eq!(got as u64, 4 * GIB);
     }
 }
