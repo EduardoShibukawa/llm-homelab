@@ -10,24 +10,24 @@ priority: 1
 depends_on: [LH-I001-S02, LH-I001-S03, LH-I001-S05]
 needs_mac: true
 draft: S04-ab-final-e-gates.draft.md
+# Earlier approval (spec_hash 0749c9abf210) fell: the verifier's log check was corrected.
 approval:
   by: owner
-  at: 2026-12-23T19:30:00Z
-  spec_hash: 0749c9abf210666bd83bcf55666cd9f1771bf08b6f584d354314b223be7ce1dd
-  evidence: chat:cmsg_01UxSukBWj4nVfUtqr2oC2zE4XFJz5Vbc5soFtZSUvg2FA   # the owner's delegation: approve a SPEC by its hash when it passes the judge
-  quote: "Apeove sozinho se eles passarem no hudge nao precisa de mim"
-  delegation: chat:cmsg_01UxSukBWj4nVfUtqr2oC2zE4XFJz5Vbc5soFtZSUvg2FA
+  at: 2026-12-25T00:56:03Z
+  spec_hash: d1975e36b0e9a2f4d41af16ca96514fc066f1b699d1a753a18fce4389f6e3c04
+  evidence: chat:cmsg_01UxSukBWj4nVfUtqr2oC2zEEwyq3sA8FvhHgJCRja7dSK
+  quote: "Sim"   # reply to "Aprova as três?" (S03, S04 and S09; cmsg_01UxSukBWj4nVfUtqr2oC2zEBzLJgYiYCJLAe4H6i1p5Xp)
 judge:
   verdict: ready_with_caveats
-  family: nvidia
-  model: nvidia/nemotron-3-ultra-550b-a55b
+  family: openai
+  model: codex-cli
   rubric: "RUBRIC v3 §C"
-  spec_hash: 0749c9abf210666bd83bcf55666cd9f1771bf08b6f584d354314b223be7ce1dd
-  at: 2026-12-23T19:16:43Z
-  findings: https://github.com/EduardoShibukawa/llm-homelab/actions/runs/51414920757
+  spec_hash: d1975e36b0e9a2f4d41af16ca96514fc066f1b699d1a753a18fce4389f6e3c04
+  at: 2026-12-24T23:52:37Z
+  findings: https://github.com/EduardoShibukawa/llm-homelab/pull/61#issuecomment-8051477255
 owner_only: true   # adds a runner workflow and changes the production preset; runs on the owner's Mac
 pr: null
-updated: 2026-12-23
+updated: 2026-12-24
 ---
 
 # LH-I001-S04 — Real pi sessions: final A/B, the AGENTS.md gates and the decision
@@ -63,7 +63,11 @@ In:
    `/metrics` telemetry checked against the bench (requests, admissions, memory ledger).
    The 20-task run, the greenfield run, the TTFT micro A/B and the telemetry check run in one
    new runner job, `llmh agent gates (Mac GPU)`, which prints
-   `LLMH_AGENT_GATE {"gate":...,"sha":...,"passed":...}` per gate, and
+   `LLMH_AGENT_GATE {"gate":...,"sha":...,"passed":...,"result":{...}}` per gate, where
+   `result` holds what was observed: `run_llmh` `{"tasks","completed","errors","solved"}`,
+   `greenfield` `{"pages","vision_failures"}`, `ab_ttft` `{"reps","ttft_a_s","ttft_b_s"}`,
+   `telemetry` `{"requests_bench","requests_metrics","admissions_bench","admissions_metrics",
+   "ledger_sum_mb","ledger_total_mb"}`, and
    `LLMH_AGENT_GATE_SERVE preset=production fake=false` when it starts the real `serve`.
 3. **The session limit:** how many `pi-real` sessions at 64K run without swap growth, and
    the budget setting that enforces it (new sessions wait in the queue instead of pushing
@@ -83,8 +87,12 @@ Out: new engine features; any change that has not passed its own SPEC.
       passes the rules of its scenario in the table above. A `gap` row names a hardware limit
       with its arithmetic (`gap: hardware: ...`) or a follow-up SPEC (`gap: follow-up
       LH-Innn-Snn`); `pi-real8` is the only row that may miss without one of those (Q2).
-- [ ] **AC-2** `llmh agent gates (Mac GPU)` passes on the PR's code for the 20-task run, the
-      greenfield run, the TTFT micro A/B and the telemetry check.
+- [ ] **AC-2** `llmh agent gates (Mac GPU)` passes on the PR's code, judged on its results:
+      the 20-task run completes 20 of 20 with 0 errors (the number solved is reported); the
+      greenfield run renders at least one page with 0 vision failures; the TTFT micro A/B has
+      3 or more reps and the production preset's cold TTFT is at most 10% above the flags-off
+      one; `/metrics` request and admission counts equal the bench's and the memory ledger
+      sums to its total within 1 MB.
 - [ ] **AC-3** The session limit is enforced by the budget: with one more session than the
       limit, new sessions queue (fake engine, and on the runner) and swap does not grow;
       the limit is written as `Session limit: <N> sessions at 64K` in the INTENT and in the
@@ -118,7 +126,8 @@ ran() { f=$1; shift; for n in "$@"; do
 # job <run id> <workflow name>: the run succeeded; prints the path of its private log
 job() { d=$(mktemp -d); gh run view "$1" --json conclusion,workflowName \
   -q "select(.conclusion==\"success\" and .workflowName==\"$2\") | \"ok\"" | grep -qx ok || return 1
-  gh run view "$1" --log > "$d/log" && echo "$d/log"; }
+  # --log prefixes each line with "job<TAB>step<TAB>time "; drop it so `ran` can match "^test"
+  gh run view "$1" --log > "$d/raw" && cut -f3- "$d/raw" | sed 's/^[^ ]* //' > "$d/log" && echo "$d/log"; }
 # same_code <sha>: <sha> is this commit, or an ancestor whose engine, scripts, bench and CI
 # code equal this commit's (later commits only touched docs or intents, like the closing one)
 same_code() { git merge-base --is-ancestor "$1" "$head" \
@@ -169,13 +178,29 @@ for sc in "${!R[@]}"; do
     *) exit 1 ;;
   esac
 done
-# AC-2 BC-1: one dispatch per gate on this code
+# AC-2 BC-1: one dispatch per gate on this code; the results are checked, not the flag alone
 for g in run_llmh greenfield ab_ttft telemetry; do
   v=RUN_GATE_$(echo "$g" | tr a-z A-Z)
   l=$(job "${!v}" "llmh agent gates (Mac GPU)") || exit 1
-  s=$(grep -o "LLMH_AGENT_GATE {\"gate\":\"$g\",\"sha\":\"[0-9a-f]*\",\"passed\":true" "$l" \
-    | head -n 1 | sed 's/.*"sha":"\([0-9a-f]*\)".*/\1/')
-  [ -n "$s" ] && same_code "$s" || exit 1
+  j=$(grep -o "LLMH_AGENT_GATE {\"gate\":\"$g\",.*}" "$l" | head -n 1 | sed 's/^LLMH_AGENT_GATE //')
+  s=$(python3 - "$g" "$j" <<'PY'
+import json, sys
+g, d = sys.argv[1], json.loads(sys.argv[2])
+r = d["result"]
+ok = d["gate"] == g and d["passed"] is True and {
+    "run_llmh": lambda: r["tasks"] == 20 and r["completed"] == 20 and r["errors"] == 0 and "solved" in r,
+    "greenfield": lambda: r["pages"] >= 1 and r["vision_failures"] == 0,
+    "ab_ttft": lambda: r["reps"] >= 3 and 0 < r["ttft_b_s"] <= r["ttft_a_s"] * 1.10,
+    "telemetry": lambda: r["requests_bench"] == r["requests_metrics"] > 0
+    and r["admissions_bench"] == r["admissions_metrics"]
+    and abs(r["ledger_sum_mb"] - r["ledger_total_mb"]) <= 1,
+}[g]()
+if not ok:
+    sys.exit(1)
+print(d["sha"])
+PY
+  ) || exit 1
+  same_code "$s" || exit 1
 done
 grep -q 'LLMH_AGENT_GATE_SERVE preset=production fake=false' "$(job "$RUN_GATE_RUN_LLMH" "llmh agent gates (Mac GPU)")" || exit 1
 # AC-3 AC-4 (the `server` test runs on the Mac, in AC-5)
@@ -248,13 +273,12 @@ What was left out on purpose: new engine features; any flag that has not passed 
 
 ## Risks and rollback
 
-- `bench/run_llmh.py` is not in the repo today (only `scripts/ab_ttft.py` and
-  `scripts/greenfield_visual.py` are). Slice 1 versions it with its task files (Q1); its size
-  is known only once the file is read on the Mac, so slice 1 splits by file if it passes 300
-  lines.
-- The greenfield gate needs the local vision model on the Mac; the job checks for it and
-  fails with a clear message when it is missing.
-- Rollback: the preset change is one commit; the flags stay switchable.
+| Failure | Limit | Rollback |
+|---|---|---|
+| The production preset makes a real session slower or fail | `pi-real3` with the base preset: 0 stream errors, 0 400 under the cap (AC-4); cold TTFT at most 10% above flags off (AC-2) | revert the preset commit |
+| The session limit is too high and the Mac swaps | 0 MB of swap growth with one session over the limit (AC-3) | lower the limit by one and measure again; reverting the slice removes the queueing |
+| The new runner job holds the GPU or fails to start | 240 minutes per dispatch; one gate per dispatch; it fails with a message when the vision model is missing | delete `llmh-agent-gates.yml` |
+| `bench/run_llmh.py` is larger than expected | 300 diff lines per PR; above that it is split by file (1a, 1b) | revert the slice |
 
 ## Questions for the owner
 

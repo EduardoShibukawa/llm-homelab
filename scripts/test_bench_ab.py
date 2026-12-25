@@ -23,6 +23,7 @@ BENCH_AB = ROOT / "scripts" / "bench_ab.py"
 class FakeServe(BaseHTTPRequestHandler):
     calls = 0
     lock = threading.Lock()
+    prompts: list = []
     reject_all = False  # answer every chat request with a 503 before any stream
 
     def log_message(self, *args):  # keep the test output quiet
@@ -49,7 +50,7 @@ class FakeServe(BaseHTTPRequestHandler):
 
     def do_POST(self):
         length = int(self.headers.get("Content-Length") or 0)
-        self.rfile.read(length)
+        FakeServe.prompts.append(self.rfile.read(length))
         with FakeServe.lock:
             FakeServe.calls += 1
             n = FakeServe.calls
@@ -76,6 +77,7 @@ class FakeServe(BaseHTTPRequestHandler):
 class BenchAbFakeServer(unittest.TestCase):
     def setUp(self):
         FakeServe.calls = 0
+        FakeServe.prompts = []
         FakeServe.reject_all = False
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), FakeServe)
         self.port = self.server.server_address[1]
@@ -150,6 +152,35 @@ class BenchAbFakeServer(unittest.TestCase):
             metrics = {m["metric"]: m for m in json.loads(line.split(" ", 1)[1])["metrics"]}
             # Before the fix an error in the middle of the stream looked like an empty turn.
             self.assertGreater(metrics["session.summary.turn_errors"]["A"], 0)
+
+
+    def test_sessions_mode_runs_n_growing_sessions(self):
+        label = "test-sessions"
+        port = self.server.server_address[1]
+        out = subprocess.run(
+            [sys.executable, str(ROOT / "scripts" / "bench_coding_agent.py"), "--label", label,
+             "--no-start", "--port", str(port), "--mode", "sessions", "--sessions", "3",
+             "--turns", "3", "--base-tokens", "512", "--delta-tokens", "128"],
+            capture_output=True, text=True, timeout=120, check=False,
+        )
+        self.assertEqual(out.returncode, 0, out.stderr)
+        result = json.loads(Path(f"/tmp/bench_coding_agent_{label}.json").read_text())
+        turns = result["sessions"]["turns"]
+        self.assertEqual(sorted((t["session"], t["turn"]) for t in turns),
+                         [(s, n) for s in range(3) for n in (1, 2, 3)])
+        summary = result["sessions"]["summary"]
+        # Every third request of the fake fails mid-stream.
+        self.assertEqual(summary["stream_errors"], 3)
+        self.assertEqual(summary["http_400_under_cap"], 0)
+        for key in ("warm_ttft_s_median", "warm_ttft_s_p95", "decode_tok_s_median", "agg_tok_s"):
+            self.assertIsNotNone(summary[key], key)
+        self.assertEqual(len(set(FakeServe.prompts)), 9, "each session grows its own prefix")
+
+    def test_lists_pi_real_scenarios(self):
+        out = subprocess.run([sys.executable, str(BENCH_AB), "--list"], capture_output=True,
+                             text=True, timeout=60, check=True).stdout
+        self.assertIn("pi-real3: --mode sessions --sessions 3", out)
+        self.assertIn("pi-real8: --mode sessions --sessions 8", out)
 
 
 class ParseEnv(unittest.TestCase):

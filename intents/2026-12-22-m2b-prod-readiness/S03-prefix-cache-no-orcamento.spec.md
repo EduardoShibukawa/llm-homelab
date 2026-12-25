@@ -10,24 +10,24 @@ priority: 1
 depends_on: [LH-I001-S02]
 needs_mac: true
 draft: S03-prefix-cache-no-orcamento.draft.md
+# Earlier approval (spec_hash b261465d97ea) fell: the verifier's log check was corrected.
 approval:
   by: owner
-  at: 2026-12-23T19:10:00Z
-  spec_hash: b261465d97eac127a7b1a9ac1c102708ca6d139aa5b306cfbdca2602e4566973
-  evidence: chat:cmsg_01UxSukBWj4nVfUtqr2oC2zE4XFJz5Vbc5soFtZSUvg2FA   # the owner's delegation: approve a SPEC by its hash when it passes the judge
-  quote: "Apeove sozinho se eles passarem no hudge nao precisa de mim"
-  delegation: chat:cmsg_01UxSukBWj4nVfUtqr2oC2zE4XFJz5Vbc5soFtZSUvg2FA
+  at: 2026-12-25T00:56:03Z
+  spec_hash: 45965b481c257a2c7a9b277e2a243e1ef4c0eadbf7586c76b58b8f5d61f81959
+  evidence: chat:cmsg_01UxSukBWj4nVfUtqr2oC2zEEwyq3sA8FvhHgJCRja7dSK
+  quote: "Sim"   # reply to "Aprova as três?" (S03, S04 and S09; cmsg_01UxSukBWj4nVfUtqr2oC2zEBzLJgYiYCJLAe4H6i1p5Xp)
 judge:
   verdict: ready
-  family: nvidia
-  model: nvidia/nemotron-3-ultra-550b-a55b
+  family: openai
+  model: codex-cli
   rubric: "RUBRIC v3 §C"
-  spec_hash: b261465d97eac127a7b1a9ac1c102708ca6d139aa5b306cfbdca2602e4566973
-  at: 2026-12-23T18:53:46Z
-  findings: https://github.com/EduardoShibukawa/llm-homelab/actions/runs/51407127550
+  spec_hash: 45965b481c257a2c7a9b277e2a243e1ef4c0eadbf7586c76b58b8f5d61f81959
+  at: 2026-12-24T23:52:22Z
+  findings: https://github.com/EduardoShibukawa/llm-homelab/pull/61#issuecomment-8051477255
 owner_only: true   # its gates and benches run on the owner's Mac GPU runner
 pr: null
-updated: 2026-12-23
+updated: 2026-12-24
 ---
 
 # LH-I001-S03 — Prefix cache inside the KV budget, sharing pages instead of copying them
@@ -81,9 +81,12 @@ Out: changing the cache key or the radix matching; lossy KV compression; the SSD
 - [ ] **AC-5** A/B 3x against S02's flags alone, same commit: `pi-real3` warm TTFT median
       and p95 no worse than the noise (Q1: no loss beyond run-to-run noise), cache hit not
       lower, peak `phys_footprint` lower, no swap growth.
-- [ ] **AC-6** session8k at cap 65536 and quality, same A/B: no metric worse than the noise.
+- [ ] **AC-6** session8k at cap 65536 (`LLMH_BATCH_CAP=65536` on both sides) and quality, same
+      A/B: no metric worse than the noise.
 - [ ] **AC-7** `pi-real8`, same A/B, is reported in the PR body as a `| pi-real8 |` row, as
       the stretch; it does not gate.
+- [ ] **AC-8** The INTENT carries the decision as `LLMH_PREFIX_PAGES: promoted` or
+      `LLMH_PREFIX_PAGES: off (<reason>)`.
 - [ ] **BC-1** Boundary check, real GPU and pack: the `prefix_pages_restore_identity` pack
       test passes with `LLMH_KV_ONDEMAND=1 LLMH_PREFIX_PAGES=1` in the pack gate job.
 
@@ -107,7 +110,8 @@ ran() { f=$1; shift; for n in "$@"; do
 # job <run id> <workflow name>: the run succeeded; prints the path of its private log
 job() { d=$(mktemp -d); gh run view "$1" --json conclusion,workflowName \
   -q "select(.conclusion==\"success\" and .workflowName==\"$2\") | \"ok\"" | grep -qx ok || return 1
-  gh run view "$1" --log > "$d/log" && echo "$d/log"; }
+  # --log prefixes each line with "job<TAB>step<TAB>time "; drop it so `ran` can match "^test"
+  gh run view "$1" --log > "$d/raw" && cut -f3- "$d/raw" | sed 's/^[^ ]* //' > "$d/log" && echo "$d/log"; }
 # same_code <sha>: <sha> is this commit, or an ancestor whose engine, scripts, bench and CI
 # code equal this commit's (later commits only touched docs or intents, like the closing one)
 same_code() { git merge-base --is-ancestor "$1" "$head" \
@@ -134,6 +138,9 @@ pack() { l=$(job "$1" "engine pack gate (Mac GPU)") || return 1
   s=$(grep -o "LLMH_PACK_GATE {\"sha\":\"[0-9a-f]*\",\"test\":\"[a-z0-9_]*\",\"filter\":\"$2\",\"env\":\"$3\"}" "$l" \
     | head -n 1 | sed 's/.*"sha":"\([0-9a-f]*\)".*/\1/')
   [ -n "$s" ] && same_code "$s" && ran "$l" "$2"; }
+# envs <run id> <side a|b> <KEY> <VALUE>: that side of the bench run had this env
+envs() { f=$(summary "$1") || return 1
+  python3 -c 'import json,sys;sys.exit((json.load(open(sys.argv[1]))["env_"+sys.argv[2]] or {}).get(sys.argv[3])!=sys.argv[4])' "$f" "$2" "$3" "$4"; }
 ENV_A="LLMH_KV_ONDEMAND=1"
 # AC-1 AC-2 AC-3: `server` and `gpu` compile empty on Linux, so their tests run on the Mac
 lib "$RUN_LIB" shared_page_restore_matches_host_copy \
@@ -147,18 +154,21 @@ ab "$RUN_AB_PIREAL3" --reps 3 --all-ok --no-worse sessions.summary.warm_ttft_s_m
   --no-worse sessions.summary.warm_ttft_s_p95 --no-worse sessions.summary.cache_hit_ratio_mean \
   --max-delta metrics.peak.phys_footprint_mb=-1 --max swap_delta_mb=0 || exit 1
 # AC-6
+envs "$RUN_AB_S8K" a LLMH_BATCH_CAP 65536 && envs "$RUN_AB_S8K" b LLMH_BATCH_CAP 65536 || exit 1
 ab "$RUN_AB_S8K" --reps 3 --all-ok --no-worse session.summary.warm_ttft_s_median \
   --no-worse session.summary.decode_tok_s_median --no-worse session.summary.cache_hit_ratio_mean || exit 1
 ab "$RUN_AB_QUALITY" --reps 3 --all-ok --no-worse quality.passed || exit 1
 # AC-7
 ab "$RUN_AB_PIREAL8" --reps 3 || exit 1
 gh api "repos/{owner}/{repo}/pulls/$PR" --jq .body | grep -q "^| pi-real8 |" || exit 1
+# AC-8
+grep -Eq '^LLMH_PREFIX_PAGES: (promoted|off \(.+\))$' intents/2026-12-22-m2b-prod-readiness/INTENT.md || exit 1
 # BC-1
 pack "$RUN_GATE_RESTORE" prefix_pages_restore_identity "LLMH_KV_ONDEMAND=1 LLMH_PREFIX_PAGES=1" || exit 1
 ```
 
-Every A/B run above uses `--env-a "$ENV_A"` and `--env-b "$ENV_A LLMH_PREFIX_PAGES=1"`;
-`ab_gate.py` reads both from the summary, and the PR body lists them next to the run ids.
+Every A/B run above uses `--env-a "$ENV_A"` and `--env-b "$ENV_A LLMH_PREFIX_PAGES=1"`
+(session8k adds `LLMH_BATCH_CAP=65536` to both); the PR body lists them next to the run ids.
 
 ## Gates
 
@@ -212,9 +222,13 @@ one that exists.
 
 ## Risks and rollback
 
-- Shared pages tie the cache to slot lifetimes; a bug there corrupts a later turn's
-  context. The identity gate covers it.
-- Rollback: the flag; the host-copy cache stays.
+| Failure | Limit | Rollback |
+|---|---|---|
+| A shared page is freed or rewritten while another turn still reads it | 0 differing greedy tokens in `prefix_pages_restore_identity`; quality passed not lower than side A | unset `LLMH_PREFIX_PAGES`; the host-copy cache is used again |
+| Cached pages starve running slots | a running slot evicts cached prefixes before any preempt (AC-2); no swap growth on `pi-real3` | unset `LLMH_PREFIX_PAGES` |
+| Warm turns get slower or go cold | warm TTFT and cache hit no worse than side A beyond the noise (AC-5) | keep the flag off and record why (AC-8) |
+
+Rollback of the code: revert the PR; the flag is off by default until the decision.
 
 ## Questions for the owner
 

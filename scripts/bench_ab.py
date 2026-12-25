@@ -84,6 +84,15 @@ SCENARIOS: dict[str, tuple[list[str], dict[str, str]]] = {
          "--batch-max-tokens", "64"],
         {"LLMH_BATCH_CAP": "65536", "LLMH_MAX_BATCH_SLOTS": "2"},
     ),
+    # pi-real (S01 report): sessions that grow from 8K to about 64K, 800 tokens a turn.
+    **{
+        f"pi-real{n}": (
+            ["--mode", "sessions", "--sessions", str(n), "--mixed", "--base-tokens", "8192",
+             "--turns", "69", "--delta-tokens", "800"],
+            {"LLMH_BATCH_CAP": "65536", "LLMH_MAX_BATCH_SLOTS": str(n)},
+        )
+        for n in (3, 8)
+    },
     "long44kx2": (
         ["--mode", "batch", "--concurrency", "2", "--base-tokens", "44000",
          "--batch-max-tokens", "64"],
@@ -99,6 +108,15 @@ SESSION_METRICS = [
     ("session.summary.decode_tok_s_median", False),
     ("session.summary.cache_hit_ratio_mean", False),
     ("session.summary.turn_errors", True),
+]
+SESSIONS_METRICS = [
+    ("sessions.summary.stream_errors", True),
+    ("sessions.summary.http_400_under_cap", True),
+    ("sessions.summary.warm_ttft_s_median", True),
+    ("sessions.summary.warm_ttft_s_p95", True),
+    ("sessions.summary.cache_hit_ratio_mean", False),
+    ("sessions.summary.decode_tok_s_median", False),
+    ("sessions.summary.agg_tok_s", False),
 ]
 BATCH_METRICS = [
     ("batch.batch_wall_s", True),
@@ -151,6 +169,8 @@ def metrics_for(result: dict) -> list[tuple[str, bool]]:
     out = []
     if "session" in result:
         out += SESSION_METRICS
+    if "sessions" in result:
+        out += SESSIONS_METRICS
     if "batch" in result:
         out += BATCH_METRICS
     if "quality" in result:

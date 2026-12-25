@@ -10,24 +10,24 @@ priority: 1
 depends_on: [LH-I001-S01]
 needs_mac: true
 draft: S02-kv-sob-demanda.draft.md
+# Earlier approval (spec_hash f9b2ab4c48dd) fell: the verifier's log check was corrected.
 approval:
   by: owner
-  at: 2026-12-23T19:10:00Z
-  spec_hash: f9b2ab4c48ddee2ed0bc1b724b479de514e16882c9248d471b50f64c2ccc2107
-  evidence: chat:cmsg_01UxSukBWj4nVfUtqr2oC2zE4XFJz5Vbc5soFtZSUvg2FA   # the owner's delegation: approve a SPEC by its hash when it passes the judge
-  quote: "Apeove sozinho se eles passarem no hudge nao precisa de mim"
-  delegation: chat:cmsg_01UxSukBWj4nVfUtqr2oC2zE4XFJz5Vbc5soFtZSUvg2FA
+  at: 2026-12-24T23:43:18Z
+  spec_hash: 4690deaac1b8561b162c007c36302c60c190bb5830cc0478b3ed52cfab7dbcf7
+  evidence: chat:cmsg_01UxSukBWj4nVfUtqr2oC2zEDUU1WMuJBrtUU7VUdf8ass
+  quote: "Ok"   # reply to "Aprova a S02 do M2b?" (cmsg_01UxSukBWj4nVfUtqr2oC2zE3xzr8CNymxPsKW8gESpXpX)
 judge:
-  verdict: ready
-  family: nvidia
-  model: nvidia/nemotron-3-ultra-550b-a55b
+  verdict: ready_with_caveats
+  family: openai
+  model: codex-cli
   rubric: "RUBRIC v3 §C"
-  spec_hash: f9b2ab4c48ddee2ed0bc1b724b479de514e16882c9248d471b50f64c2ccc2107
-  at: 2026-12-23T18:27:58Z
-  findings: https://github.com/EduardoShibukawa/llm-homelab/actions/runs/51402474474
+  spec_hash: 4690deaac1b8561b162c007c36302c60c190bb5830cc0478b3ed52cfab7dbcf7
+  at: 2026-12-24T23:23:00Z
+  findings: https://github.com/EduardoShibukawa/llm-homelab/pull/61#issuecomment-8049848527
 owner_only: true   # its gates and benches run on the owner's Mac GPU runner
 pr: null
-updated: 2026-12-23
+updated: 2026-12-24
 ---
 
 # LH-I001-S02 — One KV budget: on-demand paged KV and a preempt that requeues
@@ -126,7 +126,7 @@ the AGENTS.md gates (S04); 4-bit or 2-bit KV; the CUDA backend.
       worse than the noise; long44kx2 is 2 of 2 ok.
 - [ ] **AC-10** `pi-real8`, flags on against off, 3 reps, is reported in the PR body as a
       `| pi-real8 |` table row, as the stretch; it does not gate (Q4).
-- [ ] **BC-1** Boundary check, real GPU and pack: `batch_engine_splitk_long_ctx` passes with
+- [ ] **BC-1** Boundary check, real GPU and pack: `batch_engine_splitk_long_ctx_parity_and_step_time` passes with
       `LLMH_KV_ONDEMAND=1` in the pack gate job, top-1 and KL within today's limits.
 
 ## Verifier
@@ -149,7 +149,8 @@ ran() { f=$1; shift; for n in "$@"; do
 # job <run id> <workflow name>: the run succeeded; prints the path of its private log
 job() { d=$(mktemp -d); gh run view "$1" --json conclusion,workflowName \
   -q "select(.conclusion==\"success\" and .workflowName==\"$2\") | \"ok\"" | grep -qx ok || return 1
-  gh run view "$1" --log > "$d/log" && echo "$d/log"; }
+  # --log prefixes each line with "job<TAB>step<TAB>time "; drop it so `ran` can match "^test"
+  gh run view "$1" --log > "$d/raw" && cut -f3- "$d/raw" | sed 's/^[^ ]* //' > "$d/log" && echo "$d/log"; }
 # same_code <sha>: <sha> is this commit, or an ancestor whose engine, scripts, bench and CI
 # code equal this commit's (later commits only touched docs or intents, like the closing one)
 same_code() { git merge-base --is-ancestor "$1" "$head" \
@@ -220,7 +221,7 @@ ab "$RUN_AB_LONG44KX2" --reps 3 --all-ok --min batch.successes=2 || exit 1
 ab "$RUN_AB_PIREAL8" --reps 3 || exit 1
 gh api "repos/{owner}/{repo}/pulls/$PR" --jq .body | grep -q "^| pi-real8 |" || exit 1
 # BC-1
-pack "$RUN_GATE_SPLITK" batch_engine_splitk_long_ctx LLMH_KV_ONDEMAND=1 || exit 1
+pack "$RUN_GATE_SPLITK" batch_engine_splitk_long_ctx_parity_and_step_time LLMH_KV_ONDEMAND=1 || exit 1
 ```
 
 ## Gates
@@ -231,7 +232,7 @@ pack "$RUN_GATE_SPLITK" batch_engine_splitk_long_ctx LLMH_KV_ONDEMAND=1 || exit 
 | Bench unit tests | `python3 -m unittest -v scripts/test_bench_ab.py` | cloud | AC-1, AC-2 |
 | Server and gpu unit tests | `engine (Mac GPU)` (`server` and `gpu` compile empty on Linux) | mac | AC-1, AC-4, AC-5, AC-7 |
 | Kernel parity and lib tests | `engine (Mac GPU)` | mac | AC-6 |
-| Pack parity | `engine pack gate (Mac GPU)`, `batch_engine_splitk_long_ctx` with `LLMH_KV_ONDEMAND=1` | mac | BC-1 |
+| Pack parity | `engine pack gate (Mac GPU)`, `batch_engine_splitk_long_ctx_parity_and_step_time` with `LLMH_KV_ONDEMAND=1` | mac | BC-1 |
 | Baseline and A/B | `llmh bench (Mac GPU)`, `--env-b "LLMH_KV_ONDEMAND=1 LLMH_TRUNK_KV_FOLLOWS_BATCH=1"`, 3 reps | mac | AC-3, AC-8 to AC-10 |
 
 ## Decision (A/B)
