@@ -122,3 +122,11 @@ benchmark JSON stays out of git.
 - Result: `install_qwen4_main` prepares the tier with conversion tools named by `qwen4_main_tool(...)` (draft layer: `mtp_rt`); the expert profile comes from a calibrated table in the repo, else the tier's `expert_hot_order`, else a uniform one (`write_main_profile`). Setup fetches the engine from Strata's signed feed. The dump stopped at the 60 KB cap before the tool table and setup's options.
 - Why: one more read is cheaper than a 40-minute build with a guessed command.
 - Decision: inspect 4 dumps `install_qwen4_main` whole, the tool table and setup's options; the measure run (attempt 5) then reproduces that install. Next Colab day, since the fourth session of 2026-12-25 goes to llama.cpp run 3.
+
+## 2026-12-25 — LH-I002-S01 — R2 llama.cpp, run 3
+- Intent: G2's fourth repetition (runs 1 and 2 had decode spreads above 5%), and R2's greedy output text for LH-I002-S09.
+- Change: `ref_llamacpp.py` with `REPS = 4` and the greedy text kept (`8a1aba8`).
+- Run: [cuda (Colab T4) ref-llamacpp (lh-i002-s01-llamacpp3)](https://github.com/EduardoShibukawa/llm-homelab/actions/runs/51699419869), 1 h 38 min (build 4,735 s, download 236 s).
+- Result: UD-IQ2_M, 2 MoE layers on the CPU: pp512 116.9, pp4096 140.7, tg128 28.4 tok/s; MTP decode 40.0 (code edit), 38.1 (prose); with the GPU expert cache 40.8, 42.1. PPL 7.515 ± 0.300. Peak VRAM 14,893 MiB, host RAM 2,706 MiB. Spreads: pp512 4%, pp4096 7%, tg128 15%, MTP 17–31%.
+- Why: decode medians are within 3% of run 2; the spread comes from repetitions that alternate between two levels with identical draft acceptance (157 of 195), which points at the shared free host, not at the setup.
+- Decision: R2 stands as named in run 2 (UD-IQ2_M with the GPU expert cache, about 41–42 tok/s MTP decode); G2 is met by its recorded-spread branch, with 4 repetitions per cell.

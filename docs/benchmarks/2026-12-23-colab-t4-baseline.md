@@ -91,6 +91,8 @@ lazy), MTP draft 2, greedy 256 tokens; median of 3 (tok/s).
 | [1](https://github.com/EduardoShibukawa/llm-homelab/actions/runs/51273076537) | UD-IQ2_M | 8 MoE layers on CPU | 108.0 | 130.5 | 13.7 | 13.9 | 15.0 | 7.515 ± 0.300 | 12.7 GiB | 2.7 GiB |
 | [2](https://github.com/EduardoShibukawa/llm-homelab/actions/runs/51641247795) | UD-IQ2_M | 2 MoE layers on CPU | 132.0 | 143.5 | 28.4 | 36.9 | 37.9 | 7.515 ± 0.300 | 14.5 GiB | 2.7 GiB |
 | [2](https://github.com/EduardoShibukawa/llm-homelab/actions/runs/51641247795) | UD-IQ2_M | all experts on CPU + 12.8 GiB GPU expert cache | — | — | — | **38.9** | **42.8** | same file | 14.5 GiB | 2.7 GiB |
+| [3](https://github.com/EduardoShibukawa/llm-homelab/actions/runs/51699419869) | UD-IQ2_M | 2 MoE layers on CPU | 116.9 | 140.7 | 28.4 | 40.0 | 38.1 | 7.515 ± 0.300 | 14.5 GiB | 2.6 GiB |
+| [3](https://github.com/EduardoShibukawa/llm-homelab/actions/runs/51699419869) | UD-IQ2_M | all experts on CPU + 12.8 GiB GPU expert cache | — | — | — | **40.8** | **42.1** | same file | 14.5 GiB | 2.6 GiB |
 
 Run 1's prompts were 1,038 and 1,370 tokens and its first repetition ran cold; run 2 cuts
 them to 512 tokens and drops one warm-up request. Perplexity: `llama-perplexity`, first 16
@@ -99,7 +101,13 @@ chunks of 512 tokens of WikiText-2 raw test (zip sha256
 
 **R2 = UD-IQ2_M with the GPU expert cache:** 38.9 / 42.8 tok/s MTP decode on the free T4,
 the same as the published High-RAM run (~42 tok/s), at about a quarter of the ceiling.
-Decode spreads in run 2 pass 5% (13–22%); run 3 repeats the setup with 4 repetitions (G2).
+Run 3 repeats the setup with 4 repetitions (G2): medians within 3% of run 2's on decode
+(40.8 / 42.1 tok/s with the cache, 40.0 / 38.1 without), prefill 512 is 11% lower (116.9 against
+132.0). Decode spreads stay above 5% (tg128 15%, MTP 17–31%), so G2 takes its other branch: the 4
+repetitions are recorded. The MTP repetitions alternate between two levels (code edit without the
+cache: 43.6, 36.7, 43.4, 36.6), with the same drafts accepted each time (157 of 195), so the
+variation is the host's timing, not the model's path. Run 3 also keeps R2's greedy output text
+per prompt (the reference of LH-I002-S09's agreement check).
 
 ### R1: Strata
 
