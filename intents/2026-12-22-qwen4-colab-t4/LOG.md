@@ -98,3 +98,27 @@ benchmark JSON stays out of git.
 - Result: Rust + Vulkan engine for Qwen4-35B-A3B; self-reported 70 tok/s decode and 240 tok/s prefill on an RTX 3050 8 GB (224 GB/s); hot-expert GPU cache, cold experts on the CPU, DFlash2 drafter.
 - Why: if its number holds, it beats R2 on similar bandwidth, so it is a candidate bar; its levers match F2/F3.
 - Decision: recorded as a reference; measuring it on the T4 is outside S01's scope and waits for the owner.
+
+## 2026-12-25 — LH-I002-S01 — R1 Strata, inspect 1
+- Intent: read from Strata's own code how it starts a Qwen4 `.strata` pack, before spending another build.
+- Change: `ref_strata.py` inspect mode (clone `v0.2.40`, no build).
+- Run: [cuda (Colab T4) ref-strata (lh-i002-s01-strata-inspect)](https://github.com/EduardoShibukawa/llm-homelab/actions/runs/51698735275), 7 s in the runtime.
+- Result: the dumped setup functions are the server's (chat template, KQP switches, memory flags), not the engine's command; they point to `strata_control/qwen4_family.py` (`engine_args`, `ENGINE_FILE_FLAGS`) and to a program named `strata-q4-lite`.
+- Why: inspect 1 searched function heads for "qwen4" plus an argument word; the command table lives in another module.
+- Decision: inspect 2 dumps the argument blocks of `qwen4_family.py`, the CMake executables and the launch docs.
+
+## 2026-12-25 — LH-I002-S01 — R1 Strata, inspect 2
+- Intent: the engine program and flags Strata writes for a Qwen4 `.strata` tier.
+- Change: `ref_strata.py` at `8a1aba8` (`engine_arg_code`).
+- Run: [cuda (Colab T4) ref-strata (lh-i002-s01-strata-inspect2)](https://github.com/EduardoShibukawa/llm-homelab/actions/runs/51699043126).
+- Result: since 0.2.32 (owner of Strata: "one engine") every `.strata` tier on CUDA runs on the main `strata` program, not `strata-q4-lite`, as `strata --pack <pack> --native <gguf> --native-dense-gguf <gguf> --ple-gguf <ple> --expert-profile <profile> --ple-io direct --expert-cache auto --kv-grow --prefill 4096 [--mtp <rt> --spec K] [--max-context N]` (`main_engine_args`). The pack, the dense GGUF and the expert profile are made from the tier at install (`main_paths`: `<models>/main/compact/{pack, Compact.gguf, profile}`).
+- Why: attempts 1–4 passed the raw `.strata` file as `--pack`, which the engine does not read; the conversion step was missing.
+- Decision: inspect 3 dumps the conversion code.
+
+## 2026-12-25 — LH-I002-S01 — R1 Strata, inspect 3
+- Intent: how setup converts a `.strata` tier for the main engine.
+- Change: `ref_strata.py` at `8a1aba8` + `convert_code`.
+- Run: [cuda (Colab T4) ref-strata (lh-i002-s01-strata-inspect3)](https://github.com/EduardoShibukawa/llm-homelab/actions/runs/51699296602).
+- Result: `install_qwen4_main` prepares the tier with conversion tools named by `qwen4_main_tool(...)` (draft layer: `mtp_rt`); the expert profile comes from a calibrated table in the repo, else the tier's `expert_hot_order`, else a uniform one (`write_main_profile`). Setup fetches the engine from Strata's signed feed. The dump stopped at the 60 KB cap before the tool table and setup's options.
+- Why: one more read is cheaper than a 40-minute build with a guessed command.
+- Decision: inspect 4 dumps `install_qwen4_main` whole, the tool table and setup's options; the measure run (attempt 5) then reproduces that install. Next Colab day, since the fourth session of 2026-12-25 goes to llama.cpp run 3.
