@@ -444,13 +444,23 @@ fn over_cap_error_json(prompt_tokens: usize, max_tokens: usize, batch_cap: usize
             "status": 400,
             "type": "invalid_request_error",
             "code": "context_cap_exceeded",
-            "message": format!(
-                "prompt+max_tokens ({needed}) exceeds effective batch cap ({batch_cap}); request is not runnable on the current batch kernel/pool"
-            ),
+            "message": over_cap_message(prompt_tokens, needed, batch_cap),
             "cap_effective": batch_cap,
             "needed": needed,
             "supported_caps": caps,
         })
+    )
+}
+
+/// Says which part is too big: the prompt by itself, or the prompt with the reply asked for.
+fn over_cap_message(prompt_tokens: usize, needed: usize, batch_cap: usize) -> String {
+    let what = if prompt_tokens > batch_cap {
+        format!("the prompt alone ({prompt_tokens} tokens)")
+    } else {
+        format!("prompt+max_tokens ({needed})")
+    };
+    format!(
+        "{what} exceeds effective batch cap ({batch_cap}); request is not runnable on the current batch kernel/pool"
     )
 }
 
@@ -1444,6 +1454,21 @@ mod tests {
         assert!(caps.contains(&2048));
         assert!(caps.contains(&65536));
         assert!(*caps.last().unwrap() >= 65536);
+    }
+
+    #[test]
+    fn context_cap_exceeded_states_prompt_size_and_cap() {
+        use super::over_cap_error_json;
+        let message = |prompt, max_tokens| {
+            let msg = over_cap_error_json(prompt, max_tokens, 2048);
+            let payload: serde_json::Value =
+                serde_json::from_str(msg.strip_prefix("__BATCH_ERR__:").unwrap()).unwrap();
+            payload["message"].as_str().unwrap().to_string()
+        };
+        let alone = message(3000, 400);
+        assert!(alone.starts_with("the prompt alone (3000 tokens) exceeds"));
+        assert!(alone.contains("(2048)") && !alone.contains("max_tokens"));
+        assert!(message(1800, 400).starts_with("prompt+max_tokens (2200) exceeds"));
     }
 
     #[test]
