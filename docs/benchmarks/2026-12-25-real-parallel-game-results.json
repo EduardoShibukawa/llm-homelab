@@ -1,0 +1,3683 @@
+{
+  "llmh": {
+    "engine": "llmh",
+    "boot_s": 2.05,
+    "idle_rss_mb": 356.4,
+    "peak_rss_mb": 6257.9,
+    "swap_before": "total = 2048.00M  used = 1201.44M  free = 846.56M  (encrypted)",
+    "swap_after": "total = 2048.00M  used = 1185.44M  free = 862.56M  (encrypted)",
+    "swap_delta_mb": -16.0,
+    "model_id": "qwen4_moe",
+    "health": {
+      "ok": true,
+      "model": "qwen4_moe",
+      "context_limit": 262144,
+      "kv_cap_requested": 262144,
+      "indexer": true,
+      "indexer_block_topk": 512
+    },
+    "wave1": {
+      "wall_s": 268.139,
+      "ok_workers": 4,
+      "total_workers": 4,
+      "total_prompt_tokens": 38040,
+      "total_cached_tokens": 28122,
+      "cache_hit_pct": 73.9,
+      "total_completion_tokens": 21686,
+      "agg_gen_tok_s": 80.88,
+      "peak_rss_mb": 6257.9,
+      "workers": [
+        {
+          "worker": "W1_engine",
+          "ok": true,
+          "status": 200,
+          "wall_s": 267.763,
+          "prompt_tokens": 9473,
+          "cached_tokens": 0,
+          "completion_tokens": 6500,
+          "finish_reason": "length",
+          "parsed_files": [],
+          "error": ""
+        },
+        {
+          "worker": "W2_renderer",
+          "ok": true,
+          "status": 200,
+          "wall_s": 253.502,
+          "prompt_tokens": 9520,
+          "cached_tokens": 9374,
+          "completion_tokens": 6015,
+          "finish_reason": "stop",
+          "parsed_files": [
+            "src/game/renderer.ts"
+          ],
+          "error": ""
+        },
+        {
+          "worker": "W3_audio",
+          "ok": true,
+          "status": 200,
+          "wall_s": 125.497,
+          "prompt_tokens": 9505,
+          "cached_tokens": 9374,
+          "completion_tokens": 2671,
+          "finish_reason": "stop",
+          "parsed_files": [
+            "src/game/audio.ts"
+          ],
+          "error": ""
+        },
+        {
+          "worker": "W4_ui",
+          "ok": true,
+          "status": 200,
+          "wall_s": 267.762,
+          "prompt_tokens": 9542,
+          "cached_tokens": 9374,
+          "completion_tokens": 6500,
+          "finish_reason": "length",
+          "parsed_files": [
+            "src/components/Hud.tsx",
+            "src/components/UpgradeModal.tsx"
+          ],
+          "error": ""
+        }
+      ]
+    },
+    "wave2": {
+      "wall_s": 228.86,
+      "ok_workers": 4,
+      "total_workers": 4,
+      "total_prompt_tokens": 82768,
+      "total_cached_tokens": 37496,
+      "cache_hit_pct": 45.3,
+      "total_completion_tokens": 9649,
+      "agg_gen_tok_s": 42.16,
+      "peak_rss_mb": 6234.3,
+      "workers": [
+        {
+          "worker": "W5_engine_tests",
+          "ok": true,
+          "status": 200,
+          "wall_s": 228.83,
+          "prompt_tokens": 20705,
+          "cached_tokens": 9374,
+          "completion_tokens": 6500,
+          "finish_reason": "length",
+          "parsed_files": [],
+          "error": ""
+        },
+        {
+          "worker": "W6_achievements",
+          "ok": true,
+          "status": 200,
+          "wall_s": 142.282,
+          "prompt_tokens": 20681,
+          "cached_tokens": 9374,
+          "completion_tokens": 2181,
+          "finish_reason": "stop",
+          "parsed_files": [
+            "src/game/achievements.ts",
+            "src/game/achievements.test.ts"
+          ],
+          "error": ""
+        },
+        {
+          "worker": "W7_review_patch",
+          "ok": true,
+          "status": 200,
+          "wall_s": 74.97,
+          "prompt_tokens": 20711,
+          "cached_tokens": 9374,
+          "completion_tokens": 5,
+          "finish_reason": "stop",
+          "parsed_files": [],
+          "error": ""
+        },
+        {
+          "worker": "W8_readme",
+          "ok": true,
+          "status": 200,
+          "wall_s": 28.512,
+          "prompt_tokens": 20671,
+          "cached_tokens": 9374,
+          "completion_tokens": 963,
+          "finish_reason": "stop",
+          "parsed_files": [
+            "README.md"
+          ],
+          "error": ""
+        }
+      ]
+    },
+    "total_wave_wall_s": 496.999,
+    "total_completion_tokens": 31335,
+    "overall_gen_tok_s": 63.05,
+    "w1_files": [
+      "src/components/Hud.tsx",
+      "src/components/UpgradeModal.tsx",
+      "src/game/audio.ts",
+      "src/game/renderer.ts"
+    ],
+    "w2_files": [
+      "README.md",
+      "src/game/achievements.test.ts",
+      "src/game/achievements.ts"
+    ],
+    "w7_verdict": "NO_PATCH_NEEDED",
+    "verify": {
+      "zero_shot": {
+        "tsc_rc": 2,
+        "tsc_error_count": 3,
+        "tsc_errors_sample": [
+          "src/game/audio.ts(56,11): error TS6133: 'createGain' is declared but its value is never read.",
+          "src/game/renderer.ts(28,10): error TS6133: 'drawGlowCircle' is declared but its value is never read.",
+          "src/main.tsx(4,17): error TS2307: Cannot find module './App' or its corresponding type declarations."
+        ],
+        "build_rc": 1,
+        "vitest_rc": 0,
+        "vitest": {
+          "passed": 11,
+          "failed": 0,
+          "summary": "Tests  11 passed"
+        }
+      },
+      "w7_patch_applied": false,
+      "w7_patch_files": [],
+      "dist_bytes": 0,
+      "final_tsc_rc": 2,
+      "final_build_rc": 1,
+      "final_vitest": {
+        "passed": 11,
+        "failed": 0,
+        "summary": "Tests  11 passed"
+      },
+      "screenshot": {
+        "ok": false,
+        "error": "build failed"
+      }
+    }
+  },
+  "mtplx": {
+    "engine": "mtplx",
+    "boot_s": 12.2,
+    "idle_rss_mb": 11635.9,
+    "peak_rss_mb": 14265.9,
+    "swap_before": "total = 2048.00M  used = 1185.44M  free = 862.56M  (encrypted)",
+    "swap_after": "total = 2048.00M  used = 1185.44M  free = 862.56M  (encrypted)",
+    "swap_delta_mb": 0.0,
+    "model_id": "mtplx-qwen4-35b-a3b-bare-speed",
+    "health": {
+      "ok": true,
+      "chat_enabled": true,
+      "retrieval": {
+        "enabled": false,
+        "max_resident": 2,
+        "idle_timeout_s": 0.0,
+        "resident": [],
+        "resident_bytes": 0,
+        "models": []
+      },
+      "model": "mtplx-qwen4-35b-a3b-bare-speed",
+      "model_path": "/Users/shibuka/.mtplx/models/Youssofal--Qwen4-35B-A3B-MTPLX-Bare-Speed",
+      "vision": {
+        "enabled": true,
+        "formats": [
+          "png",
+          "jpeg",
+          "webp"
+        ]
+      },
+      "a3b_route_declines": {},
+      "generation_mode": "mtp",
+      "default_generation_mode": "mtp",
+      "lossless": true,
+      "runtime_mode": "turbo MTP",
+      "parent_runtime_released_for_aime": false,
+      "fan_mode": "default",
+      "fan_boost_active": false,
+      "smart_fan_active_count": 0,
+      "smart_fan_last_transition_at": null,
+      "smart_fan_last_error": null,
+      "smart_fan_target_verified": false,
+      "smart_fan_actual_ramp_verified": false,
+      "smart_fan_ramp_latency_s": null,
+      "smart_fan_actual_ramp_latency_s": null,
+      "startup": {
+        "launch_id": null,
+        "pid": 31238,
+        "app_parent_pid": null,
+        "started_at": 1798208941.742571,
+        "model_id": "mtplx-qwen4-35b-a3b-bare-speed",
+        "api_key_required": false,
+        "api_key_source": "disabled_by_no_auth_flag",
+        "paged_kv_quantization": "off",
+        "backend": {
+          "backend_id": "native_mtp",
+          "architecture_id": "native-contract-mtp",
+          "model_family": "native-mtp",
+          "display_name": "Native MTP",
+          "artifact_layout": "single_mlx_folder_native_mtp",
+          "runtime_capabilities": [
+            "target_logits",
+            "native_draft_head",
+            "exact_speculative_sampling",
+            "sessionbank_committed_mtp_history",
+            "native_adaptive_depth_policy",
+            "async_session_postcommit"
+          ],
+          "sampler_defaults": {
+            "temperature": 1.0,
+            "top_p": 0.95,
+            "top_k": 20
+          },
+          "reasoning_codec": {
+            "supported": true,
+            "parser": "qwen4",
+            "display_name": "Qwen4 compact think tags",
+            "modes": [
+              "auto",
+              "on",
+              "off"
+            ],
+            "default_mode": "auto",
+            "default": "auto",
+            "history_policy": "preserve_when_enabled",
+            "effort_levels": [
+              "xhigh",
+              "high",
+              "low",
+              "off"
+            ],
+            "default_effort": "high"
+          },
+          "draft_semantics": {
+            "supported": true,
+            "request_field": "depth",
+            "display_label": "Draft depth",
+            "default": 2,
+            "minimum": 1,
+            "maximum": 5,
+            "unit": "depth",
+            "value_labels": [
+              "D1",
+              "D2",
+              "D3",
+              "D4",
+              "D5"
+            ]
+          },
+          "uses_external_assistant": false,
+          "uses_draft_lm_head": true,
+          "hidden_variant": "post_norm",
+          "mtp_history_policy": "committed",
+          "target_distribution_modes": [
+            "backend_default"
+          ],
+          "default_target_distribution_mode": "backend_default",
+          "target_distribution_policy": {
+            "modes": [
+              "backend_default"
+            ],
+            "default_mode": "backend_default",
+            "default_window_size": null,
+            "exact": true,
+            "mode_metadata": [],
+            "status": "backend_default",
+            "telemetry_fields": [],
+            "notes": []
+          },
+          "tune_policy": {
+            "supported": false,
+            "supported_families": [
+              "qwen3_5",
+              "qwen3_6",
+              "qwen3_8",
+              "gemma4"
+            ],
+            "control_field": "depth",
+            "candidates": [],
+            "unsupported_reason": "This model uses adaptive speculation (DFlash2 / expected-value MTP) and does not require static D1-D3 depth tuning."
+          },
+          "kv_quant_policy": {
+            "supported": false,
+            "modes": [
+              "off"
+            ],
+            "restart_required": true,
+            "proof_level": "not_validated",
+            "disabled_reason": "KV quantization is not supported for this model."
+          },
+          "context_window_policy": {
+            "supported": true,
+            "minimum": 4096,
+            "maximum": 262144,
+            "default": 262144,
+            "step": 1024,
+            "source": "model_config",
+            "unit": "tokens"
+          },
+          "default_max_response_tokens": null,
+          "default_tool_prompt_mode": "hybrid",
+          "required_tool_prompt_mode": null,
+          "required_chat_template_profile": null,
+          "allows_chat_template_path": true,
+          "validation_status": "qa_verified",
+          "app_ui_policy": "descriptor_owned",
+          "status": "experimental_contract_gated",
+          "profile_policy": "profile-owned",
+          "notes": []
+        },
+        "model_controls": {
+          "schema_version": 1,
+          "model_ref": "/Users/shibuka/.mtplx/models/Youssofal--Qwen4-35B-A3B-MTPLX-Bare-Speed",
+          "model_family": "qwen4_moe",
+          "backend_id": "native_mtp",
+          "architecture_id": "native-contract-mtp",
+          "support_level": "experimental_contract_gated",
+          "display_name": "Native MTP",
+          "draft_control": {
+            "supported": true,
+            "request_field": "depth",
+            "display_label": "Draft depth",
+            "default": 2,
+            "minimum": 1,
+            "maximum": 5,
+            "unit": "depth",
+            "value_labels": [
+              "D1",
+              "D2",
+              "D3",
+              "D4",
+              "D5"
+            ]
+          },
+          "sampling": {
+            "temperature": 1.0,
+            "top_p": 0.95,
+            "top_k": 20,
+            "family_default_reason": "Native MTP sampler"
+          },
+          "reasoning": {
+            "supported": true,
+            "parser": "qwen4",
+            "display_name": "Qwen4 compact think tags",
+            "modes": [
+              "auto",
+              "on",
+              "off"
+            ],
+            "default_mode": "auto",
+            "default": "auto",
+            "history_policy": "preserve_when_enabled",
+            "effort_levels": [
+              "xhigh",
+              "high",
+              "low",
+              "off"
+            ],
+            "default_effort": "high"
+          },
+          "tune": {
+            "supported": false,
+            "supported_families": [
+              "qwen3_5",
+              "qwen3_6",
+              "qwen3_8",
+              "gemma4"
+            ],
+            "control_field": "depth",
+            "candidates": [],
+            "unsupported_reason": "This model uses adaptive speculation (DFlash2 / expected-value MTP) and does not require static D1-D3 depth tuning."
+          },
+          "kv_quant": {
+            "supported": false,
+            "modes": [
+              "off"
+            ],
+            "restart_required": true,
+            "proof_level": "not_validated",
+            "disabled_reason": "Flash-Next keeps KV on 12 of 48 layers (~24 KB/token), and its QSA attention has no validated quantized-cache lane yet."
+          },
+          "context_window": {
+            "supported": true,
+            "minimum": 4096,
+            "maximum": 1048576,
+            "default": 262144,
+            "step": 1024,
+            "source": "runtime",
+            "unit": "tokens"
+          }
+        },
+        "warmup": {
+          "enabled": true,
+          "ran": true,
+          "tokens": 16,
+          "elapsed_s": 0.6946957080017455,
+          "error": null,
+          "completion_tokens": 16,
+          "tok_s": 38.599070847868205,
+          "gqa_packed_pipelines": {
+            "warmed": false,
+            "elapsed_s": 0.0
+          },
+          "background": {
+            "mode": "background",
+            "state": "pending",
+            "steps": [
+              {
+                "kind": "ladder",
+                "context": 512,
+                "state": "pending",
+                "elapsed_s": 0.0,
+                "yields": 0
+              },
+              {
+                "kind": "ladder",
+                "context": 2560,
+                "state": "pending",
+                "elapsed_s": 0.0,
+                "yields": 0
+              }
+            ],
+            "started_at_s": null,
+            "finished_at_s": null,
+            "elapsed_s": 0.0,
+            "resubmits": 0
+          },
+          "extended": {
+            "mode": "background",
+            "steps_planned": 2
+          }
+        },
+        "tool_prompt_mode": "hybrid",
+        "tool_contract_active": true,
+        "tool_contract_policy_version": "soft_schema_contract:native_xml:whole_file_reads:no_content_echo:edit_oldstring:post_tool_continue:agent_tail:dated:v13",
+        "chat_template_profile": "tokenizer",
+        "chat_template_source": "tokenizer",
+        "chat_template_path": null,
+        "chat_template_hash": "fa5c7fb06ab489f8"
+      },
+      "thermal": {
+        "max_requested": false,
+        "max_verified": false,
+        "actual_ramp_verified": false,
+        "smart": {
+          "active": false,
+          "active_count": 0,
+          "active_requests": [],
+          "requested_level": 0,
+          "current_level": 0,
+          "current_target_rpm": null,
+          "profile_kind": "laptop",
+          "active_temp_c": null,
+          "commanded_max": false,
+          "target_verified": false,
+          "actual_ramp_verified": false,
+          "ramp_latency_s": null,
+          "actual_ramp_latency_s": null,
+          "ramp_attempts": 0,
+          "last_transition_at": null,
+          "last_error": null,
+          "last_result": null,
+          "restore_verified": true,
+          "restore_failures": 0,
+          "stale_leases_reconciled": 0,
+          "soak_release_temp_c": 75.0,
+          "soak_hold_cap_s": 180.0,
+          "soak_holding": false,
+          "soak_holds": 0,
+          "soak_last_temp_c": null,
+          "soak_last_sensor": null,
+          "soak_release_reason": null
+        },
+        "fan_summary": null,
+        "verified_at": null,
+        "verified": null
+      },
+      "thermal_pressure": {
+        "level": "moderate",
+        "available": true,
+        "sampled_age_s": 0.05243312499987951,
+        "interval_s": 2.0,
+        "read_errors": 0,
+        "last_error": null
+      },
+      "overdrive": {
+        "mode": "off",
+        "active_tier": "stock",
+        "gpu_freq_mhz": 0,
+        "max_freq_mhz": 1380,
+        "mid_freq_mhz": 1064,
+        "floor_freq_mhz": 796,
+        "cltm_floor_freq_mhz": 796,
+        "min_freq_mhz": 338,
+        "die_temp_c": 65.6,
+        "die_temp_ema_c": null,
+        "gpu_temp_avg_c": 65.6,
+        "gpu_die_c": 65.6,
+        "soc_hotspot_temp_c": 82.4,
+        "soc_hotspot_sensor": "TCMb",
+        "tcmb_c": 82.4,
+        "temp_sensor": "Tg_avg",
+        "gpu_active_residency_pct": 0.0,
+        "gpu_power_w": null,
+        "gpu_w": null,
+        "package_w": null,
+        "gpu_cltm_clamped_pct": 0.0,
+        "gpu_cltm_pstate": null,
+        "fan_rpm": 7187,
+        "fan_max_rpm": 7450,
+        "fan_mode": null,
+        "fans_pinned_max": false,
+        "last_fan_reassert_age_s": null,
+        "thermal_guard_state": "off",
+        "guard_level": "inactive",
+        "guard_status_label": "Off",
+        "emergency_cause": null,
+        "recovery_countdown_s": null,
+        "thermal_pressure": "moderate",
+        "live_powermode": 2,
+        "live_ac_powermode": 2,
+        "live_battery_powermode": 2,
+        "power_source": "ac",
+        "high_power_mode_supported": true,
+        "powermode_paused_by_guard": false,
+        "thermal_throttling_source": "apple_cltm",
+        "high_power_mode_active": true,
+        "clock_control": "read_only_os_managed",
+        "control_mode": "thermal_headroom",
+        "chassis_class": "macbook_pro",
+        "supported": true,
+        "reason": null,
+        "last_transition": null,
+        "transition_count": 0,
+        "pacing_enabled": false,
+        "pacing_delay_ms": 0.0,
+        "pacing_engaged_count": 0
+      },
+      "available_generation_modes": [
+        "mtp",
+        "ar"
+      ],
+      "load_mtp": true,
+      "mtp_enabled": true,
+      "depth": 2,
+      "profile": {
+        "name": "turbo",
+        "runtime_profile": "native_mtp_turbo",
+        "summary": "Sustained Mode plus verify-specialized quantized-matmul kernels (MTPLX_NAX_VERIFY) and the compiled verify step for 4-bit models (MTPLX_COMPILED_VERIFY, context-routed). Fastest decode profile.",
+        "env": {
+          "MTPLX_BATCH_TARGET_ARRAYS": "0",
+          "MTPLX_CLEAR_CACHE_EVERY": "auto",
+          "MTPLX_CLEAR_CACHE_EVERY_CONTEXT_THRESHOLD": "16384",
+          "MTPLX_CLEAR_CACHE_EVERY_LONG_CONTEXT": "1024",
+          "MTPLX_COMPILED_VERIFY": "1",
+          "MTPLX_COMPILED_VERIFY_MAX_CONTEXT": "32768",
+          "MTPLX_DEFER_VERIFY_HIDDEN_EVAL": "1",
+          "MTPLX_DROP_EVENTS": "1",
+          "MTPLX_DYNAMIC_PAGED_KV": "1",
+          "MTPLX_GQA_PACKED_SDPA": "1",
+          "MTPLX_GQA_PACKED_SDPA_THRESHOLD": "8192",
+          "MTPLX_LAZY_MTP_HISTORY_APPEND": "1",
+          "MTPLX_LAZY_TARGET_DISTRIBUTIONS": "1",
+          "MTPLX_LAZY_VERIFY_LOGITS": "1",
+          "MTPLX_LONG_CONTEXT_MTP_DEPTH": "3",
+          "MTPLX_LONG_CONTEXT_MTP_DEPTH_POLICY": "off",
+          "MTPLX_LONG_CONTEXT_MTP_DEPTH_THRESHOLD": "98304",
+          "MTPLX_MTP_HISTORY_LAST_WINDOW": "8192",
+          "MTPLX_MTP_HISTORY_LAST_WINDOW_THRESHOLD": "16384",
+          "MTPLX_NAX_FLASH_ROUTE": "1",
+          "MTPLX_NAX_M4_IMPL": "vk_k",
+          "MTPLX_NAX_VERIFY": "1",
+          "MTPLX_PREFILL_CHUNK_CACHE_CLEANUP": "1",
+          "MTPLX_PREFILL_CHUNK_CACHE_CLEANUP_EVERY": "auto",
+          "MTPLX_PREFILL_CHUNK_SIZE": "auto",
+          "MTPLX_PREFILL_CHUNK_SIZE_DENSE": "2048",
+          "MTPLX_PREFILL_CHUNK_SIZE_REPAGE": "2048",
+          "MTPLX_PREFILL_EXTERNAL_EMIT_LOGITS": "0",
+          "MTPLX_PREFILL_OMLX_EXTERNAL": "1",
+          "MTPLX_SKIP_VERIFY_SNAPSHOT": "1",
+          "MTPLX_SUSTAINED_DENSE_DECODE_MAX_CONTEXT": "auto",
+          "MTPLX_SUSTAINED_PREFILL": "1",
+          "MTPLX_SUSTAINED_PREFILL_LAYOUT": "auto",
+          "MTPLX_TARGET_EMIT_FULL_PREFILL_LOGITS": "0",
+          "MTPLX_VERIFY_HIDDEN_MODE": "logits_first_committed_slice",
+          "MTPLX_VLLM_METAL_PAGED_ATTN": "1",
+          "MTPLX_VLLM_METAL_PAGED_ATTN_IMPL": "mlx_vector_paged",
+          "MTPLX_VLLM_METAL_PAGED_BLOCK_SIZE": "16",
+          "MTPLX_VLLM_METAL_PAGED_PARTITIONED_ATTN": "1",
+          "MTPLX_VLLM_METAL_PAGED_PARTITION_SIZE": "512",
+          "MTPLX_VLLM_METAL_PAGED_PARTITION_THRESHOLD": "2048",
+          "MTPLX_VLLM_METAL_PAGED_TURBOQUANT": "0",
+          "MTPLX_WARMUP_LADDER": "512,2560"
+        },
+        "sampler": {
+          "temperature": 1.0,
+          "top_p": 0.95,
+          "top_k": 20
+        },
+        "model_id": "mtplx-qwen4-35b-a3b-bare-speed",
+        "benchmark_ids": [],
+        "caveats": [
+          "Speculative-verify matmuls use the MTPLX verify_kernels family. 4-bit (vk_k): argmax- and sampler-distribution-validated, not bit-exact vs stock. 8-bit (vk q8): ULP-exact vs stock.",
+          "Prefill and non-speculative decode remain bit-identical to stock.",
+          "4-bit and 8-bit affine models; 6-bit models silently run the stock path.",
+          "Compiled verify engages on 4-bit and 8-bit affine trunks at contexts <= 32768 (parity2-validated on both; fence raised from 12288 in 2.7.0); other quantizations/contexts run the eager verify path unchanged.",
+          "Measured 2026-07-02/03 on M5 Max chat lane (app-launch flags, thinking on): 27B Optimized-Speed 44.7 -> 58-60 tok/s (vk_k within ~2% of the retired reference kernel both directions); 27B Optimized-Quality 31-36 -> 43-44 tok/s (+22-40%, q8 verify 61-64 ms/call vs stock 81-93).",
+          "Runs on stock PyPI MLX; the MTPLX verify kernels are shipped in-package Metal kernels, not an MLX fork or patched qmm build."
+        ],
+        "draft_lm_head": {
+          "bits": 4,
+          "group_size": 64,
+          "mode": "affine"
+        },
+        "draft_sampler": null,
+        "qa_only": false,
+        "fan_control_allowed": false,
+        "clock_anchor_allowed": false,
+        "product_claim_eligible": false,
+        "profile_default_model_id": "Youssofal/Qwen3.8-27B-MTPLX-Optimized-Speed",
+        "profile_default_sampler": {
+          "temperature": 0.6,
+          "top_p": 0.95,
+          "top_k": 20
+        }
+      },
+      "adaptive": {
+        "policy": "none"
+      },
+      "proposal_cache": {
+        "online_correction_cache": false,
+        "online_correction_cache_min_depth": 1,
+        "online_correction_cache_key": "local_prefix",
+        "prompt_correction_cache": false,
+        "prompt_correction_cache_min_depth": 2
+      },
+      "online_hidden": {
+        "alpha": 0.0,
+        "decay": 0.8,
+        "warmup": 1,
+        "max_feed_depth": null,
+        "key": "global"
+      },
+      "verify_core": "linear-gdn-from-conv-tape",
+      "verify_strategy": "batched",
+      "reasoning": "auto",
+      "enable_thinking": true,
+      "preserve_thinking": "auto",
+      "preserve_thinking_effective": true,
+      "reasoning_history_mode": "preserve",
+      "strip_assistant_reasoning_history": false,
+      "context_window": 262144,
+      "execution_window": {
+        "tokens": 262144,
+        "basis": "configured_window",
+        "configured_tokens": 262144,
+        "machine_fit_tokens": 430080,
+        "allow_swap": false
+      },
+      "anthropic_tool_search": true,
+      "max_response_tokens": null,
+      "api_key_required": false,
+      "api_key_source": "disabled_by_no_auth_flag",
+      "paged_kv_quantization": "off",
+      "paged_kv_quantization_detail": {
+        "mode": "off"
+      },
+      "precision": {
+        "precision": "quality",
+        "precision_effective": "quality",
+        "history_bits": 16,
+        "operand_bits": 16,
+        "lossless": true,
+        "positions": [
+          {
+            "precision": "quality",
+            "precision_effective": "quality",
+            "history_bits": 16,
+            "operand_bits": 16,
+            "lossless": true
+          },
+          {
+            "precision": "balanced",
+            "precision_effective": "quality",
+            "history_bits": 16,
+            "operand_bits": 16,
+            "lossless": true
+          },
+          {
+            "precision": "speed",
+            "precision_effective": "quality",
+            "history_bits": 16,
+            "operand_bits": 16,
+            "lossless": true
+          }
+        ]
+      },
+      "kernel_selfcheck": {
+        "ran": true,
+        "elapsed_ms": 7.69149999905494,
+        "dtype": "bfloat16",
+        "bits": 4,
+        "cache_hits": 5,
+        "verdict_table_hits": 5,
+        "timing_races_run": 0,
+        "deferred_pending": 0,
+        "pipelines_created_while_serving": 0,
+        "bonsai_ternary_qmv": "skipped",
+        "fused_add_rmsnorm": "skipped",
+        "fused_gdn_norm_gate": "skipped",
+        "gdn_postconv_headquarter": "skipped",
+        "gdn_postconv_inline_g": "skipped",
+        "gqa_packed_sdpa": "ok",
+        "lm_head_topk": "skipped",
+        "nax_flash_dsplit4_sdpa": "skipped",
+        "nax_flash_dsplit_sdpa": "skipped",
+        "nax_flash_dsplit_wide_sdpa": "skipped",
+        "nax_flash_sdpa": "skipped",
+        "nax_tile_sdpa": "skipped",
+        "prism_fused_rotation": "skipped",
+        "qmm_m16_nax": "skipped",
+        "qmm_m4": "skipped",
+        "qmm_m4_wide": "skipped",
+        "qmm_m6": "skipped",
+        "qmm_m6_wide": "skipped",
+        "qwen4_gdn_gated_norm": "ok",
+        "qwen4_gdn_prefill_prework": "ok",
+        "qwen4_hc_prefill_read": "ok",
+        "qwen4_moe_prefill_combine": "ok",
+        "qwen_combine_tail_m1_m2": "skipped",
+        "qwen_row_owned_router": "skipped"
+      },
+      "memory_guard": {
+        "guard_degraded": false,
+        "degraded": [],
+        "errors": 0,
+        "last_error": null
+      },
+      "rate_limit_per_minute": 0,
+      "stream_interval": 1,
+      "warmup": {
+        "enabled": true,
+        "ran": true,
+        "tokens": 16,
+        "elapsed_s": 0.6946957080017455,
+        "error": null,
+        "completion_tokens": 16,
+        "tok_s": 38.599070847868205,
+        "gqa_packed_pipelines": {
+          "warmed": false,
+          "elapsed_s": 0.0
+        },
+        "background": {
+          "mode": "background",
+          "state": "pending",
+          "steps": [
+            {
+              "kind": "ladder",
+              "context": 512,
+              "state": "pending",
+              "elapsed_s": 0.0,
+              "yields": 0
+            },
+            {
+              "kind": "ladder",
+              "context": 2560,
+              "state": "pending",
+              "elapsed_s": 0.0,
+              "yields": 0
+            }
+          ],
+          "started_at_s": null,
+          "finished_at_s": null,
+          "elapsed_s": 0.0,
+          "resubmits": 0
+        },
+        "extended": {
+          "mode": "background",
+          "steps_planned": 2
+        }
+      },
+      "foreground_active": 0,
+      "dashboard_active_requests": 0,
+      "active_requests": 0,
+      "scheduler": {
+        "config": {
+          "mode": "serial",
+          "preset": "latency",
+          "max_active_requests": 1,
+          "decode_batch_max": 1,
+          "batch_wait_ms": 0.0,
+          "prefill_chunk_tokens": 1024,
+          "experimental_mtp_cohorts": false
+        },
+        "mode": "serial",
+        "preset": "latency",
+        "streams": null,
+        "v3_scheduler": {
+          "config": {
+            "max_lanes": 12,
+            "planner_recommended_lanes": 12,
+            "max_rows_per_microbatch": 48,
+            "device_profile": {
+              "chip_name": "Apple M3 Max",
+              "chip_tier": "M3_M4",
+              "gpu_cores": 40,
+              "memory_bandwidth_gbps": 400.0,
+              "die_count": 1,
+              "target_cb_ms": 8.0,
+              "max_work_units_per_cb": 108000000,
+              "max_prefill_chunk_tokens": 2048,
+              "min_prefill_chunk_tokens": 128,
+              "max_decode_rows_per_cb": 48,
+              "min_target_threadgroups": 80
+            },
+            "prefill_chunk_tokens": 2048,
+            "short_prefill_fast_track_tokens": 1024,
+            "prefill_drr_quantum_tokens": 2048,
+            "max_decode_pause_s": 0.12,
+            "admission_scan_limit": 32,
+            "pressure_handoff_timeout_s": 1.0,
+            "total_kv_budget_bytes": 12502229005,
+            "kv_bytes_per_token": 27456,
+            "fixed_slot_bytes": 135806976,
+            "page_size_tokens": 256,
+            "compute_mode": "lossless",
+            "kv_layout": "token_major",
+            "bank_schema_version": 3,
+            "profile_digest": "086c31eded24f64cf9f9fe6c22be63627add1e0b0c71d483d99162922c465945",
+            "enable_prefix_coalescing": true,
+            "enable_cow_prefix": false
+          },
+          "stats": {
+            "steps": 0,
+            "submitted": 0,
+            "admitted": 0,
+            "completed": 0,
+            "cancelled": 0,
+            "failed": 0,
+            "refused": 0,
+            "zero_budget_refusals": 0,
+            "pressure_admission_waits": 0,
+            "pressure_admission_recoveries": 0,
+            "pressure_admission_refusals": 0,
+            "hol_bypasses": 0,
+            "prefill_preemptions": 0,
+            "prefill_chunks": 0,
+            "decode_rounds": 0,
+            "microbatches_executed": 0,
+            "microbatch_splits": 0,
+            "peak_active_lanes": 0,
+            "peak_microbatch_rows": 0,
+            "max_decode_pause_observed_s": 0.0,
+            "total_tokens_generated": 0,
+            "total_decode_time_s": 0.0,
+            "mean_batch_size": 0.0,
+            "aggregate_decode_tok_s": 0.0,
+            "prefix_matched_tokens": 0,
+            "prefix_restored_tokens": 0,
+            "prefix_recomputed_tokens": 0,
+            "batch_histogram": {},
+            "cohort_histogram": {},
+            "ttft": {
+              "p50_ms": null,
+              "p95_ms": null,
+              "max_ms": null
+            }
+          },
+          "waiting": 0,
+          "prefix_waiting": 0,
+          "active": 0,
+          "prefill": 0,
+          "decode_ready": 0,
+          "postcommit": 0,
+          "finished": 0,
+          "finished_retained": 0,
+          "reserved_bytes": 0,
+          "qwen4_capacity_bytes_per_row": 27588,
+          "qwen4_draining_slot": null,
+          "qwen4_solo_reserved_rows": 0,
+          "qwen4_deferred_peak_bytes": 0,
+          "remaining_budget_bytes": 12502229005,
+          "release_epoch": 0,
+          "prefix_waiter": {
+            "active_flights": 0,
+            "waiting_followers": 0,
+            "leaders_started": 0,
+            "followers_coalesced": 0,
+            "cache_hits": 0,
+            "leader_promotions": 0,
+            "leader_cancellations": 0,
+            "follower_cancellations": 0,
+            "follower_timeouts": 0,
+            "zero_budget_refusals": 0,
+            "insufficient_budget_refusals": 0,
+            "completed_flights": 0,
+            "failed_flights": 0,
+            "tokens_saved_by_coalescing": 0,
+            "cross_mode_separations": 0
+          },
+          "cow_prefix_store": {
+            "checkpoints": 0,
+            "active_leases": 0,
+            "total_bytes": 0,
+            "pinned_bytes": 0,
+            "max_bytes": 76406797,
+            "hits": 0,
+            "misses": 0,
+            "evictions": 0,
+            "identity_rejections": 0
+          },
+          "active_slots": [],
+          "storage_admission": {
+            "abi_version": 1,
+            "bank_schema_version": 3,
+            "profile_digest": "086c31eded24f64cf9f9fe6c22be63627add1e0b0c71d483d99162922c465945",
+            "storage_backend": "ordinary_paged",
+            "compute_mode": "lossless",
+            "kv_layout": "token_major",
+            "admitted": true,
+            "granted_lanes": 12,
+            "granted_context_tokens": 32768,
+            "pre_reserved_pages": 1536,
+            "cow_tail_pages": 1,
+            "page_size_tokens": 256,
+            "total_ram_bytes": 51539607552,
+            "usable_engine_bytes": 38654705664,
+            "resident_weights_bytes": 22545375219,
+            "committed_kv_bytes": 8053063680,
+            "committed_aux_bytes": 3515744256,
+            "transient_peak_bytes": 3607101440,
+            "os_headroom_bytes": 12884901888,
+            "bank_budget_bytes": 76406797,
+            "visibility_epoch": 0,
+            "cow_tail_bytes": 84344832,
+            "coarse_draft_vocab_bytes": 0,
+            "gdn_undo_snapshot_bytes": 772669440,
+            "total_committed_bytes": 34971197427,
+            "total_projected_peak_bytes": 38578298867
+          }
+        },
+        "scheduler_policy": "solo_mtp_oracle",
+        "active_lane": "solo_mtp",
+        "active_requests": 0,
+        "mtp_available": true,
+        "mtp_disabled_reason": null,
+        "mtp_batch_numerics": null,
+        "mtp_batch_route_id": null,
+        "mtp_batch_config_fingerprint": null,
+        "mtp_batch_construction_receipt": {},
+        "mtp_batch_installed_widths": [],
+        "mtp_batch_width_routes": {},
+        "path": "path_a",
+        "ar_batch_unavailable_reason": null,
+        "path_a": {
+          "solo_mtp_protected": true,
+          "concurrent_strategy": "cooperative_ar_batch",
+          "batched_mtp_required_for_v1": false
+        },
+        "path_b": {
+          "experimental_mtp_cohorts": false,
+          "default_enabled": false
+        },
+        "telemetry": {
+          "owner_idle": {
+            "turns": 0,
+            "errors": 0,
+            "grace_s": 1.0,
+            "last": null
+          },
+          "idle_keepalive": {
+            "armed": true,
+            "attentive": true,
+            "interval_s": 1.0,
+            "attentive_s": 600.0,
+            "attentive_remaining_s": 599.911134041,
+            "beats": 0,
+            "errors": 0,
+            "last_error": null,
+            "last_beat_age_s": null,
+            "last_beat_duration_s": null,
+            "warm": true
+          },
+          "foreground_pending": 0,
+          "idle_pending": 1,
+          "persistence_pending": 0,
+          "persistence_coalesced": 0,
+          "persistence_cancelled": 0,
+          "persistence_pending_bytes": 0,
+          "persistence_max_pending_bytes": 1610612736,
+          "persistence_budget_dropped": 0,
+          "persistence_pump_budget": 0,
+          "persistence_pumped": 0,
+          "active_kind": null,
+          "active_sequence": null,
+          "active_batch_key": null,
+          "active_priority": null,
+          "active_run_s": null,
+          "active_queue_wait_s": null,
+          "prefill_preemptions": 0,
+          "prefill_preemption_wait_s": 0.0,
+          "started": 7,
+          "completed": 7,
+          "cancelled_before_start": 0,
+          "request_cancelled": 0,
+          "completed_by_kind": {
+            "foreground": 7
+          },
+          "started_by_batch_key": {
+            "startup.load": 1,
+            "startup.draft_head": 1,
+            "startup.draft_head_identity": 1,
+            "startup.chat_template_profile": 1,
+            "startup.template_hash": 1,
+            "startup.warmup": 1,
+            "startup.gqa_prewarm": 1
+          },
+          "batch_histogram": {
+            "1": 7
+          },
+          "queue_wait_s": {
+            "count": 7,
+            "latest": 1.8290998923475854e-05,
+            "min": 9.541001418256201e-06,
+            "max": 4.470799831324257e-05,
+            "mean": 2.2208142711731072e-05,
+            "p50": 1.8290998923475854e-05,
+            "p95": 4.319539875723421e-05
+          },
+          "run_duration_s": {
+            "count": 7,
+            "latest": 4.579200140142348e-05,
+            "min": 9.332999979960732e-06,
+            "max": 8.585162125000352,
+            "mean": 1.3500881309999906,
+            "p50": 0.054076374999567633,
+            "p95": 6.214538487700514
+          },
+          "cancellation_latency_s": {
+            "count": 0,
+            "latest": null,
+            "min": null,
+            "max": null,
+            "mean": null,
+            "p50": null,
+            "p95": null
+          },
+          "owner_thread_id": 6126579712,
+          "shutdown": false
+        },
+        "ar_batch": {
+          "pending": 0,
+          "active": 0,
+          "pump_scheduled": false,
+          "last_batch_size": 0,
+          "last_error": null
+        },
+        "mtp_batch": {},
+        "hyper": {}
+      },
+      "ttft_spans": {
+        "count": 0
+      },
+      "session_bank": {
+        "max_entries": 24,
+        "max_bytes": 12888104973,
+        "effective_max_bytes": 12888104973,
+        "dynamic_ceiling_bytes": 12888104973,
+        "dynamic_ceiling_errors": 0,
+        "protect_newest_extending": true,
+        "protected_rejections": 0,
+        "shed_gdn_boundaries_to_fit": true,
+        "checkpoint_budget_bytes": null,
+        "boundary_shed_puts": 0,
+        "boundary_shed_records": 0,
+        "bank_schema_version": 3,
+        "execution_profile_digest": "086c31eded24f64cf9f9fe6c22be63627add1e0b0c71d483d99162922c465945",
+        "kv_layout": null,
+        "compute_mode": null,
+        "schema_mismatch_rereads": 0,
+        "profile_digest_mismatch_rereads": 0,
+        "per_session_max_bytes": 6444052486,
+        "idle_ttl_s": 3600.0,
+        "entries": 0,
+        "total_nbytes": 0,
+        "held_nbytes": 0,
+        "hits": 0,
+        "cumulative_hits": 0,
+        "ram_hits": 0,
+        "ssd_hits": 0,
+        "lease_handoffs": 0,
+        "lease_entries": 0,
+        "lease_nbytes": 0,
+        "last_miss_reason": null,
+        "last_ram_miss_reason": null,
+        "last_oversized_skip": null,
+        "last_restore_source": null,
+        "last_ssd_restore_s": 0.0,
+        "last_prefix_diagnostic": null,
+        "active_pin_ttl_s": 600.0,
+        "active_sessions": [],
+        "recent_evictions": [],
+        "cold_tier": {
+          "format_version": 3,
+          "mode": "on",
+          "dir": "/Users/shibuka/.mtplx/session-bank",
+          "max_bytes": 34359738368,
+          "min_prefix_tokens": 512,
+          "block_size": 256,
+          "writes_enqueued": 0,
+          "writes_completed": 0,
+          "write_failures": 0,
+          "write_only_skips": 0,
+          "skipped_too_short": 0,
+          "skipped_queue_full": 0,
+          "skipped_size_cap": 0,
+          "skipped_no_disk_room": 0,
+          "skipped_serialize_error": 0,
+          "deduped_blob_hits": 0,
+          "entries_evicted": 0,
+          "corrupt_entries_evicted": 0,
+          "foreign_entries_evicted": 0,
+          "foreign_bytes_evicted": 0,
+          "foreign_entries_expired": 0,
+          "foreign_bytes_expired": 0,
+          "foreign_max_age_days": 7.0,
+          "last_foreign_expiry": {
+            "at_s": 1798208950.6328099,
+            "entries": 0,
+            "bytes": 0,
+            "max_age_days": 7.0,
+            "elapsed_s": 0.001
+          },
+          "restore_hits": 0,
+          "restore_misses": 0,
+          "restore_failures": 0,
+          "corrupt_entries": 0,
+          "orphan_cleanup_runs": 0,
+          "orphan_cleanup_files_deleted": 0,
+          "orphan_cleanup_dirs_deleted": 0,
+          "orphan_cleanup_disk_bytes_deleted": 0,
+          "orphan_cleanup_last_s": 0.0,
+          "last_write_s": null,
+          "last_write_skip": null,
+          "settle_deferred": 0,
+          "last_restore_s": null,
+          "last_miss_reason": null,
+          "last_archive_path": null,
+          "encode_yields_foreground": 0,
+          "encode_units": 0,
+          "encode_slow_units": 0,
+          "encode_longest_unit_s": 0.0,
+          "encode_longest_unit": null,
+          "writer_foreground_pauses": 1,
+          "writer_foreground_pause_s": 0.6635370020030678,
+          "writer_pause_expired_busy": 0,
+          "incremental_encode": false,
+          "incremental_encodes": 0,
+          "incremental_reused_blobs": 0,
+          "incremental_reused_bytes": 0,
+          "incremental_missing_blobs": 0,
+          "deferred_encode": true,
+          "blob_compression": "none",
+          "writes_staged_async": 0,
+          "staged_encodes_completed": 0,
+          "staged_encodes_aborted": 0,
+          "compressed_blobs_written": 0,
+          "compression_bytes_saved": 0,
+          "enabled": true,
+          "restorable": true,
+          "writer_queue_depth": 0,
+          "writer_backlog_bytes": 0,
+          "writer_backlog_budget_bytes": 4294967296,
+          "written_bytes_last_hour": 0,
+          "write_budget_per_hour_bytes": 137438953472,
+          "manifest_path": "/Users/shibuka/.mtplx/session-bank/manifest.sqlite",
+          "entries": 39,
+          "logical_bytes": 17193639056,
+          "bytes": 12490871435,
+          "physical_bytes": 12490871435,
+          "live_physical_bytes": 12490871435,
+          "deduped_bytes": 5462911573,
+          "dedupe_ratio": 0.3177286411100754,
+          "sessions": 35,
+          "entries_without_session": 0,
+          "oldest_created_at_s": 1797633243.3016682,
+          "newest_created_at_s": 1798205353.541496,
+          "never_restored_entries": 37,
+          "foreign_entries": 37,
+          "foreign_bytes": 11585366299,
+          "managed_file_bytes": 12490871435,
+          "managed_disk_bytes": 12490871435,
+          "database_file_bytes": 0,
+          "database_disk_bytes": 0,
+          "manifest_physical_bytes_at_scan": 0,
+          "manifest_entries_at_scan": 0,
+          "managed_file_count": 0,
+          "managed_dir_count": 0,
+          "orphan_file_bytes": 0,
+          "orphan_disk_bytes": 0,
+          "orphan_file_count": 0,
+          "disk_usage_scan_s": 0.0,
+          "disk_usage_last_scan_s": 0.0,
+          "disk_usage_generation": -1,
+          "disk_usage_scan_pending": true,
+          "disk_usage_stale": true,
+          "untracked_file_bytes": 12490871435,
+          "untracked_disk_bytes": 12490871435,
+          "orphan_cleanup_running": true,
+          "effective_max_bytes": 33114171554,
+          "disk_state": "ok",
+          "low_disk": false,
+          "disk_message": null,
+          "disk_free_bytes": 119965814784,
+          "disk_floor_bytes": 10737418240,
+          "disk_room_bytes": 109228396544,
+          "largest_session_bytes": 2288552592,
+          "reserved_write_bytes": 0
+        },
+        "prefixes": [],
+        "eviction_log": []
+      },
+      "ssd_session_cache": {
+        "format_version": 3,
+        "mode": "on",
+        "dir": "/Users/shibuka/.mtplx/session-bank",
+        "max_bytes": 34359738368,
+        "min_prefix_tokens": 512,
+        "block_size": 256,
+        "writes_enqueued": 0,
+        "writes_completed": 0,
+        "write_failures": 0,
+        "write_only_skips": 0,
+        "skipped_too_short": 0,
+        "skipped_queue_full": 0,
+        "skipped_size_cap": 0,
+        "skipped_no_disk_room": 0,
+        "skipped_serialize_error": 0,
+        "deduped_blob_hits": 0,
+        "entries_evicted": 0,
+        "corrupt_entries_evicted": 0,
+        "foreign_entries_evicted": 0,
+        "foreign_bytes_evicted": 0,
+        "foreign_entries_expired": 0,
+        "foreign_bytes_expired": 0,
+        "foreign_max_age_days": 7.0,
+        "last_foreign_expiry": {
+          "at_s": 1798208950.6328099,
+          "entries": 0,
+          "bytes": 0,
+          "max_age_days": 7.0,
+          "elapsed_s": 0.001
+        },
+        "restore_hits": 0,
+        "restore_misses": 0,
+        "restore_failures": 0,
+        "corrupt_entries": 0,
+        "orphan_cleanup_runs": 0,
+        "orphan_cleanup_files_deleted": 0,
+        "orphan_cleanup_dirs_deleted": 0,
+        "orphan_cleanup_disk_bytes_deleted": 0,
+        "orphan_cleanup_last_s": 0.0,
+        "last_write_s": null,
+        "last_write_skip": null,
+        "settle_deferred": 0,
+        "last_restore_s": null,
+        "last_miss_reason": null,
+        "last_archive_path": null,
+        "encode_yields_foreground": 0,
+        "encode_units": 0,
+        "encode_slow_units": 0,
+        "encode_longest_unit_s": 0.0,
+        "encode_longest_unit": null,
+        "writer_foreground_pauses": 1,
+        "writer_foreground_pause_s": 0.6635370020030678,
+        "writer_pause_expired_busy": 0,
+        "incremental_encode": false,
+        "incremental_encodes": 0,
+        "incremental_reused_blobs": 0,
+        "incremental_reused_bytes": 0,
+        "incremental_missing_blobs": 0,
+        "deferred_encode": true,
+        "blob_compression": "none",
+        "writes_staged_async": 0,
+        "staged_encodes_completed": 0,
+        "staged_encodes_aborted": 0,
+        "compressed_blobs_written": 0,
+        "compression_bytes_saved": 0,
+        "enabled": true,
+        "restorable": true,
+        "writer_queue_depth": 0,
+        "writer_backlog_bytes": 0,
+        "writer_backlog_budget_bytes": 4294967296,
+        "written_bytes_last_hour": 0,
+        "write_budget_per_hour_bytes": 137438953472,
+        "manifest_path": "/Users/shibuka/.mtplx/session-bank/manifest.sqlite",
+        "entries": 39,
+        "logical_bytes": 17193639056,
+        "bytes": 12490871435,
+        "physical_bytes": 12490871435,
+        "live_physical_bytes": 12490871435,
+        "deduped_bytes": 5462911573,
+        "dedupe_ratio": 0.3177286411100754,
+        "sessions": 35,
+        "entries_without_session": 0,
+        "oldest_created_at_s": 1797633243.3016682,
+        "newest_created_at_s": 1798205353.541496,
+        "never_restored_entries": 37,
+        "foreign_entries": 37,
+        "foreign_bytes": 11585366299,
+        "managed_file_bytes": 12490871435,
+        "managed_disk_bytes": 12490871435,
+        "database_file_bytes": 0,
+        "database_disk_bytes": 0,
+        "manifest_physical_bytes_at_scan": 0,
+        "manifest_entries_at_scan": 0,
+        "managed_file_count": 0,
+        "managed_dir_count": 0,
+        "orphan_file_bytes": 0,
+        "orphan_disk_bytes": 0,
+        "orphan_file_count": 0,
+        "disk_usage_scan_s": 0.0,
+        "disk_usage_last_scan_s": 0.0,
+        "disk_usage_generation": -1,
+        "disk_usage_scan_pending": true,
+        "disk_usage_stale": true,
+        "untracked_file_bytes": 12490871435,
+        "untracked_disk_bytes": 12490871435,
+        "orphan_cleanup_running": true,
+        "effective_max_bytes": 33114171554,
+        "disk_state": "ok",
+        "low_disk": false,
+        "disk_message": null,
+        "disk_free_bytes": 119965814784,
+        "disk_floor_bytes": 10737418240,
+        "disk_room_bytes": 109228396544,
+        "largest_session_bytes": 2288552592,
+        "reserved_write_bytes": 0
+      },
+      "last_request_started_at": 1798208951.219413,
+      "requests_completed": 0,
+      "requests_cancelled": 0,
+      "last_request_at": 0.0,
+      "idle_seconds": null,
+      "gpu_keepalive": {
+        "enabled": true,
+        "interval_s": 1.0,
+        "attentive_s": 600.0,
+        "wired_limit_bytes": 30923764531,
+        "armed": true,
+        "attentive": true,
+        "attentive_remaining_s": 599.8696271249992,
+        "beats": 0,
+        "errors": 0,
+        "last_error": null,
+        "last_beat_age_s": null,
+        "last_beat_duration_s": null,
+        "warm": true
+      },
+      "reasoning_parser": "qwen4",
+      "load_time_s": 8.592995790999339,
+      "draft_lm_head": {
+        "original": {
+          "bits": 8,
+          "group_size": 64,
+          "mode": "affine",
+          "weight_shape": [
+            248320,
+            512
+          ],
+          "scales_shape": [
+            248320,
+            32
+          ]
+        },
+        "draft_only": {
+          "bits": 4,
+          "group_size": 64,
+          "mode": "affine",
+          "weight_shape": [
+            248320,
+            256
+          ],
+          "scales_shape": [
+            248320,
+            32
+          ]
+        },
+        "elapsed_s": 0.0378751669995836,
+        "frspec": {
+          "installed": true,
+          "n": 65536,
+          "vocab_rows": 248320,
+          "bits": 4,
+          "group_size": 64,
+          "mode": "affine",
+          "vocabulary": "builtin:qwen38-code-64k",
+          "bytes_ratio": 0.2639,
+          "storage": "packed_ranked_rows",
+          "source": "native_mtp_head",
+          "output_mode": "full",
+          "legacy_swap": false,
+          "elapsed_s": 0.015
+        }
+      },
+      "draft_sampler": {
+        "temperature": 1.0,
+        "top_p": 0.95,
+        "top_k": 20,
+        "presence_penalty": 0.0,
+        "frequency_penalty": 0.0,
+        "logit_bias": [],
+        "min_p": 0.0,
+        "repetition_penalty": 1.0
+      },
+      "draft_head_identity": "e37e5d58ff4f9a36",
+      "draft_head_norm_repairs": [],
+      "draft_head_formats": {
+        "bfloat16": 10,
+        "8-bit affine, group 64": 4,
+        "4-bit affine, group 32": 4
+      },
+      "tokenizer_template_hash": "fa5c7fb06ab489f8",
+      "fast_path_env": {
+        "MTPLX_LAZY_VERIFY_LOGITS": {
+          "expected": "1",
+          "observed": "1",
+          "ok": true
+        },
+        "MTPLX_BATCH_TARGET_ARRAYS": {
+          "expected": "1",
+          "observed": "1",
+          "ok": true,
+          "source": "runtime_override",
+          "profile_expected": "0"
+        },
+        "MTPLX_LAZY_TARGET_DISTRIBUTIONS": {
+          "expected": "0",
+          "observed": "0",
+          "ok": true,
+          "source": "runtime_override",
+          "profile_expected": "1"
+        },
+        "MTPLX_LAZY_MTP_HISTORY_APPEND": {
+          "expected": "1",
+          "observed": "1",
+          "ok": true
+        },
+        "MTPLX_DROP_EVENTS": {
+          "expected": "1",
+          "observed": "1",
+          "ok": true
+        },
+        "MTPLX_SKIP_VERIFY_SNAPSHOT": {
+          "expected": "0",
+          "observed": "0",
+          "ok": true,
+          "source": "runtime_override",
+          "profile_expected": "1"
+        }
+      },
+      "qwen4_install_reports": {
+        "lane_plan": {
+          "geometry": "2048 wide, 40 layers (30 recurrent, 10 attention), 4 streams, 256 experts, 8 a token, selected-row attention, n-gram rows at layer 1, draft head of 1 layer",
+          "serves": [
+            "fixed_verify",
+            "expert_lane",
+            "stream_kernels",
+            "recurrent_kernels",
+            "recurrent_output_kernel",
+            "selected_row_gather",
+            "draft_vocabulary",
+            "rounded_attention_bank",
+            "half_float_kernels"
+          ],
+          "not_applicable": [],
+          "declined": {},
+          "calls_declined": {}
+        },
+        "m4_stage3": {
+          "installed": true,
+          "layers": 40,
+          "rows": 4,
+          "max_abs_diff": 0.0,
+          "boundary": "paired_routed_q4g64_glu_reduce_shared_add_mlp_residual",
+          "reference_boundary": "retained_m4_routed_down_then_stock_residual",
+          "routed": "stock_q4/g64",
+          "shared": "stock_q8/g64",
+          "packing": {
+            "routed_group": 64,
+            "shared_bits": 8
+          },
+          "routed_down_reduce": true,
+          "routed_down_residual_tail": true,
+          "paired_routed_glu": true,
+          "paired_routed_glu_layers": 40,
+          "route_kernel": {
+            "installed": true,
+            "layers": 40,
+            "vec_lanes": 4,
+            "dispatches_per_layer": 2
+          },
+          "exact_layers": 40,
+          "combined_residual_tail_layers": 40,
+          "moe_shared": {
+            "cut": "moe_shared",
+            "layers": 40,
+            "bound": 40,
+            "declined": {}
+          },
+          "moe_rows": {
+            "cut": "decode_widths",
+            "served": {
+              "1 rows, compiled": "joined",
+              "1 rows, eager_verify": "joined",
+              "1 rows, eager_plain": "joined",
+              "2 rows, compiled": "merged",
+              "2 rows, eager_verify": "merged",
+              "3 rows, compiled": "merged",
+              "3 rows, eager_verify": "merged",
+              "5 rows, compiled": "merged",
+              "5 rows, eager_verify": "merged",
+              "6 rows, compiled": "merged",
+              "6 rows, eager_verify": "merged",
+              "7 rows, compiled": "merged",
+              "7 rows, eager_verify": "merged",
+              "8 rows, compiled": "merged",
+              "8 rows, eager_verify": "merged"
+            },
+            "declined": {}
+          },
+          "moe_draft_row": {
+            "cut": "moe_draft_row",
+            "bound": true,
+            "reason": null
+          }
+        },
+        "verify_glue": {
+          "armed": true,
+          "items": {
+            "qsa_rope": {
+              "contract_checks": 12,
+              "probe_runs": 2,
+              "probe_failures": 0,
+              "qk_calls": 2,
+              "k_only_calls": 0,
+              "installed": true,
+              "disabled_reason": null,
+              "probe": {
+                "layers": 10,
+                "rows": 4
+              }
+            },
+            "qsa_rope_idx": {
+              "contract_checks": 10,
+              "probe_runs": 20,
+              "probe_failures": 0,
+              "prep_calls": 0,
+              "installed": true,
+              "disabled_reason": null,
+              "probe": {
+                "layers": 10
+              }
+            }
+          },
+          "qsa_layers": 10,
+          "rows": 4
+        },
+        "ngram_prewarm": {
+          "path": "/Users/shibuka/.mtplx/models/Youssofal--Qwen4-35B-A3B-MTPLX-Bare-Speed/ngram-table.safetensors",
+          "bytes": 0,
+          "file_bytes": 12800287096,
+          "complete": false,
+          "seconds": 0.0,
+          "chunk_bytes": null,
+          "gib_per_s": null,
+          "skipped_reason": "no_headroom",
+          "mode": "auto",
+          "table_bytes": 12800287096,
+          "free_bytes": 13770096640,
+          "reserved_bytes": 16109330445,
+          "margin_bytes": 6442450944,
+          "requested_bytes": null,
+          "headroom_bytes": -8781684749,
+          "budget_bytes": 0,
+          "source": "env",
+          "free_source": "vm_stat(free+inactive+purgeable)",
+          "reserved_source": "engine_growth(budget=36GiB,weights=20GiB)",
+          "order": "none",
+          "warmed_bytes": 0,
+          "runs": 0,
+          "enabled": false
+        }
+      },
+      "native_engine": {
+        "mode": "auto",
+        "replay": true,
+        "switches_set": {
+          "MTPLX_FIXED_M4_COPY_WINDOWS": "1"
+        },
+        "sites": {
+          "qwen4.verify": {
+            "site": "qwen4.verify",
+            "mode": "auto",
+            "replay": true,
+            "available": true,
+            "calls": 7,
+            "native": 2,
+            "native_calls": 2,
+            "compiled_calls": 5,
+            "eager_calls": 0,
+            "resting_calls": 0,
+            "rerecord_count": 0,
+            "native_share": 0.2857,
+            "fallback": {
+              "warming": 2,
+              "recording": 2,
+              "verifying": 1
+            },
+            "programs_built": 1,
+            "programs_live": 1,
+            "programs_refused": {},
+            "programs_evicted": 0,
+            "programs_held": 1,
+            "programs_mb": 2.9,
+            "programs_budget_mb": 256,
+            "keys": 1,
+            "keys_created": 1,
+            "keys_last_minute": 1,
+            "inputs_relaxed": 30,
+            "checks_in_place": 1,
+            "launches_total": 1322,
+            "custom_launches_total": 856,
+            "mlx_recorded_launches_total": 466,
+            "command_buffers_total": 6,
+            "launches_per_run": 661.0,
+            "command_buffers_per_run": 3.0,
+            "encode_ms_per_run": 0.3899,
+            "gpu_ms_per_run": 13.1238,
+            "cpu_ms_per_run": 0.4802,
+            "native_wall_ms_per_run": 14.1895,
+            "timing_ms": {
+              "samples": 2,
+              "engine_wall": {
+                "mean": 13.8567,
+                "p50": 13.5427,
+                "p95": 14.1706
+              },
+              "gpu": {
+                "mean": 13.1238,
+                "p50": 13.0775,
+                "p95": 13.1701
+              },
+              "encode": {
+                "mean": 0.3899,
+                "p50": 0.3864,
+                "p95": 0.3934
+              },
+              "wait": {
+                "mean": 0.3429,
+                "p50": 0.0717,
+                "p95": 0.6141
+              },
+              "pre": {
+                "mean": 0.711,
+                "p50": 0.6615,
+                "p95": 0.7606
+              },
+              "inputs": {
+                "mean": 0.2565,
+                "p50": 0.0954,
+                "p95": 0.4176
+              },
+              "site": {
+                "mean": 0.0763,
+                "p50": 0.0712,
+                "p95": 0.0814
+              },
+              "post": {
+                "mean": 0.0401,
+                "p50": 0.035,
+                "p95": 0.0453
+              },
+              "whole": {
+                "mean": 14.9407,
+                "p50": 14.7485,
+                "p95": 15.1329
+              }
+            },
+            "check_timing_ms": {
+              "samples": 1,
+              "engine_wall": {
+                "mean": 21.4178,
+                "p50": 21.4178,
+                "p95": 21.4178
+              },
+              "gpu": {
+                "mean": 20.6872,
+                "p50": 20.6872,
+                "p95": 20.6872
+              },
+              "encode": {
+                "mean": 0.6733,
+                "p50": 0.6733,
+                "p95": 0.6733
+              }
+            },
+            "stability_checked": 1,
+            "record_s": 0.060531,
+            "seal_s": 0.038403,
+            "verify_s": 0.050207
+          },
+          "qwen4.draft": {
+            "site": "qwen4.draft",
+            "mode": "auto",
+            "replay": true,
+            "available": true,
+            "calls": 9,
+            "native": 0,
+            "native_calls": 0,
+            "compiled_calls": 9,
+            "eager_calls": 0,
+            "resting_calls": 0,
+            "rerecord_count": 0,
+            "native_share": 0.0,
+            "fallback": {
+              "warming": 3,
+              "recording": 4,
+              "key_new": 1,
+              "verifying": 1
+            },
+            "programs_built": 2,
+            "programs_live": 1,
+            "programs_refused": {},
+            "programs_evicted": 0,
+            "programs_held": 2,
+            "programs_mb": 1.5,
+            "programs_budget_mb": 256,
+            "keys": 2,
+            "keys_created": 2,
+            "keys_last_minute": 2,
+            "checks_in_place": 1,
+            "check_timing_ms": {
+              "samples": 1,
+              "engine_wall": {
+                "mean": 1.6498,
+                "p50": 1.6498,
+                "p95": 1.6498
+              },
+              "gpu": {
+                "mean": 1.2445,
+                "p50": 1.2445,
+                "p95": 1.2445
+              },
+              "encode": {
+                "mean": 0.0859,
+                "p50": 0.0859,
+                "p95": 0.0859
+              }
+            },
+            "stability_checked": 2,
+            "record_s": 0.040127,
+            "seal_s": 0.004385,
+            "verify_s": 0.01041
+          },
+          "qwen4.mtp_advance": {
+            "site": "qwen4.mtp_advance",
+            "mode": "auto",
+            "replay": true,
+            "available": true,
+            "calls": 1,
+            "native": 0,
+            "native_calls": 0,
+            "compiled_calls": 1,
+            "eager_calls": 0,
+            "resting_calls": 0,
+            "rerecord_count": 0,
+            "native_share": 0.0,
+            "fallback": {
+              "warming": 1
+            },
+            "programs_built": 0,
+            "programs_live": 0,
+            "programs_refused": {},
+            "programs_evicted": 0,
+            "programs_held": 0,
+            "programs_mb": 0.0,
+            "programs_budget_mb": 256,
+            "keys": 0,
+            "keys_created": 0,
+            "keys_last_minute": 0
+          }
+        },
+        "buffer_rule": {
+          "lifted_outside_prefill": true,
+          "reason": "qwen4_exp",
+          "mlx_mb": 50,
+          "ops": 50,
+          "lifted_mb": 1048576,
+          "lifted_now": true,
+          "switches": 1
+        },
+        "served_backends": [
+          "inkling2_loop",
+          "qwen4_exp",
+          "qwen4_moe",
+          "qwen4",
+          "qwen3_5_moe",
+          "qwen3_5"
+        ],
+        "prefill_native_steps": 0,
+        "prefill_total_steps": 0,
+        "prefill_native_pct": null,
+        "draft_native_rounds": 0,
+        "draft_total_rounds": 9,
+        "draft_native_pct": 0.0,
+        "verify_native_rounds": 2,
+        "verify_total_rounds": 7,
+        "verify_native_pct": 28.5714,
+        "native_round_pct": 0.0,
+        "decline_counters": {
+          "key_new": 1,
+          "recording": 6,
+          "verifying": 2,
+          "warming": 6
+        },
+        "monotonic_counters": {
+          "native_calls": 2,
+          "compiled_calls": 15,
+          "eager_calls": 0,
+          "resting_calls": 0,
+          "rerecord_count": 0,
+          "programs_built": 3,
+          "programs_evicted": 0
+        },
+        "prefill_coverage_basis": "custom_kernel_chunks",
+        "prefill_warmup": {
+          "prefill_native_steps": 2,
+          "prefill_total_steps": 2,
+          "prefill_native_pct": 100.0,
+          "decline_counters": {}
+        },
+        "available": true,
+        "module_version": "0.7.0",
+        "api": 2,
+        "active": true,
+        "reason": null,
+        "executor": {
+          "launches": 2082,
+          "command_buffers": 10,
+          "encode_ns": 1539001,
+          "gpu_ns": 48179415,
+          "wall_ns": 50780958,
+          "cpu_ns": 1816625,
+          "grown": 0,
+          "grown_bytes": 0,
+          "wait_ns": 48966416,
+          "prepare_ns": 166417,
+          "outputs_ns": 96166,
+          "start_ns": 1125709,
+          "notify_ns": 376375,
+          "wake_ns": 28250,
+          "binds": 16277,
+          "binds_skipped": 725,
+          "passes": 0,
+          "barriers": 0,
+          "mallocs_encode": 0,
+          "mallocs_total": 0,
+          "runs": 4,
+          "settle_waits": 0,
+          "settle_wait_ns": 0,
+          "pool_bytes": 7553596,
+          "pool_slots": 0,
+          "pins": 2050,
+          "kernels": 1030,
+          "pipelines_seen": 2060,
+          "refused": {},
+          "builds_refused": {}
+        },
+        "serves": [
+          "v3_gdn_tree",
+          "v3_gqa_paged_attend",
+          "v3_affine_moe_panel",
+          "v3_hc_decode",
+          "v3_qsa_index",
+          "v3_vision_fast_lane",
+          "fixed_verify",
+          "expert_lane",
+          "stream_kernels",
+          "recurrent_kernels",
+          "recurrent_output_kernel",
+          "selected_row_gather",
+          "draft_vocabulary",
+          "rounded_attention_bank",
+          "half_float_kernels",
+          "qwen4.draft",
+          "qwen4.mtp_advance",
+          "qwen4.verify"
+        ]
+      },
+      "native_engine_active": true,
+      "native_engine_version": "0.7.0",
+      "native_engine_api": 2,
+      "native_engine_reason": null,
+      "runtime_receipt": {
+        "abi_version": 1,
+        "engine_active": true,
+        "engine_version": "0.7.0",
+        "engine_api_version": 2,
+        "compute_mode": "lossless",
+        "chip_tier": "M3_M4",
+        "profile_digest": "086c31eded24f64cf9f9fe6c22be63627add1e0b0c71d483d99162922c465945",
+        "phase_operators": [],
+        "prefill_native_steps": 0,
+        "prefill_total_steps": 0,
+        "prefill_native_pct": null,
+        "draft_native_rounds": 0,
+        "draft_total_rounds": 10,
+        "draft_native_pct": 0.0,
+        "verify_native_rounds": 2,
+        "verify_total_rounds": 7,
+        "verify_native_pct": 28.5714,
+        "native_round_pct": 0.0,
+        "total_rounds": 7,
+        "native_rounds": 2,
+        "decline_count": 15,
+        "decline_counters": {
+          "key_new": 1,
+          "recording": 6,
+          "verifying": 2,
+          "warming": 6
+        },
+        "smode_runtime": {
+          "mode": "lossless",
+          "speculation_active": "mtp",
+          "attention_quant_active": "exact",
+          "kv_quant_active": "off",
+          "ngram_table_active": "ssd"
+        },
+        "served_backends": [
+          "inkling2_loop",
+          "qwen4_exp",
+          "qwen4_moe",
+          "qwen4",
+          "qwen3_5_moe",
+          "qwen3_5"
+        ],
+        "top_decline_reason": "warming",
+        "top_decline_reason_count": 6,
+        "admitted_bytes": 38654705664,
+        "actual_peak_bytes": 0,
+        "prefix_matched_tokens": 0,
+        "prefix_restored_tokens": 0,
+        "prefix_recomputed_tokens": 0,
+        "compile_count": 3,
+        "rerecord_count": 0,
+        "pipelines_created_while_serving": 0,
+        "custom_metal_dispatches": 856,
+        "mlx_recorded_dispatches": 466,
+        "python_crossings": 0,
+        "energy_source": "ioreport",
+        "energy_joules": 5.551025,
+        "native_program_launches": 1322,
+        "native_command_buffers": 6,
+        "native_site_dispatches": {
+          "qwen4.verify": {
+            "native_runs": 2,
+            "launches": 1322,
+            "custom_launches": 856,
+            "mlx_recorded_launches": 466,
+            "command_buffers": 6,
+            "launches_per_run": 661.0,
+            "command_buffers_per_run": 3.0
+          }
+        }
+      },
+      "active_v3_routes": [
+        "v3_gdn_tree",
+        "v3_gqa_paged_attend",
+        "v3_affine_moe_panel",
+        "v3_hc_decode",
+        "v3_qsa_index",
+        "v3_vision_fast_lane",
+        "fixed_verify",
+        "expert_lane",
+        "stream_kernels",
+        "recurrent_kernels",
+        "recurrent_output_kernel",
+        "selected_row_gather",
+        "draft_vocabulary",
+        "rounded_attention_bank",
+        "half_float_kernels",
+        "qwen4.draft",
+        "qwen4.mtp_advance",
+        "qwen4.verify"
+      ],
+      "prefill_warmup": {
+        "prefill_native_steps": 2,
+        "prefill_total_steps": 2,
+        "prefill_native_pct": 100.0,
+        "decline_counters": {}
+      },
+      "prefill_coverage_basis": "custom_kernel_chunks",
+      "served_backends": [
+        "inkling2_loop",
+        "qwen4_exp",
+        "qwen4_moe",
+        "qwen4",
+        "qwen3_5_moe",
+        "qwen3_5"
+      ],
+      "compute_mode": "lossless",
+      "profile_digest": "086c31eded24f64cf9f9fe6c22be63627add1e0b0c71d483d99162922c465945",
+      "prefill_native_steps": 0,
+      "prefill_total_steps": 0,
+      "prefill_native_pct": null,
+      "draft_native_rounds": 0,
+      "draft_total_rounds": 10,
+      "draft_native_pct": 0.0,
+      "verify_native_rounds": 2,
+      "verify_total_rounds": 7,
+      "verify_native_pct": 28.5714,
+      "native_round_pct": 0.0,
+      "session_native_round_pct_weighted": 0.0,
+      "decline_counters": {
+        "key_new": 1,
+        "recording": 6,
+        "verifying": 2,
+        "warming": 6
+      },
+      "smode_runtime": {
+        "mode": "lossless",
+        "speculation_active": "mtp",
+        "attention_quant_active": "exact",
+        "kv_quant_active": "off",
+        "ngram_table_active": "ssd"
+      },
+      "top_decline_reason": "warming",
+      "pipelines_created_while_serving": 0,
+      "smode_pipelines_built": 0,
+      "energy_source": "ioreport",
+      "energy_joules": 5.551025,
+      "v3_scheduler": {
+        "config": {
+          "max_lanes": 12,
+          "planner_recommended_lanes": 12,
+          "max_rows_per_microbatch": 48,
+          "device_profile": {
+            "chip_name": "Apple M3 Max",
+            "chip_tier": "M3_M4",
+            "gpu_cores": 40,
+            "memory_bandwidth_gbps": 400.0,
+            "die_count": 1,
+            "target_cb_ms": 8.0,
+            "max_work_units_per_cb": 108000000,
+            "max_prefill_chunk_tokens": 2048,
+            "min_prefill_chunk_tokens": 128,
+            "max_decode_rows_per_cb": 48,
+            "min_target_threadgroups": 80
+          },
+          "prefill_chunk_tokens": 2048,
+          "short_prefill_fast_track_tokens": 1024,
+          "prefill_drr_quantum_tokens": 2048,
+          "max_decode_pause_s": 0.12,
+          "admission_scan_limit": 32,
+          "pressure_handoff_timeout_s": 1.0,
+          "total_kv_budget_bytes": 12502229005,
+          "kv_bytes_per_token": 27456,
+          "fixed_slot_bytes": 135806976,
+          "page_size_tokens": 256,
+          "compute_mode": "lossless",
+          "kv_layout": "token_major",
+          "bank_schema_version": 3,
+          "profile_digest": "086c31eded24f64cf9f9fe6c22be63627add1e0b0c71d483d99162922c465945",
+          "enable_prefix_coalescing": true,
+          "enable_cow_prefix": false
+        },
+        "stats": {
+          "steps": 0,
+          "submitted": 0,
+          "admitted": 0,
+          "completed": 0,
+          "cancelled": 0,
+          "failed": 0,
+          "refused": 0,
+          "zero_budget_refusals": 0,
+          "pressure_admission_waits": 0,
+          "pressure_admission_recoveries": 0,
+          "pressure_admission_refusals": 0,
+          "hol_bypasses": 0,
+          "prefill_preemptions": 0,
+          "prefill_chunks": 0,
+          "decode_rounds": 0,
+          "microbatches_executed": 0,
+          "microbatch_splits": 0,
+          "peak_active_lanes": 0,
+          "peak_microbatch_rows": 0,
+          "max_decode_pause_observed_s": 0.0,
+          "total_tokens_generated": 0,
+          "total_decode_time_s": 0.0,
+          "mean_batch_size": 0.0,
+          "aggregate_decode_tok_s": 0.0,
+          "prefix_matched_tokens": 0,
+          "prefix_restored_tokens": 0,
+          "prefix_recomputed_tokens": 0,
+          "batch_histogram": {},
+          "cohort_histogram": {},
+          "ttft": {
+            "p50_ms": null,
+            "p95_ms": null,
+            "max_ms": null
+          }
+        },
+        "waiting": 0,
+        "prefix_waiting": 0,
+        "active": 0,
+        "prefill": 0,
+        "decode_ready": 0,
+        "postcommit": 0,
+        "finished": 0,
+        "finished_retained": 0,
+        "reserved_bytes": 0,
+        "qwen4_capacity_bytes_per_row": 27588,
+        "qwen4_draining_slot": null,
+        "qwen4_solo_reserved_rows": 0,
+        "qwen4_deferred_peak_bytes": 0,
+        "remaining_budget_bytes": 12502229005,
+        "release_epoch": 0,
+        "prefix_waiter": {
+          "active_flights": 0,
+          "waiting_followers": 0,
+          "leaders_started": 0,
+          "followers_coalesced": 0,
+          "cache_hits": 0,
+          "leader_promotions": 0,
+          "leader_cancellations": 0,
+          "follower_cancellations": 0,
+          "follower_timeouts": 0,
+          "zero_budget_refusals": 0,
+          "insufficient_budget_refusals": 0,
+          "completed_flights": 0,
+          "failed_flights": 0,
+          "tokens_saved_by_coalescing": 0,
+          "cross_mode_separations": 0
+        },
+        "cow_prefix_store": {
+          "checkpoints": 0,
+          "active_leases": 0,
+          "total_bytes": 0,
+          "pinned_bytes": 0,
+          "max_bytes": 76406797,
+          "hits": 0,
+          "misses": 0,
+          "evictions": 0,
+          "identity_rejections": 0
+        },
+        "active_slots": [],
+        "storage_admission": {
+          "abi_version": 1,
+          "bank_schema_version": 3,
+          "profile_digest": "086c31eded24f64cf9f9fe6c22be63627add1e0b0c71d483d99162922c465945",
+          "storage_backend": "ordinary_paged",
+          "compute_mode": "lossless",
+          "kv_layout": "token_major",
+          "admitted": true,
+          "granted_lanes": 12,
+          "granted_context_tokens": 32768,
+          "pre_reserved_pages": 1536,
+          "cow_tail_pages": 1,
+          "page_size_tokens": 256,
+          "total_ram_bytes": 51539607552,
+          "usable_engine_bytes": 38654705664,
+          "resident_weights_bytes": 22545375219,
+          "committed_kv_bytes": 8053063680,
+          "committed_aux_bytes": 3515744256,
+          "transient_peak_bytes": 3607101440,
+          "os_headroom_bytes": 12884901888,
+          "bank_budget_bytes": 76406797,
+          "visibility_epoch": 0,
+          "cow_tail_bytes": 84344832,
+          "coarse_draft_vocab_bytes": 0,
+          "gdn_undo_snapshot_bytes": 772669440,
+          "total_committed_bytes": 34971197427,
+          "total_projected_peak_bytes": 38578298867
+        }
+      },
+      "profile_env": {
+        "MTPLX_BATCH_TARGET_ARRAYS": {
+          "expected": "1",
+          "observed": "1",
+          "override_allowed": true,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_CLEAR_CACHE_EVERY": {
+          "expected": "auto",
+          "observed": "auto",
+          "override_allowed": true,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_CLEAR_CACHE_EVERY_CONTEXT_THRESHOLD": {
+          "expected": "16384",
+          "observed": "16384",
+          "override_allowed": true,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_CLEAR_CACHE_EVERY_LONG_CONTEXT": {
+          "expected": "1024",
+          "observed": "1024",
+          "override_allowed": true,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_COMPILED_VERIFY": {
+          "expected": "1",
+          "observed": "1",
+          "override_allowed": true,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_COMPILED_VERIFY_MAX_CONTEXT": {
+          "expected": "32768",
+          "observed": "32768",
+          "override_allowed": true,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_DEFER_VERIFY_HIDDEN_EVAL": {
+          "expected": "1",
+          "observed": "1",
+          "override_allowed": false,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_DROP_EVENTS": {
+          "expected": "1",
+          "observed": "1",
+          "override_allowed": true,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_DYNAMIC_PAGED_KV": {
+          "expected": "1",
+          "observed": "1",
+          "override_allowed": false,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_GQA_PACKED_SDPA": {
+          "expected": "1",
+          "observed": "1",
+          "override_allowed": true,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_GQA_PACKED_SDPA_THRESHOLD": {
+          "expected": "8192",
+          "observed": "8192",
+          "override_allowed": true,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_LAZY_MTP_HISTORY_APPEND": {
+          "expected": "1",
+          "observed": "1",
+          "override_allowed": false,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_LAZY_TARGET_DISTRIBUTIONS": {
+          "expected": "0",
+          "observed": "0",
+          "override_allowed": true,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_LAZY_VERIFY_LOGITS": {
+          "expected": "1",
+          "observed": "1",
+          "override_allowed": false,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_LONG_CONTEXT_MTP_DEPTH": {
+          "expected": "3",
+          "observed": "3",
+          "override_allowed": true,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_LONG_CONTEXT_MTP_DEPTH_POLICY": {
+          "expected": "off",
+          "observed": "off",
+          "override_allowed": true,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_LONG_CONTEXT_MTP_DEPTH_THRESHOLD": {
+          "expected": "98304",
+          "observed": "98304",
+          "override_allowed": true,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_MTP_HISTORY_LAST_WINDOW": {
+          "expected": "8192",
+          "observed": "8192",
+          "override_allowed": true,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_MTP_HISTORY_LAST_WINDOW_THRESHOLD": {
+          "expected": "16384",
+          "observed": "16384",
+          "override_allowed": true,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_NAX_FLASH_ROUTE": {
+          "expected": "1",
+          "observed": "1",
+          "override_allowed": true,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_NAX_M4_IMPL": {
+          "expected": "vk_k",
+          "observed": "vk_k",
+          "override_allowed": false,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_NAX_VERIFY": {
+          "expected": "0",
+          "observed": "0",
+          "override_allowed": false,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_PREFILL_CHUNK_CACHE_CLEANUP": {
+          "expected": "1",
+          "observed": "1",
+          "override_allowed": false,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_PREFILL_CHUNK_CACHE_CLEANUP_EVERY": {
+          "expected": "auto",
+          "observed": "auto",
+          "override_allowed": false,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_PREFILL_CHUNK_SIZE": {
+          "expected": "auto",
+          "observed": "auto",
+          "override_allowed": true,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_PREFILL_CHUNK_SIZE_DENSE": {
+          "expected": "2048",
+          "observed": "2048",
+          "override_allowed": true,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_PREFILL_CHUNK_SIZE_REPAGE": {
+          "expected": "2048",
+          "observed": "2048",
+          "override_allowed": true,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_PREFILL_EXTERNAL_EMIT_LOGITS": {
+          "expected": "0",
+          "observed": "0",
+          "override_allowed": false,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_PREFILL_OMLX_EXTERNAL": {
+          "expected": "1",
+          "observed": "1",
+          "override_allowed": false,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_SKIP_VERIFY_SNAPSHOT": {
+          "expected": "0",
+          "observed": "0",
+          "override_allowed": true,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_SUSTAINED_DENSE_DECODE_MAX_CONTEXT": {
+          "expected": "auto",
+          "observed": "auto",
+          "override_allowed": true,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_SUSTAINED_PREFILL": {
+          "expected": "1",
+          "observed": "1",
+          "override_allowed": false,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_SUSTAINED_PREFILL_LAYOUT": {
+          "expected": "auto",
+          "observed": "auto",
+          "override_allowed": true,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_TARGET_EMIT_FULL_PREFILL_LOGITS": {
+          "expected": "0",
+          "observed": "0",
+          "override_allowed": false,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_VERIFY_HIDDEN_MODE": {
+          "expected": "logits_first_committed_slice",
+          "observed": "logits_first_committed_slice",
+          "override_allowed": false,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_VLLM_METAL_PAGED_ATTN": {
+          "expected": "1",
+          "observed": "1",
+          "override_allowed": false,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_VLLM_METAL_PAGED_ATTN_IMPL": {
+          "expected": "mlx_vector_paged",
+          "observed": "mlx_vector_paged",
+          "override_allowed": false,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_VLLM_METAL_PAGED_BLOCK_SIZE": {
+          "expected": "16",
+          "observed": "16",
+          "override_allowed": false,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_VLLM_METAL_PAGED_PARTITIONED_ATTN": {
+          "expected": "1",
+          "observed": "1",
+          "override_allowed": false,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_VLLM_METAL_PAGED_PARTITION_SIZE": {
+          "expected": "512",
+          "observed": "512",
+          "override_allowed": false,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_VLLM_METAL_PAGED_PARTITION_THRESHOLD": {
+          "expected": "2048",
+          "observed": "2048",
+          "override_allowed": false,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_VLLM_METAL_PAGED_TURBOQUANT": {
+          "expected": "0",
+          "observed": "0",
+          "override_allowed": true,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_WARMUP_LADDER": {
+          "expected": "512,2560",
+          "observed": "512,2560",
+          "override_allowed": true,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_FAMILY_CAPTURE_COMMIT": {
+          "expected": "1",
+          "observed": "1",
+          "override_allowed": true,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_FUSED_HC_V3": {
+          "expected": "1",
+          "observed": "1",
+          "override_allowed": false,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_FUSED_GDN_INPROJ": {
+          "expected": "1",
+          "observed": "1",
+          "override_allowed": false,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_FUSED_GATE_UP": {
+          "expected": "1",
+          "observed": "1",
+          "override_allowed": false,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_FUSED_GDN_CONVNORM": {
+          "expected": "1",
+          "observed": "1",
+          "override_allowed": false,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_FUSED_GDN_STEP": {
+          "expected": "1",
+          "observed": "1",
+          "override_allowed": false,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_FUSED_CONVNORM_VERIFY": {
+          "expected": "1",
+          "observed": "1",
+          "override_allowed": false,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_QSA_GATHER": {
+          "expected": "1",
+          "observed": "1",
+          "override_allowed": false,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_COMPILED_GDN": {
+          "expected": "1",
+          "observed": "1",
+          "override_allowed": false,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_QWEN4EXP_COMPILE": {
+          "expected": "1",
+          "observed": "1",
+          "override_allowed": false,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_QWEN4_BATCHED_TARGET_DISTRIBUTIONS": {
+          "expected": "1",
+          "observed": "1",
+          "override_allowed": false,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_QWEN4_FIXED_M4_VERIFY": {
+          "expected": "1",
+          "observed": "1",
+          "override_allowed": false,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_QWEN4_COMPILED_MTP_PREPARE": {
+          "expected": "1",
+          "observed": "1",
+          "override_allowed": false,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_QWEN4_RELAXED_DRAFT_TIES": {
+          "expected": "1",
+          "observed": "1",
+          "override_allowed": false,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_QWEN4_OPDIET": {
+          "expected": "1",
+          "observed": "1",
+          "override_allowed": false,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_QWEN4_PLE_PREFILL_LOOKAHEAD": {
+          "expected": "1",
+          "observed": "1",
+          "override_allowed": false,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_QWEN4_PLE_FIRST_GATHER_EARLY": {
+          "expected": "1",
+          "observed": "1",
+          "override_allowed": false,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_SESSION_BANK_SHED_BOUNDARIES": {
+          "expected": "1",
+          "observed": "1",
+          "override_allowed": false,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_SESSION_BANK_PROTECTED_TERMINAL": {
+          "expected": "1",
+          "observed": "1",
+          "override_allowed": false,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_QWEN4_M4_STAGE3": {
+          "expected": "1",
+          "observed": "1",
+          "override_allowed": false,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_NGRAM_PREWARM": {
+          "expected": "auto",
+          "observed": "auto",
+          "override_allowed": false,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_QWEN4_M4_ROUTED_DOWN_REDUCE": {
+          "expected": "1",
+          "observed": "1",
+          "override_allowed": false,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_QWEN4_M4_ROUTED_DOWN_RESIDUAL_TAIL": {
+          "expected": "1",
+          "observed": "1",
+          "override_allowed": false,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_QWEN4_M4_ROUTED_GLU": {
+          "expected": "1",
+          "observed": "1",
+          "override_allowed": false,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_QWEN4_ROUTE_KERNEL": {
+          "expected": "1",
+          "observed": "1",
+          "override_allowed": false,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_QWEN4_VERIFY_GLUE": {
+          "expected": "1",
+          "observed": "1",
+          "override_allowed": false,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_QWEN4_VERIFY_GLUE_ITEMS": {
+          "expected": "qsa_rope,qsa_rope_idx",
+          "observed": "qsa_rope,qsa_rope_idx",
+          "override_allowed": false,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_QSA_M4_FUSED_KV_GATHER": {
+          "expected": "1",
+          "observed": "1",
+          "override_allowed": false,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_QSA_GATHER_MAX_ROWS": {
+          "expected": "32",
+          "observed": "32",
+          "override_allowed": false,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_FRSPEC_DRAFT": {
+          "expected": "1",
+          "observed": "1",
+          "override_allowed": false,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_FRSPEC_VOCAB": {
+          "expected": "builtin:qwen38-code-64k",
+          "observed": "builtin:qwen38-code-64k",
+          "override_allowed": false,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_QWEN4_DRAFT_K20_PRESCATTER": {
+          "expected": "1",
+          "observed": "1",
+          "override_allowed": false,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_QWEN4_SAMPLED_DRAFT_CHAIN": {
+          "expected": "1",
+          "observed": "1",
+          "override_allowed": false,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_CONTEXT_COPY_K": {
+          "expected": "12",
+          "observed": "12",
+          "override_allowed": false,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_QWEN4_MOE_COALESCED": {
+          "expected": "1",
+          "observed": "1",
+          "override_allowed": false,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_FIXED_M4_COPY_WINDOWS": {
+          "expected": "1",
+          "observed": "1",
+          "override_allowed": false,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_QWEN4_QPRODUCT": {
+          "expected": "1",
+          "observed": "1",
+          "override_allowed": false,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_ROW_STABLE_QPRODUCT": {
+          "expected": "1",
+          "observed": "1",
+          "override_allowed": false,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_QWEN4_DEFERRED_GDN_COMMIT": {
+          "expected": "1",
+          "observed": "1",
+          "override_allowed": false,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_QWEN4_DRAFT_PROGRAM": {
+          "expected": "1",
+          "observed": "1",
+          "override_allowed": false,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_QWEN4_ROUND_PROGRAM": {
+          "expected": "0",
+          "observed": "0",
+          "override_allowed": false,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_QWEN4_MTP_ADVANCE": {
+          "expected": "1",
+          "observed": "1",
+          "override_allowed": false,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_METAL_TOPK_SAMPLER": {
+          "expected": "1",
+          "observed": "1",
+          "override_allowed": false,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_PLE_FAST_DECODE": {
+          "expected": "1",
+          "observed": "1",
+          "override_allowed": false,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_QSA_DENSE_VERIFY_FUSED": {
+          "expected": "1",
+          "observed": "1",
+          "override_allowed": false,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_QSA_GATHER_MIN_CONTEXT": {
+          "expected": "4096",
+          "observed": "4096",
+          "override_allowed": false,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_FRSPEC_PACK_BITS": {
+          "expected": "4",
+          "observed": "4",
+          "override_allowed": false,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_SPECULATION_MODE": {
+          "expected": "mtp",
+          "observed": "mtp",
+          "override_allowed": true,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_BLOCK_DRAFTER": {
+          "expected": "0",
+          "observed": "0",
+          "override_allowed": false,
+          "overridden": false,
+          "ok": true
+        },
+        "MTPLX_INKLING_DFLASH2": {
+          "expected": "off",
+          "observed": "off",
+          "override_allowed": false,
+          "overridden": false,
+          "ok": true
+        }
+      },
+      "diagnostic_env_ablation": false,
+      "mtp_history_materialize_every": null,
+      "clear_cache_every": "auto",
+      "trunk_cache_materialize_every": null,
+      "state_rebase_every": null,
+      "state_root_eval": null,
+      "state_root_eval_include_mtp": null,
+      "state_root_eval_include_live": null,
+      "target_layer_eval_every": null,
+      "target_layer_eval_schedule": null,
+      "target_layer_eval_context_threshold": null,
+      "target_layer_eval_max_q": null,
+      "defer_verify_hidden_eval": "1",
+      "late_depth_switch_after_tokens": null,
+      "late_depth_before": null,
+      "late_depth_after": null,
+      "long_context_mtp_depth_policy": "off",
+      "long_context_mtp_depth_threshold": "98304",
+      "long_context_mtp_depth": "3",
+      "opencode_short_context_depth_policy": {
+        "active": false,
+        "reason": "disabled_depth_preservation",
+        "default_depth": 2
+      },
+      "opencode_short_context_depth2_tokens": null,
+      "mtp_position_mode": null,
+      "mtp_position_cap": null,
+      "mtp_position_period": null,
+      "mtp_position_base": null,
+      "split_verify_eval": null,
+      "split_full_attn": null,
+      "split_full_attn_chunk_size": null,
+      "split_full_attn_threshold": null,
+      "sdpa_2pass": null,
+      "sdpa_2pass_threshold": null,
+      "sdpa_2pass_max_q": null,
+      "blockwise_attn": null,
+      "blockwise_attn_threshold": null,
+      "dirty_detach_components": null,
+      "dirty_detach_mode": null,
+      "dirty_detach_gdn_every": null,
+      "dirty_detach_conv_every": null,
+      "dirty_detach_attn_every": null,
+      "capture_commit_detach_components": null,
+      "capture_commit_detach_mode": null,
+      "capture_commit_detach_gdn_every": null,
+      "capture_commit_detach_conv_every": null,
+      "owned_recurrent_state": null,
+      "owned_recurrent_state_mode": null,
+      "owned_attn_kv": null,
+      "owned_attn_kv_mode": null,
+      "owned_attn_kv_step": null,
+      "owned_attn_kv_block_size": null,
+      "vllm_metal_paged_attn": "1",
+      "vllm_metal_paged_block_size": "16",
+      "vllm_metal_paged_num_blocks": null,
+      "vllm_metal_paged_sliding_window": null,
+      "vllm_metal_paged_partitioned_attn": "1",
+      "vllm_metal_paged_partition_threshold": "2048",
+      "vllm_metal_paged_partition_size": "512",
+      "vllm_metal_paged_mtp_attn": null,
+      "vllm_metal_paged_mtp_block_size": null,
+      "vllm_metal_paged_mtp_num_blocks": null,
+      "vllm_metal_paged_turboquant": "0",
+      "vllm_metal_paged_turboquant_k_quant": null,
+      "vllm_metal_paged_turboquant_v_quant": null,
+      "vllm_metal_paged_kv_quant": "off",
+      "native_mlp_rowwise": null,
+      "native_mlp_min_m": null,
+      "native_mlp_max_m": null,
+      "native_mlp_context_threshold": null,
+      "mlp_call_variant": null,
+      "mlp_variant_stats": {
+        "enabled": false,
+        "variant": "stock",
+        "variant_calls": 0,
+        "native_calls": 0,
+        "fallback_calls": 0,
+        "min_m": 2,
+        "max_m": 6,
+        "context_threshold": 0,
+        "current_context_tokens": 13
+      },
+      "native_gdn_tail": null,
+      "native_gdn_tail_simdgroups": null,
+      "live_output_detach": null,
+      "live_output_detach_mode": null,
+      "aime_process_isolation": null,
+      "degradation": {
+        "compiled_verify": {
+          "mode": "on",
+          "permanent_eager": false,
+          "reason": "unknown",
+          "flip_count": 0,
+          "transient_exception_count": 0
+        },
+        "profile_env_overridden": [],
+        "nax": {
+          "env_enabled": false,
+          "available": false,
+          "counters": {},
+          "bail_counters": {
+            "gqa_packed_bail_counts": {},
+            "gqa_packed_route_bail_counts": {},
+            "nax_flash_bail_counts": {},
+            "nax_flash_dsplit_bail_counts": {},
+            "nax_tile_bail_counts": {}
+          },
+          "flash_dispatch_counters": {
+            "nax_flash_dispatch_counts": {},
+            "nax_flash_dsplit_dispatch_counts": {}
+          },
+          "gqa_packed_engaged_counters": {}
+        },
+        "demotions": {
+          "total": 43,
+          "counts": {
+            "qsa_prefill_lane_off": 0,
+            "qsa_prefill_dense_mask": 0,
+            "qsa_prefill_direct_retired": 0,
+            "qsa_prefill_split_check_failed": 0,
+            "qsa_prefill_simd_selector_check_failed": 0,
+            "qsa_prefill_kept_selector_check_failed": 0,
+            "qsa_prefill_score_reuse_check_failed": 0,
+            "gdn_wide_recurrence_check_failed": 0,
+            "gdn_blocked_prefill_not_engaged": 0,
+            "moe_prefill_combine_check_failed": 0,
+            "moe_prefill_combine_blocks_owned_elsewhere": 41,
+            "qwen4_wide_prefill_chunk_refused": 0,
+            "fixed_m4_lane_skipped": 0,
+            "fixed_m4_uncompiled_round": 2,
+            "fixed_m4_narrow_retired": 0,
+            "fixed_m4_dispatch_retired": 0,
+            "copy_round_eager": 0,
+            "fixed_m4_copy_windows_retired": 0,
+            "compiled_verify_growth_demotion": 0,
+            "compiled_verify_context_fence": 0,
+            "compiled_verify_other_fallback": 0,
+            "tensor_unit_route_bail": 0,
+            "inforward_boundary_capture_missed": 0,
+            "dense_older_fp16_long_eager": 0,
+            "vision_request_eager_verify": 0,
+            "vision_request_eager_draft": 0,
+            "vision_mrope_sequential_fallback": 0,
+            "vision_draft_head_sequential_positions": 0,
+            "vision_attention_native_check_failed": 0,
+            "vision_rotary_check_failed": 0,
+            "vision_mrope_tensor_offset_call": 0,
+            "qwen4_kernel_capability_fallback": 0
+          },
+          "reasons": {
+            "moe_prefill_combine_blocks_owned_elsewhere": "41 by mtplx.models.qwen4_exp.SparseMoeBlock",
+            "fixed_m4_uncompiled_round": "this verify width ran the eager forward: one row or five and more have no compiled route, and a width of two or three is compiled from its third round of a request"
+          },
+          "meanings": {
+            "moe_prefill_combine_blocks_owned_elsewhere": "Some Qwen 3.5/3.6 MoE blocks already belonged to another lane's class when the one-kernel prefill combine was installed, so the combine does not serve their prefill: they run that class's prefill tail (the stock three-tensor tail unless that class has its own).",
+            "fixed_m4_uncompiled_round": "A Flash-Next verify round ran eager because of its width (one row and five or more have no compiled route; two and three rows are compiled from a width's third round of a request)."
+          }
+        },
+        "prefill_lanes": {
+          "simd_selector": {
+            "proven": null,
+            "simd_calls": 0,
+            "simd_checks": 0,
+            "simd_check_failures": 0,
+            "simd_fallbacks": 0,
+            "simd_unchecked_calls": 0
+          },
+          "kept_selector": {
+            "proven": null,
+            "kept_calls": 0,
+            "kept_checks": 0,
+            "kept_check_failures": 0,
+            "kept_fallbacks": 0,
+            "kept_unchecked_calls": 0
+          },
+          "score_reuse": {
+            "proven": null,
+            "requested": true,
+            "reuse_calls": 0,
+            "tile_calls": 0,
+            "reuse_checks": 0,
+            "reuse_check_failures": 0,
+            "reuse_unchecked_calls": 0
+          },
+          "vision_attention_own_width": {
+            "proven": null,
+            "mode": "auto"
+          }
+        },
+        "launch_cuts": {
+          "compact_draft_vocabulary": {
+            "requested": true,
+            "default": true,
+            "proven": null,
+            "off_reason": null,
+            "engaged": 0,
+            "declined": {}
+          },
+          "compact_draft_weights": {
+            "requested": true,
+            "default": true,
+            "proven": null,
+            "off_reason": null,
+            "engaged": 0,
+            "declined": {}
+          },
+          "decode_widths": {
+            "requested": true,
+            "default": true,
+            "proven": true,
+            "off_reason": null,
+            "engaged": 186,
+            "declined": {
+              "hc_read compiled 1 rows: the pack's own one-row read (MTPLX_FUSED_HC_V3 or MTPLX_FUSED_HC) serves one row": 1,
+              "hc_read eager_verify 1 rows: the pack's own one-row read (MTPLX_FUSED_HC_V3 or MTPLX_FUSED_HC) serves one row": 1,
+              "hc_read eager_plain 1 rows: the pack's own one-row read (MTPLX_FUSED_HC_V3 or MTPLX_FUSED_HC) serves one row": 1
+            }
+          },
+          "dense_causal_attention": {
+            "requested": true,
+            "default": true,
+            "proven": true,
+            "off_reason": null,
+            "engaged": 0,
+            "declined": {}
+          },
+          "dense_down_residual": {
+            "requested": true,
+            "default": true,
+            "proven": true,
+            "off_reason": null,
+            "engaged": 0,
+            "declined": {}
+          },
+          "dense_gate_up": {
+            "requested": true,
+            "default": true,
+            "proven": true,
+            "off_reason": null,
+            "engaged": 0,
+            "declined": {}
+          },
+          "dense_kv_trim": {
+            "requested": true,
+            "default": true,
+            "proven": true,
+            "off_reason": null,
+            "engaged": 0,
+            "declined": {}
+          },
+          "dense_recurrent_rows": {
+            "requested": true,
+            "default": true,
+            "proven": true,
+            "off_reason": null,
+            "engaged": 0,
+            "declined": {}
+          },
+          "dense_residual_norm": {
+            "requested": true,
+            "default": true,
+            "proven": true,
+            "off_reason": null,
+            "engaged": 0,
+            "declined": {}
+          },
+          "dense_tape_commit": {
+            "requested": true,
+            "default": true,
+            "proven": true,
+            "off_reason": null,
+            "engaged": 0,
+            "declined": {}
+          },
+          "draft_expert_block": {
+            "requested": true,
+            "default": true,
+            "proven": null,
+            "off_reason": null,
+            "engaged": 0,
+            "declined": {}
+          },
+          "exact_draft_step": {
+            "requested": true,
+            "default": true,
+            "proven": true,
+            "off_reason": null,
+            "engaged": 0,
+            "declined": {
+              "the loaded trunk has a different attention and recurrence contract": 1
+            }
+          },
+          "exact_proposal_chain": {
+            "requested": true,
+            "default": true,
+            "proven": true,
+            "off_reason": null,
+            "engaged": 0,
+            "declined": {
+              "the loaded trunk has a different attention and recurrence contract": 1
+            }
+          },
+          "expert_block": {
+            "requested": true,
+            "default": true,
+            "proven": true,
+            "off_reason": null,
+            "engaged": 0,
+            "declined": {}
+          },
+          "gdn_commit": {
+            "requested": true,
+            "default": true,
+            "proven": true,
+            "off_reason": null,
+            "engaged": 58,
+            "declined": {}
+          },
+          "gdn_qkv_view": {
+            "requested": true,
+            "default": true,
+            "proven": true,
+            "off_reason": null,
+            "engaged": 90,
+            "declined": {}
+          },
+          "gdn_rows": {
+            "requested": true,
+            "default": true,
+            "proven": true,
+            "off_reason": null,
+            "engaged": 231,
+            "declined": {}
+          },
+          "hc_down_split": {
+            "requested": true,
+            "default": true,
+            "proven": true,
+            "off_reason": null,
+            "engaged": 249,
+            "declined": {}
+          },
+          "hc_mixer_row": {
+            "requested": true,
+            "default": true,
+            "proven": true,
+            "off_reason": null,
+            "engaged": 2,
+            "declined": {}
+          },
+          "hc_read_widths": {
+            "requested": true,
+            "default": true,
+            "proven": true,
+            "off_reason": null,
+            "engaged": 0,
+            "declined": {}
+          },
+          "hc_v3_pending": {
+            "requested": true,
+            "default": true,
+            "proven": true,
+            "off_reason": null,
+            "engaged": 79,
+            "declined": {}
+          },
+          "moe_draft_row": {
+            "requested": true,
+            "default": true,
+            "proven": true,
+            "off_reason": null,
+            "engaged": 0,
+            "declined": {}
+          },
+          "moe_grouped_verify": {
+            "requested": false,
+            "default": false,
+            "proven": null,
+            "off_reason": null,
+            "engaged": 818,
+            "declined": {
+              "bit mismatch at M=13 (auto)": 40,
+              "bit mismatch at M=14 (auto)": 40,
+              "bit mismatch at M=15 (auto)": 40,
+              "bit mismatch at M=16 (auto)": 40
+            }
+          },
+          "moe_one_row": {
+            "requested": true,
+            "default": true,
+            "proven": true,
+            "off_reason": null,
+            "engaged": 12,
+            "declined": {}
+          },
+          "moe_prefill_combine": {
+            "requested": true,
+            "default": true,
+            "proven": null,
+            "off_reason": null,
+            "engaged": 0,
+            "declined": {}
+          },
+          "moe_shared": {
+            "requested": true,
+            "default": true,
+            "proven": true,
+            "off_reason": null,
+            "engaged": 0,
+            "declined": {}
+          },
+          "packed_verify_attention": {
+            "requested": true,
+            "default": true,
+            "proven": null,
+            "off_reason": null,
+            "engaged": 0,
+            "declined": {}
+          },
+          "qsa_block_topk": {
+            "requested": true,
+            "default": true,
+            "proven": true,
+            "off_reason": null,
+            "engaged": 80,
+            "declined": {}
+          },
+          "qsa_epilogue": {
+            "requested": true,
+            "default": true,
+            "proven": true,
+            "off_reason": null,
+            "engaged": 0,
+            "declined": {}
+          },
+          "qsa_epilogue_row": {
+            "requested": true,
+            "default": true,
+            "proven": true,
+            "off_reason": null,
+            "engaged": 0,
+            "declined": {}
+          },
+          "qsa_idx_f32": {
+            "requested": true,
+            "default": true,
+            "proven": true,
+            "off_reason": null,
+            "engaged": 0,
+            "declined": {}
+          },
+          "qsa_pooled_inplace": {
+            "requested": true,
+            "default": true,
+            "proven": true,
+            "off_reason": null,
+            "engaged": 70,
+            "declined": {}
+          },
+          "qsa_q_heads": {
+            "requested": true,
+            "default": true,
+            "proven": true,
+            "off_reason": null,
+            "engaged": 0,
+            "declined": {}
+          },
+          "qsa_rows_attend": {
+            "requested": true,
+            "default": true,
+            "proven": true,
+            "off_reason": null,
+            "engaged": 11,
+            "declined": {}
+          },
+          "qsa_select_widths": {
+            "requested": true,
+            "default": true,
+            "proven": true,
+            "off_reason": null,
+            "engaged": 0,
+            "declined": {}
+          },
+          "ranked_draft_read": {
+            "requested": true,
+            "default": true,
+            "proven": true,
+            "off_reason": null,
+            "engaged": 0,
+            "declined": {}
+          },
+          "recurrent_projections": {
+            "requested": true,
+            "default": true,
+            "proven": true,
+            "off_reason": null,
+            "engaged": 0,
+            "declined": {
+              "the loaded trunk has a different attention and recurrence contract": 1
+            }
+          },
+          "sampled_draft_chain": {
+            "requested": true,
+            "default": true,
+            "proven": null,
+            "off_reason": null,
+            "engaged": 0,
+            "declined": {}
+          }
+        }
+      },
+      "metal_memory_caps": {
+        "applied": true,
+        "total_ram_bytes": 51539607552,
+        "total_ram_source": "sysctl_hw_memsize",
+        "minimum_resident_bytes": 24692858867,
+        "memory_limit_api": "mx.set_memory_limit",
+        "memory_limit_bytes": 38654705664,
+        "memory_limit_source": "default",
+        "wired_limit_api": "mx.set_wired_limit",
+        "wired_limit_bytes": 30923764531
+      },
+      "memory_plan": {
+        "available": true,
+        "unavailable_reason": null,
+        "total_ram_bytes": 51539607552,
+        "memory_budget_bytes": null,
+        "usable_bytes": 38654705664,
+        "model_weights_bytes": 22545375219,
+        "ngram_table_streamed_bytes": 12800287096,
+        "kv_bytes_per_token": 20480,
+        "kv_quantization": "off",
+        "compute_mode": "lossless",
+        "kv_mode": "lossless",
+        "lanes": 1,
+        "kv_bytes_per_token_effective": 20480,
+        "aux_bytes_per_token": 6976,
+        "fixed_cache_bytes": 0,
+        "prefill_transient_bytes_per_token": 0,
+        "mtp_history_bytes_per_token": 0,
+        "os_headroom_bytes": 12884901888,
+        "model_fits": true,
+        "context_window_fit": 430080,
+        "context_window_resolved": 262144,
+        "context_machine_bound": true,
+        "context_overcommitted": false,
+        "kv_reserve_tokens": 262144,
+        "kv_reserve_bytes": 7197425664,
+        "bank_idle_max_bytes": 12888104973,
+        "bank_steady_bytes": 5690679309,
+        "runtime_transients_bytes": 3221225472,
+        "bank_floor_bytes": 1073741824,
+        "tight_machine": false,
+        "headroom_bytes": 0,
+        "notes": [
+          "context window 262144 is machine-bound (model supports 1048576); larger windows would swap on 48 GiB"
+        ]
+      },
+      "mlx_cache_limit": {
+        "requested": null,
+        "configured": true,
+        "source": "ram_tier_default",
+        "limit_bytes": 4294967296,
+        "previous_limit_bytes": 48962627174
+      },
+      "mlx_runtime": {
+        "ok": true,
+        "path": "/opt/homebrew/var/mtplx/venv-3.1.0/lib/python3.13/site-packages/mlx/core.cpython-313-darwin.so",
+        "version": "0.32.2",
+        "stock_pypi_layout": true
+      },
+      "ngram_prewarm": {
+        "enabled": false,
+        "mode": "auto",
+        "order": "none",
+        "table_bytes": 12800287096,
+        "budget_bytes": 0,
+        "warmed_bytes": 0,
+        "seconds": 0.0,
+        "gib_per_s": null,
+        "free_bytes": 13770096640,
+        "reserved_bytes": 16109330445,
+        "margin_bytes": 6442450944,
+        "source": "env",
+        "skipped_reason": "no_headroom"
+      },
+      "chip": "Apple M3 Max",
+      "machine_model": "Mac15,8",
+      "unified_memory_bytes": 51539607552
+    },
+    "wave1": {
+      "wall_s": 172.636,
+      "ok_workers": 4,
+      "total_workers": 4,
+      "total_prompt_tokens": 38040,
+      "total_cached_tokens": 28125,
+      "cache_hit_pct": 73.9,
+      "total_completion_tokens": 21497,
+      "agg_gen_tok_s": 124.52,
+      "peak_rss_mb": 12786.4,
+      "workers": [
+        {
+          "worker": "W1_engine",
+          "ok": true,
+          "status": 200,
+          "wall_s": 171.795,
+          "prompt_tokens": 9473,
+          "cached_tokens": 9375,
+          "completion_tokens": 6500,
+          "finish_reason": "length",
+          "parsed_files": [],
+          "error": ""
+        },
+        {
+          "worker": "W2_renderer",
+          "ok": true,
+          "status": 200,
+          "wall_s": 172.494,
+          "prompt_tokens": 9520,
+          "cached_tokens": 9375,
+          "completion_tokens": 6378,
+          "finish_reason": "stop",
+          "parsed_files": [
+            "src/game/renderer.ts"
+          ],
+          "error": ""
+        },
+        {
+          "worker": "W3_audio",
+          "ok": true,
+          "status": 200,
+          "wall_s": 83.562,
+          "prompt_tokens": 9505,
+          "cached_tokens": 9375,
+          "completion_tokens": 2454,
+          "finish_reason": "stop",
+          "parsed_files": [
+            "src/game/audio.ts"
+          ],
+          "error": ""
+        },
+        {
+          "worker": "W4_ui",
+          "ok": true,
+          "status": 200,
+          "wall_s": 168.23,
+          "prompt_tokens": 9542,
+          "cached_tokens": 0,
+          "completion_tokens": 6165,
+          "finish_reason": "stop",
+          "parsed_files": [
+            "src/components/Hud.tsx",
+            "src/components/UpgradeModal.tsx",
+            "src/App.tsx"
+          ],
+          "error": ""
+        }
+      ]
+    },
+    "wave2": {
+      "wall_s": 275.483,
+      "ok_workers": 4,
+      "total_workers": 4,
+      "total_prompt_tokens": 98524,
+      "total_cached_tokens": 9375,
+      "cache_hit_pct": 9.5,
+      "total_completion_tokens": 8474,
+      "agg_gen_tok_s": 30.76,
+      "peak_rss_mb": 14265.9,
+      "workers": [
+        {
+          "worker": "W5_engine_tests",
+          "ok": true,
+          "status": 200,
+          "wall_s": 275.038,
+          "prompt_tokens": 24644,
+          "cached_tokens": 0,
+          "completion_tokens": 4839,
+          "finish_reason": "stop",
+          "parsed_files": [
+            "src/game/engine.test.ts"
+          ],
+          "error": ""
+        },
+        {
+          "worker": "W6_achievements",
+          "ok": true,
+          "status": 200,
+          "wall_s": 226.279,
+          "prompt_tokens": 24620,
+          "cached_tokens": 9375,
+          "completion_tokens": 2158,
+          "finish_reason": "stop",
+          "parsed_files": [
+            "src/game/achievements.ts",
+            "src/game/achievements.test.ts"
+          ],
+          "error": ""
+        },
+        {
+          "worker": "W7_review_patch",
+          "ok": true,
+          "status": 200,
+          "wall_s": 171.503,
+          "prompt_tokens": 24650,
+          "cached_tokens": 0,
+          "completion_tokens": 323,
+          "finish_reason": "stop",
+          "parsed_files": [],
+          "error": ""
+        },
+        {
+          "worker": "W8_readme",
+          "ok": true,
+          "status": 200,
+          "wall_s": 223.855,
+          "prompt_tokens": 24610,
+          "cached_tokens": 0,
+          "completion_tokens": 1154,
+          "finish_reason": "stop",
+          "parsed_files": [
+            "README.md"
+          ],
+          "error": ""
+        }
+      ]
+    },
+    "total_wave_wall_s": 448.119,
+    "total_completion_tokens": 29971,
+    "overall_gen_tok_s": 66.88,
+    "w1_files": [
+      "src/App.tsx",
+      "src/components/Hud.tsx",
+      "src/components/UpgradeModal.tsx",
+      "src/game/audio.ts",
+      "src/game/renderer.ts"
+    ],
+    "w2_files": [
+      "README.md",
+      "src/game/achievements.test.ts",
+      "src/game/achievements.ts",
+      "src/game/engine.test.ts"
+    ],
+    "w7_verdict": "NO_PATCH_NEEDED",
+    "verify": {
+      "zero_shot": {
+        "tsc_rc": 2,
+        "tsc_error_count": 8,
+        "tsc_errors_sample": [
+          "src/App.tsx(4,71): error TS2307: Cannot find module './game/engine' or its corresponding type declarations.",
+          "src/game/achievements.test.ts(2,26): error TS6196: 'Achievement' is declared but never used.",
+          "src/game/audio.ts(22,10): error TS2352: Conversion of type 'Window & typeof globalThis' to type 'Record<string, unknown>' may be a mistake because neither type sufficiently overlaps with the other. If this was intentional, convert the expression to 'unknown' first.",
+          "src/game/engine.test.ts(2,114): error TS2307: Cannot find module './engine' or its corresponding type declarations.",
+          "src/game/engine.test.ts(234,29): error TS7006: Parameter 'e' implicitly has an 'any' type.",
+          "src/game/engine.test.ts(444,25): error TS7006: Parameter 'c' implicitly has an 'any' type.",
+          "src/game/renderer.ts(25,10): error TS6133: 'drawGlowCircle' is declared but its value is never read.",
+          "src/game/renderer.ts(465,9): error TS6133: 'aim' is declared but its value is never read."
+        ],
+        "build_rc": 1,
+        "vitest_rc": 1,
+        "vitest": {
+          "passed": 13,
+          "failed": 0,
+          "summary": "Tests  13 passed"
+        }
+      },
+      "w7_patch_applied": false,
+      "w7_patch_files": [],
+      "dist_bytes": 0,
+      "final_tsc_rc": 2,
+      "final_build_rc": 1,
+      "final_vitest": {
+        "passed": 13,
+        "failed": 0,
+        "summary": "Tests  13 passed"
+      },
+      "screenshot": {
+        "ok": false,
+        "error": "build failed"
+      }
+    }
+  }
+}
