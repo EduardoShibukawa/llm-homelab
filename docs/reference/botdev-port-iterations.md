@@ -1,0 +1,349 @@
+# botdev-port — registo de iterações
+
+Relatório incremental das iterações de otimização/paridade, com medições antes/depois.
+Modelo: Qwen4-35B-A3B-MLX-32GB, M3 Max 48 GB, `--metal`, prompt `760,6511,314,9338,369`, 21 tokens gerados.
+
+## Baseline (antes da iteração 1)
+
+- Build: `make` limpo, `--self-test: OK`.
+- Paridade: GPU gera `11751 13 561 6511 314 9338 ...` (igual ao golden MLX).
+- Decode: 21 tokens em 2,34 s (≈9,0 tok/s incluindo prefill dos 5 tokens; decode puro medido antes ~62 tok/s).
+
+## Iteração 1 — fusão hc_mix + hc_inject em `hc_combine`
+
+- Objetivo: reduzir dispatches por bloco hiper-conexão (3 → 2 por `hc_forward`).
+- Mudança: novo kernel MSL `hc_combine` que calcula `x` (média ponderada sigmoid) e `inject` (2·sigmoid) num único dispatch; substitui `enc_hc_mix` + `enc_hc_inject` no caminho GPU. API `MetalOps::enc_hc_combine`.
+- Ficheiros: `metal_ops.mm`, `metal_ops.hpp`, `qwen4_engine.cpp`.
+- Verificação: build limpo; `--self-test: OK`; GPU gera a mesma sequência `11751 13 561 6511 314 9338`.
+- Medição: 21 tokens em 2,37 s (vs 2,34 s baseline) — diferença dentro do ruído; redução de dispatches não se reflectiu em tempo total (gargalo continua nos GEMV).
+
+## Iteração 2 — fusão `inject_add` no RMSNorm seguinte
+
+- Objetivo: eliminar o dispatch `inject_add` (h += y·inject) por bloco, aplicando-o
+  in-place no RMSNorm do bloco seguinte (guardando o pendente em `G.y`/`G.inject`).
+- Mudança: `NormParams` (MSL e C++) ganha `has_inject`; `rmsnorm_kernel` aplica
+  `x += inj_y·inj_w` quando `has_inject != 0` (buffers 4/5). `enc_rmsnorm` ganha
+  parâmetros opcionais `inj_y`, `inj_w`, `has_inject` (default 0) para manter a
+  assinatura one-shot. `hc_gpu` ganha `apply_pending`; em modo normal omite
+  `enc_inject_add` e marca pendência; em modo debug (`BOTDEV_DUMP`) mantém
+  `inject_add` explícito antes dos dumps para preservar exactidão dos dumps.
+- Ficheiros: `metal_ops.mm`, `metal_ops.hpp`, `qwen4_engine.cpp`.
+- Verificação: build limpo; `--self-test: OK`; GPU gera `11751 13 561 6511 314 9338`
+  e top-1 `11751 logit=16.8233` (igual ao golden MLX); modo debug (`BOTDEV_DUMP`)
+  também gera a mesma sequência.
+- Medição: 21 tokens em ~2,8 s (warm cache) — paridade numérica mantida; a redução
+  de um dispatch por bloco não se reflectiu em tempo total (gargalo continua nos GEMV).
+
+## Próximos passos (ordem de prioridade)
+
+1. Fundir GEMV pequenos / reduzir latência por dispatch (objectivo ~113 tok/s).
+2. Batching contínuo com pool de slots no servidor (B=4).
+3. M5: spec decode MTP + LOOK (verify/rollback).
+4. M6: benchmark original vs port vs llmh (respeitar lockf, sem servidores ligados).
+
+## Iteração 3 — fusão especializada de GEMV (fused3 spec)
+
+- Objetivo: reduzir dispatches por bloco fundindo três GEMV que partilham o mesmo
+  input `x` (attn q/k/v e shared expert gate/up/scalar) num único dispatch, mantendo
+  a especialização por bits/grupo (kernels `affine_gemv_fused3_<spec>`).
+- Mudança: macro `DEFINE_AFFINE_FUSED3_SPEC` gera 8 variantes especializadas;
+  `p_affine_fused3_spec[8]` criado no init; `enc_affine_fused3` escolhe o pipeline
+  especializado quando os três pesos têm o mesmo `spec_index`, caso contrário usa o
+  kernel genérico. `qwen4_engine.cpp` passa a usar `enc_affine_fused3` para q/k/v e
+  para sh_gate/sh_up/sh_scalar.
+- Ficheiros: `metal_ops.mm`, `metal_ops.hpp` (sem alteração de API), `qwen4_engine.cpp`.
+- Verificação: build limpo; `--self-test: OK`; GPU gera `11751 13 561 6511 314 9338`
+  e top-1 `11751 logit=16.8233`; modo debug (`BOTDEV_DUMP`) também gera a mesma sequência.
+- Medição: 21 tokens em ~2,9–3,2 s (warm) — sem melhoria mensurável face à iteração 2
+  (~2,9 s); a redução de dispatches (≈4 por bloco) não se reflecte em tempo total,
+  o que indica que o gargalo não é o overhead de lançamento de kernels mas sim o
+  trabalho dos GEMV especializados (memória/largura de banda).
+
+## Iteração 4 — carregamento MTP (fase M5, preparação)
+
+- Objetivo: preparar o motor para spec decode MTP + LOOK (M5), carregando os pesos
+  MTP sem alterar o caminho de forward actual.
+- Mudança: struct `MtpWeights` (norms, fc_embedding/fc_hidden, hyper_connection_mixer,
+  uma camada full-attention+MoE com hc use_combine=false, indexer opcional) e
+  carregamento em `Impl::load` quando `cfg.mtp_num_hidden_layers > 0` (76 tensores).
+  `has_mtp` fica disponível para a futura implementação do forward MTP.
+- Ficheiros: `qwen4_engine.cpp`.
+- Verificação: build limpo; `--self-test: OK`; GPU gera `11751 13 561 6511 314 9338`
+  e top-1 `11751 logit=16.8233`; modo debug também coincide; contextos 32k/256k OK.
+- Nota: MTP forward e o loop verify/rollback (LOOK) ainda não implementados; a
+  arquitectura preliminar (a confirmar com REA) é: h_main (hc streams, 8192) +
+  embed(next token) -> pre_fc_norm_* -> fc_* -> soma -> hyper_connection_mixer ->
+  camada -> mixed (d) -> lm_head (draft logit).
+## Iteração 4 — MTP forward (CPU, single-token attention, plumbing)
+
+- Implementado `Impl::mtp_forward()` em `qwen4_engine.cpp`, exposto via
+  `Qwen4Engine::mtp_forward()`.
+- Captura `last_h` (hc streams, 8192) e `last_token` nos caminhos CPU e GPU
+  (`generate`).
+- Pesos MTP (76) já carregados (`MtpWeights`/`has_mtp`); forward usa
+  `pre_fc_norm_hidden`, `fc_hidden` (affine), `attn_hc`, `attn` (q/k/v/o
+  affine, sem RoPE/KV cache, single-token), `mlp_hc`, `moe`, `post_fc_norm_*`,
+  `final mixer`, `lm_head`.
+- `use_metal` forçado a `false` durante o forward MTP (CPU), restaurado no fim.
+- Flag CLI `--mtp-draft` mede draft accuracy (draft token vs token gerado real).
+- Resultado: draft accuracy ~2-3/3 (≈67-75%) com plumbing single-token; gen_ids
+  golden mantidos (`11751 13 561 6511 314 9338`).
+- Limitações conhecidas: atenção single-token sem KV cache; sem verify/rollback
+  (M5); timings pioram (~2,5 tok/s decode) porque mtp_forward corre em CPU a
+  cada passo. Ainda sem integração spec decode.
+
+## Iteração 5 — MTP KV cache (atenção real sobre o prefixo)
+
+- Adicionado cache KV próprio do MTP (`mtp_kcache`/`mtp_vcache` em `Impl`), populado
+  durante o forward principal (CPU e GPU) via `mtp_populate_cache(h, pos)`.
+- `mtp_forward()` passou a fazer atenção real (q/k/v + RoPE + softmax sobre o
+  cache) em vez de v->o directo; `last_pos` capturado nos dois caminhos.
+- Reset limpa o cache e `last_pos`.
+- Resultado: gen_ids golden mantidos; draft accuracy ~5/7 (≈71%); sem crash.
+- Limitação: spec decode verify/rollback (M5) com K>1 exige forward multi-token e
+  rollback de KV cache, não implementado (motor é single-token; 1 camada MTP
+  permite apenas draft de 1 token). Medição de draft já feita via `--mtp-draft`.
+
+## Iteração 7 — gating da captura MTP (evitar trabalho por token no caminho normal)
+
+- Objectivo: o forward populava o cache MTP e lia `last_h` em CPU em todos os
+  tokens, mesmo sem `--mtp-draft`.
+- Mudança: flag `mtp_cache_active` em `Impl`; `mtp_populate_cache`/captura de
+  `last_h` só correm quando activa. Novo método `Qwen4Engine::set_mtp_cache(bool)`;
+  CLI chama-o com `mtp_draft`. `last_token`/`last_pos` mantidos sempre.
+- Ficheiros: `qwen4_engine.hpp`, `qwen4_engine.cpp`, `main.cpp`.
+- Verificação: build limpo; `--self-test: OK`; golden mantido; `--mtp-draft` dá
+  draft accuracy 5/7.
+- Medição (5 prompt + 8 gen, `--metal`, sem draft): prefill 10,8 tok/s, decode
+  13,5 tok/s (vs 10,8/13,3 na iteração 6). Ganho marginal no decode.
+
+## Iteração 6 — pre-fault + residency set no caminho `set_metal`
+
+- Objectivo: evitar paging de pesos durante decode (o engine não chamava `prefault_shards`
+  nem criava `MTLResidencySet`, ao contrário de `cmd_gpu`).
+- Mudança: `MetalOps::init` passou a chamar `prefault_shards` antes de criar os
+  buffers e a criar/commit/request um `MTLResidencySet` por shard (armazenado em
+  `Impl::residency`). Inclui `mem/prefault.hpp`.
+- Ficheiros: `metal_ops.mm`.
+- Verificação: build limpo; `--self-test: OK`; GPU gera `11751 13 561 6511 314 9338`
+  e top-1 `11751`; contextos OK.
+- Medição (5 prompt + 8 gen, `--metal`): prefill 9,6 tok/s (vs 2,1 tok/s antes),
+  decode 13,3 tok/s (vs 12,6 tok/s). Ganho grande no prefill, modesto no decode.
+- Conclusão: residência de páginas não era o gargalo principal do decode; o gargalo
+  continua a ser a eficiência dos kernels GEMV (bit-unpacking + layout não alinhado).
+  Próximo passo: repack dos pesos em buffers alinhados + kernel GEMV alinhado
+  (estilo llmh) para fechar o gap para ~113 tok/s.
+
+## M6 — Benchmark (baseline, sem spec decode)
+
+- ctx 4096, 5 prompt + 8 gen: prefill 6,5 tok/s, decode 13,2 tok/s.
+- ctx 32768, 5 prompt + 4 gen: prefill 6,0 tok/s, decode 15,3 tok/s.
+- Medido com `lockf` (um dono de GPU); sem servidores ligados.
+
+## Iteração 8 (tentativa) — GEMV word-at-a-time (bits 4/8)
+
+- Objectivo: remover o rastreio de bits por elemento (branches `have < BITS`) nos
+  kernels especializados, lendo palavras inteiras quando `bits` divide 32 (4 e 8).
+- Resultado: várias tentativas (word-at-a-time directo, extração de byte directa)
+  quebraram a paridade (gen_ids != golden, NaN). Revertido para a versão original
+  com rastreio sequencial de bits (`have`), que mantém paridade golden
+  (`11751 13 561 6511 314 9338`, top-1 `11751`).
+- Conclusão: o rastreio sequencial já é o caminho optimizado; a diferença para
+  ~48 tok/s (MLX) não se fecha com micro-optimizações de unpacking. O gargalo
+  estrutural é a ausência de GEMV em lote (matrix-matrix) e de um layout/pack
+  alinhado ao estilo MLX (repack). Requer trabalho maior (forward multi-token +
+  kernels batched), adiado.
+- Estado: código inalterado face à iteração 7 (paridade e timings mantidos:
+  prefill 10,8 tok/s, decode 13,5 tok/s).
+
+## Iteração 9 — Perfil por kernels + paralelização de kernels de baixa ocupação
+
+- Medição (env `BOTDEV_PROF=1`): por token, encode CPU ~0,4 ms e `gpu_wait`
+  ~83 ms. O gargalo é execução GPU, não dispatch CPU. Ablação inicial
+  (`BOTDEV_SKIP`, depois removida) mostrou que `hc_gpu` (hyper-connection)
+  consumia ~56 ms de 83 ms.
+- Causa: `rmsnorm_kernel` corria com **1 thread por grupo** (`dispatch1d(...,
+  n/group, 64)`), ou seja 4 threads para `hc_dim=8192` com ciclos sequenciais de
+  2048 elementos, chamado 81 vezes por token. Reescrito para usar 1 threadgroup
+  de 128 threads por grupo com redução por `simd_sum` + `threadgroup_barrier`.
+- Mesmo padrão de baixa ocupação corrigido em: `gdn_norm_qk` (32 threads),
+  `gdn_out_norm` (32 threads), `attn_q_prep` (16 threads), `attn_k_prep`
+  (2 threads). Passaram a 1 threadgroup de 128 threads por cabeça/grupo, com
+  `tmp`/redução em `threadgroup` memory.
+- Resultado (ctx 4096, 5 prompt + 6 gen, `--metal`, `lockf`):
+  - prefill 10,8 -> 31,2 tok/s; decode 13,5 -> 40,5 tok/s (~3x).
+  - Paridade golden mantida: `gen_ids: 11751 13 561 6511 314 9338`.
+  - `--self-test: OK`. Contexto 32768 e geração de 16 tokens estáveis.
+- Restante (ms/token): hc ~7, lin ~7, expert ~5,5, attn ~4, attn, lmhead ~2,
+  shared ~2. O GEMV lê ~2,4 GB/token a ~77 GB/s; fechação para o MLX (~48
+  tok/s, ~115 GB/s) passa por kernels GEMV em lote/alinhados (trabalho maior).
+
+## Iteração 10 — Ablation fina + `moe_top8` paralelo + GEMV `wide` do hyper-connection
+
+- Medição por ablação temporária (`BOTDEV_ABL`, depois removida) com
+  `BOTDEV_PROF=1`, mínimos de 3 execuções (ruído ~±1 ms):
+  - hc ~5,8 ms (decomposto: `down` 2,9; `up` 1,4; rmsnorm 0,4; combine 0,4),
+    GEMVs lineares ~6,2, experts ~5,8, router/top8 ~2,7 (`moe_top8` sozinho ~1,9),
+    gdn ~1,7, lm_head ~1,5, GEMV attn full ~1,6, shared ~1,0, attn prep ~0,4.
+- `moe_top8` (antes 1 thread a varrer 256 logits com `best[16]` em memória local,
+  ~47 µs/layer): reescrito para 1 simdgroup (32 lanes), cada lane com até 16
+  elementos em registos, selecção iterativa com `simd_max` + `simd_min` para
+  desempate por menor índice (mesma ordem do original). ~1,9 ms -> ~0,1 ms.
+- GEMV `down` do hc (260 linhas x 8192, 8-bit g64): só 65 threadgroups
+  (2,9 ms, ~60 GB/s). Novo kernel `affine_gemv_wide_*`: 1 threadgroup de 128
+  threads por linha, cada thread processa grupos inteiros (`g = tid, tid+128, ...`),
+  reduz com `simd_sum` + 4 somas em `threadgroup` memory. Usado em `enc_affine`
+  quando `rows <= 512 && groups >= 64` e há spec (bits/group). 2,9 ms -> ~1,7 ms.
+- Tentativa revertida: transpor o estado `gdn_step` para `[hv][dk][dv]`
+  (coalesced) — sem ganho mensurável (delta ~1,7 ms antes e depois); revertida.
+- Resultado (ctx 4096, 5 prompt + 6 gen, `--metal`, `lockf`):
+  - decode 42,1 -> 44,9 tok/s; prefill 29,5-31,2 tok/s (ruído); gpu_wait ~28 -> ~26 ms.
+  - Paridade golden mantida: `gen_ids: 11751 13 561 6511 314 9338`.
+  - `--self-test: OK`; ctx 32768 com 16 tokens estável.
+- Restante (ms/token): linear GEMVs ~6,2 (822 MB, ~132 GB/s), experts ~5,8
+  (503 MB, ~84 GB/s), hc ~4,7, lm_head ~1,5 (224 GB/s), attn full ~1,6, gdn ~1,7,
+  shared ~1,0. O total lê ~2,6 GB/token a ~100 GB/s; o MLX (~48 tok/s) está a
+  ~115 GB/s, logo o que falta é sobretudo eficiência por dispatch nos GEMV
+  pequenos (experts, hc) e não unpacking.
+
+## Iteração 11 — M5: MTP corrigido + spec decode GPU (verify/rollback) + forward em lote
+
+- MTP CPU corrigido de acordo com a referência (`capture_mtp`):
+  - `hyper_connection_mixer` continua `use_combine=false`; `attn_hc`/`mlp_hc` usam
+    `block_inject_weight` separado (`input_mix_weight_down` só tem `lowrank` linhas).
+  - Prepare: `pre_fc_norm_hidden` por stream (4×2048), `fc_hidden` por stream,
+    `pre_fc_embedding(norm(emb))` somado a cada stream (`add_bcast4`).
+  - KV da atenção MTP vem do stream MTP (combined), não do hidden principal;
+    query em `pos` atende `0..pos`.
+- `--mtp-draft` (CPU) mantém draft accuracy 5/7 no prompt golden.
+- GPU: novo caminho MTP completo (`mtp_step_gpu`) com normas/pesos MTP em buffers,
+  KV cache próprio, MoE e `lm_head`; buffers extras no `GpuState`.
+- Forward em lote GPU (`forward_tokens`, 1..4 tokens por passagem): kernels
+  `affine_gemv_batch2_*`/`batch4_*` (pesos lidos 1× para T tokens), router bf16 em
+  lote, `copy_f32` (snapshot de estado GDN/PLE), `add_bcast4`, `enc_affine` com
+  offset para `fc_hidden` por stream.
+- M5 verify/rollback (greedy, lossless): `--spec --mtp-depth N` (1..4). Draft MTP
+  em cadeia (depth), verify em lote com logits por token, aceitação por argmax,
+  snapshot/rollback de estado GDN + PLE e replay dos tokens aceites + correção.
+  Paridade: `11751 13 561 6511 314 9338 369 524 ...` (16 tokens iguais ao decode
+  simples). `BOTDEV_SPEC_PROF=1` mostra draft/verify/commit.
+- Prefill normal passa a usar o lote (4 tokens) no CLI e no servidor.
+- Medições (prompt golden, `--metal`, `lockf`):
+  - decode simples: 46,1 tok/s (6 gen) / 40,3 tok/s (16 gen); prefill 5 tokens 34–40 tok/s.
+  - prefill 85 tokens: 50,9 tok/s em lote vs 37,2 tok/s sequencial (~1,37×).
+  - `--spec --mtp-depth 2`: 16 tokens iguais, 20,5 tok/s (mais lento que decode
+    simples); `--mtp-depth 4`: 16,5 tok/s, aceitação 9/20 drafts (45%).
+  - `--self-test: OK`; build sem avisos.
+- Causa da lentidão do spec: verify em lote T=4 custa ~20 ms/token (só ~1,25×
+  melhor que single-token), porque o GEMV em lote é limitado por ALU de
+  desempacotamento e o MoE/shared experts continuam por token; o custo MTP
+  (~3,3 ms/step, incluindo `lm_head` de 381 MB) e o replay no rollback somam-se.
+  Próximo passo para spec: kernels de draft MTP fundidos/top-k (sem `lm_head`
+  completo) e batch de experts, ou manter `--spec` desligado por omissão.
+
+## Iteração 12 — M4: batch contínuo (pool de slots + scheduler no servidor)
+
+- Engine GPU com estado por slot: novo `GpuStateSet` por slot do pool (KV das
+  camadas de atenção completa, `conv_state`/`ssm` das camadas GDN, estado PLE e
+  prev tokens PLE `ple_prev1/2`). `forward_batch_impl` generalizado: cada item
+  do lote tem token, posição, conjunto de estado e scratch slot próprios;
+  `forward_batch_gpu` ficou como wrapper para uma só sequência.
+- API nova: `set_pool_slots(n)` (1..4, default 4), `batch_slots()`,
+  `slot_context()` (min(ctx_size, 8192)), `slot_reset(slot)`,
+  `slot_prefill(slot, tokens)` (lote de 4) e `slot_step(slots, tokens)` (1 token
+  por slot, até 4 em lote, logits por slot). O PLE usa os prev tokens do slot,
+  logo sequências diferentes não se misturam.
+- Servidor (`--batch-slots N`): thread scheduler com fila de pedidos, admissão
+  para slots livres, prefill em chunks de 4 intercalado com decode, um
+  `slot_step` por iteração para todos os pedidos prontos, amostragem
+  (greedy/temperature/top-k/top-p) no scheduler e deltas entregues por fila +
+  condition variable (SSE não bloqueia o scheduler). `/health` mostra o
+  `max_batch_slots` real; `--no-metal` mantém o caminho serial com mutex.
+- Verificado (prompt golden, `--metal`, `lockf`, servidor parado no fim):
+  - build sem avisos; `--self-test: OK`; golden mantido
+    (`gen_ids: 11751 13 561 6511 314 9338`).
+  - 2 pedidos concorrentes (`/v1/completions`, greedy): saídas iguais às da
+    série; B=4 (4 prompts, 10 tokens): 4/4 saídas iguais à série, wall 1,25 s
+    vs 2,29 s da soma sequencial (~1,8× agregado).
+  - streaming SSE de chat (com deltas), `/health` e `/v1/models` OK.
+- Nota: o spec decode continua mais lento que o decode simples (verify em lote
+  custa ~45 ms para 2 tokens); fica desligado por omissão.
+
+## Iteração 13 — QSA indexer no caminho GPU (contexto >2048)
+
+- Pesos do indexador carregados nas camadas de atenção completa (main e MTP):
+  `self_attn.indexer.index_qk_proj`, `q_layernorm`, `k_layernorm`; flag
+  `has_indexer` por camada.
+- Estado GPU por slot/sequência: ring de 4 raw keys (`idx_ring`) e chaves de
+  bloco (`idx_blocks`, `[ctx/4+2][128]`), normas do indexador (`idx_qnorm`,
+  `idx_knorm`); scratch nos slots (`idx_qk`, `idx_q`, `idx_scores`, `idx_mask`).
+- Kernels Metal novos: `qsa_q_prep`, `qsa_k_update`, `qsa_score`, `qsa_select`,
+  `attn_decode_masked`; integrados no single forward (`forward_token_gpu`), no
+  `forward_batch_impl` (pool de slots) e no `mtp_step_gpu`.
+- Regra de seleção: denso para `seq <= 2048` (`attn_decode`); sparse (top-k
+  de blocos de 4 tokens, budget 2048 → 512 blocos) para `seq > 2048`
+  (`attn_decode_masked`), com máscara por token e posições finais sempre
+  incluídas.
+- Thermal gate no scheduler (pausa quando `NSProcessInfo.thermalState >= 2`)
+  e libertação lógica do estado em idle (reset do engine após 30 s sem pedidos).
+- Verificado (prompt golden, `--metal`, `lockf`):
+  - build OK; `--self-test: OK`; golden mantido
+    (`gen_ids: 11751 13 561 6511 314 9338`).
+  - spec decode (`--spec --mtp-depth 2`) mantém golden.
+  - prefill de 2100 tokens (caminho QSA) conclui sem crash.
+- Pendente: ligação do cache SSD ao servidor (hidratação de prefixo a partir
+  do KV cache exige API de export/import no engine, ainda não implementada);
+  CPU fallback do QSA e tuning de desempenho.
+
+## Iteração 14 — Cache SSD ligado ao servidor + export/import de estado GPU + BOTDEV_NO_QSA
+
+- API de export/import do estado GPU de um slot do pool: `export_slot_state` /
+  `import_slot_state` (KV cache das camadas full-attention, conv/ssm das lineares,
+  estado PLE e prev1/prev2), serializado em bytes num layout próprio consistente
+  (KVST v1) guardado em `Entry.f_u8_a`; logits finais em `Entry.f_u8_b`.
+- Servidor: `--prefix-cache-dir` abre `SsdCache`; no scheduler, lookup por prefixo
+  exacto hidrata o slot (salta prefill do prefixo) e repõe logits; no fim do
+  prefill grava entrada (estado + logits) se ainda não existir.
+- `cached_tokens` propagado em `GenResult` e reportado em `usage.prompt_tokens_details`.
+- Flag/env `BOTDEV_NO_QSA` força atenção densa mesmo acima de 2048 tokens
+  (desliga a selecção esparsa do QSA) nas três caminhos (single, pool, MTP).
+- Verificado (prompt golden, `--metal`, `lockf`):
+  - build OK; `--self-test: OK`; golden mantido
+    (`gen_ids: 11751 13 561 6511 314 9338`) com e sem `BOTDEV_NO_QSA`.
+  - servidor com `--prefix-cache-dir`: 2.º pedido idêntico reporta `cached_tokens`
+    igual ao tamanho do prompt e saída idêntica à 1.ª; sem erros de CRC.
+- Pendente: CPU fallback do QSA (kernel Metal já cobre GPU; CPU path denso
+  existente serve de referência) e tuning de desempenho para contexto >2048.
+
+## Iteração 15 — Otimização do qsa_select (top-k serial)
+
+- Reescrito `qsa_select` para selecção serial num único thread (sem barreiras de
+  threadgroup), eliminando o overhead de 2 barreiras por selecção × 512 selecções.
+- Paridade mantida: mesmo `gen_ids` em prompts longos (~3600 tokens) e golden.
+- Desempenho (prompt ~1800 tokens, M3 Max): prefill 112 s → 52 s (~2,2×);
+  decode 196 ms → 143 ms por 4 tokens.
+
+## Iteração 16 — Comparação REA vs port (serve, M3 Max)
+
+- REA (botdev-metal v0.12.0, ctx=262144, max_concurrent=4): prefill 138 → 725 tok/s
+  (1k → 128k tokens); decode agregado 3–48 tok/s (com decode_gap de 500 ms).
+- Port (ctx=8192, 4 slots): prefill ~43 tok/s (1k); decode agregado ~21 tok/s.
+  Contexto máximo em serve: 8192 (vs 262144 do REA) — limitação arquitectural:
+  alocação per-slot de KV full-ctx; tentativas de elevar o tecto para 262144
+  causam OOM no GPU durante o forward.
+- Golden e self-test mantidos.
+
+Limitações conhecidas:
+- Serve mode do port limitado a 8192 tokens por slot.
+- Prefill do port ~3× mais lento que o REA no contexto testado (QSA indexer).
+- CPU fallback do QSA não implementado (CPU usa atenção densa).
+
+## Iteração 17 — Estabilização QSA batch path e verificação de paridade longa
+
+- Confirmado que o caminho QSA no batch (serve) funciona para prompts longos
+  (~2400 tokens) com chunk size 4; os "crashes" anteriores eram timeouts do
+  servidor (prefill denso ~120 s para 2400 tokens), não SIGSEGV.
+- chunk size do prefill mantido em 4 (take=4).
+- Self-test: OK. Golden: `gen_ids: 11751 13 561 6511 314 9338` (inalterado).
+- Contexto: 65536 com scaling de slots (ctx>32768 → 1 slot, >16384 → 2, >8192 → 4).
+- BOTDEV_NO_QSA=1 força atenção densa em todos os caminhos (single, batch, MTP).

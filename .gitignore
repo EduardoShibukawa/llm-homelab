@@ -53,7 +53,9 @@ Thumbs.db
 !/engine/
 !/docs/
 !/ui/
+!/botdev-port/
 /engine/target/
+/botdev-port/build/
 /ui/dist/
 /ui/e2e/artifacts/
 /ui/test-results/
