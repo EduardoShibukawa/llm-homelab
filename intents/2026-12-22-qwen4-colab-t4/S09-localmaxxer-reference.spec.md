@@ -4,7 +4,7 @@ id: LH-I002-S09
 intent: LH-I002
 milestone: M1
 title: "Measure LocalMaxxer on the free T4 as a third reference (R3)"
-state: aligned         # draft | questions | judging | aligned | approved | running | blocked | done | dropped
+state: approved        # draft | questions | judging | aligned | approved | running | blocked | done | dropped
 exec: duet
 priority: 2
 depends_on: [LH-I002-S01]
@@ -12,11 +12,11 @@ needs_mac: true        # the Colab job is dispatched by the Mac runner; the Mac 
 draft: S09-localmaxxer-reference.draft.md
 source: null
 approval:
-  by: null
-  at: null
-  spec_hash: null
-  evidence: null
-  quote: null
+  by: owner
+  at: 2026-12-25T00:56:03Z
+  spec_hash: 6e7245a178ad72494aa5c10aabdc3190b960a4fcced446c3c34a164c502284b8
+  evidence: chat:cmsg_01UxSukBWj4nVfUtqr2oC2zEEwyq3sA8FvhHgJCRja7dSK
+  quote: "Sim"   # reply to "Aprova as três? ... A S09 inclui um job novo no Colab." (cmsg_01UxSukBWj4nVfUtqr2oC2zEBzLJgYiYCJLAe4H6i1p5Xp), which listed "S09 LocalMaxxer: 17/20, sem limite definido se o código de terceiro se comportar mal no Colab" (cmsg_01UxSukBWj4nVfUtqr2oC2zEAHqEPnVaJVL2DcPWHAX4R8)
   rule: null
 judge:
   verdict: ready_with_caveats
