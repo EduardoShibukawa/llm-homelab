@@ -137,8 +137,8 @@ struct GpuBatchSlot {
   void *ple_emb = nullptr, *ple_klin = nullptr, *ple_key = nullptr, *ple_value = nullptr,
        *ple_query = nullptr, *ple_pgate = nullptr, *ple_gated = nullptr;
   // QSA indexer scratch.
-  void *idx_qk = nullptr, *idx_q = nullptr, *idx_scores = nullptr, *idx_mask = nullptr;
-  void *idx_list = nullptr;
+  void *idx_qk = nullptr, *idx_q = nullptr, *idx_scores = nullptr;
+  void *idx_list = nullptr, *idx_cnt = nullptr;
   void *mixed = nullptr, *logits_dev = nullptr;
 };
 
@@ -165,7 +165,8 @@ struct GpuState {
        *mtp_gate = nullptr, *mtp_o = nullptr, *mtp_kcache = nullptr, *mtp_vcache = nullptr;
   void *mtp_emb = nullptr, *mtp_norm_embed = nullptr, *mtp_norm_hidden = nullptr;
   void *mtp_idx_qk = nullptr, *mtp_idx_q = nullptr, *mtp_idx_scores = nullptr,
-       *mtp_idx_mask = nullptr, *mtp_idx_list = nullptr, *mtp_idx_ring = nullptr, *mtp_idx_blocks = nullptr;
+       *mtp_idx_list = nullptr, *mtp_idx_cnt = nullptr, *mtp_idx_ring = nullptr,
+       *mtp_idx_blocks = nullptr;
   void *mtp_idx_qnorm = nullptr, *mtp_idx_knorm = nullptr;
   void *mtp_qnorm = nullptr, *mtp_knorm = nullptr, *mtp_attn_norm = nullptr,
        *mtp_mlp_norm = nullptr, *mtp_final_norm = nullptr;
@@ -184,8 +185,9 @@ struct GpuState {
        *ple_query = nullptr, *ple_pgate = nullptr, *ple_gated = nullptr;
   void *mixed = nullptr, *logits_dev = nullptr, *attn_scratch = nullptr;
   // QSA indexer scratch (single sequence).
-  void *idx_qk = nullptr, *idx_q = nullptr, *idx_scores = nullptr, *idx_mask = nullptr;
-  void *idx_list = nullptr;
+  void *idx_qk = nullptr, *idx_q = nullptr, *idx_scores = nullptr;
+  void *idx_list = nullptr, *idx_cnt = nullptr;
+  int attn_scratch_stride = 0;
   void* final_norm = nullptr;
 };
 
@@ -392,13 +394,14 @@ struct Qwen4Engine::Impl {
     G.ple_gated = allocf(hc_dim);
     G.mixed = allocf(d);
     G.logits_dev = allocf(vocab);
-    G.attn_scratch = allocf(static_cast<size_t>(n_heads) * G.ctx);
+    G.attn_scratch_stride = no_qsa ? std::max(idx_budget + 16, G.ctx) : (idx_budget + 16);
+    G.attn_scratch = allocf(static_cast<size_t>(n_heads) * G.attn_scratch_stride);
     G.idx_qk = allocf(static_cast<size_t>((idx_nh + idx_nkv) * idx_hd));
     G.idx_q = allocf(static_cast<size_t>(idx_nh * idx_hd));
     G.idx_scores = allocf(static_cast<size_t>(G.ctx / idx_ratio + 2));
-    G.idx_mask = allocf(static_cast<size_t>(G.ctx));
-    G.idx_list = alloc(static_cast<size_t>(idx_budget + 8) * sizeof(int));
-    // Batch activation slots (up to 4 tokens in one pass).
+    G.idx_list = alloc(static_cast<size_t>(idx_budget + 16) * sizeof(int));
+    G.idx_cnt = alloc(16);
+    // Batch activation slots (up to 8 tokens in one pass).
     auto make_slot = [&]() -> GpuBatchSlot {
       GpuBatchSlot b;
       b.h = allocf(hc_dim);
@@ -445,12 +448,12 @@ struct Qwen4Engine::Impl {
       b.idx_qk = allocf(static_cast<size_t>((idx_nh + idx_nkv) * idx_hd));
       b.idx_q = allocf(static_cast<size_t>(idx_nh * idx_hd));
       b.idx_scores = allocf(static_cast<size_t>(G.ctx / idx_ratio + 2));
-      b.idx_mask = allocf(static_cast<size_t>(G.ctx));
-      b.idx_list = alloc(static_cast<size_t>(idx_budget + 8) * sizeof(int));
+      b.idx_list = alloc(static_cast<size_t>(idx_budget + 16) * sizeof(int));
+      b.idx_cnt = alloc(16);
       return b;
     };
-    G.slots.resize(4);
-    for (int s = 0; s < 4; ++s) G.slots[s] = make_slot();
+    G.slots.resize(8);
+    for (int s = 0; s < 8; ++s) G.slots[s] = make_slot();
     if (has_mtp) {
       G.mtp_h = allocf(hc_dim);
       G.mtp_normed = allocf(hc_dim);
@@ -477,8 +480,8 @@ struct Qwen4Engine::Impl {
         G.mtp_idx_qk = allocf(static_cast<size_t>((idx_nh + idx_nkv) * idx_hd));
         G.mtp_idx_q = allocf(static_cast<size_t>(idx_nh * idx_hd));
         G.mtp_idx_scores = allocf(static_cast<size_t>(G.ctx / idx_ratio + 2));
-        G.mtp_idx_mask = allocf(static_cast<size_t>(G.ctx));
-        G.mtp_idx_list = alloc(static_cast<size_t>(idx_budget + 8) * sizeof(int));
+        G.mtp_idx_list = alloc(static_cast<size_t>(idx_budget + 16) * sizeof(int));
+        G.mtp_idx_cnt = alloc(16);
         G.mtp_idx_ring = allocf(static_cast<size_t>(4) * idx_hd);
         G.mtp_idx_blocks = allocf(static_cast<size_t>(G.ctx / idx_ratio + 2) * idx_hd);
       }
@@ -1578,30 +1581,34 @@ struct Qwen4Engine::Impl {
             const int k = std::min(idx_budget / idx_ratio, n_blocks);
             enc(M.enc_qsa_score(G.idx_q, S.idx_blocks, G.idx_scores, idx_nh, idx_hd, n_blocks,
                                 1.0f / std::sqrt(static_cast<float>(idx_hd))));
-            enc(M.enc_qsa_select(G.idx_scores, G.idx_mask, n_blocks, k, pos));
+            enc(M.enc_qsa_select_list(G.idx_scores, G.idx_list, G.idx_cnt, n_blocks, k, pos));
             if (tq4)
-              enc(M.enc_attn_decode_masked_tq4(G.q, G.gate, S.kcache, S.vcache, n_heads, n_kv,
-                                               head_dim, pos + 1, attn_scale, G.attn_scratch,
-                                               G.ctx, G.o, G.idx_mask));
+              enc(M.enc_attn_decode_sparse_tq4(G.q, G.gate, S.kcache, S.vcache, n_heads, n_kv,
+                                               head_dim, attn_scale, G.attn_scratch,
+                                               G.attn_scratch_stride, G.o, G.idx_list, G.idx_cnt));
             else
-              enc(M.enc_attn_decode_masked(G.q, G.gate, S.kcache, S.vcache, n_heads, n_kv,
-                                           head_dim, pos + 1, attn_scale, G.attn_scratch, G.ctx,
-                                           G.o, G.idx_mask));
+              enc(M.enc_attn_decode_sparse(G.q, G.gate, S.kcache, S.vcache, n_heads, n_kv,
+                                           head_dim, attn_scale, G.attn_scratch,
+                                           G.attn_scratch_stride, G.o, G.idx_list, G.idx_cnt));
           } else {
             if (tq4)
               enc(M.enc_attn_decode_tq4(G.q, G.gate, S.kcache, S.vcache, n_heads, n_kv, head_dim,
-                                        pos + 1, attn_scale, G.attn_scratch, G.ctx, G.o));
+                                        pos + 1, attn_scale, G.attn_scratch, G.attn_scratch_stride,
+                                        G.o));
             else
               enc(M.enc_attn_decode(G.q, G.gate, S.kcache, S.vcache, n_heads, n_kv, head_dim,
-                                    pos + 1, attn_scale, G.attn_scratch, G.ctx, G.o));
+                                    pos + 1, attn_scale, G.attn_scratch, G.attn_scratch_stride,
+                                    G.o));
           }
         } else {
           if (tq4)
             enc(M.enc_attn_decode_tq4(G.q, G.gate, S.kcache, S.vcache, n_heads, n_kv, head_dim,
-                                      pos + 1, attn_scale, G.attn_scratch, G.ctx, G.o));
+                                      pos + 1, attn_scale, G.attn_scratch, G.attn_scratch_stride,
+                                      G.o));
           else
             enc(M.enc_attn_decode(G.q, G.gate, S.kcache, S.vcache, n_heads, n_kv, head_dim,
-                                  pos + 1, attn_scale, G.attn_scratch, G.ctx, G.o));
+                                  pos + 1, attn_scale, G.attn_scratch, G.attn_scratch_stride,
+                                  G.o));
         }
         aff(w.o, G.o, G.y);
       }
@@ -1682,7 +1689,7 @@ struct Qwen4Engine::Impl {
                                                      int ctx_cap, bool all_logits) {
     const int T = static_cast<int>(tokens.size());
     std::vector<std::vector<float>> out(T);
-    if (T < 1 || T > 4) return out;
+    if (T < 1 || T > 8) return out;
     GpuState& G = gs;
     MetalOps& M = *metal;
     for (int t = 0; t < T; ++t) {
@@ -1703,9 +1710,9 @@ struct Qwen4Engine::Impl {
                        w.in, w.words, w.groups, w.bits, w.group, xb, yb));
     };
     auto affb_m = [&](const AffineWeight& w, void* GpuBatchSlot::*xm, void* GpuBatchSlot::*ym) {
-      void* xs[4];
-      void* ys[4];
-      for (int i = 0; i < 4; ++i) {
+      void* xs[8];
+      void* ys[8];
+      for (int i = 0; i < 8; ++i) {
         const int j = i < T ? i : 0;
         xs[i] = scratch[j]->*xm;
         ys[i] = scratch[j]->*ym;
@@ -1823,30 +1830,35 @@ struct Qwen4Engine::Impl {
               const int k = std::min(idx_budget / idx_ratio, n_blocks);
               enc(M.enc_qsa_score(b.idx_q, S.idx_blocks, b.idx_scores, idx_nh, idx_hd, n_blocks,
                                   1.0f / std::sqrt(static_cast<float>(idx_hd))));
-              enc(M.enc_qsa_select(b.idx_scores, b.idx_mask, n_blocks, k, p));
+              enc(M.enc_qsa_select_list(b.idx_scores, b.idx_list, b.idx_cnt, n_blocks, k, p));
               if (tq4)
-                enc(M.enc_attn_decode_masked_tq4(b.q, b.gate, S.kcache, S.vcache, n_heads, n_kv,
-                                                 head_dim, seq, attn_scale, G.attn_scratch, ctx_cap,
-                                                 b.o, b.idx_mask));
+                enc(M.enc_attn_decode_sparse_tq4(b.q, b.gate, S.kcache, S.vcache, n_heads, n_kv,
+                                                 head_dim, attn_scale, G.attn_scratch,
+                                                 G.attn_scratch_stride, b.o, b.idx_list,
+                                                 b.idx_cnt));
               else
-                enc(M.enc_attn_decode_masked(b.q, b.gate, S.kcache, S.vcache, n_heads, n_kv,
-                                             head_dim, seq, attn_scale, G.attn_scratch, ctx_cap,
-                                             b.o, b.idx_mask));
+                enc(M.enc_attn_decode_sparse(b.q, b.gate, S.kcache, S.vcache, n_heads, n_kv,
+                                             head_dim, attn_scale, G.attn_scratch,
+                                             G.attn_scratch_stride, b.o, b.idx_list, b.idx_cnt));
             } else {
               if (tq4)
                 enc(M.enc_attn_decode_tq4(b.q, b.gate, S.kcache, S.vcache, n_heads, n_kv, head_dim,
-                                          seq, attn_scale, G.attn_scratch, ctx_cap, b.o));
+                                          seq, attn_scale, G.attn_scratch, G.attn_scratch_stride,
+                                          b.o));
               else
                 enc(M.enc_attn_decode(b.q, b.gate, S.kcache, S.vcache, n_heads, n_kv, head_dim,
-                                      seq, attn_scale, G.attn_scratch, ctx_cap, b.o));
+                                      seq, attn_scale, G.attn_scratch, G.attn_scratch_stride,
+                                      b.o));
             }
           } else {
             if (tq4)
               enc(M.enc_attn_decode_tq4(b.q, b.gate, S.kcache, S.vcache, n_heads, n_kv, head_dim,
-                                        seq, attn_scale, G.attn_scratch, ctx_cap, b.o));
+                                        seq, attn_scale, G.attn_scratch, G.attn_scratch_stride,
+                                        b.o));
             else
               enc(M.enc_attn_decode(b.q, b.gate, S.kcache, S.vcache, n_heads, n_kv, head_dim,
-                                    seq, attn_scale, G.attn_scratch, ctx_cap, b.o));
+                                    seq, attn_scale, G.attn_scratch, G.attn_scratch_stride,
+                                    b.o));
           }
         }
         affb_m(w.o, &GpuBatchSlot::o, &GpuBatchSlot::y);
@@ -1873,9 +1885,9 @@ struct Qwen4Engine::Impl {
       }
       MoeWeights& m = L.moe;
       {
-        void* xs[4];
-        void* ys[4];
-        for (int i = 0; i < 4; ++i) {
+        void* xs[8];
+        void* ys[8];
+        for (int i = 0; i < 8; ++i) {
           const int j = i < T ? i : 0;
           xs[i] = scratch[j]->x;
           ys[i] = scratch[j]->moe_logits;
@@ -1889,10 +1901,17 @@ struct Qwen4Engine::Impl {
         expert(b.moe_ids, m.sw_up[0], b.x, b.moe_hu, 0);
         enc(M.enc_silu_mul(b.moe_hg, b.moe_hu, topk * inter, b.moe_hg));
         expert(b.moe_ids, m.sw_down[0], b.moe_hg, b.moe_tmp, inter);
-        enc(M.enc_affine_fused3(m.sh_gate, m.sh_up, m.sh_scalar, b.x, b.moe_hg, b.moe_hu,
-                                b.sh_gate));
+      }
+      affb_m(m.sh_gate, &GpuBatchSlot::x, &GpuBatchSlot::moe_hg);
+      affb_m(m.sh_up, &GpuBatchSlot::x, &GpuBatchSlot::moe_hu);
+      affb_m(m.sh_scalar, &GpuBatchSlot::x, &GpuBatchSlot::sh_gate);
+      for (int t = 0; t < T; ++t) {
+        GpuBatchSlot& b = *scratch[t];
         enc(M.enc_silu_mul(b.moe_hg, b.moe_hu, sinter, b.moe_hg));
-        affw(m.sh_down, b.moe_hg, b.sh_out);
+      }
+      affb_m(m.sh_down, &GpuBatchSlot::moe_hg, &GpuBatchSlot::sh_out);
+      for (int t = 0; t < T; ++t) {
+        GpuBatchSlot& b = *scratch[t];
         enc(M.enc_moe_reduce(b.moe_tmp, b.moe_w, b.sh_out, b.sh_gate, d, topk, b.y));
         enc(M.enc_inject_add(b.h, b.y, b.inject, d, hc));
       }
@@ -1988,7 +2007,7 @@ struct Qwen4Engine::Impl {
     std::vector<float> none;
     if (!use_metal || !gs.ready || s < 0 || s >= static_cast<int>(gs.pool.size())) return none;
     const int T = static_cast<int>(tokens.size());
-    if (T < 1 || T > 4) return none;
+    if (T < 1 || T > 8) return none;
     GpuStateSet* ps = &gs.pool[s];
     const int p0 = slot_pos[s];
     if (p0 + T > ps->ctx) return none;
@@ -2011,7 +2030,7 @@ struct Qwen4Engine::Impl {
                                             const std::vector<uint32_t>& tokens) {
     const int T = static_cast<int>(slots.size());
     std::vector<std::vector<float>> out(static_cast<size_t>(T));
-    if (!use_metal || !gs.ready || T < 1 || T > 4 || tokens.size() != slots.size()) return out;
+    if (!use_metal || !gs.ready || T < 1 || T > 8 || tokens.size() != slots.size()) return out;
     std::vector<int> positions(static_cast<size_t>(T));
     std::vector<GpuStateSet*> states(static_cast<size_t>(T));
     std::vector<GpuBatchSlot*> scratch(static_cast<size_t>(T));
@@ -2103,30 +2122,37 @@ struct Qwen4Engine::Impl {
         const int k = std::min(idx_budget / idx_ratio, n_blocks);
         enc(M.enc_qsa_score(G.mtp_idx_q, G.mtp_idx_blocks, G.mtp_idx_scores, idx_nh, idx_hd,
                             n_blocks, 1.0f / std::sqrt(static_cast<float>(idx_hd))));
-        enc(M.enc_qsa_select(G.mtp_idx_scores, G.mtp_idx_mask, n_blocks, k, pos));
+        enc(M.enc_qsa_select_list(G.mtp_idx_scores, G.mtp_idx_list, G.mtp_idx_cnt, n_blocks, k,
+                                  pos));
         if (tq4)
-          enc(M.enc_attn_decode_masked_tq4(G.mtp_q, G.mtp_gate, G.mtp_kcache, G.mtp_vcache, n_heads,
-                                           n_kv, head_dim, pos + 1, attn_scale, G.attn_scratch,
-                                           G.ctx, G.mtp_o, G.mtp_idx_mask));
+          enc(M.enc_attn_decode_sparse_tq4(G.mtp_q, G.mtp_gate, G.mtp_kcache, G.mtp_vcache, n_heads,
+                                           n_kv, head_dim, attn_scale, G.attn_scratch,
+                                           G.attn_scratch_stride, G.mtp_o, G.mtp_idx_list,
+                                           G.mtp_idx_cnt));
         else
-          enc(M.enc_attn_decode_masked(G.mtp_q, G.mtp_gate, G.mtp_kcache, G.mtp_vcache, n_heads,
-                                       n_kv, head_dim, pos + 1, attn_scale, G.attn_scratch, G.ctx,
-                                       G.mtp_o, G.mtp_idx_mask));
+          enc(M.enc_attn_decode_sparse(G.mtp_q, G.mtp_gate, G.mtp_kcache, G.mtp_vcache, n_heads,
+                                       n_kv, head_dim, attn_scale, G.attn_scratch,
+                                       G.attn_scratch_stride, G.mtp_o, G.mtp_idx_list,
+                                       G.mtp_idx_cnt));
       } else {
         if (tq4)
           enc(M.enc_attn_decode_tq4(G.mtp_q, G.mtp_gate, G.mtp_kcache, G.mtp_vcache, n_heads, n_kv,
-                                    head_dim, pos + 1, attn_scale, G.attn_scratch, G.ctx, G.mtp_o));
+                                    head_dim, pos + 1, attn_scale, G.attn_scratch,
+                                    G.attn_scratch_stride, G.mtp_o));
         else
           enc(M.enc_attn_decode(G.mtp_q, G.mtp_gate, G.mtp_kcache, G.mtp_vcache, n_heads, n_kv,
-                                head_dim, pos + 1, attn_scale, G.attn_scratch, G.ctx, G.mtp_o));
+                                head_dim, pos + 1, attn_scale, G.attn_scratch,
+                                G.attn_scratch_stride, G.mtp_o));
       }
     } else {
       if (tq4)
         enc(M.enc_attn_decode_tq4(G.mtp_q, G.mtp_gate, G.mtp_kcache, G.mtp_vcache, n_heads, n_kv,
-                                  head_dim, pos + 1, attn_scale, G.attn_scratch, G.ctx, G.mtp_o));
+                                  head_dim, pos + 1, attn_scale, G.attn_scratch,
+                                  G.attn_scratch_stride, G.mtp_o));
       else
         enc(M.enc_attn_decode(G.mtp_q, G.mtp_gate, G.mtp_kcache, G.mtp_vcache, n_heads, n_kv,
-                              head_dim, pos + 1, attn_scale, G.attn_scratch, G.ctx, G.mtp_o));
+                              head_dim, pos + 1, attn_scale, G.attn_scratch,
+                              G.attn_scratch_stride, G.mtp_o));
     }
     aff(m.attn.o, G.mtp_o, G.mtp_y);
     enc(M.enc_inject_add(G.mtp_h, G.mtp_y, G.mtp_inject, d, hc));

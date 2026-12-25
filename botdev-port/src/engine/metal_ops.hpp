@@ -102,6 +102,12 @@ class MetalOps {
   bool enc_attn_decode_masked_tq4(void* q, void* gate, void* kcache, void* vcache, int n_heads,
                                   int n_kv, int head_dim, int seq, float scale, void* scratch,
                                   int scratch_stride, void* out, void* mask);
+  bool enc_attn_decode_sparse(void* q, void* gate, void* kcache, void* vcache, int n_heads,
+                              int n_kv, int head_dim, float scale, void* scratch,
+                              int scratch_stride, void* out, void* idx_list, void* idx_cnt);
+  bool enc_attn_decode_sparse_tq4(void* q, void* gate, void* kcache, void* vcache, int n_heads,
+                                  int n_kv, int head_dim, float scale, void* scratch,
+                                  int scratch_stride, void* out, void* idx_list, void* idx_cnt);
   bool enc_qsa_q_prep(void* qk, void* qnorm_w, void* qout, int n_heads, int hd, int rd,
                       int pos, double rope_theta, float eps);
   bool enc_qsa_k_update(void* qk, void* ring, void* knorm_w, void* blocks, int hd, int rd,
@@ -109,6 +115,8 @@ class MetalOps {
   bool enc_qsa_score(void* q, void* blocks, void* scores, int n_heads, int hd, int n_blocks,
                      float scale);
   bool enc_qsa_select(void* scores, void* mask, int n_blocks, int k, int pos);
+  bool enc_qsa_select_list(void* scores, void* out_idx, void* out_cnt, int n_blocks, int k,
+                           int pos);
   bool enc_affine_expert(int w_shard, uint64_t w_off, int s_shard, uint64_t s_off,
                          int b_shard, uint64_t b_off, int slots, int rows, int in_dim,
                          int words, int groups, int bits, int group, int x_slot_stride,

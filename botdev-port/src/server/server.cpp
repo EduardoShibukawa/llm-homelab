@@ -574,9 +574,9 @@ void scheduler_loop(ServerState* st) {
         continue;
       }
     }
-    // (a) one prefill chunk (up to 4 tokens) for the first job still prefilling.
+    // (a) one prefill chunk (up to 8 tokens) for the first job still prefilling.
     if (prefill_job) {
-      const size_t take = std::min<size_t>(4, prefill_job->prompt_ids.size() - prefill_job->prompt_pos);
+      const size_t take = std::min<size_t>(8, prefill_job->prompt_ids.size() - prefill_job->prompt_pos);
       std::vector<uint32_t> chunk(prefill_job->prompt_ids.begin() + prefill_job->prompt_pos,
                                   prefill_job->prompt_ids.begin() + prefill_job->prompt_pos + take);
       std::vector<float> lg = eng.slot_prefill(prefill_job->slot, chunk);

@@ -1195,6 +1195,220 @@ static inline void rope_inplace(thread float* tmp, int hd, int rd, int pos, floa
 }
 )MSL";
 
+const char* kMslSourceBatch8 = R"MSL(
+template <int BITS, int GROUP>
+static inline void affine_lane_spec_batch8(device const uint32_t* wbuf,
+                                           device const uint32_t* sbuf,
+                                           device const uint32_t* bbuf, AffineParams P,
+                                           uint64_t row_idx,
+                                           device const float* x0, device const float* x1,
+                                           device const float* x2, device const float* x3,
+                                           device const float* x4, device const float* x5,
+                                           device const float* x6, device const float* x7,
+                                           float out[8], int lane) {
+  uint64_t wbase = P.w_word + row_idx * (uint64_t)P.words;
+  uint64_t sbase = P.s_word + ((uint64_t)P.s_bitsh + row_idx * (uint64_t)P.groups * 16ULL) / 32ULL;
+  int sshift0 = (int)(((uint64_t)P.s_bitsh + row_idx * (uint64_t)P.groups * 16ULL) & 31ULL);
+  uint64_t bbase = P.b_word + ((uint64_t)P.b_bitsh + row_idx * (uint64_t)P.groups * 16ULL) / 32ULL;
+  int bshift0 = (int)(((uint64_t)P.b_bitsh + row_idx * (uint64_t)P.groups * 16ULL) & 31ULL);
+  int lpg = P.lpg;
+  int npass = 32 / lpg;
+  int k = lane / lpg;
+  int sub = lane - k * lpg;
+  int chunk = GROUP / lpg;
+  float a0 = 0, a1 = 0, a2 = 0, a3 = 0, a4 = 0, a5 = 0, a6 = 0, a7 = 0;
+  for (int g = k; g < P.groups; g += npass) {
+    int c0 = g * GROUP + sub * chunk;
+    uint32_t p0 = (uint32_t)P.w_bitsh + (uint32_t)c0 * (uint32_t)BITS;
+    uint32_t wi = p0 >> 5;
+    uint32_t sh = p0 & 31u;
+    uint64_t buf = (uint64_t)rd32(wbuf, wbase + (uint64_t)wi, P.w_len) >> sh;
+    int have = 32 - (int)sh;
+    uint32_t nwi = wi + 1u;
+    float s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0;
+    float xs0 = 0, xs1 = 0, xs2 = 0, xs3 = 0, xs4 = 0, xs5 = 0, xs6 = 0, xs7 = 0;
+    int c = c0;
+    for (int i = 0; i < chunk; ++i, ++c) {
+      if (have < BITS) {
+        buf |= (uint64_t)rd32(wbuf, wbase + (uint64_t)nwi, P.w_len) << have;
+        ++nwi;
+        have += 32;
+      }
+      uint32_t q = (uint32_t)(buf & (uint64_t)((1u << BITS) - 1u));
+      buf >>= BITS;
+      have -= BITS;
+      float qf = (float)q;
+      float v0 = x0[c]; s0 += v0 * qf; xs0 += v0;
+      float v1 = x1[c]; s1 += v1 * qf; xs1 += v1;
+      float v2 = x2[c]; s2 += v2 * qf; xs2 += v2;
+      float v3 = x3[c]; s3 += v3 * qf; xs3 += v3;
+      float v4 = x4[c]; s4 += v4 * qf; xs4 += v4;
+      float v5 = x5[c]; s5 += v5 * qf; xs5 += v5;
+      float v6 = x6[c]; s6 += v6 * qf; xs6 += v6;
+      float v7 = x7[c]; s7 += v7 * qf; xs7 += v7;
+    }
+    if (lpg > 1) {
+      for (int off = 1; off < lpg; off <<= 1) {
+        s0 += simd_shuffle_xor(s0, (uint)off); xs0 += simd_shuffle_xor(xs0, (uint)off);
+        s1 += simd_shuffle_xor(s1, (uint)off); xs1 += simd_shuffle_xor(xs1, (uint)off);
+        s2 += simd_shuffle_xor(s2, (uint)off); xs2 += simd_shuffle_xor(xs2, (uint)off);
+        s3 += simd_shuffle_xor(s3, (uint)off); xs3 += simd_shuffle_xor(xs3, (uint)off);
+        s4 += simd_shuffle_xor(s4, (uint)off); xs4 += simd_shuffle_xor(xs4, (uint)off);
+        s5 += simd_shuffle_xor(s5, (uint)off); xs5 += simd_shuffle_xor(xs5, (uint)off);
+        s6 += simd_shuffle_xor(s6, (uint)off); xs6 += simd_shuffle_xor(xs6, (uint)off);
+        s7 += simd_shuffle_xor(s7, (uint)off); xs7 += simd_shuffle_xor(xs7, (uint)off);
+      }
+    }
+    if (sub == 0) {
+      uint32_t sbit = (uint32_t)sshift0 + (uint32_t)g * 16u;
+      uint64_t sidx = sbase + (uint64_t)(sbit >> 5);
+      uint32_t ssh = sbit & 31u;
+      uint64_t sv = (uint64_t)rd32(sbuf, sidx, P.s_len);
+      if (ssh + 16u > 32u) sv |= (uint64_t)rd32(sbuf, sidx + 1ULL, P.s_len) << 32;
+      ushort sbits = (ushort)((sv >> ssh) & 0xffffu);
+      uint32_t bbit = (uint32_t)bshift0 + (uint32_t)g * 16u;
+      uint64_t bidx = bbase + (uint64_t)(bbit >> 5);
+      uint32_t bsh = bbit & 31u;
+      uint64_t bv = (uint64_t)rd32(bbuf, bidx, P.b_len);
+      if (bsh + 16u > 32u) bv |= (uint64_t)rd32(bbuf, bidx + 1ULL, P.b_len) << 32;
+      ushort bbits = (ushort)((bv >> bsh) & 0xffffu);
+      float sc = bf2f(sbits), bi = bf2f(bbits);
+      a0 += sc * s0 + bi * xs0; a1 += sc * s1 + bi * xs1;
+      a2 += sc * s2 + bi * xs2; a3 += sc * s3 + bi * xs3;
+      a4 += sc * s4 + bi * xs4; a5 += sc * s5 + bi * xs5;
+      a6 += sc * s6 + bi * xs6; a7 += sc * s7 + bi * xs7;
+    }
+  }
+  out[0] = a0; out[1] = a1; out[2] = a2; out[3] = a3;
+  out[4] = a4; out[5] = a5; out[6] = a6; out[7] = a7;
+}
+
+#define DEFINE_AFFINE_BATCH8_SPEC(SFX, BITS, GROUP) \
+  kernel void affine_gemv_batch8_##SFX(device const uint32_t* wbuf [[buffer(0)]], \
+                                       device const uint32_t* sbuf [[buffer(1)]], \
+                                       device const uint32_t* bbuf [[buffer(2)]], \
+                                       device const float* x0 [[buffer(3)]], \
+                                       device const float* x1 [[buffer(4)]], \
+                                       device const float* x2 [[buffer(5)]], \
+                                       device const float* x3 [[buffer(6)]], \
+                                       device const float* x4 [[buffer(7)]], \
+                                       device const float* x5 [[buffer(8)]], \
+                                       device const float* x6 [[buffer(9)]], \
+                                       device const float* x7 [[buffer(10)]], \
+                                       device float* y0 [[buffer(11)]], \
+                                       device float* y1 [[buffer(12)]], \
+                                       device float* y2 [[buffer(13)]], \
+                                       device float* y3 [[buffer(14)]], \
+                                       device float* y4 [[buffer(15)]], \
+                                       device float* y5 [[buffer(16)]], \
+                                       device float* y6 [[buffer(17)]], \
+                                       device float* y7 [[buffer(18)]], \
+                                       constant AffineParams& P [[buffer(19)]], \
+                                       constant int* nt [[buffer(20)]], \
+                                       uint sgid [[simdgroup_index_in_threadgroup]], \
+                                       uint lane [[thread_index_in_simdgroup]], \
+                                       uint tg [[threadgroup_position_in_grid]]) { \
+    int m = (int)tg * 4 + (int)sgid; \
+    if (m >= P.rows) return; \
+    float a[8]; \
+    affine_lane_spec_batch8<BITS, GROUP>(wbuf, sbuf, bbuf, P, (uint64_t)m, \
+                                         x0, x1, x2, x3, x4, x5, x6, x7, a, (int)lane); \
+    float t0 = simd_sum(a[0]); float t1 = simd_sum(a[1]); \
+    float t2 = simd_sum(a[2]); float t3 = simd_sum(a[3]); \
+    float t4 = simd_sum(a[4]); float t5 = simd_sum(a[5]); \
+    float t6 = simd_sum(a[6]); float t7 = simd_sum(a[7]); \
+    if (lane == 0) { \
+      int n = nt[0]; \
+      y0[m] = t0; \
+      if (n > 1) y1[m] = t1; if (n > 2) y2[m] = t2; if (n > 3) y3[m] = t3; \
+      if (n > 4) y4[m] = t4; if (n > 5) y5[m] = t5; if (n > 6) y6[m] = t6; \
+      if (n > 7) y7[m] = t7; \
+    } \
+  }
+
+DEFINE_AFFINE_BATCH8_SPEC(b3_g64, 3, 64)
+DEFINE_AFFINE_BATCH8_SPEC(b3_g128, 3, 128)
+DEFINE_AFFINE_BATCH8_SPEC(b4_g64, 4, 64)
+DEFINE_AFFINE_BATCH8_SPEC(b4_g128, 4, 128)
+DEFINE_AFFINE_BATCH8_SPEC(b5_g128, 5, 128)
+DEFINE_AFFINE_BATCH8_SPEC(b6_g64, 6, 64)
+DEFINE_AFFINE_BATCH8_SPEC(b8_g64, 8, 64)
+DEFINE_AFFINE_BATCH8_SPEC(b8_g128, 8, 128)
+
+kernel void bf16_gemv_batch8(device const uint32_t* wbuf [[buffer(0)]],
+                             device const float* x0 [[buffer(1)]],
+                             device const float* x1 [[buffer(2)]],
+                             device const float* x2 [[buffer(3)]],
+                             device const float* x3 [[buffer(4)]],
+                             device const float* x4 [[buffer(5)]],
+                             device const float* x5 [[buffer(6)]],
+                             device const float* x6 [[buffer(7)]],
+                             device const float* x7 [[buffer(8)]],
+                             device float* y0 [[buffer(9)]],
+                             device float* y1 [[buffer(10)]],
+                             device float* y2 [[buffer(11)]],
+                             device float* y3 [[buffer(12)]],
+                             device float* y4 [[buffer(13)]],
+                             device float* y5 [[buffer(14)]],
+                             device float* y6 [[buffer(15)]],
+                             device float* y7 [[buffer(16)]],
+                             constant Bf16Params& P [[buffer(17)]],
+                             constant int* nt [[buffer(18)]],
+                             uint sgid [[simdgroup_index_in_threadgroup]],
+                             uint lane [[thread_index_in_simdgroup]],
+                             uint tg [[threadgroup_position_in_grid]]) {
+  int m = (int)tg * 4 + (int)sgid;
+  if (m >= P.rows) return;
+  float a0 = 0, a1 = 0, a2 = 0, a3 = 0, a4 = 0, a5 = 0, a6 = 0, a7 = 0;
+  uint64_t row_off = (uint64_t)m * (uint64_t)P.in_dim;
+  if ((P.in_dim & 31) == 0) {
+    int chunk = P.in_dim / 32;
+    int c0 = (int)lane * chunk;
+    uint64_t pos0 = (uint64_t)P.w_bitsh + (row_off + (uint64_t)c0) * 16ULL;
+    uint64_t widx = P.w_word + (pos0 >> 5);
+    uint32_t sh = (uint32_t)(pos0 & 31ULL);
+    uint64_t buf = (uint64_t)rd32(wbuf, widx, P.w_len) >> sh;
+    int have = 32 - (int)sh;
+    uint64_t nw = widx + 1ULL;
+    int c = c0;
+    for (int i = 0; i < chunk; ++i, ++c) {
+      if (have < 16) {
+        buf |= (uint64_t)rd32(wbuf, nw, P.w_len) << have;
+        ++nw;
+        have += 32;
+      }
+      ushort b = (ushort)(buf & 0xffffu);
+      buf >>= 16;
+      have -= 16;
+      float bf = bf2f(b);
+      a0 += bf * x0[c]; a1 += bf * x1[c]; a2 += bf * x2[c]; a3 += bf * x3[c];
+      a4 += bf * x4[c]; a5 += bf * x5[c]; a6 += bf * x6[c]; a7 += bf * x7[c];
+    }
+  } else {
+    for (int c = (int)lane; c < P.in_dim; c += 32) {
+      uint64_t pos = (uint64_t)P.w_bitsh + (row_off + (uint64_t)c) * 16ULL;
+      uint64_t widx = P.w_word + (pos >> 5);
+      uint32_t sh = (uint32_t)(pos & 31ULL);
+      uint64_t v = (uint64_t)rd32(wbuf, widx, P.w_len);
+      if (sh + 16u > 32u) v |= (uint64_t)rd32(wbuf, widx + 1ULL, P.w_len) << 32;
+      ushort b = (ushort)((v >> sh) & 0xffffu);
+      float bf = bf2f(b);
+      a0 += bf * x0[c]; a1 += bf * x1[c]; a2 += bf * x2[c]; a3 += bf * x3[c];
+      a4 += bf * x4[c]; a5 += bf * x5[c]; a6 += bf * x6[c]; a7 += bf * x7[c];
+    }
+  }
+  float t0 = simd_sum(a0), t1 = simd_sum(a1), t2 = simd_sum(a2), t3 = simd_sum(a3);
+  float t4 = simd_sum(a4), t5 = simd_sum(a5), t6 = simd_sum(a6), t7 = simd_sum(a7);
+  if (lane == 0) {
+    int n = nt[0];
+    y0[m] = t0;
+    if (n > 1) y1[m] = t1; if (n > 2) y2[m] = t2; if (n > 3) y3[m] = t3;
+    if (n > 4) y4[m] = t4; if (n > 5) y5[m] = t5; if (n > 6) y6[m] = t6;
+    if (n > 7) y7[m] = t7;
+  }
+}
+)MSL";
+
 const char* kMslSourceExt = R"MSL(
 kernel void attn_q_prep(device const float* qg [[buffer(0)]],
                         device const float* qnorm_w [[buffer(1)]],
@@ -1310,7 +1524,8 @@ kernel void attn_decode(device const float* q [[buffer(0)]],
                         constant float* fprm [[buffer(7)]],
                         uint head [[threadgroup_position_in_grid]],
                         uint tid [[thread_position_in_threadgroup]],
-                        uint tgsize [[threads_per_threadgroup]]) {
+                        uint lane [[thread_index_in_simdgroup]],
+                        uint sgid [[simdgroup_index_in_threadgroup]]) {
   int n_heads = prm[0];
   int n_kv = prm[1];
   int hd = prm[2];
@@ -1324,25 +1539,36 @@ kernel void attn_decode(device const float* q [[buffer(0)]],
   const device float* kb = kcache + kvh * hd;
   const device float* vb = vcache + kvh * hd;
   device float* sc = scratch + (uint64_t)(int)head * sstride;
-  for (int t = (int)tid; t < seq; t += (int)tgsize) {
+  for (int t = (int)sgid; t < seq; t += 4) {
     const device float* kp = kb + (uint64_t)t * kv_dim;
     float s = 0.0f;
-    for (int i = 0; i < hd; ++i) s += qp[i] * kp[i];
-    sc[t] = s * scale;
+    for (int i = (int)lane; i < hd; i += 32) s += qp[i] * kp[i];
+    float dot = simd_sum(s);
+    if (lane == 0u) sc[t] = dot * scale;
   }
   threadgroup_barrier(mem_flags::mem_device);
-  if (tid == 0) {
-    float mx = -1e30f;
-    for (int t = 0; t < seq; ++t) mx = max(mx, sc[t]);
-    float sum = 0.0f;
-    for (int t = 0; t < seq; ++t) {
-      sc[t] = exp(sc[t] - mx);
-      sum += sc[t];
-    }
-    for (int t = 0; t < seq; ++t) sc[t] /= sum;
+  threadgroup float sm_max[4];
+  threadgroup float sm_sum[4];
+  float lmax = -1e30f;
+  for (int t = (int)tid; t < seq; t += 128) lmax = max(lmax, sc[t]);
+  float gmax = simd_max(lmax);
+  if (lane == 0u) sm_max[sgid] = gmax;
+  threadgroup_barrier(mem_flags::mem_threadgroup);
+  float mx = max(max(sm_max[0], sm_max[1]), max(sm_max[2], sm_max[3]));
+  float lsum = 0.0f;
+  for (int t = (int)tid; t < seq; t += 128) {
+    float e = exp(sc[t] - mx);
+    sc[t] = e;
+    lsum += e;
   }
+  float gsum = simd_sum(lsum);
+  if (lane == 0u) sm_sum[sgid] = gsum;
+  threadgroup_barrier(mem_flags::mem_threadgroup);
+  float tot = sm_sum[0] + sm_sum[1] + sm_sum[2] + sm_sum[3];
+  float inv_tot = (tot > 0.0f) ? (1.0f / tot) : 0.0f;
+  for (int t = (int)tid; t < seq; t += 128) sc[t] *= inv_tot;
   threadgroup_barrier(mem_flags::mem_device);
-  for (int dim = (int)tid; dim < hd; dim += (int)tgsize) {
+  for (int dim = (int)tid; dim < hd; dim += 128) {
     float acc = 0.0f;
     for (int t = 0; t < seq; ++t) acc += sc[t] * vb[(uint64_t)t * kv_dim + dim];
     out[(int)head * hd + dim] = acc / (1.0f + exp(-gate[(int)head * hd + dim]));
@@ -1564,30 +1790,34 @@ kernel void qsa_score(device const float* q [[buffer(0)]],
                       constant int* prm [[buffer(3)]],
                       constant float* fprm [[buffer(4)]],
                       uint tg [[threadgroup_position_in_grid]],
-                      uint tid [[thread_position_in_threadgroup]],
                       uint lane [[thread_index_in_simdgroup]],
                       uint sgid [[simdgroup_index_in_threadgroup]]) {
   int n_heads = prm[0];
   int hd = prm[1];
   int n_blocks = prm[2];
   float scale = fprm[0];
-  int b = (int)tg;
+  int b = (int)tg * 4 + (int)sgid;
   if (b >= n_blocks) return;
   const device float* kb = blocks + (size_t)b * hd;
-  threadgroup float sbuf[4];
   float total = 0.0f;
-  for (int h = 0; h < n_heads; ++h) {
-    float ss = 0.0f;
-    const device float* qp = q + h * hd;
-    for (int i = (int)tid; i < hd; i += 128) ss += qp[i] * kb[i];
-    float ssum = simd_sum(ss);
-    if (lane == 0) sbuf[sgid] = ssum;
-    threadgroup_barrier(mem_flags::mem_threadgroup);
-    float tot = sbuf[0] + sbuf[1] + sbuf[2] + sbuf[3];
-    if (tot > 0.0f) total += tot;
-    threadgroup_barrier(mem_flags::mem_threadgroup);
+  if (hd == 128) {
+    float k0 = kb[lane], k1 = kb[lane + 32], k2 = kb[lane + 64], k3 = kb[lane + 96];
+    for (int h = 0; h < n_heads; ++h) {
+      const device float* qp = q + h * 128;
+      float ss = qp[lane] * k0 + qp[lane + 32] * k1 + qp[lane + 64] * k2 + qp[lane + 96] * k3;
+      float dot = simd_sum(ss);
+      if (dot > 0.0f) total += dot;
+    }
+  } else {
+    for (int h = 0; h < n_heads; ++h) {
+      float ss = 0.0f;
+      const device float* qp = q + h * hd;
+      for (int i = (int)lane; i < hd; i += 32) ss += qp[i] * kb[i];
+      float dot = simd_sum(ss);
+      if (dot > 0.0f) total += dot;
+    }
   }
-  if (tid == 0) scores[b] = total * scale;
+  if (lane == 0u) scores[b] = total * scale;
 }
 
 kernel void qsa_select(device float* scores [[buffer(0)]],
@@ -1931,6 +2161,247 @@ kernel void attn_decode_masked_tq4(device const float* q [[buffer(0)]],
     out[(int)head * hd + dim] = out_val / (1.0f + exp(-gate[(int)head * hd + dim]));
   }
 }
+
+kernel void qsa_select_list(device const float* scores [[buffer(0)]],
+                            device int* out_idx [[buffer(1)]],
+                            device int* out_cnt [[buffer(2)]],
+                            constant int* prm [[buffer(3)]],
+                            uint tid [[thread_position_in_threadgroup]],
+                            uint lane [[thread_index_in_simdgroup]],
+                            uint sgid [[simdgroup_index_in_threadgroup]]) {
+  int n_blocks = prm[0];
+  int k = prm[1];
+  int pos = prm[2];
+  if (n_blocks <= 0 || k >= n_blocks) {
+    int total = pos + 1;
+    for (int t = (int)tid; t < total; t += 128) out_idx[t] = t;
+    if (tid == 0u) out_cnt[0] = total;
+    return;
+  }
+  threadgroup float s_min[4];
+  threadgroup float s_max[4];
+  threadgroup atomic_uint hist[256];
+  threadgroup atomic_uint eq_cnt;
+  threadgroup atomic_uint emit_cnt;
+  threadgroup int tg_cb;
+  threadgroup int tg_need;
+
+  float lmin = 1e30f;
+  float lmax = -1e30f;
+  for (int i = (int)tid; i < n_blocks; i += 128) {
+    float v = scores[i];
+    lmin = min(lmin, v);
+    lmax = max(lmax, v);
+  }
+  float gmin = simd_min(lmin);
+  float gmax = simd_max(lmax);
+  if (lane == 0u) { s_min[sgid] = gmin; s_max[sgid] = gmax; }
+  for (int b = (int)tid; b < 256; b += 128) atomic_store_explicit(&hist[b], 0u, memory_order_relaxed);
+  threadgroup_barrier(mem_flags::mem_threadgroup);
+
+  float mn = min(min(s_min[0], s_min[1]), min(s_min[2], s_min[3]));
+  float mx = max(max(s_max[0], s_max[1]), max(s_max[2], s_max[3]));
+  float scale = (mx > mn) ? (255.0f / (mx - mn)) : 0.0f;
+
+  for (int i = (int)tid; i < n_blocks; i += 128) {
+    int b = clamp((int)((scores[i] - mn) * scale), 0, 255);
+    atomic_fetch_add_explicit(&hist[b], 1u, memory_order_relaxed);
+  }
+  threadgroup_barrier(mem_flags::mem_threadgroup);
+
+  if (tid == 0u) {
+    uint above = 0u;
+    int cb = 0;
+    for (int b = 255; b >= 0; --b) {
+      uint h = atomic_load_explicit(&hist[b], memory_order_relaxed);
+      if (above + h >= (uint)k) { cb = b; break; }
+      above += h;
+    }
+    tg_cb = cb;
+    tg_need = k - (int)above;
+    atomic_store_explicit(&eq_cnt, 0u, memory_order_relaxed);
+    atomic_store_explicit(&emit_cnt, 0u, memory_order_relaxed);
+  }
+  threadgroup_barrier(mem_flags::mem_threadgroup);
+
+  int cb = tg_cb;
+  uint need = (uint)max(0, tg_need);
+  for (int i = (int)tid; i < n_blocks; i += 128) {
+    int b = clamp((int)((scores[i] - mn) * scale), 0, 255);
+    bool take = (b > cb);
+    if (!take && b == cb) {
+      take = (atomic_fetch_add_explicit(&eq_cnt, 1u, memory_order_relaxed) < need);
+    }
+    if (take) {
+      int base = i * 4;
+      int valid = min(4, pos + 1 - base);
+      if (valid > 0) {
+        uint dst = atomic_fetch_add_explicit(&emit_cnt, (uint)valid, memory_order_relaxed);
+        for (int j = 0; j < valid; ++j) out_idx[dst + (uint)j] = base + j;
+      }
+    }
+  }
+  threadgroup_barrier(mem_flags::mem_threadgroup);
+
+  if (tid == 0u) {
+    int m = (int)atomic_load_explicit(&emit_cnt, memory_order_relaxed);
+    for (int t = n_blocks * 4; t <= pos; ++t) out_idx[m++] = t;
+    out_cnt[0] = m;
+  }
+}
+
+kernel void attn_decode_sparse(device const float* q [[buffer(0)]],
+                               device const float* gate [[buffer(1)]],
+                               device const float* kcache [[buffer(2)]],
+                               device const float* vcache [[buffer(3)]],
+                               device float* scratch [[buffer(4)]],
+                               device float* out [[buffer(5)]],
+                               device const int* idx_list [[buffer(6)]],
+                               device const int* idx_cnt [[buffer(7)]],
+                               constant int* prm [[buffer(8)]],
+                               constant float* fprm [[buffer(9)]],
+                               uint head [[threadgroup_position_in_grid]],
+                               uint tid [[thread_position_in_threadgroup]],
+                               uint lane [[thread_index_in_simdgroup]],
+                               uint sgid [[simdgroup_index_in_threadgroup]]) {
+  int n_heads = prm[0];
+  int n_kv = prm[1];
+  int hd = prm[2];
+  int sstride = prm[3];
+  float scale = fprm[0];
+  if ((int)head >= n_heads) return;
+  int m = idx_cnt[0];
+  if (m > sstride) m = sstride;
+  int kvh = (int)head / (n_heads / n_kv);
+  int kv_dim = n_kv * hd;
+  const device float* qp = q + (int)head * hd;
+  const device float* kb = kcache + kvh * hd;
+  const device float* vb = vcache + kvh * hd;
+  device float* sc = scratch + (uint64_t)(int)head * sstride;
+
+  for (int j = (int)sgid; j < m; j += 4) {
+    int t = idx_list[j];
+    const device float* kp = kb + (uint64_t)t * kv_dim;
+    float s = 0.0f;
+    for (int i = (int)lane; i < hd; i += 32) s += qp[i] * kp[i];
+    float dot = simd_sum(s);
+    if (lane == 0u) sc[j] = dot * scale;
+  }
+  threadgroup_barrier(mem_flags::mem_device);
+
+  threadgroup float sm_max[4];
+  threadgroup float sm_sum[4];
+  float lmax = -1e30f;
+  for (int j = (int)tid; j < m; j += 128) lmax = max(lmax, sc[j]);
+  float gmax = simd_max(lmax);
+  if (lane == 0u) sm_max[sgid] = gmax;
+  threadgroup_barrier(mem_flags::mem_threadgroup);
+  float mx = max(max(sm_max[0], sm_max[1]), max(sm_max[2], sm_max[3]));
+  float lsum = 0.0f;
+  for (int j = (int)tid; j < m; j += 128) {
+    float e = exp(sc[j] - mx);
+    sc[j] = e;
+    lsum += e;
+  }
+  float gsum = simd_sum(lsum);
+  if (lane == 0u) sm_sum[sgid] = gsum;
+  threadgroup_barrier(mem_flags::mem_threadgroup);
+  float tot = sm_sum[0] + sm_sum[1] + sm_sum[2] + sm_sum[3];
+  float inv_tot = (tot > 0.0f) ? (1.0f / tot) : 0.0f;
+  for (int j = (int)tid; j < m; j += 128) sc[j] *= inv_tot;
+  threadgroup_barrier(mem_flags::mem_device);
+
+  for (int dim = (int)tid; dim < hd; dim += 128) {
+    float acc = 0.0f;
+    for (int j = 0; j < m; ++j) {
+      int t = idx_list[j];
+      acc += sc[j] * vb[(uint64_t)t * kv_dim + dim];
+    }
+    out[(int)head * hd + dim] = acc / (1.0f + exp(-gate[(int)head * hd + dim]));
+  }
+}
+
+kernel void attn_decode_sparse_tq4(device const float* q [[buffer(0)]],
+                                   device const float* gate [[buffer(1)]],
+                                   device const Tq4Group* kcache [[buffer(2)]],
+                                   device const Tq4Group* vcache [[buffer(3)]],
+                                   device float* scratch [[buffer(4)]],
+                                   device float* out [[buffer(5)]],
+                                   device const int* idx_list [[buffer(6)]],
+                                   device const int* idx_cnt [[buffer(7)]],
+                                   constant int* prm [[buffer(8)]],
+                                   constant float* fprm [[buffer(9)]],
+                                   uint head [[threadgroup_position_in_grid]],
+                                   uint tid [[thread_position_in_threadgroup]],
+                                   uint lane [[thread_index_in_simdgroup]],
+                                   uint sgid [[simdgroup_index_in_threadgroup]]) {
+  int n_heads = prm[0];
+  int n_kv = prm[1];
+  int hd = prm[2];
+  int sstride = prm[3];
+  float scale = fprm[0];
+  if ((int)head >= n_heads) return;
+  int m = idx_cnt[0];
+  if (m > sstride) m = sstride;
+  int kvh = (int)head / (n_heads / n_kv);
+  int n_groups = hd / 32;
+  int kv_groups = n_kv * n_groups;
+  const device float* qp = q + (int)head * hd;
+  const device Tq4Group* kb = kcache + kvh * n_groups;
+  const device Tq4Group* vb = vcache + kvh * n_groups;
+  device float* sc = scratch + (uint64_t)(int)head * sstride;
+
+  threadgroup float q_rot[256];
+  for (int g = (int)sgid; g < n_groups; g += 4) {
+    q_rot[g * 32 + (int)lane] = fwht32(qp[g * 32 + (int)lane], (ushort)lane);
+  }
+  threadgroup_barrier(mem_flags::mem_threadgroup);
+
+  for (int j = (int)sgid; j < m; j += 4) {
+    int t = idx_list[j];
+    const device Tq4Group* kp = kb + (uint64_t)t * kv_groups;
+    float s = 0.0f;
+    for (int g = 0; g < n_groups; ++g) {
+      s += q_rot[g * 32 + (int)lane] * tq4_load_lane(kp[g], (ushort)lane);
+    }
+    float dot = simd_sum(s);
+    if (lane == 0u) sc[j] = dot * scale;
+  }
+  threadgroup_barrier(mem_flags::mem_device);
+
+  threadgroup float sm_max[4];
+  threadgroup float sm_sum[4];
+  float lmax = -1e30f;
+  for (int j = (int)tid; j < m; j += 128) lmax = max(lmax, sc[j]);
+  float gmax = simd_max(lmax);
+  if (lane == 0u) sm_max[sgid] = gmax;
+  threadgroup_barrier(mem_flags::mem_threadgroup);
+  float mx = max(max(sm_max[0], sm_max[1]), max(sm_max[2], sm_max[3]));
+  float lsum = 0.0f;
+  for (int j = (int)tid; j < m; j += 128) {
+    float e = exp(sc[j] - mx);
+    sc[j] = e;
+    lsum += e;
+  }
+  float gsum = simd_sum(lsum);
+  if (lane == 0u) sm_sum[sgid] = gsum;
+  threadgroup_barrier(mem_flags::mem_threadgroup);
+  float tot = sm_sum[0] + sm_sum[1] + sm_sum[2] + sm_sum[3];
+  float inv_tot = (tot > 0.0f) ? (1.0f / tot) : 0.0f;
+  for (int j = (int)tid; j < m; j += 128) sc[j] *= inv_tot;
+  threadgroup_barrier(mem_flags::mem_device);
+
+  for (int g = (int)sgid; g < n_groups; g += 4) {
+    float acc = 0.0f;
+    for (int j = 0; j < m; ++j) {
+      int t = idx_list[j];
+      acc += sc[j] * tq4_load_lane(vb[(uint64_t)t * kv_groups + g], (ushort)lane);
+    }
+    float out_val = fwht32(acc, (ushort)lane);
+    int dim = g * 32 + (int)lane;
+    out[(int)head * hd + dim] = out_val / (1.0f + exp(-gate[(int)head * hd + dim]));
+  }
+}
 )MSL";
 
 struct AffineParams {
@@ -1977,7 +2448,9 @@ struct MetalOps::Impl {
   id<MTLComputePipelineState> p_affine_wide_spec[8] = {};
   id<MTLComputePipelineState> p_affine_batch2_spec[8] = {};
   id<MTLComputePipelineState> p_affine_batch4_spec[8] = {};
-  id<MTLComputePipelineState> p_bf16_batch = nil, p_copy_f32 = nil, p_add_bcast4 = nil;
+  id<MTLComputePipelineState> p_affine_batch8_spec[8] = {};
+  id<MTLComputePipelineState> p_bf16_batch = nil, p_bf16_batch8 = nil, p_copy_f32 = nil,
+                              p_add_bcast4 = nil;
   id<MTLComputePipelineState> p_silu_mul = nil, p_silu_scale = nil, p_hc_mix = nil,
                               p_hc_inject = nil,
                               p_hc_combine = nil,
@@ -1988,8 +2461,9 @@ struct MetalOps::Impl {
                               p_attn_decode_masked = nil;
   id<MTLComputePipelineState> p_attn_k_prep_tq4 = nil, p_attn_decode_tq4 = nil,
                               p_attn_decode_masked_tq4 = nil;
+  id<MTLComputePipelineState> p_attn_decode_sparse = nil, p_attn_decode_sparse_tq4 = nil;
   id<MTLComputePipelineState> p_qsa_q_prep = nil, p_qsa_k_update = nil, p_qsa_score = nil,
-                              p_qsa_select = nil;
+                              p_qsa_select = nil, p_qsa_select_list = nil;
   id<MTLComputePipelineState> p_moe_top8 = nil, p_moe_reduce = nil;
   id<MTLComputePipelineState> p_ple_gate = nil, p_ple_apply_conv = nil;
   std::vector<id> shard_buffers;
@@ -2080,7 +2554,7 @@ bool MetalOps::init(const std::vector<ShardView>& shards, std::string* error) {
         [impl->queue addResidencySet:residency];
     }
     NSError* nserr = nil;
-    NSString* src = [NSString stringWithFormat:@"%s%s", kMslSource, kMslSourceExt];
+    NSString* src = [NSString stringWithFormat:@"%s%s%s", kMslSource, kMslSourceBatch8, kMslSourceExt];
     id<MTLLibrary> lib = [impl->device newLibraryWithSource:src options:nil error:&nserr];
     if (!lib) {
       if (error)
@@ -2137,23 +2611,30 @@ bool MetalOps::init(const std::vector<ShardView>& shards, std::string* error) {
                                            "affine_gemv_batch4_b4_g64", "affine_gemv_batch4_b4_g128",
                                            "affine_gemv_batch4_b5_g128", "affine_gemv_batch4_b6_g64",
                                            "affine_gemv_batch4_b8_g64", "affine_gemv_batch4_b8_g128"};
+    static const char* kBatch8Names[8] = {"affine_gemv_batch8_b3_g64", "affine_gemv_batch8_b3_g128",
+                                           "affine_gemv_batch8_b4_g64", "affine_gemv_batch8_b4_g128",
+                                           "affine_gemv_batch8_b5_g128", "affine_gemv_batch8_b6_g64",
+                                           "affine_gemv_batch8_b8_g64", "affine_gemv_batch8_b8_g128"};
     for (int i = 0; i < 8; ++i) {
       impl->p_affine_spec[i] = make_pso(kGemmNames[i]);
       impl->p_expert_spec[i] = make_pso(kExpertNames[i]);
       impl->p_affine_wide_spec[i] = make_pso(kWideNames[i]);
       impl->p_affine_batch2_spec[i] = make_pso(kBatch2Names[i]);
       impl->p_affine_batch4_spec[i] = make_pso(kBatch4Names[i]);
+      impl->p_affine_batch8_spec[i] = make_pso(kBatch8Names[i]);
       if (!impl->p_affine_spec[i] || !impl->p_expert_spec[i] || !impl->p_affine_wide_spec[i] ||
-          !impl->p_affine_batch2_spec[i] || !impl->p_affine_batch4_spec[i]) {
+          !impl->p_affine_batch2_spec[i] || !impl->p_affine_batch4_spec[i] ||
+          !impl->p_affine_batch8_spec[i]) {
         if (error) *error = "failed to create specialized affine pipelines";
         delete impl;
         return false;
       }
     }
     impl->p_bf16_batch = make_pso("bf16_gemv_batch");
+    impl->p_bf16_batch8 = make_pso("bf16_gemv_batch8");
     impl->p_copy_f32 = make_pso("copy_f32");
     impl->p_add_bcast4 = make_pso("add_bcast4");
-    if (!impl->p_bf16_batch || !impl->p_copy_f32 || !impl->p_add_bcast4) {
+    if (!impl->p_bf16_batch || !impl->p_bf16_batch8 || !impl->p_copy_f32 || !impl->p_add_bcast4) {
       if (error) *error = "failed to create batch pipelines";
       delete impl;
       return false;
@@ -2176,10 +2657,13 @@ bool MetalOps::init(const std::vector<ShardView>& shards, std::string* error) {
     impl->p_attn_k_prep_tq4 = make_pso("attn_k_prep_tq4");
     impl->p_attn_decode_tq4 = make_pso("attn_decode_tq4");
     impl->p_attn_decode_masked_tq4 = make_pso("attn_decode_masked_tq4");
+    impl->p_attn_decode_sparse = make_pso("attn_decode_sparse");
+    impl->p_attn_decode_sparse_tq4 = make_pso("attn_decode_sparse_tq4");
     impl->p_qsa_q_prep = make_pso("qsa_q_prep");
     impl->p_qsa_k_update = make_pso("qsa_k_update");
     impl->p_qsa_score = make_pso("qsa_score");
     impl->p_qsa_select = make_pso("qsa_select");
+    impl->p_qsa_select_list = make_pso("qsa_select_list");
     impl->p_moe_top8 = make_pso("moe_top8");
     impl->p_moe_reduce = make_pso("moe_reduce");
     impl->p_ple_gate = make_pso("ple_gate");
@@ -2190,8 +2674,10 @@ bool MetalOps::init(const std::vector<ShardView>& shards, std::string* error) {
         !impl->p_gdn_conv || !impl->p_gdn_norm_qk || !impl->p_gdn_gates || !impl->p_gdn_step ||
         !impl->p_gdn_out_norm || !impl->p_attn_q_prep || !impl->p_attn_k_prep ||
         !impl->p_attn_decode || !impl->p_attn_decode_masked || !impl->p_attn_k_prep_tq4 ||
-        !impl->p_attn_decode_tq4 || !impl->p_attn_decode_masked_tq4 || !impl->p_qsa_q_prep ||
+        !impl->p_attn_decode_tq4 || !impl->p_attn_decode_masked_tq4 ||
+        !impl->p_attn_decode_sparse || !impl->p_attn_decode_sparse_tq4 || !impl->p_qsa_q_prep ||
         !impl->p_qsa_k_update || !impl->p_qsa_score || !impl->p_qsa_select ||
+        !impl->p_qsa_select_list ||
         !impl->p_moe_top8 || !impl->p_moe_reduce || !impl->p_ple_gate ||
         !impl->p_ple_apply_conv) {
       if (error) *error = "failed to create compute pipelines";
@@ -2403,7 +2889,7 @@ bool MetalOps::enc_affine_batch(int w_shard, uint64_t w_off, int s_shard, uint64
                                 int T) {
   REQUIRE_BATCH(I);
   if (T < 1) return true;
-  if (T > 4) return false;
+  if (T > 8) return false;
   const int si = spec_index(bits, group);
   if (si < 0) {
     for (int t = 0; t < T; ++t)
@@ -2437,17 +2923,31 @@ bool MetalOps::enc_affine_batch(int w_shard, uint64_t w_off, int s_shard, uint64
   [I->enc setBuffer:(id<MTLBuffer>)I->shard_buffers[w_shard] offset:0 atIndex:0];
   [I->enc setBuffer:(id<MTLBuffer>)I->shard_buffers[s_shard] offset:0 atIndex:1];
   [I->enc setBuffer:(id<MTLBuffer>)I->shard_buffers[b_shard] offset:0 atIndex:2];
-  for (int t = 0; t < 4; ++t) {
-    void* xb = x[t < T ? t : 0];
-    [I->enc setBuffer:(__bridge id<MTLBuffer>)xb offset:0 atIndex:3 + t];
+  if (T <= 4) {
+    for (int t = 0; t < 4; ++t) {
+      void* xb = x[t < T ? t : 0];
+      [I->enc setBuffer:(__bridge id<MTLBuffer>)xb offset:0 atIndex:3 + t];
+    }
+    for (int t = 0; t < 4; ++t) {
+      void* yb = y[t < T ? t : 0];
+      [I->enc setBuffer:(__bridge id<MTLBuffer>)yb offset:0 atIndex:7 + t];
+    }
+    [I->enc setBytes:&P length:sizeof(P) atIndex:11];
+    [I->enc setBytes:&nt length:sizeof(nt) atIndex:12];
+    [I->enc setComputePipelineState:T <= 2 ? I->p_affine_batch2_spec[si] : I->p_affine_batch4_spec[si]];
+  } else {
+    for (int t = 0; t < 8; ++t) {
+      void* xb = x[t < T ? t : 0];
+      [I->enc setBuffer:(__bridge id<MTLBuffer>)xb offset:0 atIndex:3 + t];
+    }
+    for (int t = 0; t < 8; ++t) {
+      void* yb = y[t < T ? t : 0];
+      [I->enc setBuffer:(__bridge id<MTLBuffer>)yb offset:0 atIndex:11 + t];
+    }
+    [I->enc setBytes:&P length:sizeof(P) atIndex:19];
+    [I->enc setBytes:&nt length:sizeof(nt) atIndex:20];
+    [I->enc setComputePipelineState:I->p_affine_batch8_spec[si]];
   }
-  for (int t = 0; t < 4; ++t) {
-    void* yb = y[t < T ? t : 0];
-    [I->enc setBuffer:(__bridge id<MTLBuffer>)yb offset:0 atIndex:7 + t];
-  }
-  [I->enc setBytes:&P length:sizeof(P) atIndex:11];
-  [I->enc setBytes:&nt length:sizeof(nt) atIndex:12];
-  [I->enc setComputePipelineState:T <= 2 ? I->p_affine_batch2_spec[si] : I->p_affine_batch4_spec[si]];
   [I->enc dispatchThreadgroups:MTLSizeMake((NSUInteger)((rows + 3) / 4), 1, 1)
           threadsPerThreadgroup:MTLSizeMake(128, 1, 1)];
   return true;
@@ -2457,7 +2957,7 @@ bool MetalOps::enc_bf16_batch(int w_shard, uint64_t w_off, int rows, int in_dim,
                               void* const* x, void* const* y, int T) {
   REQUIRE_BATCH(I);
   if (T < 1) return true;
-  if (T > 4) return false;
+  if (T > 8) return false;
   if (w_shard < 0 || w_shard >= (int)I->shard_buffers.size()) return false;
   Bf16Params P{};
   P.w_word = w_off / 4;
@@ -2467,17 +2967,31 @@ bool MetalOps::enc_bf16_batch(int w_shard, uint64_t w_off, int rows, int in_dim,
   P.in_dim = in_dim;
   int32_t nt = T;
   [I->enc setBuffer:(id<MTLBuffer>)I->shard_buffers[w_shard] offset:0 atIndex:0];
-  for (int t = 0; t < 4; ++t) {
-    void* xb = x[t < T ? t : 0];
-    [I->enc setBuffer:(__bridge id<MTLBuffer>)xb offset:0 atIndex:1 + t];
+  if (T <= 4) {
+    for (int t = 0; t < 4; ++t) {
+      void* xb = x[t < T ? t : 0];
+      [I->enc setBuffer:(__bridge id<MTLBuffer>)xb offset:0 atIndex:1 + t];
+    }
+    for (int t = 0; t < 4; ++t) {
+      void* yb = y[t < T ? t : 0];
+      [I->enc setBuffer:(__bridge id<MTLBuffer>)yb offset:0 atIndex:5 + t];
+    }
+    [I->enc setBytes:&P length:sizeof(P) atIndex:9];
+    [I->enc setBytes:&nt length:sizeof(nt) atIndex:10];
+    [I->enc setComputePipelineState:I->p_bf16_batch];
+  } else {
+    for (int t = 0; t < 8; ++t) {
+      void* xb = x[t < T ? t : 0];
+      [I->enc setBuffer:(__bridge id<MTLBuffer>)xb offset:0 atIndex:1 + t];
+    }
+    for (int t = 0; t < 8; ++t) {
+      void* yb = y[t < T ? t : 0];
+      [I->enc setBuffer:(__bridge id<MTLBuffer>)yb offset:0 atIndex:9 + t];
+    }
+    [I->enc setBytes:&P length:sizeof(P) atIndex:17];
+    [I->enc setBytes:&nt length:sizeof(nt) atIndex:18];
+    [I->enc setComputePipelineState:I->p_bf16_batch8];
   }
-  for (int t = 0; t < 4; ++t) {
-    void* yb = y[t < T ? t : 0];
-    [I->enc setBuffer:(__bridge id<MTLBuffer>)yb offset:0 atIndex:5 + t];
-  }
-  [I->enc setBytes:&P length:sizeof(P) atIndex:9];
-  [I->enc setBytes:&nt length:sizeof(nt) atIndex:10];
-  [I->enc setComputePipelineState:I->p_bf16_batch];
   [I->enc dispatchThreadgroups:MTLSizeMake((NSUInteger)((rows + 3) / 4), 1, 1)
           threadsPerThreadgroup:MTLSizeMake(128, 1, 1)];
   return true;
@@ -2857,6 +3371,7 @@ bool MetalOps::enc_qsa_k_update(void* qk, void* ring, void* knorm_w, void* block
 bool MetalOps::enc_qsa_score(void* q, void* blocks, void* scores, int n_heads, int hd, int n_blocks,
                             float scale) {
   REQUIRE_BATCH(I);
+  if (n_blocks <= 0) return true;
   int32_t prm[3] = {n_heads, hd, n_blocks};
   float fprm[1] = {scale};
   [I->enc setBuffer:(__bridge id<MTLBuffer>)q offset:0 atIndex:0];
@@ -2865,7 +3380,7 @@ bool MetalOps::enc_qsa_score(void* q, void* blocks, void* scores, int n_heads, i
   [I->enc setBytes:prm length:sizeof(prm) atIndex:3];
   [I->enc setBytes:fprm length:sizeof(fprm) atIndex:4];
   [I->enc setComputePipelineState:I->p_qsa_score];
-  [I->enc dispatchThreadgroups:MTLSizeMake((NSUInteger)n_blocks, 1, 1)
+  [I->enc dispatchThreadgroups:MTLSizeMake((NSUInteger)((n_blocks + 3) / 4), 1, 1)
           threadsPerThreadgroup:MTLSizeMake(128, 1, 1)];
   return true;
 }
@@ -2878,6 +3393,69 @@ bool MetalOps::enc_qsa_select(void* scores, void* mask, int n_blocks, int k, int
   [I->enc setBytes:prm length:sizeof(prm) atIndex:2];
   [I->enc setComputePipelineState:I->p_qsa_select];
   [I->enc dispatchThreadgroups:MTLSizeMake(1, 1, 1)
+          threadsPerThreadgroup:MTLSizeMake(128, 1, 1)];
+  return true;
+}
+
+bool MetalOps::enc_qsa_select_list(void* scores, void* out_idx, void* out_cnt, int n_blocks, int k,
+                                   int pos) {
+  REQUIRE_BATCH(I);
+  int32_t prm[3] = {n_blocks, k, pos};
+  [I->enc setBuffer:(__bridge id<MTLBuffer>)scores offset:0 atIndex:0];
+  [I->enc setBuffer:(__bridge id<MTLBuffer>)out_idx offset:0 atIndex:1];
+  [I->enc setBuffer:(__bridge id<MTLBuffer>)out_cnt offset:0 atIndex:2];
+  [I->enc setBytes:prm length:sizeof(prm) atIndex:3];
+  if (!I->p_qsa_select_list) return false;
+  [I->enc setComputePipelineState:I->p_qsa_select_list];
+  [I->enc dispatchThreadgroups:MTLSizeMake(1, 1, 1)
+          threadsPerThreadgroup:MTLSizeMake(128, 1, 1)];
+  return true;
+}
+
+bool MetalOps::enc_attn_decode_sparse(void* q, void* gate, void* kcache, void* vcache, int n_heads,
+                                      int n_kv, int head_dim, float scale, void* scratch,
+                                      int scratch_stride, void* out, void* idx_list,
+                                      void* idx_cnt) {
+  REQUIRE_BATCH(I);
+  int32_t prm[4] = {n_heads, n_kv, head_dim, scratch_stride};
+  float fprm[1] = {scale};
+  [I->enc setBuffer:(__bridge id<MTLBuffer>)q offset:0 atIndex:0];
+  [I->enc setBuffer:(__bridge id<MTLBuffer>)gate offset:0 atIndex:1];
+  [I->enc setBuffer:(__bridge id<MTLBuffer>)kcache offset:0 atIndex:2];
+  [I->enc setBuffer:(__bridge id<MTLBuffer>)vcache offset:0 atIndex:3];
+  [I->enc setBuffer:(__bridge id<MTLBuffer>)scratch offset:0 atIndex:4];
+  [I->enc setBuffer:(__bridge id<MTLBuffer>)out offset:0 atIndex:5];
+  [I->enc setBuffer:(__bridge id<MTLBuffer>)idx_list offset:0 atIndex:6];
+  [I->enc setBuffer:(__bridge id<MTLBuffer>)idx_cnt offset:0 atIndex:7];
+  [I->enc setBytes:prm length:sizeof(prm) atIndex:8];
+  [I->enc setBytes:fprm length:sizeof(fprm) atIndex:9];
+  if (!I->p_attn_decode_sparse || n_heads <= 0) return false;
+  [I->enc setComputePipelineState:I->p_attn_decode_sparse];
+  [I->enc dispatchThreadgroups:MTLSizeMake((NSUInteger)n_heads, 1, 1)
+          threadsPerThreadgroup:MTLSizeMake(128, 1, 1)];
+  return true;
+}
+
+bool MetalOps::enc_attn_decode_sparse_tq4(void* q, void* gate, void* kcache, void* vcache,
+                                          int n_heads, int n_kv, int head_dim, float scale,
+                                          void* scratch, int scratch_stride, void* out,
+                                          void* idx_list, void* idx_cnt) {
+  REQUIRE_BATCH(I);
+  int32_t prm[4] = {n_heads, n_kv, head_dim, scratch_stride};
+  float fprm[1] = {scale};
+  [I->enc setBuffer:(__bridge id<MTLBuffer>)q offset:0 atIndex:0];
+  [I->enc setBuffer:(__bridge id<MTLBuffer>)gate offset:0 atIndex:1];
+  [I->enc setBuffer:(__bridge id<MTLBuffer>)kcache offset:0 atIndex:2];
+  [I->enc setBuffer:(__bridge id<MTLBuffer>)vcache offset:0 atIndex:3];
+  [I->enc setBuffer:(__bridge id<MTLBuffer>)scratch offset:0 atIndex:4];
+  [I->enc setBuffer:(__bridge id<MTLBuffer>)out offset:0 atIndex:5];
+  [I->enc setBuffer:(__bridge id<MTLBuffer>)idx_list offset:0 atIndex:6];
+  [I->enc setBuffer:(__bridge id<MTLBuffer>)idx_cnt offset:0 atIndex:7];
+  [I->enc setBytes:prm length:sizeof(prm) atIndex:8];
+  [I->enc setBytes:fprm length:sizeof(fprm) atIndex:9];
+  if (!I->p_attn_decode_sparse_tq4 || n_heads <= 0) return false;
+  [I->enc setComputePipelineState:I->p_attn_decode_sparse_tq4];
+  [I->enc dispatchThreadgroups:MTLSizeMake((NSUInteger)n_heads, 1, 1)
           threadsPerThreadgroup:MTLSizeMake(128, 1, 1)];
   return true;
 }

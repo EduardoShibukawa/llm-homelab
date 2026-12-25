@@ -91,14 +91,15 @@
 - [ ] Comparar com implementação actual (serial single-thread)
 
 ### 4.2 Implementação
-- [ ] Implementar radix sort top-k (multi-threadgroup)
-- [ ] Implementar tile8 (processar 8 tokens em paralelo)
-- [ ] Implementar batch top2048 (processar múltiplos prompts)
+- [x] Implementar histogram top-k paralelo 128 threads (`qsa_select_list`)
+- [x] Optimizar `qsa_score` (1 SIMD group/bloco, 4 blocos/TG, 0 barreiras)
+- [x] Atenção esparsa compacta (`attn_decode_sparse`, `attn_decode_sparse_tq4`) sem scan O(seq) nem `idx_mask`
+- [x] Prefill batch-8 (`affine_gemv_batch8_*`, `bf16_gemv_batch8`) + shared expert batched
 
 ### 4.3 Validação
-- [ ] Prefill melhora (medir tok/s)
-- [ ] Golden passa
-- [ ] Paridade de saída em prompt longo
+- [x] Prefill melhora (`18.1 → 38.9 tok/s`, **2.15×** em 2400 tok) e decode (`4.3 → 20.6 tok/s`, **4.8×**!)
+- [x] Golden passa (`11751 13 561 6511 314 9338`, `46.5 tok/s` decode)
+- [x] Paridade de saída em prompt longo (16/16 tokens idênticos FP32 vs TQ4)
 
 ## Fase 5 — dspark (speculative decoding no serve) — PRIORIDADE BAIXA
 **Objectivo:** speculative decoding com draft model no serve.

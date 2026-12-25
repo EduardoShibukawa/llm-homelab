@@ -628,7 +628,7 @@ int cmd_qwen4(int argc, char** argv) {
   auto t0 = std::chrono::steady_clock::now();
   if (use_metal) {
     while (pos < static_cast<int>(ids.size())) {
-      const int T = std::min(4, static_cast<int>(ids.size()) - pos);
+      const int T = std::min(8, static_cast<int>(ids.size()) - pos);
       std::vector<uint32_t> chunk(ids.begin() + pos, ids.begin() + pos + T);
       auto res = eng.forward_tokens(chunk, pos, false);
       if (res[T - 1].empty()) {
@@ -977,8 +977,38 @@ void run_self_test() {
       CHECK(dense_cos > 0.995);
       CHECK(masked_cos > 0.995);
 
+      // QSA histogram top-k + compact sparse attention parity (f32 vs tq4-h32).
+      const int n_blocks = seq / 4;
+      const int k_sel = 8;
+      std::vector<float> scores(n_blocks);
+      for (int b = 0; b < n_blocks; ++b) scores[b] = next_f() * 5.0f;
+      void* b_scores = ops.new_buffer(n_blocks * sizeof(float));
+      void* b_idx = ops.new_buffer((k_sel * 4 + 16) * sizeof(int));
+      void* b_cnt = ops.new_buffer(16);
+      void* b_os_f32 = ops.new_buffer(n_heads * head_dim * sizeof(float));
+      void* b_os_tq4 = ops.new_buffer(n_heads * head_dim * sizeof(float));
+      ops.write_buffer(b_scores, scores.data(), 0, scores.size() * sizeof(float));
+      CHECK(ops.begin());
+      CHECK(ops.enc_qsa_select_list(b_scores, b_idx, b_cnt, n_blocks, k_sel, seq - 1));
+      CHECK(ops.enc_attn_decode_sparse(b_q, b_gate, b_k_f32, b_v_f32, n_heads, n_kv, head_dim,
+                                       attn_scale, b_sc, seq, b_os_f32, b_idx, b_cnt));
+      CHECK(ops.enc_attn_decode_sparse_tq4(b_q, b_gate, b_k_tq4, b_v_tq4, n_heads, n_kv, head_dim,
+                                           attn_scale, b_sc, seq, b_os_tq4, b_idx, b_cnt));
+      CHECK(ops.end());
+      int sel_cnt = 0;
+      ops.read_buffer(b_cnt, &sel_cnt, 0, sizeof(int));
+      std::vector<float> os_f32(n_heads * head_dim), os_tq4(n_heads * head_dim);
+      ops.read_buffer(b_os_f32, os_f32.data(), 0, os_f32.size() * sizeof(float));
+      ops.read_buffer(b_os_tq4, os_tq4.data(), 0, os_tq4.size() * sizeof(float));
+      const double sparse_cos = cos_sim(os_f32, os_tq4);
+      std::printf("qsa sparse parity: selected=%d/%d sparse_cos=%.6f\n", sel_cnt, k_sel * 4,
+                  sparse_cos);
+      CHECK(sel_cnt == k_sel * 4);
+      CHECK(sparse_cos > 0.995);
+
       for (void* b : {b_qg, b_qnorm, b_knorm, b_q, b_gate, b_kraw, b_vraw, b_mask, b_sc,
-                      b_k_f32, b_v_f32, b_k_tq4, b_v_tq4, b_o_f32, b_o_tq4, b_om_f32, b_om_tq4}) {
+                      b_k_f32, b_v_f32, b_k_tq4, b_v_tq4, b_o_f32, b_o_tq4, b_om_f32, b_om_tq4,
+                      b_scores, b_idx, b_cnt, b_os_f32, b_os_tq4}) {
         ops.free_buffer(b);
       }
     } else {

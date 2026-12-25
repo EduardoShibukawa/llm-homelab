@@ -371,3 +371,22 @@ Limitações conhecidas:
     tq4 (`prefill=18.1 tok/s`, `decode=4.2→4.3 tok/s`).
   - Smoke `serve --ctx-size 8192 --batch-slots 4 --kv-quant tq4`: `kv_mib=255.0`,
     `/health` OK, `/v1/chat/completions` responde `"The capital of France is **Paris**."`.
+
+## Iteração 19 — QSA histogram top-k, atenção esparsa compacta e batch-8 (Phase 4)
+
+- Substituído `qsa_select` (bubble sort serial 1-thread) por `qsa_select_list`
+  (histograma paralelo 128 threads em 256 bins emitindo lista compacta `idx_list`).
+- Optimizado `qsa_score` para 1 SIMD group/bloco (4 blocos/TG, 0 barreiras, `kb`
+  pré-carregado em registos para `hd=128`).
+- Adicionados `attn_decode_sparse` e `attn_decode_sparse_tq4` (iteram só sobre
+  `m <= 2051` tokens seleccionados, independentemente de `ctx`).
+- Removidos buffers `idx_mask` de tamanho `ctx`; `attn_scratch` reduzido para
+  `n_heads * (idx_budget + 16)` (~132 KiB) em modo QSA.
+- Adicionados `affine_gemv_batch8_*` + `bf16_gemv_batch8` (T até 8) e shared
+  expert batched em `forward_batch_impl`; prefill chunk 4 → 8 em CLI e `serve`.
+- Verificação (M3 Max, `lockf /tmp/gpu.lock`, 0 warnings):
+  - Self-test: `selected=32/32 sparse_cos=0.995726`, `--self-test: OK`.
+  - Golden TQ4: `11751 13 561 6511 314 9338`, `decode=46.5 tok/s`.
+  - Prompt ~2400 tok (QSA):
+    - TQ4: prefill `18.1 → 38.9 tok/s` (**2.15×**), decode `4.3 → 20.6 tok/s` (**4.8×**), 16/16 idêntico.
+    - FP32: prefill `18.1 → 37.7 tok/s`, decode `4.2 → 18.6 tok/s`, 16/16 idêntico.
