@@ -1158,6 +1158,37 @@ impl KvCacheGpu {
         Ok(out)
     }
 
+    /// Snapshot the last `tail_len` tokens (`keys || values`) as raw BF16 bytes
+    /// without mutating the live cache.
+    pub fn snapshot_kv_tail_bytes(&self, tail_len: usize) -> Result<Vec<u8>> {
+        ensure!(
+            tail_len <= self.len && tail_len <= self.cap(),
+            "KvCacheGpu::snapshot_kv_tail_bytes: {tail_len} > len {} (cap {})",
+            self.len,
+            self.cap()
+        );
+        let start_tok = self.len - tail_len;
+        let row_bytes = self.kv_heads() * self.head_dim() * std::mem::size_of::<u16>();
+        let byte_off = start_tok * row_bytes;
+        let half_bytes = tail_len * row_bytes;
+        let mut out = vec![0u8; half_bytes * 2];
+        if half_bytes > 0 {
+            let k_ptr = self.keys.buffer.contents().as_ptr() as *const u8;
+            let v_ptr = self.values.buffer.contents().as_ptr() as *const u8;
+            // SAFETY: shared MTLBuffers hold `cap` rows of `row_bytes`;
+            // `start_tok + tail_len == self.len <= self.cap()`.
+            unsafe {
+                std::ptr::copy_nonoverlapping(k_ptr.add(self.keys.offset + byte_off), out.as_mut_ptr(), half_bytes);
+                std::ptr::copy_nonoverlapping(
+                    v_ptr.add(self.values.offset + byte_off),
+                    out.as_mut_ptr().add(half_bytes),
+                    half_bytes,
+                );
+            }
+        }
+        Ok(out)
+    }
+
     /// Restore a raw BF16 byte snapshot (`keys || values`) for `len` tokens.
     pub fn restore_kv_bytes(&mut self, len: usize, bytes: &[u8]) -> Result<()> {
         ensure!(
@@ -1959,6 +1990,40 @@ pub fn pipeline_cache(ctx: &MetalContext) -> Result<PipelineCache> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn kv_cache_snapshot_tail_bytes_roundtrips_with_restore() {
+        let ctx = MetalContext::new().expect("MetalContext");
+        let kv_heads = 2usize;
+        let head_dim = 4usize;
+        let mut src = KvCacheGpu::new(&ctx, kv_heads, head_dim, 8).expect("src");
+        let row_elems = kv_heads * head_dim;
+        let total = 5usize;
+        let mut k_bytes = Vec::with_capacity(total * row_elems * 2);
+        let mut v_bytes = Vec::with_capacity(total * row_elems * 2);
+        for t in 0..total {
+            for i in 0..row_elems {
+                k_bytes.extend_from_slice(&((100 + t * 10 + i) as u16).to_le_bytes());
+                v_bytes.extend_from_slice(&((500 + t * 10 + i) as u16).to_le_bytes());
+            }
+        }
+        // SAFETY: test owns `src` exclusively and writes within its `cap=8` shared buffers.
+        unsafe {
+            std::ptr::copy_nonoverlapping(k_bytes.as_ptr(), src.keys.buffer.contents().as_ptr() as *mut u8, k_bytes.len());
+            std::ptr::copy_nonoverlapping(v_bytes.as_ptr(), src.values.buffer.contents().as_ptr() as *mut u8, v_bytes.len());
+        }
+        src.set_len(total).expect("set_len");
+
+        let tail = src.snapshot_kv_tail_bytes(2).expect("tail");
+        let mut dst = KvCacheGpu::new(&ctx, kv_heads, head_dim, 8).expect("dst");
+        dst.restore_kv_bytes(2, &tail).expect("restore");
+        assert_eq!(dst.len(), 2);
+        let full_dst = dst.snapshot_kv_bytes(2).expect("full_dst");
+        assert_eq!(full_dst, tail);
+        let start = 3 * row_elems * 2;
+        assert_eq!(&tail[..2 * row_elems * 2], &k_bytes[start..]);
+        assert_eq!(&tail[2 * row_elems * 2..], &v_bytes[start..]);
+    }
 
     #[test]
     fn kernel_source_has_every_kernel() {

@@ -2949,6 +2949,533 @@
           "drain_committed_mtp_accept_rate": 0.918
         }
       }
+    },
+    "exp6a_slotkv_r8": {
+      "boot_s": 2.05,
+      "idle_rss_mb": 358.4,
+      "peak_rss_mb": 9429.5,
+      "swap_before": "total = 3072.00M  used = 1762.44M  free = 1309.56M  (encrypted)",
+      "swap_after": "total = 3072.00M  used = 2615.31M  free = 456.69M  (encrypted)",
+      "swap_delta_mb": 852.87,
+      "wave1": {
+        "wall_s": 186.448,
+        "ok_workers": 4,
+        "total_workers": 4,
+        "total_prompt_tokens": 38040,
+        "total_cached_tokens": 28032,
+        "cache_hit_pct": 73.7,
+        "total_completion_tokens": 20988,
+        "agg_gen_tok_s": 112.57,
+        "workers": [
+          {
+            "worker": "W1_engine",
+            "ok": true,
+            "status": 200,
+            "wall_s": 180.457,
+            "prompt_tokens": 9473,
+            "cached_tokens": 9344,
+            "completion_tokens": 6500,
+            "finish_reason": "length",
+            "timings": {
+              "cached_tokens": 9344,
+              "prompt_ms": 267.92,
+              "predicted_ms": 127817.51,
+              "prompt_per_second": 481.48,
+              "predicted_per_second": 50.85
+            },
+            "parsed_files": [],
+            "error": ""
+          },
+          {
+            "worker": "W2_renderer",
+            "ok": true,
+            "status": 200,
+            "wall_s": 51.982,
+            "prompt_tokens": 9520,
+            "cached_tokens": 0,
+            "completion_tokens": 5969,
+            "finish_reason": "stop",
+            "timings": {
+              "cached_tokens": 0,
+              "prompt_ms": 8484.21,
+              "predicted_ms": 43488.33,
+              "prompt_per_second": 1122.08,
+              "predicted_per_second": 137.26
+            },
+            "parsed_files": [
+              "src/game/renderer.ts"
+            ],
+            "error": ""
+          },
+          {
+            "worker": "W3_audio",
+            "ok": true,
+            "status": 200,
+            "wall_s": 96.455,
+            "prompt_tokens": 9505,
+            "cached_tokens": 9344,
+            "completion_tokens": 2019,
+            "finish_reason": "stop",
+            "timings": {
+              "cached_tokens": 9344,
+              "prompt_ms": 305.9,
+              "predicted_ms": 44126.24,
+              "prompt_per_second": 526.32,
+              "predicted_per_second": 45.76
+            },
+            "parsed_files": [
+              "src/game/audio.ts"
+            ],
+            "error": ""
+          },
+          {
+            "worker": "W4_ui",
+            "ok": true,
+            "status": 200,
+            "wall_s": 186.067,
+            "prompt_tokens": 9542,
+            "cached_tokens": 9344,
+            "completion_tokens": 6500,
+            "finish_reason": "length",
+            "timings": {
+              "cached_tokens": 9344,
+              "prompt_ms": 359.33,
+              "predicted_ms": 133022.86,
+              "prompt_per_second": 551.03,
+              "predicted_per_second": 48.86
+            },
+            "parsed_files": [
+              "src/components/Hud.tsx",
+              "src/components/UpgradeModal.tsx"
+            ],
+            "error": ""
+          }
+        ]
+      },
+      "wave2": {
+        "wall_s": 140.24,
+        "ok_workers": 4,
+        "total_workers": 4,
+        "total_prompt_tokens": 81188,
+        "total_cached_tokens": 69824,
+        "cache_hit_pct": 86.0,
+        "total_completion_tokens": 9960,
+        "agg_gen_tok_s": 71.02,
+        "workers": [
+          {
+            "worker": "W5_engine_tests",
+            "ok": true,
+            "status": 200,
+            "wall_s": 139.82,
+            "prompt_tokens": 20310,
+            "cached_tokens": 20160,
+            "completion_tokens": 6500,
+            "finish_reason": "length",
+            "timings": {
+              "cached_tokens": 20160,
+              "prompt_ms": 350.31,
+              "predicted_ms": 121547.45,
+              "prompt_per_second": 428.2,
+              "predicted_per_second": 53.48
+            },
+            "parsed_files": [],
+            "error": ""
+          },
+          {
+            "worker": "W6_achievements",
+            "ok": true,
+            "status": 200,
+            "wall_s": 93.435,
+            "prompt_tokens": 20286,
+            "cached_tokens": 9344,
+            "completion_tokens": 2047,
+            "finish_reason": "stop",
+            "timings": {
+              "cached_tokens": 9344,
+              "prompt_ms": 17198.83,
+              "predicted_ms": 76114.84,
+              "prompt_per_second": 636.21,
+              "predicted_per_second": 26.89
+            },
+            "parsed_files": [
+              "src/game/achievements.ts",
+              "src/game/achievements.test.ts"
+            ],
+            "error": ""
+          },
+          {
+            "worker": "W7_review_patch",
+            "ok": true,
+            "status": 200,
+            "wall_s": 43.104,
+            "prompt_tokens": 20316,
+            "cached_tokens": 20160,
+            "completion_tokens": 383,
+            "finish_reason": "stop",
+            "timings": {
+              "cached_tokens": 20160,
+              "prompt_ms": 370.45,
+              "predicted_ms": 25303.41,
+              "prompt_per_second": 421.11,
+              "predicted_per_second": 15.14
+            },
+            "parsed_files": [],
+            "error": ""
+          },
+          {
+            "worker": "W8_readme",
+            "ok": true,
+            "status": 200,
+            "wall_s": 76.431,
+            "prompt_tokens": 20276,
+            "cached_tokens": 20160,
+            "completion_tokens": 1030,
+            "finish_reason": "stop",
+            "timings": {
+              "cached_tokens": 20160,
+              "prompt_ms": 2342.99,
+              "predicted_ms": 55775.99,
+              "prompt_per_second": 49.51,
+              "predicted_per_second": 18.47
+            },
+            "parsed_files": [
+              "README.md"
+            ],
+            "error": ""
+          }
+        ]
+      },
+      "total_wave_wall_s": 326.688,
+      "total_completion_tokens": 30948,
+      "overall_gen_tok_s": 94.73,
+      "verify": {
+        "zero_shot": {
+          "tsc_rc": 2,
+          "tsc_error_count": 2,
+          "tsc_errors_sample": [
+            "src/game/renderer.ts(28,10): error TS6133: 'drawGlowCircle' is declared but its value is never read.",
+            "src/main.tsx(4,17): error TS2307: Cannot find module './App' or its corresponding type declarations."
+          ],
+          "build_rc": 1,
+          "vitest_rc": 0,
+          "vitest": {
+            "passed": 11,
+            "failed": 0,
+            "summary": "Tests  11 passed"
+          }
+        },
+        "w7_patch_applied": false,
+        "w7_patch_files": [],
+        "dist_bytes": 0,
+        "final_tsc_rc": 2,
+        "final_build_rc": 1,
+        "final_vitest": {
+          "passed": 11,
+          "failed": 0,
+          "summary": "Tests  11 passed"
+        },
+        "screenshot": {
+          "ok": false,
+          "error": "build failed"
+        }
+      },
+      "batch_spec_prof": {
+        "wave1": {
+          "steps": 4769,
+          "emitted": 14474,
+          "drafted": 11471,
+          "accepted": 9705,
+          "accept_rate": 0.846,
+          "tok_per_step": 3.035,
+          "rollbacks": 1766,
+          "draft_ms": 14594.8,
+          "verify_ms": 112769.0,
+          "solo_mtp_tok_s": 137.28,
+          "drain_mtp_tok_s": 107.28
+        },
+        "wave2": {
+          "steps": 2260,
+          "emitted": 5448,
+          "drafted": 3692,
+          "accepted": 3188,
+          "accept_rate": 0.863,
+          "tok_per_step": 2.411,
+          "rollbacks": 504,
+          "draft_ms": 6310.9,
+          "verify_ms": 66447.2,
+          "drain_mtp_tok_s": 98.88
+        }
+      }
+    },
+    "exp6b_slotkv_r8_coal50": {
+      "boot_s": 2.05,
+      "idle_rss_mb": 356.7,
+      "peak_rss_mb": 10227.8,
+      "swap_before": "total = 3072.00M  used = 2575.25M  free = 496.75M  (encrypted)",
+      "swap_after": "total = 3072.00M  used = 2542.88M  free = 529.12M  (encrypted)",
+      "swap_delta_mb": -32.37,
+      "wave1": {
+        "wall_s": 222.245,
+        "ok_workers": 4,
+        "total_workers": 4,
+        "total_prompt_tokens": 38040,
+        "total_cached_tokens": 28032,
+        "cache_hit_pct": 73.7,
+        "total_completion_tokens": 20812,
+        "agg_gen_tok_s": 93.64,
+        "workers": [
+          {
+            "worker": "W1_engine",
+            "ok": true,
+            "status": 200,
+            "wall_s": 208.051,
+            "prompt_tokens": 9473,
+            "cached_tokens": 0,
+            "completion_tokens": 6500,
+            "finish_reason": "length",
+            "timings": {
+              "cached_tokens": 0,
+              "prompt_ms": 11488.94,
+              "predicted_ms": 196507.75,
+              "prompt_per_second": 824.53,
+              "predicted_per_second": 33.08
+            },
+            "parsed_files": [],
+            "error": ""
+          },
+          {
+            "worker": "W2_renderer",
+            "ok": true,
+            "status": 200,
+            "wall_s": 188.501,
+            "prompt_tokens": 9520,
+            "cached_tokens": 9344,
+            "completion_tokens": 5793,
+            "finish_reason": "stop",
+            "timings": {
+              "cached_tokens": 9344,
+              "prompt_ms": 343.43,
+              "predicted_ms": 176210.5,
+              "prompt_per_second": 512.47,
+              "predicted_per_second": 32.88
+            },
+            "parsed_files": [
+              "src/game/renderer.ts"
+            ],
+            "error": ""
+          },
+          {
+            "worker": "W3_audio",
+            "ok": true,
+            "status": 200,
+            "wall_s": 83.258,
+            "prompt_tokens": 9505,
+            "cached_tokens": 9344,
+            "completion_tokens": 2019,
+            "finish_reason": "stop",
+            "timings": {
+              "cached_tokens": 9344,
+              "prompt_ms": 325.41,
+              "predicted_ms": 71353.12,
+              "prompt_per_second": 494.75,
+              "predicted_per_second": 28.3
+            },
+            "parsed_files": [
+              "src/game/audio.ts"
+            ],
+            "error": ""
+          },
+          {
+            "worker": "W4_ui",
+            "ok": true,
+            "status": 200,
+            "wall_s": 222.194,
+            "prompt_tokens": 9542,
+            "cached_tokens": 9344,
+            "completion_tokens": 6500,
+            "finish_reason": "length",
+            "timings": {
+              "cached_tokens": 9344,
+              "prompt_ms": 393.77,
+              "predicted_ms": 209470.37,
+              "prompt_per_second": 502.83,
+              "predicted_per_second": 31.03
+            },
+            "parsed_files": [
+              "src/components/Hud.tsx",
+              "src/components/UpgradeModal.tsx"
+            ],
+            "error": ""
+          }
+        ]
+      },
+      "wave2": {
+        "wall_s": 156.841,
+        "ok_workers": 4,
+        "total_workers": 4,
+        "total_prompt_tokens": 80484,
+        "total_cached_tokens": 69248,
+        "cache_hit_pct": 86.0,
+        "total_completion_tokens": 8517,
+        "agg_gen_tok_s": 54.3,
+        "workers": [
+          {
+            "worker": "W5_engine_tests",
+            "ok": true,
+            "status": 200,
+            "wall_s": 156.654,
+            "prompt_tokens": 20134,
+            "cached_tokens": 9344,
+            "completion_tokens": 5465,
+            "finish_reason": "stop",
+            "timings": {
+              "cached_tokens": 9344,
+              "prompt_ms": 18171.33,
+              "predicted_ms": 138275.81,
+              "prompt_per_second": 593.79,
+              "predicted_per_second": 39.52
+            },
+            "parsed_files": [
+              "src/game/engine.test.ts"
+            ],
+            "error": ""
+          },
+          {
+            "worker": "W6_achievements",
+            "ok": true,
+            "status": 200,
+            "wall_s": 113.689,
+            "prompt_tokens": 20110,
+            "cached_tokens": 19968,
+            "completion_tokens": 2115,
+            "finish_reason": "stop",
+            "timings": {
+              "cached_tokens": 19968,
+              "prompt_ms": 409.37,
+              "predicted_ms": 93783.48,
+              "prompt_per_second": 346.87,
+              "predicted_per_second": 22.55
+            },
+            "parsed_files": [
+              "src/game/achievements.ts",
+              "src/game/achievements.test.ts"
+            ],
+            "error": ""
+          },
+          {
+            "worker": "W7_review_patch",
+            "ok": true,
+            "status": 200,
+            "wall_s": 20.846,
+            "prompt_tokens": 20140,
+            "cached_tokens": 19968,
+            "completion_tokens": 5,
+            "finish_reason": "stop",
+            "timings": {
+              "cached_tokens": 19968,
+              "prompt_ms": 444.4,
+              "predicted_ms": 1905.48,
+              "prompt_per_second": 387.04,
+              "predicted_per_second": 2.62
+            },
+            "parsed_files": [],
+            "error": ""
+          },
+          {
+            "worker": "W8_readme",
+            "ok": true,
+            "status": 200,
+            "wall_s": 66.12,
+            "prompt_tokens": 20100,
+            "cached_tokens": 19968,
+            "completion_tokens": 932,
+            "finish_reason": "stop",
+            "timings": {
+              "cached_tokens": 19968,
+              "prompt_ms": 367.42,
+              "predicted_ms": 46703.78,
+              "prompt_per_second": 359.26,
+              "predicted_per_second": 19.96
+            },
+            "parsed_files": [
+              "README.md"
+            ],
+            "error": ""
+          }
+        ]
+      },
+      "total_wave_wall_s": 379.086,
+      "total_completion_tokens": 29329,
+      "overall_gen_tok_s": 77.37,
+      "verify": {
+        "zero_shot": {
+          "tsc_rc": 2,
+          "tsc_error_count": 21,
+          "tsc_errors_sample": [
+            "src/game/engine.test.ts(306,100): error TS2307: Cannot find module '../game/engine' or its corresponding type declarations.",
+            "src/game/engine.test.ts(352,57): error TS2580: Cannot find name 'require'. Do you need to install type definitions for node? Try `npm i --save-dev @types/node`.",
+            "src/game/engine.test.ts(352,100): error TS2307: Cannot find module '../game/engine' or its corresponding type declarations.",
+            "src/game/engine.test.ts(401,57): error TS2580: Cannot find name 'require'. Do you need to install type definitions for node? Try `npm i --save-dev @types/node`.",
+            "src/game/engine.test.ts(401,100): error TS2307: Cannot find module '../game/engine' or its corresponding type declarations.",
+            "src/game/engine.test.ts(451,35): error TS2580: Cannot find name 'require'. Do you need to install type definitions for node? Try `npm i --save-dev @types/node`.",
+            "src/game/engine.test.ts(451,78): error TS2307: Cannot find module '../game/engine' or its corresponding type declarations.",
+            "src/game/engine.test.ts(461,35): error TS2580: Cannot find name 'require'. Do you need to install type definitions for node? Try `npm i --save-dev @types/node`.",
+            "src/game/engine.test.ts(461,78): error TS2307: Cannot find module '../game/engine' or its corresponding type declarations.",
+            "src/game/engine.test.ts(467,35): error TS2580: Cannot find name 'require'. Do you need to install type definitions for node? Try `npm i --save-dev @types/node`."
+          ],
+          "build_rc": 1,
+          "vitest_rc": 1,
+          "vitest": {
+            "passed": 11,
+            "failed": 0,
+            "summary": "Tests  11 passed"
+          }
+        },
+        "w7_patch_applied": false,
+        "w7_patch_files": [],
+        "dist_bytes": 0,
+        "final_tsc_rc": 2,
+        "final_build_rc": 1,
+        "final_vitest": {
+          "passed": 11,
+          "failed": 0,
+          "summary": "Tests  11 passed"
+        },
+        "screenshot": {
+          "ok": false,
+          "error": "build failed"
+        }
+      },
+      "batch_spec_prof": {
+        "wave1": {
+          "steps": 8664,
+          "emitted": 19715,
+          "drafted": 12248,
+          "accepted": 11051,
+          "accept_rate": 0.902,
+          "tok_per_step": 2.276,
+          "rollbacks": 1197,
+          "wave_count": 2614,
+          "draft_ms": 19269.1,
+          "verify_ms": 175992.6,
+          "draft_ms_per_wave": 7.4,
+          "verify_ms_per_wave": 67.3,
+          "drain_mtp_tok_s": 80.66
+        },
+        "wave2": {
+          "steps": 1894,
+          "emitted": 5400,
+          "drafted": 4154,
+          "accepted": 3506,
+          "accept_rate": 0.844,
+          "tok_per_step": 2.851,
+          "rollbacks": 648,
+          "wave_count": 756,
+          "draft_ms": 8750.0,
+          "verify_ms": 85010.1,
+          "drain_mtp_tok_s": 73.82
+        }
+      }
     }
   },
   "quality_gate": {
@@ -2967,9 +3494,9 @@
     "v10_metal_smoke_non_ignored": "1 passed, 0 failed",
     "v15_spec_server_non_ignored": "5 passed, 0 failed",
     "gpu_batch_slots_non_ignored": "5 passed, 0 failed",
-    "gpu_batch_spec": "14 passed, 0 failed",
+    "gpu_batch_spec": "16 passed, 0 failed",
     "workspace_full_release_suite": {
-      "passed": 444,
+      "passed": 447,
       "failed": 0,
       "ignored": 132
     },
@@ -3001,5 +3528,26 @@
     "status": "ok",
     "passed": 5,
     "total": 5
+  },
+  "gpu_parity_slotkv_r8": {
+    "test": "spec_engine_batch_mtp_parity_e2e",
+    "exact_match": "4/4",
+    "baseline_agg_tok_s": 159.2,
+    "batch_mtp_agg_tok_s": 156.8,
+    "accept_rate": 0.921,
+    "tok_per_step": 1.921,
+    "rollbacks": 6,
+    "draft_ms_per_wave": 5.2,
+    "verify_ms_per_wave": 43.8
+  },
+  "quality_gate_batch_mtp_kv": {
+    "status": "ok",
+    "passed": 5,
+    "total": 5
+  },
+  "promoted_defaults": {
+    "LLMH_BATCH_MTP": "on (disable with 0/false/off)",
+    "LLMH_BATCH_SPEC_DEPTH": 3,
+    "LLMH_BATCH_MTP_MAX_ROWS": 8
   }
 }

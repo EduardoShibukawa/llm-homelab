@@ -813,12 +813,38 @@ impl FastMtp {
         self.pos_offset = 0;
     }
 
+    pub(super) fn pos_offset(&self) -> usize {
+        self.pos_offset
+    }
+
     /// Fixa a posição absoluta do índice 0 com o cache vazio (semeadura de
     /// uma janela que não começa no token 0).
     pub(super) fn set_pos_offset(&mut self, offset: usize) -> Result<()> {
         ensure!(self.cache.is_empty(), "FastMtp: pos_offset com cache não vazio");
         self.pos_offset = offset;
         Ok(())
+    }
+
+    /// Enforce a smaller sliding window (`max_rows`, `slack`) than the full
+    /// cache cap (used by per-slot batch MTP caches).
+    pub(super) fn shrink_window_to(
+        &mut self,
+        max_rows: usize,
+        slack: usize,
+        needed: usize,
+    ) -> Result<usize> {
+        let effective_max = max_rows.min(self.cache.cap());
+        let len = self.cache.len();
+        if len + needed <= effective_max {
+            return Ok(0);
+        }
+        let target = effective_max.saturating_sub(slack).min(effective_max.saturating_sub(needed));
+        let drop = len.saturating_sub(target);
+        if drop > 0 {
+            self.cache.shift_front(drop)?;
+            self.pos_offset += drop;
+        }
+        Ok(drop)
     }
 
     /// Maior janela que a semeadura do prefill mantém.

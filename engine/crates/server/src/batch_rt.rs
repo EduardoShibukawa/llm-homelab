@@ -322,8 +322,8 @@ pub(crate) fn batch_coalesce_ms() -> u64 {
 
 pub(crate) fn parse_batch_spec_depth(raw: Option<&str>) -> usize {
     match raw.map(str::trim) {
-        Some(s) if !s.is_empty() => s.parse::<usize>().map(|n| n.clamp(1, 4)).unwrap_or(2),
-        _ => 2,
+        Some(s) if !s.is_empty() => s.parse::<usize>().map(|n| n.clamp(1, 4)).unwrap_or(3),
+        _ => 3,
     }
 }
 

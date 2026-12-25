@@ -67,17 +67,60 @@ pub fn batch_spec_packed_enabled() -> bool {
     parse_batch_spec(std::env::var("LLMH_BATCH_SPEC_PACKED").ok().as_deref())
 }
 
-/// Parse the `LLMH_BATCH_MTP` toggle: same accepted values as
-/// [`parse_batch_spec`] (`1`, `true`, `on`, case-insensitive, trimmed). When
-/// enabled, `SpecMetalEngine::batch_step_spec_verify` drafts with the neural
-/// `FastMtp` head per slot and verifies through the zero-replay packed tape.
+/// Parse the `LLMH_BATCH_MTP` toggle (default ON after Exp 6A/6B: `326.69 s`,
+/// `-121.4 s` vs `mtplx 3.1.0`, `accept_rate=0.846-0.902`, `5/5` quality).
+/// Disable explicitly with `0`, `false`, or `off`.
 pub fn parse_batch_mtp(raw: Option<&str>) -> bool {
-    parse_batch_spec(raw)
+    !matches!(
+        raw.map(|s| s.trim().to_ascii_lowercase()).as_deref(),
+        Some("0") | Some("false") | Some("off")
+    )
 }
 
-/// Whether `LLMH_BATCH_MTP` enables batched neural MTP drafting. Default off.
+/// Whether `LLMH_BATCH_MTP` enables batched neural MTP drafting. Default on.
 pub fn batch_mtp_enabled() -> bool {
     parse_batch_mtp(std::env::var("LLMH_BATCH_MTP").ok().as_deref())
+}
+
+/// Parse `LLMH_BATCH_MTP_MAX_ROWS`: maximum total packed rows per batch MTP
+/// wave. Default `8` hits the AMX `k_verify_qmv_q8_sgm_m8` sweet spot and
+/// avoids splitting `dispatch_qmv_wide` (`rows > 8` reads weights twice).
+pub fn parse_batch_mtp_max_rows(raw: Option<&str>) -> usize {
+    match raw.map(str::trim) {
+        Some(s) if !s.is_empty() => s.parse::<usize>().map(|n| n.clamp(4, 16)).unwrap_or(8),
+        _ => 8,
+    }
+}
+
+pub fn batch_mtp_max_rows() -> usize {
+    parse_batch_mtp_max_rows(std::env::var("LLMH_BATCH_MTP_MAX_ROWS").ok().as_deref())
+}
+
+/// Distribute `max_rows - num_slots` draft rows round-robin across ready slots
+/// up to `max_depth` each so `sum(1 + ks[i]) <= max_rows`.
+pub fn allocate_mtp_draft_depths(
+    num_slots: usize,
+    has_hidden: &[bool],
+    max_depth: usize,
+    max_rows: usize,
+) -> Vec<usize> {
+    let mut ks = vec![0usize; num_slots];
+    if num_slots >= max_rows || max_depth == 0 {
+        return ks;
+    }
+    let mut rem = max_rows - num_slots;
+    for _ in 0..max_depth {
+        for i in 0..num_slots {
+            if rem == 0 {
+                return ks;
+            }
+            if has_hidden.get(i).copied().unwrap_or(false) && ks[i] < max_depth {
+                ks[i] += 1;
+                rem -= 1;
+            }
+        }
+    }
+    ks
 }
 
 /// Aggregate counters for the batched speculative loop.
@@ -404,13 +447,33 @@ mod tests {
 
     #[test]
     fn parse_batch_mtp_toggle() {
-        assert!(!parse_batch_mtp(None));
-        assert!(!parse_batch_mtp(Some("")));
+        assert!(parse_batch_mtp(None));
+        assert!(parse_batch_mtp(Some("")));
         assert!(!parse_batch_mtp(Some("0")));
+        assert!(!parse_batch_mtp(Some("false")));
         assert!(parse_batch_mtp(Some("1")));
         assert!(parse_batch_mtp(Some("true")));
         assert!(parse_batch_mtp(Some("on")));
         assert!(!parse_batch_mtp(Some(" OFF ")));
+    }
+
+    #[test]
+    fn parse_batch_mtp_max_rows_defaults_and_clamps() {
+        assert_eq!(parse_batch_mtp_max_rows(None), 8);
+        assert_eq!(parse_batch_mtp_max_rows(Some("")), 8);
+        assert_eq!(parse_batch_mtp_max_rows(Some("bad")), 8);
+        assert_eq!(parse_batch_mtp_max_rows(Some("2")), 4);
+        assert_eq!(parse_batch_mtp_max_rows(Some("12")), 12);
+        assert_eq!(parse_batch_mtp_max_rows(Some("99")), 16);
+    }
+
+    #[test]
+    fn allocate_mtp_draft_depths_hits_rows8_sweet_spot() {
+        assert_eq!(allocate_mtp_draft_depths(2, &[true, true], 3, 8), vec![3, 3]);
+        assert_eq!(allocate_mtp_draft_depths(3, &[true, true, true], 3, 8), vec![2, 2, 1]);
+        assert_eq!(allocate_mtp_draft_depths(4, &[true, true, true, true], 2, 8), vec![1, 1, 1, 1]);
+        assert_eq!(allocate_mtp_draft_depths(5, &[true; 5], 2, 8), vec![1, 1, 1, 0, 0]);
+        assert_eq!(allocate_mtp_draft_depths(4, &[true, false, true, true], 3, 8), vec![2, 0, 1, 1]);
     }
 
     #[test]

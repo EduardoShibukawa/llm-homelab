@@ -721,7 +721,7 @@ fn spec_engine_batch_mtp_parity_e2e() {
     while got_seqs.iter().any(|s| s.len() < target_len) && waves < 48 {
         waves += 1;
         let emitted = engine
-            .batch_step_spec_verify_mtp(&slots, &cur_toks, 2)
+            .batch_step_spec_verify_mtp(&slots, &cur_toks, 3)
             .expect("batch_step_spec_verify_mtp");
         for i in 0..4 {
             got_seqs[i].extend_from_slice(&emitted[i]);

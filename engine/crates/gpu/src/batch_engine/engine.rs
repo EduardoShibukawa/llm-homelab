@@ -806,14 +806,17 @@ impl BatchEngine {
             pool.restore_slot_scalars(slot, new_pos, new_hist)?;
         }
 
-        // Exact committed pre-mixer hidden for each slot's new pending token.
+        // All committed pre-mixer hiddens per slot: rows `0..=out.accepted`
+        // (`0..accepted` feed pending MTP KV history, `accepted` feeds next `draft0`).
         let hyper = self.ws.hyper.as_f32();
         let hiddens: Vec<Vec<f32>> = outcomes
             .iter()
             .enumerate()
             .map(|(i, out)| {
-                let row = row_starts[i] as usize + out.accepted;
-                hyper[row * DECODER_FLAT_HIDDEN..(row + 1) * DECODER_FLAT_HIDDEN].to_vec()
+                let start_row = row_starts[i] as usize;
+                let n_rows = 1 + out.accepted;
+                hyper[start_row * DECODER_FLAT_HIDDEN..(start_row + n_rows) * DECODER_FLAT_HIDDEN]
+                    .to_vec()
             })
             .collect();
 
