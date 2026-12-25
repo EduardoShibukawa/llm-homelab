@@ -197,7 +197,8 @@ class RefLlamaCppTest(unittest.TestCase):
             if url.endswith("/detokenize"):
                 return {"content": f"{len(payload['tokens'])} tokens"}
             posted.append((url, payload))
-            return {"timings": {"predicted_per_second": 40.0 + len(posted), "prompt_n": 512,
+            return {"content": f"out {len(posted)}",
+                    "timings": {"predicted_per_second": 40.0 + len(posted), "prompt_n": 512,
                                 "prompt_per_second": 300.0, "draft_n": 100, "draft_n_accepted": 70}}
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -219,6 +220,9 @@ class RefLlamaCppTest(unittest.TestCase):
         self.assertEqual(len(out["code_edit_512"]["reps"]), reps)
         # the warm-up reply (41 tok/s) is dropped; the timed ones are 42 .. 41 + REPS
         self.assertEqual(out["code_edit_512"]["decode_median"], statistics.median(range(42, 42 + reps)))
+        # the first timed reply is kept as R2's greedy output for LH-I002-S09's agreement check
+        self.assertEqual(out["code_edit_512"]["greedy_text"], "out 2")
+        self.assertEqual(out["code_edit_512"]["prompt_text"], "512 tokens")
 
     def test_main_dry_run_picks_r2_and_records_failures(self):
         calls = {"bench": 0}

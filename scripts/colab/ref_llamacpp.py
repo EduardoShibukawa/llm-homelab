@@ -232,7 +232,7 @@ def mtp_decode(model, n_cpu_moe, prompts, popen=subprocess.Popen, get=http_json,
         out = {}
         for name, text in prompts.items():
             text = cut_tokens(post, text, 512)
-            reps = []
+            reps, greedy = [], None
             with Heartbeat(f"MTP decode {name}"):
                 for rep in range(REPS + 1):
                     reply = post(f"http://127.0.0.1:{PORT}/completion",
@@ -241,11 +241,14 @@ def mtp_decode(model, n_cpu_moe, prompts, popen=subprocess.Popen, get=http_json,
                     t = reply.get("timings", {})
                     if rep == 0:
                         continue  # warm-up: the CPU experts enter the page cache
+                    if greedy is None:
+                        greedy = reply.get("content")  # R2's greedy output, the agreement reference of LH-I002-S09
                     reps.append({"decode_tok_s": round(t.get("predicted_per_second", 0), 2),
                                  "prompt_tokens": t.get("prompt_n"), "prompt_tok_s": round(t.get("prompt_per_second", 0), 2),
                                  "draft_n": t.get("draft_n"), "draft_accepted": t.get("draft_n_accepted")})
             decode = [r["decode_tok_s"] for r in reps]
-            out[name] = {"reps": reps, "decode_median": statistics.median(decode), "spread": spread(decode)}
+            out[name] = {"reps": reps, "decode_median": statistics.median(decode), "spread": spread(decode),
+                         "prompt_text": text, "greedy_text": greedy}
         return out
     finally:
         proc.terminate()
