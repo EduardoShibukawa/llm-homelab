@@ -302,6 +302,47 @@ def engine_arg_code(src=None, max_chars=60000):
     return chunks
 
 
+def convert_code(src=None, max_chars=60000):
+    """How Strata's setup turns a Qwen4 `.strata` tier into what the main `strata` engine runs
+    (inspect run 3, 2026-12-25): on CUDA since 0.2.32 a tier runs on `strata` with `--pack`,
+    `--native <gguf>`, `--native-dense-gguf <gguf>` and `--expert-profile`, made at install. This
+    dumps every Python block under `terminal/` and `tools/` whose name holds convert, profile,
+    install_qwen4, main_paths or hf_dir, and setup's command-line options. Nothing runs."""
+    src = src or SRC
+    chunks, total = [], 0
+    want = re.compile(r"convert|profile|install_qwen4|main_paths|hf_dir|dense_gguf|tier_paths", re.I)
+    files = sorted(glob.glob(os.path.join(src, "terminal", "**", "*.py"), recursive=True)
+                   + glob.glob(os.path.join(src, "tools", "**", "*.py"), recursive=True))
+    for path in files:
+        with open(path, errors="replace") as handle:
+            lines = handle.readlines()
+        rel = os.path.relpath(path, src)
+        if "qwen4" not in rel.lower() and not any("qwen4" in line.lower() for line in lines[:400]):
+            continue
+        starts = [(i, m.group(1)) for i, line in enumerate(lines)
+                  for m in [re.match(r"(?:def |class )?([A-Za-z_]\w*)\s*[(:=]", line)] if m]
+        for n, (start, name) in enumerate(starts):
+            if not want.search(name):
+                continue
+            end = starts[n + 1][0] if n + 1 < len(starts) else len(lines)
+            text = f"# {rel}:{start + 1}\n" + "".join(lines[start:min(end, start + 50)])
+            if total + len(text) > max_chars:
+                return chunks
+            chunks.append(text)
+            total += len(text)
+    opts = []
+    for path in files:
+        if os.path.basename(path) != "setup.py" and "qwen4" not in os.path.basename(path).lower():
+            continue
+        with open(path, errors="replace") as handle:
+            for number, line in enumerate(handle, 1):
+                if "add_argument(" in line and re.search(r"model|backend|qwen|gguf|dir|yes|engine|convert", line, re.I):
+                    opts.append(f"{os.path.relpath(path, src)}:{number}: {line.strip()[:250]}")
+    if opts and total < max_chars:
+        chunks.append("# options\n" + "\n".join(opts[:150]))
+    return chunks
+
+
 def repo_mentions(src=None, limit=30):
     """How Strata's own setup starts a Qwen4 `.strata` pack: lines that name Qwen4 together with
     an engine program or its arguments (read from the clone in the runtime)."""
@@ -435,7 +476,9 @@ def main(job, deps=None, prompts_dir=None):
             result["qwen4_setup_code"] = deps.get("setup_code", qwen4_setup_code)()
             for chunk in result["qwen4_setup_code"]:
                 print("STRATA_SETUP_CODE\n" + chunk, flush=True)  # the log keeps what the annotation cuts
-            engine_code = deps.get("engine_code", engine_arg_code)()
+            for chunk in deps.get("convert_code", convert_code)():
+                print("STRATA_CONVERT_CODE\n" + chunk, flush=True)
+            engine_code = deps.get("engine_code", lambda: [])()  # inspect run 2's dump is in its log
             for chunk in engine_code:
                 print("STRATA_ENGINE_CODE\n" + chunk, flush=True)
             result["engine_code_chunks"] = len(engine_code)  # the text is in the log only

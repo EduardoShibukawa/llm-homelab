@@ -319,6 +319,20 @@ class RefStrataTest(unittest.TestCase):
         self.assertIn("TERMINAL_LAUNCH.md:1", code)
         self.assertNotIn("nothing here", code)
 
+    def test_inspect_mode_dumps_the_tier_conversion_code(self):
+        src = os.path.join(self.tmp.name, "Strata")
+        os.makedirs(os.path.join(src, "terminal"))
+        os.makedirs(os.path.join(src, "tools"))
+        with open(os.path.join(src, "tools", "qwen4_main_convert.py"), "w") as handle:
+            handle.write("def convert_tier(pack, out):\n    return out\n\ndef unrelated():\n    return 0\n")
+        with open(os.path.join(src, "terminal", "setup.py"), "w") as handle:
+            handle.write("# qwen4\np.add_argument('--model', help='build')\np.add_argument('--colour')\n")
+        code = "".join(ref_strata.convert_code(src))
+        self.assertIn("def convert_tier", code)
+        self.assertNotIn("def unrelated", code)
+        self.assertIn("add_argument('--model'", code)
+        self.assertNotIn("--colour", code)
+
     def test_build_picks_only_real_qwen4_targets(self):
         calls = []
 
