@@ -333,6 +333,21 @@ class RefStrataTest(unittest.TestCase):
         self.assertIn("add_argument('--model'", code)
         self.assertNotIn("--colour", code)
 
+    def test_inspect_mode_dumps_the_whole_main_install(self):
+        src = os.path.join(self.tmp.name, "Strata")
+        os.makedirs(os.path.join(src, "terminal"))
+        body = "".join(f"    step_{i} = {i}\n" for i in range(120))
+        with open(os.path.join(src, "terminal", "setup.py"), "w") as handle:
+            handle.write("def install_qwen4_main(a):\n" + body + "\n"
+                         "def qwen4_main_tool(name, why):\n    return name\n\n"
+                         "def other():\n    return 0\n\n"
+                         "p.add_argument('--model')\n")
+        code = "".join(ref_strata.install_code(src))
+        self.assertIn("step_119", code)  # the whole function, past 50 lines
+        self.assertIn("def qwen4_main_tool", code)
+        self.assertNotIn("def other", code)
+        self.assertIn("add_argument('--model')", code)
+
     def test_build_picks_only_real_qwen4_targets(self):
         calls = []
 

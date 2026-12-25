@@ -343,6 +343,41 @@ def convert_code(src=None, max_chars=60000):
     return chunks
 
 
+def install_code(src=None, max_chars=60000):
+    """The rest of Strata's main-route install of a Qwen4 tier (inspect run 4): the whole of
+    `install_qwen4_main` (inspect run 3 saw only its first 50 lines), the blocks that name the
+    conversion tools (`qwen4_main_tool`, any `*MAIN_TOOL*` table), and setup's command-line options
+    that a Qwen4 install reads. Nothing runs."""
+    src = src or SRC
+    chunks, total = [], 0
+    whole = {"install_qwen4_main": 400}
+    want = re.compile(r"main_tool|MAIN_TOOL|qwen4_engine_first|qwen4_pick_engine|qwen4_backend", re.I)
+    for path in sorted(glob.glob(os.path.join(src, "terminal", "**", "*.py"), recursive=True)):
+        with open(path, errors="replace") as handle:
+            lines = handle.readlines()
+        starts = [(i, m.group(1)) for i, line in enumerate(lines)
+                  for m in [re.match(r"(?:def |class )?([A-Za-z_]\w*)\s*[(:=]", line)] if m]
+        for n, (start, name) in enumerate(starts):
+            if name not in whole and not want.search(name):
+                continue
+            end = starts[n + 1][0] if n + 1 < len(starts) else len(lines)
+            text = f"# {os.path.relpath(path, src)}:{start + 1}\n" + "".join(lines[start:min(end, start + whole.get(name, 60))])
+            if total + len(text) > max_chars:
+                return chunks
+            chunks.append(text)
+            total += len(text)
+    opts = []
+    setup = os.path.join(src, "terminal", "setup.py")
+    if os.path.exists(setup):
+        with open(setup, errors="replace") as handle:
+            for number, line in enumerate(handle, 1):
+                if "add_argument(" in line:
+                    opts.append(f"setup.py:{number}: {line.strip()[:220]}")
+    if opts:
+        chunks.append("# setup options\n" + "\n".join(opts[:300])[:20000])  # past the cap: the options are short
+    return chunks
+
+
 def repo_mentions(src=None, limit=30):
     """How Strata's own setup starts a Qwen4 `.strata` pack: lines that name Qwen4 together with
     an engine program or its arguments (read from the clone in the runtime)."""
@@ -476,8 +511,8 @@ def main(job, deps=None, prompts_dir=None):
             result["qwen4_setup_code"] = deps.get("setup_code", qwen4_setup_code)()
             for chunk in result["qwen4_setup_code"]:
                 print("STRATA_SETUP_CODE\n" + chunk, flush=True)  # the log keeps what the annotation cuts
-            for chunk in deps.get("convert_code", convert_code)():
-                print("STRATA_CONVERT_CODE\n" + chunk, flush=True)
+            for chunk in deps.get("install_code", install_code)():
+                print("STRATA_INSTALL_CODE\n" + chunk, flush=True)  # inspect runs 2 and 3 dumped the rest
             engine_code = deps.get("engine_code", lambda: [])()  # inspect run 2's dump is in its log
             for chunk in engine_code:
                 print("STRATA_ENGINE_CODE\n" + chunk, flush=True)
