@@ -211,6 +211,10 @@ pub struct InFlightCommandBuffer {
 unsafe impl Send for InFlightCommandBuffer {}
 
 impl InFlightCommandBuffer {
+    pub(crate) fn from_buffer(buffer: Retained<ProtocolObject<dyn MTLCommandBuffer>>) -> Self {
+        Self { buffer }
+    }
+
     /// Block until the GPU finishes executing this command buffer and return
     /// `(gpu_seconds, wait_ns)`.
     pub fn wait(self) -> Result<(Option<f64>, u128)> {

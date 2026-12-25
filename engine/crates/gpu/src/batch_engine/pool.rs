@@ -40,6 +40,10 @@ pub struct BatchSlotPool {
     /// Split-K SDPA partials (allocated only when cap > 2048).
     pub(crate) qsa_split_o: Option<BufView>,
     pub(crate) qsa_split_ml: Option<BufView>,
+    /// Deferred checkpoint-restore blit command buffer in flight on the shared
+    /// Metal queue (FIFO ordered before subsequent GPU steps). Settled before
+    /// any CPU read/write or drop of pool buffers.
+    pub(crate) pending_blit: std::sync::Mutex<Option<backend::recorder::InFlightCommandBuffer>>,
 }
 
 pub(crate) struct PagedKvPoolState {
@@ -491,7 +495,21 @@ impl BatchSlotPool {
             spec_ckpt_tape: None,
             qsa_split_o,
             qsa_split_ml,
+            pending_blit: std::sync::Mutex::new(None),
         })
+    }
+
+    /// Wait for any deferred checkpoint-restore blit in flight on the queue.
+    pub fn settle_pending_blit(&self) -> Result<()> {
+        let cb = self
+            .pending_blit
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take();
+        if let Some(cb) = cb {
+            let _ = cb.wait()?;
+        }
+        Ok(())
     }
 
     pub fn memory_bytes(&self) -> usize {
@@ -534,6 +552,7 @@ impl BatchSlotPool {
     /// The QSA KV cache is still deliberately excluded (see
     /// [`Self::snapshot_slot_state`]).
     pub fn snapshot_slot_state_into(&self, slot: usize, dst: &mut SlotStateSnapshot) -> Result<()> {
+        self.settle_pending_blit()?;
         ensure!(slot < self.num_slots, "snapshot_slot_state: slot {slot} out of range {}", self.num_slots);
         dst.slot = slot;
         dst.position = self.positions[slot];
@@ -575,6 +594,7 @@ impl BatchSlotPool {
     /// length or page mapping survives the rollback (re-appended tokens get
     /// fresh pages through the normal `ensure_tokens` path).
     pub fn restore_slot_state(&mut self, snap: &SlotStateSnapshot) -> Result<()> {
+        self.settle_pending_blit()?;
         let slot = snap.slot;
         ensure!(slot < self.num_slots, "restore_slot_state: slot {slot} out of range {}", self.num_slots);
         ensure!(
@@ -679,6 +699,7 @@ impl BatchSlotPool {
 
     /// Copy a full portable `PrefixSnapshot` (with QSA KV bytes) into `slot`.
     pub fn import_snapshot(&mut self, slot: usize, snap: &PrefixSnapshot) -> Result<()> {
+        self.settle_pending_blit()?;
         ensure!(slot < self.num_slots, "import_snapshot: slot {slot} out of range");
         ensure!(snap.has_full_kv(), "import_snapshot: snapshot missing full QSA KV bytes");
         ensure!(
@@ -816,6 +837,7 @@ impl BatchSlotPool {
 
     /// Export `slot` back to a full portable `PrefixSnapshot` (used when draining the final active slot).
     pub fn export_snapshot(&self, slot: usize) -> Result<PrefixSnapshot> {
+        self.settle_pending_blit()?;
         ensure!(slot < self.num_slots, "export_snapshot: slot {slot} out of range");
         let len = self.positions[slot] as usize;
         let mut gdn = Vec::with_capacity(self.gdn_layers.len());
@@ -869,6 +891,12 @@ impl BatchSlotPool {
 
     pub fn num_qsa_layers(&self) -> usize {
         self.qsa_layers.len()
+    }
+}
+
+impl Drop for BatchSlotPool {
+    fn drop(&mut self) {
+        let _ = self.settle_pending_blit();
     }
 }
 

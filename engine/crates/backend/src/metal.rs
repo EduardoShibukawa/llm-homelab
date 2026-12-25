@@ -190,6 +190,50 @@ impl MetalContext {
         }
         Ok(())
     }
+
+    /// Submit a GPU-to-GPU blit command buffer on `self.queue` and return its
+    /// [`crate::recorder::InFlightCommandBuffer`] handle without waiting.
+    ///
+    /// Metal executes command buffers on `self.queue` in FIFO commit order, so
+    /// subsequent GPU passes see the copied bytes immediately; the host only
+    /// needs to call `wait()` before reading/freeing those buffers on the CPU.
+    pub fn copy_buffers_in_flight(
+        &self,
+        copies: &[(
+            &ProtocolObject<dyn MTLBuffer>,
+            usize,
+            &ProtocolObject<dyn MTLBuffer>,
+            usize,
+            usize,
+        )],
+    ) -> Result<Option<crate::recorder::InFlightCommandBuffer>> {
+        if copies.is_empty() {
+            return Ok(None);
+        }
+        let command_buffer = self.command_buffer()?;
+        let encoder = command_buffer
+            .blitCommandEncoder()
+            .ok_or_else(|| anyhow!("no blit command encoder"))?;
+        for &(source, source_offset, destination, destination_offset, size) in copies {
+            // SAFETY: callers pass live `MTLBuffer`s whose `[offset, offset +
+            // size)` sub-ranges are valid (backed by the fixed `BatchSlotPool`
+            // layout); Metal does not bounds-check these arguments.
+            unsafe {
+                encoder.copyFromBuffer_sourceOffset_toBuffer_destinationOffset_size(
+                    source,
+                    source_offset,
+                    destination,
+                    destination_offset,
+                    size,
+                );
+            }
+        }
+        encoder.endEncoding();
+        command_buffer.commit();
+        Ok(Some(crate::recorder::InFlightCommandBuffer::from_buffer(
+            command_buffer,
+        )))
+    }
 }
 
 pub struct Pipeline {

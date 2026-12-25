@@ -28,6 +28,9 @@ Dados brutos estruturados: [2026-12-25-llmh-perf-loop-results.json](2026-12-25-l
 | Exp 6B (`LLMH_BATCH_MTP=1`, Slot-KV `rows=8` + `coalesce=50`) | 2.05 s | 356.7 MiB | 10,227.8 MiB | **−32.4 MB** | 222.25 s (93.64 t/s) | 73.7% | 156.84 s (54.30 t/s) | **86.0%** | 379.09 s *(bit-exact, **90.2% acc**)* | −23.7% | −15.4% | **+20.4% vs `B=4` AR (`coalesce` opt-in)** |
 | **Exp 7A (`Iter 7`, Concurrent + HC + Q8 SGM + GDN `float4`)** | **2.05 s** | **355.8 MiB** | **8,211.2 MiB** | — | **218.21 s** *(active=4, 95.37 t/s)* | 73.7% | **120.71 s (71.00 t/s)** | **86.0%** | **338.92 s** *(bit-exact vs Exp 6B, 90.2% acc)* | **−31.8%** | **−24.4% (−109.2 s)** | **PROMOVIDO (gpu `47.78→42.85 ms`, −10.3%)** |
 | Exp 7B (`Iter 7` + `coalesce=50`, `swap_before=2404M`) | 2.05 s | 358.8 MiB | 9,637.8 MiB | — | 257.57 s *(active=4, 80.80 t/s)* | 73.7% | 130.31 s (73.30 t/s) | **86.0%** | 387.88 s *(+19% deriva swap/térmica)* | −22.0% | −13.4% | Variância swap (mesmas 2,614 ondas) |
+| **Exp 8-base (`Iter 8`, `0/0`, `coalesce=50`, `swap=1661M`)** | **2.05 s** | **357.9 MiB** | **7,438.6 MiB** | — | **175.49 s (122.62 t/s)** | 73.7% | 174.18 s *(deriva W2)* | **90.4%** | 349.67 s *(`gpu=49.24 ms/wave`!)* | −29.6% | −22.0% | **Baseline sub-estágios (`ple=1.23 ms`, `blit=0.23 ms`)** |
+| Exp 8A (`Iter 8`, `PLE=1`, `BLIT=1`, `coalesce=50`) | 3.07 s | 359.1 MiB | 9,636.2 MiB | — | 288.81 s *(deriva GPU)* | 73.7% | **110.07 s (75.95 t/s)** | **86.0%** | 398.88 s *(`ple=0.29 ms`, `blit=0.02 ms`)* | −19.7% | −11.0% | **4.17× PLE / 11.6× blit (bit-exact)** |
+| **Exp 8B (`Iter 8`, default `coalesce=0`, `PLE=1`, `BLIT=1`)** | **2.06 s** | **355.9 MiB** | 10,716.3 MiB | — | 228.95 s (91.67 t/s) | 73.7% | **89.56 s (59.65 t/s)** | **86.0%** | **318.51 s** *(RECORDE GERAL)* | **−35.9%** | **−28.9% (−129.6 s)** | **PROMOVIDO (default ON)** |
 
 Principais conquistas medidas:
 - **−27.3% wall time** (`497.00 s → 361.48 s`) no mesmo workload `max_tokens=6500`, batendo o **`mtplx 3.1.0` em −86.6 s (−19.3%)**.
@@ -203,6 +206,36 @@ Principais conquistas medidas:
 - **Quality gate (`scripts/bench_coding_agent.py --mode quality --env LLMH_QSA_INDEXER=1 --env LLMH_BATCH_DECODE=1 --env LLMH_BATCH_CAP=32768`):** **5/5 PASS**.
 - **Decisão:** **MANTER** todas as otimizações da Iter 7 (`LLMH_BATCH_CONCURRENT` default ON, `v14_hc_read_down/up`, `k_verify_qmv_q8_sgm_m8`, `float4` GDN recurrence).
 
+### Exp 8-base, 8A & 8B — Instrumentação de `verify_ms` + PLE Prefetch/Gather Paralelo + Blit Assíncrono Diferido (**PROMOVIDO DEFAULT ON**)
+- **Hipótese:** Na Iter 7, GPU pura em `rows=8, pos=10k` era `42.85 ms`, enquanto `batch_spec_prof verify_ms` em W1 (`active=4`) marcou `66.0 ms/wave`. Suspeitamos de page faults seriais nos 4 slots do sidecar PLE mmap de 12.8 GB e de `blit_ckpt_to_slots(..., true)` síncrono (66 MB/slot em ~46% das ondas).
+- **Mudança (Iter 8):**
+  1. **Instrumentação `BatchVerifyTiming`** (`waves`, `ple_ms`, `gpu_ms`, `blit_ms`, `host_ms`) em `batch_engine/engine.rs` e exposta em `batch_spec_prof:` via `metal_engine/lm_impl.rs`.
+  2. **Opt 8A — `LLMH_BATCH_PLE_PARALLEL` (default ON):** `madvise(MADV_WILLNEED)` antecipado em todos os slots + `std::thread::scope` sobre `&PleWeights` (`blk_ple.rs::cpu_weights`) em `lm_impl.rs` + prefetch durante o draft loop `FastMtp` em `spec/engine.rs` (`prefetch_ple_for_batch_slot`).
+  3. **Opt 8B — `LLMH_BATCH_DEFER_BLIT` (default ON):** `copy_buffers_in_flight` (`backend/src/metal.rs`, `recorder.rs::InFlightCommandBuffer::from_buffer`), `pending_blit` + `settle_pending_blit` + `Drop` em `batch_engine/pool.rs`, e `blit_ckpt_to_slots_async` em `batch_engine/engine.rs` (FIFO no mesmo `MTLCommandQueue`, assentado antes de leituras/escritas CPU, drop e após o próximo `run_step_inner`).
+- **A/B Controlado de Sub-Estágios (`coalesce=50`, `cap=32k`, `lockf`):**
+
+| Sub-estágio | Exp 8-base (`PLE=0`, `BLIT=0`) | Exp 8A (`PLE=1`, `BLIT=1`) | Ganho / Delta |
+| :--- | :---: | :---: | :---: |
+| **`ple_ms` / wave (W1)** | `1.225 ms/wave` (`3,260.4 ms`) | **`0.294 ms/wave` (`768.2 ms`)** | **`4.17×` (−0.93 ms/wave, −2.49 s)** |
+| **`ple_ms` / wave (W2)** | `1.487 ms/wave` (`1,220.5 ms`) | **`0.358 ms/wave` (`239.7 ms`)** | **`4.15×` (−1.13 ms/wave)** |
+| **`blit_ms` / wave (W1)** | `0.231 ms/wave` (`613.9 ms`) | **`0.020 ms/wave` (`52.1 ms`)** | **`11.6×` (−0.21 ms/wave, −0.56 s)** |
+| **`blit_ms` / wave (W2)** | `0.495 ms/wave` (`406.3 ms`) | **`0.029 ms/wave` (`19.4 ms`)** | **`17.1×` (−0.47 ms/wave)** |
+| **`host_ms` / wave** | `0.013 ms/wave` | `0.013 ms/wave` | estável |
+
+- **Descoberta chave da Iter 8 (explanação definitiva do gap `~23 ms/wave`):**
+  - **99.4% de `verify_ms` agora é `gpu_ms` puro!**
+  - Sem throttling externo (**Exp 8-base W1**, `swap_before=1,661 MB`): `W1 =` **`175.49 s`** (**`122.62 tok/s` agg**, **`gpu_ms = 49.24 ms/wave`**, **`verify_ms = 50.7 ms/wave`**, `draft_ms = 6.49 ms/wave`, `drain = 103.82 tok/s` — **−46.76 s / −21.0% vs Exp 6B `222.25 s`**!). Com **Opt 8A + 8B (−1.14 ms/wave)**, o custo efetivo por onda cai para **`~49.56 ms/wave`** (**< 50 ms/wave target**, na casa de `mtplx 3.1.0` `172.64 s` mesmo com `B=4` coalesced!).
+  - A deriva intermitente de `~1.6–1.7×` (`gpu_ms` `49.2 → 82.4–83.9 ms/wave`, `draft_ms` `6.5 → 10.3 ms/wave`, `drain` `103.8 → 45.1 tok/s`) ocorreu **no meio do próprio Exp 8-base** (W1 → W2), confirmando causa externa de clock/térmica/swap do host — não regressão do engine.
+- **Exp 8B (`coalesce=0`, defaults ON — NOVO RECORDE GERAL):**
+  - **Wave 1 (`4×9.5k`):** `228.95 s` (`91.67 tok/s`, `ple=0.338 ms/wave`, `blit=0.025 ms/wave`, `host=0.011 ms/wave`).
+  - **Wave 2 (`4×20.3k`):** **`89.56 s`** (**−67.6% / −185.9 s vs `mtplx 3.1.0` `275.48 s`**, **−50.7 s vs Exp 6A `140.24 s`**, cache **`86.0%`**, `ple=0.342 ms/wave`, `blit=0.030 ms/wave`).
+  - **Total:** **`318.51 s`** (**−35.9%** vs baseline `497.00 s`, **−28.9% / −129.6 s** vs `mtplx 3.1.0` `448.12 s`, **−8.2 s** vs Exp 6A `326.69 s`).
+- **Paridade GPU & Quality:**
+  - `batch_engine_packed_spec_verify_e2e`: **4/4 exact match**, **`183.3 agg tok/s`**.
+  - `spec_engine_batch_mtp_parity_e2e`: **4/4 exact match**, **`176.1 agg tok/s`**, `accept_rate=0.921` (`waves=19 ple_ms=3.4 gpu_ms=723.1 blit_ms=0.5 host_ms=0.2`).
+  - `scripts/bench_coding_agent.py --mode quality` (`LLMH_QSA_INDEXER=1 LLMH_BATCH_DECODE=1 LLMH_BATCH_CAP=32768`): **5/5 PASS**.
+- **Decisão:** **PROMOVER `LLMH_BATCH_PLE_PARALLEL` e `LLMH_BATCH_DEFER_BLIT` para default ON** (ambos com kill-switch `0`/`false`/`off`).
+
 ---
 
 ## Verificação de Código e Testes (Gates Finais)
@@ -217,11 +250,10 @@ Principais conquistas medidas:
 
 ## Próximas Melhorias Prioritárias (Evidência → Impacto)
 
-1. **P0 — Explicar o gap de `~23 ms/wave` entre GPU pura (`42.85 ms`) e `batch_spec_prof verify_ms` (`66.0 ms/wave`):**
-   Instrumentar sub-estágios (`ple_ms`, `gpu_step_ms`, `blit_ckpt_ms`, `hyper_copy_ms`) dentro de `step_spec_verify_packed_custom_drafts_with_ple`. Se `blit_ckpt_to_slots` ou `gather_ple` (mmap de 12.8 GB sob pressão de swap) estiver comendo `15–20 ms/wave`, eliminá-lo leva `B=4` coalesced diretamente para **`~45 ms/wave` (~165 s W1, abaixo de `mtplx 3.1.0` `172.6 s`)**.
-2. **P1 — Otimizar `k_batch_sdpa_split_1_gqa` em `pos >= 10k` com `q_shared` preservado:**
-   Na Iter 7 a variante `packed` perdeu por remover `q_shared`. Testar variante 2-row **mantendo `q_shared`** (`2 × 8 × 256` em `bfloat` ou `f32` em 2 sub-tiles) para cortar tráfego KV em 2× sem spill de registradores.
-3. **P1 — Corrigir `LLMH_BATCH_PREFILL_CHUNK > 0` com `prefix_cache=extend_hit`:**
+1. **P0 — Otimizar `gpu_ms` (agora 99.4% de `verify_ms`, `49.24 ms/wave` unthrottled em `B=4`):**
+   - `QSA_attn` (`k_batch_sdpa_split_1_gqa`, `5.36 ms` em 10k / `~10.7 ms` em 20k): testar variante 2-row **mantendo `q_shared`** para cortar tráfego KV pela metade sem spill de registradores.
+   - `QMV_wide` (`13.7 ms` em `M=8`): avaliar kernels fused/layout de `q4_m8` (x60 = `6.2 ms`) e `q8_m8_r2` (x40 = `3.7 ms`).
+2. **P1 — Corrigir `LLMH_BATCH_PREFILL_CHUNK > 0` com `prefix_cache=extend_hit`:**
    `interleaved=true` perdeu o prefixo cacheado de `9,344` tok em `W1`/`W4` (Exp 2D).
-4. **P2 — Reduzir RSS/swap em `LLMH_BATCH_CAP=65536`:**
-   Alocação lazy por slot para manter `swap Δ ≈ 0` também acima de `32k` e evitar deriva de +19% sob swap (Exp 7B).
+3. **P2 — Reduzir RSS/swap em `LLMH_BATCH_CAP=65536` e mitigar deriva de clock/swap:**
+   Alocação lazy por slot para manter `swap Δ ≈ 0` acima de `32k` e investigar `os_log`/CLTM durante runs back-to-back.

@@ -79,6 +79,30 @@ struct BatchLayerWeights {
     moe: VerifyMoeWeights,
 }
 
+/// Cumulative sub-stage timings for `step_spec_verify_packed_custom_drafts_with_ple`.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct BatchVerifyTiming {
+    pub waves: usize,
+    pub ple_s: f64,
+    pub gpu_step_s: f64,
+    pub blit_s: f64,
+    pub host_s: f64,
+}
+
+/// `LLMH_BATCH_DEFER_BLIT`: submit checkpoint-restore blits asynchronously on
+/// the FIFO Metal command queue (settled before CPU reads/drops and after the
+/// next GPU step). Default ON; `0`/`false`/`off` restores synchronous `wait=true`.
+fn batch_defer_blit_enabled() -> bool {
+    match std::env::var("LLMH_BATCH_DEFER_BLIT")
+        .ok()
+        .map(|v| v.trim().to_ascii_lowercase())
+        .as_deref()
+    {
+        Some("0" | "false" | "off" | "no") => false,
+        _ => true,
+    }
+}
+
 /// Zero-copy 40-layer row-batched continuous batching decode engine (`B ∈ {2..=16}`).
 pub struct BatchEngine {
     ctx: MetalContext,
@@ -96,6 +120,7 @@ pub struct BatchEngine {
     /// (`copy_from_slice`), so the per-wave ~66 MB/slot snapshot copy stops
     /// allocating on the heap entirely.
     spec_snap_pool: Vec<SlotStateSnapshot>,
+    verify_timing: BatchVerifyTiming,
 }
 
 impl BatchEngine {
@@ -178,7 +203,12 @@ impl BatchEngine {
             vocab,
             ws,
             spec_snap_pool: Vec::new(),
+            verify_timing: BatchVerifyTiming::default(),
         })
+    }
+
+    pub fn take_verify_timing(&mut self) -> BatchVerifyTiming {
+        std::mem::take(&mut self.verify_timing)
     }
 
     pub fn vocab(&self) -> usize {
@@ -494,6 +524,56 @@ impl BatchEngine {
         self.ctx.copy_buffers(&copies, wait)
     }
 
+    fn blit_ckpt_to_slots_async(
+        &self,
+        pool: &BatchSlotPool,
+        restores: &[(usize, usize)],
+    ) -> Result<()> {
+        if restores.is_empty() {
+            return Ok(());
+        }
+        if !batch_defer_blit_enabled() {
+            return self.blit_ckpt_to_slots(pool, restores, true);
+        }
+        // Any prior blit must have finished (normally already settled in run_step_inner).
+        pool.settle_pending_blit()?;
+        let tape = pool.spec_ckpt_tape.as_ref().expect("spec ckpt tape ensured");
+        let mut copies: Vec<BlitCopy<'_>> = Vec::new();
+        for &(ckpt_idx, slot) in restores {
+            for (idx, view) in pool.gdn_conv.iter().enumerate() {
+                copies.push((
+                    &*tape.gdn_conv[idx],
+                    ckpt_idx * GDN_CONV_STATE_LEN * 4,
+                    view.buffer(),
+                    view.offset() + slot * GDN_CONV_STATE_LEN * 4,
+                    GDN_CONV_STATE_LEN * 4,
+                ));
+            }
+            for (idx, view) in pool.gdn_rec.iter().enumerate() {
+                copies.push((
+                    &*tape.gdn_rec[idx],
+                    ckpt_idx * GDN_REC_STATE_LEN * 4,
+                    view.buffer(),
+                    view.offset() + slot * GDN_REC_STATE_LEN * 4,
+                    GDN_REC_STATE_LEN * 4,
+                ));
+            }
+            if let (Some((_, view)), Some(tape_ple)) = (pool.ple_layer.as_ref(), tape.ple_conv.as_ref()) {
+                copies.push((
+                    &**tape_ple,
+                    ckpt_idx * PLE_CONV_BUFFER_LEN * 4,
+                    view.buffer(),
+                    view.offset() + slot * PLE_CONV_BUFFER_LEN * 4,
+                    PLE_CONV_BUFFER_LEN * 4,
+                ));
+            }
+        }
+        if let Some(in_flight) = self.ctx.copy_buffers_in_flight(&copies)? {
+            *pool.pending_blit.lock().unwrap_or_else(|e| e.into_inner()) = Some(in_flight);
+        }
+        Ok(())
+    }
+
     pub fn step_spec_verify(
         &mut self,
         pool: &mut BatchSlotPool,
@@ -742,14 +822,21 @@ impl BatchEngine {
                 .iter()
                 .map(|&s| pool.ple_histories[s as usize])
                 .collect();
+            let t_ple = std::time::Instant::now();
             let ple = gather_ple(&one_lens, last_tokens, &hists)?;
+            self.verify_timing.ple_s += t_ple.elapsed().as_secs_f64();
+            let t_gpu = std::time::Instant::now();
             let argmax = self.step_argmax(pool, slot_ids, last_tokens, ple.as_deref())?;
+            self.verify_timing.gpu_step_s += t_gpu.elapsed().as_secs_f64();
+            let t_host = std::time::Instant::now();
             let target_rows: Vec<Vec<u32>> = argmax.into_iter().map(|t| vec![t]).collect();
             let outcomes = crate::batch_spec::verify_greedy_batch(slot_ids, &drafts, &target_rows);
             let hyper = self.ws.hyper.as_f32();
             let hiddens: Vec<Vec<f32>> = (0..rows)
                 .map(|i| hyper[i * DECODER_FLAT_HIDDEN..(i + 1) * DECODER_FLAT_HIDDEN].to_vec())
                 .collect();
+            self.verify_timing.host_s += t_host.elapsed().as_secs_f64();
+            self.verify_timing.waves += 1;
             return Ok((outcomes, hiddens));
         }
 
@@ -773,10 +860,13 @@ impl BatchEngine {
             offset += row_len;
         }
 
+        let t_ple = std::time::Instant::now();
         let ple = gather_ple(&row_lens, &packed_tokens, &pre_hists)?;
+        self.verify_timing.ple_s += t_ple.elapsed().as_secs_f64();
 
         // ONE forward pass writing post-token checkpoints into `pool.spec_ckpt_tape`.
         // Zero pre-wave backup blit!
+        let t_gpu = std::time::Instant::now();
         let packed_argmax = self.step_packed_argmax_with_ckpt(
             pool,
             slot_ids,
@@ -786,7 +876,9 @@ impl BatchEngine {
             ple.as_deref(),
             true,
         )?;
+        self.verify_timing.gpu_step_s += t_gpu.elapsed().as_secs_f64();
 
+        let t_host = std::time::Instant::now();
         let mut target_rows: Vec<Vec<u32>> = Vec::with_capacity(rows);
         let mut start = 0usize;
         for i in 0..rows {
@@ -815,7 +907,13 @@ impl BatchEngine {
                 restore_scalars.push((slot, new_pos, h));
             }
         }
-        self.blit_ckpt_to_slots(pool, &restores, true)?;
+        self.verify_timing.host_s += t_host.elapsed().as_secs_f64();
+
+        let t_blit = std::time::Instant::now();
+        self.blit_ckpt_to_slots_async(pool, &restores)?;
+        self.verify_timing.blit_s += t_blit.elapsed().as_secs_f64();
+
+        let t_host2 = std::time::Instant::now();
         for (slot, new_pos, new_hist) in restore_scalars {
             pool.restore_slot_scalars(slot, new_pos, new_hist)?;
         }
@@ -833,6 +931,8 @@ impl BatchEngine {
                     .to_vec()
             })
             .collect();
+        self.verify_timing.host_s += t_host2.elapsed().as_secs_f64();
+        self.verify_timing.waves += 1;
 
         Ok((outcomes, hiddens))
     }
@@ -1122,6 +1222,10 @@ impl BatchEngine {
             )?;
             rec.commit_and_wait()
         })?;
+        // Any deferred checkpoint-restore blit submitted before this step is
+        // guaranteed completed on the FIFO Metal queue; settle to clear handle
+        // and surface any blit error immediately.
+        pool.settle_pending_blit()?;
 
         match packed {
             Some((act, _, rl)) => {

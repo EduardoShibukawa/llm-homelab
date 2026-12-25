@@ -634,6 +634,12 @@ impl SpecMetalEngine {
         );
 
         let t_draft = Instant::now();
+        // Prefetch PLE sidecar pages for every slot's pending `last_tok` upfront
+        // so SSD reads overlap with the FastMtp GPU draft loop.
+        for (&slot_u32, &last_tok) in slot_ids.iter().zip(last_tokens.iter()) {
+            self.trunk
+                .prefetch_ple_for_batch_slot(slot_u32 as usize, &[last_tok]);
+        }
         let mut drafts: Vec<Vec<u32>> = Vec::with_capacity(slot_ids.len());
         for (i, (&slot_u32, &last_tok)) in slot_ids.iter().zip(last_tokens.iter()).enumerate() {
             let slot = slot_u32 as usize;
@@ -674,6 +680,11 @@ impl SpecMetalEngine {
                 st.pos_offset = self.mtp.pos_offset();
                 st.pending_hiddens.clear();
                 st.pending_tokens.clear();
+                // Queue draft PLE pages to NVMe while subsequent slots run FastMtp.
+                let mut seq = Vec::with_capacity(1 + toks.len());
+                seq.push(last_tok);
+                seq.extend_from_slice(&toks);
+                self.trunk.prefetch_ple_for_batch_slot(slot, &seq);
                 drafts.push(toks);
             } else {
                 if st.has_hidden {

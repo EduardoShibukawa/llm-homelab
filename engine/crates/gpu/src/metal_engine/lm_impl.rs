@@ -35,6 +35,120 @@ impl MetalEngine {
         Ok((engine, pool))
     }
 
+    /// `LLMH_BATCH_PLE_PARALLEL`: upfront all-slot `MADV_WILLNEED` + parallel
+    /// `std::thread::scope` gather over the mmap'd PLE sidecar. Default ON;
+    /// `0`/`false`/`off` falls back to serial slot-by-slot gather.
+    fn batch_ple_parallel_enabled() -> bool {
+        match std::env::var("LLMH_BATCH_PLE_PARALLEL")
+            .ok()
+            .map(|v| v.trim().to_ascii_lowercase())
+            .as_deref()
+        {
+            Some("0" | "false" | "off" | "no") => false,
+            _ => true,
+        }
+    }
+
+    fn gather_ple_packed_impl(
+        ple_blk: &crate::blk_ple::PleBlock<'_>,
+        row_lens: &[u32],
+        packed_tokens: &[u32],
+        slot_histories: &[[i64; model::ple::PLE_CONTEXT_LEN]],
+    ) -> Result<Vec<f32>> {
+        anyhow::ensure!(
+            row_lens.len() == slot_histories.len(),
+            "gather_ple_for_packed: row_lens {} vs slot_histories {} must match",
+            row_lens.len(),
+            slot_histories.len()
+        );
+        let mut ranges: Vec<(usize, usize, [i64; model::ple::PLE_CONTEXT_LEN])> =
+            Vec::with_capacity(row_lens.len());
+        let mut offset = 0usize;
+        for (&len, &hist) in row_lens.iter().zip(slot_histories.iter()) {
+            let end = offset + len as usize;
+            anyhow::ensure!(
+                end <= packed_tokens.len(),
+                "gather_ple_for_packed: slice {offset}..{end} out of bounds for {}",
+                packed_tokens.len()
+            );
+            ranges.push((offset, end, hist));
+            offset = end;
+        }
+        anyhow::ensure!(
+            offset == packed_tokens.len(),
+            "gather_ple_for_packed: offset {offset} != packed_tokens len {}",
+            packed_tokens.len()
+        );
+
+        let dim = model::ple::PLE_EMBED_DIM;
+        if !Self::batch_ple_parallel_enabled() || ranges.len() < 2 {
+            if Self::batch_ple_parallel_enabled() {
+                for &(start, end, hist) in &ranges {
+                    ple_blk.prefetch_with_history(&packed_tokens[start..end], hist);
+                }
+            }
+            let mut out = Vec::with_capacity(packed_tokens.len() * dim);
+            for &(start, end, hist) in &ranges {
+                let emb = ple_blk.embedding_with_history(&packed_tokens[start..end], hist)?;
+                out.extend_from_slice(&emb.values);
+            }
+            return Ok(out);
+        }
+
+        // Pass 1: queue advisory SSD reads across ALL slots before faulting.
+        let cpu = ple_blk.cpu_weights();
+        for &(start, end, hist) in &ranges {
+            cpu.prefetch(&packed_tokens[start..end], hist);
+        }
+
+        // Pass 2: fault & dequantize each slot concurrently into disjoint slices.
+        let mut out = vec![0.0f32; packed_tokens.len() * dim];
+        let mut rem = out.as_mut_slice();
+        let mut slot_slices: Vec<&mut [f32]> = Vec::with_capacity(ranges.len());
+        for &(start, end, _) in &ranges {
+            let (head, tail) = rem.split_at_mut((end - start) * dim);
+            slot_slices.push(head);
+            rem = tail;
+        }
+        let results: Vec<Result<()>> = std::thread::scope(|s| {
+            let handles: Vec<_> = ranges
+                .iter()
+                .zip(slot_slices.into_iter())
+                .map(|(&(start, end, hist), dst)| {
+                    s.spawn(move || {
+                        let emb = cpu.embedding(&packed_tokens[start..end], hist)?;
+                        dst.copy_from_slice(&emb.values);
+                        Ok(())
+                    })
+                })
+                .collect();
+            handles
+                .into_iter()
+                .map(|h| h.join().unwrap_or_else(|_| Err(anyhow::anyhow!("PLE gather thread panicked"))))
+                .collect()
+        });
+        for r in results {
+            r?;
+        }
+        Ok(out)
+    }
+
+    /// Advisory PLE sidecar prefetch for one batch slot using its current history.
+    pub fn prefetch_ple_for_batch_slot(&self, slot: usize, tokens: &[u32]) {
+        if !Self::batch_ple_parallel_enabled() || tokens.is_empty() {
+            return;
+        }
+        let Some((_, pool)) = self.batch_rt.as_ref() else {
+            return;
+        };
+        if slot >= pool.ple_histories.len() {
+            return;
+        }
+        if let Some(ple_blk) = self.layers.iter().find_map(|l| l.ple.as_ref()) {
+            ple_blk.prefetch_with_history(tokens, pool.ple_histories[slot]);
+        }
+    }
+
     /// Gather per-slot PLE n-gram embeddings for a row-batched decode step.
     pub fn gather_ple_for_batch(
         &self,
@@ -44,12 +158,8 @@ impl MetalEngine {
         let Some(ple_blk) = self.layers.iter().find_map(|l| l.ple.as_ref()) else {
             return Ok(None);
         };
-        let mut out = Vec::with_capacity(token_ids.len() * model::ple::PLE_EMBED_DIM);
-        for (&tok, &hist) in token_ids.iter().zip(histories.iter()) {
-            let emb = ple_blk.embedding_with_history(&[tok], hist)?;
-            out.extend_from_slice(&emb.values);
-        }
-        Ok(Some(out))
+        let one_lens = vec![1u32; token_ids.len()];
+        Self::gather_ple_packed_impl(ple_blk, &one_lens, token_ids, histories).map(Some)
     }
 
     /// Gather per-token PLE n-gram embeddings for a packed multi-token step
@@ -63,32 +173,7 @@ impl MetalEngine {
         let Some(ple_blk) = self.layers.iter().find_map(|l| l.ple.as_ref()) else {
             return Ok(None);
         };
-        anyhow::ensure!(
-            row_lens.len() == slot_histories.len(),
-            "gather_ple_for_packed: row_lens {} vs slot_histories {} must match",
-            row_lens.len(),
-            slot_histories.len()
-        );
-        let mut out = Vec::with_capacity(packed_tokens.len() * model::ple::PLE_EMBED_DIM);
-        let mut offset = 0usize;
-        for (&len, &hist) in row_lens.iter().zip(slot_histories.iter()) {
-            let len = len as usize;
-            let end = offset + len;
-            anyhow::ensure!(
-                end <= packed_tokens.len(),
-                "gather_ple_for_packed: slice {offset}..{end} out of bounds for {}",
-                packed_tokens.len()
-            );
-            let emb = ple_blk.embedding_with_history(&packed_tokens[offset..end], hist)?;
-            out.extend_from_slice(&emb.values);
-            offset = end;
-        }
-        anyhow::ensure!(
-            offset == packed_tokens.len(),
-            "gather_ple_for_packed: offset {offset} != packed_tokens len {}",
-            packed_tokens.len()
-        );
-        Ok(Some(out))
+        Self::gather_ple_packed_impl(ple_blk, row_lens, packed_tokens, slot_histories).map(Some)
     }
 
     /// Verify caller-supplied drafts (e.g. neural `FastMtp` per slot) through
@@ -116,22 +201,7 @@ impl MetalEngine {
                 let Some(ple_blk) = ple_blk else {
                     return Ok(None);
                 };
-                anyhow::ensure!(
-                    row_lens.len() == slot_histories.len(),
-                    "gather_ple_for_packed: row_lens {} vs slot_histories {} must match",
-                    row_lens.len(),
-                    slot_histories.len()
-                );
-                let mut out = Vec::with_capacity(packed_tokens.len() * model::ple::PLE_EMBED_DIM);
-                let mut offset = 0usize;
-                for (&len, &hist) in row_lens.iter().zip(slot_histories.iter()) {
-                    let len = len as usize;
-                    let end = offset + len;
-                    let emb = ple_blk.embedding_with_history(&packed_tokens[offset..end], hist)?;
-                    out.extend_from_slice(&emb.values);
-                    offset = end;
-                }
-                Ok(Some(out))
+                Self::gather_ple_packed_impl(ple_blk, row_lens, packed_tokens, slot_histories).map(Some)
             };
             let (outcomes, hiddens) = be.step_spec_verify_packed_custom_drafts_with_ple(
                 &mut pool,
@@ -382,32 +452,7 @@ impl LmEngine for MetalEngine {
                 let Some(ple_blk) = ple_blk else {
                     return Ok(None);
                 };
-                anyhow::ensure!(
-                    row_lens.len() == slot_histories.len(),
-                    "gather_ple_for_packed: row_lens {} vs slot_histories {} must match",
-                    row_lens.len(),
-                    slot_histories.len()
-                );
-                let mut out = Vec::with_capacity(packed_tokens.len() * model::ple::PLE_EMBED_DIM);
-                let mut offset = 0usize;
-                for (&len, &hist) in row_lens.iter().zip(slot_histories.iter()) {
-                    let len = len as usize;
-                    let end = offset + len;
-                    anyhow::ensure!(
-                        end <= packed_tokens.len(),
-                        "gather_ple_for_packed: slice {offset}..{end} out of bounds for {}",
-                        packed_tokens.len()
-                    );
-                    let emb = ple_blk.embedding_with_history(&packed_tokens[offset..end], hist)?;
-                    out.extend_from_slice(&emb.values);
-                    offset = end;
-                }
-                anyhow::ensure!(
-                    offset == packed_tokens.len(),
-                    "gather_ple_for_packed: offset {offset} != packed_tokens len {}",
-                    packed_tokens.len()
-                );
-                Ok(Some(out))
+                Self::gather_ple_packed_impl(ple_blk, row_lens, packed_tokens, slot_histories).map(Some)
             };
 
             let spec_state = self
@@ -450,7 +495,7 @@ impl LmEngine for MetalEngine {
             return None;
         }
         let tok_per_step = st.emitted as f64 / st.steps as f64;
-        let summary = format!(
+        let mut summary = format!(
             "steps={} emitted={} drafted={} accepted={} accept_rate={:.3} tok_per_step={:.3} rollbacks={}",
             st.steps,
             st.emitted,
@@ -460,6 +505,19 @@ impl LmEngine for MetalEngine {
             tok_per_step,
             st.rollbacks,
         );
+        if let Some((be, _)) = self.batch_rt.as_mut() {
+            let vt = be.take_verify_timing();
+            if vt.waves > 0 {
+                summary.push_str(&format!(
+                    " waves={} ple_ms={:.1} gpu_ms={:.1} blit_ms={:.1} host_ms={:.1}",
+                    vt.waves,
+                    vt.ple_s * 1e3,
+                    vt.gpu_step_s * 1e3,
+                    vt.blit_s * 1e3,
+                    vt.host_s * 1e3,
+                ));
+            }
+        }
         spec_state.reset_stats();
         Some(summary)
     }
