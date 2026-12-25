@@ -4,7 +4,7 @@ id: LH-I001-S05
 intent: LH-I001
 milestone: M2b
 title: "Prefill throughput when several sessions start at once"
-state: aligned        # draft | questions | judging | aligned | approved | running | blocked | done | dropped
+state: approved        # draft | questions | judging | aligned | approved | running | blocked | done | dropped
 exec: duet
 priority: 1
 depends_on: [LH-I001-S01]
@@ -12,11 +12,11 @@ needs_mac: true
 draft: S05-concurrent-prefill.draft.md
 # Earlier approval (spec_hash bb344abf16bd) fell: the verifier's log check was corrected.
 approval:
-  by: null
-  at: null
-  spec_hash: null
-  evidence: null
-  quote: null
+  by: owner
+  at: 2026-12-25T02:59:18Z
+  spec_hash: 83064a1fba88cbd3aa5deef774be1f79b73117ee6182d581d882db5dfe7b3336
+  evidence: chat:cmsg_01UxSukBWj4nVfUtqr2oC2zEXqjCRuzqig7jwuivTPRAWt
+  quote: "Sim"   # reply to the pending list whose item 1 asked to approve S05 (cmsg_01UxSukBWj4nVfUtqr2oC2zEYFuKqSLsYiYXM7rjeKn7Gz)
 judge:
   verdict: ready_with_caveats
   family: openai
