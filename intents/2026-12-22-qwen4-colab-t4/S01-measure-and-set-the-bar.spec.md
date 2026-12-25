@@ -18,12 +18,12 @@ approval:
   evidence: chat:cmsg_01UxSukBWj4nVfUtqr2oC2zEQWPMjGLgtxmPqheANUXydb
   quote: "Sim, vale para as duas"   # reply to "Esse \"ok para tudo\" vale também para as outras duas: ... e \"aprovo a S01\" do qwen4 (#18)?" (cmsg_01UxSukBWj4nVfUtqr2oC2zEWSssVags2K3LiNK1gcf3yb), which followed the owner's "Ok para tudo" (cmsg_01UxSukBWj4nVfUtqr2oC2zEQ92mcGpnDp6PbEkCxHS3ZP)
 judge:
-  verdict: blocked
+  verdict: adjust
   family: openai
   model: local Codex CLI (Mac session; model not reported)
   rubric: "RUBRIC v3 §C"
-  spec_hash: 906f3e77bc2611d405db02e80dd26e0fcd9e412a9d12c4bada411e4ac38d3ef1
-  at: 2026-12-25T03:38:00Z
+  spec_hash: 8ae36ddf7428dfbb1f4171f505e19b7a118811d38a8d83321c074ee9ce4a383b
+  at: 2026-12-25T04:55:00Z
   findings: https://github.com/EduardoShibukawa/llm-homelab/pull/26
 owner_only: true   # changes a workflow; dispatched through the owner's Mac runner
 pr: https://github.com/EduardoShibukawa/llm-homelab/pull/26
@@ -116,10 +116,14 @@ In:
    justifies it: Ports and Adapters at the engine boundary; Strategy for expert residency
    (F1/F2/F3) and for the weight source; a recorded plan replayed as a CUDA Graph, mirroring
    `DecodePlan`. It gives a recommendation; the owner decides when reviewing the PR.
+   Its contention map is here because the owner put LH-I002 in parallel with M2b (INTENT
+   question 5, row 5 below): the map names each place where a CUDA SPEC and an M2b SPEC touch
+   the same files, so S02 to S08 can be ordered against M2b.
 8. **Iteration log** (AC-9; the owner's rule that every iteration reports its run, result and why). `LOG.md` of this INTENT gets one entry per measurement: intent, run,
    result, why, decision.
-9. **CUDA spec pointer** (AC-10) (owner said yes to INTENT question 6): §1 and §6 of the CUDA spec
-   point to LH-I002 for the full model on the T4.
+9. **CUDA spec pointer** (AC-10): INTENT question 6, which the owner answered yes (row 1
+   below), reads "S01 updates that spec to point here"; so §1 and §6 of the CUDA spec point
+   to LH-I002 for the full model on the T4, and nobody follows its old "does not fit" plan.
 
 Out: any engine change (S02+); our own perplexity and top-1 harness (S05); quality anchor
 on the Mac (S05).
@@ -208,7 +212,24 @@ names = json.dumps(fit)
 assert all(f in names for f in ("F1", "F2", "F3")), "AC-6 fit options"
 PY
 
-# AC-2, AC-4, AC-5, BC-1: the real runs (PROBE1, PROBE2, STRATA and LLAMA are run ids in LOG.md)
+# AC-2, AC-4, AC-5, BC-1: the real runs. Unless set by hand, the ids come from the runs this SPEC
+# made (labels lh-i002-s01-probe*, lh-i002-s01-strata<n> for measure runs, lh-i002-s01-llamacpp*),
+# newest first, among those LOG.md links: the two newest probe runs whose logs can be read, the
+# newest Strata measure run and the newest llama.cpp run that succeeded
+pick() {  # pick <title regex> <how many> [success]: newest runs with a readable log, linked in LOG.md
+  gh api "$R/actions/workflows/cuda-colab.yml/runs?per_page=100" --jq ".workflow_runs[]|select(.display_title|test(\"$1\"))|select(\"${3:-any}\" == \"any\" or .conclusion == \"success\")|.id" |
+    while read -r id; do
+      grep -q "actions/runs/$id)" "$LOG" || continue
+      job=$(gh api "$R/actions/runs/$id/jobs" --jq '.jobs[0].id')
+      gh api "$R/actions/jobs/$job/logs" > /dev/null 2>&1 && echo "$id"
+    done | head -n "$2" || true  # head stops the loop early; that is not a failure
+}
+probes=$(pick "probe .lh-i002-s01-probe" 2)
+PROBE1=${PROBE1:-$(echo "$probes" | sed -n 1p)}; PROBE2=${PROBE2:-$(echo "$probes" | sed -n 2p)}
+STRATA=${STRATA:-$(pick "ref-strata .lh-i002-s01-strata[0-9]+.$" 1)}
+LLAMA=${LLAMA:-$(pick "ref-llamacpp .lh-i002-s01-llamacpp" 1 success)}
+for v in PROBE1 PROBE2 STRATA LLAMA; do test -n "${!v}" || { echo "BC-1: no $v run found"; exit 1; }; done
+test "$PROBE1" != "$PROBE2" || { echo "AC-2: the two probe runs are the same run"; exit 1; }
 for run in "$PROBE1" "$PROBE2" "$STRATA" "$LLAMA"; do
   job=$(gh api "$R/actions/runs/$run/jobs" --jq '.jobs[0].id')
   gh api "$R/actions/jobs/$job/logs" > "$T/$run.log"
@@ -318,7 +339,7 @@ done
 | Gate | Command or job | Where | Passes when |
 |---|---|---|---|
 | G1 | `cuda (Colab T4)` with `job=probe`, 2 sessions | Colab via Mac runner | AC-2 |
-| G2 | `cuda (Colab T4)` with `job=ref-strata` and `job=ref-llamacpp`, 3 reps each | Colab via Mac runner | AC-4 and AC-5; per engine and candidate the decode spread (max − min) / median is at most 5%, or a fourth repetition ran and the spread is in `LOG.md` |
+| G2 | `cuda (Colab T4)` with `job=ref-strata` and `job=ref-llamacpp`, 3 reps each | Colab via Mac runner | AC-4 and AC-5; per engine and candidate the decode spread (max − min) / median is at most 5%, or a fourth repetition ran and the spread is in `LOG.md`. If the spread stays above 5% after the fourth, the median of the 4 stands as the bar, the results doc marks that cell with its spread, and the PR's Result tells the owner; S01 runs no fifth repetition, since the speed SPECs compare A and B inside one session |
 | G3 | the Verifier's `byte_budget.py` part | cloud | AC-6 |
 | G4 | `engine-linux`, `secret-scan`, and the Verifier's AC-11 part | cloud | green, and AC-11 |
 
@@ -334,7 +355,7 @@ architecture option (A, B or C in ADR 007) is the owner's choice at the review o
 Front matter: depends_on: none; needs_mac: true; priority: 2.
 
 - **PR #10** (the `cuda (Colab T4)` workflow and `run.sh`): merged 2026-12-22, before this SPEC started.
-- **LH-I002-S09** (LocalMaxxer, approved, PR #58 merged): depends on this SPEC and touches the same files (`colab_job.py`, `run.sh`, `cuda-colab.yml`, `test_colab_jobs.py`, the baseline doc, `LOG.md`); its branch starts from `main` after this PR merges. Its quality check needs R2's greedy text, which `ref_llamacpp.py` records from run 3 on.
+- **LH-I002-S09** (LocalMaxxer, the third reference R3; approved, PR #58 merged): this SPEC blocks it. S09's front matter depends on S01, both touch `colab_job.py`, `run.sh`, `cuda-colab.yml`, `test_colab_jobs.py`, the baseline doc and `LOG.md`, and S09's quality check compares against R2's greedy text, which `ref_llamacpp.py` records from run 3 on. So S09's branch starts from `main` only after this PR merges, and the two never edit those files at once. R3 is S09's scope, not this SPEC's: S01 measures R1 and R2 only.
 - **M2b (LH-I001)**: shares the Mac runner's single job slot, and its jobs go first (priority 1); the only open M2b PR, #64, edits a SPEC document in another INTENT and shares no file. Every dispatch here checks the runner queue first.
 - **S02 to S08** of LH-I002 start after this SPEC: S02 from the fit table and the recommendation, S05 and S07 from R1 and R2.
 - Order inside S01: the DRAFT's tasks 1 to 11, one Colab job at a time.
