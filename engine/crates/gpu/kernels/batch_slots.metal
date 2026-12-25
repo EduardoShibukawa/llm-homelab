@@ -543,6 +543,235 @@ kernel void k_batch_sdpa_split_1_gqa(
     }
 }
 
+/// Split-K pass 1, GQA-fused, 2 same-slot rows per TG (`pair_rows = [row0, row1]`,
+/// `row1 == 0xFFFFFFFFu` for singletons). Grid: `(kv_heads, n_pairs, n_chunks)`,
+/// 256 thr/TG. Keeps `q_shared` in aliased TG memory (`scratch` holds Q in Phase A
+/// and probs in Phase B/C) so K and V rows are loaded ONCE for both query rows
+/// (16 query heads total per KV head) with bit-identical outputs vs
+/// `k_batch_sdpa_split_1_gqa`.
+kernel void k_batch_sdpa_split_1_gqa_r2(
+    device const float*    q             [[buffer(0)]],
+    device const uint32_t* kcache        [[buffer(1)]],
+    device const uint32_t* vcache        [[buffer(2)]],
+    device float*          part_o        [[buffer(3)]],   // [rows*heads*max_chunks*256]
+    device float*          part_ml       [[buffer(4)]],   // [rows*heads*max_chunks*2]
+    device const uint32_t* slot_ids      [[buffer(5)]],
+    device const uint32_t* positions     [[buffer(6)]],
+    device const uint32_t* pair_rows     [[buffer(7)]],   // [n_pairs * 2]
+    constant uint&         heads         [[buffer(8)]],
+    constant uint&         kv_heads      [[buffer(9)]],
+    constant uint&         slot_stride_w [[buffer(10)]],
+    constant float&        scale         [[buffer(11)]],
+    constant uint&         max_chunks    [[buffer(12)]],
+    uint3 tgid [[threadgroup_position_in_grid]],
+    uint  sgid [[simdgroup_index_in_threadgroup]],
+    uint  lane [[thread_index_in_simdgroup]])
+{
+    const uint kv_head = tgid.x;
+    const uint pair_idx = tgid.y;
+    const uint chunk = tgid.z;
+    const uint row0 = pair_rows[2u * pair_idx];
+    const uint row1 = pair_rows[2u * pair_idx + 1u];
+    const bool has_r1 = (row1 != 0xFFFFFFFFu);
+
+    const uint start = chunk * BS_QSA_SPLIT_CHUNK;
+    const uint visible0 = positions[row0] + 1u;
+    const uint visible1 = has_r1 ? (positions[row1] + 1u) : 0u;
+    const uint len0 = (start < visible0) ? min(BS_QSA_SPLIT_CHUNK, visible0 - start) : 0u;
+    const uint len1 = (has_r1 && start < visible1) ? min(BS_QSA_SPLIT_CHUNK, visible1 - start) : 0u;
+    const uint len_max = max(len0, len1);
+    if (len_max == 0u) return;   // uniform per TG: safe before barriers
+
+    const uint tid = sgid * BS_QSA_SIMD + lane;
+    const uint slot = slot_ids[row0];
+    const uint head0 = kv_head * BS_QSA_SPLIT_GQA;
+    const uint kv_stride_w = (kv_heads * BS_QSA_HEAD_DIM) >> 1;
+    const uint kv_offset_w = (kv_head * BS_QSA_HEAD_DIM) >> 1;
+    device const uint32_t* slot_k = kcache + slot * slot_stride_w;
+    device const uint32_t* slot_v = vcache + slot * slot_stride_w;
+
+    // Disjoint-lifetime TG aliasing: Q in Phase A, probs in Phase B/C.
+    // BS_QSA_HEAD_DIM == BS_QSA_SPLIT_CHUNK == 256 -> 16 KB total.
+    threadgroup float scratch[2u * BS_QSA_SPLIT_GQA * BS_QSA_HEAD_DIM];
+    threadgroup float sg_max[2u * BS_QSA_SPLIT_GQA * BS_QSA_ATTN_SG];
+    threadgroup float sg_sum[2u * BS_QSA_SPLIT_GQA * BS_QSA_ATTN_SG];
+    threadgroup float tg_m[2u * BS_QSA_SPLIT_GQA];
+
+    if (len0 > 0u) {
+        for (uint h = 0u; h < BS_QSA_SPLIT_GQA; ++h) {
+            scratch[h * BS_QSA_HEAD_DIM + tid] = q[(row0 * heads + head0 + h) * BS_QSA_HEAD_DIM + tid];
+        }
+    }
+    if (len1 > 0u) {
+        for (uint h = 0u; h < BS_QSA_SPLIT_GQA; ++h) {
+            scratch[(BS_QSA_SPLIT_GQA + h) * BS_QSA_HEAD_DIM + tid] =
+                q[(row1 * heads + head0 + h) * BS_QSA_HEAD_DIM + tid];
+        }
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+
+    // Phase A: 1 key per thread, K row loaded ONCE for up to 2 rows x 8 heads.
+    float s0[BS_QSA_SPLIT_GQA];
+    float s1[BS_QSA_SPLIT_GQA];
+    for (uint h = 0u; h < BS_QSA_SPLIT_GQA; ++h) {
+        s0[h] = -INFINITY;
+        s1[h] = -INFINITY;
+    }
+    if (tid < len_max) {
+        device const uint4* kvec = reinterpret_cast<device const uint4*>(
+            slot_k + (start + tid) * kv_stride_w + kv_offset_w);
+        float acc0[BS_QSA_SPLIT_GQA];
+        float acc1[BS_QSA_SPLIT_GQA];
+        for (uint h = 0u; h < BS_QSA_SPLIT_GQA; ++h) {
+            acc0[h] = 0.0f;
+            acc1[h] = 0.0f;
+        }
+        const bool do0 = (tid < len0);
+        const bool do1 = (tid < len1);
+        for (uint g = 0u; g < BS_QSA_HEAD_DIM / 8u; ++g) {
+            const uint4 w = kvec[g];
+            const float k0 = as_type<float>(w.x << 16);
+            const float k1 = as_type<float>(w.x & 0xFFFF0000u);
+            const float k2 = as_type<float>(w.y << 16);
+            const float k3 = as_type<float>(w.y & 0xFFFF0000u);
+            const float k4 = as_type<float>(w.z << 16);
+            const float k5 = as_type<float>(w.z & 0xFFFF0000u);
+            const float k6 = as_type<float>(w.w << 16);
+            const float k7 = as_type<float>(w.w & 0xFFFF0000u);
+            const uint d = g * 8u;
+            if (do0) {
+                for (uint h = 0u; h < BS_QSA_SPLIT_GQA; ++h) {
+                    threadgroup const float* qh = scratch + h * BS_QSA_HEAD_DIM + d;
+                    float a = acc0[h];
+                    a += qh[0] * k0;
+                    a += qh[1] * k1;
+                    a += qh[2] * k2;
+                    a += qh[3] * k3;
+                    a += qh[4] * k4;
+                    a += qh[5] * k5;
+                    a += qh[6] * k6;
+                    a += qh[7] * k7;
+                    acc0[h] = a;
+                }
+            }
+            if (do1) {
+                for (uint h = 0u; h < BS_QSA_SPLIT_GQA; ++h) {
+                    threadgroup const float* qh = scratch + (BS_QSA_SPLIT_GQA + h) * BS_QSA_HEAD_DIM + d;
+                    float a = acc1[h];
+                    a += qh[0] * k0;
+                    a += qh[1] * k1;
+                    a += qh[2] * k2;
+                    a += qh[3] * k3;
+                    a += qh[4] * k4;
+                    a += qh[5] * k5;
+                    a += qh[6] * k6;
+                    a += qh[7] * k7;
+                    acc1[h] = a;
+                }
+            }
+        }
+        if (do0) {
+            for (uint h = 0u; h < BS_QSA_SPLIT_GQA; ++h) s0[h] = acc0[h] * scale;
+        }
+        if (do1) {
+            for (uint h = 0u; h < BS_QSA_SPLIT_GQA; ++h) s1[h] = acc1[h] * scale;
+        }
+    }
+
+    // Phase B: per-row, per-head chunk max/sum. After the barrier below, Q in `scratch` is dead.
+    if (len0 > 0u) {
+        for (uint h = 0u; h < BS_QSA_SPLIT_GQA; ++h) {
+            const float sm = simd_max(s0[h]);
+            if (lane == 0u) sg_max[h * BS_QSA_ATTN_SG + sgid] = sm;
+        }
+    }
+    if (len1 > 0u) {
+        for (uint h = 0u; h < BS_QSA_SPLIT_GQA; ++h) {
+            const float sm = simd_max(s1[h]);
+            if (lane == 0u) sg_max[(BS_QSA_SPLIT_GQA + h) * BS_QSA_ATTN_SG + sgid] = sm;
+        }
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+
+    if (len0 > 0u) {
+        for (uint h = 0u; h < BS_QSA_SPLIT_GQA; ++h) {
+            float mh = -INFINITY;
+            for (uint i = 0u; i < BS_QSA_ATTN_SG; ++i) mh = max(mh, sg_max[h * BS_QSA_ATTN_SG + i]);
+            if (tid == 0u) tg_m[h] = mh;
+            const float e = (tid < len0) ? exp(s0[h] - mh) : 0.0f;
+            scratch[h * BS_QSA_SPLIT_CHUNK + tid] = e;
+            const float ss = simd_sum(e);
+            if (lane == 0u) sg_sum[h * BS_QSA_ATTN_SG + sgid] = ss;
+        }
+    }
+    if (len1 > 0u) {
+        for (uint h = 0u; h < BS_QSA_SPLIT_GQA; ++h) {
+            float mh = -INFINITY;
+            for (uint i = 0u; i < BS_QSA_ATTN_SG; ++i) {
+                mh = max(mh, sg_max[(BS_QSA_SPLIT_GQA + h) * BS_QSA_ATTN_SG + i]);
+            }
+            if (tid == 0u) tg_m[BS_QSA_SPLIT_GQA + h] = mh;
+            const float e = (tid < len1) ? exp(s1[h] - mh) : 0.0f;
+            scratch[(BS_QSA_SPLIT_GQA + h) * BS_QSA_SPLIT_CHUNK + tid] = e;
+            const float ss = simd_sum(e);
+            if (lane == 0u) sg_sum[(BS_QSA_SPLIT_GQA + h) * BS_QSA_ATTN_SG + sgid] = ss;
+        }
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+
+    // Phase C: P*V, V row loaded ONCE per key for up to 2 rows x 8 heads.
+    float o0[BS_QSA_SPLIT_GQA];
+    float o1[BS_QSA_SPLIT_GQA];
+    for (uint h = 0u; h < BS_QSA_SPLIT_GQA; ++h) {
+        o0[h] = 0.0f;
+        o1[h] = 0.0f;
+    }
+    uint vw_idx = start * kv_stride_w + kv_offset_w + (tid >> 1);
+    const bool hi = (tid & 1u) != 0u;
+    for (uint t = 0u; t < len_max; ++t) {
+        const uint w = slot_v[vw_idx];
+        const float val = hi ? as_type<float>(w & 0xFFFF0000u) : as_type<float>(w << 16);
+        if (t < len0) {
+            for (uint h = 0u; h < BS_QSA_SPLIT_GQA; ++h) {
+                o0[h] += scratch[h * BS_QSA_SPLIT_CHUNK + t] * val;
+            }
+        }
+        if (t < len1) {
+            for (uint h = 0u; h < BS_QSA_SPLIT_GQA; ++h) {
+                o1[h] += scratch[(BS_QSA_SPLIT_GQA + h) * BS_QSA_SPLIT_CHUNK + t] * val;
+            }
+        }
+        vw_idx += kv_stride_w;
+    }
+
+    if (len0 > 0u) {
+        for (uint h = 0u; h < BS_QSA_SPLIT_GQA; ++h) {
+            const uint p = (row0 * heads + head0 + h) * max_chunks + chunk;
+            part_o[p * BS_QSA_HEAD_DIM + tid] = o0[h];
+            if (tid == 0u) {
+                float l = 0.0f;
+                for (uint i = 0u; i < BS_QSA_ATTN_SG; ++i) l += sg_sum[h * BS_QSA_ATTN_SG + i];
+                part_ml[2u * p + 0u] = tg_m[h];
+                part_ml[2u * p + 1u] = l;
+            }
+        }
+    }
+    if (len1 > 0u) {
+        for (uint h = 0u; h < BS_QSA_SPLIT_GQA; ++h) {
+            const uint p = (row1 * heads + head0 + h) * max_chunks + chunk;
+            part_o[p * BS_QSA_HEAD_DIM + tid] = o1[h];
+            if (tid == 0u) {
+                float l = 0.0f;
+                for (uint i = 0u; i < BS_QSA_ATTN_SG; ++i) {
+                    l += sg_sum[(BS_QSA_SPLIT_GQA + h) * BS_QSA_ATTN_SG + i];
+                }
+                part_ml[2u * p + 0u] = tg_m[BS_QSA_SPLIT_GQA + h];
+                part_ml[2u * p + 1u] = l;
+            }
+        }
+    }
+}
+
 /// Split-K pass 2 (combine): grid (heads, rows), 256 thr/TG.
 kernel void k_batch_sdpa_split_2(
     device const float*    part_o     [[buffer(0)]],

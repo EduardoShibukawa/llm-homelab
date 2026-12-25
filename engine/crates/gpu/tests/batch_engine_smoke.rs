@@ -1242,7 +1242,7 @@ fn classify_kernel(name: &str) -> &'static str {
         "MoE_misc"
     } else if name.contains("qmv_q8_sgm") || name.contains("argmax") {
         "Top_lmhead_argmax"
-    } else if name.contains("qmv_wide") {
+    } else if name.contains("qmv_wide") || name.contains("qmv_q4_sgm") {
         "QMV_wide"
     } else if name.contains("ple_") || name.contains("dense_gemv") || name.contains("grouped_rms_norm") {
         "PLE"

@@ -79,6 +79,10 @@ pub fn sdpa_split_1_gqa_key() -> PipelineKey {
     key("k_batch_sdpa_split_1_gqa")
 }
 
+pub fn sdpa_split_1_gqa_r2_key() -> PipelineKey {
+    key("k_batch_sdpa_split_1_gqa_r2")
+}
+
 /// Query heads per KV head served by one `k_batch_sdpa_split_1_gqa` TG
 /// (`BS_QSA_SPLIT_GQA`).
 pub const QSA_SPLIT_GQA: usize = 8;
@@ -92,6 +96,13 @@ pub fn sdpa_split_2_key() -> PipelineKey {
 /// `0`/`false`/`off` selects the per-head `k_batch_sdpa_split_1`.
 pub fn splitk_gqa_enabled() -> bool {
     parse_splitk_gqa(std::env::var("LLMH_BATCH_SPLITK_GQA").ok().as_deref())
+}
+
+/// `LLMH_BATCH_SPLITK_R2`: pair adjacent same-slot rows in split-K GQA pass 1
+/// (`k_batch_sdpa_split_1_gqa_r2`, bit-identical, 2x less K/V traffic).
+/// Default ON; `0`/`false`/`off`/`no` disables.
+pub fn splitk_r2_enabled() -> bool {
+    parse_splitk_gqa(std::env::var("LLMH_BATCH_SPLITK_R2").ok().as_deref())
 }
 
 fn parse_splitk_gqa(raw: Option<&str>) -> bool {
@@ -658,6 +669,90 @@ pub fn sdpa_vector_splitk(
         &[heads as u32, kv_heads as u32, slot_stride_w as u32, scale_bits, max_chunks as u32],
         7,
         shape_3d(tg_x, rows, n_z, ELEM_THREADS),
+    )?;
+    if rec.dispatch_type() == objc2_metal::MTLDispatchType::Concurrent {
+        rec.memory_barrier()?;
+    }
+    rec.dispatch(
+        &sdpa_split_2_key(),
+        &[
+            (part_o.buffer(), part_o.offset()),
+            (part_ml.buffer(), part_ml.offset()),
+            (out.buffer(), out.offset()),
+            (positions_u32.buffer(), positions_u32.offset()),
+        ],
+        &[heads as u32, max_chunks as u32],
+        4,
+        shape_2d(heads, rows, ELEM_THREADS),
+    )
+}
+
+/// Split-K GQA-fused 2-row-per-TG variant (`k_batch_sdpa_split_1_gqa_r2`).
+/// `pair_rows_u32` holds `n_pairs` pairs `[row0, row1]` sharing the same slot
+/// (`row1 == u32::MAX` for singletons). Uses the same `k_batch_sdpa_split_2`.
+#[allow(clippy::too_many_arguments)]
+pub fn sdpa_vector_splitk_r2(
+    rec: &mut Recorder<'_>,
+    q: &BufView,
+    kcache_u32: &BufView,
+    vcache_u32: &BufView,
+    out: &BufView,
+    part_o: &BufView,
+    part_ml: &BufView,
+    slot_ids_u32: &BufView,
+    positions_u32: &BufView,
+    pair_rows_u32: &BufView,
+    n_pairs: usize,
+    heads: usize,
+    kv_heads: usize,
+    cap_tokens: usize,
+    max_visible: usize,
+    scale: f32,
+    rows: usize,
+) -> Result<()> {
+    ensure!(rows > 0 && n_pairs > 0 && heads > 0 && cap_tokens > 0, "batch sdpa_vector_splitk_r2: invalid dims");
+    ensure!(
+        heads == kv_heads * QSA_SPLIT_GQA,
+        "batch sdpa_vector_splitk_r2: needs heads {heads} == kv_heads {kv_heads} * {QSA_SPLIT_GQA}"
+    );
+    ensure!(
+        pair_rows_u32.elements() >= n_pairs * 2,
+        "batch sdpa_vector_splitk_r2: pair_rows too short"
+    );
+    let max_chunks = cap_tokens.div_ceil(QSA_SPLIT_CHUNK);
+    ensure!(
+        max_chunks <= QSA_SPLIT_MAX_CHUNKS,
+        "batch sdpa_vector_splitk_r2: cap {cap_tokens} > {}",
+        QSA_SPLIT_MAX_CHUNKS * QSA_SPLIT_CHUNK
+    );
+    ensure!(
+        max_visible > 0 && max_visible <= cap_tokens,
+        "batch sdpa_vector_splitk_r2: max_visible {max_visible} not in 1..={cap_tokens}"
+    );
+    let pairs = rows * heads * max_chunks;
+    ensure!(
+        part_o.len_bytes() >= pairs * QSA_HEAD_DIM * 4 && part_ml.len_bytes() >= pairs * 2 * 4,
+        "batch sdpa_vector_splitk_r2: partials too small"
+    );
+    let n_z = max_visible.div_ceil(QSA_SPLIT_CHUNK);
+    let per_token_w = (kv_heads * QSA_HEAD_DIM) / 2;
+    let slot_stride_w = cap_tokens * per_token_w;
+    let scale_bits = scale.to_bits();
+    rec.dispatch(
+        &sdpa_split_1_gqa_r2_key(),
+        &[
+            (q.buffer(), q.offset()),
+            (kcache_u32.buffer(), kcache_u32.offset()),
+            (vcache_u32.buffer(), vcache_u32.offset()),
+            (part_o.buffer(), part_o.offset()),
+            (part_ml.buffer(), part_ml.offset()),
+            (slot_ids_u32.buffer(), slot_ids_u32.offset()),
+            (positions_u32.buffer(), positions_u32.offset()),
+            (pair_rows_u32.buffer(), pair_rows_u32.offset()),
+        ],
+        &[heads as u32, kv_heads as u32, slot_stride_w as u32, scale_bits, max_chunks as u32],
+        8,
+        shape_3d(kv_heads, n_pairs, n_z, ELEM_THREADS),
     )?;
     if rec.dispatch_type() == objc2_metal::MTLDispatchType::Concurrent {
         rec.memory_barrier()?;
@@ -1280,6 +1375,80 @@ mod tests {
         }
     }
 
+    #[test]
+    fn batch_sdpa_splitk_gqa_r2_matches_gqa_bit_exact() {
+        let ctx = MetalContext::new().expect("MetalContext");
+        let cache = PipelineCache::new(&ctx, KERNEL_SOURCE).expect("cache");
+        let scale = 1.0f32 / (QSA_HEAD_DIM as f32).sqrt();
+
+        let cases = [
+            // B4xK2 with chunk boundaries (255/256, 511/512)
+            SdpaCase {
+                num_slots: 4,
+                cap_tokens: 4096,
+                slots: vec![0, 0, 1, 1, 2, 2, 3, 3],
+                positions: vec![255, 256, 511, 512, 1023, 1024, 0, 1],
+            },
+            // B2xK4
+            SdpaCase {
+                num_slots: 2,
+                cap_tokens: 4096,
+                slots: vec![0, 0, 0, 0, 1, 1, 1, 1],
+                positions: vec![1024, 1025, 1026, 1027, 254, 255, 256, 257],
+            },
+            // Mixed [2, 1, 3] across chunk boundary
+            SdpaCase {
+                num_slots: 3,
+                cap_tokens: 4096,
+                slots: vec![2, 2, 0, 1, 1, 1],
+                positions: vec![255, 256, 512, 511, 512, 513],
+            },
+        ];
+
+        for (ci, case) in cases.iter().enumerate() {
+            let mut arena = Arena::new(&ctx.device);
+            let b = sdpa_bufs(&mut arena, case, 0x9A00 + ci as u64);
+            let ref_gqa = run_splitk(&ctx, &cache, &b, case, scale, true);
+
+            let mut pairs = Vec::new();
+            let mut i = 0usize;
+            while i < case.slots.len() {
+                if i + 1 < case.slots.len() && case.slots[i] == case.slots[i + 1] {
+                    pairs.push(i as u32);
+                    pairs.push((i + 1) as u32);
+                    i += 2;
+                } else {
+                    pairs.push(i as u32);
+                    pairs.push(u32::MAX);
+                    i += 1;
+                }
+            }
+            let n_pairs = pairs.len() / 2;
+            let mut pair_buf = arena.alloc_f32(pairs.len()).expect("pair_buf");
+            write_u32_slice(&mut pair_buf, &pairs);
+            let max_visible = case.positions.iter().map(|&p| p as usize + 1).max().expect("rows");
+
+            let mut rec = Recorder::new(&ctx, &cache);
+            rec.begin_step().expect("begin");
+            sdpa_vector_splitk_r2(
+                &mut rec, &b.q, &b.kcache, &b.vcache, &b.out, &b.part_o, &b.part_ml,
+                &b.slot_buf, &b.pos_buf, &pair_buf, n_pairs,
+                T_HEADS, T_KV_HEADS, case.cap_tokens, max_visible, scale, case.slots.len(),
+            )
+            .expect("splitk_r2");
+            rec.commit_and_wait().expect("wait");
+            let got = b.out.as_f32();
+            assert_eq!(got.len(), ref_gqa.len());
+            for (idx, (&g, &r)) in got.iter().zip(&ref_gqa).enumerate() {
+                assert_eq!(
+                    g.to_bits(), r.to_bits(),
+                    "case {ci} idx {idx}: r2={g} ({:#x}) != gqa={r} ({:#x})",
+                    g.to_bits(), r.to_bits()
+                );
+            }
+        }
+    }
+
     /// Kernel micro-bench (GPU): original fast path vs split-K at cap 2048, and
     /// split-K at ~10k context, 8 rows (4 slots x 2 packed rows). Prints
     /// us/call and effective KV GB/s. Run:
@@ -1296,14 +1465,38 @@ mod tests {
             // Unique K+V bytes read per call (bf16, all kv heads of each row).
             case.positions.iter().map(|&p| (p as f64 + 1.0) * (T_KV_HEADS * QSA_HEAD_DIM * 2 * 2) as f64).sum()
         };
-        // variant: 0 = original fast path, 1 = split-K per head, 2 = split-K GQA-fused.
+        // variant: 0 = original fast path, 1 = split-K per head, 2 = split-K GQA-fused, 3 = split-K GQA-fused r2.
         let time = |b: &SdpaBufs, case: &SdpaCase, variant: u8| -> f64 {
             let max_visible = case.positions.iter().map(|&p| p as usize + 1).max().expect("rows");
+            let mut pairs = Vec::new();
+            let mut i = 0usize;
+            while i < case.slots.len() {
+                if i + 1 < case.slots.len() && case.slots[i] == case.slots[i + 1] {
+                    pairs.push(i as u32);
+                    pairs.push((i + 1) as u32);
+                    i += 2;
+                } else {
+                    pairs.push(i as u32);
+                    pairs.push(u32::MAX);
+                    i += 1;
+                }
+            }
+            let n_pairs = pairs.len() / 2;
+            let mut p_arena = Arena::new(&ctx.device);
+            let mut pair_buf = p_arena.alloc_f32(pairs.len()).expect("pair_buf");
+            write_u32_slice(&mut pair_buf, &pairs);
             let run = |iters: usize| {
                 let mut rec = Recorder::new(&ctx, &cache);
                 rec.begin_step().expect("begin");
                 for _ in 0..iters {
-                    if variant > 0 {
+                    if variant == 3 {
+                        sdpa_vector_splitk_r2(
+                            &mut rec, &b.q, &b.kcache, &b.vcache, &b.out, &b.part_o, &b.part_ml, &b.slot_buf,
+                            &b.pos_buf, &pair_buf, n_pairs, T_HEADS, T_KV_HEADS, case.cap_tokens, max_visible,
+                            scale, case.slots.len(),
+                        )
+                        .expect("splitk_r2");
+                    } else if variant > 0 {
                         sdpa_vector_splitk(
                             &mut rec, &b.q, &b.kcache, &b.vcache, &b.out, &b.part_o, &b.part_ml, &b.slot_buf,
                             &b.pos_buf, T_HEADS, T_KV_HEADS, case.cap_tokens, max_visible, scale, case.slots.len(),
@@ -1347,8 +1540,11 @@ mod tests {
             report("fast       cap2048", &case, time(&b, &case, 0));
             report("splitk     cap2048", &case, time(&b, &case, 1));
             report("splitk_gqa cap2048", &case, time(&b, &case, 2));
+            if rows_per_slot == 2 {
+                report("splitk_r2  cap2048", &case, time(&b, &case, 3));
+            }
         }
-        for (cap, pos) in [(16384usize, 10148u32), (32768, 30000), (65536, 60000)] {
+        for (cap, pos) in [(16384usize, 10148u32), (32768, 20000), (32768, 30000), (65536, 60000)] {
             let slots: Vec<u32> = (0..4u32).flat_map(|s| [s, s]).collect();
             let case = SdpaCase {
                 num_slots: 4,
@@ -1358,8 +1554,9 @@ mod tests {
             };
             let mut arena = Arena::new(&ctx.device);
             let b = sdpa_bufs(&mut arena, &case, 11);
-            report(&format!("splitk     cap{cap}"), &case, time(&b, &case, 1));
-            report(&format!("splitk_gqa cap{cap}"), &case, time(&b, &case, 2));
+            report(&format!("splitk     cap{cap} pos{pos}"), &case, time(&b, &case, 1));
+            report(&format!("splitk_gqa cap{cap} pos{pos}"), &case, time(&b, &case, 2));
+            report(&format!("splitk_r2  cap{cap} pos{pos}"), &case, time(&b, &case, 3));
         }
     }
 

@@ -293,6 +293,19 @@ fn q8_sgm_mode() -> &'static str {
     MODE.get_or_init(|| std::env::var("LLMH_Q8_SGM").unwrap_or_else(|_| "lm_head".to_string()))
 }
 
+fn q4_sgm_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        !matches!(
+            std::env::var("LLMH_Q4_SGM")
+                .ok()
+                .map(|v| v.trim().to_ascii_lowercase())
+                .as_deref(),
+            Some("0" | "false" | "off" | "no")
+        )
+    })
+}
+
 pub(crate) fn dispatch_qmv_wide(
     rec: &mut Recorder<'_>,
     mat: &Qmat,
@@ -321,15 +334,22 @@ pub(crate) fn dispatch_qmv_wide(
         y1.rebind(y.offset() + first * mat.out * 4, second * mat.out, 4);
         return dispatch_qmv_wide(rec, mat, &x1, &y1, second);
     }
-    if mat.bits == 8 && rows == 8 && mat.group_size == 64 && mat.input % 64 == 0 {
-        let use_sgm = match q8_sgm_mode() {
-            "all" => mat.out >= 1024,
-            "lm_head" => mat.out >= 16384,
-            _ => false,
+    if rows == 8 && mat.group_size == 64 && mat.input % 64 == 0 {
+        let sgm_kernel = if mat.bits == 8 {
+            match q8_sgm_mode() {
+                "all" if mat.out >= 1024 => Some("k_verify_qmv_q8_sgm_m8"),
+                "ge2048" if mat.out >= 2048 => Some("k_verify_qmv_q8_sgm_m8"),
+                "lm_head" if mat.out >= 16384 => Some("k_verify_qmv_q8_sgm_m8"),
+                _ => None,
+            }
+        } else if mat.bits == 4 && mat.out > 4096 && q4_sgm_enabled() {
+            Some("k_verify_qmv_q4_sgm_m8")
+        } else {
+            None
         };
-        if use_sgm {
+        if let Some(kernel) = sgm_kernel {
             return rec.dispatch(
-                &PipelineKey::new("k_verify_qmv_q8_sgm_m8"),
+                &PipelineKey::new(kernel),
                 &[
                     (x.buffer(), x.offset()),
                     (mat.weight.buffer(), mat.weight.offset),
@@ -531,6 +551,225 @@ mod tests {
         ] {
             cache.get(&PipelineKey::new(name))?;
         }
+        Ok(())
+    }
+
+    #[test]
+    fn q4_sgm_m8_matches_wide_q4_m8() -> Result<()> {
+        let ctx = match MetalContext::new() {
+            Ok(ctx) => ctx,
+            Err(_) => return Ok(()),
+        };
+        let cache = pipeline_cache(&ctx)?;
+        let gs = 64usize;
+        for (k, out) in [(2048usize, 4096usize), (2048usize, 8192usize)] {
+            let words_per_row = k / 8;
+            let groups_per_row = k / gs;
+            let mut a = crate::arena::Arena::new(&ctx.device);
+            let mut x = a.alloc_f32(8 * k)?;
+            for (i, v) in x.as_f32_mut().iter_mut().enumerate() {
+                *v = (((i % 251) as f32) - 125.0) * 0.008;
+            }
+            let mut w = a.alloc(out * words_per_row, crate::arena::ElementType::U32)?;
+            for (i, b) in w.as_bytes_mut().chunks_exact_mut(4).enumerate() {
+                let v = (i as u32).wrapping_mul(0x9E37_79B9) ^ ((i as u32) << 11);
+                b.copy_from_slice(&v.to_le_bytes());
+            }
+            let s_bits = half::bf16::from_f32(0.05).to_bits() as u32;
+            let b_bits = half::bf16::from_f32(-0.02).to_bits() as u32;
+            let mut sc = a.alloc(out * groups_per_row / 2, crate::arena::ElementType::U32)?;
+            let mut bi = a.alloc(out * groups_per_row / 2, crate::arena::ElementType::U32)?;
+            for b in sc.as_bytes_mut().chunks_exact_mut(4) {
+                b.copy_from_slice(&(s_bits | (s_bits << 16)).to_le_bytes());
+            }
+            for b in bi.as_bytes_mut().chunks_exact_mut(4) {
+                b.copy_from_slice(&(b_bits | (b_bits << 16)).to_le_bytes());
+            }
+            let y_ref = a.alloc_f32(8 * out)?;
+            let y_sgm = a.alloc_f32(8 * out)?;
+
+            let mut rec = Recorder::new(&ctx, &cache);
+            rec.begin_step()?;
+            rec.dispatch(
+                &PipelineKey::new("k_verify_qmv_wide_q4_m8"),
+                &[
+                    (x.buffer(), x.offset()),
+                    (w.buffer(), w.offset()),
+                    (sc.buffer(), sc.offset()),
+                    (bi.buffer(), bi.offset()),
+                    (y_ref.buffer(), y_ref.offset()),
+                ],
+                &[k as u32, out as u32, gs as u32],
+                5,
+                DispatchShape {
+                    threadgroups: MTLSize { width: 1, height: out.div_ceil(8), depth: 1 },
+                    threads_per_threadgroup: MTLSize { width: 64, height: 1, depth: 1 },
+                },
+            )?;
+            rec.dispatch(
+                &PipelineKey::new("k_verify_qmv_q4_sgm_m8"),
+                &[
+                    (x.buffer(), x.offset()),
+                    (w.buffer(), w.offset()),
+                    (sc.buffer(), sc.offset()),
+                    (bi.buffer(), bi.offset()),
+                    (y_sgm.buffer(), y_sgm.offset()),
+                ],
+                &[k as u32, out as u32, gs as u32],
+                5,
+                DispatchShape {
+                    threadgroups: MTLSize { width: 1, height: out.div_ceil(16), depth: 1 },
+                    threads_per_threadgroup: MTLSize { width: 64, height: 1, depth: 1 },
+                },
+            )?;
+            rec.commit_and_wait()?;
+
+            // Compare every element of both kernels against the exact f64 oracle
+            // (using BF16-rounded inputs, exact integers 0..15, BF16 scale/bias).
+            let sc_f64 = half::bf16::from_f32(0.05).to_f64();
+            let bi_f64 = half::bf16::from_f32(-0.02).to_f64();
+            let x_bf: Vec<f64> = x
+                .as_f32()
+                .iter()
+                .map(|&v| half::bf16::from_f32(v).to_f64())
+                .collect();
+            let mut max_err_sgm = 0.0f64;
+            let mut max_err_ref = 0.0f64;
+            let mut max_abs_diff = 0.0f32;
+            let mut max_ulp_vs_f64 = 0u32;
+            let mut exact = 0usize;
+            for rv in 0..8usize {
+                for ro in 0..out {
+                    let mut ref64 = 0.0f64;
+                    for grp in 0..groups_per_row {
+                        let mut gdot = 0.0f64;
+                        let mut gsum = 0.0f64;
+                        for i in 0..gs {
+                            let col = grp * gs + i;
+                            let xv = x_bf[rv * k + col];
+                            let w_idx = ro * words_per_row + col / 8;
+                            let word = u32::from_le_bytes(
+                                w.as_bytes()[w_idx * 4..w_idx * 4 + 4].try_into().unwrap(),
+                            );
+                            let q = ((word >> ((col % 8) * 4)) & 0xF) as f64;
+                            gdot += xv * q;
+                            gsum += xv;
+                        }
+                        ref64 += sc_f64 * gdot + bi_f64 * gsum;
+                    }
+                    let idx = rv * out + ro;
+                    let r = y_ref.as_f32()[idx];
+                    let g = y_sgm.as_f32()[idx];
+                    assert!(g.is_finite(), "non-finite output in q4_sgm_m8");
+                    if r.to_bits() == g.to_bits() {
+                        exact += 1;
+                    }
+                    max_abs_diff = max_abs_diff.max((r - g).abs());
+                    max_err_sgm = max_err_sgm.max((g as f64 - ref64).abs());
+                    max_err_ref = max_err_ref.max((r as f64 - ref64).abs());
+                    let ref_bf16 = half::bf16::from_f64(ref64).to_f32();
+                    if ref_bf16.abs() >= 1e-2 {
+                        let key = |v: f32| {
+                            let bits = (v.to_bits() >> 16) as i32;
+                            if bits & 0x8000 != 0 { -(bits & 0x7FFF) } else { bits }
+                        };
+                        max_ulp_vs_f64 = max_ulp_vs_f64.max((key(g) - key(ref_bf16)).unsigned_abs());
+                    }
+                }
+            }
+            eprintln!(
+                "q4_sgm_m8 k={k} out={out}: exact_vs_wide={exact}/{} max_abs_diff={max_abs_diff:.6} max_err_sgm={max_err_sgm:.6} max_err_ref={max_err_ref:.6} max_ulp_vs_f64={max_ulp_vs_f64}",
+                y_ref.as_f32().len()
+            );
+            assert!(
+                max_ulp_vs_f64 <= 1 && max_err_sgm <= max_err_ref + 1e-3,
+                "q4_sgm_m8 oracle fail: max_ulp_vs_f64={max_ulp_vs_f64} err_sgm={max_err_sgm} err_ref={max_err_ref}"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "GPU micro-bench: requires idle AC machine and pack lock"]
+    fn q4_m8_microbench() -> Result<()> {
+        let ctx = MetalContext::new()?;
+        let cache = pipeline_cache(&ctx)?;
+        let gs = 64usize;
+        let run_bench = |name: &str,
+                         kernel: &str,
+                         k: usize,
+                         out: usize,
+                         bits: usize,
+                         rows_per_tg: usize,
+                         iters: usize|
+         -> Result<f64> {
+            let words_per_row = k / (32 / bits);
+            let groups_per_row = k / gs;
+            let mut a = crate::arena::Arena::new(&ctx.device);
+            let mut x = a.alloc_f32(8 * k)?;
+            for (i, v) in x.as_f32_mut().iter_mut().enumerate() {
+                *v = (((i % 251) as f32) - 125.0) * 0.008;
+            }
+            let mut w = a.alloc(out * words_per_row, crate::arena::ElementType::U32)?;
+            for (i, b) in w.as_bytes_mut().chunks_exact_mut(4).enumerate() {
+                b.copy_from_slice(&((i as u32).wrapping_mul(0x9E37_79B9)).to_le_bytes());
+            }
+            let mut sc = a.alloc(out * groups_per_row / 2, crate::arena::ElementType::U32)?;
+            let mut bi = a.alloc(out * groups_per_row / 2, crate::arena::ElementType::U32)?;
+            let s_bits = half::bf16::from_f32(0.05).to_bits() as u32;
+            let b_bits = half::bf16::from_f32(-0.02).to_bits() as u32;
+            for b in sc.as_bytes_mut().chunks_exact_mut(4) {
+                b.copy_from_slice(&(s_bits | (s_bits << 16)).to_le_bytes());
+            }
+            for b in bi.as_bytes_mut().chunks_exact_mut(4) {
+                b.copy_from_slice(&(b_bits | (b_bits << 16)).to_le_bytes());
+            }
+            let y = a.alloc_f32(8 * out)?;
+            let shape = DispatchShape {
+                threadgroups: MTLSize { width: 1, height: out.div_ceil(rows_per_tg), depth: 1 },
+                threads_per_threadgroup: MTLSize { width: 64, height: 1, depth: 1 },
+            };
+            let run = |n: usize| -> Result<f64> {
+                let mut rec = Recorder::new(&ctx, &cache);
+                rec.begin_step()?;
+                for _ in 0..n {
+                    rec.dispatch(
+                        &PipelineKey::new(kernel),
+                        &[
+                            (x.buffer(), x.offset()),
+                            (w.buffer(), w.offset()),
+                            (sc.buffer(), sc.offset()),
+                            (bi.buffer(), bi.offset()),
+                            (y.buffer(), y.offset()),
+                        ],
+                        &[k as u32, out as u32, gs as u32],
+                        5,
+                        shape,
+                    )?;
+                }
+                rec.commit_and_wait()?;
+                Ok(rec.gpu_seconds().unwrap_or(0.0) * 1e6 / n as f64)
+            };
+            run(5)?;
+            let us = run(iters)?;
+            eprintln!("{name:28} K={k:4} out={out:6}: {us:7.1} us/call");
+            Ok(us)
+        };
+
+        for (k, out) in [(2048usize, 8192usize), (2048usize, 4096usize)] {
+            let t_r4 = run_bench("wide_q4_m8 (RPS=4)", "k_verify_qmv_wide_q4_m8", k, out, 4, 8, 50)?;
+            let t_r2 = run_bench("wide_q4_m8_r2 (RPS=2)", "k_verify_qmv_wide_q4_m8_r2", k, out, 4, 4, 50)?;
+            let t_sgm = run_bench("q4_sgm_m8 (AMX)", "k_verify_qmv_q4_sgm_m8", k, out, 4, 16, 50)?;
+            eprintln!(
+                "  -> ratio r2/r4={:.3}  sgm/r4={:.3}  sgm/r2={:.3}",
+                t_r2 / t_r4,
+                t_sgm / t_r4,
+                t_sgm / t_r2
+            );
+        }
+        let t_q8_w = run_bench("wide_q8_m8 (RPS=4)", "k_verify_qmv_wide_q8_m8", 2048, 151936, 8, 8, 20)?;
+        let t_q8_s = run_bench("q8_sgm_m8 (AMX 1-bar)", "k_verify_qmv_q8_sgm_m8", 2048, 151936, 8, 16, 20)?;
+        eprintln!("  -> lm_head q8_sgm/wide={:.3}", t_q8_s / t_q8_w);
         Ok(())
     }
 

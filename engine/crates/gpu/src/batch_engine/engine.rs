@@ -33,6 +33,27 @@ fn fill_u32(view: &mut BufView, vals: &[u32]) -> Result<()> {
     Ok(())
 }
 
+/// Build greedy adjacent same-slot pairs `[row0, row1]` (`u32::MAX` for singletons)
+/// for `k_batch_sdpa_split_1_gqa_r2`. Returns `n_pairs`.
+fn fill_sdpa_pairs(view: &mut BufView, slot_ids_exp: &[u32]) -> Result<usize> {
+    let mut pairs = [0u32; MAX_BATCH_DECODE_ROWS * 2];
+    let mut n = 0usize;
+    let mut i = 0usize;
+    while i < slot_ids_exp.len() {
+        pairs[2 * n] = i as u32;
+        if i + 1 < slot_ids_exp.len() && slot_ids_exp[i] == slot_ids_exp[i + 1] {
+            pairs[2 * n + 1] = (i + 1) as u32;
+            i += 2;
+        } else {
+            pairs[2 * n + 1] = u32::MAX;
+            i += 1;
+        }
+        n += 1;
+    }
+    fill_u32(view, &pairs[..n * 2])?;
+    Ok(n)
+}
+
 fn batch_concurrent_enabled() -> bool {
     match std::env::var("LLMH_BATCH_CONCURRENT").ok().map(|v| v.trim().to_ascii_lowercase()).as_deref() {
         Some("0" | "false" | "off" | "no") => false,
@@ -1200,6 +1221,10 @@ impl BatchEngine {
         fill_u32(&mut slots_v, slot_ids_exp)?;
         fill_u32(&mut pos_v, positions_exp)?;
         fill_rope_tables(&mut rope_v, positions_exp)?;
+        let n_sdpa_pairs = {
+            let mut pairs_v = slice_f32(&self.ws.sdpa_pairs, 0, rows * 2)?;
+            fill_sdpa_pairs(&mut pairs_v, slot_ids_exp)?
+        };
 
         let concurrent = batch_concurrent_enabled();
         objc2::rc::autoreleasepool(|_| -> Result<()> {
@@ -1217,6 +1242,7 @@ impl BatchEngine {
                 slot_ids_exp,
                 positions_exp,
                 rows,
+                n_sdpa_pairs,
                 (active_slots_v.as_ref(), row_starts_v.as_ref(), row_lens_v.as_ref(), num_active),
                 save_ckpts,
             )?;
@@ -1256,6 +1282,7 @@ impl BatchEngine {
         slot_ids_exp: &[u32],
         positions_exp: &[u32],
         rows: usize,
+        n_sdpa_pairs: usize,
         packed_meta: (Option<&BufView>, Option<&BufView>, Option<&BufView>, usize),
         save_ckpts: bool,
     ) -> Result<()> {
@@ -1345,6 +1372,8 @@ impl BatchEngine {
         // Split-K pass-1 variant (read once per step; only used when the pool
         // allocated split-K partials).
         let splitk_gqa = pool.qsa_split_o.is_some() && batch_slots::splitk_gqa_enabled();
+        let splitk_r2 = splitk_gqa && batch_slots::splitk_r2_enabled() && n_sdpa_pairs < rows;
+        let sdpa_pairs_v = slice_f32(&self.ws.sdpa_pairs, 0, n_sdpa_pairs * 2)?;
 
         for (layer_idx, lw) in self.layers.iter().enumerate() {
             // 1. Optional PLE
@@ -1641,24 +1670,46 @@ impl BatchEngine {
                     // Split-K (flash-decoding): caps > 2048, or <= 2048 with
                     // LLMH_BATCH_SPLITK_SMALL=1 (partials allocated by the pool).
                     let max_visible = positions_exp.iter().map(|&p| p as usize + 1).max().unwrap_or(1);
-                    batch_slots::sdpa_vector_splitk(
-                        rec,
-                        &qsa_qpost_v,
-                        &pool.qsa_kcache[qidx],
-                        &pool.qsa_vcache[qidx],
-                        &qsa_att_v,
-                        split_o,
-                        split_ml,
-                        &slots_v,
-                        &pos_v,
-                        QSA_HEADS,
-                        QSA_KV_HEADS,
-                        pool.cap_tokens,
-                        max_visible,
-                        qsa_scale,
-                        rows,
-                        splitk_gqa,
-                    )?;
+                    if splitk_r2 && max_visible >= 512 {
+                        batch_slots::sdpa_vector_splitk_r2(
+                            rec,
+                            &qsa_qpost_v,
+                            &pool.qsa_kcache[qidx],
+                            &pool.qsa_vcache[qidx],
+                            &qsa_att_v,
+                            split_o,
+                            split_ml,
+                            &slots_v,
+                            &pos_v,
+                            &sdpa_pairs_v,
+                            n_sdpa_pairs,
+                            QSA_HEADS,
+                            QSA_KV_HEADS,
+                            pool.cap_tokens,
+                            max_visible,
+                            qsa_scale,
+                            rows,
+                        )?;
+                    } else {
+                        batch_slots::sdpa_vector_splitk(
+                            rec,
+                            &qsa_qpost_v,
+                            &pool.qsa_kcache[qidx],
+                            &pool.qsa_vcache[qidx],
+                            &qsa_att_v,
+                            split_o,
+                            split_ml,
+                            &slots_v,
+                            &pos_v,
+                            QSA_HEADS,
+                            QSA_KV_HEADS,
+                            pool.cap_tokens,
+                            max_visible,
+                            qsa_scale,
+                            rows,
+                            splitk_gqa,
+                        )?;
+                    }
                 } else {
                     // Fast path (cap <= 2048): original kernel, bit-identical.
                     batch_slots::sdpa_vector(
@@ -1903,6 +1954,10 @@ impl BatchEngine {
         fill_u32(&mut slots_v, &slot_ids_exp)?;
         fill_u32(&mut pos_v, &positions_exp)?;
         fill_rope_tables(&mut rope_v, &positions_exp)?;
+        let n_sdpa_pairs = {
+            let mut pairs_v = slice_f32(&self.ws.sdpa_pairs, 0, rows * 2)?;
+            fill_sdpa_pairs(&mut pairs_v, &slot_ids_exp)?
+        };
 
         let (row_starts_v, row_lens_v, active_slots_v, num_active) = if packed_mode {
             let n = active_slots.len();
@@ -1937,6 +1992,7 @@ impl BatchEngine {
                 &slot_ids_exp,
                 &positions_exp,
                 rows,
+                n_sdpa_pairs,
                 (active_slots_v.as_ref(), row_starts_v.as_ref(), row_lens_v.as_ref(), num_active),
                 save_ckpts,
             )?;
@@ -1960,6 +2016,7 @@ impl BatchEngine {
                 &slot_ids_exp,
                 &positions_exp,
                 rows,
+                n_sdpa_pairs,
                 (active_slots_v.as_ref(), row_starts_v.as_ref(), row_lens_v.as_ref(), num_active),
                 save_ckpts,
             )?;
@@ -1985,6 +2042,7 @@ impl BatchEngine {
             &slot_ids_exp,
             &positions_exp,
             rows,
+            n_sdpa_pairs,
             (active_slots_v.as_ref(), row_starts_v.as_ref(), row_lens_v.as_ref(), num_active),
             save_ckpts,
         )?;

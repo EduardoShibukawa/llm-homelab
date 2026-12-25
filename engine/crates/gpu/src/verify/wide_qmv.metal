@@ -423,6 +423,7 @@ V14_QMV_KERNELS(16)
 #undef V14_QMV_KERNEL_RPS
 
 // Hardware simdgroup_matrix (8x8x8 BF16->FP32 AMX) kernel for q8 group_size=64, M=8.
+// Double-buffers tg_x / tg_xsum_sg so each k0 step needs only 1 threadgroup_barrier.
 // Grid: (1, ceil(out/16), 1), threads_per_threadgroup: (64, 1, 1).
 kernel void k_verify_qmv_q8_sgm_m8(
     device const float*    x            [[buffer(0)]],
@@ -440,8 +441,8 @@ kernel void k_verify_qmv_q8_sgm_m8(
     const uint groups_per_row = in_vec_size / 64u;
     const uint t = sg * 32u + sl;
 
-    threadgroup bfloat tg_x[64][8];
-    threadgroup float  tg_xsum_sg[2][8];
+    threadgroup bfloat tg_x[2][64][8];
+    threadgroup float  tg_xsum_sg[2][2][8];
     threadgroup bfloat tg_w[2][8][64];
     threadgroup float  tg_gout[2][8][8];
 
@@ -459,13 +460,14 @@ kernel void k_verify_qmv_q8_sgm_m8(
 
     for (uint k0 = 0u; k0 < in_vec_size; k0 += 64u) {
         const uint grp = k0 >> 6u;
-        // 1. Cooperative load of X[0..8, k0..k0+64] into tg_x[64][8]
+        const uint buf = grp & 1u;
+        // 1. Cooperative load of X[0..8, k0..k0+64] into double-buffered tg_x[buf]
         #pragma unroll
         for (uint v = 0u; v < 8u; ++v) {
             const bfloat xv = bfloat(x[size_t(v) * in_vec_size + k0 + t]);
-            tg_x[t][v] = xv;
+            tg_x[buf][t][v] = xv;
             const float ps = simd_sum(float(xv));
-            if (sl == 0u) tg_xsum_sg[sg][v] = ps;
+            if (sl == 0u) tg_xsum_sg[buf][sg][v] = ps;
         }
         // 2. Coalesced 16-byte uint4 load of all 8x64 weights (1 load per lane!)
         if (valid_row) {
@@ -497,6 +499,7 @@ kernel void k_verify_qmv_q8_sgm_m8(
                 tg_w[sg][wr][wc + i] = bfloat(0.0f);
             }
         }
+        // Single threadgroup barrier per k0: also protects buf=(grp-2)&1 before reuse.
         threadgroup_barrier(mem_flags::mem_threadgroup);
 
         // 3. Accumulate 8x8 BF16->FP32 matrix products back-to-back (zero inner barriers!)
@@ -506,7 +509,7 @@ kernel void k_verify_qmv_q8_sgm_m8(
             simdgroup_matrix<bfloat, 8, 8> a;
             simdgroup_matrix<bfloat, 8, 8> b;
             simdgroup_load(a, &tg_w[sg][0][ks], 64);
-            simdgroup_load(b, &tg_x[ks][0], 8);
+            simdgroup_load(b, &tg_x[buf][ks][0], 8);
             simdgroup_multiply_accumulate(gacc, a, b, gacc);
         }
 
@@ -518,12 +521,122 @@ kernel void k_verify_qmv_q8_sgm_m8(
             const size_t sb_idx = size_t(out_r) * groups_per_row + grp;
             const float sc = v14_qmv_bf16_at(scales, sb_idx);
             const float bi = v14_qmv_bf16_at(biases, sb_idx);
-            const float xs0 = tg_xsum_sg[0][my_v0] + tg_xsum_sg[1][my_v0];
-            const float xs1 = tg_xsum_sg[0][my_v0 + 1u] + tg_xsum_sg[1][my_v0 + 1u];
+            const float xs0 = tg_xsum_sg[buf][0][my_v0] + tg_xsum_sg[buf][1][my_v0];
+            const float xs1 = tg_xsum_sg[buf][0][my_v0 + 1u] + tg_xsum_sg[buf][1][my_v0 + 1u];
             acc[0] += fma(sc, tg_gout[sg][my_r0][my_v0], xs0 * bi);
             acc[1] += fma(sc, tg_gout[sg][my_r0][my_v0 + 1u], xs1 * bi);
         }
+    }
+
+    const uint out_r = out_row + my_r0;
+    if (out_r < out_vec_size) {
+        y[size_t(my_v0) * out_vec_size + out_r]      = v14_qmv_round_bf16_barrier(acc[0]);
+        y[size_t(my_v0 + 1u) * out_vec_size + out_r] = v14_qmv_round_bf16_barrier(acc[1]);
+    }
+}
+
+// Hardware simdgroup_matrix (8x8x8 BF16->FP32 AMX) kernel for q4 group_size=64, M=8.
+// Integers 0..15 are exact in bfloat16. Double-buffers tg_x / tg_xsum_sg for
+// 1 threadgroup_barrier per k0. Grid: (1, ceil(out/16), 1), threads: (64, 1, 1).
+kernel void k_verify_qmv_q4_sgm_m8(
+    device const float*    x            [[buffer(0)]],
+    device const uint32_t* w            [[buffer(1)]],
+    device const uint32_t* scales       [[buffer(2)]],
+    device const uint32_t* biases       [[buffer(3)]],
+    device float*          y            [[buffer(4)]],
+    constant uint32_t&     in_vec_size  [[buffer(5)]],
+    constant uint32_t&     out_vec_size [[buffer(6)]],
+    constant uint32_t&     group_size   [[buffer(7)]],
+    uint3 tid [[threadgroup_position_in_grid]],
+    uint sg   [[simdgroup_index_in_threadgroup]],
+    uint sl   [[thread_index_in_simdgroup]]) {
+    const uint out_row = tid.y * 16u + sg * 8u;
+    const uint words_per_row = in_vec_size / 8u;
+    const uint groups_per_row = in_vec_size / 64u;
+    const uint t = sg * 32u + sl;
+
+    threadgroup bfloat tg_x[2][64][8];
+    threadgroup float  tg_xsum_sg[2][2][8];
+    threadgroup bfloat tg_w[2][8][64];
+    threadgroup float  tg_gout[2][8][8];
+
+    float acc[2];
+    const uint my_r0 = sl >> 2u;       // 0..7
+    const uint my_v0 = (sl & 3u) * 2u; // 0, 2, 4, 6
+    acc[0] = 0.0f;
+    acc[1] = 0.0f;
+
+    const uint wr = sl >> 2u;          // 0..7
+    const uint wc_g = sl & 3u;         // 0..3
+    const uint wc = wc_g * 16u;        // 0, 16, 32, 48
+    const uint row_g = out_row + wr;
+    const bool valid_row = row_g < out_vec_size;
+    const size_t w_row_base = size_t(row_g) * words_per_row + wc_g * 2u;
+
+    for (uint k0 = 0u; k0 < in_vec_size; k0 += 64u) {
+        const uint grp = k0 >> 6u;
+        const uint buf = grp & 1u;
+        // 1. Cooperative load of X[0..8, k0..k0+64] into double-buffered tg_x[buf]
+        #pragma unroll
+        for (uint v = 0u; v < 8u; ++v) {
+            const bfloat xv = bfloat(x[size_t(v) * in_vec_size + k0 + t]);
+            tg_x[buf][t][v] = xv;
+            const float ps = simd_sum(float(xv));
+            if (sl == 0u) tg_xsum_sg[buf][sg][v] = ps;
+        }
+        // 2. Coalesced 8-byte uint2 load of 16 Q4 nibbles per lane
+        if (valid_row) {
+            const uint2 wp = *reinterpret_cast<device const uint2*>(w + w_row_base + (k0 >> 3u));
+            const uint w0 = wp.x;
+            const uint w1 = wp.y;
+            tg_w[sg][wr][wc + 0u]  = bfloat(float(w0 & 0xFu));
+            tg_w[sg][wr][wc + 1u]  = bfloat(float((w0 >> 4u)  & 0xFu));
+            tg_w[sg][wr][wc + 2u]  = bfloat(float((w0 >> 8u)  & 0xFu));
+            tg_w[sg][wr][wc + 3u]  = bfloat(float((w0 >> 12u) & 0xFu));
+            tg_w[sg][wr][wc + 4u]  = bfloat(float((w0 >> 16u) & 0xFu));
+            tg_w[sg][wr][wc + 5u]  = bfloat(float((w0 >> 20u) & 0xFu));
+            tg_w[sg][wr][wc + 6u]  = bfloat(float((w0 >> 24u) & 0xFu));
+            tg_w[sg][wr][wc + 7u]  = bfloat(float((w0 >> 28u) & 0xFu));
+            tg_w[sg][wr][wc + 8u]  = bfloat(float(w1 & 0xFu));
+            tg_w[sg][wr][wc + 9u]  = bfloat(float((w1 >> 4u)  & 0xFu));
+            tg_w[sg][wr][wc + 10u] = bfloat(float((w1 >> 8u)  & 0xFu));
+            tg_w[sg][wr][wc + 11u] = bfloat(float((w1 >> 12u) & 0xFu));
+            tg_w[sg][wr][wc + 12u] = bfloat(float((w1 >> 16u) & 0xFu));
+            tg_w[sg][wr][wc + 13u] = bfloat(float((w1 >> 20u) & 0xFu));
+            tg_w[sg][wr][wc + 14u] = bfloat(float((w1 >> 24u) & 0xFu));
+            tg_w[sg][wr][wc + 15u] = bfloat(float((w1 >> 28u) & 0xFu));
+        } else {
+            #pragma unroll
+            for (uint i = 0u; i < 16u; ++i) {
+                tg_w[sg][wr][wc + i] = bfloat(0.0f);
+            }
+        }
         threadgroup_barrier(mem_flags::mem_threadgroup);
+
+        // 3. Accumulate 8x8 BF16->FP32 matrix products back-to-back (zero inner barriers!)
+        simdgroup_matrix<float, 8, 8> gacc = simdgroup_matrix<float, 8, 8>(0.0f);
+        #pragma unroll
+        for (uint ks = 0u; ks < 64u; ks += 8u) {
+            simdgroup_matrix<bfloat, 8, 8> a;
+            simdgroup_matrix<bfloat, 8, 8> b;
+            simdgroup_load(a, &tg_w[sg][0][ks], 64);
+            simdgroup_load(b, &tg_x[buf][ks][0], 8);
+            simdgroup_multiply_accumulate(gacc, a, b, gacc);
+        }
+
+        // 4. Apply per-row group scale and bias
+        simdgroup_store(gacc, &tg_gout[sg][0][0], 8);
+        simdgroup_barrier(mem_flags::mem_threadgroup);
+        const uint out_r = out_row + my_r0;
+        if (out_r < out_vec_size) {
+            const size_t sb_idx = size_t(out_r) * groups_per_row + grp;
+            const float sc = v14_qmv_bf16_at(scales, sb_idx);
+            const float bi = v14_qmv_bf16_at(biases, sb_idx);
+            const float xs0 = tg_xsum_sg[buf][0][my_v0] + tg_xsum_sg[buf][1][my_v0];
+            const float xs1 = tg_xsum_sg[buf][0][my_v0 + 1u] + tg_xsum_sg[buf][1][my_v0 + 1u];
+            acc[0] += fma(sc, tg_gout[sg][my_r0][my_v0], xs0 * bi);
+            acc[1] += fma(sc, tg_gout[sg][my_r0][my_v0 + 1u], xs1 * bi);
+        }
     }
 
     const uint out_r = out_row + my_r0;

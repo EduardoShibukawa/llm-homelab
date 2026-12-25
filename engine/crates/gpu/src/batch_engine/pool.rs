@@ -967,6 +967,7 @@ pub(super) struct BatchWorkspace {
     pub(super) row_starts: BufView,
     pub(super) row_lens: BufView,
     pub(super) active_slots: BufView,
+    pub(super) sdpa_pairs: BufView,
 }
 
 impl BatchWorkspace {
@@ -1039,6 +1040,7 @@ impl BatchWorkspace {
             row_starts: a.alloc_f32(max_rows)?,
             row_lens: a.alloc_f32(max_rows)?,
             active_slots: a.alloc_f32(max_rows)?,
+            sdpa_pairs: a.alloc_f32(max_rows * 2)?,
             _arena: a,
         })
     }

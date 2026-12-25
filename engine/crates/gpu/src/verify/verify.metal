@@ -1654,8 +1654,6 @@ METAL_FUNC void v14_shared_gate_up_impl(
     device const uint32_t* u_wl = up_w + size_t(out_row) * words_per_row + size_t(sl) * 2u;
     size_t sb_base = size_t(out_row) * groups_per_row + lane_group;
 
-    float x_thread[VECS][VPT];
-    float x_sum[VECS];
     float g_res[ROWS_PER_SG][VECS];
     float u_res[ROWS_PER_SG][VECS];
     #pragma unroll
@@ -1668,51 +1666,96 @@ METAL_FUNC void v14_shared_gate_up_impl(
     }
 
     for (uint k = 0u; k < in_size; k += BLOCK) {
-        #pragma unroll
-        for (uint v = 0u; v < VECS; ++v) {
-            device const float* xv = x + size_t(v) * in_size + k + sl * VPT;
-            float sum = 0.0f;
+        if constexpr (VECS <= 4u) {
+            float x_thread[VECS][VPT];
+            float x_sum[VECS];
             #pragma unroll
-            for (uint i = 0u; i < VPT; ++i) {
-                const float xi = v14_sh_round_bf16(xv[i]);
-                x_thread[v][i] = xi;
-                sum += xi;
-            }
-            x_sum[v] = sum;
-        }
-        #pragma unroll
-        for (uint row = 0u; row < ROWS_PER_SG; ++row) {
-            const size_t g_idx = sb_base + size_t(row) * groups_per_row;
-            {
-                const device uint32_t* wr = g_wl + size_t(row) * words_per_row;
-                const float s = v14_sh_bf16_at(gate_s, g_idx);
-                const float b = v14_sh_bf16_at(gate_b, g_idx);
+            for (uint v = 0u; v < VECS; ++v) {
+                device const float* xv = x + size_t(v) * in_size + k + sl * VPT;
+                float sum = 0.0f;
                 #pragma unroll
-                for (uint v = 0u; v < VECS; ++v) {
-                    float accum = 0.0f;
+                for (uint i = 0u; i < VPT; ++i) {
+                    const float xi = v14_sh_round_bf16(xv[i]);
+                    x_thread[v][i] = xi;
+                    sum += xi;
+                }
+                x_sum[v] = sum;
+            }
+            #pragma unroll
+            for (uint row = 0u; row < ROWS_PER_SG; ++row) {
+                const size_t g_idx = sb_base + size_t(row) * groups_per_row;
+                {
+                    const device uint32_t* wr = g_wl + size_t(row) * words_per_row;
+                    const float s = v14_sh_bf16_at(gate_s, g_idx);
+                    const float b = v14_sh_bf16_at(gate_b, g_idx);
                     #pragma unroll
-                    for (uint i = 0u; i < VPT; ++i) {
-                        const uint word = wr[i >> 2];
-                        const uint q = (word >> (8u * (i & 3u))) & 0xFFu;
-                        accum += x_thread[v][i] * float(q);
+                    for (uint v = 0u; v < VECS; ++v) {
+                        float accum = 0.0f;
+                        #pragma unroll
+                        for (uint i = 0u; i < VPT; ++i) {
+                            const uint word = wr[i >> 2];
+                            const uint q = (word >> (8u * (i & 3u))) & 0xFFu;
+                            accum += x_thread[v][i] * float(q);
+                        }
+                        g_res[row][v] += fma(s, accum, x_sum[v] * b);
                     }
-                    g_res[row][v] += fma(s, accum, x_sum[v] * b);
+                }
+                {
+                    const device uint32_t* wr = u_wl + size_t(row) * words_per_row;
+                    const float s = v14_sh_bf16_at(up_s, g_idx);
+                    const float b = v14_sh_bf16_at(up_b, g_idx);
+                    #pragma unroll
+                    for (uint v = 0u; v < VECS; ++v) {
+                        float accum = 0.0f;
+                        #pragma unroll
+                        for (uint i = 0u; i < VPT; ++i) {
+                            const uint word = wr[i >> 2];
+                            const uint q = (word >> (8u * (i & 3u))) & 0xFFu;
+                            accum += x_thread[v][i] * float(q);
+                        }
+                        u_res[row][v] += fma(s, accum, x_sum[v] * b);
+                    }
                 }
             }
-            {
-                const device uint32_t* wr = u_wl + size_t(row) * words_per_row;
-                const float s = v14_sh_bf16_at(up_s, g_idx);
-                const float b = v14_sh_bf16_at(up_b, g_idx);
+        } else {
+            // Opt 9C: for VECS > 4, load weights ONCE per k-block with uint2 and
+            // stream x rows to drop x_thread[VECS][8] register pressure.
+            uint2 g_wp[ROWS_PER_SG];
+            uint2 u_wp[ROWS_PER_SG];
+            float g_sc[ROWS_PER_SG];
+            float g_bi[ROWS_PER_SG];
+            float u_sc[ROWS_PER_SG];
+            float u_bi[ROWS_PER_SG];
+            #pragma unroll
+            for (uint row = 0u; row < ROWS_PER_SG; ++row) {
+                const size_t g_idx = sb_base + size_t(row) * groups_per_row;
+                g_wp[row] = *reinterpret_cast<const device uint2*>(g_wl + size_t(row) * words_per_row);
+                g_sc[row] = v14_sh_bf16_at(gate_s, g_idx);
+                g_bi[row] = v14_sh_bf16_at(gate_b, g_idx);
+                u_wp[row] = *reinterpret_cast<const device uint2*>(u_wl + size_t(row) * words_per_row);
+                u_sc[row] = v14_sh_bf16_at(up_s, g_idx);
+                u_bi[row] = v14_sh_bf16_at(up_b, g_idx);
+            }
+            #pragma unroll
+            for (uint v = 0u; v < VECS; ++v) {
+                device const float4* xv4 = reinterpret_cast<device const float4*>(
+                    x + size_t(v) * in_size + k + sl * VPT);
+                const float4 f0 = xv4[0];
+                const float4 f1 = xv4[1];
+                const float4 xf0 = float4(bfloat4(f0));
+                const float4 xf1 = float4(bfloat4(f1));
+                const float sum = ((xf0.x + xf0.y) + (xf0.z + xf0.w))
+                                + ((xf1.x + xf1.y) + (xf1.z + xf1.w));
                 #pragma unroll
-                for (uint v = 0u; v < VECS; ++v) {
-                    float accum = 0.0f;
-                    #pragma unroll
-                    for (uint i = 0u; i < VPT; ++i) {
-                        const uint word = wr[i >> 2];
-                        const uint q = (word >> (8u * (i & 3u))) & 0xFFu;
-                        accum += x_thread[v][i] * float(q);
-                    }
-                    u_res[row][v] += fma(s, accum, x_sum[v] * b);
+                for (uint row = 0u; row < ROWS_PER_SG; ++row) {
+                    const float4 gq0 = float4(as_type<uchar4>(g_wp[row].x));
+                    const float4 gq1 = float4(as_type<uchar4>(g_wp[row].y));
+                    const float gd = dot(xf0, gq0) + dot(xf1, gq1);
+                    g_res[row][v] += fma(g_sc[row], gd, sum * g_bi[row]);
+                    const float4 uq0 = float4(as_type<uchar4>(u_wp[row].x));
+                    const float4 uq1 = float4(as_type<uchar4>(u_wp[row].y));
+                    const float ud = dot(xf0, uq0) + dot(xf1, uq1);
+                    u_res[row][v] += fma(u_sc[row], ud, sum * u_bi[row]);
                 }
             }
         }
@@ -1939,9 +1982,9 @@ kernel void k_batch_router_select(
     }
 }
 
-// Single-pass low-register variants for n_active in 5..=16:
+// Single-pass low-register variants for n_active in 5..=8:
 // load weights (wp, sc, bi) ONCE per k-block, stream x one active entry at a time.
-METAL_FUNC void v14_moe_gate_up_lowreg(
+METAL_FUNC void v14_moe_gate_up_lowreg8(
     device const float*    x,
     device const uint32_t* gate_w,
     device const uint32_t* gate_s,
@@ -1975,10 +2018,12 @@ METAL_FUNC void v14_moe_gate_up_lowreg(
     device const uint32_t* u_wl = up_w + expert_row_base * words_per_row + size_t(sl) * 2u;
     size_t sb_base = expert_row_base * groups_per_row + lane_group;
 
-    float g_res[ROWS_PER_SG][16];
-    float u_res[ROWS_PER_SG][16];
+    float g_res[ROWS_PER_SG][8];
+    float u_res[ROWS_PER_SG][8];
+    #pragma unroll
     for (uint row = 0u; row < ROWS_PER_SG; ++row) {
-        for (uint a = 0u; a < 16u; ++a) {
+        #pragma unroll
+        for (uint a = 0u; a < 8u; ++a) {
             g_res[row][a] = 0.0f;
             u_res[row][a] = 0.0f;
         }
@@ -2082,7 +2127,7 @@ METAL_FUNC void v14_moe_gate_up_lowreg(
     }
 }
 
-METAL_FUNC void v14_moe_down_lowreg(
+METAL_FUNC void v14_moe_down_lowreg8(
     device const float*    x,
     device const uint32_t* w,
     device const uint32_t* scales,
@@ -2110,9 +2155,11 @@ METAL_FUNC void v14_moe_down_lowreg(
     const size_t sb_base = expert_row_base * groups_per_row + lane_group;
 
     // MOE_INTERMEDIATE == 512 == BLOCK, so down projection is a single k-block in Qwen4!
-    float result[ROWS_PER_SG][16];
+    float result[ROWS_PER_SG][8];
+    #pragma unroll
     for (uint row = 0u; row < ROWS_PER_SG; ++row) {
-        for (uint a = 0u; a < 16u; ++a) {
+        #pragma unroll
+        for (uint a = 0u; a < 8u; ++a) {
             result[row][a] = 0.0f;
         }
     }
@@ -2205,19 +2252,29 @@ kernel void k_batch_moe_gate_up_swiglu(
     const uint expert = uniq_table[1u + u];
     const uint n_active = uniq_table[129u + u];
     const uint out_row = tid.y * 4u + sg * 2u;
-    for (uint off = 0u; off < n_active; off += 4u) {
-        const uint chunk = min(4u, n_active - off);
-        uint ar[4] = {0u, 0u, 0u, 0u};
-        uint ap[4] = {0u, 0u, 0u, 0u};
-        for (uint a = 0u; a < chunk; ++a) {
-            ar[a] = uniq_table[257u + u * 16u + off + a];
-            ap[a] = uniq_table[2305u + u * 16u + off + a];
-        }
-        switch (chunk) {
-            case 1u: v14_moe_gate_up_n<1>(x, gate_w, gate_s, gate_b, up_w, up_s, up_b, hidden_out, expert, ar, ap, in_size, out_size, group_size, out_row, sl); break;
-            case 2u: v14_moe_gate_up_n<2>(x, gate_w, gate_s, gate_b, up_w, up_s, up_b, hidden_out, expert, ar, ap, in_size, out_size, group_size, out_row, sl); break;
-            case 3u: v14_moe_gate_up_n<3>(x, gate_w, gate_s, gate_b, up_w, up_s, up_b, hidden_out, expert, ar, ap, in_size, out_size, group_size, out_row, sl); break;
-            default: v14_moe_gate_up_n<4>(x, gate_w, gate_s, gate_b, up_w, up_s, up_b, hidden_out, expert, ar, ap, in_size, out_size, group_size, out_row, sl); break;
+    for (uint off = 0u; off < n_active; off += 8u) {
+        const uint chunk = min(8u, n_active - off);
+        if (chunk <= 4u) {
+            uint ar[4] = {0u, 0u, 0u, 0u};
+            uint ap[4] = {0u, 0u, 0u, 0u};
+            for (uint a = 0u; a < chunk; ++a) {
+                ar[a] = uniq_table[257u + u * 16u + off + a];
+                ap[a] = uniq_table[2305u + u * 16u + off + a];
+            }
+            switch (chunk) {
+                case 1u: v14_moe_gate_up_n<1>(x, gate_w, gate_s, gate_b, up_w, up_s, up_b, hidden_out, expert, ar, ap, in_size, out_size, group_size, out_row, sl); break;
+                case 2u: v14_moe_gate_up_n<2>(x, gate_w, gate_s, gate_b, up_w, up_s, up_b, hidden_out, expert, ar, ap, in_size, out_size, group_size, out_row, sl); break;
+                case 3u: v14_moe_gate_up_n<3>(x, gate_w, gate_s, gate_b, up_w, up_s, up_b, hidden_out, expert, ar, ap, in_size, out_size, group_size, out_row, sl); break;
+                default: v14_moe_gate_up_n<4>(x, gate_w, gate_s, gate_b, up_w, up_s, up_b, hidden_out, expert, ar, ap, in_size, out_size, group_size, out_row, sl); break;
+            }
+        } else {
+            uint ar[8] = {0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u};
+            uint ap[8] = {0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u};
+            for (uint a = 0u; a < chunk; ++a) {
+                ar[a] = uniq_table[257u + u * 16u + off + a];
+                ap[a] = uniq_table[2305u + u * 16u + off + a];
+            }
+            v14_moe_gate_up_lowreg8(x, gate_w, gate_s, gate_b, up_w, up_s, up_b, hidden_out, expert, chunk, ar, ap, in_size, out_size, group_size, out_row, sl);
         }
     }
 }
@@ -2240,17 +2297,25 @@ kernel void k_batch_moe_down(
     const uint expert = uniq_table[1u + u];
     const uint n_active = uniq_table[129u + u];
     const uint out_row = tid.y * 8u + sg * 4u;
-    for (uint off = 0u; off < n_active; off += 4u) {
-        const uint chunk = min(4u, n_active - off);
-        uint ap[4] = {0u, 0u, 0u, 0u};
-        for (uint a = 0u; a < chunk; ++a) {
-            ap[a] = uniq_table[2305u + u * 16u + off + a];
-        }
-        switch (chunk) {
-            case 1u: v14_moe_down_n<1>(x, w, scales, biases, y, expert, ap, in_size, out_size, group_size, out_row, sl); break;
-            case 2u: v14_moe_down_n<2>(x, w, scales, biases, y, expert, ap, in_size, out_size, group_size, out_row, sl); break;
-            case 3u: v14_moe_down_n<3>(x, w, scales, biases, y, expert, ap, in_size, out_size, group_size, out_row, sl); break;
-            default: v14_moe_down_n<4>(x, w, scales, biases, y, expert, ap, in_size, out_size, group_size, out_row, sl); break;
+    for (uint off = 0u; off < n_active; off += 8u) {
+        const uint chunk = min(8u, n_active - off);
+        if (chunk <= 4u) {
+            uint ap[4] = {0u, 0u, 0u, 0u};
+            for (uint a = 0u; a < chunk; ++a) {
+                ap[a] = uniq_table[2305u + u * 16u + off + a];
+            }
+            switch (chunk) {
+                case 1u: v14_moe_down_n<1>(x, w, scales, biases, y, expert, ap, in_size, out_size, group_size, out_row, sl); break;
+                case 2u: v14_moe_down_n<2>(x, w, scales, biases, y, expert, ap, in_size, out_size, group_size, out_row, sl); break;
+                case 3u: v14_moe_down_n<3>(x, w, scales, biases, y, expert, ap, in_size, out_size, group_size, out_row, sl); break;
+                default: v14_moe_down_n<4>(x, w, scales, biases, y, expert, ap, in_size, out_size, group_size, out_row, sl); break;
+            }
+        } else {
+            uint ap[8] = {0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u};
+            for (uint a = 0u; a < chunk; ++a) {
+                ap[a] = uniq_table[2305u + u * 16u + off + a];
+            }
+            v14_moe_down_lowreg8(x, w, scales, biases, y, expert, chunk, ap, in_size, out_size, group_size, out_row, sl);
         }
     }
 }
