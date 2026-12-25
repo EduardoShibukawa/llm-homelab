@@ -491,3 +491,13 @@ Limitações conhecidas:
     nota: resposta do Turn 2 truncou para `"104"`, a investigar em `import_slot_state`/`ple_prev`).
   - Memória ociosa em `8k`: `516,6 MiB` (`tq4`) / `786,9 MiB` (`f32`), boot `1,03 s`.
   - Swap estável (`856 → 792 MiB`), 0 OOMs.
+
+## Iteração 25 — Comparação 4-way com `llmh` (Rust/Metal)
+
+- Relatório completo: [2026-12-25-4way-llmh-mtplx-botdev.md](file:///Users/shibuka/Projetos/llm-homelab/docs/benchmarks/2026-12-25-4way-llmh-mtplx-botdev.md).
+- `./engine/target/release/serve` (`qwen4-hf-q4pack`, `LLMH_QSA_INDEXER=1`, `LLMH_MTP_DEPTH=3`, `lockf -k /tmp/llmh-pack.lock`):
+  - **Descoberta:** default de `LLMH_BATCH_CAP` é `2048` (`>2048` retorna `400 context_cap_exceeded`); com `LLMH_BATCH_CAP=65536`, rodou até `62.415 tok` (`ONYX-8841`).
+  - **Velocidade & memória:** **1º lugar geral em sessões longas** — boot `1,53 s`, idle RSS `239,5–357,1 MiB` (**33× menor** que `mtplx 3.1.0`), `1.8k` `1,75 s` (`1.081,7 eff tok/s`), `7.5k` `7,20 s` (`1.115,8`), `16k` `15,55 s` (`1.105,2`), `32k` `34,96 s` (`1.008,2`), `60k` (`62.415 tok`) `64,81 s` (`963,2`, RSS `4,05 GiB`).
+  - **MTP & `int8`:** `dspark_gen` `1,26 s` (`76,3 wall gen`) com `MTP=3` vs `2,03 s` (`47,3`) com `MTP=0`; `int8` `short` `0,81 s`, `1.8k` `1,80 s`.
+  - **Prefix cache & visão:** Turn 1 `4,104 s` → Turn 2 **`0,572 s`** (`4.369/4.398` cached, `"CEDAR-9104"` exato); visão `red/blue` `3,77 s` (cold), `HELLO 2026` **`0,797 s`** (maiúsculas exatas).
+  - **Concorrência:** `conc_4` 4/4 em `2,59 s`, `conc_8` 8/8 em `4,33 s` (`1,87 GiB`).
