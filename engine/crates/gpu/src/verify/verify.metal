@@ -186,42 +186,43 @@ METAL_FUNC void v14_hc_read_down_impl(
     const uint tid = sgid * 32u + lane;
     const uint total_rows = has_inject != 0u ? (V14_HC_LOWRANK + V14_HC_STREAMS) : V14_HC_LOWRANK;
 
-    for (uint v = 0u; v < VECS; ++v) {
-        device const float* hrow = hyper + size_t(v) * V14_HC_FLAT;
-        for (uint h = 0u; h < V14_HC_STREAMS; ++h) {
-            if (tid < 32u) tree[tid] = 0.0f;
-            threadgroup_barrier(mem_flags::mem_threadgroup);
-            const uint stream_base = h * V14_HC_HIDDEN;
+    // Parallel 4-stream RMSNorm (exact 16-SG xor tree in 2 barriers instead of 3*4*VECS).
+    {
+        const uint h = sgid >> 1;          // 0..3 (2 SGs per stream)
+        const uint half_idx = sgid & 1u;   // 0..1 (8 logical SGs per half)
+        const uint stream_base = h * V14_HC_HIDDEN;
+        for (uint v = 0u; v < VECS; ++v) {
+            device const float* hrow = hyper + size_t(v) * V14_HC_FLAT + stream_base;
             #pragma unroll
-            for (uint half_pass = 0u; half_pass < 2u; ++half_pass) {
-                const uint lsg = sgid + half_pass * NSG;
+            for (uint p = 0u; p < 8u; ++p) {
+                const uint lsg = half_idx * 8u + p; // 0..15
                 const uint start = (lsg * 32u + lane) * 4u;
-                const float4 xv = *reinterpret_cast<device const float4*>(hrow + stream_base + start);
+                const float4 xv = *reinterpret_cast<device const float4*>(hrow + start);
                 float acc = 0.0f;
                 acc = fma(xv.x, xv.x, acc);
                 acc = fma(xv.y, xv.y, acc);
                 acc = fma(xv.z, xv.z, acc);
                 acc = fma(xv.w, xv.w, acc);
-                const float p = simd_sum(acc);
-                if (lane == 0u) tree[lsg] = p;
+                const float s = simd_sum(acc);
+                if (lane == 0u) tree[(v * V14_HC_STREAMS + h) * 16u + lsg] = s;
             }
-            threadgroup_barrier(mem_flags::mem_threadgroup);
-            if (tid < 32u) {
-                float val = tree[tid];
+        }
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+        if (sgid < V14_HC_STREAMS) {
+            for (uint v = 0u; v < VECS; ++v) {
+                float val = (lane < 16u) ? tree[(v * V14_HC_STREAMS + sgid) * 16u + lane] : 0.0f;
                 #pragma unroll
                 for (uint off = 1u; off < 32u; off <<= 1u) {
                     val += simd_shuffle_xor(val, off);
                 }
-                if (tid == 0u) {
-                    rms_sh[v * V14_HC_STREAMS + h] = 1.0f / sqrt(val / float(V14_HC_HIDDEN) + eps);
+                if (lane == 0u) {
+                    const float inv = 1.0f / sqrt(val / float(V14_HC_HIDDEN) + eps);
+                    rms_sh[v * V14_HC_STREAMS + sgid] = inv;
+                    if (tgid == 0u) rms_out[v * V14_HC_STREAMS + sgid] = inv;
                 }
             }
-            threadgroup_barrier(mem_flags::mem_threadgroup);
         }
-    }
-
-    if (tgid == 0u && tid < VECS * V14_HC_STREAMS) {
-        rms_out[tid] = rms_sh[tid];
+        threadgroup_barrier(mem_flags::mem_threadgroup);
     }
 
     const uint row0 = tgid * ROWS_PER_TG;
@@ -350,16 +351,7 @@ METAL_FUNC void v14_hc_read_up_impl(
 
     const uint s0 = lane * 4u;
     const uint s1 = s0 + 128u;
-    float4 m0[VECS], m1[VECS];
-    #pragma unroll
-    for (uint v = 0u; v < VECS; ++v) {
-        m0[v] = *reinterpret_cast<threadgroup const float4*>(mix_sh + v * V14_HC_LOWRANK + s0);
-        m1[v] = *reinterpret_cast<threadgroup const float4*>(mix_sh + v * V14_HC_LOWRANK + s1);
-    }
-
-    float acc[VECS];
-    #pragma unroll
-    for (uint v = 0u; v < VECS; ++v) acc[v] = 0.0f;
+    float my_acc = 0.0f;
 
     #pragma unroll
     for (uint h = 0u; h < V14_HC_STREAMS; ++h) {
@@ -375,35 +367,38 @@ METAL_FUNC void v14_hc_read_up_impl(
         const float f5 = v14_bf16_u16(w1.y);
         const float f6 = v14_bf16_u16(w1.z);
         const float f7 = v14_bf16_u16(w1.w);
-        const float nw = (lane == 0u) ? v14_bf16_u16(norm_w[row]) : 0.0f;
+        const float nw = (lane < VECS) ? v14_bf16_u16(norm_w[row]) : 0.0f;
 
+        float my_total = 0.0f;
         #pragma unroll
         for (uint v = 0u; v < VECS; ++v) {
+            const float4 m0v = *reinterpret_cast<threadgroup const float4*>(mix_sh + v * V14_HC_LOWRANK + s0);
+            const float4 m1v = *reinterpret_cast<threadgroup const float4*>(mix_sh + v * V14_HC_LOWRANK + s1);
             float res = 0.0f;
-            res = fma(f0, m0[v].x, res);
-            res = fma(f1, m0[v].y, res);
-            res = fma(f2, m0[v].z, res);
-            res = fma(f3, m0[v].w, res);
-            res = fma(f4, m1[v].x, res);
-            res = fma(f5, m1[v].y, res);
-            res = fma(f6, m1[v].z, res);
-            res = fma(f7, m1[v].w, res);
+            res = fma(f0, m0v.x, res);
+            res = fma(f1, m0v.y, res);
+            res = fma(f2, m0v.z, res);
+            res = fma(f3, m0v.w, res);
+            res = fma(f4, m1v.x, res);
+            res = fma(f5, m1v.y, res);
+            res = fma(f6, m1v.z, res);
+            res = fma(f7, m1v.w, res);
             const float total = v14_simd_sum_desc(res);
-            if (lane == 0u) {
-                const float gate = v14_sigmoid_bf16_precise(v14_round_bf16(total));
-                const float normed = v14_round_bf16(
-                    v14_round_bf16(hyper[size_t(v) * V14_HC_FLAT + row] * rms_sh[v * V14_HC_STREAMS + h]) * nw);
-                const float prod = v14_round_bf16(gate * normed);
-                acc[v] = (h == 0u) ? prod : v14_round_bf16(acc[v] + prod);
-            }
+            const float tv = simd_broadcast(total, 0);
+            if (lane == v) my_total = tv;
+        }
+        // Compute all VECS sigmoids and hyper reads in parallel across lanes 0..VECS-1.
+        if (lane < VECS) {
+            const float gate = v14_sigmoid_bf16_precise(v14_round_bf16(my_total));
+            const float normed = v14_round_bf16(
+                v14_round_bf16(hyper[size_t(lane) * V14_HC_FLAT + row] * rms_sh[lane * V14_HC_STREAMS + h]) * nw);
+            const float prod = v14_round_bf16(gate * normed);
+            my_acc = (h == 0u) ? prod : v14_round_bf16(my_acc + prod);
         }
     }
-    if (lane == 0u) {
-        #pragma unroll
-        for (uint v = 0u; v < VECS; ++v) {
-            mixed_out[size_t(v) * V14_HC_HIDDEN + d] =
-                v14_round_bf16(acc[v] / float(V14_HC_STREAMS));
-        }
+    if (lane < VECS) {
+        mixed_out[size_t(lane) * V14_HC_HIDDEN + d] =
+            v14_round_bf16(my_acc / float(V14_HC_STREAMS));
     }
 }
 
@@ -421,7 +416,7 @@ kernel void k_verify_hc_read_down_m##M( \
     uint tgid [[threadgroup_position_in_grid]], \
     uint sgid [[simdgroup_index_in_threadgroup]], \
     uint lane [[thread_index_in_simdgroup]]) { \
-    threadgroup float tree[32]; \
+    threadgroup float tree[(M) * V14_HC_STREAMS * 16]; \
     threadgroup float rms_sh[(M) * V14_HC_STREAMS]; \
     threadgroup float partials[2 * (M) * 8]; \
     v14_hc_read_down_impl<M>(hyper, norm_w, down_w, inject_w, mix_out, inject_out, rms_out, eps, has_inject, tgid, sgid, lane, tree, rms_sh, partials); \

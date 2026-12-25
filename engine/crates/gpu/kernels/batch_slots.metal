@@ -673,39 +673,45 @@ kernel void k_batch_gdn_recurrence_packed(
     const uint qk_head = head / 2u;
     const uint start = lane * 4u;
 
-    device float* state = states + slot * BS_GDN_REC_STATE_LEN;
-    const uint state_base = (head * BS_GDN_HEAD_DIM + dv) * BS_GDN_HEAD_DIM + start;
+    device float4* state4 = reinterpret_cast<device float4*>(states + slot * BS_GDN_REC_STATE_LEN);
+    const uint state_vec = ((head * BS_GDN_HEAD_DIM + dv) * BS_GDN_HEAD_DIM + start) >> 2u;
     const uint row_start = row_starts[s];
     const uint row_len = row_lens[s];
 
+    float4 sv = state4[state_vec];
     for (uint step = 0u; step < row_len; ++step) {
         const uint row = row_start + step;
         const uint qk_base = row * BS_GDN_KEY_DIM + qk_head * BS_GDN_HEAD_DIM + start;
+        const float4 kv_vec = *reinterpret_cast<device const float4*>(k + qk_base);
+        const float4 qv_vec = *reinterpret_cast<device const float4*>(q + qk_base);
         const float decay = g[row * BS_GDN_VALUE_HEADS + head];
         const float b = beta[row * BS_GDN_VALUE_HEADS + head];
 
+        sv.x *= decay;
+        sv.y *= decay;
+        sv.z *= decay;
+        sv.w *= decay;
         float kv = 0.0f;
-        #pragma unroll
-        for (uint i = 0u; i < 4u; ++i) {
-            const uint index = state_base + i;
-            const float decayed = state[index] * decay;
-            state[index] = decayed;
-            kv = fma(decayed, k[qk_base + i], kv);
-        }
+        kv = fma(sv.x, kv_vec.x, kv);
+        kv = fma(sv.y, kv_vec.y, kv);
+        kv = fma(sv.z, kv_vec.z, kv);
+        kv = fma(sv.w, kv_vec.w, kv);
         const float kv_sum = simd_sum(kv);
         const uint value_index = row * BS_GDN_VALUE_DIM + head * BS_GDN_HEAD_DIM + dv;
         const float delta = (v[value_index] - kv_sum) * b;
 
+        sv.x = fma(kv_vec.x, delta, sv.x);
+        sv.y = fma(kv_vec.y, delta, sv.y);
+        sv.z = fma(kv_vec.z, delta, sv.z);
+        sv.w = fma(kv_vec.w, delta, sv.w);
         float out = 0.0f;
-        #pragma unroll
-        for (uint i = 0u; i < 4u; ++i) {
-            const uint index = state_base + i;
-            const float updated = fma(k[qk_base + i], delta, state[index]);
-            state[index] = updated;
-            out = fma(updated, q[qk_base + i], out);
-        }
+        out = fma(sv.x, qv_vec.x, out);
+        out = fma(sv.y, qv_vec.y, out);
+        out = fma(sv.z, qv_vec.z, out);
+        out = fma(sv.w, qv_vec.w, out);
         y[value_index] = bs_round_bf16(simd_sum(out));
     }
+    state4[state_vec] = sv;
 }
 
 /// Packed multi-token PLE dilated depthwise conv1d.
@@ -842,43 +848,52 @@ kernel void k_batch_gdn_recurrence_packed_ckpt(
     const uint qk_head = head / 2u;
     const uint start = lane * 4u;
 
-    device float* state = states + slot * BS_GDN_REC_STATE_LEN;
+    device float4* state4 = reinterpret_cast<device float4*>(states + slot * BS_GDN_REC_STATE_LEN);
+    device float4* ckpt4 = reinterpret_cast<device float4*>(ckpt);
     const uint state_base = (head * BS_GDN_HEAD_DIM + dv) * BS_GDN_HEAD_DIM + start;
+    const uint state_vec = state_base >> 2u;
     const uint row_start = row_starts[s];
     const uint row_len = row_lens[s];
     const uint ckpt_base = row_start - s;
+    const size_t ckpt_stride4 = size_t(BS_GDN_REC_STATE_LEN >> 2u);
 
+    float4 sv = state4[state_vec];
     for (uint step = 0u; step < row_len; ++step) {
         const uint row = row_start + step;
         const uint qk_base = row * BS_GDN_KEY_DIM + qk_head * BS_GDN_HEAD_DIM + start;
+        const float4 kv_vec = *reinterpret_cast<device const float4*>(k + qk_base);
+        const float4 qv_vec = *reinterpret_cast<device const float4*>(q + qk_base);
         const float decay = g[row * BS_GDN_VALUE_HEADS + head];
         const float b = beta[row * BS_GDN_VALUE_HEADS + head];
 
+        sv.x *= decay;
+        sv.y *= decay;
+        sv.z *= decay;
+        sv.w *= decay;
         float kv = 0.0f;
-        #pragma unroll
-        for (uint i = 0u; i < 4u; ++i) {
-            const uint index = state_base + i;
-            const float decayed = state[index] * decay;
-            state[index] = decayed;
-            kv = fma(decayed, k[qk_base + i], kv);
-        }
+        kv = fma(sv.x, kv_vec.x, kv);
+        kv = fma(sv.y, kv_vec.y, kv);
+        kv = fma(sv.z, kv_vec.z, kv);
+        kv = fma(sv.w, kv_vec.w, kv);
         const float kv_sum = simd_sum(kv);
         const uint value_index = row * BS_GDN_VALUE_DIM + head * BS_GDN_HEAD_DIM + dv;
         const float delta = (v[value_index] - kv_sum) * b;
 
-        const bool write_ckpt = (step + 1u) < row_len;
-        const size_t ckpt_off = size_t(ckpt_base + step) * BS_GDN_REC_STATE_LEN + state_base;
-        float out = 0.0f;
-        #pragma unroll
-        for (uint i = 0u; i < 4u; ++i) {
-            const uint index = state_base + i;
-            const float updated = fma(k[qk_base + i], delta, state[index]);
-            state[index] = updated;
-            if (write_ckpt) ckpt[ckpt_off + i] = updated;
-            out = fma(updated, q[qk_base + i], out);
+        sv.x = fma(kv_vec.x, delta, sv.x);
+        sv.y = fma(kv_vec.y, delta, sv.y);
+        sv.z = fma(kv_vec.z, delta, sv.z);
+        sv.w = fma(kv_vec.w, delta, sv.w);
+        if (step + 1u < row_len) {
+            ckpt4[size_t(ckpt_base + step) * ckpt_stride4 + state_vec] = sv;
         }
+        float out = 0.0f;
+        out = fma(sv.x, qv_vec.x, out);
+        out = fma(sv.y, qv_vec.y, out);
+        out = fma(sv.z, qv_vec.z, out);
+        out = fma(sv.w, qv_vec.w, out);
         y[value_index] = bs_round_bf16(simd_sum(out));
     }
+    state4[state_vec] = sv;
 }
 
 /// Packed multi-token PLE dilated depthwise conv1d writing per-token rollback checkpoints.

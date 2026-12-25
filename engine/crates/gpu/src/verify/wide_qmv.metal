@@ -442,7 +442,7 @@ kernel void k_verify_qmv_q8_sgm_m8(
 
     threadgroup bfloat tg_x[64][8];
     threadgroup float  tg_xsum_sg[2][8];
-    threadgroup bfloat tg_w[2][8][8];
+    threadgroup bfloat tg_w[2][8][64];
     threadgroup float  tg_gout[2][8][8];
 
     float acc[2];
@@ -452,6 +452,10 @@ kernel void k_verify_qmv_q8_sgm_m8(
     acc[1] = 0.0f;
 
     device const uint8_t* w_bytes = reinterpret_cast<device const uint8_t*>(w);
+    const uint wr = sl >> 2u;           // 0..7
+    const uint wc = (sl & 3u) * 16u;    // 0, 16, 32, 48
+    const uint row_g = out_row + wr;
+    const bool valid_row = row_g < out_vec_size;
 
     for (uint k0 = 0u; k0 < in_vec_size; k0 += 64u) {
         const uint grp = k0 >> 6u;
@@ -463,34 +467,50 @@ kernel void k_verify_qmv_q8_sgm_m8(
             const float ps = simd_sum(float(xv));
             if (sl == 0u) tg_xsum_sg[sg][v] = ps;
         }
+        // 2. Coalesced 16-byte uint4 load of all 8x64 weights (1 load per lane!)
+        if (valid_row) {
+            const uint4 wq = *reinterpret_cast<device const uint4*>(
+                w_bytes + size_t(row_g) * in_vec_size + k0 + wc);
+            const uchar4 b0 = as_type<uchar4>(wq.x);
+            const uchar4 b1 = as_type<uchar4>(wq.y);
+            const uchar4 b2 = as_type<uchar4>(wq.z);
+            const uchar4 b3 = as_type<uchar4>(wq.w);
+            tg_w[sg][wr][wc + 0u]  = bfloat(float(b0.x));
+            tg_w[sg][wr][wc + 1u]  = bfloat(float(b0.y));
+            tg_w[sg][wr][wc + 2u]  = bfloat(float(b0.z));
+            tg_w[sg][wr][wc + 3u]  = bfloat(float(b0.w));
+            tg_w[sg][wr][wc + 4u]  = bfloat(float(b1.x));
+            tg_w[sg][wr][wc + 5u]  = bfloat(float(b1.y));
+            tg_w[sg][wr][wc + 6u]  = bfloat(float(b1.z));
+            tg_w[sg][wr][wc + 7u]  = bfloat(float(b1.w));
+            tg_w[sg][wr][wc + 8u]  = bfloat(float(b2.x));
+            tg_w[sg][wr][wc + 9u]  = bfloat(float(b2.y));
+            tg_w[sg][wr][wc + 10u] = bfloat(float(b2.z));
+            tg_w[sg][wr][wc + 11u] = bfloat(float(b2.w));
+            tg_w[sg][wr][wc + 12u] = bfloat(float(b3.x));
+            tg_w[sg][wr][wc + 13u] = bfloat(float(b3.y));
+            tg_w[sg][wr][wc + 14u] = bfloat(float(b3.z));
+            tg_w[sg][wr][wc + 15u] = bfloat(float(b3.w));
+        } else {
+            #pragma unroll
+            for (uint i = 0u; i < 16u; ++i) {
+                tg_w[sg][wr][wc + i] = bfloat(0.0f);
+            }
+        }
         threadgroup_barrier(mem_flags::mem_threadgroup);
 
-        // 2. Accumulate 8x8 BF16->FP32 matrix products across ks = 0..56
+        // 3. Accumulate 8x8 BF16->FP32 matrix products back-to-back (zero inner barriers!)
         simdgroup_matrix<float, 8, 8> gacc = simdgroup_matrix<float, 8, 8>(0.0f);
-        const uint wr = sl >> 2u;
-        const uint wc = (sl & 3u) * 2u;
-        const uint row_g = out_row + wr;
-        const bool valid_row = row_g < out_vec_size;
-        const size_t w_row_base = size_t(row_g) * in_vec_size + k0 + wc;
-
+        #pragma unroll
         for (uint ks = 0u; ks < 64u; ks += 8u) {
-            if (valid_row) {
-                tg_w[sg][wr][wc]      = bfloat(float(w_bytes[w_row_base + ks]));
-                tg_w[sg][wr][wc + 1u] = bfloat(float(w_bytes[w_row_base + ks + 1u]));
-            } else {
-                tg_w[sg][wr][wc]      = bfloat(0.0f);
-                tg_w[sg][wr][wc + 1u] = bfloat(0.0f);
-            }
-            simdgroup_barrier(mem_flags::mem_threadgroup);
             simdgroup_matrix<bfloat, 8, 8> a;
             simdgroup_matrix<bfloat, 8, 8> b;
-            simdgroup_load(a, &tg_w[sg][0][0], 8);
+            simdgroup_load(a, &tg_w[sg][0][ks], 64);
             simdgroup_load(b, &tg_x[ks][0], 8);
             simdgroup_multiply_accumulate(gacc, a, b, gacc);
-            simdgroup_barrier(mem_flags::mem_threadgroup);
         }
 
-        // 3. Apply per-row group scale and bias
+        // 4. Apply per-row group scale and bias
         simdgroup_store(gacc, &tg_gout[sg][0][0], 8);
         simdgroup_barrier(mem_flags::mem_threadgroup);
         const uint out_r = out_row + my_r0;

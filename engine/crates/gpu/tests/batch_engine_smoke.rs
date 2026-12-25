@@ -1226,3 +1226,98 @@ fn time_b4_steps(
     let nsteps = 32usize;
     run(nsteps) / nsteps as f64
 }
+
+fn classify_kernel(name: &str) -> &'static str {
+    if name.contains("hc_read") || name.contains("hc_write") {
+        "HC"
+    } else if name.contains("sdpa") || name.contains("kv_append") || name.contains("split_q_gate") || name.contains("norm_rope") || name.contains("output_gate") {
+        "QSA_attn"
+    } else if name.contains("gdn_") || name.contains("l2norm") || name.contains("compute_g") || name.contains("silu") && !name.contains("moe") && !name.contains("shared") {
+        "GDN_state"
+    } else if name.contains("moe_gate_up") || name.contains("moe_down") {
+        "MoE_routed"
+    } else if name.contains("shared_gate_up") {
+        "MoE_shared"
+    } else if name.contains("router_select") || name.contains("moe_combine") {
+        "MoE_misc"
+    } else if name.contains("qmv_q8_sgm") || name.contains("argmax") {
+        "Top_lmhead_argmax"
+    } else if name.contains("qmv_wide") {
+        "QMV_wide"
+    } else if name.contains("ple_") || name.contains("dense_gemv") || name.contains("grouped_rms_norm") {
+        "PLE"
+    } else {
+        "Other"
+    }
+}
+
+#[test]
+#[ignore]
+fn batch_engine_profile_breakdown() {
+    let pack_dir = std::env::var("SMOKE_PACK")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| {
+            let home = std::env::var("HOME").expect("HOME");
+            PathBuf::from(home).join(".cache/llm-homelab/qwen4-hf-q4pack")
+        });
+    assert!(pack_dir.exists(), "pack dir not found: {}", pack_dir.display());
+    let mut engine = MetalEngine::open(&pack_dir).expect("MetalEngine::open");
+    let (mut batch, mut pool) = engine.open_batch_engine(4, 16384).expect("open_batch_engine");
+
+    let short_p = long_prompt(64, 11);
+    let long_p = long_prompt(10000, 13);
+    engine.reset();
+    let short_l = engine.prefill(&short_p).expect("prefill short");
+    let short_snap = engine.prefix_snapshot_full();
+    let short_tok = argmax(&short_l);
+    engine.reset();
+    let long_l = engine.prefill(&long_p).expect("prefill long");
+    let long_snap = engine.prefix_snapshot_full();
+    let long_tok = argmax(&long_l);
+
+    let cases: [(&str, bool, &[u32], &[u32], bool, bool); 5] = [
+        ("rows4_B4xK1_pos64", false, &[0, 1, 2, 3], &[1, 1, 1, 1], false, false),
+        ("rows4_B4xK1_pos10k", true, &[0, 1, 2, 3], &[1, 1, 1, 1], false, false),
+        ("rows8_B4xK2_pos64", false, &[0, 1, 2, 3], &[2, 2, 2, 2], true, true),
+        ("rows8_B4xK2_pos10k", true, &[0, 1, 2, 3], &[2, 2, 2, 2], true, true),
+        ("rows8_B2xK4_pos10k", true, &[0, 1], &[4, 4], true, true),
+    ];
+
+    for (label, use_long, slots, lens, packed, ckpt) in cases {
+        let (snap, tok) = if use_long { (&long_snap, long_tok) } else { (&short_snap, short_tok) };
+        for &s in slots {
+            pool.import_snapshot(s as usize, snap).expect("import");
+        }
+        let total_rows: usize = lens.iter().map(|&l| l as usize).sum();
+        let toks: Vec<u32> = (0..total_rows).map(|i| tok.wrapping_add(i as u32) % 10000).collect();
+        let mut hists = Vec::new();
+        for (i, &s) in slots.iter().enumerate() {
+            for _ in 0..lens[i] {
+                hists.push(pool.ple_histories[s as usize]);
+            }
+        }
+        let ple = engine.gather_ple_for_batch(&toks, &hists).expect("ple");
+        let (summary, per_kernel) = batch
+            .profile_step_breakdown(&mut pool, slots, lens, &toks, ple.as_deref(), packed, ckpt)
+            .expect("profile_step_breakdown");
+
+        let mut stages: std::collections::BTreeMap<&'static str, f64> = std::collections::BTreeMap::new();
+        let mut sum_us = 0.0f64;
+        for (k, _, us) in &per_kernel {
+            *stages.entry(classify_kernel(k)).or_insert(0.0) += *us;
+            sum_us += *us;
+        }
+        println!(
+            "\n=== {label} === wall={:.2}ms gpu={:.2}ms enc={:.2}ms end_enc={:.2}ms disp={} barriers={} sum_k={:.2}ms",
+            summary.wall_ms, summary.gpu_ms, summary.encode_ms, summary.end_encoding_ms,
+            summary.dispatches, summary.barriers, sum_us / 1e3
+        );
+        for (st, us) in &stages {
+            println!("  STAGE {:18} {:7.2} ms ({:4.1}%)", st, us / 1e3, 100.0 * us / sum_us.max(1.0));
+        }
+        println!("  --- top 15 kernels ---");
+        for (k, cnt, us) in per_kernel.iter().take(15) {
+            println!("  {:40} x{:3} {:7.2} ms", k, cnt, us / 1e3);
+        }
+    }
+}

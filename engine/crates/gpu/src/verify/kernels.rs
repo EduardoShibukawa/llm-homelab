@@ -474,6 +474,7 @@ pub(crate) fn dispatch_hc_read(
         7,
         DispatchShape::linear(total_rows.div_ceil(2), 256),
     )?;
+    rec.memory_barrier()?;
     rec.dispatch(
         &PipelineKey::new(up_kernel),
         &[
