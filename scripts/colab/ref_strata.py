@@ -254,6 +254,54 @@ def qwen4_setup_code(src=None, max_chars=30000):
     return chunks
 
 
+def engine_arg_code(src=None, max_chars=60000):
+    """Where Strata writes the engine's command for a Qwen4 pack (inspect run 2, 2026-12-25): the
+    top-level blocks of every `qwen4_family.py` whose name holds args, flags, exe, program, build or
+    model; the `add_executable` lines of the CMake files; and the launch docs' lines that name the
+    Qwen4 engine or its flags. Read from the clone in the runtime; nothing runs."""
+    src = src or SRC
+    chunks, total = [], 0
+
+    def add(text):
+        nonlocal total
+        if total + len(text) > max_chars:
+            return False
+        chunks.append(text)
+        total += len(text)
+        return True
+
+    want = re.compile(r"args|flags|exe|program|build|model|engine|binary", re.I)
+    for path in sorted(glob.glob(os.path.join(src, "**", "qwen4_family.py"), recursive=True)):
+        with open(path, errors="replace") as handle:
+            lines = handle.readlines()
+        starts = [(i, m.group(1)) for i, line in enumerate(lines)
+                  for m in [re.match(r"(?:def |class )?([A-Za-z_]\w*)\s*[(:=]", line)] if m]
+        for n, (start, name) in enumerate(starts):
+            if not want.search(name):
+                continue
+            end = starts[n + 1][0] if n + 1 < len(starts) else len(lines)
+            text = f"# {os.path.relpath(path, src)}:{start + 1}\n" + "".join(lines[start:min(end, start + 60)])
+            if not add(text):
+                return chunks
+    cmake = []
+    for path in sorted(glob.glob(os.path.join(src, "**", "CMakeLists.txt"), recursive=True)):
+        with open(path, errors="replace") as handle:
+            for number, line in enumerate(handle, 1):
+                if "add_executable(" in line:
+                    cmake.append(f"{os.path.relpath(path, src)}:{number}: {line.strip()[:200]}")
+    if cmake and not add("# add_executable\n" + "\n".join(cmake[:200])):
+        return chunks
+    docs = []
+    for path in sorted(glob.glob(os.path.join(src, "docs", "**", "*.md"), recursive=True)):
+        with open(path, errors="replace") as handle:
+            for number, line in enumerate(handle, 1):
+                if re.search(r"q4-lite|--ram-gib|--vram-gib|--mtp\b|--model\b|--native\b", line):
+                    docs.append(f"{os.path.relpath(path, src)}:{number}: {line.strip()[:300]}")
+    if docs:
+        add("# docs\n" + "\n".join(docs[:200]))
+    return chunks
+
+
 def repo_mentions(src=None, limit=30):
     """How Strata's own setup starts a Qwen4 `.strata` pack: lines that name Qwen4 together with
     an engine program or its arguments (read from the clone in the runtime)."""
@@ -387,7 +435,11 @@ def main(job, deps=None, prompts_dir=None):
             result["qwen4_setup_code"] = deps.get("setup_code", qwen4_setup_code)()
             for chunk in result["qwen4_setup_code"]:
                 print("STRATA_SETUP_CODE\n" + chunk, flush=True)  # the log keeps what the annotation cuts
-            result["ok"] = bool(result["qwen4_setup_code"] or result["mentions"])
+            engine_code = deps.get("engine_code", engine_arg_code)()
+            for chunk in engine_code:
+                print("STRATA_ENGINE_CODE\n" + chunk, flush=True)
+            result["engine_code_chunks"] = len(engine_code)  # the text is in the log only
+            result["ok"] = bool(engine_code or result["qwen4_setup_code"] or result["mentions"])
             return result
         result["build"] = deps["build"](tag)
         if MODE == "discover":

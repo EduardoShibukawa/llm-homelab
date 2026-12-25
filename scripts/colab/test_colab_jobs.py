@@ -298,6 +298,27 @@ class RefStrataTest(unittest.TestCase):
         self.assertIn("--shape", code)
         self.assertNotIn("def other", code)
 
+    def test_inspect_mode_dumps_the_engine_argument_code(self):
+        src = os.path.join(self.tmp.name, "Strata")
+        os.makedirs(os.path.join(src, "terminal", "strata_control"))
+        os.makedirs(os.path.join(src, "engine"))
+        os.makedirs(os.path.join(src, "docs"))
+        with open(os.path.join(src, "terminal", "strata_control", "qwen4_family.py"), "w") as handle:
+            handle.write("ENGINE_FILE_FLAGS = {\n    'model': '--model',\n}\n\n"
+                         "def colour():\n    return 1\n\n"
+                         "def engine_args(build):\n    return ['--model', build]\n")
+        with open(os.path.join(src, "engine", "CMakeLists.txt"), "w") as handle:
+            handle.write("add_executable(strata-q4-lite main.cpp)\n")
+        with open(os.path.join(src, "docs", "TERMINAL_LAUNCH.md"), "w") as handle:
+            handle.write("Run strata-q4-lite --model x.strata\nnothing here\n")
+        code = "".join(ref_strata.engine_arg_code(src))
+        self.assertIn("ENGINE_FILE_FLAGS", code)
+        self.assertIn("def engine_args", code)
+        self.assertNotIn("def colour", code)
+        self.assertIn("add_executable(strata-q4-lite", code)
+        self.assertIn("TERMINAL_LAUNCH.md:1", code)
+        self.assertNotIn("nothing here", code)
+
     def test_build_picks_only_real_qwen4_targets(self):
         calls = []
 
