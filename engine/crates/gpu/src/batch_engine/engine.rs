@@ -217,6 +217,28 @@ impl BatchEngine {
         token_ids: &[u32],
         ple_embeds: Option<&[f32]>,
     ) -> Result<Vec<u32>> {
+        self.step_packed_argmax_with_ckpt(
+            pool,
+            active_slots,
+            row_starts,
+            row_lens,
+            token_ids,
+            ple_embeds,
+            false,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn step_packed_argmax_with_ckpt(
+        &mut self,
+        pool: &mut BatchSlotPool,
+        active_slots: &[u32],
+        row_starts: &[u32],
+        row_lens: &[u32],
+        token_ids: &[u32],
+        ple_embeds: Option<&[f32]>,
+        save_ckpts: bool,
+    ) -> Result<Vec<u32>> {
         ensure!(
             !active_slots.is_empty(),
             "step_packed_argmax: active_slots must not be empty"
@@ -280,6 +302,7 @@ impl BatchEngine {
             token_ids,
             ple_embeds,
             Some((active_slots, row_starts, row_lens)),
+            save_ckpts,
         )?;
 
         let top_tok = slice_f32(&self.ws.top_tok, 0, total_rows)?;
@@ -405,6 +428,49 @@ impl BatchEngine {
                 copies.push((
                     &**backup_ple,
                     slot * PLE_CONV_BUFFER_LEN * 4,
+                    view.buffer(),
+                    view.offset() + slot * PLE_CONV_BUFFER_LEN * 4,
+                    PLE_CONV_BUFFER_LEN * 4,
+                ));
+            }
+        }
+        self.ctx.copy_buffers(&copies, wait)
+    }
+
+    fn blit_ckpt_to_slots(
+        &self,
+        pool: &BatchSlotPool,
+        restores: &[(usize, usize)],
+        wait: bool,
+    ) -> Result<()> {
+        if restores.is_empty() {
+            return Ok(());
+        }
+        let tape = pool.spec_ckpt_tape.as_ref().expect("spec ckpt tape ensured");
+        let mut copies: Vec<BlitCopy<'_>> = Vec::new();
+        for &(ckpt_idx, slot) in restores {
+            for (idx, view) in pool.gdn_conv.iter().enumerate() {
+                copies.push((
+                    &*tape.gdn_conv[idx],
+                    ckpt_idx * GDN_CONV_STATE_LEN * 4,
+                    view.buffer(),
+                    view.offset() + slot * GDN_CONV_STATE_LEN * 4,
+                    GDN_CONV_STATE_LEN * 4,
+                ));
+            }
+            for (idx, view) in pool.gdn_rec.iter().enumerate() {
+                copies.push((
+                    &*tape.gdn_rec[idx],
+                    ckpt_idx * GDN_REC_STATE_LEN * 4,
+                    view.buffer(),
+                    view.offset() + slot * GDN_REC_STATE_LEN * 4,
+                    GDN_REC_STATE_LEN * 4,
+                ));
+            }
+            if let (Some((_, view)), Some(tape_ple)) = (pool.ple_layer.as_ref(), tape.ple_conv.as_ref()) {
+                copies.push((
+                    &**tape_ple,
+                    ckpt_idx * PLE_CONV_BUFFER_LEN * 4,
                     view.buffer(),
                     view.offset() + slot * PLE_CONV_BUFFER_LEN * 4,
                     PLE_CONV_BUFFER_LEN * 4,
@@ -623,28 +689,30 @@ impl BatchEngine {
         )
     }
 
-    /// Shared body of [`Self::step_spec_verify_packed`] and the packed
-    /// branch of [`Self::step_spec_verify`]: `drafts` are already proposed
-    /// (the caller may pass pre-computed drafts to avoid a second proposal).
-    fn step_spec_verify_packed_with_drafts<F>(
+    /// Zero-replay packed speculative verify with caller-supplied drafts
+    /// (shared by lookup `LLMH_BATCH_SPEC_PACKED=1` and neural `LLMH_BATCH_MTP=1`).
+    /// Returns `(outcomes, committed_pre_mixer_hiddens)` where every slot exits
+    /// at its exact committed position `pre_pos[i] + 1 + outcome.accepted`.
+    pub fn step_spec_verify_packed_custom_drafts_with_ple<F>(
         &mut self,
         pool: &mut BatchSlotPool,
-        spec_state: &mut crate::batch_spec::BatchSpecState,
         slot_ids: &[u32],
         last_tokens: &[u32],
         drafts: Vec<Vec<u32>>,
         mut gather_ple: F,
-    ) -> Result<Vec<crate::batch_spec::BatchSpecOutcome>>
+    ) -> Result<(Vec<crate::batch_spec::BatchSpecOutcome>, Vec<Vec<f32>>)>
     where
         F: FnMut(&[u32], &[u32], &[[i64; PLE_CONTEXT_LEN]]) -> Result<Option<Vec<f32>>>,
     {
         let rows = slot_ids.len();
         ensure!(
             slot_ids.len() == last_tokens.len()
+                && drafts.len() == rows
                 && (MIN_BATCH_DECODE_ROWS..=MAX_BATCH_DECODE_ROWS).contains(&rows),
-            "step_spec_verify_packed: slots {} vs tokens {} must match and be in {MIN_BATCH_DECODE_ROWS}..={MAX_BATCH_DECODE_ROWS}",
+            "step_spec_verify_packed: slots {} vs tokens {} vs drafts {} must match and be in {MIN_BATCH_DECODE_ROWS}..={MAX_BATCH_DECODE_ROWS}",
             slot_ids.len(),
-            last_tokens.len()
+            last_tokens.len(),
+            drafts.len()
         );
         let total_packed_rows: usize = drafts.iter().map(|d| 1 + d.len()).sum();
         ensure!(
@@ -652,10 +720,8 @@ impl BatchEngine {
             "step_spec_verify_packed: total_packed_rows {total_packed_rows} must be in {MIN_BATCH_DECODE_ROWS}..={MAX_BATCH_DECODE_ROWS}"
         );
 
-        // Fast path (hypothesis slice): no drafts in ANY slot — one plain
-        // argmax step, zero snapshots and zero row_starts/row_lens/
-        // packed_tokens allocations. Packed mode runs no dummy tokens, so an
-        // empty-draft slot advances by 1 cleanly in place with rollback == 0.
+        // Fast path: no drafts anywhere — one plain argmax step, zero tape
+        // checkpoints and zero blits.
         if drafts.iter().all(|d| d.is_empty()) {
             let one_lens = vec![1u32; rows];
             let hists: Vec<[i64; PLE_CONTEXT_LEN]> = slot_ids
@@ -666,68 +732,47 @@ impl BatchEngine {
             let argmax = self.step_argmax(pool, slot_ids, last_tokens, ple.as_deref())?;
             let target_rows: Vec<Vec<u32>> = argmax.into_iter().map(|t| vec![t]).collect();
             let outcomes = crate::batch_spec::verify_greedy_batch(slot_ids, &drafts, &target_rows);
-            spec_state.commit_outcomes_with_last(&outcomes, last_tokens);
-            return Ok(outcomes);
+            let hyper = self.ws.hyper.as_f32();
+            let hiddens: Vec<Vec<f32>> = (0..rows)
+                .map(|i| hyper[i * DECODER_FLAT_HIDDEN..(i + 1) * DECODER_FLAT_HIDDEN].to_vec())
+                .collect();
+            return Ok((outcomes, hiddens));
         }
 
-        // Snapshot only slots that own draft tokens up front: in packed mode
-        // no dummy tokens are ever run, so only a slot with a rejected draft
-        // (rollback > 0) — which requires a non-empty draft — can corrupt its
-        // GDN/PLE state and need an exact rollback to the pre-wave position.
-        // The bulk GDN/PLE conv/rec state is snapshotted with ONE
-        // `MTLBlitCommandEncoder` (live → private backup) instead of CPU
-        // `memcpy`; only the tiny scalar state (position + ple_history) is
-        // captured on CPU.
-        let mut draft_scalars: Vec<Option<(u32, [i64; PLE_CONTEXT_LEN])>> = Vec::with_capacity(rows);
-        let mut backup_slots: Vec<usize> = Vec::with_capacity(rows);
-        for i in 0..rows {
-            if drafts[i].is_empty() {
-                draft_scalars.push(None);
-                continue;
-            }
-            let slot = slot_ids[i] as usize;
-            draft_scalars.push(Some((pool.positions[slot], pool.ple_histories[slot])));
-            backup_slots.push(slot);
-        }
-        // Commit the snapshot blit without waiting: Metal executes command
-        // buffers on this queue in commit order, so the backup is complete
-        // before the verify pass below touches the live buffers.
-        self.blit_slots_to_backup(pool, &backup_slots, false)?;
-
-        // Packed layout: slot `i` owns rows `[offset, offset + 1 + draft_len)`
-        // — its pending `last` token followed by its draft tokens. No dummy
-        // tokens anywhere; empty-draft slots get `row_len = 1`.
+        // Packed layout: slot `i` owns `[offset, offset + 1 + draft_len)`.
+        // Save tiny CPU scalars before the forward pass mutates them.
         let mut row_starts: Vec<u32> = Vec::with_capacity(rows);
         let mut row_lens: Vec<u32> = Vec::with_capacity(rows);
         let mut packed_tokens: Vec<u32> = Vec::with_capacity(total_packed_rows);
-        let mut slot_hists: Vec<[i64; PLE_CONTEXT_LEN]> = Vec::with_capacity(rows);
+        let mut pre_pos: Vec<u32> = Vec::with_capacity(rows);
+        let mut pre_hists: Vec<[i64; PLE_CONTEXT_LEN]> = Vec::with_capacity(rows);
         let mut offset = 0usize;
         for i in 0..rows {
             let row_len = 1 + drafts[i].len();
+            let slot = slot_ids[i] as usize;
             row_starts.push(offset as u32);
             row_lens.push(row_len as u32);
             packed_tokens.push(last_tokens[i]);
             packed_tokens.extend_from_slice(&drafts[i]);
-            slot_hists.push(pool.ple_histories[slot_ids[i] as usize]);
+            pre_pos.push(pool.positions[slot]);
+            pre_hists.push(pool.ple_histories[slot]);
             offset += row_len;
         }
 
-        // Gather exact per-token PLE embeddings before the packed pass mutates
-        // `pool.ple_histories`.
-        let ple = gather_ple(&row_lens, &packed_tokens, &slot_hists)?;
+        let ple = gather_ple(&row_lens, &packed_tokens, &pre_hists)?;
 
-        // ONE forward pass over the 40 layers' weights for the whole wave.
-        let packed_argmax = self.step_packed_argmax(
+        // ONE forward pass writing post-token checkpoints into `pool.spec_ckpt_tape`.
+        // Zero pre-wave backup blit!
+        let packed_argmax = self.step_packed_argmax_with_ckpt(
             pool,
             slot_ids,
             &row_starts,
             &row_lens,
             &packed_tokens,
             ple.as_deref(),
+            true,
         )?;
 
-        // Slice each slot's greedy argmax row: its bonus/correction token
-        // (row 0) plus one verification target per drafted token.
         let mut target_rows: Vec<Vec<u32>> = Vec::with_capacity(rows);
         let mut start = 0usize;
         for i in 0..rows {
@@ -738,31 +783,65 @@ impl BatchEngine {
 
         let outcomes = crate::batch_spec::verify_greedy_batch(slot_ids, &drafts, &target_rows);
 
-        // Packed mode ran ZERO dummy tokens: only slots with a rejected draft
-        // (rollback > 0) are restored to their pre-wave snapshot. The bulk
-        // GDN/PLE conv/rec state is blitted back from the private backup in
-        // ONE command buffer (awaited, so the live buffers are exact on
-        // return); the tiny scalar state (position + ple_history + paged-KV
-        // length) is put back on the CPU. Slots with `rollback == 0` advanced
-        // exactly `row_len` rows in place and keep their evolved state —
-        // including empty-draft slots (which carry no backup copy at all, so
-        // rollback there is a no-op by construction).
-        let mut restore_slots: Vec<usize> = Vec::with_capacity(rows);
+        // Zero-replay restore: jump every rolled-back slot straight to its
+        // post-`accepted` checkpoint (`ckpt_idx = (row_starts[i] - i) + accepted`).
+        let mut restores: Vec<(usize, usize)> = Vec::new();
         let mut restore_scalars: Vec<(usize, u32, [i64; PLE_CONTEXT_LEN])> = Vec::new();
         for (i, outcome) in outcomes.iter().enumerate() {
-            if outcome.rollback > 0
-                && let Some((position, ple_history)) = draft_scalars[i]
-            {
+            if outcome.rollback > 0 {
                 let slot = slot_ids[i] as usize;
-                restore_slots.push(slot);
-                restore_scalars.push((slot, position, ple_history));
+                let ckpt_idx = (row_starts[i] as usize - i) + outcome.accepted;
+                restores.push((ckpt_idx, slot));
+                let new_pos = pre_pos[i] + 1 + outcome.accepted as u32;
+                let mut h = pre_hists[i];
+                h = [h[1], last_tokens[i] as i64];
+                for &tok in &outcome.emitted[..outcome.accepted] {
+                    h = [h[1], tok as i64];
+                }
+                restore_scalars.push((slot, new_pos, h));
             }
         }
-        self.blit_slots_from_backup(pool, &restore_slots, true)?;
-        for (slot, position, ple_history) in restore_scalars {
-            pool.restore_slot_scalars(slot, position, ple_history)?;
+        self.blit_ckpt_to_slots(pool, &restores, true)?;
+        for (slot, new_pos, new_hist) in restore_scalars {
+            pool.restore_slot_scalars(slot, new_pos, new_hist)?;
         }
 
+        // Exact committed pre-mixer hidden for each slot's new pending token.
+        let hyper = self.ws.hyper.as_f32();
+        let hiddens: Vec<Vec<f32>> = outcomes
+            .iter()
+            .enumerate()
+            .map(|(i, out)| {
+                let row = row_starts[i] as usize + out.accepted;
+                hyper[row * DECODER_FLAT_HIDDEN..(row + 1) * DECODER_FLAT_HIDDEN].to_vec()
+            })
+            .collect();
+
+        Ok((outcomes, hiddens))
+    }
+
+    /// Shared body of [`Self::step_spec_verify_packed`] and the packed
+    /// branch of [`Self::step_spec_verify`]: `drafts` are already proposed
+    /// (the caller may pass pre-computed drafts to avoid a second proposal).
+    fn step_spec_verify_packed_with_drafts<F>(
+        &mut self,
+        pool: &mut BatchSlotPool,
+        spec_state: &mut crate::batch_spec::BatchSpecState,
+        slot_ids: &[u32],
+        last_tokens: &[u32],
+        drafts: Vec<Vec<u32>>,
+        gather_ple: F,
+    ) -> Result<Vec<crate::batch_spec::BatchSpecOutcome>>
+    where
+        F: FnMut(&[u32], &[u32], &[[i64; PLE_CONTEXT_LEN]]) -> Result<Option<Vec<f32>>>,
+    {
+        let (outcomes, _hiddens) = self.step_spec_verify_packed_custom_drafts_with_ple(
+            pool,
+            slot_ids,
+            last_tokens,
+            drafts,
+            gather_ple,
+        )?;
         spec_state.commit_outcomes_with_last(&outcomes, last_tokens);
         Ok(outcomes)
     }
@@ -911,7 +990,7 @@ impl BatchEngine {
             );
             positions.push(pos);
         }
-        self.run_step_inner(pool, slot_ids, &positions, token_ids, ple_embeds, None)
+        self.run_step_inner(pool, slot_ids, &positions, token_ids, ple_embeds, None, false)
     }
 
     /// Shared 40-layer body of `run_step` / `step_packed_argmax`. The caller
@@ -929,6 +1008,7 @@ impl BatchEngine {
         token_ids: &[u32],
         ple_embeds: Option<&[f32]>,
         packed: Option<(&[u32], &[u32], &[u32])>,
+        save_ckpts: bool,
     ) -> Result<()> {
         let rows = slot_ids_exp.len();
         ensure!(
@@ -937,6 +1017,9 @@ impl BatchEngine {
             positions_exp.len(),
             token_ids.len()
         );
+        if save_ckpts && packed.is_some() {
+            pool.ensure_spec_ckpt_tape(&self.ctx)?;
+        }
 
         // Packed multi-token metadata buffers for the `*_packed` stateful
         // kernels (active-slot-indexed, NOT per-row). Unpacked steps skip this.
@@ -1097,18 +1180,40 @@ impl BatchEngine {
                     let conv_w_view = gpu_tensor_as_bufview(&ple_w.conv_weight);
                     match (active_slots_v.as_ref(), row_starts_v.as_ref(), row_lens_v.as_ref()) {
                         (Some(a_v), Some(s_v), Some(l_v)) => {
-                            batch_slots::ple_conv1d_packed(
-                                &mut rec,
-                                &ple_norm_v,
-                                &conv_w_view,
-                                ple_states,
-                                &ple_conv_v,
-                                a_v,
-                                s_v,
-                                l_v,
-                                num_active,
-                                rows,
-                            )?;
+                            if save_ckpts
+                                && let Some(tape_ple) = pool
+                                    .spec_ckpt_tape
+                                    .as_ref()
+                                    .and_then(|t| t.ple_conv.as_ref())
+                            {
+                                batch_slots::ple_conv1d_packed_ckpt(
+                                    &mut rec,
+                                    &ple_norm_v,
+                                    &conv_w_view,
+                                    ple_states,
+                                    &ple_conv_v,
+                                    a_v,
+                                    s_v,
+                                    l_v,
+                                    tape_ple,
+                                    0,
+                                    num_active,
+                                    rows,
+                                )?;
+                            } else {
+                                batch_slots::ple_conv1d_packed(
+                                    &mut rec,
+                                    &ple_norm_v,
+                                    &conv_w_view,
+                                    ple_states,
+                                    &ple_conv_v,
+                                    a_v,
+                                    s_v,
+                                    l_v,
+                                    num_active,
+                                    rows,
+                                )?;
+                            }
                         }
                         _ => {
                             batch_slots::ple_conv1d(&mut rec, &ple_norm_v, &conv_w_view, ple_states, &ple_conv_v, &slots_v, rows)?;
@@ -1145,18 +1250,37 @@ impl BatchEngine {
                 let conv_w_view = gpu_tensor_as_bufview(&gw.conv_weight);
                 match (active_slots_v.as_ref(), row_starts_v.as_ref(), row_lens_v.as_ref()) {
                     (Some(a_v), Some(s_v), Some(l_v)) => {
-                        batch_slots::gdn_conv1d_packed(
-                            &mut rec,
-                            &gdn_qkv_v,
-                            &conv_w_view,
-                            &pool.gdn_conv[gidx],
-                            &gdn_conv_v,
-                            a_v,
-                            s_v,
-                            l_v,
-                            num_active,
-                            rows,
-                        )?;
+                        if save_ckpts
+                            && let Some(tape) = pool.spec_ckpt_tape.as_ref()
+                        {
+                            batch_slots::gdn_conv1d_packed_ckpt(
+                                &mut rec,
+                                &gdn_qkv_v,
+                                &conv_w_view,
+                                &pool.gdn_conv[gidx],
+                                &gdn_conv_v,
+                                a_v,
+                                s_v,
+                                l_v,
+                                &tape.gdn_conv[gidx],
+                                0,
+                                num_active,
+                                rows,
+                            )?;
+                        } else {
+                            batch_slots::gdn_conv1d_packed(
+                                &mut rec,
+                                &gdn_qkv_v,
+                                &conv_w_view,
+                                &pool.gdn_conv[gidx],
+                                &gdn_conv_v,
+                                a_v,
+                                s_v,
+                                l_v,
+                                num_active,
+                                rows,
+                            )?;
+                        }
                     }
                     _ => {
                         batch_slots::gdn_conv1d(&mut rec, &gdn_qkv_v, &conv_w_view, &pool.gdn_conv[gidx], &gdn_conv_v, &slots_v, rows)?;
@@ -1168,21 +1292,43 @@ impl BatchEngine {
                 blk_gdn::compute_g_precise(&mut rec, &gdn_sp_v, &gw.a_log, &gdn_g_v)?;
                 match (active_slots_v.as_ref(), row_starts_v.as_ref(), row_lens_v.as_ref()) {
                     (Some(a_v), Some(s_v), Some(l_v)) => {
-                        batch_slots::gdn_recurrence_packed(
-                            &mut rec,
-                            &gdn_q_v,
-                            &gdn_k_v,
-                            &gdn_v_v,
-                            &gdn_g_v,
-                            &gdn_beta_v,
-                            &pool.gdn_rec[gidx],
-                            &gdn_y_v,
-                            a_v,
-                            s_v,
-                            l_v,
-                            num_active,
-                            rows,
-                        )?;
+                        if save_ckpts
+                            && let Some(tape) = pool.spec_ckpt_tape.as_ref()
+                        {
+                            batch_slots::gdn_recurrence_packed_ckpt(
+                                &mut rec,
+                                &gdn_q_v,
+                                &gdn_k_v,
+                                &gdn_v_v,
+                                &gdn_g_v,
+                                &gdn_beta_v,
+                                &pool.gdn_rec[gidx],
+                                &gdn_y_v,
+                                a_v,
+                                s_v,
+                                l_v,
+                                &tape.gdn_rec[gidx],
+                                0,
+                                num_active,
+                                rows,
+                            )?;
+                        } else {
+                            batch_slots::gdn_recurrence_packed(
+                                &mut rec,
+                                &gdn_q_v,
+                                &gdn_k_v,
+                                &gdn_v_v,
+                                &gdn_g_v,
+                                &gdn_beta_v,
+                                &pool.gdn_rec[gidx],
+                                &gdn_y_v,
+                                a_v,
+                                s_v,
+                                l_v,
+                                num_active,
+                                rows,
+                            )?;
+                        }
                     }
                     _ => {
                         batch_slots::gdn_recurrence(&mut rec, &gdn_q_v, &gdn_k_v, &gdn_v_v, &gdn_g_v, &gdn_beta_v, &pool.gdn_rec[gidx], &gdn_y_v, &slots_v, rows)?;

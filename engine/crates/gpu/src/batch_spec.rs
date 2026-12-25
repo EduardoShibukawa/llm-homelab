@@ -67,6 +67,19 @@ pub fn batch_spec_packed_enabled() -> bool {
     parse_batch_spec(std::env::var("LLMH_BATCH_SPEC_PACKED").ok().as_deref())
 }
 
+/// Parse the `LLMH_BATCH_MTP` toggle: same accepted values as
+/// [`parse_batch_spec`] (`1`, `true`, `on`, case-insensitive, trimmed). When
+/// enabled, `SpecMetalEngine::batch_step_spec_verify` drafts with the neural
+/// `FastMtp` head per slot and verifies through the zero-replay packed tape.
+pub fn parse_batch_mtp(raw: Option<&str>) -> bool {
+    parse_batch_spec(raw)
+}
+
+/// Whether `LLMH_BATCH_MTP` enables batched neural MTP drafting. Default off.
+pub fn batch_mtp_enabled() -> bool {
+    parse_batch_mtp(std::env::var("LLMH_BATCH_MTP").ok().as_deref())
+}
+
 /// Aggregate counters for the batched speculative loop.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct BatchSpecStats {
@@ -387,6 +400,17 @@ mod tests {
         assert!(parse_batch_spec_packed(Some("true")));
         assert!(parse_batch_spec_packed(Some("on")));
         assert!(!parse_batch_spec_packed(Some(" OFF ")));
+    }
+
+    #[test]
+    fn parse_batch_mtp_toggle() {
+        assert!(!parse_batch_mtp(None));
+        assert!(!parse_batch_mtp(Some("")));
+        assert!(!parse_batch_mtp(Some("0")));
+        assert!(parse_batch_mtp(Some("1")));
+        assert!(parse_batch_mtp(Some("true")));
+        assert!(parse_batch_mtp(Some("on")));
+        assert!(!parse_batch_mtp(Some(" OFF ")));
     }
 
     #[test]

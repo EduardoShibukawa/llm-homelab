@@ -32,6 +32,11 @@ pub struct BatchSlotPool {
     /// `LLMH_BATCH_SPEC_PACKED=1` runs with a non-empty draft), so the
     /// non-spec memory footprint is unchanged.
     pub(crate) spec_backup: Option<SpecBackup>,
+    /// Per-token checkpoint tape (`MAX_SPEC_CKPTS` slots) written during packed
+    /// speculative verify so rejected drafts restore straight to `accepted`
+    /// without a 2nd-pass replay. Allocated lazily only when packed spec or
+    /// batch MTP runs with drafts.
+    pub(crate) spec_ckpt_tape: Option<SpecCkptTape>,
     /// Split-K SDPA partials (allocated only when cap > 2048).
     pub(crate) qsa_split_o: Option<BufView>,
     pub(crate) qsa_split_ml: Option<BufView>,
@@ -60,6 +65,14 @@ pub(crate) struct SpecBackup {
     /// `[gdn_layer]`, `num_slots * GDN_REC_STATE_LEN * 4` bytes each.
     pub gdn_rec: Vec<Retained<ProtocolObject<dyn MTLBuffer>>>,
     /// `num_slots * PLE_CONV_BUFFER_LEN * 4` bytes, when a PLE layer exists.
+    pub ple_conv: Option<Retained<ProtocolObject<dyn MTLBuffer>>>,
+}
+
+/// GPU-side flat checkpoint tape for zero-replay packed speculative verify:
+/// `MAX_SPEC_CKPTS` post-token states indexed by `(row_start - s) + k`.
+pub(crate) struct SpecCkptTape {
+    pub gdn_conv: Vec<Retained<ProtocolObject<dyn MTLBuffer>>>,
+    pub gdn_rec: Vec<Retained<ProtocolObject<dyn MTLBuffer>>>,
     pub ple_conv: Option<Retained<ProtocolObject<dyn MTLBuffer>>>,
 }
 
@@ -475,6 +488,7 @@ impl BatchSlotPool {
             memory_bytes,
             paged_kv,
             spec_backup: None,
+            spec_ckpt_tape: None,
             qsa_split_o,
             qsa_split_ml,
         })
@@ -616,6 +630,31 @@ impl BatchSlotPool {
             None
         };
         self.spec_backup = Some(SpecBackup { gdn_conv, gdn_rec, ple_conv });
+        Ok(())
+    }
+
+    /// Lazily allocate the GPU-side flat checkpoint tape (`MAX_SPEC_CKPTS`
+    /// post-token states in private storage) for zero-replay packed verify.
+    pub(crate) fn ensure_spec_ckpt_tape(&mut self, ctx: &MetalContext) -> Result<()> {
+        if self.spec_ckpt_tape.is_some() {
+            return Ok(());
+        }
+        let n = batch_slots::MAX_SPEC_CKPTS;
+        let gdn_conv_len = self.gdn_conv.len();
+        let gdn_rec_len = self.gdn_rec.len();
+        let has_ple = self.ple_layer.is_some();
+        let gdn_conv = (0..gdn_conv_len)
+            .map(|_| ctx.buffer_zeros_private(n * GDN_CONV_STATE_LEN * 4))
+            .collect::<Result<Vec<_>>>()?;
+        let gdn_rec = (0..gdn_rec_len)
+            .map(|_| ctx.buffer_zeros_private(n * GDN_REC_STATE_LEN * 4))
+            .collect::<Result<Vec<_>>>()?;
+        let ple_conv = if has_ple {
+            Some(ctx.buffer_zeros_private(n * PLE_CONV_BUFFER_LEN * 4)?)
+        } else {
+            None
+        };
+        self.spec_ckpt_tape = Some(SpecCkptTape { gdn_conv, gdn_rec, ple_conv });
         Ok(())
     }
 

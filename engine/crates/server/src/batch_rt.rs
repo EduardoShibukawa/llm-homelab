@@ -1222,10 +1222,12 @@ pub(crate) fn run_batch_wave(
         // exact existing `batch_step_argmax` / `batch_step_logits` path with
         // 1 token per slot.
         let step_t0 = Instant::now();
-        let next_waves: Result<Vec<Vec<u32>>> =
-            if all_greedy && gpu::batch_spec::batch_spec_packed_enabled() {
-                engine.batch_step_spec_verify(&slot_ids, &token_ids, batch_spec_depth())
-            } else if all_greedy {
+        let next_waves: Result<Vec<Vec<u32>>> = if all_greedy
+            && (gpu::batch_spec::batch_spec_packed_enabled()
+                || gpu::batch_spec::batch_mtp_enabled())
+        {
+            engine.batch_step_spec_verify(&slot_ids, &token_ids, batch_spec_depth())
+        } else if all_greedy {
                 engine
                     .batch_step_argmax(&slot_ids, &token_ids)
                     .map(|toks| toks.into_iter().map(|t| vec![t]).collect())
@@ -1354,7 +1356,7 @@ pub(crate) fn run_batch_wave(
     }
 
     let wall_ms = wave_started.elapsed().as_secs_f64() * 1000.0;
-    if gpu::batch_spec::batch_spec_packed_enabled()
+    if (gpu::batch_spec::batch_spec_packed_enabled() || gpu::batch_spec::batch_mtp_enabled())
         && let Some(summary) = engine.batch_spec_stats_summary()
     {
         eprintln!("batch_spec_prof: {summary}");

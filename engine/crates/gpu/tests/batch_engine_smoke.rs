@@ -651,6 +651,104 @@ fn batch_engine_packed_spec_verify_e2e() {
     );
 }
 
+/// Real-GPU parity + throughput e2e for batched neural `FastMtp` drafting +
+/// zero-replay per-token checkpoint tape (`LLMH_BATCH_MTP=1` path).
+#[test]
+#[ignore]
+fn spec_engine_batch_mtp_parity_e2e() {
+    let pack_dir = std::env::var("SMOKE_PACK")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| {
+            let home = std::env::var("HOME").expect("HOME");
+            PathBuf::from(home).join(".cache/llm-homelab/qwen4-hf-q4pack")
+        });
+    assert!(pack_dir.exists(), "pack dir not found: {}", pack_dir.display());
+
+    let mut engine = gpu::spec::SpecMetalEngine::open(&pack_dir, 3).expect("SpecMetalEngine::open");
+    let ok = LmEngine::ensure_batch_pool(&mut engine, 4, 2048).expect("ensure_batch_pool");
+    assert!(ok, "batch pool must initialize");
+
+    let prompts: [&[u32]; 4] = [
+        &[151644, 872, 198, 3838, 374, 279, 6722, 315, 9625, 30, 151645, 198, 151644, 77091, 198],
+        &[151644, 872, 198, 13, 220, 17, 13, 220, 18, 13, 220, 19, 13, 220],
+        &[151644, 872, 198, 785, 2244, 448, 264, 1234, 498, 374, 151645, 198],
+        &[151644, 872, 198, 279, 279, 279, 279, 13, 279, 279, 279, 279],
+    ];
+    let slots: Vec<u32> = (0..4).collect();
+    let target_len = 32usize;
+
+    let mut snaps = Vec::new();
+    let mut first_toks = Vec::new();
+    let mut init_hiddens = Vec::new();
+    for p in prompts {
+        LmEngine::reset(&mut engine);
+        let logits = LmEngine::prefill(&mut engine, p).expect("prefill");
+        snaps.push(engine.trunk_mut().prefix_snapshot_full());
+        first_toks.push(argmax(&logits));
+        init_hiddens.push(engine.trunk_mut().last_pre_mixer_hidden().to_vec());
+    }
+
+    // 1. Baseline AR decode (32 steps x 4 slots) with real PLE embeddings.
+    for i in 0..4 {
+        LmEngine::batch_import_snapshot(&mut engine, i, &snaps[i]).expect("import");
+    }
+    let mut cur_toks = first_toks.clone();
+    let mut ref_seqs: Vec<Vec<u32>> = vec![Vec::new(); 4];
+    let t_base = Instant::now();
+    for _ in 0..target_len {
+        let nexts = LmEngine::batch_step_argmax(&mut engine, &slots, &cur_toks).expect("baseline");
+        for i in 0..4 {
+            ref_seqs[i].push(nexts[i]);
+            cur_toks[i] = nexts[i];
+        }
+    }
+    let base_ms = t_base.elapsed().as_secs_f64() * 1000.0;
+    println!(
+        "batch_mtp_baseline: 4x{target_len} = {} tok in {base_ms:.1}ms ({:.1} agg tok/s)",
+        4 * target_len,
+        (4 * target_len) as f64 / (base_ms / 1000.0)
+    );
+
+    // 2. Neural batch MTP + zero-replay checkpoint tape.
+    for i in 0..4 {
+        LmEngine::batch_import_snapshot(&mut engine, i, &snaps[i]).expect("reimport");
+        engine.seed_batch_mtp_slot(i, &init_hiddens[i]);
+    }
+    let mut cur_toks = first_toks.clone();
+    let mut got_seqs: Vec<Vec<u32>> = vec![Vec::new(); 4];
+    let t0 = Instant::now();
+    let mut waves = 0usize;
+    while got_seqs.iter().any(|s| s.len() < target_len) && waves < 48 {
+        waves += 1;
+        let emitted = engine
+            .batch_step_spec_verify_mtp(&slots, &cur_toks, 2)
+            .expect("batch_step_spec_verify_mtp");
+        for i in 0..4 {
+            got_seqs[i].extend_from_slice(&emitted[i]);
+            cur_toks[i] = *emitted[i].last().expect("non-empty emitted");
+        }
+    }
+    let mtp_ms = t0.elapsed().as_secs_f64() * 1000.0;
+    let total_emitted: usize = got_seqs.iter().map(|s| s.len()).sum();
+    let summary = LmEngine::batch_spec_stats_summary(&mut engine).unwrap_or_default();
+    println!(
+        "batch_mtp_e2e: {total_emitted} tok in {mtp_ms:.1}ms ({:.1} agg tok/s, waves={waves}) {summary}",
+        total_emitted as f64 / (mtp_ms / 1000.0)
+    );
+
+    let mut matches = 0usize;
+    for i in 0..4 {
+        assert!(got_seqs[i].len() >= target_len, "slot {i} short: {}", got_seqs[i].len());
+        let ok = got_seqs[i][..target_len] == ref_seqs[i][..target_len];
+        if ok {
+            matches += 1;
+        } else {
+            println!("slot={i} MISMATCH\n  ref={:?}\n  got={:?}", ref_seqs[i], &got_seqs[i][..target_len]);
+        }
+    }
+    assert_eq!(matches, 4, "batch_mtp must match baseline argmax 4/4 (got {matches}/4)");
+}
+
 /// Real-GPU parity + throughput smoke for `BatchEngine::step_packed_argmax` (audit #2).
 ///
 /// Verifies that one packed multi-token pass (B*K = 8 packed rows) produces the

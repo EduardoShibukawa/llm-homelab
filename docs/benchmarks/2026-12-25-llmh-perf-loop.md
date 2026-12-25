@@ -22,6 +22,8 @@ Dados brutos estruturados: [2026-12-25-llmh-perf-loop-results.json](2026-12-25-l
 | **Iter 3B (`cap=65k`, `max_tokens=8192`)** | **2.04 s** | **356.1 MiB** | 12,611.2 MiB | +1,934.0 MB | 268.53 s (82.62 t/s) | 73.7% | 254.94 s (61.00 t/s) | **82.0%** | 523.46 s *(37,737 out)* | — | — | **Prova 40k ctx/slot (8/8 200)** |
 | Exp 4A (`SPEC_PACKED=1` fixed, park ativo) | 2.03 s | 359.7 MiB | 8,753.0 MiB | +478.9 MB | 198.20 s (104.93 t/s) | 73.7% | 154.33 s (55.35 t/s) | **86.1%** | **352.52 s** *(bit-exact, 0.25% draft)* | **−29.1%** | **−21.3%** | Correto (park travou em 34 drafts) |
 | Exp 4B (`SPEC_PACKED=1` fixed, sem park) | 2.56 s | 357.4 MiB | 9,804.8 MiB | +491.7 MB | 300.85 s (71.57 t/s) | 73.7% | 164.87 s (61.65 t/s) | 85.6% | 465.72 s *(bit-exact, 56.9% acc)* | −6.3% | +3.9% | **OPT-IN (default `0`)** |
+| **Exp 5A (`SPEC_PACKED=1` + Zero-Replay Ckpt)** | 2.03 s | 356.0 MiB | 9,665.2 MiB | +211.5 MB | 252.85 s (85.06 t/s) | 73.7% | 161.87 s (60.92 t/s) | 85.6% | **414.72 s** *(bit-exact, 48.1 ms/wave)* | **−16.6%** | **−7.5%** | **WIN vs Exp 4B (−51.0 s)** |
+| Exp 5B (`LLMH_BATCH_MTP=1`, `depth=2`, Cycle) | 2.04 s | 353.5 MiB | 7,103.7 MiB | — | 459.67 s (47.10 t/s) | 73.7% | **144.06 s (66.56 t/s)** | **90.6%** | 603.73 s *(bit-exact, 1 erro TS, 53.8% acc)* | +21.5% | +34.7% | **OPT-IN (default `0`)** |
 
 Principais conquistas medidas:
 - **−27.3% wall time** (`497.00 s → 361.48 s`) no mesmo workload `max_tokens=6500`, batendo o **`mtplx 3.1.0` em −86.6 s (−19.3%)**.
@@ -126,28 +128,45 @@ Principais conquistas medidas:
   - **Por que NÃO promover default ON ainda (teoria medida):** com lookup (`accept_rate=0.57`), **`79.5%` das ondas** (`3,996 / 5,027`) sofrem ao menos 1 rollback, pagando GPU blit backup/restore (~66 MB/slot) + **2ª passada completa de 40 camadas** (`replay_spec_slots_with_ple`). O tempo por onda subiu **`38.1 ms → 56.9 ms (+49%)`**, anulando o ganho de `1.328 tok/step` (`300.85 s` vs `203.47 s` default).
 - **Decisão:** **Manter todos os 5 fixes + `LLMH_BATCH_SPEC_DEPTH` + `batch_spec_prof` em `main` com `LLMH_BATCH_SPEC_PACKED=0` (opt-in seguro e bit-exact)**.
 
+### Exp 5A & 5B — Checkpoints Zero-Replay + Neural `FastMtp` em Batch (`LLMH_BATCH_MTP`)
+- **Stage 1 (Checkpoints Zero-Replay em `batch_slots.metal`, `batch_slots.rs`, `pool.rs`, `engine.rs`):**
+  - Novos kernels `k_batch_{gdn_conv1d,gdn_recurrence,ple_conv1d}_packed_ckpt` gravando estados pós-token direto em `SpecCkptTape` (`MAX_SPEC_CKPTS = 14`, alocado preguiçosamente — 0 bytes quando desligado).
+  - Corrigido offset explícito (`ckpt_offset: usize`) nos 3 wrappers após o teste de kernel pegar sub-alocação na `Arena` (page fault → `ok` em `0.07 s` após fix).
+  - **Paridade GPU Metal (3/3 PASS):**
+    - `batch_packed_ckpt_matches_sequential_intermediate_states`: **PASS** (saídas + estados finais + todos os checkpoints intermediários bit-exatos).
+    - `batch_engine_packed_spec_verify_e2e`: **4/4 exact match** (`154.2 → 168.9 agg tok/s`).
+    - `spec_engine_batch_mtp_parity_e2e`: **4/4 exact match** (`accept_rate=0.586`, `tok_per_step=2.171`, `draft_ms=7.7 ms/wave`, `verify_ms=70.9 ms/wave`).
+- **Exp 5A (`LLMH_BATCH_SPEC_PACKED=1` + Zero-Replay + Lookup, `cap=32k`):**
+  - **Wave 1 (`B=4`):** `300.85 s →` **`252.85 s`** (**−48.0 s / −16.0%** vs Exp 4B; **`48.1 ms/onda`**, **`88.9 tok/s`**, **+6.0% acima** do `B=4` AR `83.9 tok/s`!).
+  - **Total:** `465.72 s →` **`414.72 s`** (**−51.0 s**, **−33.4 s / −7.5% vs `mtplx 3.1.0`**). Swap delta caiu `+491.7 → +211.5 MB`. `13/13` Vitest PASS, 0 corrupção.
+- **Exp 5B (`LLMH_BATCH_MTP=1`, `depth=2`, modo `Cycle`, `cap=32k`):**
+  - **Corretude / Quality:** **0 corrupção** (`1` erro TS total — só `App.tsx` truncado em 6.5k, `11/11` Vitest PASS) e **5/5 quality gate**.
+  - **Wave 1 (`B=4`, 12 rows):** `batch_spec_prof: steps=10389 emitted=21561 drafted=20778 accepted=11172 accept_rate=0.538 tok_per_step=2.075 rollbacks=9606 draft_ms=32032.5 verify_ms=413368.1` (`draft_ms=9.9 ms/wave` só 7%, **`verify_ms=128.2 ms/wave`** = **`3.36×`** o `38.1 ms/wave` de `B=4` AR!).
+  - **Wave 2:** `W6` solo `Committed` MTP-3 atingiu **`0.906`**, `drain W5` atingiu **`0.918`**, enquanto batch `Cycle` MTP-2 ficou em **`0.561`**.
+  - **Por que `Cycle` MTP-2 perdeu em W1 (Exp 5C pulado conforme regra):** sem cache KV por slot na cabeça MTP, a aceitação despenca `0.91 → 0.54`, e `rows=12` em `BatchEngine` custa `3.36×` o tempo de `rows=4` para apenas `2.075×` mais tokens (`0.62×` líquido).
+- **Decisão:** Manter `SpecCkptTape`, os 3 kernels `*_packed_ckpt` e `LLMH_BATCH_MTP` em `main` com **default `0`** (opt-in seguro e bit-exact).
+
 ---
 
 ## Verificação de Código e Testes (Gates Finais)
 
 - `cd engine && cargo check --release --workspace --tests`: **0 warnings, 0 errors**.
-- `cargo test --release -p server -- --test-threads=1`: **68/68** lib + **9/9** `api_mock` + **9/9** `thinking_mock` + **4/4** `toolcalls_mock` + **1/1** `v10_metal_smoke` + **5/5** `v15_spec_server` PASS.
-- `cargo test --release -p gpu --lib batch_spec -- --test-threads=1`: **13/13** PASS.
-- `cargo test --release -p gpu --lib batch_slots -- --test-threads=1`: **5/5** PASS.
-- `batch_engine_packed_spec_verify_e2e` (GPU Metal + PLE real): **4/4 exact match**, `+13.7%` (`154.3 → 175.4 agg tok/s`).
+- `lockf -k /tmp/llmh-pack.lock cargo test --manifest-path engine/Cargo.toml --release --workspace -- --test-threads=1`: **0 failed** em todos os crates (`backend`, `gpu`, `harness_io`, `loader`, `model`, `server`, `tokenizer`, doc-tests).
+- `gpu::batch_spec`: **14/14** PASS | `gpu::batch_slots`: **5/5** non-ignored + `batch_packed_ckpt_matches_sequential_intermediate_states` PASS.
+- `batch_engine_packed_spec_verify_e2e` e `spec_engine_batch_mtp_parity_e2e` (GPU Metal + PLE real): **4/4 exact match**.
 - `docs/benchmarks/ratchet.json` intocado. Zero processos GPU residuais após cada execução.
 
 ---
 
 ## Próximas Melhorias Prioritárias (Evidência → Impacto)
 
-1. **P0 — Batched neural MTP-head drafting (`batch_spec`) + eliminar replay de 2ª passada:**
-   Hoje `LLMH_BATCH_SPEC_PACKED=1` já é **100% bit-exact**, mas o drafter lookup (`SuffixAutomaton`) fica em **`accept_rate=0.57` (`tok_per_step=1.33`)**, disparando rollback em **`79.5%` das ondas** (`38.1 → 56.9 ms/onda`). Usar a cabeça **MTP neural em batch** (`accept_rate ~0.88`, `tok_per_step ~3.0` já medido no solo) e/ou checkpoints por token sem replay de 2ª passada é o caminho exato para derrubar a Wave 1 abaixo de **`172.6 s` (`mtplx 3.1.0`)**.
+1. **P0 — Cache KV por slot (`DecodeOnly` / `Committed`) para `LLMH_BATCH_MTP` + otimizar `BatchEngine` em `rows=8..12`:**
+   Exp 5B provou que o draft neural é barato (**`9.9 ms/wave`**, só 7%), mas modo `Cycle` derruba aceitação de **`0.91 → 0.54`** e `verify_ms` em `12` rows custa **`128.2 ms/wave` (`3.36×` vs `38.1 ms` em `4` rows)**. Com cache KV por slot + `depth=1` (`rows=8`) ou kernel MoE/QSA wide mais eficiente para `M=8..12`, `LLMH_BATCH_MTP` vira ganho líquido real em `B=4`.
 2. **P1 — Corrigir `LLMH_BATCH_PREFILL_CHUNK > 0` com `prefix_cache=extend_hit`:**
    `interleaved=true` perdeu o prefixo cacheado de `9,344` tok em `W1`/`W4` (Exp 2D). Adicionar teste de integração real (`prompt > 4096` com prefixo compartilhado) antes de reabilitar.
 3. **P1 — Escalonamento adaptativo de batch vs solo MTP-3:**
-   Enquanto o batch `B>=2` não tiver MTP neural, `B=4` AR (`83.9 tok/s`) perde para `B=1` MTP-3 (`128.1–138.1 tok/s`) em throughput total, embora ganhe em latência de jobs curtos (`W7 −81%`, `W8 −63%`).
+   Enquanto o batch `B>=2` não tiver MTP `Committed` rápido em `M=8..12`, `B=4` AR (`83.9 tok/s`) e lookup zero-replay (`88.9 tok/s`) ainda perdem para `B=1` MTP-3 (`128.1–138.1 tok/s`) em throughput total, embora ganhem em latência de jobs curtos (`W7 −81%`, `W8 −63%`).
 4. **P2 — Reduzir RSS/swap em `LLMH_BATCH_CAP=65536`:**
    `cap=32k` ficou com **`−16 MB`** de swap delta; `cap=65k` gerou `+1.4–1.9 GiB` de swap delta. Alocação lazy por slot (ou pool paged sob demanda) permitiria `cap=65k` com o mesmo boot (`1.5 s`) e swap zero de `cap=32k`.
-5. **P2 — Investigar queda ocasional de `[drain]` (Exp 2B `51.46 tok/s`, Exp 4A W2 `61.84 tok/s` vs `89.6–115.4 tok/s`):**
+5. **P2 — Investigar queda ocasional de `[drain]` (Exp 2B `51.46 tok/s`, Exp 4A W2 `61.84 tok/s` vs `87.7–115.4 tok/s`):**
    Checar telemetria térmica/clocks (CLTM) ou layout de cache quando `drain` roda após decode solo longo.

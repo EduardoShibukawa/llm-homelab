@@ -196,6 +196,12 @@ pub struct SpecMetalEngine {
     /// Audit #4.5 (A/B): `LLMH_LOOKUP_POLICY=0` disables the gating above so
     /// `LLMH_LOOKUP_DRAFT=1` stays always-on (default on).
     lookup_policy_on: bool,
+    /// Per-slot pre-mixer hidden states for batched neural MTP drafting
+    /// (`LLMH_BATCH_MTP=1`).
+    batch_mtp_hiddens: Vec<Vec<f32>>,
+    batch_mtp_has_hidden: Vec<bool>,
+    batch_mtp_draft_s: f64,
+    batch_mtp_verify_s: f64,
 }
 
 /// IDXp: a draft committed for the next step before the acceptance of the
@@ -269,6 +275,10 @@ impl SpecMetalEngine {
             lookup_on: lookup_draft_enabled(),
             lookup_policy: LookupPolicy::default(),
             lookup_policy_on: lookup_policy_enabled(),
+            batch_mtp_hiddens: Vec::new(),
+            batch_mtp_has_hidden: Vec::new(),
+            batch_mtp_draft_s: 0.0,
+            batch_mtp_verify_s: 0.0,
         })
     }
 
@@ -546,6 +556,82 @@ impl SpecMetalEngine {
             s.lookup_steps,
         );
     }
+
+    /// Seed one batch slot's neural MTP hidden state directly (used by GPU
+    /// parity tests and admission after `prefill`).
+    pub fn seed_batch_mtp_slot(&mut self, slot: usize, hidden: &[f32]) {
+        if self.batch_mtp_hiddens.len() <= slot {
+            self.batch_mtp_hiddens.resize_with(slot + 1, Vec::new);
+            self.batch_mtp_has_hidden.resize(slot + 1, false);
+        }
+        if hidden.len() == DECODER_FLAT_HIDDEN {
+            self.batch_mtp_hiddens[slot].clear();
+            self.batch_mtp_hiddens[slot].extend_from_slice(hidden);
+            self.batch_mtp_has_hidden[slot] = true;
+        } else {
+            self.batch_mtp_has_hidden[slot] = false;
+        }
+    }
+
+    /// Batched neural `FastMtp` speculative verify wave (zero-replay packed
+    /// checkpoint tape + real PLE embeddings). Public so GPU parity tests can
+    /// exercise it deterministically without mutating `LLMH_BATCH_MTP`.
+    pub fn batch_step_spec_verify_mtp(
+        &mut self,
+        slot_ids: &[u32],
+        last_tokens: &[u32],
+        max_depth: usize,
+    ) -> Result<Vec<Vec<u32>>> {
+        self.drain_next_draft()?;
+        let num_slots = self.trunk.batch_pool_num_slots().unwrap_or(slot_ids.len());
+        if self.batch_mtp_hiddens.len() < num_slots {
+            self.batch_mtp_hiddens.resize_with(num_slots, Vec::new);
+            self.batch_mtp_has_hidden.resize(num_slots, false);
+        }
+        let per_slot_k = (crate::batch_engine::MAX_BATCH_DECODE_ROWS / slot_ids.len().max(1))
+            .saturating_sub(1)
+            .min(max_depth)
+            .min(MAX_MTP_DEPTH);
+
+        let t_draft = Instant::now();
+        let mut drafts: Vec<Vec<u32>> = Vec::with_capacity(slot_ids.len());
+        for (&slot_u32, &last_tok) in slot_ids.iter().zip(last_tokens.iter()) {
+            let slot = slot_u32 as usize;
+            if per_slot_k > 0
+                && slot < self.batch_mtp_has_hidden.len()
+                && self.batch_mtp_has_hidden[slot]
+            {
+                self.mtp.reset();
+                let (toks, _) = self.mtp.history_and_draft_greedy_chained(
+                    self.trunk.metal_context(),
+                    &[],
+                    &[],
+                    &self.batch_mtp_hiddens[slot],
+                    last_tok,
+                    per_slot_k,
+                )?;
+                drafts.push(toks);
+            } else {
+                drafts.push(Vec::new());
+            }
+        }
+        self.batch_mtp_draft_s += t_draft.elapsed().as_secs_f64();
+
+        let t_ver = Instant::now();
+        let (outcomes, committed_hiddens) = self
+            .trunk
+            .batch_step_packed_verify_custom_drafts(slot_ids, last_tokens, drafts)?;
+        self.batch_mtp_verify_s += t_ver.elapsed().as_secs_f64();
+
+        for (&slot_u32, hidden) in slot_ids.iter().zip(committed_hiddens.into_iter()) {
+            let slot = slot_u32 as usize;
+            if slot < self.batch_mtp_hiddens.len() {
+                self.batch_mtp_hiddens[slot] = hidden;
+                self.batch_mtp_has_hidden[slot] = true;
+            }
+        }
+        Ok(outcomes.into_iter().map(|o| o.emitted).collect())
+    }
 }
 
 impl LmEngine for SpecMetalEngine {
@@ -720,15 +806,32 @@ impl LmEngine for SpecMetalEngine {
         last_tokens: &[u32],
         max_depth: usize,
     ) -> Result<Vec<Vec<u32>>> {
+        if crate::batch_spec::batch_mtp_enabled() {
+            return self.batch_step_spec_verify_mtp(slot_ids, last_tokens, max_depth);
+        }
         self.trunk.batch_step_spec_verify(slot_ids, last_tokens, max_depth)
     }
 
     fn batch_reset_spec_slot(&mut self, slot: usize, prompt_tokens: &[u32]) {
-        self.trunk.batch_reset_spec_slot(slot, prompt_tokens)
+        self.trunk.batch_reset_spec_slot(slot, prompt_tokens);
+        if crate::batch_spec::batch_mtp_enabled() {
+            let hidden = self.trunk.last_pre_mixer_hidden().to_vec();
+            self.seed_batch_mtp_slot(slot, &hidden);
+        }
     }
 
     fn batch_spec_stats_summary(&mut self) -> Option<String> {
-        self.trunk.batch_spec_stats_summary()
+        let mut s = self.trunk.batch_spec_stats_summary()?;
+        if self.batch_mtp_draft_s > 0.0 || self.batch_mtp_verify_s > 0.0 {
+            s.push_str(&format!(
+                " draft_ms={:.1} verify_ms={:.1}",
+                self.batch_mtp_draft_s * 1e3,
+                self.batch_mtp_verify_s * 1e3
+            ));
+            self.batch_mtp_draft_s = 0.0;
+            self.batch_mtp_verify_s = 0.0;
+        }
+        Some(s)
     }
 
     fn restore_prefix_snapshot(&mut self, snap: &dyn std::any::Any) -> Result<()> {

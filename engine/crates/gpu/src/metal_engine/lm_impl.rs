@@ -90,6 +90,64 @@ impl MetalEngine {
         );
         Ok(Some(out))
     }
+
+    /// Verify caller-supplied drafts (e.g. neural `FastMtp` per slot) through
+    /// the zero-replay packed checkpoint tape with real PLE embeddings.
+    /// Returns `(outcomes, committed_pre_mixer_hiddens)`.
+    pub fn batch_step_packed_verify_custom_drafts(
+        &mut self,
+        slot_ids: &[u32],
+        last_tokens: &[u32],
+        drafts: Vec<Vec<u32>>,
+    ) -> Result<(Vec<crate::batch_spec::BatchSpecOutcome>, Vec<Vec<f32>>)> {
+        let Some((mut be, mut pool)) = self.batch_rt.take() else {
+            anyhow::bail!("batch_step_packed_verify_custom_drafts: batch pool not initialized");
+        };
+        if self.batch_spec_state.is_none() {
+            self.batch_spec_state =
+                Some(crate::batch_spec::BatchSpecState::new(pool.num_slots));
+        }
+        let result = (|| {
+            let ple_blk = self.layers.iter().find_map(|l| l.ple.as_ref());
+            let gather_ple = |row_lens: &[u32],
+                              packed_tokens: &[u32],
+                              slot_histories: &[[i64; model::ple::PLE_CONTEXT_LEN]]|
+             -> Result<Option<Vec<f32>>> {
+                let Some(ple_blk) = ple_blk else {
+                    return Ok(None);
+                };
+                anyhow::ensure!(
+                    row_lens.len() == slot_histories.len(),
+                    "gather_ple_for_packed: row_lens {} vs slot_histories {} must match",
+                    row_lens.len(),
+                    slot_histories.len()
+                );
+                let mut out = Vec::with_capacity(packed_tokens.len() * model::ple::PLE_EMBED_DIM);
+                let mut offset = 0usize;
+                for (&len, &hist) in row_lens.iter().zip(slot_histories.iter()) {
+                    let len = len as usize;
+                    let end = offset + len;
+                    let emb = ple_blk.embedding_with_history(&packed_tokens[offset..end], hist)?;
+                    out.extend_from_slice(&emb.values);
+                    offset = end;
+                }
+                Ok(Some(out))
+            };
+            let (outcomes, hiddens) = be.step_spec_verify_packed_custom_drafts_with_ple(
+                &mut pool,
+                slot_ids,
+                last_tokens,
+                drafts,
+                gather_ple,
+            )?;
+            if let Some(spec_state) = self.batch_spec_state.as_mut() {
+                spec_state.commit_outcomes_with_last(&outcomes, last_tokens);
+            }
+            Ok((outcomes, hiddens))
+        })();
+        self.batch_rt = Some((be, pool));
+        result
+    }
 }
 
 impl LmEngine for MetalEngine {
@@ -229,9 +287,11 @@ impl LmEngine for MetalEngine {
     fn batch_reset_spec_slot(&mut self, slot: usize, prompt_tokens: &[u32]) {
         // Audit #2: re-seed the slot's suffix-automaton drafter from the new
         // request's prompt so stale lookup histories never carry over across
-        // reused slots. Guarded by the packed flag so a disabled feature adds
-        // no per-admission CPU work.
-        if !crate::batch_spec::batch_spec_packed_enabled() {
+        // reused slots. Guarded by the packed/MTP flags so disabled features
+        // add no per-admission CPU work.
+        if !crate::batch_spec::batch_spec_packed_enabled()
+            && !crate::batch_spec::batch_mtp_enabled()
+        {
             return;
         }
         let Some((_, pool)) = self.batch_rt.as_ref() else {
