@@ -4,7 +4,7 @@ id: LH-I001-S04
 intent: LH-I001
 milestone: M2b
 title: "Real pi sessions: final A/B, the AGENTS.md gates and the decision"
-state: judging        # draft | questions | judging | aligned | approved | running | blocked | done | dropped
+state: approved        # draft | questions | judging | aligned | approved | running | blocked | done | dropped
 exec: duet
 priority: 1
 depends_on: [LH-I001-S02, LH-I001-S03, LH-I001-S05]
@@ -12,19 +12,19 @@ needs_mac: true
 draft: S04-ab-final-e-gates.draft.md
 # Earlier approval (spec_hash 0749c9abf210) fell: the verifier's log check was corrected.
 approval:
-  by: null
-  at: null
-  spec_hash: null
-  evidence: null
-  quote: null
+  by: owner
+  at: 2026-12-25T00:56:03Z
+  spec_hash: d1975e36b0e9a2f4d41af16ca96514fc066f1b699d1a753a18fce4389f6e3c04
+  evidence: chat:cmsg_01UxSukBWj4nVfUtqr2oC2zEEwyq3sA8FvhHgJCRja7dSK
+  quote: "Sim"   # reply to "Aprova as três?" (S03, S04 and S09; cmsg_01UxSukBWj4nVfUtqr2oC2zEBzLJgYiYCJLAe4H6i1p5Xp)
 judge:
-  verdict: null
-  family: null
-  model: null
-  rubric: null
-  spec_hash: null
-  at: null
-  findings: null
+  verdict: ready_with_caveats
+  family: openai
+  model: codex-cli
+  rubric: "RUBRIC v3 §C"
+  spec_hash: d1975e36b0e9a2f4d41af16ca96514fc066f1b699d1a753a18fce4389f6e3c04
+  at: 2026-12-24T23:52:37Z
+  findings: https://github.com/EduardoShibukawa/llm-homelab/pull/61#issuecomment-8051477255
 owner_only: true   # adds a runner workflow and changes the production preset; runs on the owner's Mac
 pr: null
 updated: 2026-12-24

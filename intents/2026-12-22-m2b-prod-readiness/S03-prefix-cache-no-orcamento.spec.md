@@ -4,7 +4,7 @@ id: LH-I001-S03
 intent: LH-I001
 milestone: M2b
 title: "Prefix cache inside the KV budget, sharing pages instead of copying them"
-state: judging        # draft | questions | judging | aligned | approved | running | blocked | done | dropped
+state: approved        # draft | questions | judging | aligned | approved | running | blocked | done | dropped
 exec: duet
 priority: 1
 depends_on: [LH-I001-S02]
@@ -12,19 +12,19 @@ needs_mac: true
 draft: S03-prefix-cache-no-orcamento.draft.md
 # Earlier approval (spec_hash b261465d97ea) fell: the verifier's log check was corrected.
 approval:
-  by: null
-  at: null
-  spec_hash: null
-  evidence: null
-  quote: null
+  by: owner
+  at: 2026-12-25T00:56:03Z
+  spec_hash: 45965b481c257a2c7a9b277e2a243e1ef4c0eadbf7586c76b58b8f5d61f81959
+  evidence: chat:cmsg_01UxSukBWj4nVfUtqr2oC2zEEwyq3sA8FvhHgJCRja7dSK
+  quote: "Sim"   # reply to "Aprova as três?" (S03, S04 and S09; cmsg_01UxSukBWj4nVfUtqr2oC2zEBzLJgYiYCJLAe4H6i1p5Xp)
 judge:
-  verdict: null
-  family: null
-  model: null
-  rubric: null
-  spec_hash: null
-  at: null
-  findings: null
+  verdict: ready
+  family: openai
+  model: codex-cli
+  rubric: "RUBRIC v3 §C"
+  spec_hash: 45965b481c257a2c7a9b277e2a243e1ef4c0eadbf7586c76b58b8f5d61f81959
+  at: 2026-12-24T23:52:22Z
+  findings: https://github.com/EduardoShibukawa/llm-homelab/pull/61#issuecomment-8051477255
 owner_only: true   # its gates and benches run on the owner's Mac GPU runner
 pr: null
 updated: 2026-12-24
