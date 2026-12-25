@@ -68,8 +68,8 @@ pub fn sdpa_vector_key() -> PipelineKey {
 /// Keys per split-K chunk (1 key per thread of the 256-thread TG). Must match
 /// `BS_QSA_SPLIT_CHUNK` in batch_slots.metal.
 pub const QSA_SPLIT_CHUNK: usize = 256;
-/// Max chunks the combine kernel reduces (`BS_QSA_SPLIT_MAX_CHUNKS`): 32768 / 256.
-pub const QSA_SPLIT_MAX_CHUNKS: usize = 128;
+/// Max chunks the combine kernel reduces (`BS_QSA_SPLIT_MAX_CHUNKS`): 65536 / 256.
+pub const QSA_SPLIT_MAX_CHUNKS: usize = 256;
 
 pub fn sdpa_split_1_key() -> PipelineKey {
     key("k_batch_sdpa_split_1")
@@ -1204,7 +1204,7 @@ mod tests {
             report("splitk     cap2048", &case, time(&b, &case, 1));
             report("splitk_gqa cap2048", &case, time(&b, &case, 2));
         }
-        for (cap, pos) in [(16384usize, 10148u32), (32768, 30000)] {
+        for (cap, pos) in [(16384usize, 10148u32), (32768, 30000), (65536, 60000)] {
             let slots: Vec<u32> = (0..4u32).flat_map(|s| [s, s]).collect();
             let case = SdpaCase {
                 num_slots: 4,

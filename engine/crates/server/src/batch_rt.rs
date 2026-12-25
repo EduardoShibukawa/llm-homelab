@@ -18,8 +18,8 @@ use crate::engine_thread::{
     EngineEvent, EngineJob, EngineSlot, FinishReason, GenerationOutput, emit_token, run_job,
 };
 use crate::prefix_cache::{
-    MIN_SYSTEM_CHECKPOINT_TOKENS, PrefixCache, PrefixCachePolicy, PrefixCacheSlot,
-    capture_spec_snapshot, prefill_with_cache, try_spec_prefix_cache_hit,
+    PrefixCache, PrefixCachePolicy, PrefixCacheSlot,
+    capture_spec_snapshot, choose_checkpoint_len, prefill_with_cache, try_spec_prefix_cache_hit,
 };
 
 pub(crate) const MAX_BATCH_SLOTS: usize = 8;
@@ -191,15 +191,27 @@ fn advance_pending_admission(
 
     // E2: try prefix cache on first step (interleaved admission used to bypass cache).
     if pending.prefilled == 0 {
-        let (prompt_ids, checkpoint) = {
+        let (prompt_ids, checkpoint, hist_cp) = {
             let job = pending.job.as_ref().expect("checked above");
-            (job.request.prompt_ids.clone(), job.request.prefix_checkpoint_len)
+            (
+                job.request.prompt_ids.clone(),
+                job.request.prefix_checkpoint_len,
+                job.request.history_checkpoint_len,
+            )
         };
         let cache_try = match engine {
-            EngineSlot::Plain(lm) => prefill_with_cache(&mut **lm, &prompt_ids, checkpoint, prefix_cache),
+            EngineSlot::Plain(lm) => {
+                prefill_with_cache(&mut **lm, &prompt_ids, checkpoint, hist_cp, prefix_cache)
+            }
             EngineSlot::Spec(spec) => {
                 let policy = PrefixCachePolicy::from_env();
-                match try_spec_prefix_cache_hit(&mut **spec, &prompt_ids, prefix_cache, policy) {
+                match try_spec_prefix_cache_hit(
+                    &mut **spec,
+                    &prompt_ids,
+                    hist_cp,
+                    prefix_cache,
+                    policy,
+                ) {
                     Ok(Some((l, cached))) => Ok((l, cached)),
                     Ok(None) => Err(anyhow!("__NO_CACHE__")),
                     Err(e) => Err(e),
@@ -284,6 +296,13 @@ pub(crate) fn batch_decode_enabled() -> bool {
     )
 }
 
+pub(crate) fn batch_drain_spec_enabled() -> bool {
+    !matches!(
+        std::env::var("LLMH_BATCH_DRAIN_SPEC").as_deref().map(str::trim),
+        Ok("0") | Ok("false") | Ok("off")
+    )
+}
+
 /// Effective concurrency cap for a batch wave. Reads `LLMH_MAX_BATCH_SLOTS`
 /// (default `MAX_BATCH_SLOTS`, clamped to [1, `MAX_BATCH_SLOTS`]). Lowering it
 /// limits effective admission concurrency for large prompts (0-tok waves /
@@ -364,6 +383,8 @@ pub(crate) struct ActiveBatchSlot {
     finish_reason: FinishReason,
     done: bool,
     cached_tokens: usize,
+    prompt_us: u64,
+    decode_started: Instant,
 }
 
 /// Outcome of a batch-slot admission attempt.
@@ -521,11 +542,13 @@ pub(crate) fn admit_batch_slot(
         let tokens = run_job(engine, job, prefix_cache);
         return AdmitOutcome::RanLegacy(tokens);
     }
+    let admit_started = Instant::now();
     let logits_res = match engine {
         EngineSlot::Plain(lm) => prefill_with_cache(
             &mut **lm,
             &job.request.prompt_ids,
             job.request.prefix_checkpoint_len,
+            job.request.history_checkpoint_len,
             prefix_cache,
         ),
         EngineSlot::Spec(spec) => {
@@ -533,6 +556,7 @@ pub(crate) fn admit_batch_slot(
             match try_spec_prefix_cache_hit(
                 &mut **spec,
                 &job.request.prompt_ids,
+                job.request.history_checkpoint_len,
                 prefix_cache,
                 policy,
             ) {
@@ -542,9 +566,11 @@ pub(crate) fn admit_batch_slot(
                     let t0 = std::time::Instant::now();
                     let l = if policy == PrefixCachePolicy::Exact
                         && prefix_cache.use_full_snapshots()
-                        && let Some(cp_len) = job.request.prefix_checkpoint_len
-                        && (MIN_SYSTEM_CHECKPOINT_TOKENS..job.request.prompt_ids.len())
-                            .contains(&cp_len)
+                        && let Some(cp_len) = choose_checkpoint_len(
+                            &job.request.prompt_ids,
+                            job.request.prefix_checkpoint_len,
+                            prefix_cache,
+                        )
                     {
                         match spec.prefill(&job.request.prompt_ids[..cp_len]) {
                             Ok(sys_logits) => {
@@ -608,7 +634,14 @@ pub(crate) fn admit_batch_slot(
             return AdmitOutcome::Failed;
         }
     };
-    match finalize_batch_admission(engine, slot, job, logits, cached_tokens) {
+    match finalize_batch_admission(
+        engine,
+        slot,
+        job,
+        logits,
+        cached_tokens,
+        admit_started.elapsed().as_micros() as u64,
+    ) {
         Some(slot_state) => {
             crate::metrics::RuntimeMetrics::global().record_admit_ok();
             AdmitOutcome::Admitted(slot_state)
@@ -626,6 +659,7 @@ fn finalize_batch_admission(
     job: EngineJob,
     logits: Vec<f32>,
     cached_tokens: usize,
+    prompt_us: u64,
 ) -> Option<ActiveBatchSlot> {
     let cached_tokens = cached_tokens.min(job.request.prompt_ids.len());
     let snap = match engine {
@@ -695,16 +729,21 @@ fn finalize_batch_admission(
         finish_reason,
         done,
         cached_tokens,
+        prompt_us,
+        decode_started: Instant::now(),
     })
 }
 
 pub(crate) fn finish_batch_slot(s: ActiveBatchSlot) {
+    let decode_us = s.decode_started.elapsed().as_micros() as u64;
     let _ = s.job.events.blocking_send(EngineEvent::Finished(GenerationOutput {
         prompt_tokens: s.job.request.prompt_ids.len(),
         completion_tokens: s.generated_ids.len(),
         generated_ids: s.generated_ids,
         finish_reason: s.finish_reason,
         cached_tokens: s.cached_tokens,
+        prompt_us: s.prompt_us,
+        decode_us,
     }));
 }
 
@@ -946,33 +985,132 @@ pub(crate) fn run_batch_wave(
                 };
                 if restore_res.is_ok() {
                     let drain_start_toks = s.generated_ids.len();
-                    while !s.done {
-                        let logits_res = match engine {
-                            EngineSlot::Plain(lm) => lm.decode(s.last_token),
+                    let use_spec_drain = batch_drain_spec_enabled()
+                        && matches!(engine, EngineSlot::Spec(_));
+                    if use_spec_drain && !s.done {
+                        // Seed trunk hidden state (DECODER_FLAT_HIDDEN) with one AR decode step
+                        // before entering speculative MTP drain.
+                        if let Ok(logits) = match engine {
                             EngineSlot::Spec(spec) => spec.decode(s.last_token),
-                        };
-                        let Ok(logits) = logits_res else { break };
-                        let Ok(tok_usize) = s.sampler.sample(&logits) else {
-                            break;
-                        };
-                        drain_steps += 1;
-                        let tok = tok_usize as u32;
-                        s.last_token = tok;
-                        s.generated_ids.push(tok);
-                        if s.job.request.stop_token_ids.contains(&tok) {
-                            s.finish_reason = FinishReason::Stop;
-                            s.done = true;
-                        } else if emit_token(
-                            tok,
-                            &s.job.request,
-                            &mut s.detok,
-                            &s.job.events,
-                            None,
-                        )
-                        .is_err()
-                            || s.generated_ids.len() >= s.job.request.max_tokens
+                            EngineSlot::Plain(lm) => lm.decode(s.last_token),
+                        } && let Ok(tok_usize) = s.sampler.sample(&logits)
                         {
+                            drain_steps += 1;
+                            let tok = tok_usize as u32;
+                            s.last_token = tok;
+                            s.generated_ids.push(tok);
+                            if s.job.request.stop_token_ids.contains(&tok) {
+                                s.finish_reason = FinishReason::Stop;
+                                s.done = true;
+                            } else if emit_token(
+                                tok,
+                                &s.job.request,
+                                &mut s.detok,
+                                &s.job.events,
+                                None,
+                            )
+                            .is_err()
+                                || s.generated_ids.len() >= s.job.request.max_tokens
+                            {
+                                s.done = true;
+                            }
+                        } else {
                             s.done = true;
+                        }
+                        if !s.done
+                            && let EngineSlot::Spec(spec) = engine
+                            && let Ok(mut policy) = gpu::spec::policy::SamplerTokenPolicy::new(
+                                s.job.request.sampler.clone(),
+                                &s.job.request.prompt_ids,
+                                s.job.request.stop_token_ids.clone(),
+                            )
+                        {
+                            spec.spec_reset_stats();
+                            'spec_drain: while !s.done {
+                                let remaining =
+                                    s.job.request.max_tokens.saturating_sub(s.generated_ids.len());
+                                if remaining == 0 {
+                                    s.done = true;
+                                    break;
+                                }
+                                policy.set_max_new_tokens(Some(remaining));
+                                let Ok(step_tokens) = spec.spec_step(s.last_token, &mut policy)
+                                else {
+                                    break;
+                                };
+                                if step_tokens.is_empty() {
+                                    break;
+                                }
+                                drain_steps += 1;
+                                for tok in step_tokens {
+                                    s.last_token = tok;
+                                    s.generated_ids.push(tok);
+                                    if s.job.request.stop_token_ids.contains(&tok) {
+                                        s.finish_reason = FinishReason::Stop;
+                                        s.done = true;
+                                        break 'spec_drain;
+                                    }
+                                    if emit_token(
+                                        tok,
+                                        &s.job.request,
+                                        &mut s.detok,
+                                        &s.job.events,
+                                        None,
+                                    )
+                                    .is_err()
+                                        || s.generated_ids.len() >= s.job.request.max_tokens
+                                    {
+                                        s.done = true;
+                                        break 'spec_drain;
+                                    }
+                                }
+                            }
+                            if let Some(st) = spec.spec_stats()
+                                && st.steps > 0
+                            {
+                                eprintln!(
+                                    "spec_prof: [drain] steps={} emitted={} drafted={} accepted={} accept_rate={:.3} tok_per_step={:.3} decode_tok_s={:.2} rollbacks={} fallback_ar={}",
+                                    st.steps,
+                                    st.emitted_tokens,
+                                    st.drafted,
+                                    st.accepted_drafts,
+                                    st.acceptance_rate(),
+                                    st.tokens_per_step(),
+                                    st.decode_tok_s(),
+                                    st.rollbacks,
+                                    st.fallback_ar_steps,
+                                );
+                            }
+                        }
+                    } else {
+                        while !s.done {
+                            let logits_res = match engine {
+                                EngineSlot::Plain(lm) => lm.decode(s.last_token),
+                                EngineSlot::Spec(spec) => spec.decode(s.last_token),
+                            };
+                            let Ok(logits) = logits_res else { break };
+                            let Ok(tok_usize) = s.sampler.sample(&logits) else {
+                                break;
+                            };
+                            drain_steps += 1;
+                            let tok = tok_usize as u32;
+                            s.last_token = tok;
+                            s.generated_ids.push(tok);
+                            if s.job.request.stop_token_ids.contains(&tok) {
+                                s.finish_reason = FinishReason::Stop;
+                                s.done = true;
+                            } else if emit_token(
+                                tok,
+                                &s.job.request,
+                                &mut s.detok,
+                                &s.job.events,
+                                None,
+                            )
+                            .is_err()
+                                || s.generated_ids.len() >= s.job.request.max_tokens
+                            {
+                                s.done = true;
+                            }
                         }
                     }
                     drain_toks += s.generated_ids.len() - drain_start_toks;
@@ -1010,6 +1148,7 @@ pub(crate) fn run_batch_wave(
                             completed.job,
                             completed.logits,
                             0,
+                            completed.arrived.elapsed().as_micros() as u64,
                         ) {
                             Some(s) => {
                                 crate::metrics::RuntimeMetrics::global().record_admit_ok();
@@ -1150,6 +1289,7 @@ pub(crate) fn run_batch_wave(
                                 completed.job,
                                 completed.logits,
                                 0,
+                                completed.arrived.elapsed().as_micros() as u64,
                             ) {
                                 Some(s) => {
                                     crate::metrics::RuntimeMetrics::global().record_admit_ok();

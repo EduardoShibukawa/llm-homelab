@@ -447,6 +447,10 @@ pub struct GenerationOutput {
     pub finish_reason: FinishReason,
     /// Prompt tokens served from the prefix cache (0 on a cold prefill).
     pub cached_tokens: usize,
+    /// Prompt prefill wall time in microseconds (0 when unmeasured).
+    pub prompt_us: u64,
+    /// Decode wall time in microseconds (0 when unmeasured).
+    pub decode_us: u64,
 }
 
 #[derive(Debug)]
@@ -469,6 +473,10 @@ pub struct GenerationRequest {
     pub codec: Arc<dyn ChatCodec>,
     pub vision: Option<VisionInput>,
     pub prefix_checkpoint_len: Option<usize>,
+    /// Exclusive token offset at the end of the shared multi-turn history
+    /// (second-to-last `<|im_end|>`), used to checkpoint shared context before
+    /// the final worker-specific user message.
+    pub history_checkpoint_len: Option<usize>,
     /// Record per-token logprobs (audit #4). Default `false`: no overhead.
     pub logprobs: bool,
     /// Top-k alternatives recorded per token when `logprobs` is set.
@@ -882,6 +890,7 @@ fn generate(
     events: &tokio_mpsc::Sender<EngineEvent>,
     prefix_cache: &mut PrefixCache,
 ) -> Result<usize> {
+    let request_started = std::time::Instant::now();
     let (mut logits, cached_tokens) = if let Some(vision) = request.vision.as_ref() {
         prefix_cache.clear();
         engine.reset();
@@ -900,9 +909,16 @@ fn generate(
         crate::metrics::RuntimeMetrics::global().record_prefill_ms(prefill_ms);
         (l, 0)
     } else {
-        prefill_with_cache(engine, &request.prompt_ids, request.prefix_checkpoint_len, prefix_cache)?
+        prefill_with_cache(
+            engine,
+            &request.prompt_ids,
+            request.prefix_checkpoint_len,
+            request.history_checkpoint_len,
+            prefix_cache,
+        )?
     };
     let cached_tokens = cached_tokens.min(request.prompt_ids.len());
+    let prompt_us = request_started.elapsed().as_micros() as u64;
     let prompt_tokens: Vec<usize> = request
         .prompt_ids
         .iter()
@@ -943,6 +959,7 @@ fn generate(
     }
 
     detok.finish()?;
+    let decode_us = decode_started.elapsed().as_micros() as u64;
     report_host_prof("ar", generated_ids.len(), decode_started);
     let completion_tokens = generated_ids.len();
     let output = GenerationOutput {
@@ -951,6 +968,8 @@ fn generate(
         generated_ids,
         finish_reason,
         cached_tokens,
+        prompt_us,
+        decode_us,
     };
     events
         .blocking_send(EngineEvent::Finished(output))
@@ -979,7 +998,13 @@ fn generate_spec(
         request.prefix_checkpoint_len
     );
 
-    let (logits, cached_tokens) = match try_spec_prefix_cache_hit(engine, &request.prompt_ids, prefix_cache, policy_cache)? {
+    let (logits, cached_tokens) = match try_spec_prefix_cache_hit(
+        engine,
+        &request.prompt_ids,
+        request.history_checkpoint_len,
+        prefix_cache,
+        policy_cache,
+    )? {
         Some((l, cached_tokens)) => (l, cached_tokens),
         None => {
             engine.reset();
@@ -1042,6 +1067,7 @@ fn generate_spec(
         }
     };
     let cached_tokens = cached_tokens.min(request.prompt_ids.len());
+    let prompt_us = request_started.elapsed().as_micros() as u64;
     if std::env::var_os("LLMH_V17_TRACE").is_some() {
         eprintln!(
             "IDXm server reset+prefill={:.1}ms",
@@ -1117,6 +1143,7 @@ fn generate_spec(
     }
 
     detok.finish()?;
+    let decode_us = decode_started.elapsed().as_micros() as u64;
     report_host_prof("spec", generated_ids.len(), decode_started);
     if let Some(st) = engine.spec_stats()
         && st.steps > 0
@@ -1152,6 +1179,8 @@ fn generate_spec(
         generated_ids,
         finish_reason,
         cached_tokens,
+        prompt_us,
+        decode_us,
     };
     events
         .blocking_send(EngineEvent::Finished(output))
@@ -1259,6 +1288,7 @@ mod context_cap_tests {
                 codec: std::sync::Arc::clone(&codec),
                 vision: None,
                 prefix_checkpoint_len: None,
+                history_checkpoint_len: None,
                 logprobs: false,
                 top_logprobs: 0,
             };
