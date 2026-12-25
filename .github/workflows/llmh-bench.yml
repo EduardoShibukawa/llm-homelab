@@ -38,6 +38,8 @@ on:
           - batch8x2k
           - long44k
           - long44kx2
+          - pi-real3
+          - pi-real8
       label:
         description: "Run label (letters, digits, - and _)"
         required: true
