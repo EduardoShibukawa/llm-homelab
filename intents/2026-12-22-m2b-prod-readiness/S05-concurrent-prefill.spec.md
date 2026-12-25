@@ -4,7 +4,7 @@ id: LH-I001-S05
 intent: LH-I001
 milestone: M2b
 title: "Prefill throughput when several sessions start at once"
-state: questions        # draft | questions | judging | aligned | approved | running | blocked | done | dropped
+state: approved        # draft | questions | judging | aligned | approved | running | blocked | done | dropped
 exec: duet
 priority: 1
 depends_on: [LH-I001-S01]
@@ -12,22 +12,22 @@ needs_mac: true
 draft: S05-concurrent-prefill.draft.md
 # Earlier approval (spec_hash bb344abf16bd) fell: the verifier's log check was corrected.
 approval:
-  by: null
-  at: null
-  spec_hash: null
-  evidence: null
-  quote: null
+  by: owner
+  at: 2026-12-25T02:59:18Z
+  spec_hash: 83064a1fba88cbd3aa5deef774be1f79b73117ee6182d581d882db5dfe7b3336
+  evidence: chat:cmsg_01UxSukBWj4nVfUtqr2oC2zEXqjCRuzqig7jwuivTPRAWt
+  quote: "Sim"   # reply to the pending list whose item 1 asked to approve S05 (cmsg_01UxSukBWj4nVfUtqr2oC2zEYFuKqSLsYiYXM7rjeKn7Gz)
 judge:
-  verdict: null
-  family: null
-  model: null
-  rubric: null
-  spec_hash: null
-  at: null
-  findings: null
+  verdict: ready_with_caveats
+  family: openai
+  model: codex-cli
+  rubric: "RUBRIC v3 §C"
+  spec_hash: 83064a1fba88cbd3aa5deef774be1f79b73117ee6182d581d882db5dfe7b3336
+  at: 2026-12-25T01:13:11Z
+  findings: https://github.com/EduardoShibukawa/llm-homelab/pull/64#issuecomment-8052006702
 owner_only: true   # adds a runner workflow and edits another; runs on the owner's Mac
 pr: https://github.com/EduardoShibukawa/llm-homelab/pull/51
-updated: 2026-12-24
+updated: 2026-12-25
 ---
 
 # LH-I001-S05 — Prefill throughput when several sessions start at once
@@ -83,11 +83,10 @@ In:
    A chunk ends at each checkpoint length, so the snapshot holds exactly that prefix. This is
    slice 1 and comes before the sweep (item 1), because the sweep's 256-token chunk runs this
    path, so warm-cache numbers would otherwise measure the gap.
-5. **Fair first token** (Q3): with several pending prompts, none waits more than 80 s from
-   arrival for its first token (the confirmed 8x8k wall target, applied to the first token);
-   inside that bound they go shortest-first. Behind `LLMH_PREFILL_FAIR=1`.
 
 Out: KV memory (S02, S03); decode speed per slot; changes to the prefill kernels themselves;
+a per-session first-token bound or a new admission order (Q3: the whole batch
+finishes first, as today);
 batched prefill of several prompts in one step (a follow-up SPEC if the sweep and the adaptive
 chunk miss the 8x8k target).
 
@@ -95,9 +94,6 @@ chunk miss the 8x8k target).
 
 - [ ] **AC-2** The wave summary and `/metrics` report prefill tokens per second per mode,
       decode steps lost to prefill and the first decoded token per slot.
-- [ ] **AC-3** No pending prompt waits more than 80 s for its first token while shorter prompts
-      keep arriving (fake engine and clock), and on batch8x8k with the flags on the p95 first
-      token is at most 80 s.
 - [ ] **AC-4** The config sweep (item 1) is in the S01 report's follow-up: one row per
       scenario and setting, 21 rows, each with its `run:<id>`, and the decision. Every listed
       run passes `ab_gate.py --reps 3 --all-ok`.
@@ -178,9 +174,9 @@ ran_ab() { f=$(summary "$1") || return 1
 # envs <run id> <side a|b> <KEY> <VALUE>: that side of the bench run had this env
 envs() { f=$(summary "$1") || return 1
   python3 -c 'import json,sys;sys.exit((json.load(open(sys.argv[1]))["env_"+sys.argv[2]] or {}).get(sys.argv[3])!=sys.argv[4])' "$f" "$2" "$3" "$4"; }
-# AC-2 AC-3 AC-9: the `server` crate compiles empty on Linux, so its tests run on the Mac
+# AC-2 AC-9: the `server` crate compiles empty on Linux, so its tests run on the Mac
 lib "$RUN_LIB" wave_summary_reports_prefill_rate_per_mode wave_summary_reports_lost_decode_steps \
-  wave_summary_reports_first_token_per_slot pending_order_bounds_first_token_wait \
+  wave_summary_reports_first_token_per_slot \
   interleaved_admission_stores_prefix_checkpoint interleaved_next_turn_restores_stored_prefix \
   interleaved_spec_admission_stores_exact_prefix interleaved_spec_admission_stores_nothing_off_exact \
   interleaved_admission_stores_same_entries_as_blocking interleaved_spec_next_turn_restores_stored_prefix \
@@ -203,10 +199,10 @@ done
 grep -q '^Sweep decision: ' "$report" || exit 1
 # AC-5
 lib "$RUN_LIB" adaptive_chunk_grows_while_no_slot_decodes adaptive_chunk_bounds_step_time || exit 1
-# AC-6 AC-3
+# AC-6
 ran_ab "$RUN_AB_8X8K" batch8x8k || exit 1
 ab "$RUN_AB_8X8K" --reps 3 --all-ok --min batch.successes=8 --max batch.errors=0 \
-  --max batch.tpot_p95_ms=100 --max batch.ttft_admit_p95_ms=80000 \
+  --max batch.tpot_p95_ms=100 \
   --max metrics.peak.memory_pressure_level=1 --max swap_delta_mb=0 || exit 1
 case $(grep -E '^S05 8x8k: (met|hardware)' "$report") in
   "S05 8x8k: met"*) ab "$RUN_AB_8X8K" --max batch.batch_wall_s=80 --max-spread batch.batch_wall_s=20 || exit 1 ;;
@@ -242,7 +238,7 @@ grep -Eq '^S05 decision: (preset|adaptive) \(.+\)$' intents/2026-12-22-m2b-prod-
 | AC verifier | block above | cloud | every command exits 0 |
 | Config sweep | `llmh bench (Mac GPU)` with `--env-a`/`--env-b` per setting | mac | AC-4 |
 | Prefill identity | `engine pack gate (Mac GPU)`, the adaptive chunk | mac | BC-1 |
-| Server unit tests | `engine (Mac GPU)` (the `server` crate compiles empty on Linux) | mac | AC-2, AC-3, AC-9 |
+| Server unit tests | `engine (Mac GPU)` (the `server` crate compiles empty on Linux) | mac | AC-2, AC-9 |
 | Lib tests | `engine (Mac GPU)` | mac | AC-5 |
 | A/B | `llmh bench (Mac GPU)`, 3 reps per scenario | mac | AC-6 to AC-8 |
 
@@ -271,7 +267,7 @@ Front matter: depends_on: LH-I001-S01; needs_mac: true; priority: 1.
 ## Size and risk
 
 - Risk class: **high (engine prefill path; behind flags)**.
-- 6 slices (the DRAFT's 6 tasks), each useful alone, the largest about 260 diff lines (limit
+- 5 slices (the DRAFT's 5 tasks), each useful alone, the largest about 260 diff lines (limit
   300, tests included). A slice that grows past 300 is split, not squeezed.
 
 Touch files:
@@ -294,17 +290,15 @@ decode path.
 | Failure | Limit | Rollback |
 |---|---|---|
 | Larger chunks slow the sessions that are decoding | p95 time between tokens at most 100 ms (AC-6, AC-8) | unset `LLMH_PREFILL_ADAPTIVE_CHUNK`; revert the preset |
-| The fair order makes the whole batch finish later | wall no worse than the noise (AC-8) and the 8x8k line of AC-6 | unset `LLMH_PREFILL_FAIR` |
 | Interleaved admissions fill the prefix cache and press memory | at most `LLMH_PREFIX_CACHE_MAX_MB` (6,144), memory pressure normal and no swap growth (AC-6) | `LLMH_PREFIX_CACHE_CHUNKED_STORE=0`, tested by AC-9 |
 | A runner job hangs or fails | the job timeouts (90 and 240 minutes), one GPU job at a time; a failed run counts as missing | dispatch again; nothing on the Mac to undo |
 
 ## Questions for the owner
 
-The owner answered Q1 and Q2 on 2026-12-22. **Q3 is open:** it was never put to the owner. The text
-above assumes the recommendation (a); with (b), item 5 and AC-3 are removed.
+The owner answered Q1 and Q2 on 2026-12-22 and Q3 on 2026-12-25. No question is open.
 
 | # | Question | Options | Recommendation | Answer | Evidence | Incorporated in |
 |---|---|---|---|---|---|---|
 | Q1 | Should this SPEC go before S02 (it is what makes 8x8k and cold starts slow), or after it? | (a) before S02; (b) after S02 | (a): prefill is 98% of the 8x8k wave, so it moves the most targets first | Yes: S05 runs before S02 | chat:cmsg_01UxSukBWj4nVfUtqr2oC2zEQ92mcGpnDp6PbEkCxHS3ZP, "Ok para tudo" (2026-12-22 16:29 UTC, reply to the numbered list in chat:cmsg_01UxSukBWj4nVfUtqr2oC2zEW8zeg1wHKAan6wW3okGe39, item 2; the order this SPEC recommends) | Dependencies and order |
 | Q2 | How much may an already running session slow down while others prefill: time between tokens up to 100 ms, or another bound? | (a) up to 100 ms; (b) another bound the owner names | (a) | Yes: time between tokens of a running session up to 100 ms while others prefill | chat:cmsg_01UxSukBWj4nVfUtqr2oC2zEQ92mcGpnDp6PbEkCxHS3ZP, "Ok para tudo" (2026-12-22 16:29 UTC, reply to the numbered list in chat:cmsg_01UxSukBWj4nVfUtqr2oC2zEW8zeg1wHKAan6wW3okGe39, item 7; the bound proposed in the question) | Scope 3, AC-6, AC-8 |
-| Q3 | With several sessions starting together, is it more important that each gets its first token soon (at most 80 s), or that the whole batch finishes first? | (a) each gets its first token within 80 s; (b) the whole batch finishes first (shortest-first, as today) | (a): an agent client waits on its first token |  |  | Scope 5, AC-3 |
+| Q3 | With several sessions starting together, is it more important that each gets its first token soon (at most 80 s), or that the whole batch finishes first? | (a) each gets its first token within 80 s; (b) the whole batch finishes first (shortest-first, as today) | (a): an agent client waits on its first token | (b) the whole batch finishes first, as today | chat:cmsg_01UxSukBWj4nVfUtqr2oC2zEJyhiviLfV4CjywFgiEqvPj, "2" (2026-12-25 01:11 UTC, the second option of chat:cmsg_01UxSukBWj4nVfUtqr2oC2zE7Vxher8iJab2QnA33UTQM4) | Scope (Out) |
