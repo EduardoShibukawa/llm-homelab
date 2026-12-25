@@ -3,6 +3,7 @@
 #include "server/server.hpp"
 
 #include <algorithm>
+#include <array>
 #include <arpa/inet.h>
 #include <atomic>
 #include <chrono>
@@ -30,6 +31,7 @@
 #include "model/config.hpp"
 #include "tokenizer/tokenizer.hpp"
 #include "util/json.hpp"
+#include "vision/vision.hpp"
 
 namespace botdev {
 namespace {
@@ -47,6 +49,8 @@ struct ServerState {
   std::atomic<int> queued{0};
   std::atomic<uint64_t> next_id{1};
   std::string device;
+  VisionEncoder vision;
+  std::mutex vision_mu;
   // Continuous batch scheduler (used when the GPU pool is available).
   bool batched = false;
   std::deque<std::shared_ptr<GenJob>> waiting;
@@ -375,9 +379,137 @@ GenResult run_generate_single(ServerState& st, const std::vector<uint32_t>& prom
   return res;
 }
 
+struct MultimodalPrompt {
+  bool has_images = false;
+  std::vector<uint32_t> tokens;
+  std::vector<std::array<int, 3>> pos3d;
+  std::vector<std::vector<float>> image_embeds;  // owned storage per image
+  struct EmbedRef {
+    size_t token_idx;
+    size_t img_idx;
+    size_t tok_in_img;
+  };
+  std::vector<EmbedRef> embed_refs;
+  int rope_delta = 0;
+
+  std::vector<const float*> make_overrides(int out_dim) const {
+    std::vector<const float*> ov(tokens.size(), nullptr);
+    for (const auto& r : embed_refs) {
+      ov[r.token_idx] = &image_embeds[r.img_idx][r.tok_in_img * static_cast<size_t>(out_dim)];
+    }
+    return ov;
+  }
+};
+
+struct PromptPart {
+  bool is_image = false;
+  std::string text;
+  std::string image_url;
+};
+
+void append_text_part(std::vector<PromptPart>& parts, const std::string& t) {
+  if (t.empty()) return;
+  if (!parts.empty() && !parts.back().is_image) parts.back().text += t;
+  else parts.push_back({false, t, ""});
+}
+
+void append_msg_parts(const Json& msg, std::vector<PromptPart>& parts) {
+  const Json* c = msg.get("content");
+  if (!c) return;
+  if (c->is_string()) {
+    append_text_part(parts, c->as_string());
+    return;
+  }
+  if (!c->is_array()) return;
+  for (const Json& item : c->as_array()) {
+    if (!item.is_object()) continue;
+    const Json* ty = item.get("type");
+    const std::string ts = (ty && ty->is_string()) ? ty->as_string() : "";
+    if (ts == "text") {
+      const Json* tv = item.get("text");
+      if (tv && tv->is_string()) append_text_part(parts, tv->as_string());
+    } else if (ts == "image_url") {
+      const Json* iv = item.get("image_url");
+      if (iv && iv->is_object()) {
+        const Json* u = iv->get("url");
+        if (u && u->is_string()) parts.push_back({true, "", u->as_string()});
+      } else if (iv && iv->is_string()) {
+        parts.push_back({true, "", iv->as_string()});
+      }
+    } else if (ts == "image") {
+      const Json* src = item.get("source");
+      if (src && src->is_object()) {
+        const Json* sty = src->get("type");
+        const Json* data = src->get("data");
+        const Json* mt = src->get("media_type");
+        if (sty && sty->is_string() && sty->as_string() == "base64" && data && data->is_string()) {
+          const std::string media = (mt && mt->is_string()) ? mt->as_string() : "image/png";
+          parts.push_back({true, "", "data:" + media + ";base64," + data->as_string()});
+        }
+      }
+    }
+  }
+}
+
+bool build_multimodal_prompt(ServerState& st, const std::vector<PromptPart>& parts,
+                             MultimodalPrompt* out, std::string* error) {
+  *out = MultimodalPrompt{};
+  const Qwen4Config& cfg = st.engine.config();
+  const uint32_t vs_id = static_cast<uint32_t>(cfg.vision_start_token_id);
+  const uint32_t ve_id = static_cast<uint32_t>(cfg.vision_end_token_id);
+  const uint32_t img_id = static_cast<uint32_t>(cfg.image_token_id);
+  int cur = 0;
+  for (const PromptPart& p : parts) {
+    if (!p.is_image) {
+      const auto toks = st.tok.encode(p.text);
+      for (uint32_t tk : toks) {
+        out->tokens.push_back(tk);
+        out->pos3d.push_back({cur, cur, cur});
+        ++cur;
+      }
+    } else {
+      if (!st.cfg.enable_vision || !cfg.has_vision) {
+        if (error) *error = "Vision is disabled or unsupported for this model";
+        return false;
+      }
+      VisionEncoded enc;
+      {
+        std::lock_guard<std::mutex> lk(st.vision_mu);
+        if (!st.vision.encode_url(p.image_url, &enc, error)) return false;
+      }
+      out->has_images = true;
+      const size_t img_idx = out->image_embeds.size();
+      out->image_embeds.push_back(std::move(enc.embeds));
+      out->tokens.push_back(vs_id);
+      out->pos3d.push_back({cur, cur, cur});
+      ++cur;
+      for (int r = 0; r < enc.merged_h; ++r) {
+        for (int c = 0; c < enc.merged_w; ++c) {
+          const size_t tidx = out->tokens.size();
+          const size_t in_img = static_cast<size_t>(r * enc.merged_w + c);
+          out->tokens.push_back(img_id);
+          out->pos3d.push_back({cur, cur + r, cur + c});
+          out->embed_refs.push_back({tidx, img_idx, in_img});
+        }
+      }
+      cur += std::max(enc.merged_h, enc.merged_w);
+      out->tokens.push_back(ve_id);
+      out->pos3d.push_back({cur, cur, cur});
+      ++cur;
+    }
+  }
+  out->rope_delta = cur - static_cast<int>(out->tokens.size());
+  return true;
+}
+
 struct GenJob {
   GenParams p;
   std::vector<uint32_t> prompt_ids;
+  bool is_multimodal = false;
+  std::vector<std::array<int, 3>> pos3d;
+  std::vector<const float*> embed_overrides;
+  std::shared_ptr<MultimodalPrompt> mm_owner;
+  int rope_delta = 0;
   GenResult res;
   // Scheduler-owned state.
   int slot = -1;
@@ -513,10 +645,11 @@ void scheduler_loop(ServerState* st) {
         job->t_admit = Clock::now();
         job->t_prefill = job->t_admit;
         eng.slot_reset(free_slot);
-        if (st->cfg.dspark && eng.has_mtp() && st->active_jobs.empty() &&
+        eng.set_slot_rope_delta(free_slot, job->rope_delta);
+        if (!job->is_multimodal && st->cfg.dspark && eng.has_mtp() && st->active_jobs.empty() &&
             job->p.temperature == 0.0) {
           eng.set_mtp_track_slot(free_slot);
-        } else if (!st->active_jobs.empty()) {
+        } else if (!st->active_jobs.empty() || job->is_multimodal) {
           eng.set_mtp_track_slot(-1);
         }
         job->in_think = job->p.thinking;
@@ -535,8 +668,8 @@ void scheduler_loop(ServerState* st) {
         if (max_tok > room) max_tok = room;
         job->max_tokens = max_tok;
         job->res.prompt_tokens = L;
-        // SSD prefix cache: longest-prefix hydration (full or partial match).
-        if (st->cache_open && !job->prompt_ids.empty()) {
+        // SSD prefix cache: longest-prefix hydration (skip for multimodal jobs).
+        if (st->cache_open && !job->is_multimodal && !job->prompt_ids.empty()) {
           SsdCache::LookupHit hit;
           if (st->cache.find_best_prefix(job->prompt_ids, 0, 0, &hit) &&
               hit.prefix_tokens > 0 &&
@@ -579,9 +712,11 @@ void scheduler_loop(ServerState* st) {
         if (st->sched_stop) break;
         st->qcv.wait_for(lk, std::chrono::seconds(30));
         if (st->active_jobs.empty() && st->waiting.empty()) {
-          // Idle release: drop cached KV/state to free GPU memory.
+          // Idle release: drop cached KV/state and vision weights to free GPU/RAM.
           eng.reset();
           eng.release_idle_slots();
+          std::lock_guard<std::mutex> vlk(st->vision_mu);
+          st->vision.release();
         }
         continue;
       }
@@ -591,7 +726,18 @@ void scheduler_loop(ServerState* st) {
       const size_t take = std::min<size_t>(8, prefill_job->prompt_ids.size() - prefill_job->prompt_pos);
       std::vector<uint32_t> chunk(prefill_job->prompt_ids.begin() + prefill_job->prompt_pos,
                                   prefill_job->prompt_ids.begin() + prefill_job->prompt_pos + take);
-      std::vector<float> lg = eng.slot_prefill(prefill_job->slot, chunk);
+      std::vector<float> lg;
+      if (prefill_job->is_multimodal) {
+        std::vector<std::array<int, 3>> cp(
+            prefill_job->pos3d.begin() + prefill_job->prompt_pos,
+            prefill_job->pos3d.begin() + prefill_job->prompt_pos + take);
+        std::vector<const float*> ce(
+            prefill_job->embed_overrides.begin() + prefill_job->prompt_pos,
+            prefill_job->embed_overrides.begin() + prefill_job->prompt_pos + take);
+        lg = eng.slot_prefill_multimodal(prefill_job->slot, chunk, cp, ce);
+      } else {
+        lg = eng.slot_prefill(prefill_job->slot, chunk);
+      }
       if (lg.empty()) {
         job_finish(*st, *prefill_job);
         drop(prefill_job);
@@ -606,7 +752,7 @@ void scheduler_loop(ServerState* st) {
           prefill_job->res.prompt_ms =
               std::chrono::duration<double, std::milli>(prefill_job->t_prefill - prefill_job->t_admit)
                   .count();
-          if (st->cache_open) {
+          if (st->cache_open && !prefill_job->is_multimodal) {
             SsdCache::LookupHit hit;
             const bool exists = st->cache.find_best_prefix(prefill_job->prompt_ids, 0, 0, &hit) &&
                                 hit.prefix_tokens == hit.token_count &&
@@ -720,6 +866,38 @@ GenResult run_generate_batched(ServerState& st, const std::vector<uint32_t>& pro
   return job->res;
 }
 
+GenResult run_generate_multimodal(ServerState& st, std::shared_ptr<MultimodalPrompt> mm,
+                                  GenParams p, const DeltaFn& on_delta) {
+  auto job = std::make_shared<GenJob>();
+  job->p = p;
+  job->prompt_ids = mm->tokens;
+  job->is_multimodal = true;
+  job->pos3d = mm->pos3d;
+  job->embed_overrides = mm->make_overrides(st.engine.config().hidden_size);
+  job->mm_owner = mm;
+  job->rope_delta = mm->rope_delta;
+  job->res.prompt_tokens = static_cast<int>(mm->tokens.size());
+  {
+    std::lock_guard<std::mutex> lk(st.qmu);
+    st.waiting.push_back(job);
+    st.qcv.notify_all();
+  }
+  for (;;) {
+    std::vector<GenJob::Delta> deltas;
+    bool done = false;
+    {
+      std::unique_lock<std::mutex> lk(job->mu);
+      job->cv.wait(lk, [&] { return job->done || !job->deltas.empty(); });
+      deltas.swap(job->deltas);
+      done = job->done;
+    }
+    for (auto& d : deltas)
+      if (on_delta) on_delta(d.reasoning, d.text);
+    if (done) break;
+  }
+  return job->res;
+}
+
 GenResult run_generate(ServerState& st, const std::vector<uint32_t>& prompt_ids, GenParams p,
                        const DeltaFn& on_delta) {
   if (st.batched) return run_generate_batched(st, prompt_ids, p, on_delta);
@@ -801,6 +979,7 @@ bool read_request(int fd, HttpRequest* req) {
     if (eol == std::string::npos) break;
     pos = eol + 2;
   }
+  if (content_length > (64u << 20)) return false;
   req->body = buf.substr(header_end + 4);
   while (req->body.size() < content_length) {
     const ssize_t n = ::recv(fd, tmp, std::min(sizeof(tmp), content_length - req->body.size()), 0);
@@ -822,8 +1001,63 @@ void handle_chat_completions(int fd, ServerState& st, const HttpRequest& req) {
     return;
   }
   bool thinking = true;
-  const std::string prompt = build_chat_prompt(body, &thinking);
-  const std::vector<uint32_t> ids = st.tok.encode(prompt);
+  if (const Json* re = body.get("reasoning_effort"); re && re->is_string()) {
+    if (re->as_string() == "none") thinking = false;
+  }
+  if (const Json* ct = body.get("chat_template_kwargs"); ct && ct->is_object()) {
+    if (!get_bool_field(*ct, "enable_thinking", thinking)) thinking = false;
+  }
+  std::vector<PromptPart> parts;
+  const Json* msgs = body.get("messages");
+  if (msgs && msgs->is_array()) {
+    std::vector<PromptPart> sys_parts;
+    for (const Json& m : msgs->as_array()) {
+      if (!m.is_object()) continue;
+      const Json* role = m.get("role");
+      if (role && role->is_string() && role->as_string() == "system") {
+        append_msg_parts(m, sys_parts);
+      }
+    }
+    if (!sys_parts.empty()) {
+      append_text_part(parts, "<|im_start|>system\n");
+      for (const auto& sp : sys_parts) parts.push_back(sp);
+      append_text_part(parts, "<|im_end|>\n");
+    }
+    for (const Json& m : msgs->as_array()) {
+      if (!m.is_object()) continue;
+      const Json* role = m.get("role");
+      if (!role || !role->is_string()) continue;
+      const std::string r = role->as_string();
+      if (r == "system") continue;
+      if (r == "tool" || r == "function") {
+        append_text_part(parts, "<|im_start|>user\n<tool_response>\n");
+        append_msg_parts(m, parts);
+        append_text_part(parts, "\n</tool_response><|im_end|>\n");
+      } else {
+        append_text_part(parts, "<|im_start|>" + r + "\n");
+        append_msg_parts(m, parts);
+        append_text_part(parts, "<|im_end|>\n");
+      }
+    }
+  }
+  append_text_part(parts, "<|im_start|>assistant\n");
+  append_text_part(parts, thinking ? " thinking\n" : " thinking\n\n</think>\n\n");
+  bool has_img = false;
+  for (const auto& pt : parts) if (pt.is_image) has_img = true;
+  std::shared_ptr<MultimodalPrompt> mm;
+  std::vector<uint32_t> ids;
+  if (has_img) {
+    mm = std::make_shared<MultimodalPrompt>();
+    std::string verr;
+    if (!build_multimodal_prompt(st, parts, mm.get(), &verr)) {
+      send_http(fd, 400, "Bad Request", "application/json", json_error(verr));
+      return;
+    }
+    ids = mm->tokens;
+  } else {
+    const std::string prompt = build_chat_prompt(body, &thinking);
+    ids = st.tok.encode(prompt);
+  }
   if (ids.empty()) {
     send_http(fd, 400, "Bad Request", "application/json", json_error("empty prompt"));
     return;
@@ -873,7 +1107,8 @@ void handle_chat_completions(int fd, ServerState& st, const HttpRequest& req) {
                                 json_escape(delta) + "},\"finish_reason\":null}]}";
       send_sse(fd, chunk);
     };
-    const GenResult r = run_generate(st, ids, p, on_delta);
+    const GenResult r = has_img ? run_generate_multimodal(st, mm, p, on_delta)
+                                : run_generate(st, ids, p, on_delta);
     const std::string reason = r.stopped ? "stop" : "length";
     const std::string fin = "{\"id\":" + json_escape(id) +
                             ",\"object\":\"chat.completion.chunk\",\"created\":" +
@@ -891,7 +1126,8 @@ void handle_chat_completions(int fd, ServerState& st, const HttpRequest& req) {
     }
     send_sse(fd, "[DONE]");
   } else {
-    const GenResult r = run_generate(st, ids, p, nullptr);
+    const GenResult r = has_img ? run_generate_multimodal(st, mm, p, nullptr)
+                                : run_generate(st, ids, p, nullptr);
     const std::string reason = r.stopped ? "stop" : "length";
     std::string msg = "{\"role\":\"assistant\",\"content\":" + json_escape(r.content);
     if (!r.reasoning.empty())
@@ -996,22 +1232,46 @@ void handle_messages(int fd, ServerState& st, const HttpRequest& req) {
                   json_escape("invalid JSON: " + jerr) + "}}");
     return;
   }
-  // Anthropic messages -> Qwen chat prompt
-  std::string prompt;
+  // Anthropic messages -> Qwen chat prompt (supports base64 image blocks)
+  std::vector<PromptPart> parts;
   if (const Json* sys = body.get("system"); sys && sys->is_string() && !sys->as_string().empty())
-    prompt += "<|im_start|>system\n" + sys->as_string() + "<|im_end|>\n";
+    append_text_part(parts, "<|im_start|>system\n" + sys->as_string() + "<|im_end|>\n");
   bool thinking = true;
+  if (const Json* th = body.get("thinking"); th && th->is_object()) {
+    const Json* tt = th->get("type");
+    if (tt && tt->is_string() && tt->as_string() == "disabled") thinking = false;
+  }
   if (const Json* msgs = body.get("messages"); msgs && msgs->is_array()) {
     for (const Json& m : msgs->as_array()) {
       if (!m.is_object()) continue;
       const Json* role = m.get("role");
       const std::string r = (role && role->is_string()) ? role->as_string() : "user";
-      prompt += "<|im_start|>" + r + "\n" + msg_text(m) + "<|im_end|>\n";
+      append_text_part(parts, "<|im_start|>" + r + "\n");
+      append_msg_parts(m, parts);
+      append_text_part(parts, "<|im_end|>\n");
     }
   }
-  prompt += "<|im_start|>assistant\n";
-  prompt += thinking ? " thinking\n" : " thinking\n\n</think>\n\n";
-  const std::vector<uint32_t> ids = st.tok.encode(prompt);
+  append_text_part(parts, "<|im_start|>assistant\n");
+  append_text_part(parts, thinking ? " thinking\n" : " thinking\n\n</think>\n\n");
+  bool has_img = false;
+  for (const auto& pt : parts) if (pt.is_image) has_img = true;
+  std::shared_ptr<MultimodalPrompt> mm;
+  std::vector<uint32_t> ids;
+  if (has_img) {
+    mm = std::make_shared<MultimodalPrompt>();
+    std::string verr;
+    if (!build_multimodal_prompt(st, parts, mm.get(), &verr)) {
+      send_http(fd, 400, "Bad Request", "application/json",
+                "{\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":" +
+                    json_escape(verr) + "}}");
+      return;
+    }
+    ids = mm->tokens;
+  } else {
+    std::string flat;
+    for (const auto& pt : parts) flat += pt.text;
+    ids = st.tok.encode(flat);
+  }
   if (ids.empty() || static_cast<int>(ids.size()) > (st.batched ? st.engine.slot_context() : st.cfg.ctx_size)) {
     send_http(fd, 400, "Bad Request", "application/json",
               "{\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"bad prompt\"}}");
@@ -1050,7 +1310,8 @@ void handle_messages(int fd, ServerState& st, const HttpRequest& req) {
           "\"delta\":{\"type\":\"text_delta\",\"text\":" + json_escape(delta) + "}}\n\n";
       send_all(fd, ev.data(), ev.size());
     };
-    const GenResult r = run_generate(st, ids, p, on_delta);
+    const GenResult r = has_img ? run_generate_multimodal(st, mm, p, on_delta)
+                                : run_generate(st, ids, p, on_delta);
     const std::string stop = "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{"
                              "\"stop_reason\":\"" +
                              std::string(r.stopped ? "end_turn" : "max_tokens") +
@@ -1059,7 +1320,8 @@ void handle_messages(int fd, ServerState& st, const HttpRequest& req) {
     send_all(fd, stop.data(), stop.size());
     send_all(fd, "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n", 46);
   } else {
-    const GenResult r = run_generate(st, ids, p, nullptr);
+    const GenResult r = has_img ? run_generate_multimodal(st, mm, p, nullptr)
+                                : run_generate(st, ids, p, nullptr);
     std::string content = "{\"type\":\"text\",\"text\":" + json_escape(r.content) + "}";
     const std::string out =
         "{\"id\":\"msg_" + std::to_string(msg_num) +
@@ -1151,6 +1413,9 @@ int serve(const ServerConfig& cfg, std::string* error) {
     }
   }
   st.batched = st.engine.batch_slots() > 0;
+  if (cfg.enable_vision && st.engine.config().has_vision) {
+    st.vision.configure(cfg.model_dir, st.engine.config().vision);
+  }
   if (!cfg.dflash2_dir.empty()) {
     std::fprintf(stderr,
                  "[botdev-port] --dflash2 %s noted (external DFlash2 drafter not loaded; using native MTP=%d)\n",

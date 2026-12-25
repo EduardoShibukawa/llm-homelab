@@ -107,6 +107,8 @@ bool Qwen4Config::load(const std::string& model_dir, std::string* error) {
   if (rope && rope->is_object()) {
     rope_theta = double_field(*rope, "rope_theta", rope_theta);
     partial_rotary_factor = double_field(*rope, "partial_rotary_factor", partial_rotary_factor);
+    const Json* mi = rope->get("mrope_interleaved");
+    if (mi && mi->is_bool()) mrope_interleaved = mi->as_bool();
     const Json* sec = rope->get("mrope_section");
     if (sec && sec->is_array())
       for (const auto& e : sec->as_array())
@@ -126,6 +128,30 @@ bool Qwen4Config::load(const std::string& model_dir, std::string* error) {
     const Json* teos = tc->get("eos_token_id");
     if (teos && eos_token_id.empty()) read_eos(*teos, &eos_token_id);
     has_vision = root.has("vision_config");
+  }
+  vision_start_token_id = int_field(root, "vision_start_token_id", vision_start_token_id);
+  vision_end_token_id = int_field(root, "vision_end_token_id", vision_end_token_id);
+  image_token_id = int_field(root, "image_token_id", image_token_id);
+  if (const Json* vc = root.get("vision_config"); vc && vc->is_object()) {
+    has_vision = true;
+    vision.hidden_size = static_cast<int>(int_field(*vc, "hidden_size", vision.hidden_size));
+    vision.intermediate_size =
+        static_cast<int>(int_field(*vc, "intermediate_size", vision.intermediate_size));
+    vision.depth = static_cast<int>(int_field(*vc, "depth", vision.depth));
+    vision.num_heads = static_cast<int>(int_field(*vc, "num_heads", vision.num_heads));
+    vision.patch_size = static_cast<int>(int_field(*vc, "patch_size", vision.patch_size));
+    vision.temporal_patch_size =
+        static_cast<int>(int_field(*vc, "temporal_patch_size", vision.temporal_patch_size));
+    vision.in_channels = static_cast<int>(int_field(*vc, "in_channels", vision.in_channels));
+    vision.spatial_merge_size =
+        static_cast<int>(int_field(*vc, "spatial_merge_size", vision.spatial_merge_size));
+    vision.out_hidden_size =
+        static_cast<int>(int_field(*vc, "out_hidden_size", vision.out_hidden_size));
+    vision.num_position_embeddings = static_cast<int>(
+        int_field(*vc, "num_position_embeddings", vision.num_position_embeddings));
+    if (const Json* vr = vc->get("rope_parameters"); vr && vr->is_object()) {
+      vision.rope_theta = static_cast<float>(double_field(*vr, "rope_theta", vision.rope_theta));
+    }
   }
   return true;
 }

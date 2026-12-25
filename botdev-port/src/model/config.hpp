@@ -52,6 +52,7 @@ struct Qwen4Config {
   double rope_theta = 0.0;
   double partial_rotary_factor = 0.0;
   std::vector<int64_t> mrope_section;
+  bool mrope_interleaved = false;
 
   std::vector<std::string> layer_types;  // "linear_attention" | "full_attention" | ...
   std::vector<int64_t> eos_token_id;
@@ -59,6 +60,22 @@ struct Qwen4Config {
   int64_t pad_token_id = -1;
   bool tie_word_embeddings = false;
   bool has_vision = false;
+  int64_t vision_start_token_id = 248053;
+  int64_t vision_end_token_id = 248054;
+  int64_t image_token_id = 248056;
+  struct VisionParams {
+    int hidden_size = 1152;
+    int intermediate_size = 4304;
+    int depth = 27;
+    int num_heads = 16;
+    int patch_size = 16;
+    int temporal_patch_size = 2;
+    int in_channels = 3;
+    int spatial_merge_size = 2;
+    int out_hidden_size = 2048;
+    int num_position_embeddings = 2304;
+    float rope_theta = 10000.0f;
+  } vision;
 
   // Reads <dir>/config.json. Returns false only if the file is missing or invalid.
   bool load(const std::string& model_dir, std::string* error = nullptr);

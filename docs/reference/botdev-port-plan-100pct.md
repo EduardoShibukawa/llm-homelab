@@ -128,18 +128,27 @@
 - [ ] Implementar flash attention tiling
 - [ ] Integrar no forward pass
 
-## Fase 7 — Vision (Pixtral) — PRIORIDADE BAIXA
-**Objectivo:** suporte a imagens (vision encoder).
+## Fase 7 — Vision (Qwen4-VL) — CONCLUÍDA
+**Objectivo:** suporte a imagens (vision encoder + 3D interleaved mRoPE + API multimodal).
 
 ### 7.1 Análise
-- [ ] Pesquisar decompilação por "vision_encoder", "pixtral"
-- [ ] Identificar modelo de visão (Pixtral)
-- [ ] Entender pipeline de encoding de imagem
+- [x] Config Qwen4-VL (`vision_config`: 27L, `hidden_size=1152`, `intermediate_size=4304`, `num_heads=16`, `patch_size=16`, `spatial_merge_size=2`, `out_hidden_size=2048`)
+- [x] Detectar layout Conv3D MLX `[O, T, H, W, C]` (`[1152, 2, 16, 16, 3]`) vs HF `[O, C, T, H, W]`
+- [x] 3D interleaved mRoPE (`mrope_section=[11, 11, 10]`, `partial_rotary_factor=0.25`) e `rope_delta` após blocos visuais
 
 ### 7.2 Implementação
-- [ ] Carregar vision encoder (Pixtral)
-- [ ] Implementar patch conv + transformer
-- [ ] Integrar com language model
+- [x] Carregador lazy `VisionEncoder` (`src/vision/vision.hpp`, `src/vision/vision.mm`) para os 333 tensores BF16 (`vision_tower.*` / `model.visual.*`)
+- [x] Decode de imagem via ImageIO/CoreGraphics (`data:...;base64`, `file://`, base64 cru), `smart_resize` (factor 32), Conv3D, pos_embed bilinear, axial 2D RoPE, 27 blocos ViT (`cblas_sgemm`), merger 2×2
+- [x] Kernels Metal actualizados para 3D interleaved mRoPE (`attn_q_prep`, `attn_k_prep`, `attn_k_prep_tq4`, `qsa_q_prep`, `qsa_k_update`) com `kv_pos` separado de `(rope_t, rope_h, rope_w)`
+- [x] `embed_override` + `rope_delta` no `Qwen4Engine` (`forward_multimodal`, `slot_prefill_multimodal`)
+- [x] CLI `--image <path>` em `qwen4 generate` e endpoints HTTP OpenAI `image_url` + Anthropic `image` base64 (rejeição HTTP 400 com `--no-vision`)
+
+### 7.3 Validação
+- [x] Build limpo `-Wall -Wextra -Wpedantic` (0 warnings, 0 errors)
+- [x] `--self-test: OK` (`mrope 3d parity: eq_cos=1.000000 asym_cos=0.977504`)
+- [x] CLI `--image` red/blue: `"I see a red square centered on a blue background."` (363.9 ms encode)
+- [x] CLI `--image` OCR `HELLO 2026`: `"HELLO 2026"` (776.3 ms encode)
+- [x] HTTP OpenAI `/v1/chat/completions` HTTP 200 (2.65 s), Anthropic `/v1/messages` HTTP 200 (3.89 s), `--no-vision` HTTP 400
 
 ## Ordem de execução recomendada
 1. Fase 1 (tq4) — maior impacto em memória

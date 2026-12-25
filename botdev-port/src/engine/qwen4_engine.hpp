@@ -4,6 +4,7 @@
 // grouped-query attention, 256-expert MoE (top-8), shared expert, n-gram PLE.
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -66,6 +67,16 @@ class Qwen4Engine {
   std::vector<float> slot_prefill(int slot, const std::vector<uint32_t>& tokens);
   std::vector<std::vector<float>> slot_step(const std::vector<int>& slots,
                                             const std::vector<uint32_t>& tokens);
+  // Multimodal prefill: 3D interleaved mRoPE positions + optional per-token embedding overrides.
+  void set_rope_delta(int delta);
+  void set_slot_rope_delta(int slot, int delta);
+  std::vector<float> forward_multimodal(const std::vector<uint32_t>& tokens,
+                                        const std::vector<std::array<int, 3>>& pos3d,
+                                        const std::vector<const float*>& embed_overrides,
+                                        int kv_pos);
+  std::vector<float> slot_prefill_multimodal(int slot, const std::vector<uint32_t>& tokens,
+                                             const std::vector<std::array<int, 3>>& pos3d,
+                                             const std::vector<const float*>& embed_overrides);
 
   const std::vector<float>& logits() const;
   int vocab_size() const;

@@ -84,10 +84,11 @@ class MetalOps {
                         void* out);
   bool enc_attn_q_prep(void* qg, void* q_norm, int n_heads, int head_dim, int rotary_dims,
                        int pos, double rope_theta, float rms_eps, void* q_out,
-                       void* gate_out);
+                       void* gate_out, int pos_h = -1, int pos_w = -1, int mrope = 0);
   bool enc_attn_k_prep(void* kraw, void* vraw, void* k_norm, int n_kv, int head_dim,
                        int rotary_dims, int pos, double rope_theta, float rms_eps,
-                       void* kcache, void* vcache);
+                       void* kcache, void* vcache, int rope_t = -1, int rope_h = -1,
+                       int rope_w = -1, int mrope = 0);
   bool enc_attn_decode(void* q, void* gate, void* kcache, void* vcache, int n_heads,
                        int n_kv, int head_dim, int seq, float scale, void* scratch,
                        int scratch_stride, void* out);
@@ -96,7 +97,8 @@ class MetalOps {
                               int scratch_stride, void* out, void* mask);
   bool enc_attn_k_prep_tq4(void* kraw, void* vraw, void* k_norm, int n_kv, int head_dim,
                            int rotary_dims, int pos, double rope_theta, float rms_eps,
-                           void* kcache, void* vcache);
+                           void* kcache, void* vcache, int rope_t = -1, int rope_h = -1,
+                           int rope_w = -1, int mrope = 0);
   bool enc_attn_decode_tq4(void* q, void* gate, void* kcache, void* vcache, int n_heads,
                            int n_kv, int head_dim, int seq, float scale, void* scratch,
                            int scratch_stride, void* out);
@@ -110,9 +112,11 @@ class MetalOps {
                                   int n_kv, int head_dim, float scale, void* scratch,
                                   int scratch_stride, void* out, void* idx_list, void* idx_cnt);
   bool enc_qsa_q_prep(void* qk, void* qnorm_w, void* qout, int n_heads, int hd, int rd,
-                      int pos, double rope_theta, float eps);
+                      int pos, double rope_theta, float eps, int pos_h = -1, int pos_w = -1,
+                      int mrope = 0);
   bool enc_qsa_k_update(void* qk, void* ring, void* knorm_w, void* blocks, int hd, int rd,
-                        int pos, double rope_theta, float eps);
+                        int pos, double rope_theta, float eps, int rope_t = -1, int rope_h = -1,
+                        int rope_w = -1, int mrope = 0);
   bool enc_qsa_score(void* q, void* blocks, void* scores, int n_heads, int hd, int n_blocks,
                      float scale);
   bool enc_qsa_select(void* scores, void* mask, int n_blocks, int k, int pos);

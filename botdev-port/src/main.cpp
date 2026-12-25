@@ -28,6 +28,7 @@
 #include "model/safetensors.hpp"
 #include "tokenizer/tokenizer.hpp"
 #include "util/json.hpp"
+#include "vision/vision.hpp"
 
 using namespace botdev;
 
@@ -61,7 +62,7 @@ void print_help() {
       "  botdev-port gpu <dir> info\n"
       "  botdev-port qwen4 <dir> generate [--prompt <texto>] [--raw-tokens a,b,c]\n"
       "      [--max-tokens N] [--logits-out <file>] [--top-logits N] [--ctx-size N] [--metal]\n"
-      "      [--spec --mtp-depth N] [--mtp-draft] [--kv-quant tq4]\n"
+      "      [--spec --mtp-depth N] [--mtp-draft] [--kv-quant tq4] [--image <path>]\n"
       "  botdev-port serve --model <dir> [--host 127.0.0.1] [--port 8099]\n"
       "      [--ctx-size 65536] [--max-concurrent 64] [--batch-slots 4] [--no-metal]\n"
       "      [--prefix-cache-dir <dir>] [--kv-quant tq4]\n"
@@ -528,6 +529,7 @@ int cmd_qwen4(int argc, char** argv) {
   bool spec = false;
   int mtp_depth = 2;
   std::string kv_quant;
+  std::string image_path;
   for (int i = 4; i < argc; ++i) {
     const std::string a = argv[i];
     if (a == "--metal") {
@@ -553,6 +555,8 @@ int cmd_qwen4(int argc, char** argv) {
       mtp_depth = std::atoi(argv[++i]);
     } else if (a == "--kv-quant" && i + 1 < argc) {
       kv_quant = argv[++i];
+    } else if (a == "--image" && i + 1 < argc) {
+      image_path = argv[++i];
     } else {
       std::fprintf(stderr, "qwen4 generate: opcao invalida %s\n", a.c_str());
       return 2;
@@ -636,7 +640,62 @@ int cmd_qwen4(int argc, char** argv) {
   std::vector<float> prefill_logits;
   const std::vector<float>* logits = nullptr;
   auto t0 = std::chrono::steady_clock::now();
-  if (use_metal) {
+  if (!image_path.empty()) {
+    if (!use_metal) {
+      std::fprintf(stderr, "image: precisa de --metal\n");
+      return 1;
+    }
+    if (!eng.config().has_vision) {
+      std::fprintf(stderr, "image: modelo sem vision_config\n");
+      return 1;
+    }
+    VisionEncoder venc;
+    venc.configure(dir, eng.config().vision);
+    VisionEncoded ve;
+    if (!venc.encode_file(image_path, &ve, &err)) {
+      std::fprintf(stderr, "vision: %s\n", err.c_str());
+      return 1;
+    }
+    const Qwen4Config& cfg = eng.config();
+    const uint32_t vs_id = static_cast<uint32_t>(cfg.vision_start_token_id);
+    const uint32_t ve_id = static_cast<uint32_t>(cfg.vision_end_token_id);
+    const uint32_t img_id = static_cast<uint32_t>(cfg.image_token_id);
+    std::vector<uint32_t> mm_toks;
+    std::vector<std::array<int, 3>> pos3d;
+    std::vector<const float*> ovr;
+    int cur = 0;
+    auto add_text = [&](const std::string& s) {
+      for (uint32_t tk : tok.encode(s)) {
+        mm_toks.push_back(tk);
+        pos3d.push_back({cur, cur, cur});
+        ovr.push_back(nullptr);
+        ++cur;
+      }
+    };
+    add_text("<|im_start|>user\n");
+    mm_toks.push_back(vs_id); pos3d.push_back({cur, cur, cur}); ovr.push_back(nullptr); ++cur;
+    for (int r = 0; r < ve.merged_h; ++r) {
+      for (int c = 0; c < ve.merged_w; ++c) {
+        const size_t idx_in_img = static_cast<size_t>(r * ve.merged_w + c);
+        mm_toks.push_back(img_id);
+        pos3d.push_back({cur, cur + r, cur + c});
+        ovr.push_back(&ve.embeds[idx_in_img * static_cast<size_t>(cfg.hidden_size)]);
+      }
+    }
+    cur += std::max(ve.merged_h, ve.merged_w);
+    mm_toks.push_back(ve_id); pos3d.push_back({cur, cur, cur}); ovr.push_back(nullptr); ++cur;
+    add_text(prompt);
+    add_text("<|im_end|>\n<|im_start|>assistant\n thinking\n\n</think>\n\n");
+    eng.set_rope_delta(cur - static_cast<int>(mm_toks.size()));
+    prefill_logits = eng.forward_multimodal(mm_toks, pos3d, ovr, 0);
+    if (prefill_logits.empty()) {
+      std::fprintf(stderr, "qwen4: prefill multimodal falhou\n");
+      return 1;
+    }
+    logits = &prefill_logits;
+    pos = static_cast<int>(mm_toks.size());
+    ids = mm_toks;
+  } else if (use_metal) {
     while (pos < static_cast<int>(ids.size())) {
       const int T = std::min(8, static_cast<int>(ids.size()) - pos);
       std::vector<uint32_t> chunk(ids.begin() + pos, ids.begin() + pos + T);
@@ -1016,14 +1075,59 @@ void run_self_test() {
       CHECK(sel_cnt == k_sel * 4);
       CHECK(sparse_cos > 0.995);
 
+      // 3D interleaved mRoPE GPU check: (pt, pt, pt) must match 1D (mrope=0).
+      void* b_q_1d = ops.new_buffer(n_heads * head_dim * sizeof(float));
+      void* b_q_3d = ops.new_buffer(n_heads * head_dim * sizeof(float));
+      void* b_q_asym = ops.new_buffer(n_heads * head_dim * sizeof(float));
+      CHECK(ops.begin());
+      CHECK(ops.enc_attn_q_prep(b_qg, b_qnorm, n_heads, head_dim, rotary_dims, 17, 10000000.0,
+                                1e-6f, b_q_1d, b_gate, 17, 17, 0));
+      CHECK(ops.enc_attn_q_prep(b_qg, b_qnorm, n_heads, head_dim, rotary_dims, 17, 10000000.0,
+                                1e-6f, b_q_3d, b_gate, 17, 17, 1));
+      CHECK(ops.enc_attn_q_prep(b_qg, b_qnorm, n_heads, head_dim, rotary_dims, 17, 10000000.0,
+                                1e-6f, b_q_asym, b_gate, 23, 31, 1));
+      CHECK(ops.end());
+      std::vector<float> q1d(n_heads * head_dim), q3d(n_heads * head_dim), qa(n_heads * head_dim);
+      ops.read_buffer(b_q_1d, q1d.data(), 0, q1d.size() * sizeof(float));
+      ops.read_buffer(b_q_3d, q3d.data(), 0, q3d.size() * sizeof(float));
+      ops.read_buffer(b_q_asym, qa.data(), 0, qa.size() * sizeof(float));
+      const double mrope_eq_cos = cos_sim(q1d, q3d);
+      const double mrope_asym_cos = cos_sim(q1d, qa);
+      CHECK(mrope_eq_cos > 0.999999);
+      CHECK(mrope_asym_cos < 0.999999);
+      std::printf("mrope 3d parity: eq_cos=%.6f asym_cos=%.6f\n", mrope_eq_cos, mrope_asym_cos);
+
       for (void* b : {b_qg, b_qnorm, b_knorm, b_q, b_gate, b_kraw, b_vraw, b_mask, b_sc,
                       b_k_f32, b_v_f32, b_k_tq4, b_v_tq4, b_o_f32, b_o_tq4, b_om_f32, b_om_tq4,
-                      b_scores, b_idx, b_cnt, b_os_f32, b_os_tq4}) {
+                      b_scores, b_idx, b_cnt, b_os_f32, b_os_tq4, b_q_1d, b_q_3d, b_q_asym}) {
         ops.free_buffer(b);
       }
     } else {
       std::fprintf(stderr, "MetalOps init failed: %s\n", merr.c_str());
     }
+  }
+
+  // --- Vision preprocessing & 2D axial RoPE unit tests ---
+  {
+    int rh = 0, rw = 0;
+    CHECK(smart_resize(224, 224, 32, 65536, 1048576, &rh, &rw));
+    CHECK(rh % 32 == 0 && rw % 32 == 0 && rh * rw >= 65536 && rh * rw <= 1048576);
+    std::vector<uint8_t> b64;
+    CHECK(decode_base64("SGVsbG8=", &b64));
+    CHECK(std::string(b64.begin(), b64.end()) == "Hello");
+    std::vector<float> rcos, rsin;
+    compute_axial_rope_2d(4, 4, 72, 10000.0f, &rcos, &rsin);
+    for (int d = 0; d < 72; ++d) {
+      CHECK(std::fabs(rcos[d] - 1.0f) < 1e-6f && std::fabs(rsin[d]) < 1e-6f);
+    }
+    std::vector<float> vec(72);
+    for (int i = 0; i < 72; ++i) vec[i] = std::sin(i * 0.13f);
+    double n0 = 0, n1 = 0;
+    for (float v : vec) n0 += v * v;
+    const size_t base = static_cast<size_t>(2 * 4 + 3) * 72;
+    apply_axial_rope_vec(vec.data(), rcos.data() + base, rsin.data() + base, 72);
+    for (float v : vec) n1 += v * v;
+    CHECK(std::fabs(n0 - n1) < 1e-4);
   }
 
   if (g_failures) {

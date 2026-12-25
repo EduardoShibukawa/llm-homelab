@@ -1,6 +1,7 @@
 #include "engine/qwen4_engine.hpp"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
@@ -221,6 +222,8 @@ struct Qwen4Engine::Impl {
   int ctx_size = 4096;
   int pool_slots = 4;
   std::vector<int> slot_pos;
+  std::vector<int> slot_rope_delta;
+  int main_rope_delta = 0;
   GpuState gs;
   std::vector<float> gpu_emb;
   MtpWeights mtp;
@@ -731,6 +734,7 @@ struct Qwen4Engine::Impl {
         G.pool.push_back(std::move(ps));
       }
       slot_pos.assign(static_cast<size_t>(pslots), 0);
+      slot_rope_delta.assign(static_cast<size_t>(pslots), 0);
     }
     gpu_emb.resize(ple_dim);
     for (void* b : G.owned) {
@@ -1289,6 +1293,7 @@ struct Qwen4Engine::Impl {
       }
     }
     last_pos = -1;
+    main_rope_delta = 0;
     mtp_kcache.clear();
     mtp_vcache.clear();
     spec_pos = 0;
@@ -1746,20 +1751,21 @@ struct Qwen4Engine::Impl {
         AttnWeights& w = L.attn;
         enc(M.enc_affine_fused3(w.q, w.k, w.v, G.x, G.qg, G.kraw, G.vraw));
         const bool tq4 = use_tq4();
-        enc(M.enc_attn_q_prep(G.qg, S.qnorm, n_heads, head_dim, rotary_dims, pos, rope_theta,
+        const int rp = pos + main_rope_delta;
+        enc(M.enc_attn_q_prep(G.qg, S.qnorm, n_heads, head_dim, rotary_dims, rp, rope_theta,
                               eps, G.q, G.gate));
         if (tq4)
           enc(M.enc_attn_k_prep_tq4(G.kraw, G.vraw, S.knorm, n_kv, head_dim, rotary_dims, pos,
-                                    rope_theta, eps, S.kcache, S.vcache));
+                                    rope_theta, eps, S.kcache, S.vcache, rp, rp, rp, 0));
         else
           enc(M.enc_attn_k_prep(G.kraw, G.vraw, S.knorm, n_kv, head_dim, rotary_dims, pos,
-                                rope_theta, eps, S.kcache, S.vcache));
+                                rope_theta, eps, S.kcache, S.vcache, rp, rp, rp, 0));
         if (w.has_indexer) {
           aff(w.indexer_qk, G.x, G.idx_qk);
-          enc(M.enc_qsa_q_prep(G.idx_qk, S.idx_qnorm, G.idx_q, idx_nh, idx_hd, idx_rd, pos,
+          enc(M.enc_qsa_q_prep(G.idx_qk, S.idx_qnorm, G.idx_q, idx_nh, idx_hd, idx_rd, rp,
                                rope_theta, eps));
           enc(M.enc_qsa_k_update(G.idx_qk, S.idx_ring, S.idx_knorm, S.idx_blocks, idx_hd,
-                                 idx_rd, pos, rope_theta, eps));
+                                 idx_rd, pos, rope_theta, eps, rp, rp, rp, 0));
           if (!no_qsa && pos + 1 > idx_budget) {
             const int n_blocks = (pos + 1) / idx_ratio;
             const int k = std::min(idx_budget / idx_ratio, n_blocks);
@@ -1866,11 +1872,12 @@ struct Qwen4Engine::Impl {
   // Batched GPU forward for T items (1..4). Each item has its own token, position,
   // sequence state set and scratch slot. A null state set means the main state
   // (G.layers + L.ple prev tokens). `ctx_cap` is the KV capacity of the state.
-  std::vector<std::vector<float>> forward_batch_impl(const std::vector<uint32_t>& tokens,
-                                                     const std::vector<int>& positions,
-                                                     const std::vector<GpuStateSet*>& states,
-                                                     const std::vector<GpuBatchSlot*>& scratch,
-                                                     int ctx_cap, bool all_logits) {
+  std::vector<std::vector<float>> forward_batch_impl(
+      const std::vector<uint32_t>& tokens, const std::vector<int>& positions,
+      const std::vector<GpuStateSet*>& states, const std::vector<GpuBatchSlot*>& scratch,
+      int ctx_cap, bool all_logits,
+      const std::vector<std::array<int, 3>>* pos3d_opt = nullptr,
+      const std::vector<const float*>* embed_ovr = nullptr) {
     const int T = static_cast<int>(tokens.size());
     std::vector<std::vector<float>> out(T);
     if (T < 1 || T > 8) return out;
@@ -1888,7 +1895,11 @@ struct Qwen4Engine::Impl {
         if (!ensure_kv_cap(G.layers, &G.main_kv_cap, positions[t] + 1, G.ctx)) return out;
       }
       if (!ensure_attn_scratch(positions[t] + 1)) return out;
-      affine_row(embed, static_cast<int>(tokens[t]), d_buf.data());
+      if (embed_ovr && (*embed_ovr)[t] != nullptr) {
+        std::memcpy(d_buf.data(), (*embed_ovr)[t], static_cast<size_t>(d) * sizeof(float));
+      } else {
+        affine_row(embed, static_cast<int>(tokens[t]), d_buf.data());
+      }
       std::vector<float> hb(static_cast<size_t>(hc_dim));
       for (int c = 0; c < hc; ++c)
         std::memcpy(hb.data() + static_cast<size_t>(c) * d, d_buf.data(),
@@ -2006,19 +2017,33 @@ struct Qwen4Engine::Impl {
           GpuLayerState& S = states[t] ? states[t]->layers[li] : SW;
           const int p = positions[t];
           const int seq = p + 1;
-          enc(M.enc_attn_q_prep(b.qg, SW.qnorm, n_heads, head_dim, rotary_dims, p, rope_theta,
-                                eps, b.q, b.gate));
+          int rt = p, rh = p, rw = p, mr = 0;
+          if (pos3d_opt) {
+            rt = (*pos3d_opt)[t][0];
+            rh = (*pos3d_opt)[t][1];
+            rw = (*pos3d_opt)[t][2];
+            mr = (rt != rh || rt != rw) ? 1 : 0;
+          } else {
+            const int sidx = states[t] ? static_cast<int>(states[t] - gs.pool.data()) : -1;
+            const int delta = (sidx >= 0 && sidx < static_cast<int>(slot_rope_delta.size()))
+                                  ? slot_rope_delta[sidx]
+                                  : main_rope_delta;
+            rt = rh = rw = p + delta;
+            mr = 0;
+          }
+          enc(M.enc_attn_q_prep(b.qg, SW.qnorm, n_heads, head_dim, rotary_dims, rt, rope_theta,
+                                eps, b.q, b.gate, rh, rw, mr));
           if (tq4)
             enc(M.enc_attn_k_prep_tq4(b.kraw, b.vraw, SW.knorm, n_kv, head_dim, rotary_dims, p,
-                                      rope_theta, eps, S.kcache, S.vcache));
+                                      rope_theta, eps, S.kcache, S.vcache, rt, rh, rw, mr));
           else
             enc(M.enc_attn_k_prep(b.kraw, b.vraw, SW.knorm, n_kv, head_dim, rotary_dims, p,
-                                  rope_theta, eps, S.kcache, S.vcache));
+                                  rope_theta, eps, S.kcache, S.vcache, rt, rh, rw, mr));
           if (w.has_indexer) {
-            enc(M.enc_qsa_q_prep(b.idx_qk, SW.idx_qnorm, b.idx_q, idx_nh, idx_hd, idx_rd, p,
-                                 rope_theta, eps));
+            enc(M.enc_qsa_q_prep(b.idx_qk, SW.idx_qnorm, b.idx_q, idx_nh, idx_hd, idx_rd, rt,
+                                 rope_theta, eps, rh, rw, mr));
             enc(M.enc_qsa_k_update(b.idx_qk, S.idx_ring, SW.idx_knorm, S.idx_blocks, idx_hd,
-                                   idx_rd, p, rope_theta, eps));
+                                   idx_rd, p, rope_theta, eps, rt, rh, rw, mr));
             if (!no_qsa && seq > idx_budget) {
               const int n_blocks = seq / idx_ratio;
               const int k = std::min(idx_budget / idx_ratio, n_blocks);
@@ -2198,6 +2223,7 @@ struct Qwen4Engine::Impl {
     }
     if (slot_pos[s] == 0 && mtp_track_slot == s) slot_mtp_logits.clear();
     slot_pos[s] = 0;
+    if (s < static_cast<int>(slot_rope_delta.size())) slot_rope_delta[s] = 0;
     if (mtp_track_slot == s) mtp_track_slot = -1;
   }
 
@@ -2237,6 +2263,71 @@ struct Qwen4Engine::Impl {
   }
 
   // One decode token for each given pool slot (1..4 independent sequences).
+  std::vector<float> forward_multimodal(const std::vector<uint32_t>& tokens,
+                                        const std::vector<std::array<int, 3>>& pos3d,
+                                        const std::vector<const float*>& embed_overrides,
+                                        int kv_pos) {
+    std::vector<float> none;
+    if (!use_metal || !gs.ready || tokens.empty() || pos3d.size() != tokens.size() ||
+        embed_overrides.size() != tokens.size())
+      return none;
+    int off = 0;
+    std::vector<float> last_lg;
+    while (off < static_cast<int>(tokens.size())) {
+      const int T = std::min(8, static_cast<int>(tokens.size()) - off);
+      std::vector<uint32_t> ct(tokens.begin() + off, tokens.begin() + off + T);
+      std::vector<std::array<int, 3>> cp(pos3d.begin() + off, pos3d.begin() + off + T);
+      std::vector<const float*> ce(embed_overrides.begin() + off, embed_overrides.begin() + off + T);
+      std::vector<int> positions(static_cast<size_t>(T));
+      std::vector<GpuStateSet*> states(static_cast<size_t>(T), nullptr);
+      std::vector<GpuBatchSlot*> scratch(static_cast<size_t>(T));
+      for (int t = 0; t < T; ++t) {
+        positions[t] = kv_pos + off + t;
+        scratch[t] = &gs.slots[t];
+      }
+      auto res = forward_batch_impl(ct, positions, states, scratch, gs.ctx, false, &cp, &ce);
+      if (res[T - 1].empty()) return none;
+      last_lg = std::move(res[T - 1]);
+      off += T;
+    }
+    logits = last_lg;
+    return last_lg;
+  }
+
+  std::vector<float> slot_prefill_multimodal(int s, const std::vector<uint32_t>& tokens,
+                                             const std::vector<std::array<int, 3>>& pos3d,
+                                             const std::vector<const float*>& embed_overrides) {
+    std::vector<float> none;
+    if (!use_metal || !gs.ready || s < 0 || s >= static_cast<int>(gs.pool.size())) return none;
+    if (tokens.empty() || pos3d.size() != tokens.size() || embed_overrides.size() != tokens.size())
+      return none;
+    GpuStateSet* ps = &gs.pool[s];
+    const int p0 = slot_pos[s];
+    if (p0 + static_cast<int>(tokens.size()) > ps->ctx) return none;
+    int off = 0;
+    std::vector<float> last_lg;
+    while (off < static_cast<int>(tokens.size())) {
+      const int T = std::min(8, static_cast<int>(tokens.size()) - off);
+      std::vector<uint32_t> ct(tokens.begin() + off, tokens.begin() + off + T);
+      std::vector<std::array<int, 3>> cp(pos3d.begin() + off, pos3d.begin() + off + T);
+      std::vector<const float*> ce(embed_overrides.begin() + off, embed_overrides.begin() + off + T);
+      std::vector<int> positions(static_cast<size_t>(T));
+      std::vector<GpuStateSet*> states(static_cast<size_t>(T), ps);
+      std::vector<GpuBatchSlot*> scratch(static_cast<size_t>(T));
+      for (int t = 0; t < T; ++t) {
+        positions[t] = p0 + off + t;
+        scratch[t] = &gs.slots[t];
+      }
+      auto res = forward_batch_impl(ct, positions, states, scratch, ps->ctx, false, &cp, &ce);
+      if (res[T - 1].empty()) return none;
+      last_lg = std::move(res[T - 1]);
+      off += T;
+    }
+    slot_pos[s] = p0 + static_cast<int>(tokens.size());
+    logits = last_lg;
+    return last_lg;
+  }
+
   std::vector<std::vector<float>> slot_step(const std::vector<int>& slots,
                                             const std::vector<uint32_t>& tokens) {
     const int T = static_cast<int>(slots.size());
@@ -2981,6 +3072,21 @@ std::vector<float> Qwen4Engine::slot_prefill(int slot, const std::vector<uint32_
 std::vector<std::vector<float>> Qwen4Engine::slot_step(const std::vector<int>& slots,
                                                        const std::vector<uint32_t>& tokens) {
   return impl_->slot_step(slots, tokens);
+}
+void Qwen4Engine::set_rope_delta(int delta) { impl_->main_rope_delta = delta; }
+void Qwen4Engine::set_slot_rope_delta(int slot, int delta) {
+  if (slot >= 0 && slot < static_cast<int>(impl_->slot_rope_delta.size()))
+    impl_->slot_rope_delta[slot] = delta;
+}
+std::vector<float> Qwen4Engine::forward_multimodal(
+    const std::vector<uint32_t>& tokens, const std::vector<std::array<int, 3>>& pos3d,
+    const std::vector<const float*>& embed_overrides, int kv_pos) {
+  return impl_->forward_multimodal(tokens, pos3d, embed_overrides, kv_pos);
+}
+std::vector<float> Qwen4Engine::slot_prefill_multimodal(
+    int slot, const std::vector<uint32_t>& tokens, const std::vector<std::array<int, 3>>& pos3d,
+    const std::vector<const float*>& embed_overrides) {
+  return impl_->slot_prefill_multimodal(slot, tokens, pos3d, embed_overrides);
 }
 
 const std::vector<float>& Qwen4Engine::logits() const { return impl_->logits; }

@@ -1410,6 +1410,14 @@ kernel void bf16_gemv_batch8(device const uint32_t* wbuf [[buffer(0)]],
 )MSL";
 
 const char* kMslSourceExt = R"MSL(
+inline int mrope_pos(int i, int pt, int ph, int pw, int mrope) {
+  if (mrope != 0) {
+    if ((i % 3) == 1 && i < 33) return ph;
+    if ((i % 3) == 2 && i < 30) return pw;
+  }
+  return pt;
+}
+
 kernel void attn_q_prep(device const float* qg [[buffer(0)]],
                         device const float* qnorm_w [[buffer(1)]],
                         device float* qout [[buffer(2)]],
@@ -1425,6 +1433,9 @@ kernel void attn_q_prep(device const float* qg [[buffer(0)]],
   int hd = prm[1];
   int rd = prm[2];
   int pos = prm[3];
+  int pos_h = prm[4];
+  int pos_w = prm[5];
+  int mrope = prm[6];
   float base = fprm[0];
   float eps = fprm[1];
   int h = (int)tg;
@@ -1447,7 +1458,7 @@ kernel void attn_q_prep(device const float* qg [[buffer(0)]],
   int hf = rd / 2;
   for (int i = (int)tid; i < hf; i += kThreads) {
     float inv = pow(base, -(2.0f * (float)i) / (float)rd);
-    float ang = (float)pos * inv;
+    float ang = (float)mrope_pos(i, pos, pos_h, pos_w, mrope) * inv;
     float c = cos(ang);
     float sn = sin(ang);
     float x1 = tsh[i];
@@ -1477,6 +1488,10 @@ kernel void attn_k_prep(device const float* kraw [[buffer(0)]],
   int rd = prm[2];
   int pos = prm[3];
   int kv_dim = prm[4];
+  int rope_t = prm[5];
+  int rope_h = prm[6];
+  int rope_w = prm[7];
+  int mrope = prm[8];
   float base = fprm[0];
   float eps = fprm[1];
   int kvh = (int)tg;
@@ -1499,7 +1514,7 @@ kernel void attn_k_prep(device const float* kraw [[buffer(0)]],
   int hf = rd / 2;
   for (int i = (int)tid; i < hf; i += kThreads) {
     float inv = pow(base, -(2.0f * (float)i) / (float)rd);
-    float ang = (float)pos * inv;
+    float ang = (float)mrope_pos(i, rope_t, rope_h, rope_w, mrope) * inv;
     float c = cos(ang);
     float sn = sin(ang);
     float x1 = tsh[i];
@@ -1704,6 +1719,9 @@ kernel void qsa_q_prep(device const float* qk [[buffer(0)]],
   int hd = prm[1];
   int rd = prm[2];
   int pos = prm[3];
+  int pos_h = prm[4];
+  int pos_w = prm[5];
+  int mrope = prm[6];
   float base = fprm[0];
   float eps = fprm[1];
   int h = (int)tg;
@@ -1723,7 +1741,7 @@ kernel void qsa_q_prep(device const float* qk [[buffer(0)]],
   int hf = rd / 2;
   for (int i = (int)tid; i < hf; i += 128) {
     float inv = pow(base, -(2.0f * (float)i) / (float)rd);
-    float ang = (float)pos * inv;
+    float ang = (float)mrope_pos(i, pos, pos_h, pos_w, mrope) * inv;
     float c = cos(ang);
     float sn = sin(ang);
     float x1 = tsh[i];
@@ -1745,6 +1763,10 @@ kernel void qsa_k_update(device const float* qk [[buffer(0)]],
   int hd = prm[0];
   int pos = prm[1];
   int rd = prm[2];
+  int rope_t = prm[3];
+  int rope_h = prm[4];
+  int rope_w = prm[5];
+  int mrope = prm[6];
   float base = fprm[0];
   float eps = fprm[1];
   const device float* rawk = qk + 4 * hd;
@@ -1767,11 +1789,13 @@ kernel void qsa_k_update(device const float* qk [[buffer(0)]],
   float r = 1.0f / sqrt(tot / (float)hd + eps);
   for (int i = (int)tid; i < hd; i += 128) tsh[i] = tsh[i] * r * knorm_w[i];
   threadgroup_barrier(mem_flags::mem_threadgroup);
-  int start = pos - 3;
+  int start_t = rope_t - 3;
+  int start_h = rope_h - 3;
+  int start_w = rope_w - 3;
   int hf = rd / 2;
   for (int i = (int)tid; i < hf; i += 128) {
     float inv = pow(base, -(2.0f * (float)i) / (float)rd);
-    float ang = (float)start * inv;
+    float ang = (float)mrope_pos(i, start_t, start_h, start_w, mrope) * inv;
     float c = cos(ang);
     float sn = sin(ang);
     float x1 = tsh[i];
@@ -1956,6 +1980,10 @@ kernel void attn_k_prep_tq4(device const float* kraw [[buffer(0)]],
   int hd = prm[1];
   int rd = prm[2];
   int pos = prm[3];
+  int rope_t = prm[5];
+  int rope_h = prm[6];
+  int rope_w = prm[7];
+  int mrope = prm[8];
   float base = fprm[0];
   float eps = fprm[1];
   int kvh = (int)tg;
@@ -1978,7 +2006,7 @@ kernel void attn_k_prep_tq4(device const float* kraw [[buffer(0)]],
   int hf = rd / 2;
   for (int i = (int)tid; i < hf; i += kThreads) {
     float inv = pow(base, -(2.0f * (float)i) / (float)rd);
-    float ang = (float)pos * inv;
+    float ang = (float)mrope_pos(i, rope_t, rope_h, rope_w, mrope) * inv;
     float c = cos(ang);
     float sn = sin(ang);
     float x1 = tsh[i];
@@ -3200,9 +3228,11 @@ bool MetalOps::enc_gdn_out_norm(void* y, void* z, void* norm_w, int nv, int dv, 
 
 bool MetalOps::enc_attn_q_prep(void* qg, void* q_norm, int n_heads, int head_dim, int rotary_dims,
                                int pos, double rope_theta, float rms_eps, void* q_out,
-                               void* gate_out) {
+                               void* gate_out, int pos_h, int pos_w, int mrope) {
   REQUIRE_BATCH(I);
-  int32_t prm[4] = {n_heads, head_dim, rotary_dims, pos};
+  const int ph = pos_h >= 0 ? pos_h : pos;
+  const int pw = pos_w >= 0 ? pos_w : pos;
+  int32_t prm[7] = {n_heads, head_dim, rotary_dims, pos, ph, pw, mrope};
   float fprm[2] = {static_cast<float>(rope_theta), rms_eps};
   [I->enc setBuffer:(__bridge id<MTLBuffer>)qg offset:0 atIndex:0];
   [I->enc setBuffer:(__bridge id<MTLBuffer>)q_norm offset:0 atIndex:1];
@@ -3219,9 +3249,13 @@ bool MetalOps::enc_attn_q_prep(void* qg, void* q_norm, int n_heads, int head_dim
 
 bool MetalOps::enc_attn_k_prep(void* kraw, void* vraw, void* k_norm, int n_kv, int head_dim,
                                int rotary_dims, int pos, double rope_theta, float rms_eps,
-                               void* kcache, void* vcache) {
+                               void* kcache, void* vcache, int rope_t, int rope_h, int rope_w,
+                               int mrope) {
   REQUIRE_BATCH(I);
-  int32_t prm[5] = {n_kv, head_dim, rotary_dims, pos, n_kv * head_dim};
+  const int rt = rope_t >= 0 ? rope_t : pos;
+  const int rh = rope_h >= 0 ? rope_h : rt;
+  const int rw = rope_w >= 0 ? rope_w : rt;
+  int32_t prm[9] = {n_kv, head_dim, rotary_dims, pos, n_kv * head_dim, rt, rh, rw, mrope};
   float fprm[2] = {static_cast<float>(rope_theta), rms_eps};
   [I->enc setBuffer:(__bridge id<MTLBuffer>)kraw offset:0 atIndex:0];
   [I->enc setBuffer:(__bridge id<MTLBuffer>)vraw offset:0 atIndex:1];
@@ -3280,9 +3314,13 @@ bool MetalOps::enc_attn_decode_masked(void* q, void* gate, void* kcache, void* v
 
 bool MetalOps::enc_attn_k_prep_tq4(void* kraw, void* vraw, void* k_norm, int n_kv, int head_dim,
                                    int rotary_dims, int pos, double rope_theta, float rms_eps,
-                                   void* kcache, void* vcache) {
+                                   void* kcache, void* vcache, int rope_t, int rope_h, int rope_w,
+                                   int mrope) {
   REQUIRE_BATCH(I);
-  int32_t prm[5] = {n_kv, head_dim, rotary_dims, pos, n_kv * head_dim};
+  const int rt = rope_t >= 0 ? rope_t : pos;
+  const int rh = rope_h >= 0 ? rope_h : rt;
+  const int rw = rope_w >= 0 ? rope_w : rt;
+  int32_t prm[9] = {n_kv, head_dim, rotary_dims, pos, n_kv * head_dim, rt, rh, rw, mrope};
   float fprm[2] = {static_cast<float>(rope_theta), rms_eps};
   [I->enc setBuffer:(__bridge id<MTLBuffer>)kraw offset:0 atIndex:0];
   [I->enc setBuffer:(__bridge id<MTLBuffer>)vraw offset:0 atIndex:1];
@@ -3343,9 +3381,11 @@ bool MetalOps::enc_attn_decode_masked_tq4(void* q, void* gate, void* kcache, voi
 }
 
 bool MetalOps::enc_qsa_q_prep(void* qk, void* qnorm_w, void* qout, int n_heads, int hd, int rd,
-                            int pos, double rope_theta, float eps) {
+                            int pos, double rope_theta, float eps, int pos_h, int pos_w, int mrope) {
   REQUIRE_BATCH(I);
-  int32_t prm[4] = {n_heads, hd, rd, pos};
+  const int ph = pos_h >= 0 ? pos_h : pos;
+  const int pw = pos_w >= 0 ? pos_w : pos;
+  int32_t prm[7] = {n_heads, hd, rd, pos, ph, pw, mrope};
   float fprm[2] = {(float)rope_theta, eps};
   [I->enc setBuffer:(__bridge id<MTLBuffer>)qk offset:0 atIndex:0];
   [I->enc setBuffer:(__bridge id<MTLBuffer>)qnorm_w offset:0 atIndex:1];
@@ -3359,9 +3399,13 @@ bool MetalOps::enc_qsa_q_prep(void* qk, void* qnorm_w, void* qout, int n_heads, 
 }
 
 bool MetalOps::enc_qsa_k_update(void* qk, void* ring, void* knorm_w, void* blocks, int hd, int rd,
-                               int pos, double rope_theta, float eps) {
+                               int pos, double rope_theta, float eps, int rope_t, int rope_h,
+                               int rope_w, int mrope) {
   REQUIRE_BATCH(I);
-  int32_t prm[3] = {hd, pos, rd};
+  const int rt = rope_t >= 0 ? rope_t : pos;
+  const int rh = rope_h >= 0 ? rope_h : rt;
+  const int rw = rope_w >= 0 ? rope_w : rt;
+  int32_t prm[7] = {hd, pos, rd, rt, rh, rw, mrope};
   float fprm[2] = {(float)rope_theta, eps};
   [I->enc setBuffer:(__bridge id<MTLBuffer>)qk offset:0 atIndex:0];
   [I->enc setBuffer:(__bridge id<MTLBuffer>)ring offset:0 atIndex:1];

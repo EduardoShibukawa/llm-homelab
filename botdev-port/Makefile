@@ -2,7 +2,7 @@ CXX      := clang++
 CXXFLAGS ?= -std=c++20 -O2 -Wall -Wextra -Wpedantic -Isrc
 OBJCFLAGS = $(CXXFLAGS) -fobjc-arc
 LDFLAGS  ?=
-FRAMEWORKS := -framework Metal -framework Foundation
+FRAMEWORKS := -framework Metal -framework Foundation -framework Accelerate -framework ImageIO -framework CoreGraphics
 
 SRC_CPP := src/main.cpp \
            src/cache/crc32c.cpp \
@@ -15,7 +15,7 @@ SRC_CPP := src/main.cpp \
            src/model/config.cpp \
            src/tokenizer/tokenizer.cpp \
            src/mem/prefault.cpp
-SRC_MM := src/mem/gpu.mm src/engine/metal_ops.mm
+SRC_MM := src/mem/gpu.mm src/engine/metal_ops.mm src/vision/vision.mm
 OBJS := $(patsubst %.cpp,build/obj/%.o,$(SRC_CPP)) $(patsubst %.mm,build/obj/%.o,$(SRC_MM))
 BIN := build/botdev-port
 

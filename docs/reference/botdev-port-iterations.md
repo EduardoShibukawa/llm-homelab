@@ -418,3 +418,27 @@ Limitações conhecidas:
 - Verificação (M3 Max, 0 warnings, `--self-test: OK`):
   - `serve --no-dspark`: `26.96 tok/s` (2373.5 ms, 64 tok).
   - `serve --dspark`: **`28.13 tok/s`** (2275.4 ms, +4.3%), saída 100% idêntica.
+
+## Iteração 22 — Vision Qwen4-VL, 3D interleaved mRoPE e API multimodal (Phase 7)
+
+- Parse de `vision_config` (`27L`, `hidden=1152`, `intermediate=4304`, `heads=16`,
+  `patch=16`, `temporal_patch=2`, `merge=2`, `out=2048`) e IDs especiais
+  (`vision_start=248053`, `vision_end=248054`, `image=248056`, `mrope_interleaved=true`).
+- Novo módulo `src/vision/vision.{hpp,mm}` (Accelerate `cblas_sgemm` + ImageIO/CoreGraphics):
+  carregamento lazy dos 333 tensores BF16 (`vision_tower.*` / `model.visual.*`),
+  auto-detecção de layout Conv3D MLX `[O,T,H,W,C]` vs HF `[O,C,T,H,W]`,
+  `smart_resize` (factor 32), interpolação bilinear de `pos_embed`, 2D axial RoPE,
+  27 blocos ViT (LayerNorm + `gelu_pytorch_tanh`), merger 2×2 (`erff` GELU) e
+  `release()` em idle.
+- Kernels Metal actualizados com 3D interleaved mRoPE (`kv_pos` vs `(rope_t, rope_h, rope_w)`)
+  e `Qwen4Engine` com `embed_override` por token + `rope_delta` nos passos de decode.
+- CLI `--image <path>` e HTTP multimodal (OpenAI `image_url` + Anthropic `image` base64),
+  limite de body 64 MiB, skip de prefix cache SSD para pedidos multimodais e HTTP 400
+  com `--no-vision`.
+- Verificação (M3 Max, 0 warnings, `--self-test: OK`):
+  - `mrope 3d parity: eq_cos=1.000000 asym_cos=0.977504`, golden exact match (`42.2 tok/s`).
+  - CLI `--image` red/blue (256×256, 64 tok, 363.9 ms encode): `"I see a red square centered on a blue background."` (40.0 / 35.1 tok/s).
+  - CLI `--image` `HELLO 2026` (512×256, 128 tok, 776.3 ms encode): `"HELLO 2026"` (40.7 / 36.4 tok/s).
+  - HTTP OpenAI `/v1/chat/completions`: HTTP 200 (2.65 s), `"I see a red square centered on a blue background."`.
+  - HTTP Anthropic `/v1/messages`: HTTP 200 (3.89 s), `"HELLO 2026"`.
+  - HTTP `--no-vision`: HTTP 400 (`Vision is disabled or unsupported for this model`).
