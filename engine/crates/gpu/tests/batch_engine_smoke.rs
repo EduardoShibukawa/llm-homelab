@@ -1228,7 +1228,7 @@ fn time_b4_steps(
 }
 
 fn classify_kernel(name: &str) -> &'static str {
-    if name.contains("hc_read") || name.contains("hc_write") {
+    if name.contains("hc_read") || name.contains("hc_write") || name.contains("hc_norm") {
         "HC"
     } else if name.contains("sdpa") || name.contains("kv_append") || name.contains("split_q_gate") || name.contains("norm_rope") || name.contains("output_gate") {
         "QSA_attn"

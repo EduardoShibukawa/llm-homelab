@@ -75,6 +75,7 @@ pub(crate) struct SpecBackup {
 /// GPU-side flat checkpoint tape for zero-replay packed speculative verify:
 /// `MAX_SPEC_CKPTS` post-token states indexed by `(row_start - s) + k`.
 pub(crate) struct SpecCkptTape {
+    pub capacity: usize,
     pub gdn_conv: Vec<Retained<ProtocolObject<dyn MTLBuffer>>>,
     pub gdn_rec: Vec<Retained<ProtocolObject<dyn MTLBuffer>>>,
     pub ple_conv: Option<Retained<ProtocolObject<dyn MTLBuffer>>>,
@@ -655,26 +656,37 @@ impl BatchSlotPool {
 
     /// Lazily allocate the GPU-side flat checkpoint tape (`MAX_SPEC_CKPTS`
     /// post-token states in private storage) for zero-replay packed verify.
-    pub(crate) fn ensure_spec_ckpt_tape(&mut self, ctx: &MetalContext) -> Result<()> {
-        if self.spec_ckpt_tape.is_some() {
+    pub(crate) fn ensure_spec_ckpt_tape(
+        &mut self,
+        ctx: &MetalContext,
+        needed_ckpts: usize,
+    ) -> Result<()> {
+        let need = needed_ckpts.min(batch_slots::MAX_SPEC_CKPTS);
+        if self.spec_ckpt_tape.as_ref().is_some_and(|t| t.capacity >= need) {
             return Ok(());
         }
-        let n = batch_slots::MAX_SPEC_CKPTS;
+        self.settle_pending_blit()?;
+        let cap = need.max(6).min(batch_slots::MAX_SPEC_CKPTS);
         let gdn_conv_len = self.gdn_conv.len();
         let gdn_rec_len = self.gdn_rec.len();
         let has_ple = self.ple_layer.is_some();
         let gdn_conv = (0..gdn_conv_len)
-            .map(|_| ctx.buffer_zeros_private(n * GDN_CONV_STATE_LEN * 4))
+            .map(|_| ctx.buffer_zeros_private(cap * GDN_CONV_STATE_LEN * 4))
             .collect::<Result<Vec<_>>>()?;
         let gdn_rec = (0..gdn_rec_len)
-            .map(|_| ctx.buffer_zeros_private(n * GDN_REC_STATE_LEN * 4))
+            .map(|_| ctx.buffer_zeros_private(cap * GDN_REC_STATE_LEN * 4))
             .collect::<Result<Vec<_>>>()?;
         let ple_conv = if has_ple {
-            Some(ctx.buffer_zeros_private(n * PLE_CONV_BUFFER_LEN * 4)?)
+            Some(ctx.buffer_zeros_private(cap * PLE_CONV_BUFFER_LEN * 4)?)
         } else {
             None
         };
-        self.spec_ckpt_tape = Some(SpecCkptTape { gdn_conv, gdn_rec, ple_conv });
+        self.spec_ckpt_tape = Some(SpecCkptTape {
+            capacity: cap,
+            gdn_conv,
+            gdn_rec,
+            ple_conv,
+        });
         Ok(())
     }
 
@@ -912,6 +924,7 @@ pub(super) struct BatchWorkspace {
     pub(super) hc_mix: BufView,
     pub(super) hc_inj: BufView,
     pub(super) hc_rms: BufView,
+    pub(super) hc_normed_t: BufView,
     pub(super) hc_mixed: BufView,
     pub(super) gdn_qkv: BufView,
     pub(super) gdn_z: BufView,
@@ -985,6 +998,7 @@ impl BatchWorkspace {
             hc_mix: a.alloc_f32(max_rows * 256)?,
             hc_inj: a.alloc_f32(max_rows * HC_STREAMS)?,
             hc_rms: a.alloc_f32(max_rows * HC_STREAMS)?,
+            hc_normed_t: a.alloc_bf16(max_rows * DECODER_FLAT_HIDDEN)?,
             hc_mixed: a.alloc_f32(max_rows * GDN_HIDDEN)?,
             gdn_qkv: a.alloc_f32(max_rows * GDN_CONV_DIM)?,
             gdn_z: a.alloc_f32(max_rows * GDN_VALUE_DIM)?,

@@ -3,6 +3,7 @@
 //! former flat `batch_engine.rs` (slice R5b, mechanical move).
 
 use super::*;
+use crate::verify::kernels::{dispatch_hc_read_sgm_m8, hc_sgm_enabled};
 
 /// One GPU blit copy: `(source, source_offset, destination, destination_offset, size_bytes)`.
 type BlitCopy<'a> = (
@@ -1155,8 +1156,8 @@ impl BatchEngine {
             positions_exp.len(),
             token_ids.len()
         );
-        if save_ckpts && packed.is_some() {
-            pool.ensure_spec_ckpt_tape(&self.ctx)?;
+        if save_ckpts && let Some((act, _, _)) = packed {
+            pool.ensure_spec_ckpt_tape(&self.ctx, rows.saturating_sub(act.len()))?;
         }
 
         // Packed multi-token metadata buffers for the `*_packed` stateful
@@ -1299,6 +1300,9 @@ impl BatchEngine {
         let hc_inj_v = slice_f32(&self.ws.hc_inj, 0, rows * HC_STREAMS)?;
         let hc_rms_v = slice_f32(&self.ws.hc_rms, 0, rows * HC_STREAMS)?;
         let hc_mixed_v = slice_f32(&self.ws.hc_mixed, 0, rows * GDN_HIDDEN)?;
+        let use_hc_sgm = rows == 8 && hc_sgm_enabled();
+        let mut hc_normed_t_v = self.ws.hc_normed_t.clone();
+        hc_normed_t_v.rebind(self.ws.hc_normed_t.offset(), rows * DECODER_FLAT_HIDDEN, 2);
 
         let gdn_qkv_v = slice_f32(&self.ws.gdn_qkv, 0, rows * GDN_CONV_DIM)?;
         let gdn_z_v = slice_f32(&self.ws.gdn_z, 0, rows * GDN_VALUE_DIM)?;
@@ -1443,19 +1447,35 @@ impl BatchEngine {
             }
 
             // 2. Attention HC read (internal barrier between down and up)
-            dispatch_hc_read(
-                rec,
-                &lw.attn_hc.norm,
-                &lw.attn_hc.down,
-                &lw.attn_hc.up,
-                lw.attn_hc.inject.as_ref(),
-                &hyper_v,
-                &hc_mix_v,
-                &hc_inj_v,
-                &hc_rms_v,
-                &hc_mixed_v,
-                rows,
-            )?;
+            if use_hc_sgm {
+                dispatch_hc_read_sgm_m8(
+                    rec,
+                    &lw.attn_hc.norm,
+                    &lw.attn_hc.down,
+                    &lw.attn_hc.up,
+                    lw.attn_hc.inject.as_ref(),
+                    &hyper_v,
+                    &hc_normed_t_v,
+                    &hc_mix_v,
+                    &hc_inj_v,
+                    &hc_rms_v,
+                    &hc_mixed_v,
+                )?;
+            } else {
+                dispatch_hc_read(
+                    rec,
+                    &lw.attn_hc.norm,
+                    &lw.attn_hc.down,
+                    &lw.attn_hc.up,
+                    lw.attn_hc.inject.as_ref(),
+                    &hyper_v,
+                    &hc_mix_v,
+                    &hc_inj_v,
+                    &hc_rms_v,
+                    &hc_mixed_v,
+                    rows,
+                )?;
+            }
             rec.memory_barrier()?;
 
             // 3. GDN or QSA (slot-indexed!)
@@ -1739,19 +1759,35 @@ impl BatchEngine {
             rec.memory_barrier()?;
 
             // 5. MLP HC read (internal barrier between down and up)
-            dispatch_hc_read(
-                rec,
-                &lw.mlp_hc.norm,
-                &lw.mlp_hc.down,
-                &lw.mlp_hc.up,
-                lw.mlp_hc.inject.as_ref(),
-                &hyper_v,
-                &hc_mix_v,
-                &hc_inj_v,
-                &hc_rms_v,
-                &hc_mixed_v,
-                rows,
-            )?;
+            if use_hc_sgm {
+                dispatch_hc_read_sgm_m8(
+                    rec,
+                    &lw.mlp_hc.norm,
+                    &lw.mlp_hc.down,
+                    &lw.mlp_hc.up,
+                    lw.mlp_hc.inject.as_ref(),
+                    &hyper_v,
+                    &hc_normed_t_v,
+                    &hc_mix_v,
+                    &hc_inj_v,
+                    &hc_rms_v,
+                    &hc_mixed_v,
+                )?;
+            } else {
+                dispatch_hc_read(
+                    rec,
+                    &lw.mlp_hc.norm,
+                    &lw.mlp_hc.down,
+                    &lw.mlp_hc.up,
+                    lw.mlp_hc.inject.as_ref(),
+                    &hyper_v,
+                    &hc_mix_v,
+                    &hc_inj_v,
+                    &hc_rms_v,
+                    &hc_mixed_v,
+                    rows,
+                )?;
+            }
             rec.memory_barrier()?;
 
             // 6. MoE (deduplicated routed experts overlapped with shared MLP!)
@@ -1878,19 +1914,35 @@ impl BatchEngine {
         }
 
         // 8. Top head: mixer + wide lm_head + argmax
-        dispatch_hc_read(
-            rec,
-            &self.top_hc.norm,
-            &self.top_hc.down,
-            &self.top_hc.up,
-            None,
-            &hyper_v,
-            &hc_mix_v,
-            &hc_inj_v,
-            &hc_rms_v,
-            &top_mixed_v,
-            rows,
-        )?;
+        if use_hc_sgm {
+            dispatch_hc_read_sgm_m8(
+                rec,
+                &self.top_hc.norm,
+                &self.top_hc.down,
+                &self.top_hc.up,
+                None,
+                &hyper_v,
+                &hc_normed_t_v,
+                &hc_mix_v,
+                &hc_inj_v,
+                &hc_rms_v,
+                &top_mixed_v,
+            )?;
+        } else {
+            dispatch_hc_read(
+                rec,
+                &self.top_hc.norm,
+                &self.top_hc.down,
+                &self.top_hc.up,
+                None,
+                &hyper_v,
+                &hc_mix_v,
+                &hc_inj_v,
+                &hc_rms_v,
+                &top_mixed_v,
+                rows,
+            )?;
+        }
         rec.memory_barrier()?;
         dispatch_qmv_wide(rec, &self.lm_head, &top_mixed_v, &top_logits_v, rows)?;
         rec.memory_barrier()?;
@@ -1935,7 +1987,7 @@ impl BatchEngine {
             cursor += len;
         }
         if save_ckpts && packed_mode {
-            pool.ensure_spec_ckpt_tape(&self.ctx)?;
+            pool.ensure_spec_ckpt_tape(&self.ctx, rows.saturating_sub(active_slots.len()))?;
         }
         if pool.ple_layer.is_some() {
             let dst = &mut self.ws.ple_emb.as_f32_mut()[..rows * PLE_EMBED_DIM];

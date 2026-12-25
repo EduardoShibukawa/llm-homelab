@@ -267,7 +267,7 @@ fn qmv_wide_kernel(bits: u8, rows: usize, rows_per_sg: usize) -> Result<&'static
 /// rows per simdgroup only spreads output rows over more simdgroups; every
 /// row keeps the exact same per-lane accumulation and `simd_sum`.
 /// `LLMH_VERIFY_QMV_RPS={1,2,4}` forces one layout (A/B).
-fn qmv_wide_rows_per_sg(bits: u8, input: usize, out: usize) -> usize {
+fn qmv_wide_rows_per_sg(bits: u8, input: usize, out: usize, rows: usize) -> usize {
     match std::env::var("LLMH_VERIFY_QMV_RPS").as_deref() {
         Ok("1") => return 1,
         Ok("2") => return 2,
@@ -279,10 +279,14 @@ fn qmv_wide_rows_per_sg(bits: u8, input: usize, out: usize) -> usize {
     // Measured per shape (IDXj, r = 3, isolated replay): small outputs are
     // latency-bound and want 1 row/simdgroup; 4-bit rows are ALU-heavy (x
     // preparation is repeated per simdgroup), so large 4-bit outputs keep 4.
+    // Opt 10B (q8_m8_microbench, bit-exact): for rows >= 5, RPS=2 beats RPS=4
+    // on all 3 Qwen4 Q8 shapes (4096x2048: 69.6 vs 74.9us, 2048x8192: 119.2 vs
+    // 140.3us -15.0%, 512x2048: 14.7 vs 16.6us -11.4%).
     match bits {
         4 if out > 1024 => 4,
         4 => 1,
         _ if out <= 1024 => 1,
+        _ if rows >= 5 && out <= 8192 => 2,
         _ if input >= 4096 && out <= 4096 => 2,
         _ => 4,
     }
@@ -296,12 +300,12 @@ fn q8_sgm_mode() -> &'static str {
 fn q4_sgm_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| {
-        !matches!(
+        matches!(
             std::env::var("LLMH_Q4_SGM")
                 .ok()
                 .map(|v| v.trim().to_ascii_lowercase())
                 .as_deref(),
-            Some("0" | "false" | "off" | "no")
+            Some("1" | "true" | "on" | "yes")
         )
     })
 }
@@ -374,7 +378,7 @@ pub(crate) fn dispatch_qmv_wide(
             );
         }
     }
-    let rows_per_sg = qmv_wide_rows_per_sg(mat.bits, mat.input, mat.out);
+    let rows_per_sg = qmv_wide_rows_per_sg(mat.bits, mat.input, mat.out, rows);
     let kernel = qmv_wide_kernel(mat.bits, rows, rows_per_sg)?;
     let rows_per_tg = 2 * rows_per_sg;
     rec.dispatch(
@@ -508,6 +512,79 @@ pub(crate) fn dispatch_hc_read(
         &[],
         6,
         DispatchShape::linear(256, 256),
+    )
+}
+
+/// `LLMH_HC_SGM`: AMX BF16 HC read (`k_batch_hc_norm_m8` + `down_sgm_m8` +
+/// `up_sgm_m8`) for `rows == 8`. Default ON; `0`/`false`/`off`/`no` disables.
+pub(crate) fn hc_sgm_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        !matches!(
+            std::env::var("LLMH_HC_SGM")
+                .ok()
+                .map(|v| v.trim().to_ascii_lowercase())
+                .as_deref(),
+            Some("0" | "false" | "off" | "no")
+        )
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn dispatch_hc_read_sgm_m8(
+    rec: &mut Recorder<'_>,
+    norm_w: &GpuTensor,
+    down_w: &GpuTensor,
+    up_w: &GpuTensor,
+    inject_w: Option<&GpuTensor>,
+    hyper: &BufView,
+    normed_t: &BufView,
+    mix: &BufView,
+    inject_out: &BufView,
+    rms_scratch: &BufView,
+    mixed_out: &BufView,
+) -> Result<()> {
+    let has_inject = inject_w.is_some();
+    let inj_tensor = inject_w.unwrap_or(down_w);
+    let total_rows = if has_inject { 260usize } else { 256usize };
+    rec.dispatch(
+        &PipelineKey::new("k_batch_hc_norm_m8"),
+        &[
+            (hyper.buffer(), hyper.offset()),
+            (norm_w.buffer(), norm_w.offset),
+            (normed_t.buffer(), normed_t.offset()),
+            (rms_scratch.buffer(), rms_scratch.offset()),
+        ],
+        &[HC_EPS.to_bits()],
+        4,
+        DispatchShape::linear(32, 256),
+    )?;
+    rec.memory_barrier()?;
+    rec.dispatch(
+        &PipelineKey::new("k_verify_hc_read_down_sgm_m8"),
+        &[
+            (normed_t.buffer(), normed_t.offset()),
+            (down_w.buffer(), down_w.offset),
+            (inj_tensor.buffer(), inj_tensor.offset),
+            (mix.buffer(), mix.offset()),
+            (inject_out.buffer(), inject_out.offset()),
+        ],
+        &[u32::from(has_inject)],
+        5,
+        DispatchShape::linear(total_rows.div_ceil(8), 256),
+    )?;
+    rec.memory_barrier()?;
+    rec.dispatch(
+        &PipelineKey::new("k_verify_hc_read_up_sgm_m8"),
+        &[
+            (mix.buffer(), mix.offset()),
+            (up_w.buffer(), up_w.offset),
+            (normed_t.buffer(), normed_t.offset()),
+            (mixed_out.buffer(), mixed_out.offset()),
+        ],
+        &[],
+        4,
+        DispatchShape::linear(32, 256),
     )
 }
 
@@ -770,6 +847,325 @@ mod tests {
         let t_q8_w = run_bench("wide_q8_m8 (RPS=4)", "k_verify_qmv_wide_q8_m8", 2048, 151936, 8, 8, 20)?;
         let t_q8_s = run_bench("q8_sgm_m8 (AMX 1-bar)", "k_verify_qmv_q8_sgm_m8", 2048, 151936, 8, 16, 20)?;
         eprintln!("  -> lm_head q8_sgm/wide={:.3}", t_q8_s / t_q8_w);
+        Ok(())
+    }
+
+    #[test]
+    fn hc_sgm_m8_matches_hc_m8() -> Result<()> {
+        let ctx = match MetalContext::new() {
+            Ok(ctx) => ctx,
+            Err(_) => return Ok(()),
+        };
+        let cache = pipeline_cache(&ctx)?;
+        let (rows, streams, hidden, lowrank) = (8usize, 4usize, 2048usize, 256usize);
+        let flat = streams * hidden;
+        let mut a = crate::arena::Arena::new(&ctx.device);
+        let mut hyper = a.alloc_f32(rows * flat)?;
+        for (i, v) in hyper.as_f32_mut().iter_mut().enumerate() {
+            *v = (((i % 251) as f32) - 125.0) * 0.01;
+        }
+        let fill_bf16 = |buf: &mut crate::arena::BufView, scale: f32, seed: u32| {
+            for (i, b) in buf.as_bytes_mut().chunks_exact_mut(2).enumerate() {
+                let x = ((((i as u32).wrapping_mul(seed)) % 199) as f32 - 99.0) * scale;
+                b.copy_from_slice(&half::bf16::from_f32(x).to_bits().to_le_bytes());
+            }
+        };
+        let mut norm_w = a.alloc_bf16(flat)?;
+        let mut down_w = a.alloc_bf16(lowrank * flat)?;
+        let mut inj_w = a.alloc_bf16(streams * flat)?;
+        let mut up_w = a.alloc_bf16(flat * lowrank)?;
+        fill_bf16(&mut norm_w, 0.01, 2654435761);
+        fill_bf16(&mut down_w, 0.002, 2246822519);
+        fill_bf16(&mut inj_w, 0.002, 3266489917);
+        fill_bf16(&mut up_w, 0.005, 668265263);
+
+        let mix_ref = a.alloc_f32(rows * lowrank)?;
+        let inj_ref = a.alloc_f32(rows * streams)?;
+        let rms_ref = a.alloc_f32(rows * streams)?;
+        let out_ref = a.alloc_f32(rows * hidden)?;
+
+        let normed_t = a.alloc_bf16(rows * flat)?;
+        let mix_sgm = a.alloc_f32(rows * lowrank)?;
+        let inj_sgm = a.alloc_f32(rows * streams)?;
+        let rms_sgm = a.alloc_f32(rows * streams)?;
+        let out_sgm = a.alloc_f32(rows * hidden)?;
+
+        let bf16_ulp = |r: f32, g: f32| -> u32 {
+            let key = |v: f32| {
+                let bits = (v.to_bits() >> 16) as i32;
+                if bits & 0x8000 != 0 { -(bits & 0x7FFF) } else { bits }
+            };
+            (key(r) - key(g)).unsigned_abs()
+        };
+
+        for has_inject in [true, false] {
+            let total_rows = if has_inject { lowrank + streams } else { lowrank };
+            let mut rec = Recorder::new(&ctx, &cache);
+            rec.begin_step()?;
+            rec.dispatch(
+                &PipelineKey::new("k_verify_hc_read_down_m8"),
+                &[
+                    (hyper.buffer(), hyper.offset()),
+                    (norm_w.buffer(), norm_w.offset()),
+                    (down_w.buffer(), down_w.offset()),
+                    (inj_w.buffer(), inj_w.offset()),
+                    (mix_ref.buffer(), mix_ref.offset()),
+                    (inj_ref.buffer(), inj_ref.offset()),
+                    (rms_ref.buffer(), rms_ref.offset()),
+                ],
+                &[HC_EPS.to_bits(), u32::from(has_inject)],
+                7,
+                DispatchShape::linear(total_rows.div_ceil(2), 256),
+            )?;
+            rec.memory_barrier()?;
+            rec.dispatch(
+                &PipelineKey::new("k_verify_hc_read_up_m8"),
+                &[
+                    (mix_ref.buffer(), mix_ref.offset()),
+                    (up_w.buffer(), up_w.offset()),
+                    (hyper.buffer(), hyper.offset()),
+                    (norm_w.buffer(), norm_w.offset()),
+                    (rms_ref.buffer(), rms_ref.offset()),
+                    (out_ref.buffer(), out_ref.offset()),
+                ],
+                &[],
+                6,
+                DispatchShape::linear(256, 256),
+            )?;
+            rec.memory_barrier()?;
+            rec.dispatch(
+                &PipelineKey::new("k_batch_hc_norm_m8"),
+                &[
+                    (hyper.buffer(), hyper.offset()),
+                    (norm_w.buffer(), norm_w.offset()),
+                    (normed_t.buffer(), normed_t.offset()),
+                    (rms_sgm.buffer(), rms_sgm.offset()),
+                ],
+                &[HC_EPS.to_bits()],
+                4,
+                DispatchShape::linear(32, 256),
+            )?;
+            rec.memory_barrier()?;
+            rec.dispatch(
+                &PipelineKey::new("k_verify_hc_read_down_sgm_m8"),
+                &[
+                    (normed_t.buffer(), normed_t.offset()),
+                    (down_w.buffer(), down_w.offset()),
+                    (inj_w.buffer(), inj_w.offset()),
+                    (mix_sgm.buffer(), mix_sgm.offset()),
+                    (inj_sgm.buffer(), inj_sgm.offset()),
+                ],
+                &[u32::from(has_inject)],
+                5,
+                DispatchShape::linear(total_rows.div_ceil(8), 256),
+            )?;
+            rec.memory_barrier()?;
+            rec.dispatch(
+                &PipelineKey::new("k_verify_hc_read_up_sgm_m8"),
+                &[
+                    (mix_sgm.buffer(), mix_sgm.offset()),
+                    (up_w.buffer(), up_w.offset()),
+                    (normed_t.buffer(), normed_t.offset()),
+                    (out_sgm.buffer(), out_sgm.offset()),
+                ],
+                &[],
+                4,
+                DispatchShape::linear(32, 256),
+            )?;
+            rec.commit_and_wait()?;
+
+            assert_eq!(rms_ref.as_f32(), rms_sgm.as_f32(), "rms mismatch has_inject={has_inject}");
+            let check = |label: &str, r: &[f32], g: &[f32]| {
+                let mut max_abs = 0.0f32;
+                let mut max_mag = 0.0f32;
+                let mut max_ulp = 0u32;
+                for (&rv, &gv) in r.iter().zip(g) {
+                    assert!(gv.is_finite(), "non-finite {label} has_inject={has_inject}");
+                    max_abs = max_abs.max((rv - gv).abs());
+                    max_mag = max_mag.max(rv.abs());
+                    if rv.abs() >= 1e-1 {
+                        max_ulp = max_ulp.max(bf16_ulp(rv, gv));
+                    }
+                }
+                eprintln!("hc_sgm_m8 {label} has_inject={has_inject}: max_abs={max_abs:.6} max_mag={max_mag:.4} max_ulp(|r|>=1e-1)={max_ulp}");
+                assert!(max_abs <= 2e-3 && max_ulp <= 1, "hc_sgm_m8 {label} fail: max_abs={max_abs} max_ulp={max_ulp}");
+            };
+            check("mix", mix_ref.as_f32(), mix_sgm.as_f32());
+            if has_inject {
+                check("inject", inj_ref.as_f32(), inj_sgm.as_f32());
+            }
+            check("mixed_out", out_ref.as_f32(), out_sgm.as_f32());
+        }
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "GPU micro-bench: requires idle AC machine and pack lock"]
+    fn hc_m8_microbench() -> Result<()> {
+        let ctx = MetalContext::new()?;
+        let cache = pipeline_cache(&ctx)?;
+        let (rows, streams, hidden, lowrank) = (8usize, 4usize, 2048usize, 256usize);
+        let flat = streams * hidden;
+        let mut a = crate::arena::Arena::new(&ctx.device);
+        let mut hyper = a.alloc_f32(rows * flat)?;
+        for (i, v) in hyper.as_f32_mut().iter_mut().enumerate() {
+            *v = (((i % 251) as f32) - 125.0) * 0.01;
+        }
+        let norm_w = a.alloc_bf16(flat)?;
+        let down_w = a.alloc_bf16(lowrank * flat)?;
+        let inj_w = a.alloc_bf16(streams * flat)?;
+        let up_w = a.alloc_bf16(flat * lowrank)?;
+        let normed_t = a.alloc_bf16(rows * flat)?;
+        let mix = a.alloc_f32(rows * lowrank)?;
+        let inj = a.alloc_f32(rows * streams)?;
+        let rms = a.alloc_f32(rows * streams)?;
+        let out = a.alloc_f32(rows * hidden)?;
+
+        let run = |sgm: bool, n: usize| -> Result<f64> {
+            let mut rec = Recorder::new(&ctx, &cache);
+            rec.begin_step()?;
+            for _ in 0..n {
+                if sgm {
+                    rec.dispatch(
+                        &PipelineKey::new("k_batch_hc_norm_m8"),
+                        &[
+                            (hyper.buffer(), hyper.offset()),
+                            (norm_w.buffer(), norm_w.offset()),
+                            (normed_t.buffer(), normed_t.offset()),
+                            (rms.buffer(), rms.offset()),
+                        ],
+                        &[HC_EPS.to_bits()],
+                        4,
+                        DispatchShape::linear(32, 256),
+                    )?;
+                    rec.memory_barrier()?;
+                    rec.dispatch(
+                        &PipelineKey::new("k_verify_hc_read_down_sgm_m8"),
+                        &[
+                            (normed_t.buffer(), normed_t.offset()),
+                            (down_w.buffer(), down_w.offset()),
+                            (inj_w.buffer(), inj_w.offset()),
+                            (mix.buffer(), mix.offset()),
+                            (inj.buffer(), inj.offset()),
+                        ],
+                        &[1u32],
+                        5,
+                        DispatchShape::linear(260usize.div_ceil(8), 256),
+                    )?;
+                    rec.memory_barrier()?;
+                    rec.dispatch(
+                        &PipelineKey::new("k_verify_hc_read_up_sgm_m8"),
+                        &[
+                            (mix.buffer(), mix.offset()),
+                            (up_w.buffer(), up_w.offset()),
+                            (normed_t.buffer(), normed_t.offset()),
+                            (out.buffer(), out.offset()),
+                        ],
+                        &[],
+                        4,
+                        DispatchShape::linear(32, 256),
+                    )?;
+                    rec.memory_barrier()?;
+                } else {
+                    rec.dispatch(
+                        &PipelineKey::new("k_verify_hc_read_down_m8"),
+                        &[
+                            (hyper.buffer(), hyper.offset()),
+                            (norm_w.buffer(), norm_w.offset()),
+                            (down_w.buffer(), down_w.offset()),
+                            (inj_w.buffer(), inj_w.offset()),
+                            (mix.buffer(), mix.offset()),
+                            (inj.buffer(), inj.offset()),
+                            (rms.buffer(), rms.offset()),
+                        ],
+                        &[HC_EPS.to_bits(), 1u32],
+                        7,
+                        DispatchShape::linear(260usize.div_ceil(2), 256),
+                    )?;
+                    rec.memory_barrier()?;
+                    rec.dispatch(
+                        &PipelineKey::new("k_verify_hc_read_up_m8"),
+                        &[
+                            (mix.buffer(), mix.offset()),
+                            (up_w.buffer(), up_w.offset()),
+                            (hyper.buffer(), hyper.offset()),
+                            (norm_w.buffer(), norm_w.offset()),
+                            (rms.buffer(), rms.offset()),
+                            (out.buffer(), out.offset()),
+                        ],
+                        &[],
+                        6,
+                        DispatchShape::linear(256, 256),
+                    )?;
+                    rec.memory_barrier()?;
+                }
+            }
+            rec.commit_and_wait()?;
+            Ok(rec.gpu_seconds().unwrap_or(0.0) * 1e3)
+        };
+        run(false, 5)?;
+        run(true, 5)?;
+        let t_ref = run(false, 81)?;
+        let t_sgm = run(true, 81)?;
+        eprintln!("hc_m8 x81: ref={t_ref:.2}ms  sgm={t_sgm:.2}ms  speedup={:.2}x", t_ref / t_sgm);
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "GPU micro-bench: requires idle AC machine and pack lock"]
+    fn q8_m8_microbench() -> Result<()> {
+        let ctx = MetalContext::new()?;
+        let cache = pipeline_cache(&ctx)?;
+        let gs = 64usize;
+        let run_one = |label: &str, kernel: &str, k: usize, out: usize, rows_per_tg: usize| -> Result<f64> {
+            let words_per_row = k / 4;
+            let groups_per_row = k / gs;
+            let mut a = crate::arena::Arena::new(&ctx.device);
+            let mut x = a.alloc_f32(8 * k)?;
+            for (i, v) in x.as_f32_mut().iter_mut().enumerate() {
+                *v = (((i % 251) as f32) - 125.0) * 0.008;
+            }
+            let w = a.alloc(out * words_per_row, crate::arena::ElementType::U32)?;
+            let sc = a.alloc(out * groups_per_row / 2, crate::arena::ElementType::U32)?;
+            let bi = a.alloc(out * groups_per_row / 2, crate::arena::ElementType::U32)?;
+            let y = a.alloc_f32(8 * out)?;
+            let shape = DispatchShape {
+                threadgroups: MTLSize { width: 1, height: out.div_ceil(rows_per_tg), depth: 1 },
+                threads_per_threadgroup: MTLSize { width: 64, height: 1, depth: 1 },
+            };
+            let run = |n: usize| -> Result<f64> {
+                let mut rec = Recorder::new(&ctx, &cache);
+                rec.begin_step()?;
+                for _ in 0..n {
+                    rec.dispatch(
+                        &PipelineKey::new(kernel),
+                        &[
+                            (x.buffer(), x.offset()),
+                            (w.buffer(), w.offset()),
+                            (sc.buffer(), sc.offset()),
+                            (bi.buffer(), bi.offset()),
+                            (y.buffer(), y.offset()),
+                        ],
+                        &[k as u32, out as u32, gs as u32],
+                        5,
+                        shape,
+                    )?;
+                }
+                rec.commit_and_wait()?;
+                Ok(rec.gpu_seconds().unwrap_or(0.0) * 1e6 / n as f64)
+            };
+            run(5)?;
+            let us = run(50)?;
+            eprintln!("{label:22} K={k:4} out={out:4}: {us:7.1} us/call");
+            Ok(us)
+        };
+        for (k, out) in [(4096usize, 2048usize), (2048, 8192), (512, 2048)] {
+            eprintln!("--- Q8 M=8 K={k} out={out} ---");
+            run_one("r1 (RPS=1, tg=2)", "k_verify_qmv_wide_q8_m8_r1", k, out, 2)?;
+            run_one("r2 (RPS=2, tg=4)", "k_verify_qmv_wide_q8_m8_r2", k, out, 4)?;
+            run_one("r4 (RPS=4, tg=8)", "k_verify_qmv_wide_q8_m8", k, out, 8)?;
+            run_one("r8 (RPS=8, tg=16)", "k_verify_qmv_wide_q8_m8_r8", k, out, 16)?;
+        }
         Ok(())
     }
 

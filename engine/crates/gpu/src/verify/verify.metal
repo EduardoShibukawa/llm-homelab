@@ -3,6 +3,7 @@
 // Zero atomics. All helpers prefixed with `v14_`. Exact M=1 FP reduction order.
 
 #include <metal_stdlib>
+#include <metal_simdgroup_matrix>
 using namespace metal;
 
 #pragma METAL fp contract(off)
@@ -452,6 +453,209 @@ V14_HC_KERNELS(14)
 V14_HC_KERNELS(15)
 V14_HC_KERNELS(16)
 #undef V14_HC_KERNELS
+
+// ---- Opt 10A: AMX BF16 HC Read for M=8 (additive; leaves M=2..16 untouched) ----
+// Step 1: exact 16-SG xor-tree RMSNorm per (v, h), writing transposed normed_t[8192][8].
+// Grid: (32, 1, 1) where tgid = v * 4 + h; threads: (256, 1, 1).
+kernel void k_batch_hc_norm_m8(
+    device const float*  hyper    [[buffer(0)]],
+    device const ushort* norm_w   [[buffer(1)]],
+    device bfloat*       normed_t [[buffer(2)]],
+    device float*        rms_out  [[buffer(3)]],
+    constant float&      eps      [[buffer(4)]],
+    uint tgid [[threadgroup_position_in_grid]],
+    uint sgid [[simdgroup_index_in_threadgroup]],
+    uint lane [[thread_index_in_simdgroup]]) {
+    const uint v = tgid >> 2u;   // 0..7
+    const uint h = tgid & 3u;    // 0..3
+    const uint stream_base = h * V14_HC_HIDDEN;
+    device const float* hrow = hyper + size_t(v) * V14_HC_FLAT + stream_base;
+
+    threadgroup float tree[16];
+    threadgroup float rms_sh[1];
+
+    float4 xv_cache[2];
+    #pragma unroll
+    for (uint p = 0u; p < 2u; ++p) {
+        const uint lsg = sgid * 2u + p; // 0..15
+        const uint start = (lsg * 32u + lane) * 4u;
+        const float4 xv = *reinterpret_cast<device const float4*>(hrow + start);
+        xv_cache[p] = xv;
+        float acc = 0.0f;
+        acc = fma(xv.x, xv.x, acc);
+        acc = fma(xv.y, xv.y, acc);
+        acc = fma(xv.z, xv.z, acc);
+        acc = fma(xv.w, xv.w, acc);
+        const float s = simd_sum(acc);
+        if (lane == 0u) tree[lsg] = s;
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    if (sgid == 0u) {
+        float val = (lane < 16u) ? tree[lane] : 0.0f;
+        #pragma unroll
+        for (uint off = 1u; off < 32u; off <<= 1u) {
+            val += simd_shuffle_xor(val, off);
+        }
+        if (lane == 0u) {
+            const float inv = 1.0f / sqrt(val / float(V14_HC_HIDDEN) + eps);
+            rms_sh[0] = inv;
+            rms_out[v * V14_HC_STREAMS + h] = inv;
+        }
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+
+    const float inv = rms_sh[0];
+    #pragma unroll
+    for (uint p = 0u; p < 2u; ++p) {
+        const uint lsg = sgid * 2u + p;
+        const uint start = (lsg * 32u + lane) * 4u;
+        const uint flat_start = stream_base + start;
+        const ushort4 wnv = *reinterpret_cast<device const ushort4*>(norm_w + flat_start);
+        const float4 xv = xv_cache[p];
+        normed_t[(flat_start + 0u) * 8u + v] = bfloat(v14_round_bf16(v14_round_bf16(xv.x * inv) * v14_bf16_u16(wnv.x)));
+        normed_t[(flat_start + 1u) * 8u + v] = bfloat(v14_round_bf16(v14_round_bf16(xv.y * inv) * v14_bf16_u16(wnv.y)));
+        normed_t[(flat_start + 2u) * 8u + v] = bfloat(v14_round_bf16(v14_round_bf16(xv.z * inv) * v14_bf16_u16(wnv.z)));
+        normed_t[(flat_start + 3u) * 8u + v] = bfloat(v14_round_bf16(v14_round_bf16(xv.w * inv) * v14_bf16_u16(wnv.w)));
+    }
+}
+
+// Step 2: AMX down + inject matmul [256(+4), 8192] x [8192, 8] -> mix_out, inject_out.
+// Each of 8 SGs splits K into [sgid*1024 .. (sgid+1)*1024] with zero inner barriers.
+// Grid: (ceil(total_rows/8), 1, 1); threads: (256, 1, 1).
+kernel void k_verify_hc_read_down_sgm_m8(
+    device const bfloat* normed_t   [[buffer(0)]],
+    device const ushort* down_w     [[buffer(1)]],
+    device const ushort* inject_w   [[buffer(2)]],
+    device float*        mix_out    [[buffer(3)]],
+    device float*        inject_out [[buffer(4)]],
+    constant uint32_t&   has_inject [[buffer(5)]],
+    uint tgid [[threadgroup_position_in_grid]],
+    uint sgid [[simdgroup_index_in_threadgroup]],
+    uint lane [[thread_index_in_simdgroup]]) {
+    const uint total_rows = has_inject != 0u ? (V14_HC_LOWRANK + V14_HC_STREAMS) : V14_HC_LOWRANK;
+    const uint row0 = tgid * 8u;
+    if (row0 >= total_rows) return;
+
+    device const bfloat* down_w_bf = reinterpret_cast<device const bfloat*>(down_w);
+    device const bfloat* inject_w_bf = reinterpret_cast<device const bfloat*>(inject_w);
+
+    threadgroup bfloat tg_inj[8][8][8];
+    threadgroup float  partials[8][8][8];
+
+    const uint k_start = sgid * 1024u;
+    const uint k_end = k_start + 1024u;
+    simdgroup_matrix<float, 8, 8> gacc = simdgroup_matrix<float, 8, 8>(0.0f);
+
+    if (row0 < V14_HC_LOWRANK) {
+        device const bfloat* w_base = down_w_bf + size_t(row0) * V14_HC_FLAT;
+        for (uint k = k_start; k < k_end; k += 8u) {
+            simdgroup_matrix<bfloat, 8, 8> a;
+            simdgroup_matrix<bfloat, 8, 8> b;
+            simdgroup_load(a, w_base + k, V14_HC_FLAT);
+            simdgroup_load(b, normed_t + size_t(k) * 8u, 8);
+            simdgroup_multiply_accumulate(gacc, a, b, gacc);
+        }
+    } else {
+        // OOB-safe staging: inject_w has only 4 rows ([4, 8192]), zero-fill rows 4..7.
+        const uint r0 = lane >> 3u;  // 0..3
+        const uint c0 = lane & 7u;   // 0..7
+        for (uint k = k_start; k < k_end; k += 8u) {
+            tg_inj[sgid][r0][c0] = inject_w_bf[size_t(r0) * V14_HC_FLAT + k + c0];
+            tg_inj[sgid][r0 + 4u][c0] = bfloat(0.0f);
+            simdgroup_barrier(mem_flags::mem_threadgroup);
+            simdgroup_matrix<bfloat, 8, 8> a;
+            simdgroup_matrix<bfloat, 8, 8> b;
+            simdgroup_load(a, &tg_inj[sgid][0][0], 8);
+            simdgroup_load(b, normed_t + size_t(k) * 8u, 8);
+            simdgroup_multiply_accumulate(gacc, a, b, gacc);
+            simdgroup_barrier(mem_flags::mem_threadgroup);
+        }
+    }
+
+    simdgroup_store(gacc, &partials[sgid][0][0], 8);
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+
+    const uint tid = sgid * 32u + lane;
+    if (tid < 64u) {
+        const uint r = tid >> 3u; // 0..7
+        const uint v = tid & 7u;  // 0..7
+        const uint row = row0 + r;
+        if (row < total_rows) {
+            float sum = partials[0][r][v];
+            #pragma unroll
+            for (uint g = 1u; g < 8u; ++g) sum += partials[g][r][v];
+            const float val = v14_round_bf16(sum);
+            const float scaled = v14_round_bf16(val / float(V14_HC_STREAMS));
+            if (row < V14_HC_LOWRANK) {
+                mix_out[size_t(v) * V14_HC_LOWRANK + row] =
+                    v14_round_bf16(scaled * v14_sigmoid_compiled_precise(scaled));
+            } else {
+                inject_out[size_t(v) * V14_HC_STREAMS + (row - V14_HC_LOWRANK)] =
+                    v14_round_bf16(2.0f * v14_sigmoid_bf16_precise(scaled));
+            }
+        }
+    }
+}
+
+// Step 3: AMX up matmul [4*2048, 256] x [256, 8] gated by normed_t[8192][8] -> mixed_out[8][2048].
+// Grid: (32, 1, 1) where each TG covers 64 cols (8 SGs x 8 cols); threads: (256, 1, 1).
+kernel void k_verify_hc_read_up_sgm_m8(
+    device const float*  mix       [[buffer(0)]],
+    device const ushort* up_w      [[buffer(1)]],
+    device const bfloat* normed_t  [[buffer(2)]],
+    device float*        mixed_out [[buffer(3)]],
+    uint tgid [[threadgroup_position_in_grid]],
+    uint sgid [[simdgroup_index_in_threadgroup]],
+    uint lane [[thread_index_in_simdgroup]]) {
+    const uint tid = sgid * 32u + lane;
+    const uint d0 = tgid * 64u + sgid * 8u;
+
+    threadgroup bfloat mix_t[V14_HC_LOWRANK][8];
+    threadgroup float  tg_out[8][8][8];
+
+    #pragma unroll
+    for (uint v = 0u; v < 8u; ++v) {
+        mix_t[tid][v] = bfloat(mix[size_t(v) * V14_HC_LOWRANK + tid]);
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+
+    device const bfloat* up_w_bf = reinterpret_cast<device const bfloat*>(up_w);
+    const uint my_r = lane >> 2u;       // 0..7
+    const uint my_v0 = (lane & 3u) * 2u; // 0, 2, 4, 6
+    float acc0 = 0.0f;
+    float acc1 = 0.0f;
+
+    #pragma unroll
+    for (uint h = 0u; h < V14_HC_STREAMS; ++h) {
+        const uint row0 = h * V14_HC_HIDDEN + d0;
+        device const bfloat* w_base = up_w_bf + size_t(row0) * V14_HC_LOWRANK;
+        simdgroup_matrix<float, 8, 8> gacc = simdgroup_matrix<float, 8, 8>(0.0f);
+        for (uint k = 0u; k < V14_HC_LOWRANK; k += 8u) {
+            simdgroup_matrix<bfloat, 8, 8> a;
+            simdgroup_matrix<bfloat, 8, 8> b;
+            simdgroup_load(a, w_base + k, V14_HC_LOWRANK);
+            simdgroup_load(b, &mix_t[k][0], 8);
+            simdgroup_multiply_accumulate(gacc, a, b, gacc);
+        }
+        simdgroup_store(gacc, &tg_out[sgid][0][0], 8);
+        simdgroup_barrier(mem_flags::mem_threadgroup);
+
+        const float g0 = v14_sigmoid_bf16_precise(v14_round_bf16(tg_out[sgid][my_r][my_v0]));
+        const float g1 = v14_sigmoid_bf16_precise(v14_round_bf16(tg_out[sgid][my_r][my_v0 + 1u]));
+        const size_t n_base = size_t(row0 + my_r) * 8u;
+        const float n0 = float(normed_t[n_base + my_v0]);
+        const float n1 = float(normed_t[n_base + my_v0 + 1u]);
+        const float p0 = v14_round_bf16(g0 * n0);
+        const float p1 = v14_round_bf16(g1 * n1);
+        acc0 = (h == 0u) ? p0 : v14_round_bf16(acc0 + p0);
+        acc1 = (h == 0u) ? p1 : v14_round_bf16(acc1 + p1);
+        simdgroup_barrier(mem_flags::mem_threadgroup);
+    }
+
+    const uint out_d = d0 + my_r;
+    mixed_out[size_t(my_v0) * V14_HC_HIDDEN + out_d]      = v14_round_bf16(acc0 / float(V14_HC_STREAMS));
+    mixed_out[size_t(my_v0 + 1u) * V14_HC_HIDDEN + out_d] = v14_round_bf16(acc1 / float(V14_HC_STREAMS));
+}
 
 // ------------------------------- 4. GDN Pre + Recurrence + NormGate + Restore
 
