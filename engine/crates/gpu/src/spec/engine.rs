@@ -59,6 +59,7 @@ pub trait SpecLmEngine: LmEngine {
     /// Audit #2: reset per-slot speculative lookup state on batch admission
     /// (delegates to [`LmEngine::batch_reset_spec_slot`] by default).
     fn spec_batch_reset_spec_slot(&mut self, slot: usize, prompt_tokens: &[u32]) { self.batch_reset_spec_slot(slot, prompt_tokens) }
+    fn spec_batch_spec_stats_summary(&mut self) -> Option<String> { self.batch_spec_stats_summary() }
     fn spec_batch_pool_cap_tokens(&self) -> Option<usize> { self.batch_pool_cap_tokens() }
     fn spec_batch_pool_num_slots(&self) -> Option<usize> { self.batch_pool_num_slots() }
     fn spec_restore_prefix_snapshot(&mut self, snap: &dyn std::any::Any) -> Result<()> { self.restore_prefix_snapshot(snap) }
@@ -724,6 +725,10 @@ impl LmEngine for SpecMetalEngine {
 
     fn batch_reset_spec_slot(&mut self, slot: usize, prompt_tokens: &[u32]) {
         self.trunk.batch_reset_spec_slot(slot, prompt_tokens)
+    }
+
+    fn batch_spec_stats_summary(&mut self) -> Option<String> {
+        self.trunk.batch_spec_stats_summary()
     }
 
     fn restore_prefix_snapshot(&mut self, snap: &dyn std::any::Any) -> Result<()> {

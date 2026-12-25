@@ -219,6 +219,14 @@ impl LmEngine for SpecLmBridge {
         }
     }
 
+    fn batch_spec_stats_summary(&mut self) -> Option<String> {
+        self.slot
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_mut()
+            .and_then(|engine| engine.spec_batch_spec_stats_summary())
+    }
+
     fn batch_export_snapshot(&self, slot: usize) -> Option<Box<dyn std::any::Any + Send>> {
         let guard = self.slot.lock().unwrap_or_else(|e| e.into_inner());
         guard.as_ref()?.spec_batch_export_snapshot(slot)
@@ -357,6 +365,13 @@ impl EngineSlot {
         match self {
             Self::Plain(e) => e.batch_reset_spec_slot(slot, prompt_tokens),
             Self::Spec(e) => e.spec_batch_reset_spec_slot(slot, prompt_tokens),
+        }
+    }
+
+    pub(crate) fn batch_spec_stats_summary(&mut self) -> Option<String> {
+        match self {
+            Self::Plain(e) => e.batch_spec_stats_summary(),
+            Self::Spec(e) => e.spec_batch_spec_stats_summary(),
         }
     }
 

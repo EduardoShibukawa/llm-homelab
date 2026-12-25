@@ -327,6 +327,93 @@ impl BatchEngine {
     /// a full-length draft already advanced in place — the caller advances
     /// those without replay. The flag `LLMH_BATCH_SPEC=1` gates whether any
     /// caller invokes this; default behavior is untouched.
+    fn blit_slots_to_backup(
+        &self,
+        pool: &mut BatchSlotPool,
+        slots: &[usize],
+        wait: bool,
+    ) -> Result<()> {
+        if slots.is_empty() {
+            return Ok(());
+        }
+        pool.ensure_spec_backup(&self.ctx)?;
+        let backup = pool.spec_backup.as_ref().expect("spec backup ensured");
+        let mut copies: Vec<BlitCopy<'_>> = Vec::new();
+        for &slot in slots {
+            for (idx, view) in pool.gdn_conv.iter().enumerate() {
+                copies.push((
+                    view.buffer(),
+                    view.offset() + slot * GDN_CONV_STATE_LEN * 4,
+                    &*backup.gdn_conv[idx],
+                    slot * GDN_CONV_STATE_LEN * 4,
+                    GDN_CONV_STATE_LEN * 4,
+                ));
+            }
+            for (idx, view) in pool.gdn_rec.iter().enumerate() {
+                copies.push((
+                    view.buffer(),
+                    view.offset() + slot * GDN_REC_STATE_LEN * 4,
+                    &*backup.gdn_rec[idx],
+                    slot * GDN_REC_STATE_LEN * 4,
+                    GDN_REC_STATE_LEN * 4,
+                ));
+            }
+            if let (Some((_, view)), Some(backup_ple)) = (pool.ple_layer.as_ref(), backup.ple_conv.as_ref()) {
+                copies.push((
+                    view.buffer(),
+                    view.offset() + slot * PLE_CONV_BUFFER_LEN * 4,
+                    &**backup_ple,
+                    slot * PLE_CONV_BUFFER_LEN * 4,
+                    PLE_CONV_BUFFER_LEN * 4,
+                ));
+            }
+        }
+        self.ctx.copy_buffers(&copies, wait)
+    }
+
+    fn blit_slots_from_backup(
+        &self,
+        pool: &BatchSlotPool,
+        slots: &[usize],
+        wait: bool,
+    ) -> Result<()> {
+        if slots.is_empty() {
+            return Ok(());
+        }
+        let backup = pool.spec_backup.as_ref().expect("spec backup ensured");
+        let mut copies: Vec<BlitCopy<'_>> = Vec::new();
+        for &slot in slots {
+            for (idx, view) in pool.gdn_conv.iter().enumerate() {
+                copies.push((
+                    &*backup.gdn_conv[idx],
+                    slot * GDN_CONV_STATE_LEN * 4,
+                    view.buffer(),
+                    view.offset() + slot * GDN_CONV_STATE_LEN * 4,
+                    GDN_CONV_STATE_LEN * 4,
+                ));
+            }
+            for (idx, view) in pool.gdn_rec.iter().enumerate() {
+                copies.push((
+                    &*backup.gdn_rec[idx],
+                    slot * GDN_REC_STATE_LEN * 4,
+                    view.buffer(),
+                    view.offset() + slot * GDN_REC_STATE_LEN * 4,
+                    GDN_REC_STATE_LEN * 4,
+                ));
+            }
+            if let (Some((_, view)), Some(backup_ple)) = (pool.ple_layer.as_ref(), backup.ple_conv.as_ref()) {
+                copies.push((
+                    &**backup_ple,
+                    slot * PLE_CONV_BUFFER_LEN * 4,
+                    view.buffer(),
+                    view.offset() + slot * PLE_CONV_BUFFER_LEN * 4,
+                    PLE_CONV_BUFFER_LEN * 4,
+                ));
+            }
+        }
+        self.ctx.copy_buffers(&copies, wait)
+    }
+
     pub fn step_spec_verify(
         &mut self,
         pool: &mut BatchSlotPool,
@@ -335,6 +422,28 @@ impl BatchEngine {
         last_tokens: &[u32],
         max_depth: usize,
     ) -> Result<Vec<crate::batch_spec::BatchSpecOutcome>> {
+        self.step_spec_verify_with_ple(
+            pool,
+            spec_state,
+            slot_ids,
+            last_tokens,
+            max_depth,
+            |_, _, _| Ok(None),
+        )
+    }
+
+    pub fn step_spec_verify_with_ple<F>(
+        &mut self,
+        pool: &mut BatchSlotPool,
+        spec_state: &mut crate::batch_spec::BatchSpecState,
+        slot_ids: &[u32],
+        last_tokens: &[u32],
+        max_depth: usize,
+        mut gather_ple: F,
+    ) -> Result<Vec<crate::batch_spec::BatchSpecOutcome>>
+    where
+        F: FnMut(&[u32], &[u32], &[[i64; PLE_CONTEXT_LEN]]) -> Result<Option<Vec<f32>>>,
+    {
         let rows = slot_ids.len();
         ensure!(
             slot_ids.len() == last_tokens.len()
@@ -353,10 +462,16 @@ impl BatchEngine {
         // `max_draft == 0`: every slot advances by its greedy token and
         // `verify_greedy_batch` returns `rollback == 0` outcomes.
         if max_draft == 0 {
-            let argmax = self.step_argmax(pool, slot_ids, last_tokens, None)?;
+            let one_lens = vec![1u32; rows];
+            let hists: Vec<[i64; PLE_CONTEXT_LEN]> = slot_ids
+                .iter()
+                .map(|&s| pool.ple_histories[s as usize])
+                .collect();
+            let ple = gather_ple(&one_lens, last_tokens, &hists)?;
+            let argmax = self.step_argmax(pool, slot_ids, last_tokens, ple.as_deref())?;
             let target_rows: Vec<Vec<u32>> = argmax.into_iter().map(|t| vec![t]).collect();
             let outcomes = crate::batch_spec::verify_greedy_batch(slot_ids, &drafts, &target_rows);
-            spec_state.commit_outcomes(&outcomes);
+            spec_state.commit_outcomes_with_last(&outcomes, last_tokens);
             return Ok(outcomes);
         }
 
@@ -381,6 +496,7 @@ impl BatchEngine {
                 slot_ids,
                 last_tokens,
                 drafts,
+                gather_ple,
             );
         }
 
@@ -406,6 +522,7 @@ impl BatchEngine {
             }
         }
 
+        let one_lens = vec![1u32; rows];
         let mut target_rows: Vec<Vec<u32>> = vec![Vec::with_capacity(max_draft + 1); rows];
         for step_idx in 0..=max_draft {
             let step_tokens: Vec<u32> = (0..rows)
@@ -417,7 +534,12 @@ impl BatchEngine {
                     }
                 })
                 .collect();
-            let argmax = self.step_argmax(pool, slot_ids, &step_tokens, None)?;
+            let hists: Vec<[i64; PLE_CONTEXT_LEN]> = slot_ids
+                .iter()
+                .map(|&s| pool.ple_histories[s as usize])
+                .collect();
+            let ple = gather_ple(&one_lens, &step_tokens, &hists)?;
+            let argmax = self.step_argmax(pool, slot_ids, &step_tokens, ple.as_deref())?;
             for i in 0..rows {
                 if step_idx <= drafts[i].len() {
                     target_rows[i].push(argmax[i]);
@@ -437,7 +559,7 @@ impl BatchEngine {
             }
         }
 
-        spec_state.commit_outcomes(&outcomes);
+        spec_state.commit_outcomes_with_last(&outcomes, last_tokens);
         Ok(outcomes)
     }
 
@@ -468,21 +590,54 @@ impl BatchEngine {
         last_tokens: &[u32],
         max_depth: usize,
     ) -> Result<Vec<crate::batch_spec::BatchSpecOutcome>> {
+        self.step_spec_verify_packed_with_ple(
+            pool,
+            spec_state,
+            slot_ids,
+            last_tokens,
+            max_depth,
+            |_, _, _| Ok(None),
+        )
+    }
+
+    pub fn step_spec_verify_packed_with_ple<F>(
+        &mut self,
+        pool: &mut BatchSlotPool,
+        spec_state: &mut crate::batch_spec::BatchSpecState,
+        slot_ids: &[u32],
+        last_tokens: &[u32],
+        max_depth: usize,
+        gather_ple: F,
+    ) -> Result<Vec<crate::batch_spec::BatchSpecOutcome>>
+    where
+        F: FnMut(&[u32], &[u32], &[[i64; PLE_CONTEXT_LEN]]) -> Result<Option<Vec<f32>>>,
+    {
         let drafts = spec_state.propose_drafts(slot_ids, last_tokens, max_depth);
-        self.step_spec_verify_packed_with_drafts(pool, spec_state, slot_ids, last_tokens, drafts)
+        self.step_spec_verify_packed_with_drafts(
+            pool,
+            spec_state,
+            slot_ids,
+            last_tokens,
+            drafts,
+            gather_ple,
+        )
     }
 
     /// Shared body of [`Self::step_spec_verify_packed`] and the packed
     /// branch of [`Self::step_spec_verify`]: `drafts` are already proposed
     /// (the caller may pass pre-computed drafts to avoid a second proposal).
-    fn step_spec_verify_packed_with_drafts(
+    fn step_spec_verify_packed_with_drafts<F>(
         &mut self,
         pool: &mut BatchSlotPool,
         spec_state: &mut crate::batch_spec::BatchSpecState,
         slot_ids: &[u32],
         last_tokens: &[u32],
         drafts: Vec<Vec<u32>>,
-    ) -> Result<Vec<crate::batch_spec::BatchSpecOutcome>> {
+        mut gather_ple: F,
+    ) -> Result<Vec<crate::batch_spec::BatchSpecOutcome>>
+    where
+        F: FnMut(&[u32], &[u32], &[[i64; PLE_CONTEXT_LEN]]) -> Result<Option<Vec<f32>>>,
+    {
         let rows = slot_ids.len();
         ensure!(
             slot_ids.len() == last_tokens.len()
@@ -502,10 +657,16 @@ impl BatchEngine {
         // packed_tokens allocations. Packed mode runs no dummy tokens, so an
         // empty-draft slot advances by 1 cleanly in place with rollback == 0.
         if drafts.iter().all(|d| d.is_empty()) {
-            let argmax = self.step_argmax(pool, slot_ids, last_tokens, None)?;
+            let one_lens = vec![1u32; rows];
+            let hists: Vec<[i64; PLE_CONTEXT_LEN]> = slot_ids
+                .iter()
+                .map(|&s| pool.ple_histories[s as usize])
+                .collect();
+            let ple = gather_ple(&one_lens, last_tokens, &hists)?;
+            let argmax = self.step_argmax(pool, slot_ids, last_tokens, ple.as_deref())?;
             let target_rows: Vec<Vec<u32>> = argmax.into_iter().map(|t| vec![t]).collect();
             let outcomes = crate::batch_spec::verify_greedy_batch(slot_ids, &drafts, &target_rows);
-            spec_state.commit_outcomes(&outcomes);
+            spec_state.commit_outcomes_with_last(&outcomes, last_tokens);
             return Ok(outcomes);
         }
 
@@ -514,13 +675,11 @@ impl BatchEngine {
         // (rollback > 0) — which requires a non-empty draft — can corrupt its
         // GDN/PLE state and need an exact rollback to the pre-wave position.
         // The bulk GDN/PLE conv/rec state is snapshotted with ONE
-        // `MTLBlitCommandEncoder` (live → private backup) instead of the CPU
-        // `memcpy` of ~66 MB/slot that dominates B=4/B=8 packed waves; only
-        // the tiny scalar state (position + ple_history) is captured on CPU.
-        pool.ensure_spec_backup(&self.ctx)?;
-        let backup = pool.spec_backup.as_ref().expect("spec backup ensured");
+        // `MTLBlitCommandEncoder` (live → private backup) instead of CPU
+        // `memcpy`; only the tiny scalar state (position + ple_history) is
+        // captured on CPU.
         let mut draft_scalars: Vec<Option<(u32, [i64; PLE_CONTEXT_LEN])>> = Vec::with_capacity(rows);
-        let mut snapshot_copies: Vec<BlitCopy<'_>> = Vec::new();
+        let mut backup_slots: Vec<usize> = Vec::with_capacity(rows);
         for i in 0..rows {
             if drafts[i].is_empty() {
                 draft_scalars.push(None);
@@ -528,38 +687,12 @@ impl BatchEngine {
             }
             let slot = slot_ids[i] as usize;
             draft_scalars.push(Some((pool.positions[slot], pool.ple_histories[slot])));
-            for (idx, view) in pool.gdn_conv.iter().enumerate() {
-                snapshot_copies.push((
-                    view.buffer(),
-                    view.offset() + slot * GDN_CONV_STATE_LEN * 4,
-                    &*backup.gdn_conv[idx],
-                    slot * GDN_CONV_STATE_LEN * 4,
-                    GDN_CONV_STATE_LEN * 4,
-                ));
-            }
-            for (idx, view) in pool.gdn_rec.iter().enumerate() {
-                snapshot_copies.push((
-                    view.buffer(),
-                    view.offset() + slot * GDN_REC_STATE_LEN * 4,
-                    &*backup.gdn_rec[idx],
-                    slot * GDN_REC_STATE_LEN * 4,
-                    GDN_REC_STATE_LEN * 4,
-                ));
-            }
-            if let (Some((_, view)), Some(backup_ple)) = (pool.ple_layer.as_ref(), backup.ple_conv.as_ref()) {
-                snapshot_copies.push((
-                    view.buffer(),
-                    view.offset() + slot * PLE_CONV_BUFFER_LEN * 4,
-                    &**backup_ple,
-                    slot * PLE_CONV_BUFFER_LEN * 4,
-                    PLE_CONV_BUFFER_LEN * 4,
-                ));
-            }
+            backup_slots.push(slot);
         }
         // Commit the snapshot blit without waiting: Metal executes command
         // buffers on this queue in commit order, so the backup is complete
         // before the verify pass below touches the live buffers.
-        self.ctx.copy_buffers(&snapshot_copies, false)?;
+        self.blit_slots_to_backup(pool, &backup_slots, false)?;
 
         // Packed layout: slot `i` owns rows `[offset, offset + 1 + draft_len)`
         // — its pending `last` token followed by its draft tokens. No dummy
@@ -567,6 +700,7 @@ impl BatchEngine {
         let mut row_starts: Vec<u32> = Vec::with_capacity(rows);
         let mut row_lens: Vec<u32> = Vec::with_capacity(rows);
         let mut packed_tokens: Vec<u32> = Vec::with_capacity(total_packed_rows);
+        let mut slot_hists: Vec<[i64; PLE_CONTEXT_LEN]> = Vec::with_capacity(rows);
         let mut offset = 0usize;
         for i in 0..rows {
             let row_len = 1 + drafts[i].len();
@@ -574,12 +708,23 @@ impl BatchEngine {
             row_lens.push(row_len as u32);
             packed_tokens.push(last_tokens[i]);
             packed_tokens.extend_from_slice(&drafts[i]);
+            slot_hists.push(pool.ple_histories[slot_ids[i] as usize]);
             offset += row_len;
         }
 
+        // Gather exact per-token PLE embeddings before the packed pass mutates
+        // `pool.ple_histories`.
+        let ple = gather_ple(&row_lens, &packed_tokens, &slot_hists)?;
+
         // ONE forward pass over the 40 layers' weights for the whole wave.
-        let packed_argmax =
-            self.step_packed_argmax(pool, slot_ids, &row_starts, &row_lens, &packed_tokens, None)?;
+        let packed_argmax = self.step_packed_argmax(
+            pool,
+            slot_ids,
+            &row_starts,
+            &row_lens,
+            &packed_tokens,
+            ple.as_deref(),
+        )?;
 
         // Slice each slot's greedy argmax row: its bonus/correction token
         // (row 0) plus one verification target per drafted token.
@@ -602,51 +747,125 @@ impl BatchEngine {
         // exactly `row_len` rows in place and keep their evolved state —
         // including empty-draft slots (which carry no backup copy at all, so
         // rollback there is a no-op by construction).
-        let backup = pool.spec_backup.as_ref().expect("spec backup ensured");
-        let mut restore_copies: Vec<BlitCopy<'_>> = Vec::new();
+        let mut restore_slots: Vec<usize> = Vec::with_capacity(rows);
         let mut restore_scalars: Vec<(usize, u32, [i64; PLE_CONTEXT_LEN])> = Vec::new();
         for (i, outcome) in outcomes.iter().enumerate() {
             if outcome.rollback > 0
                 && let Some((position, ple_history)) = draft_scalars[i]
             {
                 let slot = slot_ids[i] as usize;
-                for (idx, view) in pool.gdn_conv.iter().enumerate() {
-                    restore_copies.push((
-                        &*backup.gdn_conv[idx],
-                        slot * GDN_CONV_STATE_LEN * 4,
-                        view.buffer(),
-                        view.offset() + slot * GDN_CONV_STATE_LEN * 4,
-                        GDN_CONV_STATE_LEN * 4,
-                    ));
-                }
-                for (idx, view) in pool.gdn_rec.iter().enumerate() {
-                    restore_copies.push((
-                        &*backup.gdn_rec[idx],
-                        slot * GDN_REC_STATE_LEN * 4,
-                        view.buffer(),
-                        view.offset() + slot * GDN_REC_STATE_LEN * 4,
-                        GDN_REC_STATE_LEN * 4,
-                    ));
-                }
-                if let (Some((_, view)), Some(backup_ple)) = (pool.ple_layer.as_ref(), backup.ple_conv.as_ref()) {
-                    restore_copies.push((
-                        &**backup_ple,
-                        slot * PLE_CONV_BUFFER_LEN * 4,
-                        view.buffer(),
-                        view.offset() + slot * PLE_CONV_BUFFER_LEN * 4,
-                        PLE_CONV_BUFFER_LEN * 4,
-                    ));
-                }
+                restore_slots.push(slot);
                 restore_scalars.push((slot, position, ple_history));
             }
         }
-        self.ctx.copy_buffers(&restore_copies, true)?;
+        self.blit_slots_from_backup(pool, &restore_slots, true)?;
         for (slot, position, ple_history) in restore_scalars {
             pool.restore_slot_scalars(slot, position, ple_history)?;
         }
 
-        spec_state.commit_outcomes(&outcomes);
+        spec_state.commit_outcomes_with_last(&outcomes, last_tokens);
         Ok(outcomes)
+    }
+
+    /// Replay only the slots rolled back by [`Self::step_spec_verify_with_ple`]
+    /// or [`Self::step_spec_verify_packed_with_ple`].
+    ///
+    /// - When `total_replay_rows >= 2`, packs ONLY the rolled-back slots into
+    ///   one `step_packed_argmax` pass — ZERO dummy tokens, ZERO snapshots,
+    ///   and exact per-slot lengths (no peer-truncation bug).
+    /// - When `total_replay_rows == 1`, pairs the single rolled-back slot with
+    ///   one peer slot (GPU-blit backup/restore for an active peer, or a
+    ///   scalar save/restore for an unused slot if all active peers are at
+    ///   `cap_tokens`).
+    pub fn replay_spec_slots_with_ple<F>(
+        &mut self,
+        pool: &mut BatchSlotPool,
+        slot_ids: &[u32],
+        pre_pos: &[u32],
+        last_tokens: &[u32],
+        outcomes: &[crate::batch_spec::BatchSpecOutcome],
+        mut gather_ple: F,
+    ) -> Result<usize>
+    where
+        F: FnMut(&[u32], &[u32], &[[i64; PLE_CONTEXT_LEN]]) -> Result<Option<Vec<f32>>>,
+    {
+        let mut replay_slots: Vec<u32> = Vec::new();
+        let mut replay_starts: Vec<u32> = Vec::new();
+        let mut replay_lens: Vec<u32> = Vec::new();
+        let mut replay_tokens: Vec<u32> = Vec::new();
+        let mut cursor = 0u32;
+
+        for (i, out) in outcomes.iter().enumerate() {
+            if pool.position(slot_ids[i] as usize) == pre_pos[i] {
+                let len = out.emitted.len();
+                replay_slots.push(slot_ids[i]);
+                replay_starts.push(cursor);
+                replay_lens.push(len as u32);
+                replay_tokens.push(last_tokens[i]);
+                replay_tokens.extend_from_slice(&out.emitted[..len.saturating_sub(1)]);
+                cursor += len as u32;
+            }
+        }
+
+        let total_replay_rows = cursor as usize;
+        if total_replay_rows == 0 {
+            return Ok(0);
+        }
+
+        if total_replay_rows >= MIN_BATCH_DECODE_ROWS {
+            let replay_hists: Vec<[i64; PLE_CONTEXT_LEN]> = replay_slots
+                .iter()
+                .map(|&s| pool.ple_histories[s as usize])
+                .collect();
+            let ple = gather_ple(&replay_lens, &replay_tokens, &replay_hists)?;
+            self.step_packed_argmax(
+                pool,
+                &replay_slots,
+                &replay_starts,
+                &replay_lens,
+                &replay_tokens,
+                ple.as_deref(),
+            )?;
+            return Ok(replay_slots.len());
+        }
+
+        // total_replay_rows == 1: pair the single rolled-back slot with one peer.
+        let r_slot = replay_slots[0];
+        let r_tok = replay_tokens[0];
+        let active_peer = slot_ids
+            .iter()
+            .copied()
+            .find(|&s| s != r_slot && (pool.positions[s as usize] as usize) < pool.cap_tokens);
+
+        if let Some(peer) = active_peer {
+            let peer_idx = peer as usize;
+            let peer_pos = pool.positions[peer_idx];
+            let peer_hist = pool.ple_histories[peer_idx];
+            self.blit_slots_to_backup(pool, &[peer_idx], false)?;
+            let hists = [pool.ple_histories[r_slot as usize], peer_hist];
+            let toks = [r_tok, 0u32];
+            let ple = gather_ple(&[1, 1], &toks, &hists)?;
+            self.step_argmax(pool, &[r_slot, peer], &toks, ple.as_deref())?;
+            self.blit_slots_from_backup(pool, &[peer_idx], true)?;
+            pool.restore_slot_scalars(peer_idx, peer_pos, peer_hist)?;
+            return Ok(1);
+        }
+
+        // Exact-cap edge case: borrow an unused slot from the pool (no blit needed).
+        let unused_peer = (0..pool.num_slots)
+            .find(|u| !slot_ids.contains(&(*u as u32)))
+            .ok_or_else(|| anyhow::anyhow!("replay_spec_slots_with_ple: no peer slot available"))?;
+        let u_pos = pool.positions[unused_peer];
+        let u_hist = pool.ple_histories[unused_peer];
+        pool.positions[unused_peer] = 0;
+        let hists = [pool.ple_histories[r_slot as usize], u_hist];
+        let toks = [r_tok, 0u32];
+        let ple = gather_ple(&[1, 1], &toks, &hists)?;
+        let step_res = self.step_argmax(pool, &[r_slot, unused_peer as u32], &toks, ple.as_deref());
+        pool.positions[unused_peer] = u_pos;
+        pool.ple_histories[unused_peer] = u_hist;
+        step_res?;
+        Ok(1)
     }
 
     /// Run one full 40-layer batched decode step for `rows ∈ {2, 3, 4}` active slots,

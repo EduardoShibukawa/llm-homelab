@@ -81,6 +81,10 @@ pub trait LmEngine: Send {
     /// Reset per-slot speculative lookup state when a new request is admitted
     /// into `slot`. Default is a no-op.
     fn batch_reset_spec_slot(&mut self, _slot: usize, _prompt_tokens: &[u32]) {}
+    /// Format and reset accumulated batch speculative stats for logging at wave end.
+    fn batch_spec_stats_summary(&mut self) -> Option<String> {
+        None
+    }
 }
 
 impl LmEngine for crate::model40::Qwen4Model {

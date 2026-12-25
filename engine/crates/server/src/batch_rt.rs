@@ -320,6 +320,17 @@ pub(crate) fn batch_coalesce_ms() -> u64 {
     parse_batch_coalesce_ms(std::env::var("LLMH_BATCH_COALESCE_MS").ok().as_deref())
 }
 
+pub(crate) fn parse_batch_spec_depth(raw: Option<&str>) -> usize {
+    match raw.map(str::trim) {
+        Some(s) if !s.is_empty() => s.parse::<usize>().map(|n| n.clamp(1, 4)).unwrap_or(2),
+        _ => 2,
+    }
+}
+
+pub(crate) fn batch_spec_depth() -> usize {
+    parse_batch_spec_depth(std::env::var("LLMH_BATCH_SPEC_DEPTH").ok().as_deref())
+}
+
 /// Effective concurrency cap for a batch wave. Reads `LLMH_MAX_BATCH_SLOTS`
 /// (default `MAX_BATCH_SLOTS`, clamped to [1, `MAX_BATCH_SLOTS`]). Lowering it
 /// limits effective admission concurrency for large prompts (0-tok waves /
@@ -1213,7 +1224,7 @@ pub(crate) fn run_batch_wave(
         let step_t0 = Instant::now();
         let next_waves: Result<Vec<Vec<u32>>> =
             if all_greedy && gpu::batch_spec::batch_spec_packed_enabled() {
-                engine.batch_step_spec_verify(&slot_ids, &token_ids, 2)
+                engine.batch_step_spec_verify(&slot_ids, &token_ids, batch_spec_depth())
             } else if all_greedy {
                 engine
                     .batch_step_argmax(&slot_ids, &token_ids)
@@ -1343,6 +1354,11 @@ pub(crate) fn run_batch_wave(
     }
 
     let wall_ms = wave_started.elapsed().as_secs_f64() * 1000.0;
+    if gpu::batch_spec::batch_spec_packed_enabled()
+        && let Some(summary) = engine.batch_spec_stats_summary()
+    {
+        eprintln!("batch_spec_prof: {summary}");
+    }
     eprintln!(
         "batch_rt: wave_done steps={total_batch_steps} batch_toks={total_batch_toks} wall_ms={wall_ms:.1} prefill_ms={prefill_ms_total:.1} admitted={admitted_count} active_end={} pending_end={} legacy_jobs={legacy_jobs} legacy_toks={legacy_toks} drain_steps={drain_steps} drain_toks={drain_toks}",
         active.len(),

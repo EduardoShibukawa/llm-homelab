@@ -558,6 +558,9 @@ impl LmEngine for ThinkingSpecCore {
     fn batch_reset_spec_slot(&mut self, slot: usize, prompt_tokens: &[u32]) {
         self.inner.batch_reset_spec_slot(slot, prompt_tokens);
     }
+    fn batch_spec_stats_summary(&mut self) -> Option<String> {
+        self.inner.batch_spec_stats_summary()
+    }
 }
 
 impl SpecLmEngine for ThinkingSpecCore {
@@ -601,6 +604,9 @@ impl SpecLmEngine for ThinkingSpecCore {
     }
     fn spec_batch_reset_spec_slot(&mut self, slot: usize, prompt_tokens: &[u32]) {
         self.inner.spec_batch_reset_spec_slot(slot, prompt_tokens)
+    }
+    fn spec_batch_spec_stats_summary(&mut self) -> Option<String> {
+        self.inner.spec_batch_spec_stats_summary()
     }
     fn spec_reset_stats(&mut self) {
         self.inner.spec_reset_stats();
@@ -909,6 +915,17 @@ impl LmEngine for ThinkingEngine {
                     engine.spec_batch_reset_spec_slot(s, prompt_tokens)
                 }
             }
+        }
+    }
+
+    fn batch_spec_stats_summary(&mut self) -> Option<String> {
+        match &mut self.backend {
+            ThinkingBackend::Plain { inner, .. } => inner.batch_spec_stats_summary(),
+            ThinkingBackend::Spec { slot, .. } => slot
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .as_mut()
+                .and_then(|engine| engine.spec_batch_spec_stats_summary()),
         }
     }
 

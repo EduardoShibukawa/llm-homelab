@@ -51,6 +51,45 @@ impl MetalEngine {
         }
         Ok(Some(out))
     }
+
+    /// Gather per-token PLE n-gram embeddings for a packed multi-token step
+    /// (`row_lens[s]` consecutive tokens belonging to slot `s`).
+    pub fn gather_ple_for_packed(
+        &self,
+        row_lens: &[u32],
+        packed_tokens: &[u32],
+        slot_histories: &[[i64; model::ple::PLE_CONTEXT_LEN]],
+    ) -> Result<Option<Vec<f32>>> {
+        let Some(ple_blk) = self.layers.iter().find_map(|l| l.ple.as_ref()) else {
+            return Ok(None);
+        };
+        anyhow::ensure!(
+            row_lens.len() == slot_histories.len(),
+            "gather_ple_for_packed: row_lens {} vs slot_histories {} must match",
+            row_lens.len(),
+            slot_histories.len()
+        );
+        let mut out = Vec::with_capacity(packed_tokens.len() * model::ple::PLE_EMBED_DIM);
+        let mut offset = 0usize;
+        for (&len, &hist) in row_lens.iter().zip(slot_histories.iter()) {
+            let len = len as usize;
+            let end = offset + len;
+            anyhow::ensure!(
+                end <= packed_tokens.len(),
+                "gather_ple_for_packed: slice {offset}..{end} out of bounds for {}",
+                packed_tokens.len()
+            );
+            let emb = ple_blk.embedding_with_history(&packed_tokens[offset..end], hist)?;
+            out.extend_from_slice(&emb.values);
+            offset = end;
+        }
+        anyhow::ensure!(
+            offset == packed_tokens.len(),
+            "gather_ple_for_packed: offset {offset} != packed_tokens len {}",
+            packed_tokens.len()
+        );
+        Ok(Some(out))
+    }
 }
 
 impl LmEngine for MetalEngine {
@@ -275,71 +314,94 @@ impl LmEngine for MetalEngine {
             .collect();
 
         let result: Result<Vec<Vec<u32>>> = (|| {
+            let ple_blk = self.layers.iter().find_map(|l| l.ple.as_ref());
+            let gather_ple = |row_lens: &[u32],
+                              packed_tokens: &[u32],
+                              slot_histories: &[[i64; model::ple::PLE_CONTEXT_LEN]]|
+             -> Result<Option<Vec<f32>>> {
+                let Some(ple_blk) = ple_blk else {
+                    return Ok(None);
+                };
+                anyhow::ensure!(
+                    row_lens.len() == slot_histories.len(),
+                    "gather_ple_for_packed: row_lens {} vs slot_histories {} must match",
+                    row_lens.len(),
+                    slot_histories.len()
+                );
+                let mut out = Vec::with_capacity(packed_tokens.len() * model::ple::PLE_EMBED_DIM);
+                let mut offset = 0usize;
+                for (&len, &hist) in row_lens.iter().zip(slot_histories.iter()) {
+                    let len = len as usize;
+                    let end = offset + len;
+                    anyhow::ensure!(
+                        end <= packed_tokens.len(),
+                        "gather_ple_for_packed: slice {offset}..{end} out of bounds for {}",
+                        packed_tokens.len()
+                    );
+                    let emb = ple_blk.embedding_with_history(&packed_tokens[offset..end], hist)?;
+                    out.extend_from_slice(&emb.values);
+                    offset = end;
+                }
+                anyhow::ensure!(
+                    offset == packed_tokens.len(),
+                    "gather_ple_for_packed: offset {offset} != packed_tokens len {}",
+                    packed_tokens.len()
+                );
+                Ok(Some(out))
+            };
+
             let spec_state = self
                 .batch_spec_state
                 .as_mut()
                 .expect("batch_spec_state initialized above");
-            let outcomes =
-                be.step_spec_verify(&mut pool, spec_state, slot_ids, last_tokens, max_depth)?;
+            let outcomes = be.step_spec_verify_with_ple(
+                &mut pool,
+                spec_state,
+                slot_ids,
+                last_tokens,
+                max_depth,
+                gather_ple,
+            )?;
 
-            // A slot the engine rolled back sits at its exact pre-wave
-            // position: replay must re-consume the pre-wave pending token
-            // (`last_tokens[i]`) plus every emitted token except the final
-            // one. Slots with `rollback == 0` advanced in place and need no
-            // replay.
-            let mut need_replay: Vec<Option<Vec<u32>>> = Vec::with_capacity(slot_ids.len());
-            for (i, out) in outcomes.iter().enumerate() {
-                if pool.position(slot_ids[i] as usize) == pre_pos[i] {
-                    let mut queue = Vec::with_capacity(out.emitted.len());
-                    queue.push(last_tokens[i]);
-                    queue.extend_from_slice(&out.emitted[..out.emitted.len() - 1]);
-                    need_replay.push(Some(queue));
-                } else {
-                    need_replay.push(None);
-                }
-            }
-
-            if let Some(max_replay) = need_replay
-                .iter()
-                .filter_map(|q| q.as_ref())
-                .map(|q| q.len())
-                .max()
-            {
-                // Peers whose replay queue is shorter than `max_replay`
-                // receive dummy feeds in the tail rounds: snapshot them so
-                // those dummies never corrupt their evolved state.
-                let rows = slot_ids.len();
-                let mut saves: Vec<Option<crate::batch_engine::SlotStateSnapshot>> =
-                    Vec::with_capacity(rows);
-                for i in 0..rows {
-                    let qlen = need_replay[i].as_ref().map_or(0, |q| q.len());
-                    saves.push(if qlen < max_replay {
-                        Some(pool.snapshot_slot_state(slot_ids[i] as usize)?)
-                    } else {
-                        None
-                    });
-                }
-                for r in 0..max_replay {
-                    let feed: Vec<u32> = (0..rows)
-                        .map(|i| {
-                            need_replay[i]
-                                .as_ref()
-                                .and_then(|q| q.get(r).copied())
-                                .unwrap_or(0)
-                        })
-                        .collect();
-                    be.step_argmax(&mut pool, slot_ids, &feed, None)?;
-                }
-                for snap in saves.iter().flatten() {
-                    pool.restore_slot_state(snap)?;
-                }
-            }
+            // Replay only rolled-back slots using packed multi-token replay
+            // (zero dummy tokens / snapshots when >= 2 replay rows, GPU-blit
+            // backup/restore of 1 peer when exactly 1 replay row) with real
+            // PLE embeddings.
+            let _ = be.replay_spec_slots_with_ple(
+                &mut pool,
+                slot_ids,
+                &pre_pos,
+                last_tokens,
+                &outcomes,
+                gather_ple,
+            )?;
 
             Ok(outcomes.into_iter().map(|o| o.emitted).collect())
         })();
 
         self.batch_rt = Some((be, pool));
         result
+    }
+
+    fn batch_spec_stats_summary(&mut self) -> Option<String> {
+        let spec_state = self.batch_spec_state.as_mut()?;
+        let st = spec_state.stats().clone();
+        if st.steps == 0 {
+            return None;
+        }
+        let tok_per_step = st.emitted as f64 / st.steps as f64;
+        let summary = format!(
+            "steps={} emitted={} drafted={} accepted={} accept_rate={:.3} tok_per_step={:.3} rollbacks={}",
+            st.steps,
+            st.emitted,
+            st.drafted,
+            st.accepted,
+            st.accept_rate(),
+            tok_per_step,
+            st.rollbacks,
+        );
+        spec_state.reset_stats();
+        Some(summary)
     }
 
     fn restore_prefix_snapshot(&mut self, snap: &dyn std::any::Any) -> Result<()> {

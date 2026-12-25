@@ -30,7 +30,7 @@ fn batch_engine_parity_and_throughput() {
     assert!(pack_dir.exists(), "pack dir not found: {}", pack_dir.display());
 
     let mut engine = MetalEngine::open(&pack_dir).expect("MetalEngine::open");
-    let (mut batch, mut pool) = engine.open_batch_engine(4, 512).expect("open_batch_engine");
+    let (mut batch, mut pool) = engine.open_batch_engine(4, 2048).expect("open_batch_engine");
     println!(
         "BatchSlotPool: slots={} cap={} mem={:.1} MB (gdn={} qsa={})",
         pool.num_slots,
@@ -271,7 +271,7 @@ fn batch_engine_spec_verify_smoke() {
     assert!(pack_dir.exists(), "pack dir not found: {}", pack_dir.display());
 
     let mut engine = MetalEngine::open(&pack_dir).expect("MetalEngine::open");
-    let (mut batch, mut pool) = engine.open_batch_engine(4, 512).expect("open_batch_engine");
+    let (mut batch, mut pool) = engine.open_batch_engine(4, 2048).expect("open_batch_engine");
 
     // 4 short prompts. Slot 0 carries an exact repeated >=6-token pattern:
     // "\n" + " the"x8 + "." + " the"x8 again (279 = " the", 13 = ".",
@@ -486,7 +486,7 @@ fn batch_engine_packed_spec_verify_e2e() {
     assert!(pack_dir.exists(), "pack dir not found: {}", pack_dir.display());
 
     let mut engine = MetalEngine::open(&pack_dir).expect("MetalEngine::open");
-    let (mut batch, mut pool) = engine.open_batch_engine(4, 512).expect("open_batch_engine");
+    let (mut batch, mut pool) = engine.open_batch_engine(4, 2048).expect("open_batch_engine");
 
     // Same prompts as `batch_engine_spec_verify_smoke`: slot 0 carries an
     // exact repeated >=6-token pattern that makes the SuffixAutomaton draft;
@@ -512,9 +512,8 @@ fn batch_engine_packed_spec_verify_e2e() {
         first_toks.push(argmax(&logits));
     }
 
-    // 2. Baseline AR loop on BatchEngine: 12 steps of step_argmax with
-    //    ple_embeds = None, matching what step_spec_verify_packed feeds
-    //    internally.
+    // 2. Baseline AR loop on BatchEngine: 12 steps of step_argmax with REAL PLE
+    //    embeddings, matching what MetalEngine::batch_step_spec_verify feeds.
     for i in 0..4 {
         pool.import_snapshot(i, &snapshots[i]).expect("import_snapshot");
     }
@@ -522,8 +521,12 @@ fn batch_engine_packed_spec_verify_e2e() {
     let mut ref_seqs: Vec<Vec<u32>> = vec![Vec::new(); 4];
     let t_base = Instant::now();
     for _ in 0..target_len {
+        let hists: Vec<_> = (0..4).map(|i| pool.ple_histories[i]).collect();
+        let ple = engine
+            .gather_ple_for_batch(&cur_toks, &hists)
+            .expect("gather_ple_for_batch");
         let nexts = batch
-            .step_argmax(&mut pool, &slots, &cur_toks, None)
+            .step_argmax(&mut pool, &slots, &cur_toks, ple.as_deref())
             .expect("baseline step_argmax");
         for i in 0..4 {
             ref_seqs[i].push(nexts[i]);
@@ -537,9 +540,8 @@ fn batch_engine_packed_spec_verify_e2e() {
         base_toks as f64 / (baseline_ms / 1000.0)
     );
 
-    // 3. Packed speculative verify + replay loop via the public helper (no env
-    //    mutation): step_spec_verify_packed replaces the serial 1 + max_draft
-    //    passes with ONE step_packed_argmax forward pass per wave.
+    // 3. Packed speculative verify + replay loop with REAL PLE embeddings and
+    //    the production `replay_spec_slots_with_ple` path.
     for i in 0..4 {
         pool.import_snapshot(i, &snapshots[i]).expect("reimport");
     }
@@ -551,79 +553,58 @@ fn batch_engine_packed_spec_verify_e2e() {
     let mut got_seqs: Vec<Vec<u32>> = vec![Vec::new(); 4];
     let t0 = Instant::now();
     let mut waves = 0usize;
+    let gather_ple = |row_lens: &[u32],
+                      packed_tokens: &[u32],
+                      slot_histories: &[[i64; model::ple::PLE_CONTEXT_LEN]]| {
+        engine.gather_ple_for_packed(row_lens, packed_tokens, slot_histories)
+    };
     // Cap iterations to guard against an infinite loop; every wave emits at
     // least the bonus token per slot, so 12 tokens always fit well under 24.
     while got_seqs.iter().any(|s| s.len() < target_len) && waves < 24 {
         waves += 1;
         let pre_pos: Vec<u32> = (0..4).map(|i| pool.position(i)).collect();
         let outcomes = batch
-            .step_spec_verify_packed(&mut pool, &mut spec, &slots, &cur_toks, 2)
-            .expect("step_spec_verify_packed");
+            .step_spec_verify_packed_with_ple(
+                &mut pool,
+                &mut spec,
+                &slots,
+                &cur_toks,
+                2,
+                gather_ple,
+            )
+            .expect("step_spec_verify_packed_with_ple");
 
-        let mut need_replay: Vec<Option<Vec<u32>>> = Vec::with_capacity(4);
+        let replayed = batch
+            .replay_spec_slots_with_ple(
+                &mut pool,
+                &slots,
+                &pre_pos,
+                &cur_toks,
+                &outcomes,
+                gather_ple,
+            )
+            .expect("replay_spec_slots_with_ple");
+
         for (i, out) in outcomes.iter().enumerate() {
             got_seqs[i].extend_from_slice(&out.emitted);
             let last = *out.emitted.last().expect("emitted must not be empty");
-            if pool.position(i) == pre_pos[i] {
-                // The engine restored this slot (rollback > 0): replay must
-                // re-consume the pre-wave pending token (`cur_toks[i]`)
-                // plus every emitted token except the final one.
-                let mut queue = Vec::with_capacity(out.emitted.len());
-                queue.push(cur_toks[i]);
-                queue.extend_from_slice(&out.emitted[..out.emitted.len() - 1]);
-                need_replay.push(Some(queue));
-            } else {
-                // Advanced in place: packed mode ran no dummy tokens, so an
-                // in-place slot must have zero rollback.
-                assert_eq!(out.rollback, 0, "slot {i} advanced in place but reported a rollback");
-                need_replay.push(None);
-            }
+            let expected_pos = pre_pos[i] + out.emitted.len() as u32;
+            let got_pos = pool.position(i);
+            assert!(
+                got_pos == expected_pos
+                    || (out.rollback == 0 && got_pos == pre_pos[i] + 1 + out.drafted as u32),
+                "slot {i} position mismatch after verify+replay: got={got_pos} pre={} emitted={} drafted={} rollback={}",
+                pre_pos[i],
+                out.emitted.len(),
+                out.drafted,
+                out.rollback
+            );
             cur_toks[i] = last;
         }
 
-        if need_replay.iter().any(|q| q.is_some()) {
-            let max_replay = need_replay
-                .iter()
-                .filter_map(|q| q.as_ref())
-                .map(|q| q.len())
-                .max()
-                .unwrap();
-            // Slots whose replay queue is shorter than max_replay receive
-            // dummy feeds in the tail rounds; snapshot them so those dummies
-            // never corrupt their state.
-            let mut saves = Vec::with_capacity(4);
-            for i in 0..4 {
-                let qlen = need_replay[i].as_ref().map_or(0, |q| q.len());
-                saves.push(if qlen < max_replay {
-                    Some(pool.snapshot_slot_state(i).expect("pre-replay snapshot"))
-                } else {
-                    None
-                });
-            }
-            for r in 0..max_replay {
-                let feed: Vec<u32> = (0..4)
-                    .map(|i| {
-                        need_replay[i]
-                            .as_ref()
-                            .and_then(|q| q.get(r).copied())
-                            .unwrap_or(0)
-                    })
-                    .collect();
-                batch
-                    .step_argmax(&mut pool, &slots, &feed, None)
-                    .expect("replay step_argmax");
-            }
-            for snap in saves.iter() {
-                if let Some(snap) = snap {
-                    pool.restore_slot_state(snap).expect("restore slot after replay");
-                }
-            }
-        }
-
         println!(
-            "  packed wave {waves}: emitted={} replays={} drafted={} accepted={} rollbacks={}",
+            "  packed wave {waves}: emitted={} replays={replayed} drafted={} accepted={} rollbacks={}",
             outcomes.iter().map(|o| o.emitted.len()).sum::<usize>(),
-            need_replay.iter().filter(|q| q.is_some()).count(),
             outcomes.iter().map(|o| o.drafted).sum::<usize>(),
             outcomes.iter().map(|o| o.accepted).sum::<usize>(),
             outcomes.iter().map(|o| o.rollback).sum::<usize>(),
@@ -697,7 +678,7 @@ fn batch_engine_packed_verify_smoke() {
     assert!(pack_dir.exists(), "pack dir not found: {}", pack_dir.display());
 
     let mut engine = MetalEngine::open(&pack_dir).expect("MetalEngine::open");
-    let (mut batch, mut pool) = engine.open_batch_engine(4, 512).expect("open_batch_engine");
+    let (mut batch, mut pool) = engine.open_batch_engine(4, 2048).expect("open_batch_engine");
 
     // Same 4 distinct short prompts as the parity test above.
     let prompts: [&[u32]; 4] = [
