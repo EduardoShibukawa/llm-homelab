@@ -390,3 +390,20 @@ Limitações conhecidas:
   - Prompt ~2400 tok (QSA):
     - TQ4: prefill `18.1 → 38.9 tok/s` (**2.15×**), decode `4.3 → 20.6 tok/s` (**4.8×**), 16/16 idêntico.
     - FP32: prefill `18.1 → 37.7 tok/s`, decode `4.2 → 18.6 tok/s`, 16/16 idêntico.
+
+## Iteração 20 — KV dinâmico >= 262144 e pool lazy de 64 slots (Phases 2 & 3)
+
+- `G.owned` migrado para `unordered_set` com `own_alloc`/`own_free` e
+  `MetalOps::copy_buffer` (memcpy zero-copy em unified memory).
+- Removidos tectos de `65536` em `pctx` e `4` em `pool_slots` (suporta até
+  `max_position_embeddings` e 64 slots).
+- `ensure_kv_cap`, `ensure_mtp_kv_cap` e `ensure_slot_state`: buffers KV/QSA/GDN/PLE
+  alocados sob demanda (`4096` inicial, duplica até `ctx_size`); `init_kv_mib=0.0`
+  no arranque mesmo com `ctx=262144` e `pool_slots=64`.
+- `slot_reset` liberta KV `>16384` e `release_idle_slots` liberta tudo em idle.
+- Auto-activa `tq4-h32` quando `ctx_size > 65536` sem override explícito.
+- `server.cpp`: micro-batches de decode até 8, hidratação de longest-prefix no
+  SSD cache e `kv_quant` no `/health`.
+- Verificação: 0 warnings, `--self-test: OK`, golden em `ctx=262144` (`43.0 tok/s`),
+  `serve --ctx-size 262144 --max-concurrent 64 --kv-quant tq4` responde 8/8 pedidos
+  concorrentes com HTTP 200 em 0.71–3.33 s.

@@ -51,11 +51,12 @@ class Qwen4Engine {
   bool spec_prefill(const std::vector<uint32_t>& prompt);
   std::vector<uint32_t> spec_step(int depth);
   void set_spec_depth(int depth);
-  // Continuous batch pool (GPU path): up to 4 independent sequence slots.
+  // Continuous batch pool (GPU path): up to 64 independent lazy sequence slots.
   void set_pool_slots(int slots);
   int batch_slots() const;
   int slot_context() const;
   void slot_reset(int slot);
+  void release_idle_slots();
   std::vector<float> slot_prefill(int slot, const std::vector<uint32_t>& tokens);
   std::vector<std::vector<float>> slot_step(const std::vector<int>& slots,
                                             const std::vector<uint32_t>& tokens);

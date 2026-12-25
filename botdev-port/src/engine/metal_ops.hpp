@@ -42,6 +42,7 @@ class MetalOps {
   void free_buffer(void* buf);
   void write_buffer(void* buf, const void* src, size_t offset_bytes, size_t bytes);
   void read_buffer(void* buf, void* dst, size_t offset_bytes, size_t bytes);
+  void copy_buffer(void* dst, const void* src, size_t bytes);
 
   // Batched encoding: one command buffer per token/turn.
   bool begin();

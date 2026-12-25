@@ -8,6 +8,7 @@
 #include <fstream>
 #include <map>
 #include <numeric>
+#include <unordered_set>
 
 #include "engine/metal_ops.hpp"
 #include "engine/quant.hpp"
@@ -146,6 +147,8 @@ struct GpuBatchSlot {
 // (KV cache of the full-attention layers, GDN conv/ssm and PLE state).
 struct GpuStateSet {
   int ctx = 0;
+  int kv_cap = 0;
+  bool state_alloc = false;
   std::vector<GpuLayerState> layers;
   std::vector<int64_t> ple_prev1, ple_prev2;
 };
@@ -153,7 +156,9 @@ struct GpuStateSet {
 struct GpuState {
   bool ready = false;
   int ctx = 0;
-  std::vector<void*> owned;
+  int main_kv_cap = 0;
+  int mtp_kv_cap = 0;
+  std::unordered_set<void*> owned;
   std::vector<GpuLayerState> layers;
   std::vector<GpuBatchSlot> slots;
   std::vector<GpuStateSet> pool;
@@ -246,10 +251,12 @@ struct Qwen4Engine::Impl {
   }
   std::string kv_quant_val() const { return kv_quant; }
   bool use_tq4() const {
-    const std::string m = !kv_quant.empty()
-                              ? kv_quant
-                              : (std::getenv("BOTDEV_KV_QUANT") ? std::getenv("BOTDEV_KV_QUANT") : "");
-    return m == "tq4" || m == "TQ4" || m == "tq4-h32" || m == "TQ4-H32";
+    const char* env = std::getenv("BOTDEV_KV_QUANT");
+    const std::string m = !kv_quant.empty() ? kv_quant : (env ? env : "");
+    if (m == "tq4" || m == "TQ4" || m == "tq4-h32" || m == "TQ4-H32") return true;
+    if (m == "f32" || m == "fp32" || m == "bf16" || m == "f16" || m == "off" || m == "0")
+      return false;
+    return ctx_size > 65536;
   }
   size_t kv_token_bytes() const {
     return use_tq4() ? static_cast<size_t>(kv_dim / 32) * 20
@@ -257,10 +264,199 @@ struct Qwen4Engine::Impl {
   }
 
   void set_pool_slots(int n) {
-    n = n < 1 ? 1 : (n > 4 ? 4 : n);
+    n = n < 1 ? 1 : (n > 64 ? 64 : n);
     if (n == pool_slots) return;
     pool_slots = n;
     if (gs.ready) free_gpu();
+  }
+
+  void* own_alloc(size_t bytes) {
+    if (!metal) return nullptr;
+    void* b = metal->new_buffer(bytes);
+    if (b) gs.owned.insert(b);
+    return b;
+  }
+  void* own_allocf(size_t floats) { return own_alloc(floats * sizeof(float)); }
+  void own_free(void*& p) {
+    if (p && metal) {
+      metal->free_buffer(p);
+      gs.owned.erase(p);
+    }
+    p = nullptr;
+  }
+
+  bool ensure_attn_scratch(int needed_tokens) {
+    if (!no_qsa || needed_tokens <= gs.attn_scratch_stride) return true;
+    int ns = gs.attn_scratch_stride > 0 ? gs.attn_scratch_stride : (idx_budget + 16);
+    while (ns < needed_tokens) ns *= 2;
+    void* nb = own_allocf(static_cast<size_t>(n_heads) * ns);
+    if (!nb) return false;
+    own_free(gs.attn_scratch);
+    gs.attn_scratch = nb;
+    gs.attn_scratch_stride = ns;
+    return true;
+  }
+
+  bool ensure_kv_cap(std::vector<GpuLayerState>& lyr, int* cur_cap, int needed_tokens,
+                     int max_ctx) {
+    if (needed_tokens <= *cur_cap) return true;
+    if (needed_tokens > max_ctx) return false;
+    int new_cap = (*cur_cap > 0) ? *cur_cap : std::min(max_ctx, 4096);
+    while (new_cap < needed_tokens) {
+      const int doubled = (new_cap > max_ctx / 2) ? max_ctx : (new_cap * 2);
+      new_cap = doubled;
+    }
+    const size_t kv_tok_bytes = kv_token_bytes();
+    const int old_cap = *cur_cap;
+    const size_t old_kv_bytes = static_cast<size_t>(old_cap) * kv_tok_bytes;
+    const size_t new_kv_bytes = static_cast<size_t>(new_cap) * kv_tok_bytes;
+    const size_t old_blk_bytes = static_cast<size_t>(old_cap / idx_ratio + 2) * idx_hd * sizeof(float);
+    const size_t new_blk_bytes = static_cast<size_t>(new_cap / idx_ratio + 2) * idx_hd * sizeof(float);
+    for (size_t li = 0; li < layers.size(); ++li) {
+      Layer& L = layers[li];
+      if (L.linear) continue;
+      GpuLayerState& S = lyr[li];
+      void* nk = own_alloc(new_kv_bytes);
+      void* nv_b = own_alloc(new_kv_bytes);
+      if (!nk || !nv_b) {
+        if (nk) own_free(nk);
+        if (nv_b) own_free(nv_b);
+        return false;
+      }
+      if (old_cap > 0 && S.kcache) metal->copy_buffer(nk, S.kcache, old_kv_bytes);
+      if (old_cap > 0 && S.vcache) metal->copy_buffer(nv_b, S.vcache, old_kv_bytes);
+      own_free(S.kcache);
+      own_free(S.vcache);
+      S.kcache = nk;
+      S.vcache = nv_b;
+      if (L.attn.has_indexer) {
+        if (!S.idx_ring) {
+          S.idx_ring = own_allocf(static_cast<size_t>(4) * idx_hd);
+          if (!S.idx_ring) return false;
+        }
+        void* nb = own_alloc(new_blk_bytes);
+        if (!nb) return false;
+        if (old_cap > 0 && S.idx_blocks) metal->copy_buffer(nb, S.idx_blocks, old_blk_bytes);
+        own_free(S.idx_blocks);
+        S.idx_blocks = nb;
+      }
+    }
+    *cur_cap = new_cap;
+    return true;
+  }
+
+  bool ensure_mtp_kv_cap(int needed_tokens) {
+    if (!has_mtp) return false;
+    if (needed_tokens <= gs.mtp_kv_cap) return true;
+    if (needed_tokens > gs.ctx) return false;
+    int new_cap = (gs.mtp_kv_cap > 0) ? gs.mtp_kv_cap : std::min(gs.ctx, 4096);
+    while (new_cap < needed_tokens) {
+      new_cap = (new_cap > gs.ctx / 2) ? gs.ctx : (new_cap * 2);
+    }
+    const size_t kv_tok_bytes = kv_token_bytes();
+    const int old_cap = gs.mtp_kv_cap;
+    void* nk = own_alloc(static_cast<size_t>(new_cap) * kv_tok_bytes);
+    void* nv_b = own_alloc(static_cast<size_t>(new_cap) * kv_tok_bytes);
+    if (!nk || !nv_b) {
+      if (nk) own_free(nk);
+      if (nv_b) own_free(nv_b);
+      return false;
+    }
+    if (old_cap > 0 && gs.mtp_kcache)
+      metal->copy_buffer(nk, gs.mtp_kcache, static_cast<size_t>(old_cap) * kv_tok_bytes);
+    if (old_cap > 0 && gs.mtp_vcache)
+      metal->copy_buffer(nv_b, gs.mtp_vcache, static_cast<size_t>(old_cap) * kv_tok_bytes);
+    own_free(gs.mtp_kcache);
+    own_free(gs.mtp_vcache);
+    gs.mtp_kcache = nk;
+    gs.mtp_vcache = nv_b;
+    if (mtp.attn.has_indexer) {
+      if (!gs.mtp_idx_ring) {
+        gs.mtp_idx_ring = own_allocf(static_cast<size_t>(4) * idx_hd);
+        if (!gs.mtp_idx_ring) return false;
+      }
+      const size_t old_blk = static_cast<size_t>(old_cap / idx_ratio + 2) * idx_hd * sizeof(float);
+      const size_t new_blk = static_cast<size_t>(new_cap / idx_ratio + 2) * idx_hd * sizeof(float);
+      void* nb = own_alloc(new_blk);
+      if (!nb) return false;
+      if (old_cap > 0 && gs.mtp_idx_blocks) metal->copy_buffer(nb, gs.mtp_idx_blocks, old_blk);
+      own_free(gs.mtp_idx_blocks);
+      gs.mtp_idx_blocks = nb;
+    }
+    gs.mtp_kv_cap = new_cap;
+    return true;
+  }
+
+  bool ensure_slot_state(int s) {
+    if (s < 0 || s >= static_cast<int>(gs.pool.size())) return false;
+    GpuStateSet& ps = gs.pool[s];
+    if (ps.state_alloc) return true;
+    for (size_t li = 0; li < layers.size(); ++li) {
+      Layer& L = layers[li];
+      GpuLayerState& S = ps.layers[li];
+      if (L.linear) {
+        S.conv_state = own_allocf(static_cast<size_t>(3) * conv_dim);
+        S.ssm = own_allocf(static_cast<size_t>(nv) * dv * dk);
+        if (!S.conv_state || !S.ssm) return false;
+      }
+      if (L.has_ple) {
+        const int slen = static_cast<int>((cfg.ple_conv_kernel_size - 1) * cfg.ngram_size);
+        S.ple_state = own_allocf(static_cast<size_t>(slen) * hc_dim);
+        if (!S.ple_state) return false;
+      }
+    }
+    ps.state_alloc = true;
+    return true;
+  }
+
+  void release_slot_kv(int s, bool release_all) {
+    if (s < 0 || s >= static_cast<int>(gs.pool.size())) return;
+    GpuStateSet& ps = gs.pool[s];
+    for (size_t li = 0; li < layers.size(); ++li) {
+      Layer& L = layers[li];
+      GpuLayerState& S = ps.layers[li];
+      if (!L.linear) {
+        own_free(S.kcache);
+        own_free(S.vcache);
+        if (L.attn.has_indexer) {
+          own_free(S.idx_ring);
+          own_free(S.idx_blocks);
+        }
+      }
+      if (release_all) {
+        if (L.linear) {
+          own_free(S.conv_state);
+          own_free(S.ssm);
+        }
+        if (L.has_ple) own_free(S.ple_state);
+      }
+    }
+    ps.kv_cap = 0;
+    if (release_all) ps.state_alloc = false;
+  }
+
+  void release_idle_slots() {
+    if (!gs.ready || !metal) return;
+    for (int s = 0; s < static_cast<int>(gs.pool.size()); ++s) {
+      release_slot_kv(s, true);
+      if (s < static_cast<int>(slot_pos.size())) slot_pos[s] = 0;
+    }
+    for (size_t li = 0; li < layers.size(); ++li) {
+      if (!layers[li].linear) {
+        own_free(gs.layers[li].kcache);
+        own_free(gs.layers[li].vcache);
+        if (layers[li].attn.has_indexer) {
+          own_free(gs.layers[li].idx_ring);
+          own_free(gs.layers[li].idx_blocks);
+        }
+      }
+    }
+    gs.main_kv_cap = 0;
+    own_free(gs.mtp_kcache);
+    own_free(gs.mtp_vcache);
+    own_free(gs.mtp_idx_ring);
+    own_free(gs.mtp_idx_blocks);
+    gs.mtp_kv_cap = 0;
   }
 
   void set_ctx(int n) {
@@ -287,15 +483,16 @@ struct Qwen4Engine::Impl {
     GpuState& G = gs;
     G.ctx = ctx_size > 0 ? ctx_size : 4096;
     const bool tq4 = use_tq4();
+    if (tq4 && kv_quant.empty() && !std::getenv("BOTDEV_KV_QUANT")) {
+      std::fprintf(stderr, "[botdev-port] auto-enabling tq4-h32 for ctx=%d\n", G.ctx);
+    }
     if (tq4 && (head_dim <= 0 || (head_dim % 32) != 0 || head_dim > 256)) {
       err = "tq4 requires head_dim to be a multiple of 32 and <= 256";
       return false;
     }
-    const size_t kv_tok_bytes = kv_token_bytes();
-    size_t total_kv_bytes = 0;
     auto alloc = [&](size_t bytes) -> void* {
       void* b = M.new_buffer(bytes);
-      if (b) G.owned.push_back(b);
+      if (b) G.owned.insert(b);
       return b;
     };
     auto allocf = [&](size_t floats) -> void* { return alloc(floats * sizeof(float)); };
@@ -318,14 +515,10 @@ struct Qwen4Engine::Impl {
       } else {
         S.qnorm = upload(L.attn.q_norm);
         S.knorm = upload(L.attn.k_norm);
-        S.kcache = alloc(static_cast<size_t>(G.ctx) * kv_tok_bytes);
-        S.vcache = alloc(static_cast<size_t>(G.ctx) * kv_tok_bytes);
-        total_kv_bytes += static_cast<size_t>(G.ctx) * kv_tok_bytes * 2;
+        // kcache/vcache/idx_blocks are lazily allocated and grown on demand.
         if (L.attn.has_indexer) {
           S.idx_qnorm = upload(L.attn.indexer_qnorm);
           S.idx_knorm = upload(L.attn.indexer_knorm);
-          S.idx_ring = allocf(static_cast<size_t>(4) * idx_hd);
-          S.idx_blocks = allocf(static_cast<size_t>(G.ctx / idx_ratio + 2) * idx_hd);
         }
       }
       if (L.has_ple) {
@@ -394,7 +587,7 @@ struct Qwen4Engine::Impl {
     G.ple_gated = allocf(hc_dim);
     G.mixed = allocf(d);
     G.logits_dev = allocf(vocab);
-    G.attn_scratch_stride = no_qsa ? std::max(idx_budget + 16, G.ctx) : (idx_budget + 16);
+    G.attn_scratch_stride = idx_budget + 16;
     G.attn_scratch = allocf(static_cast<size_t>(n_heads) * G.attn_scratch_stride);
     G.idx_qk = allocf(static_cast<size_t>((idx_nh + idx_nkv) * idx_hd));
     G.idx_q = allocf(static_cast<size_t>(idx_nh * idx_hd));
@@ -473,17 +666,13 @@ struct Qwen4Engine::Impl {
       G.mtp_q = allocf(static_cast<size_t>(n_heads) * head_dim);
       G.mtp_gate = allocf(static_cast<size_t>(n_heads) * head_dim);
       G.mtp_o = allocf(static_cast<size_t>(n_heads) * head_dim);
-      G.mtp_kcache = alloc(static_cast<size_t>(G.ctx) * kv_tok_bytes);
-      G.mtp_vcache = alloc(static_cast<size_t>(G.ctx) * kv_tok_bytes);
-      total_kv_bytes += static_cast<size_t>(G.ctx) * kv_tok_bytes * 2;
+      // mtp_kcache/mtp_vcache/mtp_idx_blocks are lazily allocated on demand.
       if (mtp.attn.has_indexer) {
         G.mtp_idx_qk = allocf(static_cast<size_t>((idx_nh + idx_nkv) * idx_hd));
         G.mtp_idx_q = allocf(static_cast<size_t>(idx_nh * idx_hd));
         G.mtp_idx_scores = allocf(static_cast<size_t>(G.ctx / idx_ratio + 2));
         G.mtp_idx_list = alloc(static_cast<size_t>(idx_budget + 16) * sizeof(int));
         G.mtp_idx_cnt = alloc(16);
-        G.mtp_idx_ring = allocf(static_cast<size_t>(4) * idx_hd);
-        G.mtp_idx_blocks = allocf(static_cast<size_t>(G.ctx / idx_ratio + 2) * idx_hd);
       }
       G.mtp_norm_embed = upload(mtp.pre_fc_norm_embedding);
       G.mtp_norm_hidden = upload(mtp.pre_fc_norm_hidden);
@@ -512,46 +701,30 @@ struct Qwen4Engine::Impl {
         }
       }
     }
-    // Continuous batch pool: one independent state set per slot.
+    // Continuous batch pool: lazy dynamic state sets (0 MiB while idle).
     {
       int pslots = pool_slots > 0 ? pool_slots : 1;
-      // Scale down pool slots for large context to avoid GPU OOM.
-      if (!tq4) {
-        if (G.ctx > 32768) pslots = std::min(pslots, 1);
-        else if (G.ctx > 16384) pslots = std::min(pslots, 2);
-        else if (G.ctx > 8192) pslots = std::min(pslots, 4);
-      }
-      int pctx = G.ctx;
-      if (pctx > 65536) pctx = 65536;
-      if (pctx < 64) pctx = 64;
+      if (pslots > 64) pslots = 64;
+      int pctx = G.ctx < 64 ? 64 : G.ctx;
       G.pool.clear();
+      G.pool.reserve(static_cast<size_t>(pslots));
       for (int s = 0; s < pslots; ++s) {
         GpuStateSet ps;
         ps.ctx = pctx;
+        ps.kv_cap = 0;
+        ps.state_alloc = false;
         ps.layers = G.layers;
         ps.ple_prev1.assign(layers.size(), eos);
         ps.ple_prev2.assign(layers.size(), eos);
         for (size_t li = 0; li < layers.size(); ++li) {
-          Layer& L = layers[li];
           GpuLayerState& S = ps.layers[li];
-          if (L.linear) {
-            S.conv_state = allocf(static_cast<size_t>(3) * conv_dim);
-            S.ssm = allocf(static_cast<size_t>(nv) * dv * dk);
-          } else {
-            S.kcache = alloc(static_cast<size_t>(pctx) * kv_tok_bytes);
-            S.vcache = alloc(static_cast<size_t>(pctx) * kv_tok_bytes);
-            total_kv_bytes += static_cast<size_t>(pctx) * kv_tok_bytes * 2;
-            if (L.attn.has_indexer) {
-              S.idx_qnorm = G.layers[li].idx_qnorm;
-              S.idx_knorm = G.layers[li].idx_knorm;
-              S.idx_ring = allocf(static_cast<size_t>(4) * idx_hd);
-              S.idx_blocks = allocf(static_cast<size_t>(pctx / idx_ratio + 2) * idx_hd);
-            }
-          }
-          if (L.has_ple) {
-            const int slen = static_cast<int>((cfg.ple_conv_kernel_size - 1) * cfg.ngram_size);
-            S.ple_state = allocf(static_cast<size_t>(slen) * hc_dim);
-          }
+          S.conv_state = nullptr;
+          S.ssm = nullptr;
+          S.kcache = nullptr;
+          S.vcache = nullptr;
+          S.idx_ring = nullptr;
+          S.idx_blocks = nullptr;
+          S.ple_state = nullptr;
         }
         G.pool.push_back(std::move(ps));
       }
@@ -566,9 +739,9 @@ struct Qwen4Engine::Impl {
       }
     }
     G.ready = true;
-    std::fprintf(stderr, "[botdev-port] gpu ready: kv=%s ctx=%d pool_slots=%zu kv_mib=%.1f\n",
-                 tq4 ? "tq4-h32" : "f32", G.ctx, G.pool.size(),
-                 static_cast<double>(total_kv_bytes) / (1024.0 * 1024.0));
+    std::fprintf(stderr,
+                 "[botdev-port] gpu ready: kv=%s ctx=%d pool_slots=%zu dynamic_kv=1 (init_kv_mib=0.0)\n",
+                 tq4 ? "tq4-h32" : "f32", G.ctx, G.pool.size());
     return true;
   }
   std::vector<void*> hc_norm_attn, hc_norm_mlp;
@@ -947,6 +1120,7 @@ struct Qwen4Engine::Impl {
     MetalOps& M = *metal;
     GpuStateSet& ps = gs.pool[slot];
     const int pos = (slot < (int)slot_pos.size()) ? slot_pos[slot] : 0;
+    if (!ps.state_alloc || pos <= 0 || ps.kv_cap < pos) return {};
     std::vector<uint8_t> buf;
     auto push_u32 = [&](uint32_t v) { for (int i = 0; i < 4; i++) buf.push_back((uint8_t)((v >> (8 * i)) & 0xff)); };
     auto push_i64 = [&](int64_t v) { for (int i = 0; i < 8; i++) buf.push_back((uint8_t)((v >> (8 * i)) & 0xff)); };
@@ -1042,8 +1216,11 @@ struct Qwen4Engine::Impl {
     if (!rd_u32(&nlayers)) return -1;
     if (!rd_u32(&pos)) return -1;
     if (nlayers != layers.size()) return -1;
-    if (ctx != (uint32_t)gs.pool[slot].ctx) return -1;
     GpuStateSet& ps = gs.pool[slot];
+    if (pos > (uint32_t)ps.ctx) return -1;
+    if (!ensure_slot_state(slot)) return -1;
+    if (pos > 0 && !ensure_kv_cap(ps.layers, &ps.kv_cap, (int)pos, ps.ctx)) return -1;
+    (void)ctx;
     for (size_t li = 0; li < layers.size(); ++li) {
       Layer& L = layers[li];
       GpuLayerState& S = ps.layers[li];
@@ -1471,6 +1648,11 @@ struct Qwen4Engine::Impl {
       std::fprintf(stderr, "[gpu] pos %d >= ctx %d (truncated)\n", pos, G.ctx);
       return logits;
     }
+    if (!ensure_kv_cap(G.layers, &G.main_kv_cap, pos + 1, G.ctx) ||
+        !ensure_attn_scratch(pos + 1)) {
+      err = "kv buffer growth failed";
+      return logits;
+    }
     affine_row(embed, static_cast<int>(token), d_buf.data());
     std::vector<float> hbuf(static_cast<size_t>(hc_dim));
     for (int c = 0; c < hc; ++c)
@@ -1694,6 +1876,16 @@ struct Qwen4Engine::Impl {
     MetalOps& M = *metal;
     for (int t = 0; t < T; ++t) {
       if (positions[t] < 0 || positions[t] >= ctx_cap) return out;
+      if (states[t]) {
+        const int sidx = static_cast<int>(states[t] - gs.pool.data());
+        if (!ensure_slot_state(sidx)) return out;
+        if (!ensure_kv_cap(states[t]->layers, &states[t]->kv_cap, positions[t] + 1,
+                           states[t]->ctx))
+          return out;
+      } else {
+        if (!ensure_kv_cap(G.layers, &G.main_kv_cap, positions[t] + 1, G.ctx)) return out;
+      }
+      if (!ensure_attn_scratch(positions[t] + 1)) return out;
       affine_row(embed, static_cast<int>(tokens[t]), d_buf.data());
       std::vector<float> hb(static_cast<size_t>(hc_dim));
       for (int c = 0; c < hc; ++c)
@@ -1982,21 +2174,24 @@ struct Qwen4Engine::Impl {
   void slot_reset(int s) {
     if (!gs.ready || s < 0 || s >= static_cast<int>(gs.pool.size())) return;
     GpuStateSet& ps = gs.pool[s];
-    std::vector<float> zeros(static_cast<size_t>(nv) * dv * dk, 0.0f);
-    for (size_t li = 0; li < layers.size(); ++li) {
-      Layer& L = layers[li];
-      GpuLayerState& S = ps.layers[li];
-      if (L.linear) {
-        std::vector<float> cz(static_cast<size_t>(3) * conv_dim, 0.0f);
-        metal->write_buffer(S.conv_state, cz.data(), 0, cz.size() * sizeof(float));
-        metal->write_buffer(S.ssm, zeros.data(), 0, zeros.size() * sizeof(float));
-      }
-      if (L.has_ple) {
-        const size_t slen = static_cast<size_t>((cfg.ple_conv_kernel_size - 1) * cfg.ngram_size);
-        std::vector<float> pz(slen * hc_dim, 0.0f);
-        metal->write_buffer(S.ple_state, pz.data(), 0, pz.size() * sizeof(float));
-        ps.ple_prev1[li] = eos;
-        ps.ple_prev2[li] = eos;
+    if (ps.kv_cap > 16384) release_slot_kv(s, false);
+    if (ps.state_alloc) {
+      std::vector<float> zeros(static_cast<size_t>(nv) * dv * dk, 0.0f);
+      std::vector<float> cz(static_cast<size_t>(3) * conv_dim, 0.0f);
+      for (size_t li = 0; li < layers.size(); ++li) {
+        Layer& L = layers[li];
+        GpuLayerState& S = ps.layers[li];
+        if (L.linear) {
+          metal->write_buffer(S.conv_state, cz.data(), 0, cz.size() * sizeof(float));
+          metal->write_buffer(S.ssm, zeros.data(), 0, zeros.size() * sizeof(float));
+        }
+        if (L.has_ple) {
+          const size_t slen = static_cast<size_t>((cfg.ple_conv_kernel_size - 1) * cfg.ngram_size);
+          std::vector<float> pz(slen * hc_dim, 0.0f);
+          metal->write_buffer(S.ple_state, pz.data(), 0, pz.size() * sizeof(float));
+          ps.ple_prev1[li] = eos;
+          ps.ple_prev2[li] = eos;
+        }
       }
     }
     slot_pos[s] = 0;
@@ -2062,6 +2257,7 @@ struct Qwen4Engine::Impl {
     GpuState& G = gs;
     MetalOps& M = *metal;
     if (pos < 0 || pos >= G.ctx) return false;
+    if (!ensure_mtp_kv_cap(pos + 1) || !ensure_attn_scratch(pos + 1)) return false;
     MtpWeights& m = mtp;
     affine_row(embed, static_cast<int>(token), d_buf.data());
     M.write_buffer(G.mtp_emb, d_buf.data(), 0, static_cast<size_t>(d) * 4);
@@ -2608,6 +2804,7 @@ void Qwen4Engine::set_pool_slots(int slots) { impl_->set_pool_slots(slots); }
 int Qwen4Engine::batch_slots() const { return impl_->pool_slot_count(); }
 int Qwen4Engine::slot_context() const { return impl_->pool_slot_ctx(); }
 void Qwen4Engine::slot_reset(int slot) { impl_->slot_reset(slot); }
+void Qwen4Engine::release_idle_slots() { impl_->release_idle_slots(); }
 std::vector<float> Qwen4Engine::slot_prefill(int slot, const std::vector<uint32_t>& tokens) {
   return impl_->slot_prefill(slot, tokens);
 }

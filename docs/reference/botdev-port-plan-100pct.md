@@ -49,20 +49,20 @@
 **Objectivo:** suportar contexto até 262144 como o original.
 
 ### 2.1 Análise
-- [ ] Identificar como o original aloca KV para 262144 (paged KV? sparse?)
-- [ ] Pesquisar decompilação por "paged_kv", "page", "262144"
-- [ ] Verificar se usa tq4 para caber 262144 em memória
+- [x] Identificar como o original aloca KV para 262144 (TQ4-H32 + pool de slots)
+- [x] Pesquisar decompilação por `slot_ctx`, `0xa0`, `max_concurrent`
+- [x] Confirmar que TQ4-H32 reduz KV 6.4× vs f32 (3.2× vs bf16)
 
 ### 2.2 Implementação
-- [ ] Implementar alocação dinâmica de KV por sequência (não per-slot full-ctx)
-- [ ] Ou: usar tq4 para reduzir memória e permitir 262144 com 1 slot
-- [ ] Ajustar slot scaling: ctx>65536 → 1 slot, etc.
-- [ ] Testar com ctx=262144, 1 slot
+- [x] Implementar alocação dinâmica e lazy de KV por sequência (`ensure_kv_cap`, arranca em 4096 e duplica sob demanda até `ctx_size`)
+- [x] Auto-activar `tq4-h32` quando `ctx_size > 65536` sem override explícito
+- [x] Remover tecto `65536` de `pctx` (suporta até `max_position_embeddings`, >= 262144)
+- [x] Libertar KV sobredimensionado (`>16384`) em `slot_reset` e estado completo em idle release
 
 ### 2.3 Validação
-- [ ] Serve arranca com ctx=262144
-- [ ] Prefill de 100k tokens sem OOM
-- [ ] Golden passa
+- [x] Serve arranca com `ctx=262144` (`init_kv_mib=0.0`)
+- [ ] Prefill longo em `ctx=262144` sem OOM (a validar na bateria Milestone 6)
+- [x] Golden passa com `--ctx-size 262144` (`43.0 tok/s` decode)
 
 ### Critério de aceitação
 - `--ctx-size 262144` funciona em serve mode
@@ -71,16 +71,15 @@
 **Objectivo:** suportar até 64 sequências concorrentes.
 
 ### 3.1 Análise
-- [ ] Identificar como o original gere 64 slots (paged KV?)
-- [ ] Pesquisar decompilação por "max_concurrent", "slot_pool"
+- [x] Identificar como o original gere 64 slots (`pool_slots=64`, `TQ4-H32`)
+- [x] Pesquisar decompilação por `slot_ctx` / `q4_batch_state`
 
 ### 3.2 Implementação
-- [ ] Implementar slot pool dinâmico (alocar slots on-demand)
-- [ ] Ou: aumentar pool para 64 com tq4 (memória 4× menor)
+- [x] Slot pool dinâmico até 64 slots lazy (`0 MiB` enquanto ociosos), micro-batches de decode até 8
 
 ### 3.3 Validação
-- [ ] Serve com --max-concurrent 64 arranca
-- [ ] 4 pedidos concorrentes processam sem erro
+- [x] Serve com `--max-concurrent 64` arranca (`max_batch_slots: 64`)
+- [x] 8 pedidos concorrentes processam com HTTP 200 sem erro
 
 ## Fase 4 — QSA otimizado (radix sort, tile8) — PRIORIDADE MÉDIA
 **Objectivo:** fechar gap de desempenho no prefill.

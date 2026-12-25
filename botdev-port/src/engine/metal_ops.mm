@@ -2720,6 +2720,13 @@ void MetalOps::read_buffer(void* buf, void* dst, size_t offset_bytes, size_t byt
   std::memcpy(dst, static_cast<uint8_t*>(b.contents) + offset_bytes, bytes);
 }
 
+void MetalOps::copy_buffer(void* dst, const void* src, size_t bytes) {
+  if (!dst || !src || bytes == 0) return;
+  id<MTLBuffer> db = (__bridge id<MTLBuffer>)dst;
+  id<MTLBuffer> sb = (__bridge id<MTLBuffer>)src;
+  std::memcpy(db.contents, sb.contents, bytes);
+}
+
 bool MetalOps::begin() {
   if (!ok() || impl_->in_batch) return false;
   Impl* I = impl_;

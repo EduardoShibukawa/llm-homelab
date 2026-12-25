@@ -525,16 +525,17 @@ void scheduler_loop(ServerState* st) {
         if (max_tok > room) max_tok = room;
         job->max_tokens = max_tok;
         job->res.prompt_tokens = L;
-        // SSD prefix cache: try to hydrate the slot state from a cached prefix.
+        // SSD prefix cache: longest-prefix hydration (full or partial match).
         if (st->cache_open && !job->prompt_ids.empty()) {
           SsdCache::LookupHit hit;
           if (st->cache.find_best_prefix(job->prompt_ids, 0, 0, &hit) &&
-              hit.prefix_tokens > 0 && hit.prefix_tokens == hit.token_count &&
+              hit.prefix_tokens > 0 &&
+              hit.prefix_tokens <= job->prompt_ids.size() &&
               hit.prefix_tokens <= static_cast<uint32_t>(sctx)) {
             Entry ce;
             if (st->cache.get(hit.offset, &ce)) {
               const int ipos = eng.import_slot_state(free_slot, ce.f_u8_a);
-              if (ipos > 0) {
+              if (ipos > 0 && static_cast<size_t>(ipos) <= job->prompt_ids.size()) {
                 job->prompt_pos = static_cast<size_t>(ipos);
                 job->pos = ipos;
                 job->cached_tokens = ipos;
@@ -568,8 +569,9 @@ void scheduler_loop(ServerState* st) {
         if (st->sched_stop) break;
         st->qcv.wait_for(lk, std::chrono::seconds(30));
         if (st->active_jobs.empty() && st->waiting.empty()) {
-          // Idle release: drop cached KV/state to free GPU work.
+          // Idle release: drop cached KV/state to free GPU memory.
           eng.reset();
+          eng.release_idle_slots();
         }
         continue;
       }
@@ -632,19 +634,23 @@ void scheduler_loop(ServerState* st) {
         toks.push_back(j->next_token);
         steppers.push_back(j);
       }
-      if (!slots.empty()) {
-        auto res = eng.slot_step(slots, toks);
-        for (size_t i = 0; i < steppers.size(); ++i) {
+      for (size_t off = 0; off < slots.size(); off += 8) {
+        const size_t n = std::min<size_t>(8, slots.size() - off);
+        std::vector<int> ms(slots.begin() + off, slots.begin() + off + n);
+        std::vector<uint32_t> mt(toks.begin() + off, toks.begin() + off + n);
+        auto res = eng.slot_step(ms, mt);
+        for (size_t i = 0; i < n; ++i) {
+          auto& j = steppers[off + i];
           if (i >= res.size() || res[i].empty()) {
-            steppers[i]->res.stopped = false;
-            steppers[i]->res.prompt_tokens = static_cast<int>(steppers[i]->prompt_ids.size());
-            job_finish(*st, *steppers[i]);
-            drop(steppers[i]);
+            j->res.stopped = false;
+            j->res.prompt_tokens = static_cast<int>(j->prompt_ids.size());
+            job_finish(*st, *j);
+            drop(j);
             continue;
           }
-          steppers[i]->logits = std::move(res[i]);
-          steppers[i]->need_sample = true;
-          steppers[i]->pos += 1;
+          j->logits = std::move(res[i]);
+          j->need_sample = true;
+          j->pos += 1;
         }
       }
     }
@@ -1043,6 +1049,10 @@ void handle_client(int fd, ServerState* st) {
         json_escape(st->device) + ",\"max_ctx\":" + std::to_string(st->cfg.ctx_size) +
         ",\"max_batch_slots\":" +
         std::to_string(st->batched ? st->engine.batch_slots() : st->cfg.max_concurrent) +
+        ",\"kv_quant\":" + json_escape(st->engine.kv_quant().empty() && st->cfg.ctx_size > 65536
+                                           ? "tq4-h32"
+                                           : (st->engine.kv_quant().empty() ? "f32"
+                                                                            : st->engine.kv_quant())) +
         ",\"active_streams\":" + std::to_string(st->active.load()) +
         ",\"queued_requests\":" + std::to_string(st->queued.load() > 0 ? st->queued.load() - 0 : 0) +
         "}";
@@ -1095,7 +1105,7 @@ int serve(const ServerConfig& cfg, std::string* error) {
   }
   st.engine.set_ctx(cfg.ctx_size);
   if (cfg.use_metal) {
-    st.engine.set_pool_slots(cfg.batch_slots);
+    st.engine.set_pool_slots(std::max(cfg.batch_slots, cfg.max_concurrent));
     if (!cfg.kv_quant.empty()) st.engine.set_kv_quant(cfg.kv_quant);
     if (!st.engine.set_metal(true, &err)) {
       if (error) *error = "metal: " + err;
