@@ -4,7 +4,7 @@ id: LH-I001-S05
 intent: LH-I001
 milestone: M2b
 title: "Prefill throughput when several sessions start at once"
-state: judging        # draft | questions | judging | aligned | approved | running | blocked | done | dropped
+state: aligned        # draft | questions | judging | aligned | approved | running | blocked | done | dropped
 exec: duet
 priority: 1
 depends_on: [LH-I001-S01]
@@ -18,13 +18,13 @@ approval:
   evidence: null
   quote: null
 judge:
-  verdict: null
-  family: null
-  model: null
-  rubric: null
-  spec_hash: null
-  at: null
-  findings: null
+  verdict: ready_with_caveats
+  family: openai
+  model: codex-cli
+  rubric: "RUBRIC v3 §C"
+  spec_hash: 83064a1fba88cbd3aa5deef774be1f79b73117ee6182d581d882db5dfe7b3336
+  at: 2026-12-25T01:13:11Z
+  findings: https://github.com/EduardoShibukawa/llm-homelab/pull/64#issuecomment-8052006702
 owner_only: true   # adds a runner workflow and edits another; runs on the owner's Mac
 pr: https://github.com/EduardoShibukawa/llm-homelab/pull/51
 updated: 2026-12-25
