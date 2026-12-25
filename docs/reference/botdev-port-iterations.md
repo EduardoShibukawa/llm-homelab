@@ -347,3 +347,27 @@ Limitações conhecidas:
 - Self-test: OK. Golden: `gen_ids: 11751 13 561 6511 314 9338` (inalterado).
 - Contexto: 65536 com scaling de slots (ctx>32768 → 1 slot, >16384 → 2, >8192 → 4).
 - BOTDEV_NO_QSA=1 força atenção densa em todos os caminhos (single, batch, MTP).
+
+## Iteração 18 — TQ4-H32 KV cache quantization (Phase 1)
+
+- Formato extraído de `qwen4.metallib` (`tq4_store_group32`): Walsh-Hadamard 32-pt
+  ortonormal (`fwht32`) por SIMD group + quantização affine assimétrica 4-bit
+  por grupo de 32 com `half2(scale, min)` -> 20 bytes/grupo (`160 B = 0xa0` por
+  cabeça de 256 dims, idêntico ao `botdev-metal`).
+- Implementados `attn_k_prep_tq4`, `attn_decode_tq4`, `attn_decode_masked_tq4`
+  (softmax paralelo em 128 threads, `fwht32` único em Q e no output de V) e
+  ligados em single, batch, MTP, `export_slot_state`/`import_slot_state` (versão 2)
+  e CLI `--kv-quant tq4` / `BOTDEV_KV_QUANT=tq4`.
+- `kMslSource` dividido em `kMslSource` + `kMslSourceExt` para manter 0 warnings
+  (`-Woverlength-strings`).
+- Verificação (M3 Max, `lockf /tmp/gpu.lock`):
+  - Build limpo (`-Wall -Wextra -Wpedantic`): 0 warnings, 0 erros.
+  - Self-test: `dense_cos=0.995691`, `masked_cos=0.995551`, `--self-test: OK`.
+  - Golden (`760,6511,314,9338,369`): f32 `816.0 MiB` vs tq4 `127.5 MiB`
+    (**6.4×** redução vs f32 / **3.2×** vs bf16); `--kv-quant tq4`,
+    `BOTDEV_KV_QUANT=tq4` e `--spec --mtp-depth 2 --kv-quant tq4` geram
+    `gen_ids: 11751 13 561 6511 314 9338`.
+  - Prompt longo (~2400 tokens, QSA masked): 16/16 tokens idênticos entre f32 e
+    tq4 (`prefill=18.1 tok/s`, `decode=4.2→4.3 tok/s`).
+  - Smoke `serve --ctx-size 8192 --batch-slots 4 --kv-quant tq4`: `kv_mib=255.0`,
+    `/health` OK, `/v1/chat/completions` responde `"The capital of France is **Paris**."`.

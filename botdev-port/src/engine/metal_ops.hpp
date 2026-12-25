@@ -93,6 +93,15 @@ class MetalOps {
   bool enc_attn_decode_masked(void* q, void* gate, void* kcache, void* vcache, int n_heads,
                               int n_kv, int head_dim, int seq, float scale, void* scratch,
                               int scratch_stride, void* out, void* mask);
+  bool enc_attn_k_prep_tq4(void* kraw, void* vraw, void* k_norm, int n_kv, int head_dim,
+                           int rotary_dims, int pos, double rope_theta, float rms_eps,
+                           void* kcache, void* vcache);
+  bool enc_attn_decode_tq4(void* q, void* gate, void* kcache, void* vcache, int n_heads,
+                           int n_kv, int head_dim, int seq, float scale, void* scratch,
+                           int scratch_stride, void* out);
+  bool enc_attn_decode_masked_tq4(void* q, void* gate, void* kcache, void* vcache, int n_heads,
+                                  int n_kv, int head_dim, int seq, float scale, void* scratch,
+                                  int scratch_stride, void* out, void* mask);
   bool enc_qsa_q_prep(void* qk, void* qnorm_w, void* qout, int n_heads, int hd, int rd,
                       int pos, double rope_theta, float eps);
   bool enc_qsa_k_update(void* qk, void* ring, void* knorm_w, void* blocks, int hd, int rd,

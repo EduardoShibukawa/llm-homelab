@@ -1096,6 +1096,7 @@ int serve(const ServerConfig& cfg, std::string* error) {
   st.engine.set_ctx(cfg.ctx_size);
   if (cfg.use_metal) {
     st.engine.set_pool_slots(cfg.batch_slots);
+    if (!cfg.kv_quant.empty()) st.engine.set_kv_quant(cfg.kv_quant);
     if (!st.engine.set_metal(true, &err)) {
       if (error) *error = "metal: " + err;
       return 1;

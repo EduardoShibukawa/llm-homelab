@@ -1193,7 +1193,9 @@ static inline void rope_inplace(thread float* tmp, int hd, int rd, int pos, floa
   }
   (void)hd;
 }
+)MSL";
 
+const char* kMslSourceExt = R"MSL(
 kernel void attn_q_prep(device const float* qg [[buffer(0)]],
                         device const float* qnorm_w [[buffer(1)]],
                         device float* qout [[buffer(2)]],
@@ -1668,6 +1670,267 @@ kernel void attn_decode_masked(device const float* q [[buffer(0)]],
     out[(int)head * hd + dim] = acc / (1.0f + exp(-gate[(int)head * hd + dim]));
   }
 }
+
+struct Tq4Group {
+  uint q[4];
+  half2 sb;
+};
+
+inline float fwht32(float v, ushort lane) {
+  float o;
+  o = simd_shuffle_xor(v, ushort(1));  v = ((lane & 1u)  == 0u) ? (v + o) : (o - v);
+  o = simd_shuffle_xor(v, ushort(2));  v = ((lane & 2u)  == 0u) ? (v + o) : (o - v);
+  o = simd_shuffle_xor(v, ushort(4));  v = ((lane & 4u)  == 0u) ? (v + o) : (o - v);
+  o = simd_shuffle_xor(v, ushort(8));  v = ((lane & 8u)  == 0u) ? (v + o) : (o - v);
+  o = simd_shuffle_xor(v, ushort(16)); v = ((lane & 16u) == 0u) ? (v + o) : (o - v);
+  return v * 0.1767766952966369f;
+}
+
+inline void tq4_store_group32(float v, ushort lane, device Tq4Group* dst) {
+  float r = fwht32(v, lane);
+  float mn = simd_min(r);
+  float mx = simd_max(r);
+  float range = mx - mn;
+  half hmn = half(mn);
+  half hsc = half((range > 1e-8f) ? (range / 15.0f) : 0.0f);
+  float inv = (float(hsc) > 0.0f) ? (1.0f / float(hsc)) : 0.0f;
+  uint q = (uint)clamp(rint((r - float(hmn)) * inv), 0.0f, 15.0f);
+  uint packed = q << ((lane & 7u) * 4u);
+  packed |= simd_shuffle_xor(packed, ushort(1));
+  packed |= simd_shuffle_xor(packed, ushort(2));
+  packed |= simd_shuffle_xor(packed, ushort(4));
+  if ((lane & 7u) == 0u) dst->q[lane >> 3] = packed;
+  if (lane == 0u) dst->sb = half2(hsc, hmn);
+}
+
+inline float tq4_load_lane(const device Tq4Group& grp, ushort lane) {
+  uint w = grp.q[lane >> 3];
+  uint q = (w >> ((lane & 7u) * 4u)) & 0xFu;
+  half2 sb = grp.sb;
+  return float(sb.x) * float(q) + float(sb.y);
+}
+
+kernel void attn_k_prep_tq4(device const float* kraw [[buffer(0)]],
+                            device const float* vraw [[buffer(1)]],
+                            device const float* knorm_w [[buffer(2)]],
+                            device Tq4Group* kcache [[buffer(3)]],
+                            device Tq4Group* vcache [[buffer(4)]],
+                            constant int* prm [[buffer(5)]],
+                            constant float* fprm [[buffer(6)]],
+                            uint tg [[threadgroup_position_in_grid]],
+                            uint tid [[thread_position_in_threadgroup]],
+                            uint lane [[thread_index_in_simdgroup]],
+                            uint sgid [[simdgroup_index_in_threadgroup]]) {
+  constexpr int kThreads = 128;
+  int n_kv = prm[0];
+  int hd = prm[1];
+  int rd = prm[2];
+  int pos = prm[3];
+  float base = fprm[0];
+  float eps = fprm[1];
+  int kvh = (int)tg;
+  if (kvh >= n_kv) return;
+  const device float* src = kraw + kvh * hd;
+  threadgroup float sbuf[4];
+  threadgroup float tsh[256];
+  float ss = 0.0f;
+  for (int i = (int)tid; i < hd; i += kThreads) {
+    float v = src[i];
+    ss += v * v;
+  }
+  float ssum = simd_sum(ss);
+  if (lane == 0) sbuf[sgid] = ssum;
+  threadgroup_barrier(mem_flags::mem_threadgroup);
+  float tot = sbuf[0] + sbuf[1] + sbuf[2] + sbuf[3];
+  float r = 1.0f / sqrt(tot / (float)hd + eps);
+  for (int i = (int)tid; i < hd; i += kThreads) tsh[i] = src[i] * r * knorm_w[i];
+  threadgroup_barrier(mem_flags::mem_threadgroup);
+  int hf = rd / 2;
+  for (int i = (int)tid; i < hf; i += kThreads) {
+    float inv = pow(base, -(2.0f * (float)i) / (float)rd);
+    float ang = (float)pos * inv;
+    float c = cos(ang);
+    float sn = sin(ang);
+    float x1 = tsh[i];
+    float x2 = tsh[i + hf];
+    tsh[i] = x1 * c - x2 * sn;
+    tsh[i + hf] = x1 * sn + x2 * c;
+  }
+  threadgroup_barrier(mem_flags::mem_threadgroup);
+  int n_groups = hd / 32;
+  int kv_groups = n_kv * n_groups;
+  device Tq4Group* kdst = kcache + (uint64_t)pos * kv_groups + kvh * n_groups;
+  device Tq4Group* vdst = vcache + (uint64_t)pos * kv_groups + kvh * n_groups;
+  for (int g = (int)sgid; g < n_groups; g += 4) {
+    tq4_store_group32(tsh[g * 32 + (int)lane], (ushort)lane, kdst + g);
+    tq4_store_group32(vraw[kvh * hd + g * 32 + (int)lane], (ushort)lane, vdst + g);
+  }
+}
+
+kernel void attn_decode_tq4(device const float* q [[buffer(0)]],
+                            device const float* gate [[buffer(1)]],
+                            device const Tq4Group* kcache [[buffer(2)]],
+                            device const Tq4Group* vcache [[buffer(3)]],
+                            device float* scratch [[buffer(4)]],
+                            device float* out [[buffer(5)]],
+                            constant int* prm [[buffer(6)]],
+                            constant float* fprm [[buffer(7)]],
+                            uint head [[threadgroup_position_in_grid]],
+                            uint tid [[thread_position_in_threadgroup]],
+                            uint lane [[thread_index_in_simdgroup]],
+                            uint sgid [[simdgroup_index_in_threadgroup]]) {
+  int n_heads = prm[0];
+  int n_kv = prm[1];
+  int hd = prm[2];
+  int seq = prm[3];
+  int sstride = prm[4];
+  float scale = fprm[0];
+  if ((int)head >= n_heads) return;
+  int kvh = (int)head / (n_heads / n_kv);
+  int n_groups = hd / 32;
+  int kv_groups = n_kv * n_groups;
+  const device float* qp = q + (int)head * hd;
+  const device Tq4Group* kb = kcache + kvh * n_groups;
+  const device Tq4Group* vb = vcache + kvh * n_groups;
+  device float* sc = scratch + (uint64_t)(int)head * sstride;
+
+  threadgroup float q_rot[256];
+  for (int g = (int)sgid; g < n_groups; g += 4) {
+    q_rot[g * 32 + (int)lane] = fwht32(qp[g * 32 + (int)lane], (ushort)lane);
+  }
+  threadgroup_barrier(mem_flags::mem_threadgroup);
+
+  for (int t = (int)sgid; t < seq; t += 4) {
+    const device Tq4Group* kp = kb + (uint64_t)t * kv_groups;
+    float s = 0.0f;
+    for (int g = 0; g < n_groups; ++g) {
+      s += q_rot[g * 32 + (int)lane] * tq4_load_lane(kp[g], (ushort)lane);
+    }
+    float dot = simd_sum(s);
+    if (lane == 0u) sc[t] = dot * scale;
+  }
+  threadgroup_barrier(mem_flags::mem_device);
+
+  threadgroup float sm_max[4];
+  threadgroup float sm_sum[4];
+  float lmax = -1e30f;
+  for (int t = (int)tid; t < seq; t += 128) lmax = max(lmax, sc[t]);
+  float gmax = simd_max(lmax);
+  if (lane == 0u) sm_max[sgid] = gmax;
+  threadgroup_barrier(mem_flags::mem_threadgroup);
+  float mx = max(max(sm_max[0], sm_max[1]), max(sm_max[2], sm_max[3]));
+  float lsum = 0.0f;
+  for (int t = (int)tid; t < seq; t += 128) {
+    float e = exp(sc[t] - mx);
+    sc[t] = e;
+    lsum += e;
+  }
+  float gsum = simd_sum(lsum);
+  if (lane == 0u) sm_sum[sgid] = gsum;
+  threadgroup_barrier(mem_flags::mem_threadgroup);
+  float tot = sm_sum[0] + sm_sum[1] + sm_sum[2] + sm_sum[3];
+  float inv_tot = (tot > 0.0f) ? (1.0f / tot) : 0.0f;
+  for (int t = (int)tid; t < seq; t += 128) sc[t] *= inv_tot;
+  threadgroup_barrier(mem_flags::mem_device);
+
+  for (int g = (int)sgid; g < n_groups; g += 4) {
+    float acc = 0.0f;
+    for (int t = 0; t < seq; ++t) {
+      float w = sc[t];
+      if (w == 0.0f) continue;
+      acc += w * tq4_load_lane(vb[(uint64_t)t * kv_groups + g], (ushort)lane);
+    }
+    float out_val = fwht32(acc, (ushort)lane);
+    int dim = g * 32 + (int)lane;
+    out[(int)head * hd + dim] = out_val / (1.0f + exp(-gate[(int)head * hd + dim]));
+  }
+}
+
+kernel void attn_decode_masked_tq4(device const float* q [[buffer(0)]],
+                                   device const float* gate [[buffer(1)]],
+                                   device const Tq4Group* kcache [[buffer(2)]],
+                                   device const Tq4Group* vcache [[buffer(3)]],
+                                   device float* scratch [[buffer(4)]],
+                                   device float* out [[buffer(5)]],
+                                   device const float* mask [[buffer(6)]],
+                                   constant int* prm [[buffer(7)]],
+                                   constant float* fprm [[buffer(8)]],
+                                   uint head [[threadgroup_position_in_grid]],
+                                   uint tid [[thread_position_in_threadgroup]],
+                                   uint lane [[thread_index_in_simdgroup]],
+                                   uint sgid [[simdgroup_index_in_threadgroup]]) {
+  int n_heads = prm[0];
+  int n_kv = prm[1];
+  int hd = prm[2];
+  int seq = prm[3];
+  int sstride = prm[4];
+  float scale = fprm[0];
+  if ((int)head >= n_heads) return;
+  int kvh = (int)head / (n_heads / n_kv);
+  int n_groups = hd / 32;
+  int kv_groups = n_kv * n_groups;
+  const device float* qp = q + (int)head * hd;
+  const device Tq4Group* kb = kcache + kvh * n_groups;
+  const device Tq4Group* vb = vcache + kvh * n_groups;
+  device float* sc = scratch + (uint64_t)(int)head * sstride;
+
+  threadgroup float q_rot[256];
+  for (int g = (int)sgid; g < n_groups; g += 4) {
+    q_rot[g * 32 + (int)lane] = fwht32(qp[g * 32 + (int)lane], (ushort)lane);
+  }
+  threadgroup_barrier(mem_flags::mem_threadgroup);
+
+  for (int t = (int)sgid; t < seq; t += 4) {
+    if (mask[t] == 0.0f) {
+      if (lane == 0u) sc[t] = -1e30f;
+      continue;
+    }
+    const device Tq4Group* kp = kb + (uint64_t)t * kv_groups;
+    float s = 0.0f;
+    for (int g = 0; g < n_groups; ++g) {
+      s += q_rot[g * 32 + (int)lane] * tq4_load_lane(kp[g], (ushort)lane);
+    }
+    float dot = simd_sum(s);
+    if (lane == 0u) sc[t] = dot * scale;
+  }
+  threadgroup_barrier(mem_flags::mem_device);
+
+  threadgroup float sm_max[4];
+  threadgroup float sm_sum[4];
+  float lmax = -1e30f;
+  for (int t = (int)tid; t < seq; t += 128) {
+    if (mask[t] != 0.0f) lmax = max(lmax, sc[t]);
+  }
+  float gmax = simd_max(lmax);
+  if (lane == 0u) sm_max[sgid] = gmax;
+  threadgroup_barrier(mem_flags::mem_threadgroup);
+  float mx = max(max(sm_max[0], sm_max[1]), max(sm_max[2], sm_max[3]));
+  float lsum = 0.0f;
+  for (int t = (int)tid; t < seq; t += 128) {
+    float e = (mask[t] != 0.0f) ? exp(sc[t] - mx) : 0.0f;
+    sc[t] = e;
+    lsum += e;
+  }
+  float gsum = simd_sum(lsum);
+  if (lane == 0u) sm_sum[sgid] = gsum;
+  threadgroup_barrier(mem_flags::mem_threadgroup);
+  float tot = sm_sum[0] + sm_sum[1] + sm_sum[2] + sm_sum[3];
+  float inv_tot = (tot > 0.0f) ? (1.0f / tot) : 0.0f;
+  for (int t = (int)tid; t < seq; t += 128) sc[t] *= inv_tot;
+  threadgroup_barrier(mem_flags::mem_device);
+
+  for (int g = (int)sgid; g < n_groups; g += 4) {
+    float acc = 0.0f;
+    for (int t = 0; t < seq; ++t) {
+      float w = sc[t];
+      if (w == 0.0f) continue;
+      acc += w * tq4_load_lane(vb[(uint64_t)t * kv_groups + g], (ushort)lane);
+    }
+    float out_val = fwht32(acc, (ushort)lane);
+    int dim = g * 32 + (int)lane;
+    out[(int)head * hd + dim] = out_val / (1.0f + exp(-gate[(int)head * hd + dim]));
+  }
+}
 )MSL";
 
 struct AffineParams {
@@ -1723,6 +1986,8 @@ struct MetalOps::Impl {
                               p_gdn_step = nil, p_gdn_out_norm = nil;
   id<MTLComputePipelineState> p_attn_q_prep = nil, p_attn_k_prep = nil, p_attn_decode = nil,
                               p_attn_decode_masked = nil;
+  id<MTLComputePipelineState> p_attn_k_prep_tq4 = nil, p_attn_decode_tq4 = nil,
+                              p_attn_decode_masked_tq4 = nil;
   id<MTLComputePipelineState> p_qsa_q_prep = nil, p_qsa_k_update = nil, p_qsa_score = nil,
                               p_qsa_select = nil;
   id<MTLComputePipelineState> p_moe_top8 = nil, p_moe_reduce = nil;
@@ -1815,7 +2080,7 @@ bool MetalOps::init(const std::vector<ShardView>& shards, std::string* error) {
         [impl->queue addResidencySet:residency];
     }
     NSError* nserr = nil;
-    NSString* src = [NSString stringWithUTF8String:kMslSource];
+    NSString* src = [NSString stringWithFormat:@"%s%s", kMslSource, kMslSourceExt];
     id<MTLLibrary> lib = [impl->device newLibraryWithSource:src options:nil error:&nserr];
     if (!lib) {
       if (error)
@@ -1908,6 +2173,9 @@ bool MetalOps::init(const std::vector<ShardView>& shards, std::string* error) {
     impl->p_attn_k_prep = make_pso("attn_k_prep");
     impl->p_attn_decode = make_pso("attn_decode");
     impl->p_attn_decode_masked = make_pso("attn_decode_masked");
+    impl->p_attn_k_prep_tq4 = make_pso("attn_k_prep_tq4");
+    impl->p_attn_decode_tq4 = make_pso("attn_decode_tq4");
+    impl->p_attn_decode_masked_tq4 = make_pso("attn_decode_masked_tq4");
     impl->p_qsa_q_prep = make_pso("qsa_q_prep");
     impl->p_qsa_k_update = make_pso("qsa_k_update");
     impl->p_qsa_score = make_pso("qsa_score");
@@ -1921,7 +2189,8 @@ bool MetalOps::init(const std::vector<ShardView>& shards, std::string* error) {
         !impl->p_silu_mul || !impl->p_silu_scale || !impl->p_hc_mix || !impl->p_hc_inject || !impl->p_hc_combine || !impl->p_inject_add ||
         !impl->p_gdn_conv || !impl->p_gdn_norm_qk || !impl->p_gdn_gates || !impl->p_gdn_step ||
         !impl->p_gdn_out_norm || !impl->p_attn_q_prep || !impl->p_attn_k_prep ||
-        !impl->p_attn_decode || !impl->p_attn_decode_masked || !impl->p_qsa_q_prep ||
+        !impl->p_attn_decode || !impl->p_attn_decode_masked || !impl->p_attn_k_prep_tq4 ||
+        !impl->p_attn_decode_tq4 || !impl->p_attn_decode_masked_tq4 || !impl->p_qsa_q_prep ||
         !impl->p_qsa_k_update || !impl->p_qsa_score || !impl->p_qsa_select ||
         !impl->p_moe_top8 || !impl->p_moe_reduce || !impl->p_ple_gate ||
         !impl->p_ple_apply_conv) {
@@ -2483,6 +2752,70 @@ bool MetalOps::enc_attn_decode_masked(void* q, void* gate, void* kcache, void* v
   [I->enc setBytes:prm length:sizeof(prm) atIndex:7];
   [I->enc setBytes:fprm length:sizeof(fprm) atIndex:8];
   [I->enc setComputePipelineState:I->p_attn_decode_masked];
+  [I->enc dispatchThreadgroups:MTLSizeMake((NSUInteger)n_heads, 1, 1)
+          threadsPerThreadgroup:MTLSizeMake(128, 1, 1)];
+  return true;
+}
+
+bool MetalOps::enc_attn_k_prep_tq4(void* kraw, void* vraw, void* k_norm, int n_kv, int head_dim,
+                                   int rotary_dims, int pos, double rope_theta, float rms_eps,
+                                   void* kcache, void* vcache) {
+  REQUIRE_BATCH(I);
+  int32_t prm[5] = {n_kv, head_dim, rotary_dims, pos, n_kv * head_dim};
+  float fprm[2] = {static_cast<float>(rope_theta), rms_eps};
+  [I->enc setBuffer:(__bridge id<MTLBuffer>)kraw offset:0 atIndex:0];
+  [I->enc setBuffer:(__bridge id<MTLBuffer>)vraw offset:0 atIndex:1];
+  [I->enc setBuffer:(__bridge id<MTLBuffer>)k_norm offset:0 atIndex:2];
+  [I->enc setBuffer:(__bridge id<MTLBuffer>)kcache offset:0 atIndex:3];
+  [I->enc setBuffer:(__bridge id<MTLBuffer>)vcache offset:0 atIndex:4];
+  [I->enc setBytes:prm length:sizeof(prm) atIndex:5];
+  [I->enc setBytes:fprm length:sizeof(fprm) atIndex:6];
+  if (!I->p_attn_k_prep_tq4 || n_kv <= 0) return false;
+  [I->enc setComputePipelineState:I->p_attn_k_prep_tq4];
+  [I->enc dispatchThreadgroups:MTLSizeMake((NSUInteger)n_kv, 1, 1)
+          threadsPerThreadgroup:MTLSizeMake(128, 1, 1)];
+  return true;
+}
+
+bool MetalOps::enc_attn_decode_tq4(void* q, void* gate, void* kcache, void* vcache, int n_heads,
+                                   int n_kv, int head_dim, int seq, float scale, void* scratch,
+                                   int scratch_stride, void* out) {
+  REQUIRE_BATCH(I);
+  int32_t prm[5] = {n_heads, n_kv, head_dim, seq, scratch_stride};
+  float fprm[1] = {scale};
+  [I->enc setBuffer:(__bridge id<MTLBuffer>)q offset:0 atIndex:0];
+  [I->enc setBuffer:(__bridge id<MTLBuffer>)gate offset:0 atIndex:1];
+  [I->enc setBuffer:(__bridge id<MTLBuffer>)kcache offset:0 atIndex:2];
+  [I->enc setBuffer:(__bridge id<MTLBuffer>)vcache offset:0 atIndex:3];
+  [I->enc setBuffer:(__bridge id<MTLBuffer>)scratch offset:0 atIndex:4];
+  [I->enc setBuffer:(__bridge id<MTLBuffer>)out offset:0 atIndex:5];
+  [I->enc setBytes:prm length:sizeof(prm) atIndex:6];
+  [I->enc setBytes:fprm length:sizeof(fprm) atIndex:7];
+  if (!I->p_attn_decode_tq4 || n_heads <= 0) return false;
+  [I->enc setComputePipelineState:I->p_attn_decode_tq4];
+  [I->enc dispatchThreadgroups:MTLSizeMake((NSUInteger)n_heads, 1, 1)
+          threadsPerThreadgroup:MTLSizeMake(128, 1, 1)];
+  return true;
+}
+
+bool MetalOps::enc_attn_decode_masked_tq4(void* q, void* gate, void* kcache, void* vcache,
+                                          int n_heads, int n_kv, int head_dim, int seq, float scale,
+                                          void* scratch, int scratch_stride, void* out,
+                                          void* mask) {
+  REQUIRE_BATCH(I);
+  int32_t prm[5] = {n_heads, n_kv, head_dim, seq, scratch_stride};
+  float fprm[1] = {scale};
+  [I->enc setBuffer:(__bridge id<MTLBuffer>)q offset:0 atIndex:0];
+  [I->enc setBuffer:(__bridge id<MTLBuffer>)gate offset:0 atIndex:1];
+  [I->enc setBuffer:(__bridge id<MTLBuffer>)kcache offset:0 atIndex:2];
+  [I->enc setBuffer:(__bridge id<MTLBuffer>)vcache offset:0 atIndex:3];
+  [I->enc setBuffer:(__bridge id<MTLBuffer>)scratch offset:0 atIndex:4];
+  [I->enc setBuffer:(__bridge id<MTLBuffer>)out offset:0 atIndex:5];
+  [I->enc setBuffer:(__bridge id<MTLBuffer>)mask offset:0 atIndex:6];
+  [I->enc setBytes:prm length:sizeof(prm) atIndex:7];
+  [I->enc setBytes:fprm length:sizeof(fprm) atIndex:8];
+  if (!I->p_attn_decode_masked_tq4 || n_heads <= 0) return false;
+  [I->enc setComputePipelineState:I->p_attn_decode_masked_tq4];
   [I->enc dispatchThreadgroups:MTLSizeMake((NSUInteger)n_heads, 1, 1)
           threadsPerThreadgroup:MTLSizeMake(128, 1, 1)];
   return true;

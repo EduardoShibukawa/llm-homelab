@@ -1,0 +1,169 @@
+# Plano: port botdev-metal 100% igual (validado por testes)
+
+## Recursos disponíveis
+- Binário original: `.tmp-botdev/botdev-metal-v0.12.0/bin/botdev-metal`
+- Decompilação completa: `.tmp-botdev/kuna-full/botdev-metal.c` (1371 funções)
+- Kernels Metal compilados: `.tmp-botdev/botdev-metal-v0.12.0/bin/qwen4.metallib`
+- Golden: `gen_ids: 11751 13 561 6511 314 9338`
+- Build: `cd botdev-port && make -j4`
+- Self-test: `lockf /tmp/gpu.lock ./build/botdev-port --self-test`
+- Teste serve: `lockf /tmp/gpu.lock ./build/botdev-port serve --model <dir> --port 8199 --ctx-size 8192 --max-concurrent 4 --batch-slots 4`
+
+## Fase 0 — Baseline (CONCLUÍDA)
+- [x] Golden passa
+- [x] Self-test passa
+- [x] Serve mode funciona (até 65536 ctx, 4 slots)
+- [x] QSA batch path estável
+- [x] SSD prefix cache
+- [x] Iterações 1-17 documentadas
+
+## Fase 1 — tq4 (KV quantization 4-bit) — PRIORIDADE ALTA
+**Objectivo:** reduzir memória KV 4×, permitir mais slots em contexto longo.
+
+### 1.1 Análise
+- [x] Pesquisar decompilação para funções que usam `dsa_kv_store_tq4`, `dsa_indexer_score_tq4`, `dsa_flash_decode_p1_tq4`
+- [x] Extrair nomes de kernels tq4 do qwen4.metallib (strings)
+- [x] Identificar formato tq4: bits por valor, group size (32, `TQ4-H32`), scale/min em `half2` (20 bytes/grupo, `0xa0`/head-256)
+- [x] Comparar com tq4 do MLX (se existir)
+
+### 1.2 Implementação
+- [x] Adicionar flag `--kv-quant tq4` ao CLI (main.cpp)
+- [x] Adicionar parâmetro `kv_quant` ao config/engine
+- [x] Implementar kernels Metal: `attn_k_prep_tq4`, `attn_decode_tq4`, `attn_decode_masked_tq4` (`fwht32` + `tq4_store_group32`)
+- [x] Modificar `GpuLayerState` para alocar buffers tq4 (4-bit + `half2` scale/min)
+- [x] Modificar k_prep/v_prep para quantizar antes de store
+- [x] Modificar attn_decode para dequantizar ao ler (e aplicar `fwht32` inverso no output)
+- [x] Atualizar `export_slot_state`/`import_slot_state` (versão 2 para TQ4)
+
+### 1.3 Validação
+- [x] Golden passa com `--kv-quant tq4` e `BOTDEV_KV_QUANT=tq4`
+- [x] Self-test passa (`dense_cos=0.995691`, `masked_cos=0.995551`)
+- [x] Comparar saída dense vs tq4 em prompt longo (~2400 tokens, 16/16 tokens idênticos)
+- [x] Medir memória GPU (`816.0 MiB` → `127.5 MiB`, **6.4×** menor que f32 / **3.2×** menor que bf16)
+
+### Critério de aceitação
+- `BOTDEV_KV_QUANT=tq4` ou `--kv-quant tq4` produz mesma saída que f32/bf16
+- Memória KV reduzida para 1/6.4 vs f32 (1/3.2 vs bf16)
+
+## Fase 2 — Contexto 262144 — PRIORIDADE ALTA
+**Objectivo:** suportar contexto até 262144 como o original.
+
+### 2.1 Análise
+- [ ] Identificar como o original aloca KV para 262144 (paged KV? sparse?)
+- [ ] Pesquisar decompilação por "paged_kv", "page", "262144"
+- [ ] Verificar se usa tq4 para caber 262144 em memória
+
+### 2.2 Implementação
+- [ ] Implementar alocação dinâmica de KV por sequência (não per-slot full-ctx)
+- [ ] Ou: usar tq4 para reduzir memória e permitir 262144 com 1 slot
+- [ ] Ajustar slot scaling: ctx>65536 → 1 slot, etc.
+- [ ] Testar com ctx=262144, 1 slot
+
+### 2.3 Validação
+- [ ] Serve arranca com ctx=262144
+- [ ] Prefill de 100k tokens sem OOM
+- [ ] Golden passa
+
+### Critério de aceitação
+- `--ctx-size 262144` funciona em serve mode
+
+## Fase 3 — max-concurrent 64 — PRIORIDADE MÉDIA
+**Objectivo:** suportar até 64 sequências concorrentes.
+
+### 3.1 Análise
+- [ ] Identificar como o original gere 64 slots (paged KV?)
+- [ ] Pesquisar decompilação por "max_concurrent", "slot_pool"
+
+### 3.2 Implementação
+- [ ] Implementar slot pool dinâmico (alocar slots on-demand)
+- [ ] Ou: aumentar pool para 64 com tq4 (memória 4× menor)
+
+### 3.3 Validação
+- [ ] Serve com --max-concurrent 64 arranca
+- [ ] 4 pedidos concorrentes processam sem erro
+
+## Fase 4 — QSA otimizado (radix sort, tile8) — PRIORIDADE MÉDIA
+**Objectivo:** fechar gap de desempenho no prefill.
+
+### 4.1 Análise
+- [ ] Extrair `dsa_indexer_score_tile8`, `dsa_indexer_top2048`, `dsa_indexer_radix_top2048_batch` do .metallib
+- [ ] Identificar algoritmo de top-k (radix sort vs serial)
+- [ ] Comparar com implementação actual (serial single-thread)
+
+### 4.2 Implementação
+- [ ] Implementar radix sort top-k (multi-threadgroup)
+- [ ] Implementar tile8 (processar 8 tokens em paralelo)
+- [ ] Implementar batch top2048 (processar múltiplos prompts)
+
+### 4.3 Validação
+- [ ] Prefill melhora (medir tok/s)
+- [ ] Golden passa
+- [ ] Paridade de saída em prompt longo
+
+## Fase 5 — dspark (speculative decoding no serve) — PRIORIDADE BAIXA
+**Objectivo:** speculative decoding com draft model no serve.
+
+### 5.1 Análise
+- [ ] Pesquisar decompilação por "dspark", "draft", "markov"
+- [ ] Identificar modelo draft (pequeno, 4 camadas?)
+- [ ] Entender protocolo de verificação (accept/reject)
+
+### 5.2 Implementação
+- [ ] Carregar modelo draft (se existir no directório do modelo)
+- [ ] Implementar draft generation (4 tokens)
+- [ ] Implementar verify + rollback
+- [ ] Integrar no scheduler do servidor
+
+### 5.3 Validação
+- [ ] `--dspark` activa speculative decoding
+- [ ] Decode mais rápido com dspark
+- [ ] Golden passa
+
+## Fase 6 — dflash2 (flash attention v2) — PRIORIDADE BAIXA
+**Objectivo:** flash attention para reduzir memória de atenção.
+
+### 6.1 Análise
+- [ ] Pesquisar decompilação por "dflash2", "NemoChonk"
+- [ ] Identificar modelo DFlash2 (separado)
+- [ ] Entender tiling strategy
+
+### 6.2 Implementação
+- [ ] Implementar flash attention tiling
+- [ ] Integrar no forward pass
+
+## Fase 7 — Vision (Pixtral) — PRIORIDADE BAIXA
+**Objectivo:** suporte a imagens (vision encoder).
+
+### 7.1 Análise
+- [ ] Pesquisar decompilação por "vision_encoder", "pixtral"
+- [ ] Identificar modelo de visão (Pixtral)
+- [ ] Entender pipeline de encoding de imagem
+
+### 7.2 Implementação
+- [ ] Carregar vision encoder (Pixtral)
+- [ ] Implementar patch conv + transformer
+- [ ] Integrar com language model
+
+## Ordem de execução recomendada
+1. Fase 1 (tq4) — maior impacto em memória
+2. Fase 2 (262144 ctx) — depende de tq4 para caber em memória
+3. Fase 4 (QSA optimizado) — melhora desempenho
+4. Fase 3 (64 concurrent) — depende de tq4
+5. Fase 5 (dspark) — melhora decode
+6. Fase 6 (dflash2) — melhora prefill
+7. Fase 7 (vision) — feature adicional
+
+## Validação final (100% igual)
+- [ ] Golden: `gen_ids: 11751 13 561 6511 314 9338`
+- [ ] Self-test: OK
+- [ ] Serve: ctx=262144, max-concurrent=64, tq4, dspark, dflash2
+- [ ] Prefill tok/s >= original (medir com perf_botdev.py)
+- [ ] Decode tok/s >= original
+- [ ] Paridade de saída em 10 prompts diferentes (longos e curtos)
+- [ ] Memory usage <= original
+
+## Notas
+- Cada fase deve ser commitada separadamente
+- Cada fase deve ter testes de regressão
+- Usar decompilação como referência, não copiar código
+- Manter C++20 + Obj-C++ + Metal, sem deps externas

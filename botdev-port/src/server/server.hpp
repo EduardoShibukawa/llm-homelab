@@ -8,6 +8,7 @@ namespace botdev {
 struct ServerConfig {
   std::string model_dir;
   std::string prefix_cache_dir;
+  std::string kv_quant;  // "" (f16) or "tq4"
   std::string host = "127.0.0.1";
   int port = 8099;
   int ctx_size = 4096;

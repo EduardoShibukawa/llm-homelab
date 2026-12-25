@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <cerrno>
 #include <cstdint>
 #include <cstdio>
@@ -18,6 +19,7 @@
 #include "cache/crc32c.hpp"
 #include "cache/rolling_hash.hpp"
 #include "cache/ssd_cache.hpp"
+#include "engine/metal_ops.hpp"
 #include "engine/qwen4_engine.hpp"
 #include "mem/gpu.hpp"
 #include "mem/prefault.hpp"
@@ -59,10 +61,11 @@ void print_help() {
       "  botdev-port gpu <dir> info\n"
       "  botdev-port qwen4 <dir> generate [--prompt <texto>] [--raw-tokens a,b,c]\n"
       "      [--max-tokens N] [--logits-out <file>] [--top-logits N] [--ctx-size N] [--metal]\n"
-      "      [--spec --mtp-depth N] [--mtp-draft]\n"
+      "      [--spec --mtp-depth N] [--mtp-draft] [--kv-quant tq4]\n"
       "  botdev-port serve --model <dir> [--host 127.0.0.1] [--port 8099]\n"
       "      [--ctx-size 65536] [--max-concurrent 64] [--batch-slots 4] [--no-metal]\n"
-      "      [--prefix-cache-dir <dir>]\n");
+      "      [--prefix-cache-dir <dir>]\n"
+      "      [--kv-quant tq4]\n");
 }
 
 uint32_t get_u32(const uint8_t* p) {
@@ -468,6 +471,8 @@ int cmd_serve(int argc, char** argv) {
       cfg.batch_slots = std::atoi(argv[++i]);
     } else if (a == "--prefix-cache-dir" && i + 1 < argc) {
       cfg.prefix_cache_dir = argv[++i];
+    } else if (a == "--kv-quant" && i + 1 < argc) {
+      cfg.kv_quant = argv[++i];
     } else if (a == "--no-metal") {
       cfg.use_metal = false;
     } else if (a == "--model-name" && i + 1 < argc) {
@@ -512,6 +517,7 @@ int cmd_qwen4(int argc, char** argv) {
   bool mtp_draft = false;
   bool spec = false;
   int mtp_depth = 2;
+  std::string kv_quant;
   for (int i = 4; i < argc; ++i) {
     const std::string a = argv[i];
     if (a == "--metal") {
@@ -535,6 +541,8 @@ int cmd_qwen4(int argc, char** argv) {
       spec = true;
     } else if (a == "--mtp-depth" && i + 1 < argc) {
       mtp_depth = std::atoi(argv[++i]);
+    } else if (a == "--kv-quant" && i + 1 < argc) {
+      kv_quant = argv[++i];
     } else {
       std::fprintf(stderr, "qwen4 generate: opcao invalida %s\n", a.c_str());
       return 2;
@@ -573,6 +581,7 @@ int cmd_qwen4(int argc, char** argv) {
     return 1;
   }
   eng.set_ctx(ctx_size);
+  if (!kv_quant.empty()) eng.set_kv_quant(kv_quant);
   if (use_metal && !eng.set_metal(true, &err)) {
     std::fprintf(stderr, "metal: %s\n", err.c_str());
     return 1;
@@ -866,6 +875,115 @@ void run_self_test() {
     ::unlink(kv_store_path(sdir).c_str());
     ::unlink(kv_index_path(sdir).c_str());
     ::rmdir(sdir.c_str());
+  }
+
+  // --- Metal TQ4-H32 KV cache kernel parity test ---
+  {
+    MetalOps ops;
+    std::string merr;
+    CHECK(ops.init({}, &merr));
+    if (ops.ok()) {
+      constexpr int n_heads = 16;
+      constexpr int n_kv = 2;
+      constexpr int head_dim = 256;
+      constexpr int rotary_dims = 64;
+      constexpr int seq = 64;
+      const int kv_dim = n_kv * head_dim;
+      const float attn_scale = 1.0f / std::sqrt(static_cast<float>(head_dim));
+      uint64_t rng = 0x123456789ABCDEF0ULL;
+      auto next_f = [&]() -> float {
+        rng = rng * 6364136223846793005ULL + 1442695040888963407ULL;
+        const int32_t v = static_cast<int32_t>(rng >> 40) - (1 << 23);
+        return static_cast<float>(v) / static_cast<float>(1 << 23);
+      };
+      std::vector<float> qg(n_heads * head_dim * 2);
+      std::vector<float> qnorm(head_dim), knorm(head_dim);
+      std::vector<float> kraw(seq * kv_dim), vraw(seq * kv_dim), mask(seq);
+      for (float& x : qg) x = next_f() * 1.5f;
+      for (float& x : qnorm) x = 0.8f + 0.4f * next_f();
+      for (float& x : knorm) x = 0.8f + 0.4f * next_f();
+      for (float& x : kraw) x = next_f() * 1.5f;
+      for (float& x : vraw) x = next_f() * 1.5f;
+      for (int t = 0; t < seq; ++t) mask[t] = ((t % 2) == 0) ? 1.0f : 0.0f;
+
+      void* b_qg = ops.new_buffer(qg.size() * sizeof(float));
+      void* b_qnorm = ops.new_buffer(qnorm.size() * sizeof(float));
+      void* b_knorm = ops.new_buffer(knorm.size() * sizeof(float));
+      void* b_q = ops.new_buffer(n_heads * head_dim * sizeof(float));
+      void* b_gate = ops.new_buffer(n_heads * head_dim * sizeof(float));
+      void* b_kraw = ops.new_buffer(kv_dim * sizeof(float));
+      void* b_vraw = ops.new_buffer(kv_dim * sizeof(float));
+      void* b_mask = ops.new_buffer(seq * sizeof(float));
+      void* b_sc = ops.new_buffer(n_heads * seq * sizeof(float));
+      void* b_k_f32 = ops.new_buffer(seq * kv_dim * sizeof(float));
+      void* b_v_f32 = ops.new_buffer(seq * kv_dim * sizeof(float));
+      const size_t tq4_bytes = static_cast<size_t>(seq) * (kv_dim / 32) * 20;
+      void* b_k_tq4 = ops.new_buffer(tq4_bytes);
+      void* b_v_tq4 = ops.new_buffer(tq4_bytes);
+      void* b_o_f32 = ops.new_buffer(n_heads * head_dim * sizeof(float));
+      void* b_o_tq4 = ops.new_buffer(n_heads * head_dim * sizeof(float));
+      void* b_om_f32 = ops.new_buffer(n_heads * head_dim * sizeof(float));
+      void* b_om_tq4 = ops.new_buffer(n_heads * head_dim * sizeof(float));
+
+      ops.write_buffer(b_qg, qg.data(), 0, qg.size() * sizeof(float));
+      ops.write_buffer(b_qnorm, qnorm.data(), 0, qnorm.size() * sizeof(float));
+      ops.write_buffer(b_knorm, knorm.data(), 0, knorm.size() * sizeof(float));
+      ops.write_buffer(b_mask, mask.data(), 0, mask.size() * sizeof(float));
+
+      for (int t = 0; t < seq; ++t) {
+        ops.write_buffer(b_kraw, kraw.data() + t * kv_dim, 0, kv_dim * sizeof(float));
+        ops.write_buffer(b_vraw, vraw.data() + t * kv_dim, 0, kv_dim * sizeof(float));
+        CHECK(ops.begin());
+        CHECK(ops.enc_attn_k_prep(b_kraw, b_vraw, b_knorm, n_kv, head_dim, rotary_dims, t,
+                                  10000000.0, 1e-6f, b_k_f32, b_v_f32));
+        CHECK(ops.enc_attn_k_prep_tq4(b_kraw, b_vraw, b_knorm, n_kv, head_dim, rotary_dims, t,
+                                      10000000.0, 1e-6f, b_k_tq4, b_v_tq4));
+        CHECK(ops.end());
+      }
+      CHECK(ops.begin());
+      CHECK(ops.enc_attn_q_prep(b_qg, b_qnorm, n_heads, head_dim, rotary_dims, seq - 1,
+                                10000000.0, 1e-6f, b_q, b_gate));
+      CHECK(ops.enc_attn_decode(b_q, b_gate, b_k_f32, b_v_f32, n_heads, n_kv, head_dim, seq,
+                                attn_scale, b_sc, seq, b_o_f32));
+      CHECK(ops.enc_attn_decode_tq4(b_q, b_gate, b_k_tq4, b_v_tq4, n_heads, n_kv, head_dim, seq,
+                                    attn_scale, b_sc, seq, b_o_tq4));
+      CHECK(ops.enc_attn_decode_masked(b_q, b_gate, b_k_f32, b_v_f32, n_heads, n_kv, head_dim, seq,
+                                       attn_scale, b_sc, seq, b_om_f32, b_mask));
+      CHECK(ops.enc_attn_decode_masked_tq4(b_q, b_gate, b_k_tq4, b_v_tq4, n_heads, n_kv, head_dim,
+                                           seq, attn_scale, b_sc, seq, b_om_tq4, b_mask));
+      CHECK(ops.end());
+
+      std::vector<float> o_f32(n_heads * head_dim), o_tq4(n_heads * head_dim);
+      std::vector<float> om_f32(n_heads * head_dim), om_tq4(n_heads * head_dim);
+      ops.read_buffer(b_o_f32, o_f32.data(), 0, o_f32.size() * sizeof(float));
+      ops.read_buffer(b_o_tq4, o_tq4.data(), 0, o_tq4.size() * sizeof(float));
+      ops.read_buffer(b_om_f32, om_f32.data(), 0, om_f32.size() * sizeof(float));
+      ops.read_buffer(b_om_tq4, om_tq4.data(), 0, om_tq4.size() * sizeof(float));
+
+      auto cos_sim = [](const std::vector<float>& a, const std::vector<float>& b) -> double {
+        double dot = 0.0, na = 0.0, nb = 0.0;
+        for (size_t i = 0; i < a.size(); ++i) {
+          if (!std::isfinite(a[i]) || !std::isfinite(b[i])) return -1.0;
+          dot += (double)a[i] * (double)b[i];
+          na += (double)a[i] * (double)a[i];
+          nb += (double)b[i] * (double)b[i];
+        }
+        return (na > 0.0 && nb > 0.0) ? dot / std::sqrt(na * nb) : -1.0;
+      };
+      const double dense_cos = cos_sim(o_f32, o_tq4);
+      const double masked_cos = cos_sim(om_f32, om_tq4);
+      std::printf("tq4-h32 gpu parity: dense_cos=%.6f masked_cos=%.6f (6.4x vs f32, 3.2x vs bf16)\n",
+                  dense_cos, masked_cos);
+      CHECK(dense_cos > 0.995);
+      CHECK(masked_cos > 0.995);
+
+      for (void* b : {b_qg, b_qnorm, b_knorm, b_q, b_gate, b_kraw, b_vraw, b_mask, b_sc,
+                      b_k_f32, b_v_f32, b_k_tq4, b_v_tq4, b_o_f32, b_o_tq4, b_om_f32, b_om_tq4}) {
+        ops.free_buffer(b);
+      }
+    } else {
+      std::fprintf(stderr, "MetalOps init failed: %s\n", merr.c_str());
+    }
   }
 
   if (g_failures) {

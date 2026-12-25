@@ -32,6 +32,9 @@ class Qwen4Engine {
   // Forces dense attention even above 2048 tokens (disables QSA sparse selection).
   void set_no_qsa(bool enabled);
   bool no_qsa() const;
+  // Sets KV quantization mode: "" (f16, default) or "tq4" (TurboQuant 4-bit).
+  void set_kv_quant(const std::string& mode);
+  std::string kv_quant() const;
   // SSD prefix cache: export/import a pool slot's GPU state (bytes).
   std::vector<uint8_t> export_slot_state(int slot);
   int import_slot_state(int slot, const std::vector<uint8_t>& data);

@@ -220,6 +220,7 @@ struct Qwen4Engine::Impl {
   bool has_mtp = false;
   bool mtp_cache_active = false;
   bool no_qsa = false;
+  std::string kv_quant;
   std::vector<float> last_h; // hc streams (hc_dim) after last forward (CPU path)
   uint32_t last_token = 0;
   int last_pos = -1;
@@ -236,6 +237,22 @@ struct Qwen4Engine::Impl {
   void set_mtp_cache(bool enabled) { mtp_cache_active = enabled; }
   void set_no_qsa(bool enabled) { no_qsa = enabled; }
   bool no_qsa_val() const { return no_qsa; }
+  void set_kv_quant(const std::string& m) {
+    if (m == kv_quant) return;
+    kv_quant = m;
+    if (gs.ready) free_gpu();
+  }
+  std::string kv_quant_val() const { return kv_quant; }
+  bool use_tq4() const {
+    const std::string m = !kv_quant.empty()
+                              ? kv_quant
+                              : (std::getenv("BOTDEV_KV_QUANT") ? std::getenv("BOTDEV_KV_QUANT") : "");
+    return m == "tq4" || m == "TQ4" || m == "tq4-h32" || m == "TQ4-H32";
+  }
+  size_t kv_token_bytes() const {
+    return use_tq4() ? static_cast<size_t>(kv_dim / 32) * 20
+                     : static_cast<size_t>(kv_dim) * sizeof(float);
+  }
 
   void set_pool_slots(int n) {
     n = n < 1 ? 1 : (n > 4 ? 4 : n);
@@ -267,6 +284,13 @@ struct Qwen4Engine::Impl {
     MetalOps& M = *metal;
     GpuState& G = gs;
     G.ctx = ctx_size > 0 ? ctx_size : 4096;
+    const bool tq4 = use_tq4();
+    if (tq4 && (head_dim <= 0 || (head_dim % 32) != 0 || head_dim > 256)) {
+      err = "tq4 requires head_dim to be a multiple of 32 and <= 256";
+      return false;
+    }
+    const size_t kv_tok_bytes = kv_token_bytes();
+    size_t total_kv_bytes = 0;
     auto alloc = [&](size_t bytes) -> void* {
       void* b = M.new_buffer(bytes);
       if (b) G.owned.push_back(b);
@@ -292,8 +316,9 @@ struct Qwen4Engine::Impl {
       } else {
         S.qnorm = upload(L.attn.q_norm);
         S.knorm = upload(L.attn.k_norm);
-        S.kcache = allocf(static_cast<size_t>(G.ctx) * kv_dim);
-        S.vcache = allocf(static_cast<size_t>(G.ctx) * kv_dim);
+        S.kcache = alloc(static_cast<size_t>(G.ctx) * kv_tok_bytes);
+        S.vcache = alloc(static_cast<size_t>(G.ctx) * kv_tok_bytes);
+        total_kv_bytes += static_cast<size_t>(G.ctx) * kv_tok_bytes * 2;
         if (L.attn.has_indexer) {
           S.idx_qnorm = upload(L.attn.indexer_qnorm);
           S.idx_knorm = upload(L.attn.indexer_knorm);
@@ -445,8 +470,9 @@ struct Qwen4Engine::Impl {
       G.mtp_q = allocf(static_cast<size_t>(n_heads) * head_dim);
       G.mtp_gate = allocf(static_cast<size_t>(n_heads) * head_dim);
       G.mtp_o = allocf(static_cast<size_t>(n_heads) * head_dim);
-      G.mtp_kcache = allocf(static_cast<size_t>(G.ctx) * kv_dim);
-      G.mtp_vcache = allocf(static_cast<size_t>(G.ctx) * kv_dim);
+      G.mtp_kcache = alloc(static_cast<size_t>(G.ctx) * kv_tok_bytes);
+      G.mtp_vcache = alloc(static_cast<size_t>(G.ctx) * kv_tok_bytes);
+      total_kv_bytes += static_cast<size_t>(G.ctx) * kv_tok_bytes * 2;
       if (mtp.attn.has_indexer) {
         G.mtp_idx_qk = allocf(static_cast<size_t>((idx_nh + idx_nkv) * idx_hd));
         G.mtp_idx_q = allocf(static_cast<size_t>(idx_nh * idx_hd));
@@ -487,9 +513,11 @@ struct Qwen4Engine::Impl {
     {
       int pslots = pool_slots > 0 ? pool_slots : 1;
       // Scale down pool slots for large context to avoid GPU OOM.
-      if (G.ctx > 32768) pslots = std::min(pslots, 1);
-      else if (G.ctx > 16384) pslots = std::min(pslots, 2);
-      else if (G.ctx > 8192) pslots = std::min(pslots, 4);
+      if (!tq4) {
+        if (G.ctx > 32768) pslots = std::min(pslots, 1);
+        else if (G.ctx > 16384) pslots = std::min(pslots, 2);
+        else if (G.ctx > 8192) pslots = std::min(pslots, 4);
+      }
       int pctx = G.ctx;
       if (pctx > 65536) pctx = 65536;
       if (pctx < 64) pctx = 64;
@@ -507,8 +535,9 @@ struct Qwen4Engine::Impl {
             S.conv_state = allocf(static_cast<size_t>(3) * conv_dim);
             S.ssm = allocf(static_cast<size_t>(nv) * dv * dk);
           } else {
-            S.kcache = allocf(static_cast<size_t>(pctx) * kv_dim);
-            S.vcache = allocf(static_cast<size_t>(pctx) * kv_dim);
+            S.kcache = alloc(static_cast<size_t>(pctx) * kv_tok_bytes);
+            S.vcache = alloc(static_cast<size_t>(pctx) * kv_tok_bytes);
+            total_kv_bytes += static_cast<size_t>(pctx) * kv_tok_bytes * 2;
             if (L.attn.has_indexer) {
               S.idx_qnorm = G.layers[li].idx_qnorm;
               S.idx_knorm = G.layers[li].idx_knorm;
@@ -534,6 +563,9 @@ struct Qwen4Engine::Impl {
       }
     }
     G.ready = true;
+    std::fprintf(stderr, "[botdev-port] gpu ready: kv=%s ctx=%d pool_slots=%zu kv_mib=%.1f\n",
+                 tq4 ? "tq4-h32" : "f32", G.ctx, G.pool.size(),
+                 static_cast<double>(total_kv_bytes) / (1024.0 * 1024.0));
     return true;
   }
   std::vector<void*> hc_norm_attn, hc_norm_mlp;
@@ -921,8 +953,14 @@ struct Qwen4Engine::Impl {
       const uint8_t* p = reinterpret_cast<const uint8_t*>(tmp.data());
       buf.insert(buf.end(), p, p + n * sizeof(float));
     };
+    auto push_bytes = [&](void* b, size_t nbytes) {
+      std::vector<uint8_t> tmp(nbytes);
+      M.read_buffer(b, tmp.data(), 0, nbytes);
+      buf.insert(buf.end(), tmp.begin(), tmp.end());
+    };
+    const size_t kv_tok_bytes = kv_token_bytes();
     push_u32(0x5453564Bu);  // 'KVST'
-    push_u32(1);
+    push_u32(use_tq4() ? 2u : 1u);
     push_u32((uint32_t)ps.ctx);
     push_u32((uint32_t)layers.size());
     push_u32((uint32_t)(pos < 0 ? 0 : pos));
@@ -938,8 +976,8 @@ struct Qwen4Engine::Impl {
       } else {
         const int pp = pos < 0 ? 0 : pos;
         push_u32((uint32_t)pp);
-        push_floats(S.kcache, (size_t)pp * kv_dim);
-        push_floats(S.vcache, (size_t)pp * kv_dim);
+        push_bytes(S.kcache, (size_t)pp * kv_tok_bytes);
+        push_bytes(S.vcache, (size_t)pp * kv_tok_bytes);
         if (L.attn.has_indexer) {
           push_u32(1);
           push_floats(S.idx_ring, (size_t)4 * idx_hd);
@@ -986,9 +1024,17 @@ struct Qwen4Engine::Impl {
       off += n * sizeof(float);
       return true;
     };
+    auto rd_bytes = [&](void* dst, size_t nbytes) -> bool {
+      if (off + nbytes > data.size()) return false;
+      metal->write_buffer(dst, data.data() + off, 0, nbytes);
+      off += nbytes;
+      return true;
+    };
+    const uint32_t expected_version = use_tq4() ? 2u : 1u;
+    const size_t kv_tok_bytes = kv_token_bytes();
     uint32_t magic = 0, version = 0, ctx = 0, nlayers = 0, pos = 0;
     if (!rd_u32(&magic) || magic != 0x5453564Bu) return -1;
-    if (!rd_u32(&version) || version != 1) return -1;
+    if (!rd_u32(&version) || version != expected_version) return -1;
     if (!rd_u32(&ctx)) return -1;
     if (!rd_u32(&nlayers)) return -1;
     if (!rd_u32(&pos)) return -1;
@@ -1011,8 +1057,8 @@ struct Qwen4Engine::Impl {
         uint32_t pp = 0;
         if (!rd_u32(&pp)) return -1;
         if (pp != pos) return -1;
-        if (!rd_floats(S.kcache, (size_t)pp * kv_dim)) return -1;
-        if (!rd_floats(S.vcache, (size_t)pp * kv_dim)) return -1;
+        if (!rd_bytes(S.kcache, (size_t)pp * kv_tok_bytes)) return -1;
+        if (!rd_bytes(S.vcache, (size_t)pp * kv_tok_bytes)) return -1;
         uint32_t has_idx = 0;
         if (!rd_u32(&has_idx)) return -1;
         if (has_idx) {
@@ -1512,10 +1558,15 @@ struct Qwen4Engine::Impl {
       } else {
         AttnWeights& w = L.attn;
         enc(M.enc_affine_fused3(w.q, w.k, w.v, G.x, G.qg, G.kraw, G.vraw));
+        const bool tq4 = use_tq4();
         enc(M.enc_attn_q_prep(G.qg, S.qnorm, n_heads, head_dim, rotary_dims, pos, rope_theta,
                               eps, G.q, G.gate));
-        enc(M.enc_attn_k_prep(G.kraw, G.vraw, S.knorm, n_kv, head_dim, rotary_dims, pos,
-                              rope_theta, eps, S.kcache, S.vcache));
+        if (tq4)
+          enc(M.enc_attn_k_prep_tq4(G.kraw, G.vraw, S.knorm, n_kv, head_dim, rotary_dims, pos,
+                                    rope_theta, eps, S.kcache, S.vcache));
+        else
+          enc(M.enc_attn_k_prep(G.kraw, G.vraw, S.knorm, n_kv, head_dim, rotary_dims, pos,
+                                rope_theta, eps, S.kcache, S.vcache));
         if (w.has_indexer) {
           aff(w.indexer_qk, G.x, G.idx_qk);
           enc(M.enc_qsa_q_prep(G.idx_qk, S.idx_qnorm, G.idx_q, idx_nh, idx_hd, idx_rd, pos,
@@ -1528,16 +1579,29 @@ struct Qwen4Engine::Impl {
             enc(M.enc_qsa_score(G.idx_q, S.idx_blocks, G.idx_scores, idx_nh, idx_hd, n_blocks,
                                 1.0f / std::sqrt(static_cast<float>(idx_hd))));
             enc(M.enc_qsa_select(G.idx_scores, G.idx_mask, n_blocks, k, pos));
-            enc(M.enc_attn_decode_masked(G.q, G.gate, S.kcache, S.vcache, n_heads, n_kv,
-                                         head_dim, pos + 1, attn_scale, G.attn_scratch, G.ctx,
-                                         G.o, G.idx_mask));
+            if (tq4)
+              enc(M.enc_attn_decode_masked_tq4(G.q, G.gate, S.kcache, S.vcache, n_heads, n_kv,
+                                               head_dim, pos + 1, attn_scale, G.attn_scratch,
+                                               G.ctx, G.o, G.idx_mask));
+            else
+              enc(M.enc_attn_decode_masked(G.q, G.gate, S.kcache, S.vcache, n_heads, n_kv,
+                                           head_dim, pos + 1, attn_scale, G.attn_scratch, G.ctx,
+                                           G.o, G.idx_mask));
           } else {
-            enc(M.enc_attn_decode(G.q, G.gate, S.kcache, S.vcache, n_heads, n_kv, head_dim,
-                                  pos + 1, attn_scale, G.attn_scratch, G.ctx, G.o));
+            if (tq4)
+              enc(M.enc_attn_decode_tq4(G.q, G.gate, S.kcache, S.vcache, n_heads, n_kv, head_dim,
+                                        pos + 1, attn_scale, G.attn_scratch, G.ctx, G.o));
+            else
+              enc(M.enc_attn_decode(G.q, G.gate, S.kcache, S.vcache, n_heads, n_kv, head_dim,
+                                    pos + 1, attn_scale, G.attn_scratch, G.ctx, G.o));
           }
         } else {
-          enc(M.enc_attn_decode(G.q, G.gate, S.kcache, S.vcache, n_heads, n_kv, head_dim,
-                                pos + 1, attn_scale, G.attn_scratch, G.ctx, G.o));
+          if (tq4)
+            enc(M.enc_attn_decode_tq4(G.q, G.gate, S.kcache, S.vcache, n_heads, n_kv, head_dim,
+                                      pos + 1, attn_scale, G.attn_scratch, G.ctx, G.o));
+          else
+            enc(M.enc_attn_decode(G.q, G.gate, S.kcache, S.vcache, n_heads, n_kv, head_dim,
+                                  pos + 1, attn_scale, G.attn_scratch, G.ctx, G.o));
         }
         aff(w.o, G.o, G.y);
       }
@@ -1735,6 +1799,7 @@ struct Qwen4Engine::Impl {
         if (w.has_indexer) {
           affb_m(w.indexer_qk, &GpuBatchSlot::x, &GpuBatchSlot::idx_qk);
         }
+        const bool tq4 = use_tq4();
         for (int t = 0; t < T; ++t) {
           GpuBatchSlot& b = *scratch[t];
           GpuLayerState& S = states[t] ? states[t]->layers[li] : SW;
@@ -1742,8 +1807,12 @@ struct Qwen4Engine::Impl {
           const int seq = p + 1;
           enc(M.enc_attn_q_prep(b.qg, SW.qnorm, n_heads, head_dim, rotary_dims, p, rope_theta,
                                 eps, b.q, b.gate));
-          enc(M.enc_attn_k_prep(b.kraw, b.vraw, SW.knorm, n_kv, head_dim, rotary_dims, p,
-                                rope_theta, eps, S.kcache, S.vcache));
+          if (tq4)
+            enc(M.enc_attn_k_prep_tq4(b.kraw, b.vraw, SW.knorm, n_kv, head_dim, rotary_dims, p,
+                                      rope_theta, eps, S.kcache, S.vcache));
+          else
+            enc(M.enc_attn_k_prep(b.kraw, b.vraw, SW.knorm, n_kv, head_dim, rotary_dims, p,
+                                  rope_theta, eps, S.kcache, S.vcache));
           if (w.has_indexer) {
             enc(M.enc_qsa_q_prep(b.idx_qk, SW.idx_qnorm, b.idx_q, idx_nh, idx_hd, idx_rd, p,
                                  rope_theta, eps));
@@ -1755,16 +1824,29 @@ struct Qwen4Engine::Impl {
               enc(M.enc_qsa_score(b.idx_q, S.idx_blocks, b.idx_scores, idx_nh, idx_hd, n_blocks,
                                   1.0f / std::sqrt(static_cast<float>(idx_hd))));
               enc(M.enc_qsa_select(b.idx_scores, b.idx_mask, n_blocks, k, p));
-              enc(M.enc_attn_decode_masked(b.q, b.gate, S.kcache, S.vcache, n_heads, n_kv,
-                                           head_dim, seq, attn_scale, G.attn_scratch, ctx_cap,
-                                           b.o, b.idx_mask));
+              if (tq4)
+                enc(M.enc_attn_decode_masked_tq4(b.q, b.gate, S.kcache, S.vcache, n_heads, n_kv,
+                                                 head_dim, seq, attn_scale, G.attn_scratch, ctx_cap,
+                                                 b.o, b.idx_mask));
+              else
+                enc(M.enc_attn_decode_masked(b.q, b.gate, S.kcache, S.vcache, n_heads, n_kv,
+                                             head_dim, seq, attn_scale, G.attn_scratch, ctx_cap,
+                                             b.o, b.idx_mask));
             } else {
-              enc(M.enc_attn_decode(b.q, b.gate, S.kcache, S.vcache, n_heads, n_kv, head_dim,
-                                    seq, attn_scale, G.attn_scratch, ctx_cap, b.o));
+              if (tq4)
+                enc(M.enc_attn_decode_tq4(b.q, b.gate, S.kcache, S.vcache, n_heads, n_kv, head_dim,
+                                          seq, attn_scale, G.attn_scratch, ctx_cap, b.o));
+              else
+                enc(M.enc_attn_decode(b.q, b.gate, S.kcache, S.vcache, n_heads, n_kv, head_dim,
+                                      seq, attn_scale, G.attn_scratch, ctx_cap, b.o));
             }
           } else {
-            enc(M.enc_attn_decode(b.q, b.gate, S.kcache, S.vcache, n_heads, n_kv, head_dim,
-                                  seq, attn_scale, G.attn_scratch, ctx_cap, b.o));
+            if (tq4)
+              enc(M.enc_attn_decode_tq4(b.q, b.gate, S.kcache, S.vcache, n_heads, n_kv, head_dim,
+                                        seq, attn_scale, G.attn_scratch, ctx_cap, b.o));
+            else
+              enc(M.enc_attn_decode(b.q, b.gate, S.kcache, S.vcache, n_heads, n_kv, head_dim,
+                                    seq, attn_scale, G.attn_scratch, ctx_cap, b.o));
           }
         }
         affb_m(w.o, &GpuBatchSlot::o, &GpuBatchSlot::y);
@@ -2001,10 +2083,15 @@ struct Qwen4Engine::Impl {
     aff(m.attn.q, G.mtp_x, G.mtp_qg);
     aff(m.attn.k, G.mtp_x, G.mtp_kraw);
     aff(m.attn.v, G.mtp_x, G.mtp_vraw);
+    const bool tq4 = use_tq4();
     enc(M.enc_attn_q_prep(G.mtp_qg, G.mtp_qnorm, n_heads, head_dim, rotary_dims, pos,
                           rope_theta, eps, G.mtp_q, G.mtp_gate));
-    enc(M.enc_attn_k_prep(G.mtp_kraw, G.mtp_vraw, G.mtp_knorm, n_kv, head_dim, rotary_dims,
-                          pos, rope_theta, eps, G.mtp_kcache, G.mtp_vcache));
+    if (tq4)
+      enc(M.enc_attn_k_prep_tq4(G.mtp_kraw, G.mtp_vraw, G.mtp_knorm, n_kv, head_dim, rotary_dims,
+                                pos, rope_theta, eps, G.mtp_kcache, G.mtp_vcache));
+    else
+      enc(M.enc_attn_k_prep(G.mtp_kraw, G.mtp_vraw, G.mtp_knorm, n_kv, head_dim, rotary_dims,
+                            pos, rope_theta, eps, G.mtp_kcache, G.mtp_vcache));
     if (m.attn.has_indexer) {
       aff(m.attn.indexer_qk, G.mtp_x, G.mtp_idx_qk);
       enc(M.enc_qsa_q_prep(G.mtp_idx_qk, G.mtp_idx_qnorm, G.mtp_idx_q, idx_nh, idx_hd, idx_rd,
@@ -2016,17 +2103,30 @@ struct Qwen4Engine::Impl {
         const int k = std::min(idx_budget / idx_ratio, n_blocks);
         enc(M.enc_qsa_score(G.mtp_idx_q, G.mtp_idx_blocks, G.mtp_idx_scores, idx_nh, idx_hd,
                             n_blocks, 1.0f / std::sqrt(static_cast<float>(idx_hd))));
-                enc(M.enc_qsa_select(G.mtp_idx_scores, G.mtp_idx_mask, n_blocks, k, pos));
-        enc(M.enc_attn_decode_masked(G.mtp_q, G.mtp_gate, G.mtp_kcache, G.mtp_vcache, n_heads,
-                                     n_kv, head_dim, pos + 1, attn_scale, G.attn_scratch, G.ctx,
-                                     G.mtp_o, G.mtp_idx_mask));
+        enc(M.enc_qsa_select(G.mtp_idx_scores, G.mtp_idx_mask, n_blocks, k, pos));
+        if (tq4)
+          enc(M.enc_attn_decode_masked_tq4(G.mtp_q, G.mtp_gate, G.mtp_kcache, G.mtp_vcache, n_heads,
+                                           n_kv, head_dim, pos + 1, attn_scale, G.attn_scratch,
+                                           G.ctx, G.mtp_o, G.mtp_idx_mask));
+        else
+          enc(M.enc_attn_decode_masked(G.mtp_q, G.mtp_gate, G.mtp_kcache, G.mtp_vcache, n_heads,
+                                       n_kv, head_dim, pos + 1, attn_scale, G.attn_scratch, G.ctx,
+                                       G.mtp_o, G.mtp_idx_mask));
       } else {
-        enc(M.enc_attn_decode(G.mtp_q, G.mtp_gate, G.mtp_kcache, G.mtp_vcache, n_heads, n_kv,
-                              head_dim, pos + 1, attn_scale, G.attn_scratch, G.ctx, G.mtp_o));
+        if (tq4)
+          enc(M.enc_attn_decode_tq4(G.mtp_q, G.mtp_gate, G.mtp_kcache, G.mtp_vcache, n_heads, n_kv,
+                                    head_dim, pos + 1, attn_scale, G.attn_scratch, G.ctx, G.mtp_o));
+        else
+          enc(M.enc_attn_decode(G.mtp_q, G.mtp_gate, G.mtp_kcache, G.mtp_vcache, n_heads, n_kv,
+                                head_dim, pos + 1, attn_scale, G.attn_scratch, G.ctx, G.mtp_o));
       }
     } else {
-      enc(M.enc_attn_decode(G.mtp_q, G.mtp_gate, G.mtp_kcache, G.mtp_vcache, n_heads, n_kv,
-                            head_dim, pos + 1, attn_scale, G.attn_scratch, G.ctx, G.mtp_o));
+      if (tq4)
+        enc(M.enc_attn_decode_tq4(G.mtp_q, G.mtp_gate, G.mtp_kcache, G.mtp_vcache, n_heads, n_kv,
+                                  head_dim, pos + 1, attn_scale, G.attn_scratch, G.ctx, G.mtp_o));
+      else
+        enc(M.enc_attn_decode(G.mtp_q, G.mtp_gate, G.mtp_kcache, G.mtp_vcache, n_heads, n_kv,
+                              head_dim, pos + 1, attn_scale, G.attn_scratch, G.ctx, G.mtp_o));
     }
     aff(m.attn.o, G.mtp_o, G.mtp_y);
     enc(M.enc_inject_add(G.mtp_h, G.mtp_y, G.mtp_inject, d, hc));
@@ -2443,6 +2543,8 @@ bool Qwen4Engine::set_metal(bool enabled, std::string* error) {
 void Qwen4Engine::set_mtp_cache(bool enabled) { impl_->set_mtp_cache(enabled); }
 void Qwen4Engine::set_no_qsa(bool enabled) { impl_->set_no_qsa(enabled); }
 bool Qwen4Engine::no_qsa() const { return impl_->no_qsa_val(); }
+void Qwen4Engine::set_kv_quant(const std::string& m) { impl_->set_kv_quant(m); }
+std::string Qwen4Engine::kv_quant() const { return impl_->kv_quant_val(); }
 std::vector<uint8_t> Qwen4Engine::export_slot_state(int slot) { return impl_->export_slot_state(slot); }
 int Qwen4Engine::import_slot_state(int slot, const std::vector<uint8_t>& data) { return impl_->import_slot_state(slot, data); }
 
