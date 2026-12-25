@@ -656,42 +656,60 @@ impl EngineHandle {
                     // Brief coalescing drain: pick up immediately waiting text jobs for row-batching.
                     let mut jobs = vec![first_job];
                     let max_slots = if batch_ready { batch_slots_effective } else { max_batch_slots() };
+                    let mut handle_coalesced = |mut next: EngineJob, jobs: &mut Vec<EngineJob>| {
+                        if max_queue > 0 {
+                            worker_queued.fetch_sub(1, Ordering::AcqRel);
+                        }
+                        let nw = next.enqueued_at.elapsed().as_secs_f64() * 1000.0;
+                        eprintln!("ttft_prof: queue_wait_ms={nw:.2} batch_coalesce=1");
+                        crate::metrics::RuntimeMetrics::global().record_queue_wait_ms(nw);
+                        if next.request.vision.is_some() {
+                            let mut rejected = false;
+                            match crate::batch_rt::reject_or_clamp_for_cap(&mut next, batch_cap) {
+                                crate::batch_rt::CapDecision::RejectedPromptTooLarge
+                                | crate::batch_rt::CapDecision::RejectedBudgetTooSmall { .. } => { rejected = true; }
+                                crate::batch_rt::CapDecision::Clamped { .. } => {
+                                    crate::metrics::RuntimeMetrics::global().record_max_tokens_clamped();
+                                }
+                                crate::batch_rt::CapDecision::Ok => {}
+                            }
+                            if !rejected {
+                                run_job(&mut engine, next, &mut prefix_cache);
+                            }
+                        } else {
+                            // clamp/prompt-check for batch text jobs too (before coalescing)
+                            match crate::batch_rt::reject_or_clamp_for_cap(&mut next, batch_cap) {
+                                crate::batch_rt::CapDecision::RejectedPromptTooLarge
+                                | crate::batch_rt::CapDecision::RejectedBudgetTooSmall { .. } => { return; }
+                                crate::batch_rt::CapDecision::Clamped { .. } => {
+                                    crate::metrics::RuntimeMetrics::global().record_max_tokens_clamped();
+                                }
+                                crate::batch_rt::CapDecision::Ok => {}
+                            }
+                            jobs.push(next);
+                        }
+                    };
                     while jobs.len() < max_slots {
                         match receiver.try_recv() {
-                            Ok(mut next) => {
-                                if max_queue > 0 {
-                                    worker_queued.fetch_sub(1, Ordering::AcqRel);
+                            Ok(next) => handle_coalesced(next, &mut jobs),
+                            Err(_) => break,
+                        }
+                    }
+                    if batch_ready && jobs.len() == 1 {
+                        let coalesce_ms = crate::batch_rt::batch_coalesce_ms();
+                        if coalesce_ms > 0 {
+                            let deadline = std::time::Instant::now()
+                                + std::time::Duration::from_millis(coalesce_ms);
+                            while jobs.len() < max_slots {
+                                let rem = deadline.saturating_duration_since(std::time::Instant::now());
+                                if rem.is_zero() {
+                                    break;
                                 }
-                                let nw = next.enqueued_at.elapsed().as_secs_f64() * 1000.0;
-                                eprintln!("ttft_prof: queue_wait_ms={nw:.2} batch_coalesce=1");
-                                crate::metrics::RuntimeMetrics::global().record_queue_wait_ms(nw);
-                                if next.request.vision.is_some() {
-                                    let mut rejected = false;
-                                    match crate::batch_rt::reject_or_clamp_for_cap(&mut next, batch_cap) {
-                                        crate::batch_rt::CapDecision::RejectedPromptTooLarge
-                                        | crate::batch_rt::CapDecision::RejectedBudgetTooSmall { .. } => { rejected = true; }
-                                        crate::batch_rt::CapDecision::Clamped { .. } => {
-                                            crate::metrics::RuntimeMetrics::global().record_max_tokens_clamped();
-                                        }
-                                        crate::batch_rt::CapDecision::Ok => {}
-                                    }
-                                    if !rejected {
-                                        run_job(&mut engine, next, &mut prefix_cache);
-                                    }
-                                } else {
-                                    // clamp/prompt-check for batch text jobs too (before coalescing)
-                                    match crate::batch_rt::reject_or_clamp_for_cap(&mut next, batch_cap) {
-                                        crate::batch_rt::CapDecision::RejectedPromptTooLarge
-                                        | crate::batch_rt::CapDecision::RejectedBudgetTooSmall { .. } => { continue; }
-                                        crate::batch_rt::CapDecision::Clamped { .. } => {
-                                            crate::metrics::RuntimeMetrics::global().record_max_tokens_clamped();
-                                        }
-                                        crate::batch_rt::CapDecision::Ok => {}
-                                    }
-                                    jobs.push(next);
+                                match receiver.recv_timeout(rem) {
+                                    Ok(next) => handle_coalesced(next, &mut jobs),
+                                    Err(_) => break,
                                 }
                             }
-                            Err(_) => break,
                         }
                     }
                     if jobs.len() == 1 {

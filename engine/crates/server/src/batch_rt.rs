@@ -303,6 +303,23 @@ pub(crate) fn batch_drain_spec_enabled() -> bool {
     )
 }
 
+/// Optional arrival coalesce window (ms) before falling back to single-job
+/// execution when `jobs.len() == 1` (`LLMH_BATCH_COALESCE_MS`).
+/// Default `0` (disabled); valid non-zero values are clamped to `1..=500`.
+pub(crate) fn parse_batch_coalesce_ms(raw: Option<&str>) -> u64 {
+    match raw.map(str::trim) {
+        Some(s) if !s.is_empty() => match s.parse::<u64>() {
+            Ok(0) | Err(_) => 0,
+            Ok(ms) => ms.clamp(1, 500),
+        },
+        _ => 0,
+    }
+}
+
+pub(crate) fn batch_coalesce_ms() -> u64 {
+    parse_batch_coalesce_ms(std::env::var("LLMH_BATCH_COALESCE_MS").ok().as_deref())
+}
+
 /// Effective concurrency cap for a batch wave. Reads `LLMH_MAX_BATCH_SLOTS`
 /// (default `MAX_BATCH_SLOTS`, clamped to [1, `MAX_BATCH_SLOTS`]). Lowering it
 /// limits effective admission concurrency for large prompts (0-tok waves /
@@ -1529,5 +1546,16 @@ mod tests {
         assert_eq!(payload["available"], 500);
         assert_eq!(payload["min_gen"], 2048);
         assert_eq!(payload["requested_max_tokens"], 4096);
+    }
+
+    #[test]
+    fn parse_batch_coalesce_ms_defaults_and_clamps() {
+        use super::parse_batch_coalesce_ms;
+        assert_eq!(parse_batch_coalesce_ms(None), 0);
+        assert_eq!(parse_batch_coalesce_ms(Some("")), 0);
+        assert_eq!(parse_batch_coalesce_ms(Some("0")), 0);
+        assert_eq!(parse_batch_coalesce_ms(Some("bad")), 0);
+        assert_eq!(parse_batch_coalesce_ms(Some("35")), 35);
+        assert_eq!(parse_batch_coalesce_ms(Some("9999")), 500);
     }
 }

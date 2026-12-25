@@ -1,0 +1,1940 @@
+{
+  "date": "2026-12-25",
+  "workload": "Neon Pulse Arena (Vite 6 + React 19 + TS strict + Tailwind v4 + Canvas 2D + Web Audio + Vitest, 2 waves x 4 parallel workers)",
+  "machine": "Apple M3/M4-class MacBook Pro, 48 GiB RAM, AC power, lockf -k /tmp/llmh-pack.lock",
+  "runs": {
+    "iter0_baseline_llmh": {
+      "boot_s": 2.05,
+      "idle_rss_mb": 356.4,
+      "peak_rss_mb": 6257.9,
+      "swap_before": "total = 2048.00M  used = 1201.44M  free = 846.56M  (encrypted)",
+      "swap_after": "total = 2048.00M  used = 1185.44M  free = 862.56M  (encrypted)",
+      "swap_delta_mb": -16.0,
+      "wave1": {
+        "wall_s": 268.139,
+        "ok_workers": 4,
+        "total_workers": 4,
+        "total_prompt_tokens": 38040,
+        "total_cached_tokens": 28122,
+        "cache_hit_pct": 73.9,
+        "total_completion_tokens": 21686,
+        "agg_gen_tok_s": 80.88,
+        "workers": [
+          {
+            "worker": "W1_engine",
+            "ok": true,
+            "status": 200,
+            "wall_s": 267.763,
+            "prompt_tokens": 9473,
+            "cached_tokens": 0,
+            "completion_tokens": 6500,
+            "finish_reason": "length",
+            "timings": null,
+            "parsed_files": [],
+            "error": ""
+          },
+          {
+            "worker": "W2_renderer",
+            "ok": true,
+            "status": 200,
+            "wall_s": 253.502,
+            "prompt_tokens": 9520,
+            "cached_tokens": 9374,
+            "completion_tokens": 6015,
+            "finish_reason": "stop",
+            "timings": null,
+            "parsed_files": [
+              "src/game/renderer.ts"
+            ],
+            "error": ""
+          },
+          {
+            "worker": "W3_audio",
+            "ok": true,
+            "status": 200,
+            "wall_s": 125.497,
+            "prompt_tokens": 9505,
+            "cached_tokens": 9374,
+            "completion_tokens": 2671,
+            "finish_reason": "stop",
+            "timings": null,
+            "parsed_files": [
+              "src/game/audio.ts"
+            ],
+            "error": ""
+          },
+          {
+            "worker": "W4_ui",
+            "ok": true,
+            "status": 200,
+            "wall_s": 267.762,
+            "prompt_tokens": 9542,
+            "cached_tokens": 9374,
+            "completion_tokens": 6500,
+            "finish_reason": "length",
+            "timings": null,
+            "parsed_files": [
+              "src/components/Hud.tsx",
+              "src/components/UpgradeModal.tsx"
+            ],
+            "error": ""
+          }
+        ]
+      },
+      "wave2": {
+        "wall_s": 228.86,
+        "ok_workers": 4,
+        "total_workers": 4,
+        "total_prompt_tokens": 82768,
+        "total_cached_tokens": 37496,
+        "cache_hit_pct": 45.3,
+        "total_completion_tokens": 9649,
+        "agg_gen_tok_s": 42.16,
+        "workers": [
+          {
+            "worker": "W5_engine_tests",
+            "ok": true,
+            "status": 200,
+            "wall_s": 228.83,
+            "prompt_tokens": 20705,
+            "cached_tokens": 9374,
+            "completion_tokens": 6500,
+            "finish_reason": "length",
+            "timings": null,
+            "parsed_files": [],
+            "error": ""
+          },
+          {
+            "worker": "W6_achievements",
+            "ok": true,
+            "status": 200,
+            "wall_s": 142.282,
+            "prompt_tokens": 20681,
+            "cached_tokens": 9374,
+            "completion_tokens": 2181,
+            "finish_reason": "stop",
+            "timings": null,
+            "parsed_files": [
+              "src/game/achievements.ts",
+              "src/game/achievements.test.ts"
+            ],
+            "error": ""
+          },
+          {
+            "worker": "W7_review_patch",
+            "ok": true,
+            "status": 200,
+            "wall_s": 74.97,
+            "prompt_tokens": 20711,
+            "cached_tokens": 9374,
+            "completion_tokens": 5,
+            "finish_reason": "stop",
+            "timings": null,
+            "parsed_files": [],
+            "error": ""
+          },
+          {
+            "worker": "W8_readme",
+            "ok": true,
+            "status": 200,
+            "wall_s": 28.512,
+            "prompt_tokens": 20671,
+            "cached_tokens": 9374,
+            "completion_tokens": 963,
+            "finish_reason": "stop",
+            "timings": null,
+            "parsed_files": [
+              "README.md"
+            ],
+            "error": ""
+          }
+        ]
+      },
+      "total_wave_wall_s": 496.999,
+      "total_completion_tokens": 31335,
+      "overall_gen_tok_s": 63.05,
+      "verify": {
+        "zero_shot": {
+          "tsc_rc": 2,
+          "tsc_error_count": 3,
+          "tsc_errors_sample": [
+            "src/game/audio.ts(56,11): error TS6133: 'createGain' is declared but its value is never read.",
+            "src/game/renderer.ts(28,10): error TS6133: 'drawGlowCircle' is declared but its value is never read.",
+            "src/main.tsx(4,17): error TS2307: Cannot find module './App' or its corresponding type declarations."
+          ],
+          "build_rc": 1,
+          "vitest_rc": 0,
+          "vitest": {
+            "passed": 11,
+            "failed": 0,
+            "summary": "Tests  11 passed"
+          }
+        },
+        "w7_patch_applied": false,
+        "w7_patch_files": [],
+        "dist_bytes": 0,
+        "final_tsc_rc": 2,
+        "final_build_rc": 1,
+        "final_vitest": {
+          "passed": 11,
+          "failed": 0,
+          "summary": "Tests  11 passed"
+        },
+        "screenshot": {
+          "ok": false,
+          "error": "build failed"
+        }
+      }
+    },
+    "mtplx_3_1_0": {
+      "boot_s": 12.2,
+      "idle_rss_mb": 11635.9,
+      "peak_rss_mb": 14265.9,
+      "swap_before": "total = 2048.00M  used = 1185.44M  free = 862.56M  (encrypted)",
+      "swap_after": "total = 2048.00M  used = 1185.44M  free = 862.56M  (encrypted)",
+      "swap_delta_mb": 0.0,
+      "wave1": {
+        "wall_s": 172.636,
+        "ok_workers": 4,
+        "total_workers": 4,
+        "total_prompt_tokens": 38040,
+        "total_cached_tokens": 28125,
+        "cache_hit_pct": 73.9,
+        "total_completion_tokens": 21497,
+        "agg_gen_tok_s": 124.52,
+        "workers": [
+          {
+            "worker": "W1_engine",
+            "ok": true,
+            "status": 200,
+            "wall_s": 171.795,
+            "prompt_tokens": 9473,
+            "cached_tokens": 9375,
+            "completion_tokens": 6500,
+            "finish_reason": "length",
+            "timings": null,
+            "parsed_files": [],
+            "error": ""
+          },
+          {
+            "worker": "W2_renderer",
+            "ok": true,
+            "status": 200,
+            "wall_s": 172.494,
+            "prompt_tokens": 9520,
+            "cached_tokens": 9375,
+            "completion_tokens": 6378,
+            "finish_reason": "stop",
+            "timings": null,
+            "parsed_files": [
+              "src/game/renderer.ts"
+            ],
+            "error": ""
+          },
+          {
+            "worker": "W3_audio",
+            "ok": true,
+            "status": 200,
+            "wall_s": 83.562,
+            "prompt_tokens": 9505,
+            "cached_tokens": 9375,
+            "completion_tokens": 2454,
+            "finish_reason": "stop",
+            "timings": null,
+            "parsed_files": [
+              "src/game/audio.ts"
+            ],
+            "error": ""
+          },
+          {
+            "worker": "W4_ui",
+            "ok": true,
+            "status": 200,
+            "wall_s": 168.23,
+            "prompt_tokens": 9542,
+            "cached_tokens": 0,
+            "completion_tokens": 6165,
+            "finish_reason": "stop",
+            "timings": null,
+            "parsed_files": [
+              "src/components/Hud.tsx",
+              "src/components/UpgradeModal.tsx",
+              "src/App.tsx"
+            ],
+            "error": ""
+          }
+        ]
+      },
+      "wave2": {
+        "wall_s": 275.483,
+        "ok_workers": 4,
+        "total_workers": 4,
+        "total_prompt_tokens": 98524,
+        "total_cached_tokens": 9375,
+        "cache_hit_pct": 9.5,
+        "total_completion_tokens": 8474,
+        "agg_gen_tok_s": 30.76,
+        "workers": [
+          {
+            "worker": "W5_engine_tests",
+            "ok": true,
+            "status": 200,
+            "wall_s": 275.038,
+            "prompt_tokens": 24644,
+            "cached_tokens": 0,
+            "completion_tokens": 4839,
+            "finish_reason": "stop",
+            "timings": null,
+            "parsed_files": [
+              "src/game/engine.test.ts"
+            ],
+            "error": ""
+          },
+          {
+            "worker": "W6_achievements",
+            "ok": true,
+            "status": 200,
+            "wall_s": 226.279,
+            "prompt_tokens": 24620,
+            "cached_tokens": 9375,
+            "completion_tokens": 2158,
+            "finish_reason": "stop",
+            "timings": null,
+            "parsed_files": [
+              "src/game/achievements.ts",
+              "src/game/achievements.test.ts"
+            ],
+            "error": ""
+          },
+          {
+            "worker": "W7_review_patch",
+            "ok": true,
+            "status": 200,
+            "wall_s": 171.503,
+            "prompt_tokens": 24650,
+            "cached_tokens": 0,
+            "completion_tokens": 323,
+            "finish_reason": "stop",
+            "timings": null,
+            "parsed_files": [],
+            "error": ""
+          },
+          {
+            "worker": "W8_readme",
+            "ok": true,
+            "status": 200,
+            "wall_s": 223.855,
+            "prompt_tokens": 24610,
+            "cached_tokens": 0,
+            "completion_tokens": 1154,
+            "finish_reason": "stop",
+            "timings": null,
+            "parsed_files": [
+              "README.md"
+            ],
+            "error": ""
+          }
+        ]
+      },
+      "total_wave_wall_s": 448.119,
+      "total_completion_tokens": 29971,
+      "overall_gen_tok_s": 66.88,
+      "verify": {
+        "zero_shot": {
+          "tsc_rc": 2,
+          "tsc_error_count": 8,
+          "tsc_errors_sample": [
+            "src/App.tsx(4,71): error TS2307: Cannot find module './game/engine' or its corresponding type declarations.",
+            "src/game/achievements.test.ts(2,26): error TS6196: 'Achievement' is declared but never used.",
+            "src/game/audio.ts(22,10): error TS2352: Conversion of type 'Window & typeof globalThis' to type 'Record<string, unknown>' may be a mistake because neither type sufficiently overlaps with the other. If this was intentional, convert the expression to 'unknown' first.",
+            "src/game/engine.test.ts(2,114): error TS2307: Cannot find module './engine' or its corresponding type declarations.",
+            "src/game/engine.test.ts(234,29): error TS7006: Parameter 'e' implicitly has an 'any' type.",
+            "src/game/engine.test.ts(444,25): error TS7006: Parameter 'c' implicitly has an 'any' type.",
+            "src/game/renderer.ts(25,10): error TS6133: 'drawGlowCircle' is declared but its value is never read.",
+            "src/game/renderer.ts(465,9): error TS6133: 'aim' is declared but its value is never read."
+          ],
+          "build_rc": 1,
+          "vitest_rc": 1,
+          "vitest": {
+            "passed": 13,
+            "failed": 0,
+            "summary": "Tests  13 passed"
+          }
+        },
+        "w7_patch_applied": false,
+        "w7_patch_files": [],
+        "dist_bytes": 0,
+        "final_tsc_rc": 2,
+        "final_build_rc": 1,
+        "final_vitest": {
+          "passed": 13,
+          "failed": 0,
+          "summary": "Tests  13 passed"
+        },
+        "screenshot": {
+          "ok": false,
+          "error": "build failed"
+        }
+      }
+    },
+    "iter1_cap65k": {
+      "boot_s": 8.64,
+      "idle_rss_mb": 355.8,
+      "peak_rss_mb": 8352.8,
+      "swap_before": "total = 2048.00M  used = 1153.44M  free = 894.56M  (encrypted)",
+      "swap_after": "total = 3072.00M  used = 2581.69M  free = 490.31M  (encrypted)",
+      "swap_delta_mb": 1428.25,
+      "wave1": {
+        "wall_s": 192.775,
+        "ok_workers": 4,
+        "total_workers": 4,
+        "total_prompt_tokens": 38040,
+        "total_cached_tokens": 28032,
+        "cache_hit_pct": 73.7,
+        "total_completion_tokens": 20797,
+        "agg_gen_tok_s": 107.88,
+        "workers": [
+          {
+            "worker": "W1_engine",
+            "ok": true,
+            "status": 200,
+            "wall_s": 192.69,
+            "prompt_tokens": 9473,
+            "cached_tokens": 0,
+            "completion_tokens": 6500,
+            "finish_reason": "length",
+            "timings": null,
+            "parsed_files": [],
+            "error": ""
+          },
+          {
+            "worker": "W2_renderer",
+            "ok": true,
+            "status": 200,
+            "wall_s": 177.664,
+            "prompt_tokens": 9520,
+            "cached_tokens": 9344,
+            "completion_tokens": 5914,
+            "finish_reason": "stop",
+            "timings": null,
+            "parsed_files": [
+              "src/game/renderer.ts"
+            ],
+            "error": ""
+          },
+          {
+            "worker": "W3_audio",
+            "ok": true,
+            "status": 200,
+            "wall_s": 67.151,
+            "prompt_tokens": 9505,
+            "cached_tokens": 9344,
+            "completion_tokens": 1883,
+            "finish_reason": "stop",
+            "timings": null,
+            "parsed_files": [
+              "src/game/audio.ts"
+            ],
+            "error": ""
+          },
+          {
+            "worker": "W4_ui",
+            "ok": true,
+            "status": 200,
+            "wall_s": 192.69,
+            "prompt_tokens": 9542,
+            "cached_tokens": 9344,
+            "completion_tokens": 6500,
+            "finish_reason": "length",
+            "timings": null,
+            "parsed_files": [
+              "src/components/Hud.tsx",
+              "src/components/UpgradeModal.tsx"
+            ],
+            "error": ""
+          }
+        ]
+      },
+      "wave2": {
+        "wall_s": 189.976,
+        "ok_workers": 4,
+        "total_workers": 4,
+        "total_prompt_tokens": 80424,
+        "total_cached_tokens": 69248,
+        "cache_hit_pct": 86.1,
+        "total_completion_tokens": 8919,
+        "agg_gen_tok_s": 46.95,
+        "workers": [
+          {
+            "worker": "W5_engine_tests",
+            "ok": true,
+            "status": 200,
+            "wall_s": 189.696,
+            "prompt_tokens": 20119,
+            "cached_tokens": 19968,
+            "completion_tokens": 5981,
+            "finish_reason": "stop",
+            "timings": null,
+            "parsed_files": [
+              "src/game/engine.test.ts"
+            ],
+            "error": ""
+          },
+          {
+            "worker": "W6_achievements",
+            "ok": true,
+            "status": 200,
+            "wall_s": 41.723,
+            "prompt_tokens": 20095,
+            "cached_tokens": 9344,
+            "completion_tokens": 2027,
+            "finish_reason": "stop",
+            "timings": null,
+            "parsed_files": [
+              "src/game/achievements.ts",
+              "src/game/achievements.test.ts"
+            ],
+            "error": ""
+          },
+          {
+            "worker": "W7_review_patch",
+            "ok": true,
+            "status": 200,
+            "wall_s": 47.111,
+            "prompt_tokens": 20125,
+            "cached_tokens": 19968,
+            "completion_tokens": 5,
+            "finish_reason": "stop",
+            "timings": null,
+            "parsed_files": [],
+            "error": ""
+          },
+          {
+            "worker": "W8_readme",
+            "ok": true,
+            "status": 200,
+            "wall_s": 85.945,
+            "prompt_tokens": 20085,
+            "cached_tokens": 19968,
+            "completion_tokens": 906,
+            "finish_reason": "stop",
+            "timings": null,
+            "parsed_files": [
+              "README.md"
+            ],
+            "error": ""
+          }
+        ]
+      },
+      "total_wave_wall_s": 382.751,
+      "total_completion_tokens": 29716,
+      "overall_gen_tok_s": 77.64,
+      "verify": {
+        "zero_shot": {
+          "tsc_rc": 2,
+          "tsc_error_count": 24,
+          "tsc_errors_sample": [
+            "src/game/engine.test.ts(9,8): error TS2307: Cannot find module './engine' or its corresponding type declarations.",
+            "src/game/engine.test.ts(10,38): error TS6196: 'UpgradeId' is declared but never used.",
+            "src/game/engine.test.ts(15,3): error TS6133: 'PLAYER_DEFAULTS' is declared but its value is never read.",
+            "src/game/engine.test.ts(17,3): error TS6133: 'MAX_PARTICLES' is declared but its value is never read.",
+            "src/game/engine.test.ts(18,3): error TS6133: 'MAX_FLOATING_TEXTS' is declared but its value is never read.",
+            "src/game/engine.test.ts(23,10): error TS2393: Duplicate function implementation.",
+            "src/game/engine.test.ts(39,10): error TS6133: 'deepClone' is declared but its value is never read.",
+            "src/game/engine.test.ts(109,30): error TS7006: Parameter 'e' implicitly has an 'any' type.",
+            "src/game/engine.test.ts(131,30): error TS7006: Parameter 'e' implicitly has an 'any' type.",
+            "src/game/engine.test.ts(139,37): error TS7006: Parameter 'e' implicitly has an 'any' type."
+          ],
+          "build_rc": 1,
+          "vitest_rc": 1,
+          "vitest": {
+            "passed": 11,
+            "failed": 0,
+            "summary": "Tests  11 passed"
+          }
+        },
+        "w7_patch_applied": false,
+        "w7_patch_files": [],
+        "dist_bytes": 0,
+        "final_tsc_rc": 2,
+        "final_build_rc": 1,
+        "final_vitest": {
+          "passed": 11,
+          "failed": 0,
+          "summary": "Tests  11 passed"
+        },
+        "screenshot": {
+          "ok": false,
+          "error": "build failed"
+        }
+      }
+    },
+    "exp2a_spec_packed_rejected": {
+      "boot_s": 2.55,
+      "idle_rss_mb": 355.7,
+      "peak_rss_mb": 6575.6,
+      "swap_before": "total = 3072.00M  used = 2501.62M  free = 570.38M  (encrypted)",
+      "swap_after": "total = 3072.00M  used = 2261.56M  free = 810.44M  (encrypted)",
+      "swap_delta_mb": -240.06,
+      "wave1": {
+        "wall_s": 248.919,
+        "ok_workers": 4,
+        "total_workers": 4,
+        "total_prompt_tokens": 38040,
+        "total_cached_tokens": 28032,
+        "cache_hit_pct": 73.7,
+        "total_completion_tokens": 20323,
+        "agg_gen_tok_s": 81.65,
+        "workers": [
+          {
+            "worker": "W1_engine",
+            "ok": true,
+            "status": 200,
+            "wall_s": 60.223,
+            "prompt_tokens": 9473,
+            "cached_tokens": 0,
+            "completion_tokens": 823,
+            "finish_reason": "stop",
+            "timings": null,
+            "parsed_files": [
+              "src/game/engine.ts"
+            ],
+            "error": ""
+          },
+          {
+            "worker": "W2_renderer",
+            "ok": true,
+            "status": 200,
+            "wall_s": 248.833,
+            "prompt_tokens": 9520,
+            "cached_tokens": 9344,
+            "completion_tokens": 6500,
+            "finish_reason": "length",
+            "timings": null,
+            "parsed_files": [],
+            "error": ""
+          },
+          {
+            "worker": "W3_audio",
+            "ok": true,
+            "status": 200,
+            "wall_s": 248.833,
+            "prompt_tokens": 9505,
+            "cached_tokens": 9344,
+            "completion_tokens": 6500,
+            "finish_reason": "length",
+            "timings": null,
+            "parsed_files": [],
+            "error": ""
+          },
+          {
+            "worker": "W4_ui",
+            "ok": true,
+            "status": 200,
+            "wall_s": 248.833,
+            "prompt_tokens": 9542,
+            "cached_tokens": 9344,
+            "completion_tokens": 6500,
+            "finish_reason": "length",
+            "timings": null,
+            "parsed_files": [],
+            "error": ""
+          }
+        ]
+      },
+      "wave2": {
+        "wall_s": 259.904,
+        "ok_workers": 4,
+        "total_workers": 4,
+        "total_prompt_tokens": 41588,
+        "total_cached_tokens": 40064,
+        "cache_hit_pct": 96.3,
+        "total_completion_tokens": 25256,
+        "agg_gen_tok_s": 97.17,
+        "workers": [
+          {
+            "worker": "W5_engine_tests",
+            "ok": true,
+            "status": 200,
+            "wall_s": 231.449,
+            "prompt_tokens": 10410,
+            "cached_tokens": 10240,
+            "completion_tokens": 5756,
+            "finish_reason": "stop",
+            "timings": null,
+            "parsed_files": [
+              "src/game/engine.test.ts"
+            ],
+            "error": ""
+          },
+          {
+            "worker": "W6_achievements",
+            "ok": true,
+            "status": 200,
+            "wall_s": 259.378,
+            "prompt_tokens": 10386,
+            "cached_tokens": 10240,
+            "completion_tokens": 6500,
+            "finish_reason": "length",
+            "timings": null,
+            "parsed_files": [],
+            "error": ""
+          },
+          {
+            "worker": "W7_review_patch",
+            "ok": true,
+            "status": 200,
+            "wall_s": 259.378,
+            "prompt_tokens": 10416,
+            "cached_tokens": 10240,
+            "completion_tokens": 6500,
+            "finish_reason": "length",
+            "timings": null,
+            "parsed_files": [],
+            "error": ""
+          },
+          {
+            "worker": "W8_readme",
+            "ok": true,
+            "status": 200,
+            "wall_s": 259.378,
+            "prompt_tokens": 10376,
+            "cached_tokens": 9344,
+            "completion_tokens": 6500,
+            "finish_reason": "length",
+            "timings": null,
+            "parsed_files": [],
+            "error": ""
+          }
+        ]
+      },
+      "total_wave_wall_s": 508.823,
+      "total_completion_tokens": 45579,
+      "overall_gen_tok_s": 89.58,
+      "verify": {
+        "zero_shot": {
+          "tsc_rc": 2,
+          "tsc_error_count": 34,
+          "tsc_errors_sample": [
+            "src/game/engine.test.ts(191,18): error TS2304: Cannot find name 'stepGame'.",
+            "src/game/engine.test.ts(220,18): error TS2304: Cannot find name 'stepGame'.",
+            "src/game/engine.test.ts(250,18): error TS2304: Cannot find name 'stepGame'.",
+            "src/game/engine.test.ts(289,18): error TS2304: Cannot find name 'stepGame'.",
+            "src/game/engine.test.ts(308,18): error TS2304: Cannot find name 'applyUpgrade'.",
+            "src/game/engine.test.ts(350,18): error TS2304: Cannot find name 'stepGame'.",
+            "src/game/engine.test.ts(388,18): error TS2304: Cannot find name 'stepGame'.",
+            "src/game/engine.test.ts(412,18): error TS2304: Cannot find name 'stepGame'.",
+            "src/game/engine.test.ts(425,26): error TS7006: Parameter 'k' implicitly has an 'any' type.",
+            "src/game/engine.test.ts(438,22): error TS7006: Parameter 'k' implicitly has an 'any' type."
+          ],
+          "build_rc": 1,
+          "vitest_rc": 1,
+          "vitest": {
+            "passed": 7,
+            "failed": 17,
+            "summary": "Tests  17 failed | 7 passed"
+          }
+        },
+        "w7_patch_applied": false,
+        "w7_patch_files": [],
+        "dist_bytes": 0,
+        "final_tsc_rc": 2,
+        "final_build_rc": 1,
+        "final_vitest": {
+          "passed": 7,
+          "failed": 17,
+          "summary": "Tests  17 failed | 7 passed"
+        },
+        "screenshot": {
+          "ok": false,
+          "error": "build failed"
+        }
+      }
+    },
+    "exp2b_cap32k": {
+      "boot_s": 1.54,
+      "idle_rss_mb": 355.7,
+      "peak_rss_mb": 8855.5,
+      "swap_before": "total = 3072.00M  used = 2253.56M  free = 818.44M  (encrypted)",
+      "swap_after": "total = 3072.00M  used = 2237.56M  free = 834.44M  (encrypted)",
+      "swap_delta_mb": -16.0,
+      "wave1": {
+        "wall_s": 203.47,
+        "ok_workers": 4,
+        "total_workers": 4,
+        "total_prompt_tokens": 38040,
+        "total_cached_tokens": 28032,
+        "cache_hit_pct": 73.7,
+        "total_completion_tokens": 20852,
+        "agg_gen_tok_s": 102.48,
+        "workers": [
+          {
+            "worker": "W1_engine",
+            "ok": true,
+            "status": 200,
+            "wall_s": 203.238,
+            "prompt_tokens": 9473,
+            "cached_tokens": 9344,
+            "completion_tokens": 6500,
+            "finish_reason": "length",
+            "timings": {
+              "cached_tokens": 9344,
+              "prompt_ms": 258.33,
+              "predicted_ms": 145729.76,
+              "prompt_per_second": 499.36,
+              "predicted_per_second": 44.6
+            },
+            "parsed_files": [],
+            "error": ""
+          },
+          {
+            "worker": "W2_renderer",
+            "ok": true,
+            "status": 200,
+            "wall_s": 56.524,
+            "prompt_tokens": 9520,
+            "cached_tokens": 0,
+            "completion_tokens": 5969,
+            "finish_reason": "stop",
+            "timings": {
+              "cached_tokens": 0,
+              "prompt_ms": 9916.74,
+              "predicted_ms": 46596.79,
+              "prompt_per_second": 959.99,
+              "predicted_per_second": 128.1
+            },
+            "parsed_files": [
+              "src/game/renderer.ts"
+            ],
+            "error": ""
+          },
+          {
+            "worker": "W3_audio",
+            "ok": true,
+            "status": 200,
+            "wall_s": 104.882,
+            "prompt_tokens": 9505,
+            "cached_tokens": 9344,
+            "completion_tokens": 1883,
+            "finish_reason": "stop",
+            "timings": {
+              "cached_tokens": 9344,
+              "prompt_ms": 272.82,
+              "predicted_ms": 47663.4,
+              "prompt_per_second": 590.14,
+              "predicted_per_second": 39.51
+            },
+            "parsed_files": [
+              "src/game/audio.ts"
+            ],
+            "error": ""
+          },
+          {
+            "worker": "W4_ui",
+            "ok": true,
+            "status": 200,
+            "wall_s": 203.238,
+            "prompt_tokens": 9542,
+            "cached_tokens": 9344,
+            "completion_tokens": 6500,
+            "finish_reason": "length",
+            "timings": {
+              "cached_tokens": 9344,
+              "prompt_ms": 351.56,
+              "predicted_ms": 146326.08,
+              "prompt_per_second": 563.21,
+              "predicted_per_second": 44.42
+            },
+            "parsed_files": [
+              "src/components/Hud.tsx",
+              "src/components/UpgradeModal.tsx"
+            ],
+            "error": ""
+          }
+        ]
+      },
+      "wave2": {
+        "wall_s": 158.01,
+        "ok_workers": 4,
+        "total_workers": 4,
+        "total_prompt_tokens": 80644,
+        "total_cached_tokens": 69440,
+        "cache_hit_pct": 86.1,
+        "total_completion_tokens": 10147,
+        "agg_gen_tok_s": 64.22,
+        "workers": [
+          {
+            "worker": "W5_engine_tests",
+            "ok": true,
+            "status": 200,
+            "wall_s": 78.48,
+            "prompt_tokens": 20174,
+            "cached_tokens": 9344,
+            "completion_tokens": 6500,
+            "finish_reason": "length",
+            "timings": {
+              "cached_tokens": 9344,
+              "prompt_ms": 13101.55,
+              "predicted_ms": 65359.1,
+              "prompt_per_second": 826.62,
+              "predicted_per_second": 99.45
+            },
+            "parsed_files": [],
+            "error": ""
+          },
+          {
+            "worker": "W6_achievements",
+            "ok": true,
+            "status": 200,
+            "wall_s": 158.001,
+            "prompt_tokens": 20150,
+            "cached_tokens": 20032,
+            "completion_tokens": 2073,
+            "finish_reason": "stop",
+            "timings": {
+              "cached_tokens": 20032,
+              "prompt_ms": 2808.51,
+              "predicted_ms": 73561.72,
+              "prompt_per_second": 42.02,
+              "predicted_per_second": 28.18
+            },
+            "parsed_files": [
+              "src/game/achievements.ts",
+              "src/game/achievements.test.ts"
+            ],
+            "error": ""
+          },
+          {
+            "worker": "W7_review_patch",
+            "ok": true,
+            "status": 200,
+            "wall_s": 106.263,
+            "prompt_tokens": 20180,
+            "cached_tokens": 20032,
+            "completion_tokens": 427,
+            "finish_reason": "stop",
+            "timings": {
+              "cached_tokens": 20032,
+              "prompt_ms": 446.49,
+              "predicted_ms": 24699.99,
+              "prompt_per_second": 331.47,
+              "predicted_per_second": 17.29
+            },
+            "parsed_files": [],
+            "error": ""
+          },
+          {
+            "worker": "W8_readme",
+            "ok": true,
+            "status": 200,
+            "wall_s": 139.449,
+            "prompt_tokens": 20140,
+            "cached_tokens": 20032,
+            "completion_tokens": 1147,
+            "finish_reason": "stop",
+            "timings": {
+              "cached_tokens": 20032,
+              "prompt_ms": 2452.36,
+              "predicted_ms": 58426.49,
+              "prompt_per_second": 44.04,
+              "predicted_per_second": 19.63
+            },
+            "parsed_files": [
+              "README.md"
+            ],
+            "error": ""
+          }
+        ]
+      },
+      "total_wave_wall_s": 361.48,
+      "total_completion_tokens": 30999,
+      "overall_gen_tok_s": 85.76,
+      "verify": {
+        "zero_shot": {
+          "tsc_rc": 2,
+          "tsc_error_count": 2,
+          "tsc_errors_sample": [
+            "src/game/renderer.ts(28,10): error TS6133: 'drawGlowCircle' is declared but its value is never read.",
+            "src/main.tsx(4,17): error TS2307: Cannot find module './App' or its corresponding type declarations."
+          ],
+          "build_rc": 1,
+          "vitest_rc": 0,
+          "vitest": {
+            "passed": 11,
+            "failed": 0,
+            "summary": "Tests  11 passed"
+          }
+        },
+        "w7_patch_applied": false,
+        "w7_patch_files": [],
+        "dist_bytes": 0,
+        "final_tsc_rc": 2,
+        "final_build_rc": 1,
+        "final_vitest": {
+          "passed": 11,
+          "failed": 0,
+          "summary": "Tests  11 passed"
+        },
+        "screenshot": {
+          "ok": false,
+          "error": "build failed"
+        }
+      }
+    },
+    "exp2c_coalesce50": {
+      "boot_s": 3.06,
+      "idle_rss_mb": 355.6,
+      "peak_rss_mb": 8640.0,
+      "swap_before": "total = 3072.00M  used = 2213.56M  free = 858.44M  (encrypted)",
+      "swap_after": "total = 3072.00M  used = 2223.25M  free = 848.75M  (encrypted)",
+      "swap_delta_mb": 9.69,
+      "wave1": {
+        "wall_s": 267.39,
+        "ok_workers": 4,
+        "total_workers": 4,
+        "total_prompt_tokens": 38040,
+        "total_cached_tokens": 28032,
+        "cache_hit_pct": 73.7,
+        "total_completion_tokens": 20797,
+        "agg_gen_tok_s": 77.78,
+        "workers": [
+          {
+            "worker": "W1_engine",
+            "ok": true,
+            "status": 200,
+            "wall_s": 267.332,
+            "prompt_tokens": 9473,
+            "cached_tokens": 0,
+            "completion_tokens": 6500,
+            "finish_reason": "length",
+            "timings": {
+              "cached_tokens": 0,
+              "prompt_ms": 17588.24,
+              "predicted_ms": 249643.03,
+              "prompt_per_second": 538.6,
+              "predicted_per_second": 26.04
+            },
+            "parsed_files": [],
+            "error": ""
+          },
+          {
+            "worker": "W2_renderer",
+            "ok": true,
+            "status": 200,
+            "wall_s": 251.963,
+            "prompt_tokens": 9520,
+            "cached_tokens": 9344,
+            "completion_tokens": 5914,
+            "finish_reason": "stop",
+            "timings": {
+              "cached_tokens": 9344,
+              "prompt_ms": 518.6,
+              "predicted_ms": 233202.61,
+              "prompt_per_second": 339.37,
+              "predicted_per_second": 25.36
+            },
+            "parsed_files": [
+              "src/game/renderer.ts"
+            ],
+            "error": ""
+          },
+          {
+            "worker": "W3_audio",
+            "ok": true,
+            "status": 200,
+            "wall_s": 113.201,
+            "prompt_tokens": 9505,
+            "cached_tokens": 9344,
+            "completion_tokens": 1883,
+            "finish_reason": "stop",
+            "timings": {
+              "cached_tokens": 9344,
+              "prompt_ms": 482.45,
+              "predicted_ms": 94995.37,
+              "prompt_per_second": 333.71,
+              "predicted_per_second": 19.82
+            },
+            "parsed_files": [
+              "src/game/audio.ts"
+            ],
+            "error": ""
+          },
+          {
+            "worker": "W4_ui",
+            "ok": true,
+            "status": 200,
+            "wall_s": 267.332,
+            "prompt_tokens": 9542,
+            "cached_tokens": 9344,
+            "completion_tokens": 6500,
+            "finish_reason": "length",
+            "timings": {
+              "cached_tokens": 9344,
+              "prompt_ms": 611.28,
+              "predicted_ms": 247930.36,
+              "prompt_per_second": 323.91,
+              "predicted_per_second": 26.22
+            },
+            "parsed_files": [
+              "src/components/Hud.tsx",
+              "src/components/UpgradeModal.tsx"
+            ],
+            "error": ""
+          }
+        ]
+      },
+      "wave2": {
+        "wall_s": 106.818,
+        "ok_workers": 4,
+        "total_workers": 4,
+        "total_prompt_tokens": 80424,
+        "total_cached_tokens": 69248,
+        "cache_hit_pct": 86.1,
+        "total_completion_tokens": 7154,
+        "agg_gen_tok_s": 66.97,
+        "workers": [
+          {
+            "worker": "W5_engine_tests",
+            "ok": true,
+            "status": 200,
+            "wall_s": 106.449,
+            "prompt_tokens": 20119,
+            "cached_tokens": 19968,
+            "completion_tokens": 3974,
+            "finish_reason": "stop",
+            "timings": {
+              "cached_tokens": 19968,
+              "prompt_ms": 338.29,
+              "predicted_ms": 87277.84,
+              "prompt_per_second": 446.36,
+              "predicted_per_second": 45.53
+            },
+            "parsed_files": [
+              "src/game/engine.test.ts"
+            ],
+            "error": ""
+          },
+          {
+            "worker": "W6_achievements",
+            "ok": true,
+            "status": 200,
+            "wall_s": 89.098,
+            "prompt_tokens": 20095,
+            "cached_tokens": 19968,
+            "completion_tokens": 2269,
+            "finish_reason": "stop",
+            "timings": {
+              "cached_tokens": 19968,
+              "prompt_ms": 2204.03,
+              "predicted_ms": 72441.0,
+              "prompt_per_second": 57.62,
+              "predicted_per_second": 31.32
+            },
+            "parsed_files": [
+              "src/game/achievements.ts",
+              "src/game/achievements.test.ts"
+            ],
+            "error": ""
+          },
+          {
+            "worker": "W7_review_patch",
+            "ok": true,
+            "status": 200,
+            "wall_s": 19.779,
+            "prompt_tokens": 20125,
+            "cached_tokens": 9344,
+            "completion_tokens": 5,
+            "finish_reason": "stop",
+            "timings": {
+              "cached_tokens": 9344,
+              "prompt_ms": 14167.93,
+              "predicted_ms": 5426.1,
+              "prompt_per_second": 760.94,
+              "predicted_per_second": 0.92
+            },
+            "parsed_files": [],
+            "error": ""
+          },
+          {
+            "worker": "W8_readme",
+            "ok": true,
+            "status": 200,
+            "wall_s": 51.426,
+            "prompt_tokens": 20085,
+            "cached_tokens": 19968,
+            "completion_tokens": 906,
+            "finish_reason": "stop",
+            "timings": {
+              "cached_tokens": 19968,
+              "prompt_ms": 2030.46,
+              "predicted_ms": 32649.79,
+              "prompt_per_second": 57.62,
+              "predicted_per_second": 27.75
+            },
+            "parsed_files": [
+              "README.md"
+            ],
+            "error": ""
+          }
+        ]
+      },
+      "total_wave_wall_s": 374.208,
+      "total_completion_tokens": 27951,
+      "overall_gen_tok_s": 74.69,
+      "verify": {
+        "zero_shot": {
+          "tsc_rc": 2,
+          "tsc_error_count": 17,
+          "tsc_errors_sample": [
+            "src/game/engine.test.ts(6,3): error TS6133: 'computeWaveBudget' is declared but its value is never read.",
+            "src/game/engine.test.ts(9,8): error TS2307: Cannot find module './engine' or its corresponding type declarations.",
+            "src/game/engine.test.ts(10,38): error TS6196: 'UpgradeId' is declared but never used.",
+            "src/game/engine.test.ts(15,3): error TS6133: 'PLAYER_DEFAULTS' is declared but its value is never read.",
+            "src/game/engine.test.ts(16,3): error TS6133: 'MAX_COMBO' is declared but its value is never read.",
+            "src/game/engine.test.ts(17,3): error TS6133: 'MAX_PARTICLES' is declared but its value is never read.",
+            "src/game/engine.test.ts(18,3): error TS6133: 'MAX_FLOATING_TEXTS' is declared but its value is never read.",
+            "src/game/engine.test.ts(39,10): error TS6133: 'deepClone' is declared but its value is never read.",
+            "src/game/engine.test.ts(109,30): error TS7006: Parameter 'e' implicitly has an 'any' type.",
+            "src/game/engine.test.ts(133,30): error TS7006: Parameter 'e' implicitly has an 'any' type."
+          ],
+          "build_rc": 1,
+          "vitest_rc": 1,
+          "vitest": {
+            "passed": 13,
+            "failed": 0,
+            "summary": "Tests  13 passed"
+          }
+        },
+        "w7_patch_applied": false,
+        "w7_patch_files": [],
+        "dist_bytes": 0,
+        "final_tsc_rc": 2,
+        "final_build_rc": 1,
+        "final_vitest": {
+          "passed": 13,
+          "failed": 0,
+          "summary": "Tests  13 passed"
+        },
+        "screenshot": {
+          "ok": false,
+          "error": "build failed"
+        }
+      }
+    },
+    "exp2d_chunk512_rejected": {
+      "boot_s": 2.05,
+      "idle_rss_mb": 358.8,
+      "peak_rss_mb": 7559.9,
+      "swap_before": "total = 3072.00M  used = 2223.25M  free = 848.75M  (encrypted)",
+      "swap_after": "total = 3072.00M  used = 2215.25M  free = 856.75M  (encrypted)",
+      "swap_delta_mb": -8.0,
+      "wave1": {
+        "wall_s": 109.308,
+        "ok_workers": 4,
+        "total_workers": 4,
+        "total_prompt_tokens": 38040,
+        "total_cached_tokens": 9344,
+        "cache_hit_pct": 24.6,
+        "total_completion_tokens": 8515,
+        "agg_gen_tok_s": 77.9,
+        "workers": [
+          {
+            "worker": "W1_engine",
+            "ok": true,
+            "status": 200,
+            "wall_s": 27.459,
+            "prompt_tokens": 9473,
+            "cached_tokens": 0,
+            "completion_tokens": 346,
+            "finish_reason": "stop",
+            "timings": {
+              "cached_tokens": 0,
+              "prompt_ms": 812.75,
+              "predicted_ms": 14249.17,
+              "prompt_per_second": 11655.53,
+              "predicted_per_second": 24.28
+            },
+            "parsed_files": [],
+            "error": ""
+          },
+          {
+            "worker": "W2_renderer",
+            "ok": true,
+            "status": 200,
+            "wall_s": 108.872,
+            "prompt_tokens": 9520,
+            "cached_tokens": 9344,
+            "completion_tokens": 5867,
+            "finish_reason": "stop",
+            "timings": {
+              "cached_tokens": 9344,
+              "prompt_ms": 357.71,
+              "predicted_ms": 96479.59,
+              "prompt_per_second": 492.02,
+              "predicted_per_second": 60.81
+            },
+            "parsed_files": [],
+            "error": ""
+          },
+          {
+            "worker": "W3_audio",
+            "ok": true,
+            "status": 200,
+            "wall_s": 68.283,
+            "prompt_tokens": 9505,
+            "cached_tokens": 0,
+            "completion_tokens": 1883,
+            "finish_reason": "stop",
+            "timings": {
+              "cached_tokens": 0,
+              "prompt_ms": 11946.68,
+              "predicted_ms": 56288.94,
+              "prompt_per_second": 795.62,
+              "predicted_per_second": 33.45
+            },
+            "parsed_files": [
+              "src/game/audio.ts"
+            ],
+            "error": ""
+          },
+          {
+            "worker": "W4_ui",
+            "ok": true,
+            "status": 200,
+            "wall_s": 30.05,
+            "prompt_tokens": 9542,
+            "cached_tokens": 0,
+            "completion_tokens": 419,
+            "finish_reason": "stop",
+            "timings": {
+              "cached_tokens": 0,
+              "prompt_ms": 1805.0,
+              "predicted_ms": 15852.5,
+              "prompt_per_second": 5286.44,
+              "predicted_per_second": 26.43
+            },
+            "parsed_files": [],
+            "error": ""
+          }
+        ]
+      },
+      "wave2": {
+        "wall_s": 86.31,
+        "ok_workers": 4,
+        "total_workers": 4,
+        "total_prompt_tokens": 45828,
+        "total_cached_tokens": 43328,
+        "cache_hit_pct": 94.5,
+        "total_completion_tokens": 7458,
+        "agg_gen_tok_s": 86.41,
+        "workers": [
+          {
+            "worker": "W5_engine_tests",
+            "ok": true,
+            "status": 200,
+            "wall_s": 86.026,
+            "prompt_tokens": 11470,
+            "cached_tokens": 11328,
+            "completion_tokens": 4319,
+            "finish_reason": "stop",
+            "timings": {
+              "cached_tokens": 11328,
+              "prompt_ms": 357.95,
+              "predicted_ms": 60136.3,
+              "prompt_per_second": 396.7,
+              "predicted_per_second": 71.82
+            },
+            "parsed_files": [
+              "src/game/engine.test.ts"
+            ],
+            "error": ""
+          },
+          {
+            "worker": "W6_achievements",
+            "ok": true,
+            "status": 200,
+            "wall_s": 25.479,
+            "prompt_tokens": 11446,
+            "cached_tokens": 9344,
+            "completion_tokens": 2204,
+            "finish_reason": "stop",
+            "timings": {
+              "cached_tokens": 9344,
+              "prompt_ms": 4503.57,
+              "predicted_ms": 20963.37,
+              "prompt_per_second": 466.74,
+              "predicted_per_second": 105.14
+            },
+            "parsed_files": [
+              "src/game/achievements.ts",
+              "src/game/achievements.test.ts"
+            ],
+            "error": ""
+          },
+          {
+            "worker": "W7_review_patch",
+            "ok": true,
+            "status": 200,
+            "wall_s": 28.56,
+            "prompt_tokens": 11476,
+            "cached_tokens": 11328,
+            "completion_tokens": 5,
+            "finish_reason": "stop",
+            "timings": {
+              "cached_tokens": 11328,
+              "prompt_ms": 309.46,
+              "predicted_ms": 2305.4,
+              "prompt_per_second": 478.25,
+              "predicted_per_second": 2.17
+            },
+            "parsed_files": [],
+            "error": ""
+          },
+          {
+            "worker": "W8_readme",
+            "ok": true,
+            "status": 200,
+            "wall_s": 52.427,
+            "prompt_tokens": 11436,
+            "cached_tokens": 11328,
+            "completion_tokens": 930,
+            "finish_reason": "stop",
+            "timings": {
+              "cached_tokens": 11328,
+              "prompt_ms": 1882.15,
+              "predicted_ms": 24258.61,
+              "prompt_per_second": 57.38,
+              "predicted_per_second": 38.34
+            },
+            "parsed_files": [
+              "README.md"
+            ],
+            "error": ""
+          }
+        ]
+      },
+      "total_wave_wall_s": 195.618,
+      "total_completion_tokens": 15973,
+      "overall_gen_tok_s": 81.65,
+      "verify": {
+        "zero_shot": {
+          "tsc_rc": 2,
+          "tsc_error_count": 14,
+          "tsc_errors_sample": [
+            "src/game/engine.test.ts(9,8): error TS2307: Cannot find module './engine' or its corresponding type declarations.",
+            "src/game/engine.test.ts(10,38): error TS6196: 'UpgradeId' is declared but never used.",
+            "src/game/engine.test.ts(15,3): error TS6133: 'PLAYER_DEFAULTS' is declared but its value is never read.",
+            "src/game/engine.test.ts(43,10): error TS6133: 'killAllEnemies' is declared but its value is never read.",
+            "src/game/engine.test.ts(116,33): error TS7006: Parameter 'b' implicitly has an 'any' type.",
+            "src/game/engine.test.ts(120,30): error TS7006: Parameter 'e' implicitly has an 'any' type.",
+            "src/game/engine.test.ts(132,30): error TS7006: Parameter 'e' implicitly has an 'any' type.",
+            "src/game/engine.test.ts(190,30): error TS7006: Parameter 'e' implicitly has an 'any' type.",
+            "src/game/engine.test.ts(234,30): error TS7006: Parameter 'e' implicitly has an 'any' type.",
+            "src/game/engine.test.ts(292,8): error TS7006: Parameter 'e' implicitly has an 'any' type."
+          ],
+          "build_rc": 1,
+          "vitest_rc": 1,
+          "vitest": {
+            "passed": 12,
+            "failed": 0,
+            "summary": "Tests  12 passed"
+          }
+        },
+        "w7_patch_applied": false,
+        "w7_patch_files": [],
+        "dist_bytes": 0,
+        "final_tsc_rc": 2,
+        "final_build_rc": 1,
+        "final_vitest": {
+          "passed": 12,
+          "failed": 0,
+          "summary": "Tests  12 passed"
+        },
+        "screenshot": {
+          "ok": false,
+          "error": "build failed"
+        }
+      }
+    },
+    "iter3_cap32k_8k": {
+      "boot_s": 2.04,
+      "idle_rss_mb": 356.6,
+      "peak_rss_mb": 7696.5,
+      "swap_before": "total = 3072.00M  used = 2215.25M  free = 856.75M  (encrypted)",
+      "swap_after": "total = 3072.00M  used = 2151.25M  free = 920.75M  (encrypted)",
+      "swap_delta_mb": -64.0,
+      "wave1": {
+        "wall_s": 265.92,
+        "ok_workers": 4,
+        "total_workers": 4,
+        "total_prompt_tokens": 38040,
+        "total_cached_tokens": 28032,
+        "cache_hit_pct": 73.7,
+        "total_completion_tokens": 22861,
+        "agg_gen_tok_s": 85.97,
+        "workers": [
+          {
+            "worker": "W1_engine",
+            "ok": true,
+            "status": 200,
+            "wall_s": 253.522,
+            "prompt_tokens": 9473,
+            "cached_tokens": 9344,
+            "completion_tokens": 6984,
+            "finish_reason": "stop",
+            "timings": {
+              "cached_tokens": 9344,
+              "prompt_ms": 313.57,
+              "predicted_ms": 240560.09,
+              "prompt_per_second": 411.4,
+              "predicted_per_second": 29.03
+            },
+            "parsed_files": [
+              "src/game/engine.ts"
+            ],
+            "error": ""
+          },
+          {
+            "worker": "W2_renderer",
+            "ok": true,
+            "status": 200,
+            "wall_s": 224.386,
+            "prompt_tokens": 9520,
+            "cached_tokens": 9344,
+            "completion_tokens": 5914,
+            "finish_reason": "stop",
+            "timings": {
+              "cached_tokens": 9344,
+              "prompt_ms": 361.63,
+              "predicted_ms": 211758.93,
+              "prompt_per_second": 486.69,
+              "predicted_per_second": 27.93
+            },
+            "parsed_files": [
+              "src/game/renderer.ts"
+            ],
+            "error": ""
+          },
+          {
+            "worker": "W3_audio",
+            "ok": true,
+            "status": 200,
+            "wall_s": 89.327,
+            "prompt_tokens": 9505,
+            "cached_tokens": 9344,
+            "completion_tokens": 1883,
+            "finish_reason": "stop",
+            "timings": {
+              "cached_tokens": 9344,
+              "prompt_ms": 329.87,
+              "predicted_ms": 77098.31,
+              "prompt_per_second": 488.07,
+              "predicted_per_second": 24.42
+            },
+            "parsed_files": [
+              "src/game/audio.ts"
+            ],
+            "error": ""
+          },
+          {
+            "worker": "W4_ui",
+            "ok": true,
+            "status": 200,
+            "wall_s": 265.457,
+            "prompt_tokens": 9542,
+            "cached_tokens": 0,
+            "completion_tokens": 8080,
+            "finish_reason": "stop",
+            "timings": {
+              "cached_tokens": 0,
+              "prompt_ms": 11811.03,
+              "predicted_ms": 253592.83,
+              "prompt_per_second": 807.89,
+              "predicted_per_second": 31.86
+            },
+            "parsed_files": [
+              "src/components/Hud.tsx",
+              "src/components/UpgradeModal.tsx",
+              "src/App.tsx"
+            ],
+            "error": ""
+          }
+        ]
+      },
+      "wave2": {
+        "wall_s": 0.541,
+        "ok_workers": 0,
+        "total_workers": 4,
+        "total_prompt_tokens": 0,
+        "total_cached_tokens": 0,
+        "cache_hit_pct": 0.0,
+        "total_completion_tokens": 0,
+        "agg_gen_tok_s": 0.0,
+        "workers": [
+          {
+            "worker": "W5_engine_tests",
+            "ok": false,
+            "status": 400,
+            "wall_s": 0.032,
+            "prompt_tokens": 0,
+            "cached_tokens": 0,
+            "completion_tokens": 0,
+            "finish_reason": "",
+            "timings": {},
+            "parsed_files": [],
+            "error": "{\"error\":{\"message\":\"prompt fits cap but remaining generation budget is too small (available=250, min_gen=2048, requested=8192)\",\"type\":\"invalid_request_error\",\"code\":\"context_budget_too_small\"}}"
+          },
+          {
+            "worker": "W6_achievements",
+            "ok": false,
+            "status": 400,
+            "wall_s": 0.03,
+            "prompt_tokens": 0,
+            "cached_tokens": 0,
+            "completion_tokens": 0,
+            "finish_reason": "",
+            "timings": {},
+            "parsed_files": [],
+            "error": "{\"error\":{\"message\":\"prompt fits cap but remaining generation budget is too small (available=274, min_gen=2048, requested=8192)\",\"type\":\"invalid_request_error\",\"code\":\"context_budget_too_small\"}}"
+          },
+          {
+            "worker": "W7_review_patch",
+            "ok": false,
+            "status": 400,
+            "wall_s": 0.031,
+            "prompt_tokens": 0,
+            "cached_tokens": 0,
+            "completion_tokens": 0,
+            "finish_reason": "",
+            "timings": {},
+            "parsed_files": [],
+            "error": "{\"error\":{\"message\":\"prompt fits cap but remaining generation budget is too small (available=244, min_gen=2048, requested=8192)\",\"type\":\"invalid_request_error\",\"code\":\"context_budget_too_small\"}}"
+          },
+          {
+            "worker": "W8_readme",
+            "ok": false,
+            "status": 400,
+            "wall_s": 0.03,
+            "prompt_tokens": 0,
+            "cached_tokens": 0,
+            "completion_tokens": 0,
+            "finish_reason": "",
+            "timings": {},
+            "parsed_files": [],
+            "error": "{\"error\":{\"message\":\"prompt fits cap but remaining generation budget is too small (available=284, min_gen=2048, requested=8192)\",\"type\":\"invalid_request_error\",\"code\":\"context_budget_too_small\"}}"
+          }
+        ]
+      },
+      "total_wave_wall_s": 266.461,
+      "total_completion_tokens": 22861,
+      "overall_gen_tok_s": 85.79,
+      "verify": {
+        "zero_shot": {
+          "tsc_rc": 2,
+          "tsc_error_count": 3,
+          "tsc_errors_sample": [
+            "src/App.tsx(481,63): error TS17002: Expected corresponding JSX closing tag for 'span'.",
+            "src/App.tsx(508,7): error TS1005: ')' expected.",
+            "src/App.tsx(572,1): error TS1128: Declaration or statement expected."
+          ],
+          "build_rc": 1,
+          "vitest_rc": 1,
+          "vitest": {
+            "passed": 0,
+            "failed": 0,
+            "summary": "exclude:  **/node_modules/**, **/dist/**, **/cypress/**, **/.{idea,git,cache,output,temp}/**, **/{karma,rollup,webpack,v"
+          }
+        },
+        "w7_patch_applied": false,
+        "w7_patch_files": [],
+        "dist_bytes": 0,
+        "final_tsc_rc": 2,
+        "final_build_rc": 1,
+        "final_vitest": {
+          "passed": 0,
+          "failed": 0,
+          "summary": "exclude:  **/node_modules/**, **/dist/**, **/cypress/**, **/.{idea,git,cache,output,temp}/**, **/{karma,rollup,webpack,v"
+        },
+        "screenshot": {
+          "ok": false,
+          "error": "build failed"
+        }
+      }
+    },
+    "iter3b_cap65k_8k": {
+      "boot_s": 2.04,
+      "idle_rss_mb": 356.1,
+      "peak_rss_mb": 12611.2,
+      "swap_before": "total = 3072.00M  used = 2151.25M  free = 920.75M  (encrypted)",
+      "swap_after": "total = 5120.00M  used = 4085.25M  free = 1034.75M  (encrypted)",
+      "swap_delta_mb": 1934.0,
+      "wave1": {
+        "wall_s": 268.527,
+        "ok_workers": 4,
+        "total_workers": 4,
+        "total_prompt_tokens": 38040,
+        "total_cached_tokens": 28032,
+        "cache_hit_pct": 73.7,
+        "total_completion_tokens": 22185,
+        "agg_gen_tok_s": 82.62,
+        "workers": [
+          {
+            "worker": "W1_engine",
+            "ok": true,
+            "status": 200,
+            "wall_s": 262.971,
+            "prompt_tokens": 9473,
+            "cached_tokens": 9344,
+            "completion_tokens": 6984,
+            "finish_reason": "stop",
+            "timings": {
+              "cached_tokens": 9344,
+              "prompt_ms": 323.94,
+              "predicted_ms": 249213.72,
+              "prompt_per_second": 398.22,
+              "predicted_per_second": 28.02
+            },
+            "parsed_files": [
+              "src/game/engine.ts"
+            ],
+            "error": ""
+          },
+          {
+            "worker": "W2_renderer",
+            "ok": true,
+            "status": 200,
+            "wall_s": 233.576,
+            "prompt_tokens": 9520,
+            "cached_tokens": 9344,
+            "completion_tokens": 5914,
+            "finish_reason": "stop",
+            "timings": {
+              "cached_tokens": 9344,
+              "prompt_ms": 467.6,
+              "predicted_ms": 220635.86,
+              "prompt_per_second": 376.39,
+              "predicted_per_second": 26.8
+            },
+            "parsed_files": [
+              "src/game/renderer.ts"
+            ],
+            "error": ""
+          },
+          {
+            "worker": "W3_audio",
+            "ok": true,
+            "status": 200,
+            "wall_s": 94.813,
+            "prompt_tokens": 9505,
+            "cached_tokens": 0,
+            "completion_tokens": 1883,
+            "finish_reason": "stop",
+            "timings": {
+              "cached_tokens": 0,
+              "prompt_ms": 12384.24,
+              "predicted_ms": 82377.17,
+              "prompt_per_second": 767.51,
+              "predicted_per_second": 22.86
+            },
+            "parsed_files": [
+              "src/game/audio.ts"
+            ],
+            "error": ""
+          },
+          {
+            "worker": "W4_ui",
+            "ok": true,
+            "status": 200,
+            "wall_s": 268.05,
+            "prompt_tokens": 9542,
+            "cached_tokens": 9344,
+            "completion_tokens": 7404,
+            "finish_reason": "stop",
+            "timings": {
+              "cached_tokens": 9344,
+              "prompt_ms": 435.8,
+              "predicted_ms": 254638.63,
+              "prompt_per_second": 454.34,
+              "predicted_per_second": 29.08
+            },
+            "parsed_files": [
+              "src/components/Hud.tsx",
+              "src/components/UpgradeModal.tsx",
+              "src/App.tsx"
+            ],
+            "error": ""
+          }
+        ]
+      },
+      "wave2": {
+        "wall_s": 254.938,
+        "ok_workers": 4,
+        "total_workers": 4,
+        "total_prompt_tokens": 127316,
+        "total_cached_tokens": 104384,
+        "cache_hit_pct": 82.0,
+        "total_completion_tokens": 15552,
+        "agg_gen_tok_s": 61.0,
+        "workers": [
+          {
+            "worker": "W5_engine_tests",
+            "ok": true,
+            "status": 200,
+            "wall_s": 207.829,
+            "prompt_tokens": 31842,
+            "cached_tokens": 31680,
+            "completion_tokens": 4120,
+            "finish_reason": "stop",
+            "timings": {
+              "cached_tokens": 31680,
+              "prompt_ms": 359.54,
+              "predicted_ms": 176537.52,
+              "prompt_per_second": 450.57,
+              "predicted_per_second": 23.34
+            },
+            "parsed_files": [
+              "src/game/engine.test.ts"
+            ],
+            "error": ""
+          },
+          {
+            "worker": "W6_achievements",
+            "ok": true,
+            "status": 200,
+            "wall_s": 141.283,
+            "prompt_tokens": 31818,
+            "cached_tokens": 31680,
+            "completion_tokens": 2186,
+            "finish_reason": "stop",
+            "timings": {
+              "cached_tokens": 31680,
+              "prompt_ms": 327.16,
+              "predicted_ms": 110468.36,
+              "prompt_per_second": 421.81,
+              "predicted_per_second": 19.79
+            },
+            "parsed_files": [
+              "src/game/achievements.ts",
+              "src/game/achievements.test.ts"
+            ],
+            "error": ""
+          },
+          {
+            "worker": "W7_review_patch",
+            "ok": true,
+            "status": 200,
+            "wall_s": 254.801,
+            "prompt_tokens": 31848,
+            "cached_tokens": 9344,
+            "completion_tokens": 8192,
+            "finish_reason": "length",
+            "timings": {
+              "cached_tokens": 9344,
+              "prompt_ms": 29714.66,
+              "predicted_ms": 224904.03,
+              "prompt_per_second": 757.34,
+              "predicted_per_second": 36.42
+            },
+            "parsed_files": [
+              "src/game/engine.ts"
+            ],
+            "error": ""
+          },
+          {
+            "worker": "W8_readme",
+            "ok": true,
+            "status": 200,
+            "wall_s": 90.888,
+            "prompt_tokens": 31808,
+            "cached_tokens": 31680,
+            "completion_tokens": 1054,
+            "finish_reason": "stop",
+            "timings": {
+              "cached_tokens": 31680,
+              "prompt_ms": 262.07,
+              "predicted_ms": 60592.72,
+              "prompt_per_second": 488.42,
+              "predicted_per_second": 17.39
+            },
+            "parsed_files": [
+              "README.md"
+            ],
+            "error": ""
+          }
+        ]
+      },
+      "total_wave_wall_s": 523.465,
+      "total_completion_tokens": 37737,
+      "overall_gen_tok_s": 72.09,
+      "verify": {
+        "zero_shot": {
+          "tsc_rc": 2,
+          "tsc_error_count": 4,
+          "tsc_errors_sample": [
+            "src/App.tsx(481,63): error TS17002: Expected corresponding JSX closing tag for 'span'.",
+            "src/App.tsx(509,7): error TS1005: ')' expected.",
+            "src/App.tsx(510,5): error TS1005: ')' expected.",
+            "src/App.tsx(511,3): error TS1109: Expression expected."
+          ],
+          "build_rc": 1,
+          "vitest_rc": 1,
+          "vitest": {
+            "passed": 35,
+            "failed": 1,
+            "summary": "Tests  1 failed | 35 passed"
+          }
+        },
+        "w7_patch_applied": true,
+        "w7_patch_files": [
+          "src/game/engine.ts"
+        ],
+        "post_patch": {
+          "tsc_rc": 2,
+          "tsc_error_count": 4,
+          "tsc_errors_sample": [
+            "src/App.tsx(481,63): error TS17002: Expected corresponding JSX closing tag for 'span'.",
+            "src/App.tsx(509,7): error TS1005: ')' expected.",
+            "src/App.tsx(510,5): error TS1005: ')' expected.",
+            "src/App.tsx(511,3): error TS1109: Expression expected."
+          ],
+          "build_rc": 1,
+          "vitest_rc": 1,
+          "vitest": {
+            "passed": 35,
+            "failed": 1,
+            "summary": "Tests  1 failed | 35 passed"
+          }
+        },
+        "dist_bytes": 0,
+        "final_tsc_rc": 2,
+        "final_build_rc": 1,
+        "final_vitest": {
+          "passed": 35,
+          "failed": 1,
+          "summary": "Tests  1 failed | 35 passed"
+        },
+        "screenshot": {
+          "ok": false,
+          "error": "build failed"
+        }
+      }
+    }
+  },
+  "quality_gate": {
+    "script": "scripts/bench_coding_agent.py --label llmh-perf-loop --port 18120 --mode quality",
+    "status": "ok",
+    "passed": 5,
+    "total": 5,
+    "cases": []
+  },
+  "rust_gates": {
+    "cargo_check_release_workspace_tests": "0 warnings, 0 errors",
+    "server_lib": "68 passed, 0 failed",
+    "api_mock": "9 passed, 0 failed",
+    "thinking_mock": "9 passed, 0 failed",
+    "toolcalls_mock": "4 passed, 0 failed",
+    "v10_metal_smoke_non_ignored": "1 passed, 0 failed",
+    "v15_spec_server_non_ignored": "5 passed, 0 failed",
+    "gpu_batch_slots_non_ignored": "5 passed, 0 failed"
+  }
+}

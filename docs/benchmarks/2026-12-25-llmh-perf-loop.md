@@ -1,0 +1,132 @@
+# llmh Perf Loop — Neon Pulse Arena Parallel High-Context Benchmark (2026-12-25)
+
+Workload real multi-agente (Vite 6 + React 19 + TypeScript strict + Tailwind v4 + Canvas 2D + Web Audio + Vitest, **2 ondas × 4 workers paralelos**, AC power, serializado sob `lockf -k /tmp/llmh-pack.lock`, porta `18120`, zero processos concorrentes de GPU).
+
+Comparativo principal vs **`mtplx 3.1.0`** (`Youssofal/Qwen4-35B-A3B-MTPLX-Bare-Speed`, `--profile turbo --context-window 262144 --speculation mtp --ssd-session-cache on`) e baseline **`llmh`** anterior (`d159c2b`).
+Dados brutos estruturados: [2026-12-25-llmh-perf-loop-results.json](2026-12-25-llmh-perf-loop-results.json).
+
+---
+
+## Resumo Executivo
+
+| Configuração | `boot_s` | Idle RSS | Peak RSS | Swap Δ | W1 (`4×9.5k`) | W1 Cache | W2 (`4×20.1k+`) | W2 Cache | Wall Total | vs Baseline | vs `mtplx 3.1.0` | Decisão |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
+| `llmh` baseline (`d159c2b`, `cap=32k`) | 2.05 s | 356.4 MiB | 6,257.9 MiB | −16.0 MB | 268.14 s (80.88 t/s) | 73.9% | 228.86 s (42.16 t/s) | 45.3% | **497.00 s** | — | +10.9% | Baseline |
+| `mtplx 3.1.0` (`turbo`, `262k`) | 12.20 s | 11,635.9 MiB | 14,265.9 MiB | 0.0 MB | **172.64 s (124.52 t/s)** | 73.9% | 275.48 s (30.76 t/s) | 9.5% | **448.12 s** | −9.8% | — | Referência |
+| **Iter 1 (`21c7a80`, `cap=65k`)** | 8.64 s | 355.8 MiB | 8,352.8 MiB | +1,428.3 MB | 192.78 s (107.88 t/s) | 73.7% | 189.98 s (46.95 t/s) | **86.1%** | **382.75 s** | **−23.0%** | **−14.6%** | **MANTER** |
+| Exp 2A (`LLMH_BATCH_SPEC_PACKED=1`, `cap=65k`) | 2.55 s | 355.7 MiB | 6,575.6 MiB | −240.1 MB | 248.92 s (81.65 t/s) | 73.7% | 259.90 s (97.17 t/s) | 96.3% | 508.82 s | +2.4% | +13.5% | **REJEITAR (corrupção)** |
+| **Exp 2B (`21c7a80`, `cap=32k`, default)** | **1.54 s** | **355.7 MiB** | 8,855.5 MiB | **−16.0 MB** | 203.47 s (102.48 t/s) | 73.7% | 158.01 s (64.22 t/s) | **86.1%** | **361.48 s** | **−27.3%** | **−19.3% (−86.6 s)** | **MANTER (padrão ≤32k)** |
+| Exp 2C (`LLMH_BATCH_COALESCE_MS=50`, `cap=32k`) | 3.06 s | 355.6 MiB | 8,640.0 MiB | +9.7 MB | 267.39 s (77.78 t/s) | 73.7% | **106.82 s (66.97 t/s)** | **86.1%** | 374.21 s | −24.7% | −16.5% | **OPT-IN (default `0`)** |
+| Exp 2D (`LLMH_BATCH_PREFILL_CHUNK=512`, `cap=32k`) | 2.05 s | 358.8 MiB | 7,559.9 MiB | −8.0 MB | 109.31 s *(trunc)* | 24.6% | 86.31 s | 94.5% | — | — | — | **REJEITAR (bug de contexto)** |
+| Iter 3 (`cap=32k`, `max_tokens=8192`) | 2.04 s | 356.6 MiB | 7,696.5 MiB | −64.0 MB | 265.92 s (85.97 t/s) | 73.7% | HTTP 400 (32.5k+8k) | — | — | — | — | Prova de limite limpo |
+| **Iter 3B (`cap=65k`, `max_tokens=8192`)** | **2.04 s** | **356.1 MiB** | 12,611.2 MiB | +1,934.0 MB | 268.53 s (82.62 t/s) | 73.7% | 254.94 s (61.00 t/s) | **82.0%** | 523.46 s *(37,737 out)* | — | — | **Prova 40k ctx/slot (8/8 200)** |
+
+Principais conquistas medidas:
+- **−27.3% wall time** (`497.00 s → 361.48 s`) no mesmo workload `max_tokens=6500`, batendo o **`mtplx 3.1.0` em −86.6 s (−19.3%)**.
+- **Wave 2 cache hit `45.3% → 86.1%`** (**9.1×** acima do `mtplx 3.1.0` `9.5%`), e **`99.5%`** (`31,680 / 31,842`, prefill **`359.54 ms`**) no stress test de `31.8k` prompt (`Iter 3B`).
+- **MTP-3 drain ativo** em `[drain]`: **`89.6–102.2 tok/s`** (`accept_rate=0.846–0.896`, `tok_per_step=2.98–3.33`).
+- **Boot `1.54 s`**, **Idle RSS `355.7 MiB`** (**32.7× menor** que `mtplx 3.1.0`), **Peak RSS `8.65 GiB`** em `cap=32k` (**1.6× menor**) e `12.3 GiB` mesmo em `40,040` ctx/slot (`Iter 3B`).
+- **Qualidade:** `scripts/bench_coding_agent.py --mode quality` **5/5 PASS** (JSON estrito / tool-call).
+- **OpenAI `timings` ativo** nas respostas não-streaming (`cached_tokens`, `prompt_ms`, `predicted_ms`, `prompt_per_second`, `predicted_per_second`).
+
+---
+
+## Registro de Experimentos (`docs/reference/perf-loop.md`)
+
+### Iter 1 — Commit `21c7a80` (Split-K 65k + MTP Drain + History Checkpoint + OpenAI Timings)
+- **Hipótese:** (a) `QSA_SPLIT_MAX_CHUNKS=128` travava `LLMH_BATCH_CAP=65536` com HTTP 500; (b) o drain de slot único rodava AR puro em vez de MTP-3; (c) o prefix cache não salvava checkpoint da penúltima mensagem (`<|im_end|>`) para reuso entre workers da Wave 2; (d) faltava objeto `timings` compatível para telemetria por requisição.
+- **Workload:** Neon Pulse Arena, 2×4 workers paralelos, `max_tokens=6500`, `LLMH_BATCH_CAP=65536`, `lockf -k /tmp/llmh-pack.lock`, AC.
+- **Baseline:** `497.00 s` (W1 `268.14 s`, W2 `228.86 s`, W2 cache `45.3%`).
+- **Mudança (`21c7a80`):**
+  1. `engine/crates/gpu/src/batch_slots.rs`: `QSA_SPLIT_MAX_CHUNKS` `128 → 256` (casando `BS_QSA_SPLIT_MAX_CHUNKS=256`).
+  2. `engine/crates/server/src/batch_rt.rs`: `LLMH_BATCH_DRAIN_SPEC` (default ON) com 1 passo AR para seed de hidden state + loop `spec.spec_step` MTP-3.
+  3. `engine/crates/server/src/lib.rs`, `prefix_cache.rs`, `engine_thread.rs`, `batch_rt.rs`: `detect_history_prefix_end` (penúltimo `<|im_end|>`) + `store_history`.
+  4. `engine/crates/server/src/engine_thread.rs`, `batch_rt.rs`, `lib.rs`: `prompt_us` / `decode_us` + objeto OpenAI `timings`.
+- **Resultado:** `boot=8.64 s`, `peak_rss=8,352.8 MiB`, `swap_delta=+1,428.25 MB`, W1 `192.78 s` (`107.88 tok/s`, cache `73.7%`), W2 `189.98 s` (`46.95 tok/s`, cache **`86.1%`**), total **`382.75 s`**, 8/8 HTTP 200.
+- **Delta:** **−114.25 s (−23.0%)** vs baseline; **−65.37 s (−14.6%)** vs `mtplx 3.1.0`; W2 cache **`+40.8 pp`**.
+- **Teoria:** `store_history` salvou o prefixo comum de `19,968` tok gerado por `W6`, permitindo que `W5`/`W7`/`W8` fizessem delta prefill mínimo (`0.37–2.70 s`). MTP-3 acelerou o drain de slot único (`accept_rate=0.900`, `tok_per_step=3.203`).
+- **Decisão:** **manter**.
+- **Riscos/efeitos colaterais:** `LLMH_BATCH_CAP=65536` alocou pool de KV 2× maior, elevando `boot_s` para `8.64 s` e gerando `+1,428 MB` de swap delta.
+
+### Exp 2A — `LLMH_BATCH_SPEC_PACKED=1` (REJEITADO)
+- **Hipótese:** Verificar drafts especulativos em 1 passada empacotada para `B>=2` aceleraria o batch decode em `W1`/`W2`.
+- **Workload:** Mesmo workload (`cap=65536`, `max_tokens=6500`, `lockf`).
+- **Baseline:** Iter 1 `382.75 s` (W1 `192.78 s`, W2 `189.98 s`).
+- **Mudança:** Flag `LLMH_BATCH_SPEC_PACKED=1` (default OFF).
+- **Resultado:** Saída severamente corrompida (`import type { GameEvent } ... Logistics: Auth.NotificationCenter...`), loops até `6,500` tok em `W3`/`W7`/`W8`, `17 failed | 7 passed` no Vitest, W1 `248.92 s` (`81.65 tok/s`), W2 `259.90 s`, total `508.82 s`.
+- **Delta:** **+126.07 s (+32.9%)** vs Iter 1 + **corrupção severa**.
+- **Teoria (causa raiz localizada em `engine/crates/gpu/src/batch_engine/engine.rs:593-648`):** Quando `outcome.rollback > 0`, `step_spec_verify_packed` restaura `pool.restore_slot_scalars(slot, position, ple_history)` para a posição **pré-onda** (`base`), descartando o avanço de KV/GDN/PLE dos tokens **aceitos** e de correção, enquanto `spec_state.commit_outcomes` e o chamador em `batch_rt.rs` emitem os tokens aceitos e avançam `s.last_token` para `tok[accepted]`. Na onda seguinte o slot re-decodifica a partir de `base` pulando posições intermediárias de estado.
+- **Decisão:** **reverter / manter OFF por padrão**.
+- **Riscos/efeitos colaterais:** Nunca habilitar em produção até corrigir o rollback parcial (re-avançar/commitar `1 + accepted` antes de restaurar ou usar snapshots por posição).
+
+### Exp 2B — `LLMH_BATCH_CAP=32768` vs `65536` (VENCEDOR ≤32k)
+- **Hipótese:** Reduzir o pool de batch KV de `65536 → 32768` para workloads que cabem em 32k (`W1 ~16k`, `W2 ~26.6k`) elimina swap delta e overhead de boot/memória, reduzindo wall time.
+- **Workload:** Mesmo workload (`21c7a80`, `cap=32768`, `max_tokens=6500`, `lockf`).
+- **Baseline:** Iter 1 (`cap=65536`, `382.75 s`, `boot=8.64 s`, `swap_delta=+1,428.25 MB`).
+- **Mudança:** `LLMH_BATCH_CAP=32768`.
+- **Resultado:** `boot=1.54 s`, `idle_rss=355.7 MiB`, `peak_rss=8,855.5 MiB`, **`swap_delta=−16.0 MB`**, W1 `203.47 s` (`102.48 tok/s`, solo `W2` MTP-3 **`128.12 tok/s`** + 3-slot `101.4 tok/s`), W2 **`158.01 s`** (`64.22 tok/s`, solo `W5` MTP-3 **`99.46 tok/s`**, cache **`86.1%`**), total **`361.48 s`**, `2` erros TS (apenas `drawGlowCircle` não usado + `App.tsx` truncado em 6.5k), **11/11 Vitest PASS**.
+- **Delta:** **−21.27 s (−5.6%)** vs Iter 1; **−135.52 s (−27.3%)** vs baseline; **−86.64 s (−19.3%)** vs `mtplx 3.1.0`; **`boot −82.2%`** (`5.6×`); **`swap_delta −1,444 MB`**.
+- **Teoria:** Pool KV 2× menor mantém 100% do working set em RAM unificada sem acionar swap out no macOS.
+- **Decisão:** **manter `LLMH_BATCH_CAP=32768` como recomendação padrão para workloads ≤32k**, e `65536` apenas quando `prompt + max_tokens > 32,768` (ex.: Iter 3B).
+- **Riscos/efeitos colaterais:** Prompts próximos de `32k` com `max_tokens` grande recebem `HTTP 400 context_budget_too_small` limpo (provado em Iter 3).
+
+### Exp 2C — `LLMH_BATCH_COALESCE_MS=50` (Nova flag opt-in)
+- **Hipótese:** Em Exp 2B, `W2` (Wave 1) e `W5` (Wave 2) chegaram antes da tokenização dos outros 3 workers terminar; `receiver.try_recv()` retornou vazio e o engine caiu em `run_job` solo, gerando **`queue_wait_ms=56.5 s` (W1)** e **`78.5 s` (W2)**. Uma janela de coalesce de `50 ms` deve unir os 4 workers em `wave_start active=4` preservando o cache hit.
+- **Workload:** Mesmo workload (`cap=32768`, `max_tokens=6500`, `LLMH_BATCH_COALESCE_MS=50`, `lockf`).
+- **Baseline:** Exp 2B (`361.48 s`, W1 `203.47 s`, W2 `158.01 s`, `W7` `106.26 s`, `W8` `139.45 s`).
+- **Mudança:** `batch_rt.rs` (`parse_batch_coalesce_ms` / `batch_coalesce_ms`, default **`0`**, clamp `1..=500`) + `engine_thread.rs` (`recv_timeout` até `deadline` quando `batch_ready && jobs.len() == 1`).
+- **Resultado:** `queue_wait_ms=0.01–0.02 ms` em ambas as ondas (`active=4`).
+  - **Wave 2:** `158.01 s →` **`106.82 s` (−32.4%, −61.2% vs `mtplx`)**, `W7` `106.26 s →` **`19.78 s` (−81.4%)**, `W8` `139.45 s →` **`51.43 s` (−63.1%)**, cache **`86.1%` preservado**, `[drain]` **`101.81 tok/s`**.
+  - **Wave 1:** `203.47 s → 267.39 s` (**+63.92 s, +31.4%**), `batch_toks=20,793` em `247.9 s` decode (**`83.9 tok/s`**, `38.1 ms/step` avg).
+  - Total: `374.21 s` (`+12.73 s` vs Exp 2B).
+- **Delta:** **Latência interativa (W7/W8) −81%/−63%**, porém **throughput total +3.5%** pior em ondas de 4 gerações longas simultâneas.
+- **Teoria:** Descoberta chave do loop — **MTP-3 solo (`128.1 tok/s`) + batch `B=2..3` (`102.1 tok/s`, `22.4 ms/step`) é mais rápido em tokens totais do que batch não-especulativo `B=4` (`83.9 tok/s`, `38.1 ms/step`, +70% de tempo/passo)**! Sem especulação no caminho batch, coalescer 4 gerações longas troca `128 tok/s` (MTP-3) por `84 tok/s` (AR em `B=4`).
+- **Decisão:** **manter flag com default `0`** (opt-in para workloads interativos onde latência de jobs curtos como `W7`/`W8` importa mais que throughput agregado máximo).
+
+### Exp 2D — `LLMH_BATCH_PREFILL_CHUNK=512` (REJEITADO — BUG CRÍTICO)
+- **Hipótese:** Prefill intercalado em chunks de 512 reduziria bloqueio de admissão entre waves.
+- **Workload:** Mesmo workload (`cap=32768`, `max_tokens=6500`, `LLMH_BATCH_PREFILL_CHUNK=512`, `lockf`).
+- **Baseline:** Exp 2B (`361.48 s`, W1 cache `73.7%`, W1 `20,852` tok).
+- **Mudança:** `LLMH_BATCH_PREFILL_CHUNK=512` (default `0`).
+- **Resultado:** **Bug crítico de corretude!** `W1_engine` (`out=346`) e `W4_ui` (`out=419`) responderam explicitamente que **não receberam o prompt**:
+  - `W1_engine`: *"I don't have the contents of Section 2.1 in this conversation..."*
+  - `W4_ui`: *"the only thing that came through is a fragment of `src/constants.ts`..."*
+  - W1 cache reportado caiu para `24.6%`. Log mostrou `prefix_cache=extend_hit prefix_tokens=9344 delta_tokens=129/198` seguido por falha/perda do prefixo de 9,344 tok no slot intercalado.
+- **Decisão:** **reverter / manter default `0`**. Nunca habilitar `LLMH_BATCH_PREFILL_CHUNK > 0` até corrigir a integração entre `interleaved` e `prefix_cache=extend_hit`.
+
+### Iter 3 & Iter 3B — Prova em Escala Completa (`max_tokens=8192`) + Quality Gate + `timings`
+- **Iter 3 (`cap=32768`, `max_tokens=8192`):** Todas as 4 tarefas da Wave 1 completaram com **`fin=stop`** (`22,861` tok, `drain=97.57 tok/s`). Com todos os 6 arquivos no contexto, Wave 2 saltou para **`32,518` tok** de prompt — e o servidor retornou **`HTTP 400 context_budget_too_small (available=250, min_gen=2048, requested=8192)`** de forma limpa (sem crash/OOM).
+- **Iter 3B (`cap=65536`, `max_tokens=8192`):**
+  - **8/8 HTTP 200** com prompts de **`31,848` tok + até `8,192` tok de saída (`40,040` ctx/slot)**.
+  - **Wave 1:** `268.53 s`, `22,185` tok, cache `73.7%`, todos os 6 arquivos gerados (`engine.ts`, `renderer.ts`, `audio.ts`, `Hud.tsx`, `UpgradeModal.tsx`, `App.tsx`, `fin=stop`).
+  - **Wave 2:** `254.94 s`, **`127,316` prompt tok**, **`104,384` cached (`82.0%`)**, `store_history` em **`31,680` tok** (`cache_mb=1,828.5 MiB`), **`W5`/`W6`/`W8` com `99.5%` cache hit (`359.54 ms` prefill!)**, `[drain]` **`89.56 tok/s`**.
+  - **Peak RSS:** `12,611.2 MiB` (**1.65 GiB menor** que `mtplx 3.1.0` em `26k` ctx!). `swap_delta=+1,934.0 MB`.
+  - **Verificação:** **35/36 Vitest PASS** (`1` falha), e **9/10 arquivos com 0 erros TypeScript zero-shot** (`App.tsx:481` teve 1 typo JSX `</kills>` gerando 4 erros TS em cascata).
+- **Quality Gate oficial (`scripts/bench_coding_agent.py --label llmh-perf-loop --port 18120 --mode quality`):** **5/5 PASS** (`read_file_tool_call`, `edit_file_tool_call`, `run_tests_tool_call`, `grep_search_tool_call`, `final_change_report`).
+- **Amostra OpenAI `timings` (Iter 3B):**
+  - `W1_engine`: `{"cached_tokens": 9344, "prompt_ms": 323.94, "predicted_ms": 249213.72, "prompt_per_second": 398.22, "predicted_per_second": 28.02}`
+  - `W5_engine_tests`: `{"cached_tokens": 31680, "prompt_ms": 359.54, "predicted_ms": 176537.52, "prompt_per_second": 450.57, "predicted_per_second": 23.34}`
+
+---
+
+## Verificação de Código e Testes (Gates Finais)
+
+- `cd engine && cargo check --release --workspace --tests`: **0 warnings, 0 errors**.
+- `cargo test --release -p server -- --test-threads=1`: **68/68** lib + **9/9** `api_mock` + **9/9** `thinking_mock` + **4/4** `toolcalls_mock` + **1/1** `v10_metal_smoke` + **5/5** `v15_spec_server` PASS.
+- `cargo test --release -p gpu --lib batch_slots -- --test-threads=1`: **5/5** PASS.
+- `docs/benchmarks/ratchet.json` intocado. Zero processos GPU residuais após cada execução.
+
+---
+
+## Próximas Melhorias Prioritárias (Evidência → Impacto)
+
+1. **P0 — Corrigir rollback parcial em `step_spec_verify_packed` (`engine/crates/gpu/src/batch_engine/engine.rs:593-648`):**
+   Quando `outcome.rollback > 0`, restaurar `base` sem re-executar/preservar os `1 + accepted` tokens corrompe GDN/PLE/KV. Corrigir isso desbloqueia **MTP em batch `B=2..4`** (o verdadeiro gargalo que fez `B=4` cair para `83.9 tok/s` vs `128.1 tok/s` solo MTP-3 — potencial de levar Wave 1 de `203 s` para **~100–130 s**, batendo o `mtplx 3.1.0` com folga em **ambas** as ondas!).
+2. **P1 — Corrigir `LLMH_BATCH_PREFILL_CHUNK > 0` com `prefix_cache=extend_hit`:**
+   `interleaved=true` perdeu o prefixo cacheado de `9,344` tok em `W1`/`W4` (Exp 2D). Adicionar teste de integração real (`prompt > 4096` com prefixo compartilhado) antes de reabilitar.
+3. **P1 — Escalonamento adaptativo de batch vs solo MTP-3:**
+   Enquanto o batch `B>=2` não tiver especulação correta, `B=4` AR (`83.9 tok/s`) perde para `B=1` MTP-3 (`128.1 tok/s`) em throughput total, embora ganhe em latência de jobs curtos (`W7 −81%`, `W8 −63%`). Limitar ou priorizar especulação/drain conforme tamanho de fila.
+4. **P2 — Reduzir RSS/swap em `LLMH_BATCH_CAP=65536`:**
+   `cap=32k` ficou com **`−16 MB`** de swap delta; `cap=65k` gerou `+1.4–1.9 GiB` de swap delta. Alocação lazy por slot (ou pool paged sob demanda) permitiria `cap=65k` com o mesmo boot (`1.5 s`) e swap zero de `cap=32k`.
+5. **P2 — Investigar queda ocasional de `[drain]` (Exp 2B `51.46 tok/s` vs `89.6–102.2 tok/s` em 2C/2D/3/3B):**
+   Checar telemetria térmica/clocks (CLTM) ou layout de cache quando `drain` roda logo após decode solo longo.
