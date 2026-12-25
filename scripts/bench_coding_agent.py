@@ -734,6 +734,102 @@ def summarize_session(turns, swap_delta_mb):
     }
 
 
+def context_cap(args) -> int | None:
+    """The batch context cap the server was started with, when the bench knows it."""
+    for kv in reversed(args.env):
+        key, _, value = kv.partition("=")
+        if key == "LLMH_BATCH_CAP" and value.isdigit():
+            return int(value)
+    return None
+
+
+def estimate_tokens(messages) -> int:
+    return sum(len(m["content"]) for m in messages) // CHARS_PER_TOKEN
+
+
+def run_one_session(base: str, args, sources, idx: int, cap: int | None) -> list[dict]:
+    """One agent session: its own cold prompt, then warm turns that grow its prefix."""
+    shift = (idx * 3) % len(sources)
+    own = sources[shift:] + sources[:shift]
+    header = f"Session #{idx + 1}, worktree agent-{idx + 1}.\n"
+    messages = [
+        {"role": "system", "content": build_system_prompt()},
+        {"role": "user", "content": header + build_t1_user_prompt(own, args.base_tokens)},
+    ]
+    turns = []
+    prompt_seen = None  # the server's own count of the previous prompt
+    for turn in range(1, args.turns + 1):
+        append_tokens = None
+        if turn > 1:
+            assistant, output = build_turn_append(own, turn, args.delta_tokens)
+            messages.append({"role": "assistant", "content": assistant})
+            messages.append({"role": "user", "content": output})
+            append_tokens = (len(assistant) + len(output)) // CHARS_PER_TOKEN
+        max_tokens = (
+            MIXED_OUTPUT_SCHEDULE[(turn - 1) % len(MIXED_OUTPUT_SCHEDULE)]
+            if args.mixed else args.max_tokens
+        )
+        estimate = (prompt_seen + append_tokens
+                    if prompt_seen is not None and append_tokens is not None
+                    else estimate_tokens(messages))
+        t0 = time.perf_counter()
+        try:
+            raw = stream_chat(base, args.model, messages, max_tokens)
+        except Exception as exc:
+            turns.append({"session": idx, "turn": turn, "warm": turn > 1,
+                          "completion_tokens": 0, "wall_s": round(time.perf_counter() - t0, 4),
+                          "error": {"status": None, "message": f"{type(exc).__name__}: {exc}"},
+                          "under_cap": True})
+            prompt_seen = None
+            continue
+        turns.append({"session": idx, "turn": turn, "warm": turn > 1, **public_metrics(raw),
+                      "cache_hit_ratio": cache_ratio(raw),
+                      "under_cap": cap is None or estimate + max_tokens <= cap})
+        prompt_seen = raw["prompt_tokens"]
+        print(f"session{idx + 1} turn{turn} ttft={raw['ttft_s']:.3f}s "
+              f"prompt={raw['prompt_tokens']} cached={raw['cached_tokens']}"
+              + (f" ERROR={raw['error']}" if raw.get("error") else ""), flush=True)
+    return turns
+
+
+def summarize_sessions(turns: list[dict], wall_s: float) -> dict:
+    def status(turn):
+        return (turn.get("error") or {}).get("status")
+
+    ok = [t for t in turns if not t.get("error")]
+    warm = [t for t in ok if t["warm"]]
+    ttfts = [t["ttft_s"] for t in warm]
+    ratios = [t["cache_hit_ratio"] for t in warm if t.get("cache_hit_ratio") is not None]
+    total = sum(t.get("completion_tokens") or 0 for t in ok)
+    return {
+        # A 400 for a request over the cap is the expected answer; it is neither count.
+        "stream_errors": sum(1 for t in turns if t.get("error") and status(t) != 400),
+        "http_400_under_cap": sum(1 for t in turns if status(t) == 400 and t["under_cap"]),
+        "warm_ttft_s_median": round(statistics.median(ttfts), 4) if ttfts else None,
+        "warm_ttft_s_p95": round(percentile(ttfts, 0.95), 4) if ttfts else None,
+        "cache_hit_ratio_mean": round(statistics.mean(ratios), 4) if ratios else None,
+        "decode_tok_s_median": (
+            round(statistics.median(t["decode_tok_s"] for t in warm or ok), 2) if ok else None
+        ),
+        "agg_tok_s": round(total / wall_s, 2) if wall_s > 0 else 0.0,
+    }
+
+
+def run_sessions(base: str, args, sources) -> dict:
+    """``--sessions`` clients at once, each running a whole session (the pi-real scenario)."""
+    count = max(1, args.sessions)
+    cap = context_cap(args)
+    print(f"sessions: n={count} turns={args.turns} base_tokens={args.base_tokens} "
+          f"delta_tokens={args.delta_tokens} cap={cap}", flush=True)
+    t0 = time.perf_counter()
+    with concurrent.futures.ThreadPoolExecutor(max_workers=count) as pool:
+        futures = [pool.submit(run_one_session, base, args, sources, i, cap) for i in range(count)]
+        turns = [t for f in futures for t in f.result()]
+    summary = summarize_sessions(turns, time.perf_counter() - t0)
+    print(f"sessions summary {json.dumps(summary)}", flush=True)
+    return {"mode": "sessions", "sessions": count, "turns": turns, "summary": summary}
+
+
 def run_batch(base: str, args, sources) -> dict:
     concurrency = max(1, args.concurrency)
     max_tokens = max(1, args.batch_max_tokens)
@@ -921,7 +1017,7 @@ def parse_args(argv=None):
                     help="extra server env var (repeatable)")
     ap.add_argument("--no-start", action="store_true",
                     help="assume server is already running on host:port")
-    ap.add_argument("--mode", choices=["session", "batch", "quality", "all"],
+    ap.add_argument("--mode", choices=["session", "sessions", "batch", "quality", "all"],
                     default="session")
     ap.add_argument("--base-tokens", type=int, default=8192,
                     help="cold turn-1 prompt budget and batch prompt budget")
@@ -933,6 +1029,8 @@ def parse_args(argv=None):
                     help="completion budget per session turn (ignored when --mixed is set)")
     ap.add_argument("--mixed", action="store_true",
                     help="use realistic per-turn output budget schedule matching agentsview pi usage")
+    ap.add_argument("--sessions", type=int, default=3,
+                    help="concurrent session clients for sessions mode")
     ap.add_argument("--concurrency", type=int, default=4,
                     help="parallel requests for batch mode")
     ap.add_argument("--batch-max-tokens", type=int, default=128,
@@ -971,6 +1069,8 @@ def main(argv=None) -> None:
         for mode in modes:
             if mode == "session":
                 result["session"] = run_session(base, args, sources)
+            elif mode == "sessions":
+                result["sessions"] = run_sessions(base, args, sources)
             elif mode == "batch":
                 result["batch"] = run_batch(base, args, sources)
             elif mode == "quality":
