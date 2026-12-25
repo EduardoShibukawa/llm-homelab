@@ -431,10 +431,7 @@ void job_finish(ServerState& st, GenJob& j) {
   st.active.fetch_sub(1);
 }
 
-// Samples the next token from j.logits and emits deltas. Returns true when the
-// job has finished (stop token or max_tokens reached).
-bool job_sample(ServerState& st, GenJob& j) {
-  const uint32_t next = sample_token(j.logits, j.p, j.rng);
+bool job_emit_token(ServerState& st, GenJob& j, uint32_t next) {
   if (next == 248046 || next == 248044) {
     j.finished_stop = true;
     return true;
@@ -469,6 +466,13 @@ bool job_sample(ServerState& st, GenJob& j) {
   j.next_token = next;
   j.need_sample = false;
   return static_cast<int>(j.gen.size()) >= j.max_tokens;
+}
+
+// Samples the next token from j.logits and emits deltas. Returns true when the
+// job has finished (stop token or max_tokens reached).
+bool job_sample(ServerState& st, GenJob& j) {
+  const uint32_t next = sample_token(j.logits, j.p, j.rng);
+  return job_emit_token(st, j, next);
 }
 
 // Scheduler thread: admits waiting requests into the slot pool, prefills prompts
@@ -509,6 +513,12 @@ void scheduler_loop(ServerState* st) {
         job->t_admit = Clock::now();
         job->t_prefill = job->t_admit;
         eng.slot_reset(free_slot);
+        if (st->cfg.dspark && eng.has_mtp() && st->active_jobs.empty() &&
+            job->p.temperature == 0.0) {
+          eng.set_mtp_track_slot(free_slot);
+        } else if (!st->active_jobs.empty()) {
+          eng.set_mtp_track_slot(-1);
+        }
         job->in_think = job->p.thinking;
         job->rng.seed(job->p.seed
                           ? job->p.seed
@@ -618,8 +628,34 @@ void scheduler_loop(ServerState* st) {
         }
       }
     }
-    // (b) one batched decode step for all ready jobs.
+    // (b) speculative MTP step for single greedy job (--dspark), or batched decode step.
     if (!work.empty()) {
+      if (work.size() == 1 && st->active_jobs.size() == 1 && st->cfg.dspark && eng.has_mtp() &&
+          work[0]->p.temperature == 0.0 &&
+          work[0]->max_tokens - static_cast<int>(work[0]->gen.size()) >= 2 &&
+          work[0]->slot == eng.mtp_tracked_slot()) {
+        auto j = work[0];
+        std::vector<float> next_lg;
+        auto committed = eng.slot_spec_step(j->slot, j->logits, 2, next_lg);
+        if (!committed.empty() && !next_lg.empty()) {
+          bool fin = false;
+          for (uint32_t tk : committed) {
+            if (job_emit_token(*st, *j, tk)) {
+              fin = true;
+              break;
+            }
+          }
+          if (fin) {
+            job_finish(*st, *j);
+            drop(j);
+          } else {
+            j->logits = std::move(next_lg);
+            j->need_sample = true;
+            j->pos = eng.slot_position(j->slot);
+          }
+          continue;
+        }
+      }
       std::vector<int> slots;
       std::vector<uint32_t> toks;
       std::vector<std::shared_ptr<GenJob>> steppers;
@@ -1053,6 +1089,8 @@ void handle_client(int fd, ServerState* st) {
                                            ? "tq4-h32"
                                            : (st->engine.kv_quant().empty() ? "f32"
                                                                             : st->engine.kv_quant())) +
+        ",\"dspark\":" + (st->cfg.dspark && st->engine.has_mtp() ? "true" : "false") +
+        ",\"vision\":" + (st->cfg.enable_vision && st->engine.config().has_vision ? "true" : "false") +
         ",\"active_streams\":" + std::to_string(st->active.load()) +
         ",\"queued_requests\":" + std::to_string(st->queued.load() > 0 ? st->queued.load() - 0 : 0) +
         "}";
@@ -1113,6 +1151,11 @@ int serve(const ServerConfig& cfg, std::string* error) {
     }
   }
   st.batched = st.engine.batch_slots() > 0;
+  if (!cfg.dflash2_dir.empty()) {
+    std::fprintf(stderr,
+                 "[botdev-port] --dflash2 %s noted (external DFlash2 drafter not loaded; using native MTP=%d)\n",
+                 cfg.dflash2_dir.c_str(), (cfg.dspark && st.engine.has_mtp()) ? 1 : 0);
+  }
   if (!cfg.prefix_cache_dir.empty()) {
     uint64_t cap = 1ULL << 30;
     uint64_t gen = 0;

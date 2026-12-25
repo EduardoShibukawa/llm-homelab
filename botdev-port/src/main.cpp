@@ -64,8 +64,8 @@ void print_help() {
       "      [--spec --mtp-depth N] [--mtp-draft] [--kv-quant tq4]\n"
       "  botdev-port serve --model <dir> [--host 127.0.0.1] [--port 8099]\n"
       "      [--ctx-size 65536] [--max-concurrent 64] [--batch-slots 4] [--no-metal]\n"
-      "      [--prefix-cache-dir <dir>]\n"
-      "      [--kv-quant tq4]\n");
+      "      [--prefix-cache-dir <dir>] [--kv-quant tq4]\n"
+      "      [--dspark | --no-dspark] [--dflash2 <dir>] [--no-vision]\n");
 }
 
 uint32_t get_u32(const uint8_t* p) {
@@ -454,6 +454,8 @@ int cmd_cache(int argc, char** argv) {
 
 int cmd_serve(int argc, char** argv) {
   ServerConfig cfg;
+  if (const char* nd = std::getenv("BOTDEV_NO_DSPARK"); nd && std::atoi(nd) != 0)
+    cfg.dspark = false;
   for (int i = 1; i < argc; ++i) {
     const std::string a = argv[i];
     if (a == "serve" || a == "--serve") continue;
@@ -473,6 +475,14 @@ int cmd_serve(int argc, char** argv) {
       cfg.prefix_cache_dir = argv[++i];
     } else if (a == "--kv-quant" && i + 1 < argc) {
       cfg.kv_quant = argv[++i];
+    } else if (a == "--dspark") {
+      cfg.dspark = true;
+    } else if (a == "--no-dspark") {
+      cfg.dspark = false;
+    } else if (a == "--dflash2" && i + 1 < argc) {
+      cfg.dflash2_dir = argv[++i];
+    } else if (a == "--no-vision") {
+      cfg.enable_vision = false;
     } else if (a == "--no-metal") {
       cfg.use_metal = false;
     } else if (a == "--model-name" && i + 1 < argc) {
@@ -1050,6 +1060,9 @@ int main(int argc, char** argv) {
   if (cmd == "gpu") return cmd_gpu(argc, argv);
   if (cmd == "qwen4") return cmd_qwen4(argc, argv);
   if (cmd == "serve" || cmd == "--serve") return cmd_serve(argc, argv);
+  for (int i = 1; i < argc; ++i) {
+    if (std::string(argv[i]) == "--serve") return cmd_serve(argc, argv);
+  }
   print_help();
   return 2;
 }

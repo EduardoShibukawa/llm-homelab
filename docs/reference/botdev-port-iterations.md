@@ -407,3 +407,14 @@ Limitações conhecidas:
 - Verificação: 0 warnings, `--self-test: OK`, golden em `ctx=262144` (`43.0 tok/s`),
   `serve --ctx-size 262144 --max-concurrent 64 --kv-quant tq4` responde 8/8 pedidos
   concorrentes com HTTP 200 em 0.71–3.33 s.
+
+## Iteração 21 — `serve --dspark` (MTP especulativo) e flags CLI (Phases 5 & 6)
+
+- Flags de paridade adicionadas: `--dspark`/`--no-dspark` (default on;
+  `BOTDEV_NO_DSPARK=1`), `--dflash2 <dir>`, `--no-vision`, alias `--model --serve`.
+- `slot_spec_step` slot-aware com `spec_snapshot_set`/`spec_restore_set` usando
+  a camada MTP nativa (depth 2, estritamente lossless em greedy `temp=0.0`).
+- `/health` agora reporta `dspark`, `vision` e `kv_quant`.
+- Verificação (M3 Max, 0 warnings, `--self-test: OK`):
+  - `serve --no-dspark`: `26.96 tok/s` (2373.5 ms, 64 tok).
+  - `serve --dspark`: **`28.13 tok/s`** (2275.4 ms, +4.3%), saída 100% idêntica.

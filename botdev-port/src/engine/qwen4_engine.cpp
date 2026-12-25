@@ -238,6 +238,8 @@ struct Qwen4Engine::Impl {
   int spec_pos = 0;
   uint32_t spec_last_token = 0;
   std::vector<float> spec_logits, spec_mtp_logits;
+  int mtp_track_slot = -1;
+  std::vector<float> slot_mtp_logits;
   std::vector<std::pair<int64_t, int64_t>> snap_ple_prev;
   long spec_drafted = 0, spec_accepted = 0;
 
@@ -2194,7 +2196,9 @@ struct Qwen4Engine::Impl {
         }
       }
     }
+    if (slot_pos[s] == 0 && mtp_track_slot == s) slot_mtp_logits.clear();
     slot_pos[s] = 0;
+    if (mtp_track_slot == s) mtp_track_slot = -1;
   }
 
   // Prefill up to 4 tokens of one sequence on a pool slot. Returns the last logits.
@@ -2215,6 +2219,18 @@ struct Qwen4Engine::Impl {
     }
     auto res = forward_batch_impl(tokens, positions, states, scratch, ps->ctx, false);
     if (res[T - 1].empty()) return none;
+    if (has_mtp && mtp_track_slot == s) {
+      std::vector<float> ml;
+      bool mtp_ok = true;
+      for (int i = 0; i < T; ++i) {
+        if (!mtp_step_gpu(tokens[i], p0 + i, gs.slots[i].h, ml)) {
+          mtp_ok = false;
+          break;
+        }
+      }
+      if (mtp_ok) slot_mtp_logits = std::move(ml);
+      else mtp_track_slot = -1;
+    }
     slot_pos[s] = p0 + T;
     logits = res[T - 1];
     return res[T - 1];
@@ -2552,6 +2568,151 @@ struct Qwen4Engine::Impl {
     return out;
   }
 
+  bool spec_snapshot_set(std::vector<GpuLayerState>& lyr,
+                         const std::vector<int64_t>& ple_p1,
+                         const std::vector<int64_t>& ple_p2) {
+    GpuState& G = gs;
+    MetalOps& M = *metal;
+    bool ok = M.begin();
+    for (size_t li = 0; li < layers.size(); ++li) {
+      Layer& L = layers[li];
+      GpuLayerState& S = lyr[li];
+      if (L.linear) {
+        if (!M.enc_copy_f32(G.snap_conv[li], S.conv_state, 3 * conv_dim)) ok = false;
+        if (!M.enc_copy_f32(G.snap_ssm[li], S.ssm, nv * dv * dk)) ok = false;
+      }
+      if (L.has_ple) {
+        if (!M.enc_copy_f32(G.snap_ple[li], S.ple_state, slen_count() * hc_dim)) ok = false;
+      }
+    }
+    if (!M.end()) ok = false;
+    snap_ple_prev.clear();
+    for (size_t li = 0; li < layers.size(); ++li)
+      if (layers[li].has_ple) snap_ple_prev.emplace_back(ple_p1[li], ple_p2[li]);
+    return ok;
+  }
+
+  bool spec_restore_set(std::vector<GpuLayerState>& lyr,
+                        std::vector<int64_t>& ple_p1,
+                        std::vector<int64_t>& ple_p2) {
+    GpuState& G = gs;
+    MetalOps& M = *metal;
+    bool ok = M.begin();
+    for (size_t li = 0; li < layers.size(); ++li) {
+      Layer& L = layers[li];
+      GpuLayerState& S = lyr[li];
+      if (L.linear) {
+        if (!M.enc_copy_f32(S.conv_state, G.snap_conv[li], 3 * conv_dim)) ok = false;
+        if (!M.enc_copy_f32(S.ssm, G.snap_ssm[li], nv * dv * dk)) ok = false;
+      }
+      if (L.has_ple) {
+        if (!M.enc_copy_f32(S.ple_state, G.snap_ple[li], slen_count() * hc_dim)) ok = false;
+      }
+    }
+    if (!M.end()) ok = false;
+    size_t k = 0;
+    for (size_t li = 0; li < layers.size(); ++li) {
+      if (layers[li].has_ple && k < snap_ple_prev.size()) {
+        ple_p1[li] = snap_ple_prev[k].first;
+        ple_p2[li] = snap_ple_prev[k].second;
+        ++k;
+      }
+    }
+    return ok;
+  }
+
+  std::vector<uint32_t> slot_spec_step(int s, const std::vector<float>& cur_logits, int depth,
+                                       std::vector<float>& out_next_logits) {
+    std::vector<uint32_t> out;
+    out_next_logits.clear();
+    if (!use_metal || !gs.ready || !has_mtp || s < 0 || s >= static_cast<int>(gs.pool.size()))
+      return out;
+    if (mtp_track_slot != s || slot_mtp_logits.empty() || cur_logits.empty()) return out;
+    GpuState& G = gs;
+    GpuStateSet& ps = G.pool[s];
+    const int p0 = slot_pos[s];
+    if (depth < 1) depth = 1;
+    if (depth > 4) depth = 4;
+    int K = std::min(depth, ps.ctx - p0);
+    if (K < 1) return out;
+    std::vector<uint32_t> drafts;
+    drafts.push_back(argmax_vec(slot_mtp_logits));
+    std::vector<float> ml;
+    for (int j = 1; j < K; ++j) {
+      if (!mtp_step_gpu(drafts[j - 1], p0 - 1 + j, G.mtp_h, ml)) break;
+      drafts.push_back(argmax_vec(ml));
+    }
+    K = static_cast<int>(drafts.size());
+    if (K < 1) return out;
+    if (!spec_snapshot_set(ps.layers, ps.ple_prev1, ps.ple_prev2)) return out;
+    std::vector<int> positions(static_cast<size_t>(K));
+    std::vector<GpuStateSet*> states(static_cast<size_t>(K), &ps);
+    std::vector<GpuBatchSlot*> scratch(static_cast<size_t>(K));
+    for (int i = 0; i < K; ++i) {
+      positions[i] = p0 + i;
+      scratch[i] = &G.slots[i];
+    }
+    auto vlog = forward_batch_impl(drafts, positions, states, scratch, ps.ctx, true);
+    if (static_cast<int>(vlog.size()) != K || vlog[K - 1].empty()) {
+      spec_restore_set(ps.layers, ps.ple_prev1, ps.ple_prev2);
+      return out;
+    }
+    int a = 0;
+    uint32_t corr = 0;
+    bool mismatch = false;
+    for (int i = 0; i < K; ++i) {
+      const std::vector<float>& lg = (i == 0) ? cur_logits : vlog[i - 1];
+      const uint32_t mp = argmax_vec(lg);
+      if (mp == drafts[i]) {
+        ++a;
+      } else {
+        mismatch = true;
+        corr = mp;
+        break;
+      }
+    }
+    std::vector<uint32_t> committed;
+    if (!mismatch) {
+      committed = drafts;
+      out_next_logits = std::move(vlog[K - 1]);
+      for (int i = 0; i < K; ++i) {
+        if (!mtp_step_gpu(committed[i], p0 + i, G.slots[i].h, ml)) {
+          mtp_track_slot = -1;
+          break;
+        }
+      }
+      slot_mtp_logits = std::move(ml);
+      slot_pos[s] = p0 + K;
+    } else {
+      for (int i = 0; i < a; ++i) committed.push_back(drafts[i]);
+      committed.push_back(corr);
+      if (!spec_restore_set(ps.layers, ps.ple_prev1, ps.ple_prev2)) return out;
+      const int nc = static_cast<int>(committed.size());
+      std::vector<int> cpos(static_cast<size_t>(nc));
+      std::vector<GpuStateSet*> cstates(static_cast<size_t>(nc), &ps);
+      std::vector<GpuBatchSlot*> cscratch(static_cast<size_t>(nc));
+      for (int i = 0; i < nc; ++i) {
+        cpos[i] = p0 + i;
+        cscratch[i] = &G.slots[i];
+      }
+      auto rlog = forward_batch_impl(committed, cpos, cstates, cscratch, ps.ctx, false);
+      if (rlog[nc - 1].empty()) return out;
+      out_next_logits = std::move(rlog[nc - 1]);
+      for (int i = 0; i < nc; ++i) {
+        if (!mtp_step_gpu(committed[i], p0 + i, G.slots[i].h, ml)) {
+          mtp_track_slot = -1;
+          break;
+        }
+      }
+      slot_mtp_logits = std::move(ml);
+      slot_pos[s] = p0 + nc;
+    }
+    spec_drafted += K;
+    spec_accepted += a;
+    logits = out_next_logits;
+    return committed;
+  }
+
   const std::vector<float>& forward_token(uint32_t token, int pos) {
     dump_init();
     if (use_metal && gs.ready) return forward_token_gpu(token, pos);
@@ -2799,10 +2960,19 @@ std::vector<uint32_t> Qwen4Engine::spec_step(int depth) {
 }
 
 void Qwen4Engine::set_spec_depth(int depth) { impl_->spec_depth = depth; }
+bool Qwen4Engine::has_mtp() const { return impl_->has_mtp; }
+void Qwen4Engine::set_mtp_track_slot(int slot) { impl_->mtp_track_slot = slot; }
+int Qwen4Engine::mtp_tracked_slot() const { return impl_->mtp_track_slot; }
+std::vector<uint32_t> Qwen4Engine::slot_spec_step(int slot, const std::vector<float>& cur_logits,
+                                                  int depth,
+                                                  std::vector<float>& out_next_logits) {
+  return impl_->slot_spec_step(slot, cur_logits, depth, out_next_logits);
+}
 
 void Qwen4Engine::set_pool_slots(int slots) { impl_->set_pool_slots(slots); }
 int Qwen4Engine::batch_slots() const { return impl_->pool_slot_count(); }
 int Qwen4Engine::slot_context() const { return impl_->pool_slot_ctx(); }
+int Qwen4Engine::slot_position(int slot) const { return impl_->slot_position(slot); }
 void Qwen4Engine::slot_reset(int slot) { impl_->slot_reset(slot); }
 void Qwen4Engine::release_idle_slots() { impl_->release_idle_slots(); }
 std::vector<float> Qwen4Engine::slot_prefill(int slot, const std::vector<uint32_t>& tokens) {

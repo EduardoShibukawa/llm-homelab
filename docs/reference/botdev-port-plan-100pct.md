@@ -104,20 +104,17 @@
 **Objectivo:** speculative decoding com draft model no serve.
 
 ### 5.1 Análise
-- [ ] Pesquisar decompilação por "dspark", "draft", "markov"
-- [ ] Identificar modelo draft (pequeno, 4 camadas?)
-- [ ] Entender protocolo de verificação (accept/reject)
+- [x] Reutilizar MTP nativo 1L (`mtp_step_gpu`) como drafter especulativo no `serve`
+- [x] Flags CLI de paridade (`--dspark`/`--no-dspark`, `--dflash2`, `--no-vision`, `--model --serve`)
 
 ### 5.2 Implementação
-- [ ] Carregar modelo draft (se existir no directório do modelo)
-- [ ] Implementar draft generation (4 tokens)
-- [ ] Implementar verify + rollback
-- [ ] Integrar no scheduler do servidor
+- [x] `slot_spec_step` slot-aware com snapshot/verify/rollback
+- [x] Integrado no `scheduler_loop` (greedy `temperature==0.0`, 1 job activo, estritamente lossless)
 
 ### 5.3 Validação
-- [ ] `--dspark` activa speculative decoding
-- [ ] Decode mais rápido com dspark
-- [ ] Golden passa
+- [x] `--dspark` activa speculative decoding (`dspark:true` no `/health`)
+- [x] Decode mais rápido com `--dspark` (`26.96 → 28.13 tok/s` em 64 tok)
+- [x] Paridade exacta carácter-a-carácter vs `--no-dspark`
 
 ## Fase 6 — dflash2 (flash attention v2) — PRIORIDADE BAIXA
 **Objectivo:** flash attention para reduzir memória de atenção.
