@@ -130,3 +130,10 @@ benchmark JSON stays out of git.
 - Result: UD-IQ2_M, 2 MoE layers on the CPU: pp512 116.9, pp4096 140.7, tg128 28.4 tok/s; MTP decode 40.0 (code edit), 38.1 (prose); with the GPU expert cache 40.8, 42.1. PPL 7.515 ± 0.300. Peak VRAM 14,893 MiB, host RAM 2,706 MiB. Spreads: pp512 4%, pp4096 7%, tg128 15%, MTP 17–31%.
 - Why: decode medians are within 3% of run 2; the spread comes from repetitions that alternate between two levels with identical draft acceptance (157 of 195), which points at the shared free host, not at the setup.
 - Decision: R2 stands as named in run 2 (UD-IQ2_M with the GPU expert cache, about 41–42 tok/s MTP decode); G2 is met by its recorded-spread branch, with 4 repetitions per cell.
+
+## 2026-12-24 — LH-I002-S01 — R1 Strata, stale re-run (cancelled)
+- Intent: none of this task's; a re-run of attempt 2 was started at 20:46Z on code older than attempt 3's fixes.
+- Run: [cuda (Colab T4) ref-strata (lh-i002-s01-strata2)](https://github.com/EduardoShibukawa/llm-homelab/actions/runs/51664257184), cancelled at 21:14Z.
+- Result: no numbers.
+- Why: it would have repeated attempt 2's known failure (the 30 s silence limit) and held the Mac runner's single slot.
+- Decision: cancelled; attempt 3 ran the fixed code.
