@@ -3,12 +3,12 @@
   "report": {
     "aligned_files": 6,
     "bytes_written": 0,
-    "destination": "/Users/shibuka/.cache/llm-homelab/pack-aligned",
+    "destination": "$HOME/.cache/llm-homelab/pack-aligned",
     "files": 32,
     "generation_seconds": 0.002596792,
-    "manifest": "/Users/shibuka/Projetos/llm-homelab/engine/crates/loader/../../../docs/tasks/TASK-003-artifacts/pack_aligned_manifest.json",
+    "manifest": "$HOME/Projetos/llm-homelab/engine/crates/loader/../../../docs/tasks/TASK-003-artifacts/pack_aligned_manifest.json",
     "reused": true,
-    "source": "/Users/shibuka/.mtplx/models/Youssofal--Qwen4-35B-A3B-MTPLX-Bare-Speed",
+    "source": "$HOME/.mtplx/models/Youssofal--Qwen4-35B-A3B-MTPLX-Bare-Speed",
     "tensors": 2119
   },
   "test": "V0a.pack_align"

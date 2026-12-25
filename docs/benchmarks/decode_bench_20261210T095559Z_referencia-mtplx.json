@@ -13,7 +13,7 @@
   "health": {
     "ok": true,
     "model": "mtplx-qwen4-35b-a3b-bare-speed",
-    "model_path": "/Users/shibuka/.mtplx/models/Youssofal--Qwen4-35B-A3B-MTPLX-Bare-Speed",
+    "model_path": "$HOME/.mtplx/models/Youssofal--Qwen4-35B-A3B-MTPLX-Bare-Speed",
     "vision": {
       "enabled": true,
       "formats": [
@@ -166,7 +166,7 @@
       },
       "model_controls": {
         "schema_version": 1,
-        "model_ref": "/Users/shibuka/.mtplx/models/Youssofal--Qwen4-35B-A3B-MTPLX-Bare-Speed",
+        "model_ref": "$HOME/.mtplx/models/Youssofal--Qwen4-35B-A3B-MTPLX-Bare-Speed",
         "model_family": "qwen4_exp",
         "backend_id": "native_mtp",
         "architecture_id": "native-contract-mtp",
@@ -754,7 +754,7 @@
       "cold_tier": {
         "format_version": 3,
         "mode": "on",
-        "dir": "/Users/shibuka/.mtplx/session-bank",
+        "dir": "$HOME/.mtplx/session-bank",
         "max_bytes": 17179869184,
         "min_prefix_tokens": 512,
         "block_size": 256,
@@ -804,7 +804,7 @@
         "writer_backlog_budget_bytes": 4294967296,
         "written_bytes_last_hour": 0,
         "write_budget_per_hour_bytes": 137438953472,
-        "manifest_path": "/Users/shibuka/.mtplx/session-bank/manifest.sqlite",
+        "manifest_path": "$HOME/.mtplx/session-bank/manifest.sqlite",
         "entries": 0,
         "logical_bytes": 0,
         "bytes": 0,
@@ -852,7 +852,7 @@
     "ssd_session_cache": {
       "format_version": 3,
       "mode": "on",
-      "dir": "/Users/shibuka/.mtplx/session-bank",
+      "dir": "$HOME/.mtplx/session-bank",
       "max_bytes": 17179869184,
       "min_prefix_tokens": 512,
       "block_size": 256,
@@ -902,7 +902,7 @@
       "writer_backlog_budget_bytes": 4294967296,
       "written_bytes_last_hour": 0,
       "write_budget_per_hour_bytes": 137438953472,
-      "manifest_path": "/Users/shibuka/.mtplx/session-bank/manifest.sqlite",
+      "manifest_path": "$HOME/.mtplx/session-bank/manifest.sqlite",
       "entries": 0,
       "logical_bytes": 0,
       "bytes": 0,
@@ -1115,7 +1115,7 @@
         ]
       },
       "ngram_prewarm": {
-        "path": "/Users/shibuka/.mtplx/models/Youssofal--Qwen4-35B-A3B-MTPLX-Bare-Speed/ngram-table.safetensors",
+        "path": "$HOME/.mtplx/models/Youssofal--Qwen4-35B-A3B-MTPLX-Bare-Speed/ngram-table.safetensors",
         "bytes": 0,
         "file_bytes": 12800287096,
         "complete": false,
