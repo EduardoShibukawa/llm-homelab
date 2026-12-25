@@ -4,7 +4,7 @@ id: LH-I002-S09
 intent: LH-I002
 milestone: M1
 title: "Measure LocalMaxxer on the free T4 as a third reference (R3)"
-state: judging         # draft | questions | judging | aligned | approved | running | blocked | done | dropped
+state: aligned         # draft | questions | judging | aligned | approved | running | blocked | done | dropped
 exec: duet
 priority: 2
 depends_on: [LH-I002-S01]
@@ -19,16 +19,16 @@ approval:
   quote: null
   rule: null
 judge:
-  verdict: adjust
+  verdict: ready_with_caveats
   family: openai
   model: local Codex CLI (Mac session; model not reported)
   rubric: "RUBRIC v3 §C"
-  spec_hash: bce44a2613bad9eb0dc9081f764c874c838642dc5288980db9a520301d6fe743
-  at: 2026-12-24T23:40:00Z
+  spec_hash: 6e7245a178ad72494aa5c10aabdc3190b960a4fcced446c3c34a164c502284b8
+  at: 2026-12-25T00:50:00Z
   findings: https://github.com/EduardoShibukawa/llm-homelab/pull/58
 owner_only: true   # adds a job to a workflow; dispatched through the owner's Mac runner
 pr: 58
-updated: 2026-12-24
+updated: 2026-12-25
 ---
 
 # LH-I002-S09 — Measure LocalMaxxer on the free T4 as a third reference (R3)
