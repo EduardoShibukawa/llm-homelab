@@ -137,3 +137,9 @@ benchmark JSON stays out of git.
 - Result: no numbers.
 - Why: it would have repeated attempt 2's known failure (the 30 s silence limit) and held the Mac runner's single slot.
 - Decision: cancelled; attempt 3 ran the fixed code.
+
+## 2026-12-25 — LH-I002-S01 — probe 1's log deleted
+- Intent: the AC-11 log scan found the Mac runner's home path in 7 lines of the runner's own git setup in [probe 1's run](https://github.com/EduardoShibukawa/llm-homelab/actions/runs/51125323933) (2026-12-22, before `main` masked `$HOME`).
+- Change: that run's logs deleted through the API on the owner's word ("Apaga", 2026-12-25); the run, its annotation and its numbers in this log and the results doc stay.
+- Result: the job log and the run's log archive now answer 404; no other S01 run's log holds a private IP, home path or e-mail.
+- Decision: probe 1 runs again on the next Colab day (the four sessions of 2026-12-25 are used), so AC-2 has two probe runs with readable results.
