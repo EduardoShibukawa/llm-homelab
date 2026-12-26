@@ -139,6 +139,184 @@ fn p95_ms(samples: &[f64]) -> f64 {
     sorted[idx]
 }
 
+pub(crate) fn prefill_adaptive_chunk_enabled() -> bool {
+    matches!(
+        std::env::var("LLMH_PREFILL_ADAPTIVE_CHUNK")
+            .as_deref()
+            .map(str::trim),
+        Ok("1") | Ok("true") | Ok("on")
+    )
+}
+
+/// Adaptive chunk-size controller (`LLMH_PREFILL_ADAPTIVE_CHUNK=1`, LH-I001-S05).
+/// When no slot is decoding, lets pending prompts prefill in full (up to any
+/// checkpoint). While slots decode, bounds each chunk so decode step time stays
+/// under `target_step_ms` (100 ms per S05 Q2).
+#[derive(Debug, Clone)]
+pub(crate) struct AdaptiveChunkController {
+    enabled: bool,
+    base_chunk: usize,
+    target_step_ms: f64,
+    ms_per_token_ema: Option<f64>,
+}
+
+impl AdaptiveChunkController {
+    const TARGET_STEP_MS: f64 = 100.0;
+    const MIN_CHUNK: usize = 64;
+    const MAX_CHUNK: usize = 2048;
+
+    fn new(enabled: bool, base_chunk: usize) -> Self {
+        Self {
+            enabled,
+            base_chunk,
+            target_step_ms: Self::TARGET_STEP_MS,
+            ms_per_token_ema: None,
+        }
+    }
+
+    fn observe_chunk(&mut self, tokens: usize, elapsed_ms: f64) {
+        if tokens < 16 || !elapsed_ms.is_finite() || elapsed_ms <= 0.0 {
+            return;
+        }
+        let sample = elapsed_ms / tokens as f64;
+        self.ms_per_token_ema = Some(match self.ms_per_token_ema {
+            Some(prev) => 0.5 * prev + 0.5 * sample,
+            None => sample,
+        });
+    }
+
+    fn budget_for(
+        &self,
+        active_slots: usize,
+        _remaining_tokens: usize,
+        decode_step_ms: f64,
+    ) -> PrefillBudget {
+        if !self.enabled {
+            return PrefillBudget {
+                chunk_tokens: self.base_chunk,
+            };
+        }
+        if active_slots == 0 {
+            return PrefillBudget { chunk_tokens: 0 };
+        }
+        let avail_ms = (self.target_step_ms - decode_step_ms.max(0.0)).max(10.0);
+        let chunk_tokens = if let Some(mpt) = self.ms_per_token_ema {
+            let raw = (avail_ms / mpt.max(1e-6)) as usize;
+            let aligned = (raw / 64) * 64;
+            aligned.clamp(Self::MIN_CHUNK, Self::MAX_CHUNK)
+        } else {
+            self.base_chunk.clamp(Self::MIN_CHUNK, Self::MAX_CHUNK)
+        };
+        PrefillBudget { chunk_tokens }
+    }
+}
+
+/// Per-wave prefill telemetry (LH-I001-S05 AC-2): tracks prefill throughput
+/// per admission mode, estimated decode steps lost during active decode, and
+/// time-to-first-token per admitted slot.
+#[derive(Debug, Default)]
+pub(crate) struct WavePrefillTracker {
+    blocking_tokens: usize,
+    blocking_ms: f64,
+    interleaved_tokens: usize,
+    interleaved_ms: f64,
+    prefill_pause_ms_during_decode: f64,
+    prefill_pauses_during_decode: u64,
+    first_token_ms_by_slot: Vec<(u32, f64)>,
+}
+
+impl WavePrefillTracker {
+    fn record_blocking(&mut self, tokens: usize, ms: f64, during_decode: bool) {
+        if ms.is_finite() && ms > 0.0 {
+            self.blocking_tokens = self.blocking_tokens.saturating_add(tokens);
+            self.blocking_ms += ms;
+            if during_decode {
+                self.prefill_pause_ms_during_decode += ms;
+                self.prefill_pauses_during_decode += 1;
+            }
+        }
+    }
+
+    fn record_interleaved_chunk(&mut self, tokens: usize, ms: f64, during_decode: bool) {
+        if ms.is_finite() && ms > 0.0 {
+            self.interleaved_tokens = self.interleaved_tokens.saturating_add(tokens);
+            self.interleaved_ms += ms;
+            if during_decode {
+                self.prefill_pause_ms_during_decode += ms;
+                self.prefill_pauses_during_decode += 1;
+            }
+        }
+    }
+
+    fn record_first_token(&mut self, slot: u32, first_token_ms: f64) {
+        if first_token_ms.is_finite() && first_token_ms >= 0.0 {
+            self.first_token_ms_by_slot.push((slot, first_token_ms));
+        }
+    }
+
+    fn rate(tokens: usize, ms: f64) -> Option<f64> {
+        (tokens > 0 && ms > 0.0).then(|| tokens as f64 / (ms / 1000.0))
+    }
+
+    fn blocking_tok_s(&self) -> Option<f64> {
+        Self::rate(self.blocking_tokens, self.blocking_ms)
+    }
+
+    fn interleaved_tok_s(&self) -> Option<f64> {
+        Self::rate(self.interleaved_tokens, self.interleaved_ms)
+    }
+
+    fn total_tok_s(&self) -> Option<f64> {
+        Self::rate(
+            self.blocking_tokens.saturating_add(self.interleaved_tokens),
+            self.blocking_ms + self.interleaved_ms,
+        )
+    }
+
+    fn lost_decode_steps(&self, step_times_ms: &[f64]) -> u64 {
+        if self.prefill_pause_ms_during_decode <= 0.0 {
+            return 0;
+        }
+        if !step_times_ms.is_empty() {
+            let avg_step = step_times_ms.iter().sum::<f64>() / step_times_ms.len() as f64;
+            if avg_step > 0.0 {
+                return ((self.prefill_pause_ms_during_decode / avg_step).round() as u64).max(1);
+            }
+        }
+        self.prefill_pauses_during_decode
+    }
+
+    fn first_token_entries(&self) -> Vec<crate::metrics::SlotFirstToken> {
+        self.first_token_ms_by_slot
+            .iter()
+            .map(|&(slot, first_token_ms)| crate::metrics::SlotFirstToken {
+                slot,
+                first_token_ms,
+            })
+            .collect()
+    }
+
+    fn format_summary(&self, step_times_ms: &[f64]) -> String {
+        let fmt_opt = |v: Option<f64>| match v {
+            Some(x) => format!("{x:.1}"),
+            None => "na".to_string(),
+        };
+        let slots = self
+            .first_token_ms_by_slot
+            .iter()
+            .map(|(s, ms)| format!("{s}:{ms:.1}"))
+            .collect::<Vec<_>>()
+            .join(",");
+        format!(
+            "blocking_prefill_tok_s={} interleaved_prefill_tok_s={} prefill_tok_s={} lost_decode_steps={} first_tok_ms=[{slots}]",
+            fmt_opt(self.blocking_tok_s()),
+            fmt_opt(self.interleaved_tok_s()),
+            fmt_opt(self.total_tok_s()),
+            self.lost_decode_steps(step_times_ms),
+        )
+    }
+}
+
 /// A text job waiting for chunked (interleaved) admission. Holds a slot
 /// reserved from the free pool while its prompt prefill advances one chunk
 /// per `stride` decode steps instead of blocking the wave.
@@ -146,6 +324,7 @@ pub(crate) struct PendingAdmission {
     slot: u32,
     job: Option<EngineJob>,
     prefilled: usize,
+    last_chunk_prefilled: usize,
     arrived: Instant,
     /// `LLMH_PREFIX_CACHE_CHUNKED_STORE` (on unless `0`).
     store_prefix: bool,
@@ -173,6 +352,7 @@ impl PendingAdmission {
             slot,
             job: Some(job),
             prefilled: 0,
+            last_chunk_prefilled: 0,
             arrived: Instant::now(),
             store_prefix: chunked_store_enabled(
                 std::env::var("LLMH_PREFIX_CACHE_CHUNKED_STORE")
@@ -241,6 +421,7 @@ fn advance_pending_admission(
     budget: PrefillBudget,
     prefix_cache: &mut PrefixCache,
 ) -> Result<PendingAdvance> {
+    pending.last_chunk_prefilled = 0;
     let prompt_len = pending
         .job
         .as_ref()
@@ -344,6 +525,7 @@ fn advance_pending_admission(
         }
     };
     pending.prefilled = end;
+    pending.last_chunk_prefilled = end.saturating_sub(start);
     if checkpoint == Some(end)
         && let Some(job) = pending.job.as_ref()
     {
@@ -961,12 +1143,27 @@ pub(crate) fn run_batch_wave(
     prefix_cache: &mut PrefixCache,
 ) {
     let budget = PrefillBudget::from_env();
-    let interleaved = budget.is_interleaved();
-    let mut scheduler = AdmissionScheduler::from_budget(budget);
+    let adaptive_enabled = prefill_adaptive_chunk_enabled();
+    let base_chunk = if budget.chunk_tokens > 0 {
+        budget.chunk_tokens
+    } else {
+        256
+    };
+    let mut adaptive = AdaptiveChunkController::new(adaptive_enabled, base_chunk);
+    let interleaved = budget.is_interleaved() || adaptive_enabled;
+    let scheduler_budget = if adaptive_enabled && !budget.is_interleaved() {
+        PrefillBudget {
+            chunk_tokens: base_chunk,
+        }
+    } else {
+        budget
+    };
+    let mut scheduler = AdmissionScheduler::from_budget(scheduler_budget);
     if interleaved {
         eprintln!(
-            "batch_rt: prefill_budget={} interleaved admission enabled stride={} (IP2 chunked admission)",
+            "batch_rt: prefill_budget={} adaptive={} interleaved admission enabled stride={} (IP2 chunked admission)",
             budget.chunk_tokens,
+            adaptive_enabled,
             admission_stride()
         );
     }
@@ -986,6 +1183,7 @@ pub(crate) fn run_batch_wave(
     // total admission/prefill time and successfully admitted slot count, so
     // `wave_done` can tell prefill-only waves apart from decode stalls.
     let mut prefill_ms_total = 0f64;
+    let mut prefill_tracker = WavePrefillTracker::default();
     let mut admitted_count = 0usize;
     // Off-batch decode accounting: jobs executed through the legacy single-job
     // path inside the wave (over-cap / vision) and tokens produced by the
@@ -1005,9 +1203,19 @@ pub(crate) fn run_batch_wave(
         if let Some(slot_id) = free_slots.pop() {
             let admit_t0 = Instant::now();
             let admitted = admit_batch_slot(engine, slot_id, job, prefix_cache, batch_cap);
-            prefill_ms_total += admit_t0.elapsed().as_secs_f64() * 1000.0;
+            let admit_ms = admit_t0.elapsed().as_secs_f64() * 1000.0;
+            prefill_ms_total += admit_ms;
             match admitted {
                 AdmitOutcome::Admitted(slot_state) => {
+                    let uncached = slot_state
+                        .job
+                        .request
+                        .prompt_ids
+                        .len()
+                        .saturating_sub(slot_state.cached_tokens);
+                    prefill_tracker.record_blocking(uncached, admit_ms, false);
+                    prefill_tracker
+                        .record_first_token(slot_id, wave_started.elapsed().as_secs_f64() * 1000.0);
                     admitted_count += 1;
                     if slot_state.done {
                         finish_batch_slot(slot_state);
@@ -1160,9 +1368,21 @@ pub(crate) fn run_batch_wave(
                     let slots_decoding = !active.is_empty();
                     let admit_t0 = Instant::now();
                     let admitted = admit_batch_slot(engine, slot_id, next, prefix_cache, batch_cap);
-                    prefill_ms_total += admit_t0.elapsed().as_secs_f64() * 1000.0;
+                    let admit_ms = admit_t0.elapsed().as_secs_f64() * 1000.0;
+                    prefill_ms_total += admit_ms;
                     match admitted {
                         AdmitOutcome::Admitted(slot_state) => {
+                            let uncached = slot_state
+                                .job
+                                .request
+                                .prompt_ids
+                                .len()
+                                .saturating_sub(slot_state.cached_tokens);
+                            prefill_tracker.record_blocking(uncached, admit_ms, slots_decoding);
+                            prefill_tracker.record_first_token(
+                                slot_id,
+                                wave_started.elapsed().as_secs_f64() * 1000.0,
+                            );
                             admitted_count += 1;
                             if slot_state.done {
                                 finish_batch_slot(slot_state);
@@ -1354,11 +1574,16 @@ pub(crate) fn run_batch_wave(
                 }
                 let chunk_t0 = Instant::now();
                 let best = srpt_pending_index(&pending);
-                let outcome = {
+                let (outcome, chunk_toks) = {
                     let p = pending.get_mut(best).expect("non-empty");
-                    advance_pending_admission(engine, p, budget, prefix_cache)
+                    let chunk_budget = adaptive.budget_for(0, p.remaining(), 0.0);
+                    let res = advance_pending_admission(engine, p, chunk_budget, prefix_cache);
+                    (res, p.last_chunk_prefilled)
                 };
-                prefill_ms_total += chunk_t0.elapsed().as_secs_f64() * 1000.0;
+                let chunk_ms = chunk_t0.elapsed().as_secs_f64() * 1000.0;
+                prefill_ms_total += chunk_ms;
+                prefill_tracker.record_interleaved_chunk(chunk_toks, chunk_ms, false);
+                adaptive.observe_chunk(chunk_toks, chunk_ms);
                 match outcome {
                     Ok(PendingAdvance::Partial) => continue,
                     Ok(PendingAdvance::Complete(completed)) => {
@@ -1374,6 +1599,10 @@ pub(crate) fn run_batch_wave(
                         ) {
                             Some(s) => {
                                 crate::metrics::RuntimeMetrics::global().record_admit_ok();
+                                prefill_tracker.record_first_token(
+                                    completed.slot,
+                                    wave_started.elapsed().as_secs_f64() * 1000.0,
+                                );
                                 admitted_count += 1;
                                 log_admit_telemetry(
                                     "interleaved",
@@ -1494,11 +1723,19 @@ pub(crate) fn run_batch_wave(
             if sched.on_decode_step() && !pending.is_empty() {
                 let chunk_t0 = Instant::now();
                 let best = srpt_pending_index(&pending);
-                let outcome = {
+                let last_step_ms = step_times.last().copied().unwrap_or(0.0);
+                let during_decode = !active.is_empty();
+                let (outcome, chunk_toks) = {
                     let p = pending.get_mut(best).expect("non-empty");
-                    advance_pending_admission(engine, p, budget, prefix_cache)
+                    let chunk_budget =
+                        adaptive.budget_for(active.len(), p.remaining(), last_step_ms);
+                    let res = advance_pending_admission(engine, p, chunk_budget, prefix_cache);
+                    (res, p.last_chunk_prefilled)
                 };
-                prefill_ms_total += chunk_t0.elapsed().as_secs_f64() * 1000.0;
+                let chunk_ms = chunk_t0.elapsed().as_secs_f64() * 1000.0;
+                prefill_ms_total += chunk_ms;
+                prefill_tracker.record_interleaved_chunk(chunk_toks, chunk_ms, during_decode);
+                adaptive.observe_chunk(chunk_toks, chunk_ms);
                 match outcome {
                     Ok(PendingAdvance::Partial) => {}
                     Ok(PendingAdvance::Complete(completed)) => {
@@ -1514,6 +1751,10 @@ pub(crate) fn run_batch_wave(
                         ) {
                             Some(s) => {
                                 crate::metrics::RuntimeMetrics::global().record_admit_ok();
+                                prefill_tracker.record_first_token(
+                                    completed.slot,
+                                    wave_started.elapsed().as_secs_f64() * 1000.0,
+                                );
                                 admitted_count += 1;
                                 log_admit_telemetry(
                                     "interleaved",
@@ -1552,12 +1793,14 @@ pub(crate) fn run_batch_wave(
     {
         eprintln!("batch_spec_prof: {summary}");
     }
+    let prefill_summary = prefill_tracker.format_summary(&step_times);
     eprintln!(
-        "batch_rt: wave_done steps={total_batch_steps} batch_toks={total_batch_toks} wall_ms={wall_ms:.1} prefill_ms={prefill_ms_total:.1} admitted={admitted_count} active_end={} pending_end={} legacy_jobs={legacy_jobs} legacy_toks={legacy_toks} drain_steps={drain_steps} drain_toks={drain_toks}",
+        "batch_rt: wave_done steps={total_batch_steps} batch_toks={total_batch_toks} wall_ms={wall_ms:.1} prefill_ms={prefill_ms_total:.1} admitted={admitted_count} active_end={} pending_end={} legacy_jobs={legacy_jobs} legacy_toks={legacy_toks} drain_steps={drain_steps} drain_toks={drain_toks} {prefill_summary}",
         active.len(),
         pending.len()
     );
-    crate::metrics::RuntimeMetrics::global().record_wave(
+    let metrics = crate::metrics::RuntimeMetrics::global();
+    metrics.record_wave(
         wall_ms,
         total_batch_toks as u64,
         total_batch_steps as u64,
@@ -1566,7 +1809,14 @@ pub(crate) fn run_batch_wave(
         legacy_toks as u64,
         drain_toks as u64,
     );
-    crate::metrics::RuntimeMetrics::global().set_slots(0, max_slots as u64, max_slots as u64);
+    metrics.record_wave_prefill(
+        prefill_tracker.blocking_tok_s(),
+        prefill_tracker.interleaved_tok_s(),
+        prefill_tracker.total_tok_s(),
+        prefill_tracker.lost_decode_steps(&step_times),
+        prefill_tracker.first_token_entries(),
+    );
+    metrics.set_slots(0, max_slots as u64, max_slots as u64);
 }
 
 #[cfg(test)]
@@ -1788,5 +2038,97 @@ mod tests {
         assert_eq!(parse_batch_coalesce_ms(Some("bad")), 0);
         assert_eq!(parse_batch_coalesce_ms(Some("35")), 35);
         assert_eq!(parse_batch_coalesce_ms(Some("9999")), 500);
+    }
+
+    #[test]
+    fn wave_summary_reports_prefill_rate_per_mode() {
+        use super::WavePrefillTracker;
+        let mut t = WavePrefillTracker::default();
+        t.record_blocking(1000, 1000.0, false);
+        t.record_interleaved_chunk(500, 1000.0, true);
+        let summary = t.format_summary(&[25.0]);
+        assert!(summary.contains("blocking_prefill_tok_s=1000.0"));
+        assert!(summary.contains("interleaved_prefill_tok_s=500.0"));
+        assert!(summary.contains("prefill_tok_s=750.0"));
+        let m = crate::metrics::RuntimeMetrics::default();
+        m.record_wave_prefill(
+            t.blocking_tok_s(),
+            t.interleaved_tok_s(),
+            t.total_tok_s(),
+            t.lost_decode_steps(&[25.0]),
+            t.first_token_entries(),
+        );
+        let w = m.snapshot().waves;
+        assert_eq!(w.last_wave_blocking_prefill_tok_s, Some(1000.0));
+        assert_eq!(w.last_wave_interleaved_prefill_tok_s, Some(500.0));
+        assert_eq!(w.last_wave_prefill_tok_s, Some(750.0));
+    }
+
+    #[test]
+    fn wave_summary_reports_lost_decode_steps() {
+        use super::WavePrefillTracker;
+        let mut t = WavePrefillTracker::default();
+        assert_eq!(t.lost_decode_steps(&[20.0]), 0);
+        t.record_interleaved_chunk(256, 200.0, true);
+        assert_eq!(t.lost_decode_steps(&[20.0, 30.0]), 8);
+        assert_eq!(t.lost_decode_steps(&[]), 1);
+        let summary = t.format_summary(&[25.0]);
+        assert!(summary.contains("lost_decode_steps=8"));
+        let m = crate::metrics::RuntimeMetrics::default();
+        m.record_wave_prefill(
+            t.blocking_tok_s(),
+            t.interleaved_tok_s(),
+            t.total_tok_s(),
+            t.lost_decode_steps(&[25.0]),
+            t.first_token_entries(),
+        );
+        assert_eq!(m.snapshot().waves.last_wave_decode_steps_lost, Some(8));
+    }
+
+    #[test]
+    fn wave_summary_reports_first_token_per_slot() {
+        use super::WavePrefillTracker;
+        let mut t = WavePrefillTracker::default();
+        t.record_first_token(0, 120.5);
+        t.record_first_token(2, 480.0);
+        let summary = t.format_summary(&[]);
+        assert!(summary.contains("first_tok_ms=[0:120.5,2:480.0]"));
+        let m = crate::metrics::RuntimeMetrics::default();
+        m.record_wave_prefill(None, None, None, 0, t.first_token_entries());
+        let slots = m.snapshot().waves.last_wave_first_token_ms_by_slot;
+        assert_eq!(slots.len(), 2);
+        assert_eq!(slots[0].slot, 0);
+        assert_eq!(slots[0].first_token_ms, 120.5);
+        assert_eq!(slots[1].slot, 2);
+        assert_eq!(slots[1].first_token_ms, 480.0);
+    }
+
+    #[test]
+    fn adaptive_chunk_grows_while_no_slot_decodes() {
+        use super::AdaptiveChunkController;
+        let ctrl = AdaptiveChunkController::new(true, 256);
+        let idle = ctrl.budget_for(0, 4096, 20.0);
+        assert_eq!(idle.chunk_tokens, 0);
+        assert_eq!(idle.next_chunk(4096), 4096);
+        let disabled = AdaptiveChunkController::new(false, 256);
+        assert_eq!(disabled.budget_for(0, 4096, 20.0).chunk_tokens, 256);
+    }
+
+    #[test]
+    fn adaptive_chunk_bounds_step_time() {
+        use super::AdaptiveChunkController;
+        let mut ctrl = AdaptiveChunkController::new(true, 256);
+        // 0.2 ms/tok => 50 ms budget fits ~250 tokens -> aligned down to 192
+        ctrl.observe_chunk(256, 51.2);
+        let bounded = ctrl.budget_for(2, 4096, 50.0);
+        assert_eq!(bounded.chunk_tokens, 192);
+        assert!(bounded.chunk_tokens as f64 * 0.2 + 50.0 <= 100.0);
+        // Tight budget clamps to MIN_CHUNK (64)
+        let tight = ctrl.budget_for(2, 4096, 95.0);
+        assert_eq!(tight.chunk_tokens, 64);
+        // Fast prefill clamps to MAX_CHUNK (2048)
+        let mut fast = AdaptiveChunkController::new(true, 256);
+        fast.observe_chunk(512, 5.12); // 0.01 ms/tok
+        assert_eq!(fast.budget_for(2, 4096, 10.0).chunk_tokens, 2048);
     }
 }

@@ -47,6 +47,13 @@ pub struct DecodeRecentSnapshot {
     pub spec_steps_total: u64,
 }
 
+/// Time from wave start to first decoded token (ms) for one admitted slot.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct SlotFirstToken {
+    pub slot: u32,
+    pub first_token_ms: f64,
+}
+
 /// Batch wave / scheduler counters (critical for 0-tok wave diagnosis).
 #[derive(Debug, Clone, Serialize, Default)]
 pub struct WaveSnapshot {
@@ -94,6 +101,16 @@ pub struct WaveSnapshot {
     /// path (trunk AR decode of the last remaining slot), which does not use
     /// `batch_step` and is therefore invisible to `last_wave_steps`.
     pub last_wave_drain_toks: Option<u64>,
+    /// Blocking-admission prefill throughput (tok/s) in the last wave.
+    pub last_wave_blocking_prefill_tok_s: Option<f64>,
+    /// Interleaved-chunk prefill throughput (tok/s) in the last wave.
+    pub last_wave_interleaved_prefill_tok_s: Option<f64>,
+    /// Combined prefill throughput (tok/s) across modes in the last wave.
+    pub last_wave_prefill_tok_s: Option<f64>,
+    /// Estimated decode steps lost to prefill during active decode in the last wave.
+    pub last_wave_decode_steps_lost: Option<u64>,
+    /// Time from wave start to first decoded token (ms) for each admitted slot.
+    pub last_wave_first_token_ms_by_slot: Vec<SlotFirstToken>,
 }
 
 /// Cache counters snapshot.
@@ -238,6 +255,11 @@ struct RuntimeState {
     waves_prefill_only_total: u64,
     last_wave_legacy_toks: Option<u64>,
     last_wave_drain_toks: Option<u64>,
+    last_wave_blocking_prefill_tok_s: Option<f64>,
+    last_wave_interleaved_prefill_tok_s: Option<f64>,
+    last_wave_prefill_tok_s: Option<f64>,
+    last_wave_decode_steps_lost: Option<u64>,
+    last_wave_first_token_ms_by_slot: Vec<SlotFirstToken>,
 }
 
 /// Global runtime metrics (batch/cache/decode) updated by server hot/cold paths.
@@ -413,6 +435,23 @@ impl RuntimeMetrics {
         }
     }
 
+    pub fn record_wave_prefill(
+        &self,
+        blocking_tok_s: Option<f64>,
+        interleaved_tok_s: Option<f64>,
+        total_tok_s: Option<f64>,
+        decode_steps_lost: u64,
+        first_token_ms_by_slot: Vec<SlotFirstToken>,
+    ) {
+        let mut st = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        st.last_wave_blocking_prefill_tok_s = blocking_tok_s.filter(|v| v.is_finite() && *v >= 0.0);
+        st.last_wave_interleaved_prefill_tok_s =
+            interleaved_tok_s.filter(|v| v.is_finite() && *v >= 0.0);
+        st.last_wave_prefill_tok_s = total_tok_s.filter(|v| v.is_finite() && *v >= 0.0);
+        st.last_wave_decode_steps_lost = Some(decode_steps_lost);
+        st.last_wave_first_token_ms_by_slot = first_token_ms_by_slot;
+    }
+
     pub fn snapshot(&self) -> RuntimeSnapshot {
         let st = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         let cache_pct = if st.cache_max_bytes > 0 {
@@ -490,6 +529,11 @@ impl RuntimeMetrics {
                 waves_prefill_only_total: st.waves_prefill_only_total,
                 last_wave_legacy_toks: st.last_wave_legacy_toks,
                 last_wave_drain_toks: st.last_wave_drain_toks,
+                last_wave_blocking_prefill_tok_s: st.last_wave_blocking_prefill_tok_s,
+                last_wave_interleaved_prefill_tok_s: st.last_wave_interleaved_prefill_tok_s,
+                last_wave_prefill_tok_s: st.last_wave_prefill_tok_s,
+                last_wave_decode_steps_lost: st.last_wave_decode_steps_lost,
+                last_wave_first_token_ms_by_slot: st.last_wave_first_token_ms_by_slot.clone(),
             },
             admission: AdmissionSnapshot {
                 admit_ok: st.admit_ok,

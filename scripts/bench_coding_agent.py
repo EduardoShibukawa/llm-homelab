@@ -892,6 +892,16 @@ def run_batch(base: str, args, sources) -> dict:
     ttft_admit_ms = [r["ttft_s"] * 1000.0 for r in ok if r.get("ttft_s") is not None]
     tpot_p95 = percentile(tpot_ms, 0.95)
     ttft_admit_p95 = percentile(ttft_admit_ms, 0.95)
+    uncached_tokens = sum(
+        max(0, (r.get("prompt_tokens") or 0) - (r.get("cached_tokens") or 0))
+        for r in ok
+    )
+    max_ttft_s = max((r["ttft_s"] for r in ok if r.get("ttft_s")), default=0.0)
+    prefill_tok_s = (
+        round(uncached_tokens / max_ttft_s, 1)
+        if uncached_tokens > 0 and max_ttft_s > 0.0
+        else None
+    )
     for rec in per_request:
         if rec.get("error"):
             print(f"batch request{rec['request']} ERROR {rec['error']}", flush=True)
@@ -917,6 +927,7 @@ def run_batch(base: str, args, sources) -> dict:
         "ttft_admit_p95_ms": (
             round(ttft_admit_p95, 3) if ttft_admit_p95 is not None else None
         ),
+        "prefill_tok_s": prefill_tok_s,
         "total_completion_tokens": total_tokens,
         "successes": len(ok),
         "errors": concurrency - len(ok),
@@ -1093,6 +1104,9 @@ def main(argv=None) -> None:
         result["duration_s"] = round(time.perf_counter() - started, 3)
         if poller is not None:
             result["metrics"] = poller.stop()
+            fw = (result["metrics"] or {}).get("final_waves") or {}
+            if "batch" in result and fw.get("last_wave_prefill_tok_s") is not None:
+                result["batch"]["prefill_tok_s"] = round(fw["last_wave_prefill_tok_s"], 1)
         if "session" in result:
             result["session"]["summary"] = summarize_session(
                 result["session"].get("turns", []), swap_delta_mb)

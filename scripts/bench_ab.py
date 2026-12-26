@@ -122,6 +122,7 @@ BATCH_METRICS = [
     ("batch.batch_wall_s", True),
     ("batch.ttft_admit_p95_ms", True),
     ("batch.tpot_p95_ms", True),
+    ("batch.prefill_tok_s", False),
     ("batch.agg_tok_s", False),
     ("batch.successes", False),
     ("batch.errors", True),

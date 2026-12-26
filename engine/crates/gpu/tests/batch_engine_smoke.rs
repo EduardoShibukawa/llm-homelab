@@ -1580,3 +1580,57 @@ fn batch_engine_profile_breakdown() {
         }
     }
 }
+
+/// BC-1 (LH-I001-S05): adaptive chunk prefill (full idle chunk + bounded
+/// continuation chunks) produces the exact same greedy tokens as single-stream
+/// prefill on the real pack.
+#[test]
+#[ignore]
+fn prefill_identity_adaptive_chunk() {
+    let pack_dir = std::env::var("LLMH_PACK")
+        .or_else(|_| std::env::var("SMOKE_PACK"))
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| {
+            let home = std::env::var("HOME").expect("HOME");
+            PathBuf::from(home).join(".cache/llm-homelab/qwen4-hf-q4pack")
+        });
+    assert!(
+        pack_dir.exists(),
+        "pack dir not found: {}",
+        pack_dir.display()
+    );
+    let mut engine = MetalEngine::open(&pack_dir).expect("MetalEngine::open");
+    let prompt = long_prompt(1024, 0x505_0ADA);
+
+    let greedy_rollout = |eng: &mut MetalEngine, first_logits: Vec<f32>| -> Vec<u32> {
+        let mut out = Vec::with_capacity(16);
+        let mut tok = argmax(&first_logits);
+        out.push(tok);
+        for _ in 1..16 {
+            let logits = eng.decode(tok).expect("decode");
+            tok = argmax(&logits);
+            out.push(tok);
+        }
+        out
+    };
+
+    engine.reset();
+    let ref_logits = engine.prefill(&prompt).expect("single-stream prefill");
+    let ref_tokens = greedy_rollout(&mut engine, ref_logits);
+
+    // Simulate adaptive schedule: large idle chunk (512), then bounded chunks
+    // while another slot decodes (256 + 192 + 64).
+    engine.reset();
+    let _ = engine.prefill(&prompt[..512]).expect("chunk 0");
+    let _ = engine.prefill_continue(&prompt[512..768]).expect("chunk 1");
+    let _ = engine.prefill_continue(&prompt[768..960]).expect("chunk 2");
+    let got_logits = engine.prefill_continue(&prompt[960..]).expect("chunk 3");
+    let got_tokens = greedy_rollout(&mut engine, got_logits);
+
+    println!("prefill_identity_adaptive_chunk ref={ref_tokens:?}");
+    println!("prefill_identity_adaptive_chunk got={got_tokens:?}");
+    assert_eq!(
+        got_tokens, ref_tokens,
+        "adaptive chunk prefill must match single-stream prefill byte-for-byte"
+    );
+}
