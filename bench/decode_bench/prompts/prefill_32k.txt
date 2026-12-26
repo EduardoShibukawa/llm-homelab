@@ -1,0 +1,1562 @@
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks long prefills so that decode keeps making progress.
+Tool calls are ordinary tokens until the parser recognizes a complete JSON object and hands it to the runtime.
+A deterministic sampler with a fixed seed makes two runs comparable even when the model is not bit exact.
+Thermal pressure limits sustained throughput, so each measurement records the machine state alongside the result.
+A mixture of experts routes each token to a small set of experts and multiplies only the selected rows.
+The chat encoder turns messages, tools, and reasoning levels into the exact token sequence expected by the model.
+Every performance claim needs a protocol: fixed prompt, fixed output length, fresh server, and client-side timing.
+A local inference engine moves weights from unified memory to the GPU and returns tokens as a stream.
+Decode throughput is bounded by memory bandwidth, while prefill throughput is bounded by compute and kernel launch overhead.
+Sparse attention keeps a compact index of blocks and gathers only the blocks selected for the current query.
+A recurrent state cache lets a linear attention layer continue a conversation without replaying the whole prefix.
+Speculative decoding proposes several tokens and verifies them against the target distribution before accepting a prefix.
+Quantized matrix multiplication packs four-bit weights and scales them per group before the dot product.
+A prefix cache reuses the key and value blocks of a shared system prompt across independent requests.
+The scheduler admits requests under a memory guard and chunks

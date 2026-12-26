@@ -1,0 +1,3 @@
+7b0b48b7af58b44259c1b56fbe8e6ba4ee2fe358becf56492e40e00ae8b123f9  bench/decode_bench/prompts/decode_1k.txt
+c4e828e8f103489ff7c495a78092e1f2d02410176c7bd7599ce5e985475dc8fe  bench/decode_bench/prompts/prefill_32k.txt
+99b33287408544f4c9f2343ea6bb4dc22f5fab1b793b48b791baae8c708a5b85  bench/decode_bench/prompts/prefill_8k.txt
