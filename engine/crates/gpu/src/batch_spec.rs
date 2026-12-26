@@ -475,11 +475,26 @@ mod tests {
 
     #[test]
     fn allocate_mtp_draft_depths_hits_rows8_sweet_spot() {
-        assert_eq!(allocate_mtp_draft_depths(2, &[true, true], 3, 8), vec![3, 3]);
-        assert_eq!(allocate_mtp_draft_depths(3, &[true, true, true], 3, 8), vec![2, 2, 1]);
-        assert_eq!(allocate_mtp_draft_depths(4, &[true, true, true, true], 2, 8), vec![1, 1, 1, 1]);
-        assert_eq!(allocate_mtp_draft_depths(5, &[true; 5], 2, 8), vec![1, 1, 1, 0, 0]);
-        assert_eq!(allocate_mtp_draft_depths(4, &[true, false, true, true], 3, 8), vec![2, 0, 1, 1]);
+        assert_eq!(
+            allocate_mtp_draft_depths(2, &[true, true], 3, 8),
+            vec![3, 3]
+        );
+        assert_eq!(
+            allocate_mtp_draft_depths(3, &[true, true, true], 3, 8),
+            vec![2, 2, 1]
+        );
+        assert_eq!(
+            allocate_mtp_draft_depths(4, &[true, true, true, true], 2, 8),
+            vec![1, 1, 1, 1]
+        );
+        assert_eq!(
+            allocate_mtp_draft_depths(5, &[true; 5], 2, 8),
+            vec![1, 1, 1, 0, 0]
+        );
+        assert_eq!(
+            allocate_mtp_draft_depths(4, &[true, false, true, true], 3, 8),
+            vec![2, 0, 1, 1]
+        );
     }
 
     #[test]

@@ -1201,7 +1201,11 @@ impl KvCacheGpu {
             // SAFETY: shared MTLBuffers hold `cap` rows of `row_bytes`;
             // `start_tok + tail_len == self.len <= self.cap()`.
             unsafe {
-                std::ptr::copy_nonoverlapping(k_ptr.add(self.keys.offset + byte_off), out.as_mut_ptr(), half_bytes);
+                std::ptr::copy_nonoverlapping(
+                    k_ptr.add(self.keys.offset + byte_off),
+                    out.as_mut_ptr(),
+                    half_bytes,
+                );
                 std::ptr::copy_nonoverlapping(
                     v_ptr.add(self.values.offset + byte_off),
                     out.as_mut_ptr().add(half_bytes),
@@ -2053,8 +2057,16 @@ mod tests {
         }
         // SAFETY: test owns `src` exclusively and writes within its `cap=8` shared buffers.
         unsafe {
-            std::ptr::copy_nonoverlapping(k_bytes.as_ptr(), src.keys.buffer.contents().as_ptr() as *mut u8, k_bytes.len());
-            std::ptr::copy_nonoverlapping(v_bytes.as_ptr(), src.values.buffer.contents().as_ptr() as *mut u8, v_bytes.len());
+            std::ptr::copy_nonoverlapping(
+                k_bytes.as_ptr(),
+                src.keys.buffer.contents().as_ptr() as *mut u8,
+                k_bytes.len(),
+            );
+            std::ptr::copy_nonoverlapping(
+                v_bytes.as_ptr(),
+                src.values.buffer.contents().as_ptr() as *mut u8,
+                v_bytes.len(),
+            );
         }
         src.set_len(total).expect("set_len");
 

@@ -18,9 +18,8 @@ use crate::engine_thread::{
     EngineEvent, EngineJob, EngineSlot, FinishReason, GenerationOutput, emit_token, run_job,
 };
 use crate::prefix_cache::{
-    PrefixCache, PrefixCachePolicy, PrefixCacheSlot,
-    capture_spec_snapshot, choose_checkpoint_len, prefill_with_cache, restore_cached_prefix,
-    try_spec_prefix_cache_hit,
+    PrefixCache, PrefixCachePolicy, PrefixCacheSlot, capture_spec_snapshot, choose_checkpoint_len,
+    prefill_with_cache, restore_cached_prefix, try_spec_prefix_cache_hit,
 };
 
 pub(crate) const MAX_BATCH_SLOTS: usize = 8;
@@ -329,7 +328,9 @@ pub(crate) fn batch_decode_enabled() -> bool {
 
 pub(crate) fn batch_drain_spec_enabled() -> bool {
     !matches!(
-        std::env::var("LLMH_BATCH_DRAIN_SPEC").as_deref().map(str::trim),
+        std::env::var("LLMH_BATCH_DRAIN_SPEC")
+            .as_deref()
+            .map(str::trim),
         Ok("0") | Ok("false") | Ok("off")
     )
 }
@@ -657,8 +658,7 @@ pub(crate) fn admit_batch_slot(
                             &job.request.prompt_ids,
                             job.request.prefix_checkpoint_len,
                             prefix_cache,
-                        )
-                    {
+                        ) {
                         match spec.prefill(&job.request.prompt_ids[..cp_len]) {
                             Ok(sys_logits) => {
                                 if let Some((snapshot, byte_size, has_kv)) =
@@ -828,15 +828,18 @@ fn finalize_batch_admission(
 
 pub(crate) fn finish_batch_slot(s: ActiveBatchSlot) {
     let decode_us = s.decode_started.elapsed().as_micros() as u64;
-    let _ = s.job.events.blocking_send(EngineEvent::Finished(GenerationOutput {
-        prompt_tokens: s.job.request.prompt_ids.len(),
-        completion_tokens: s.generated_ids.len(),
-        generated_ids: s.generated_ids,
-        finish_reason: s.finish_reason,
-        cached_tokens: s.cached_tokens,
-        prompt_us: s.prompt_us,
-        decode_us,
-    }));
+    let _ = s
+        .job
+        .events
+        .blocking_send(EngineEvent::Finished(GenerationOutput {
+            prompt_tokens: s.job.request.prompt_ids.len(),
+            completion_tokens: s.generated_ids.len(),
+            generated_ids: s.generated_ids,
+            finish_reason: s.finish_reason,
+            cached_tokens: s.cached_tokens,
+            prompt_us: s.prompt_us,
+            decode_us,
+        }));
 }
 
 pub(crate) fn run_batch_wave(
@@ -1096,8 +1099,8 @@ pub(crate) fn run_batch_wave(
                 };
                 if restore_res.is_ok() {
                     let drain_start_toks = s.generated_ids.len();
-                    let use_spec_drain = batch_drain_spec_enabled()
-                        && matches!(engine, EngineSlot::Spec(_));
+                    let use_spec_drain =
+                        batch_drain_spec_enabled() && matches!(engine, EngineSlot::Spec(_));
                     if use_spec_drain && !s.done {
                         // Seed trunk hidden state (DECODER_FLAT_HIDDEN) with one AR decode step
                         // before entering speculative MTP drain.
@@ -1138,8 +1141,11 @@ pub(crate) fn run_batch_wave(
                         {
                             spec.spec_reset_stats();
                             'spec_drain: while !s.done {
-                                let remaining =
-                                    s.job.request.max_tokens.saturating_sub(s.generated_ids.len());
+                                let remaining = s
+                                    .job
+                                    .request
+                                    .max_tokens
+                                    .saturating_sub(s.generated_ids.len());
                                 if remaining == 0 {
                                     s.done = true;
                                     break;
@@ -1308,25 +1314,25 @@ pub(crate) fn run_batch_wave(
         {
             engine.batch_step_spec_verify(&slot_ids, &token_ids, batch_spec_depth())
         } else if all_greedy {
-                engine
-                    .batch_step_argmax(&slot_ids, &token_ids)
-                    .map(|toks| toks.into_iter().map(|t| vec![t]).collect())
-            } else {
-                engine
-                    .batch_step_logits(&slot_ids, &token_ids)
-                    .and_then(|all_logits| {
-                        active
-                            .iter_mut()
-                            .zip(all_logits.iter())
-                            .map(|(s, l)| {
-                                s.sampler
-                                    .sample(l)
-                                    .map(|t| vec![t as u32])
-                                    .map_err(|e| anyhow!(e))
-                            })
-                            .collect()
-                    })
-            };
+            engine
+                .batch_step_argmax(&slot_ids, &token_ids)
+                .map(|toks| toks.into_iter().map(|t| vec![t]).collect())
+        } else {
+            engine
+                .batch_step_logits(&slot_ids, &token_ids)
+                .and_then(|all_logits| {
+                    active
+                        .iter_mut()
+                        .zip(all_logits.iter())
+                        .map(|(s, l)| {
+                            s.sampler
+                                .sample(l)
+                                .map(|t| vec![t as u32])
+                                .map_err(|e| anyhow!(e))
+                        })
+                        .collect()
+                })
+        };
         if step_times.len() < 4096 {
             step_times.push(step_t0.elapsed().as_secs_f64() * 1000.0);
         }

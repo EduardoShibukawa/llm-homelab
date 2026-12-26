@@ -115,7 +115,8 @@ fn trace_slot() -> (EngineSlot, Arc<Mutex<Trace>>) {
 /// Stores `prompt` in `cache` through a cold prefill on a throwaway engine.
 fn prime(cache: &mut PrefixCache, prompt: &[u32]) {
     let mut warm = TraceEngine::default();
-    let (_, cached) = prefill_with_cache(&mut warm, prompt, None, None, cache).expect("cold prefill");
+    let (_, cached) =
+        prefill_with_cache(&mut warm, prompt, None, None, cache).expect("cold prefill");
     assert_eq!(cached, 0, "priming must be a cold prefill");
 }
 

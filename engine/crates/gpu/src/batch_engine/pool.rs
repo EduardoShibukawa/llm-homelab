@@ -615,7 +615,11 @@ impl BatchSlotPool {
     /// [`Self::snapshot_slot_state`]).
     pub fn snapshot_slot_state_into(&self, slot: usize, dst: &mut SlotStateSnapshot) -> Result<()> {
         self.settle_pending_blit()?;
-        ensure!(slot < self.num_slots, "snapshot_slot_state: slot {slot} out of range {}", self.num_slots);
+        ensure!(
+            slot < self.num_slots,
+            "snapshot_slot_state: slot {slot} out of range {}",
+            self.num_slots
+        );
         dst.slot = slot;
         dst.position = self.positions[slot];
         dst.ple_history = self.ple_histories[slot];
@@ -737,7 +741,11 @@ impl BatchSlotPool {
         needed_ckpts: usize,
     ) -> Result<()> {
         let need = needed_ckpts.min(batch_slots::MAX_SPEC_CKPTS);
-        if self.spec_ckpt_tape.as_ref().is_some_and(|t| t.capacity >= need) {
+        if self
+            .spec_ckpt_tape
+            .as_ref()
+            .is_some_and(|t| t.capacity >= need)
+        {
             return Ok(());
         }
         self.settle_pending_blit()?;
@@ -791,8 +799,14 @@ impl BatchSlotPool {
     /// Copy a full portable `PrefixSnapshot` (with QSA KV bytes) into `slot`.
     pub fn import_snapshot(&mut self, slot: usize, snap: &PrefixSnapshot) -> Result<()> {
         self.settle_pending_blit()?;
-        ensure!(slot < self.num_slots, "import_snapshot: slot {slot} out of range");
-        ensure!(snap.has_full_kv(), "import_snapshot: snapshot missing full QSA KV bytes");
+        ensure!(
+            slot < self.num_slots,
+            "import_snapshot: slot {slot} out of range"
+        );
+        ensure!(
+            snap.has_full_kv(),
+            "import_snapshot: snapshot missing full QSA KV bytes"
+        );
         ensure!(
             snap.prompt_len <= self.cap_tokens,
             "import_snapshot: prompt_len {} > cap {}",
@@ -938,7 +952,10 @@ impl BatchSlotPool {
     /// Export `slot` back to a full portable `PrefixSnapshot` (used when draining the final active slot).
     pub fn export_snapshot(&self, slot: usize) -> Result<PrefixSnapshot> {
         self.settle_pending_blit()?;
-        ensure!(slot < self.num_slots, "export_snapshot: slot {slot} out of range");
+        ensure!(
+            slot < self.num_slots,
+            "export_snapshot: slot {slot} out of range"
+        );
         let len = self.positions[slot] as usize;
         let mut gdn = Vec::with_capacity(self.gdn_layers.len());
         for (idx, &layer) in self.gdn_layers.iter().enumerate() {

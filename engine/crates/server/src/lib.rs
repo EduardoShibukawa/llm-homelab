@@ -176,7 +176,11 @@ pub trait ChatCodec: Send + Sync {
         None
     }
 
-    fn history_prefix_end(&self, _request: &ChatCompletionRequest, _prompt_ids: &[u32]) -> Option<usize> {
+    fn history_prefix_end(
+        &self,
+        _request: &ChatCompletionRequest,
+        _prompt_ids: &[u32],
+    ) -> Option<usize> {
         None
     }
 
@@ -280,7 +284,11 @@ impl ChatCodec for HfChatEncoder {
     ) -> Option<usize> {
         detect_system_prefix_end(request, prompt_ids, self.eos?)
     }
-    fn history_prefix_end(&self, request: &ChatCompletionRequest, prompt_ids: &[u32]) -> Option<usize> {
+    fn history_prefix_end(
+        &self,
+        request: &ChatCompletionRequest,
+        prompt_ids: &[u32],
+    ) -> Option<usize> {
         detect_history_prefix_end(request, prompt_ids, self.eos?)
     }
 }
@@ -342,7 +350,10 @@ fn detect_history_prefix_end(
     }
 }
 
-pub fn chat_codec_from_pack(pack_dir: &Path, manifest_path: &Path) -> Result<std::sync::Arc<dyn ChatCodec>> {
+pub fn chat_codec_from_pack(
+    pack_dir: &Path,
+    manifest_path: &Path,
+) -> Result<std::sync::Arc<dyn ChatCodec>> {
     let hf = pack_dir.join("tokenizer.json");
     if hf.exists() {
         return Ok(std::sync::Arc::new(HfChatEncoder::from_pack(pack_dir)?));
@@ -388,7 +399,11 @@ impl ChatCodec for Qwen4ChatEncoder {
         detect_system_prefix_end(request, prompt_ids, 248_046)
     }
 
-    fn history_prefix_end(&self, request: &ChatCompletionRequest, prompt_ids: &[u32]) -> Option<usize> {
+    fn history_prefix_end(
+        &self,
+        request: &ChatCompletionRequest,
+        prompt_ids: &[u32],
+    ) -> Option<usize> {
         detect_history_prefix_end(request, prompt_ids, 248_046)
     }
 

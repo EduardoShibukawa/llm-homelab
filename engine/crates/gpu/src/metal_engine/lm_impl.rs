@@ -124,7 +124,10 @@ impl MetalEngine {
                 .collect();
             handles
                 .into_iter()
-                .map(|h| h.join().unwrap_or_else(|_| Err(anyhow::anyhow!("PLE gather thread panicked"))))
+                .map(|h| {
+                    h.join()
+                        .unwrap_or_else(|_| Err(anyhow::anyhow!("PLE gather thread panicked")))
+                })
                 .collect()
         });
         for r in results {
@@ -189,8 +192,7 @@ impl MetalEngine {
             anyhow::bail!("batch_step_packed_verify_custom_drafts: batch pool not initialized");
         };
         if self.batch_spec_state.is_none() {
-            self.batch_spec_state =
-                Some(crate::batch_spec::BatchSpecState::new(pool.num_slots));
+            self.batch_spec_state = Some(crate::batch_spec::BatchSpecState::new(pool.num_slots));
         }
         let result = (|| {
             let ple_blk = self.layers.iter().find_map(|l| l.ple.as_ref());
@@ -201,7 +203,8 @@ impl MetalEngine {
                 let Some(ple_blk) = ple_blk else {
                     return Ok(None);
                 };
-                Self::gather_ple_packed_impl(ple_blk, row_lens, packed_tokens, slot_histories).map(Some)
+                Self::gather_ple_packed_impl(ple_blk, row_lens, packed_tokens, slot_histories)
+                    .map(Some)
             };
             let (outcomes, hiddens) = be.step_spec_verify_packed_custom_drafts_with_ple(
                 &mut pool,
@@ -483,7 +486,8 @@ impl LmEngine for MetalEngine {
                 let Some(ple_blk) = ple_blk else {
                     return Ok(None);
                 };
-                Self::gather_ple_packed_impl(ple_blk, row_lens, packed_tokens, slot_histories).map(Some)
+                Self::gather_ple_packed_impl(ple_blk, row_lens, packed_tokens, slot_histories)
+                    .map(Some)
             };
 
             let spec_state = self

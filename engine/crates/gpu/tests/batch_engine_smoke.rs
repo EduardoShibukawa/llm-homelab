@@ -35,7 +35,9 @@ fn batch_engine_parity_and_throughput() {
     );
 
     let mut engine = MetalEngine::open(&pack_dir).expect("MetalEngine::open");
-    let (mut batch, mut pool) = engine.open_batch_engine(4, 2048).expect("open_batch_engine");
+    let (mut batch, mut pool) = engine
+        .open_batch_engine(4, 2048)
+        .expect("open_batch_engine");
     println!(
         "BatchSlotPool: slots={} cap={} mem={:.1} MB (gdn={} qsa={})",
         pool.num_slots,
@@ -322,7 +324,9 @@ fn batch_engine_spec_verify_smoke() {
     );
 
     let mut engine = MetalEngine::open(&pack_dir).expect("MetalEngine::open");
-    let (mut batch, mut pool) = engine.open_batch_engine(4, 2048).expect("open_batch_engine");
+    let (mut batch, mut pool) = engine
+        .open_batch_engine(4, 2048)
+        .expect("open_batch_engine");
 
     // 4 short prompts. Slot 0 carries an exact repeated >=6-token pattern:
     // "\n" + " the"x8 + "." + " the"x8 again (279 = " the", 13 = ".",
@@ -550,7 +554,9 @@ fn batch_engine_packed_spec_verify_e2e() {
     );
 
     let mut engine = MetalEngine::open(&pack_dir).expect("MetalEngine::open");
-    let (mut batch, mut pool) = engine.open_batch_engine(4, 2048).expect("open_batch_engine");
+    let (mut batch, mut pool) = engine
+        .open_batch_engine(4, 2048)
+        .expect("open_batch_engine");
 
     // Same prompts as `batch_engine_spec_verify_smoke`: slot 0 carries an
     // exact repeated >=6-token pattern that makes the SuffixAutomaton draft;
@@ -632,23 +638,13 @@ fn batch_engine_packed_spec_verify_e2e() {
         let pre_pos: Vec<u32> = (0..4).map(|i| pool.position(i)).collect();
         let outcomes = batch
             .step_spec_verify_packed_with_ple(
-                &mut pool,
-                &mut spec,
-                &slots,
-                &cur_toks,
-                2,
-                gather_ple,
+                &mut pool, &mut spec, &slots, &cur_toks, 2, gather_ple,
             )
             .expect("step_spec_verify_packed_with_ple");
 
         let replayed = batch
             .replay_spec_slots_with_ple(
-                &mut pool,
-                &slots,
-                &pre_pos,
-                &cur_toks,
-                &outcomes,
-                gather_ple,
+                &mut pool, &slots, &pre_pos, &cur_toks, &outcomes, gather_ple,
             )
             .expect("replay_spec_slots_with_ple");
 
@@ -734,16 +730,26 @@ fn spec_engine_batch_mtp_parity_e2e() {
             let home = std::env::var("HOME").expect("HOME");
             PathBuf::from(home).join(".cache/llm-homelab/qwen4-hf-q4pack")
         });
-    assert!(pack_dir.exists(), "pack dir not found: {}", pack_dir.display());
+    assert!(
+        pack_dir.exists(),
+        "pack dir not found: {}",
+        pack_dir.display()
+    );
 
     let mut engine = gpu::spec::SpecMetalEngine::open(&pack_dir, 3).expect("SpecMetalEngine::open");
     let ok = LmEngine::ensure_batch_pool(&mut engine, 4, 2048).expect("ensure_batch_pool");
     assert!(ok, "batch pool must initialize");
 
     let prompts: [&[u32]; 4] = [
-        &[151644, 872, 198, 3838, 374, 279, 6722, 315, 9625, 30, 151645, 198, 151644, 77091, 198],
-        &[151644, 872, 198, 13, 220, 17, 13, 220, 18, 13, 220, 19, 13, 220],
-        &[151644, 872, 198, 785, 2244, 448, 264, 1234, 498, 374, 151645, 198],
+        &[
+            151644, 872, 198, 3838, 374, 279, 6722, 315, 9625, 30, 151645, 198, 151644, 77091, 198,
+        ],
+        &[
+            151644, 872, 198, 13, 220, 17, 13, 220, 18, 13, 220, 19, 13, 220,
+        ],
+        &[
+            151644, 872, 198, 785, 2244, 448, 264, 1234, 498, 374, 151645, 198,
+        ],
         &[151644, 872, 198, 279, 279, 279, 279, 13, 279, 279, 279, 279],
     ];
     let slots: Vec<u32> = (0..4).collect();
@@ -810,15 +816,26 @@ fn spec_engine_batch_mtp_parity_e2e() {
 
     let mut matches = 0usize;
     for i in 0..4 {
-        assert!(got_seqs[i].len() >= target_len, "slot {i} short: {}", got_seqs[i].len());
+        assert!(
+            got_seqs[i].len() >= target_len,
+            "slot {i} short: {}",
+            got_seqs[i].len()
+        );
         let ok = got_seqs[i][..target_len] == ref_seqs[i][..target_len];
         if ok {
             matches += 1;
         } else {
-            println!("slot={i} MISMATCH\n  ref={:?}\n  got={:?}", ref_seqs[i], &got_seqs[i][..target_len]);
+            println!(
+                "slot={i} MISMATCH\n  ref={:?}\n  got={:?}",
+                ref_seqs[i],
+                &got_seqs[i][..target_len]
+            );
         }
     }
-    assert_eq!(matches, 4, "batch_mtp must match baseline argmax 4/4 (got {matches}/4)");
+    assert_eq!(
+        matches, 4,
+        "batch_mtp must match baseline argmax 4/4 (got {matches}/4)"
+    );
 }
 
 /// Real-GPU parity + throughput smoke for `BatchEngine::step_packed_argmax` (audit #2).
@@ -852,7 +869,9 @@ fn batch_engine_packed_verify_smoke() {
     );
 
     let mut engine = MetalEngine::open(&pack_dir).expect("MetalEngine::open");
-    let (mut batch, mut pool) = engine.open_batch_engine(4, 2048).expect("open_batch_engine");
+    let (mut batch, mut pool) = engine
+        .open_batch_engine(4, 2048)
+        .expect("open_batch_engine");
 
     // Same 4 distinct short prompts as the parity test above.
     let prompts: [&[u32]; 4] = [
@@ -1407,9 +1426,18 @@ fn time_b4_steps(
 fn classify_kernel(name: &str) -> &'static str {
     if name.contains("hc_read") || name.contains("hc_write") || name.contains("hc_norm") {
         "HC"
-    } else if name.contains("sdpa") || name.contains("kv_append") || name.contains("split_q_gate") || name.contains("norm_rope") || name.contains("output_gate") {
+    } else if name.contains("sdpa")
+        || name.contains("kv_append")
+        || name.contains("split_q_gate")
+        || name.contains("norm_rope")
+        || name.contains("output_gate")
+    {
         "QSA_attn"
-    } else if name.contains("gdn_") || name.contains("l2norm") || name.contains("compute_g") || name.contains("silu") && !name.contains("moe") && !name.contains("shared") {
+    } else if name.contains("gdn_")
+        || name.contains("l2norm")
+        || name.contains("compute_g")
+        || name.contains("silu") && !name.contains("moe") && !name.contains("shared")
+    {
         "GDN_state"
     } else if name.contains("moe_gate_up") || name.contains("moe_down") {
         "MoE_routed"
@@ -1421,7 +1449,10 @@ fn classify_kernel(name: &str) -> &'static str {
         "Top_lmhead_argmax"
     } else if name.contains("qmv_wide") || name.contains("qmv_q4_sgm") {
         "QMV_wide"
-    } else if name.contains("ple_") || name.contains("dense_gemv") || name.contains("grouped_rms_norm") {
+    } else if name.contains("ple_")
+        || name.contains("dense_gemv")
+        || name.contains("grouped_rms_norm")
+    {
         "PLE"
     } else {
         "Other"
@@ -1437,9 +1468,15 @@ fn batch_engine_profile_breakdown() {
             let home = std::env::var("HOME").expect("HOME");
             PathBuf::from(home).join(".cache/llm-homelab/qwen4-hf-q4pack")
         });
-    assert!(pack_dir.exists(), "pack dir not found: {}", pack_dir.display());
+    assert!(
+        pack_dir.exists(),
+        "pack dir not found: {}",
+        pack_dir.display()
+    );
     let mut engine = MetalEngine::open(&pack_dir).expect("MetalEngine::open");
-    let (mut batch, mut pool) = engine.open_batch_engine(4, 16384).expect("open_batch_engine");
+    let (mut batch, mut pool) = engine
+        .open_batch_engine(4, 16384)
+        .expect("open_batch_engine");
 
     let short_p = long_prompt(64, 11);
     let long_p = long_prompt(10000, 13);
@@ -1453,20 +1490,54 @@ fn batch_engine_profile_breakdown() {
     let long_tok = argmax(&long_l);
 
     let cases: [(&str, bool, &[u32], &[u32], bool, bool); 5] = [
-        ("rows4_B4xK1_pos64", false, &[0, 1, 2, 3], &[1, 1, 1, 1], false, false),
-        ("rows4_B4xK1_pos10k", true, &[0, 1, 2, 3], &[1, 1, 1, 1], false, false),
-        ("rows8_B4xK2_pos64", false, &[0, 1, 2, 3], &[2, 2, 2, 2], true, true),
-        ("rows8_B4xK2_pos10k", true, &[0, 1, 2, 3], &[2, 2, 2, 2], true, true),
+        (
+            "rows4_B4xK1_pos64",
+            false,
+            &[0, 1, 2, 3],
+            &[1, 1, 1, 1],
+            false,
+            false,
+        ),
+        (
+            "rows4_B4xK1_pos10k",
+            true,
+            &[0, 1, 2, 3],
+            &[1, 1, 1, 1],
+            false,
+            false,
+        ),
+        (
+            "rows8_B4xK2_pos64",
+            false,
+            &[0, 1, 2, 3],
+            &[2, 2, 2, 2],
+            true,
+            true,
+        ),
+        (
+            "rows8_B4xK2_pos10k",
+            true,
+            &[0, 1, 2, 3],
+            &[2, 2, 2, 2],
+            true,
+            true,
+        ),
         ("rows8_B2xK4_pos10k", true, &[0, 1], &[4, 4], true, true),
     ];
 
     for (label, use_long, slots, lens, packed, ckpt) in cases {
-        let (snap, tok) = if use_long { (&long_snap, long_tok) } else { (&short_snap, short_tok) };
+        let (snap, tok) = if use_long {
+            (&long_snap, long_tok)
+        } else {
+            (&short_snap, short_tok)
+        };
         for &s in slots {
             pool.import_snapshot(s as usize, snap).expect("import");
         }
         let total_rows: usize = lens.iter().map(|&l| l as usize).sum();
-        let toks: Vec<u32> = (0..total_rows).map(|i| tok.wrapping_add(i as u32) % 10000).collect();
+        let toks: Vec<u32> = (0..total_rows)
+            .map(|i| tok.wrapping_add(i as u32) % 10000)
+            .collect();
         let mut hists = Vec::new();
         for (i, &s) in slots.iter().enumerate() {
             for _ in 0..lens[i] {
@@ -1478,7 +1549,8 @@ fn batch_engine_profile_breakdown() {
             .profile_step_breakdown(&mut pool, slots, lens, &toks, ple.as_deref(), packed, ckpt)
             .expect("profile_step_breakdown");
 
-        let mut stages: std::collections::BTreeMap<&'static str, f64> = std::collections::BTreeMap::new();
+        let mut stages: std::collections::BTreeMap<&'static str, f64> =
+            std::collections::BTreeMap::new();
         let mut sum_us = 0.0f64;
         for (k, _, us) in &per_kernel {
             *stages.entry(classify_kernel(k)).or_insert(0.0) += *us;
@@ -1486,11 +1558,21 @@ fn batch_engine_profile_breakdown() {
         }
         println!(
             "\n=== {label} === wall={:.2}ms gpu={:.2}ms enc={:.2}ms end_enc={:.2}ms disp={} barriers={} sum_k={:.2}ms",
-            summary.wall_ms, summary.gpu_ms, summary.encode_ms, summary.end_encoding_ms,
-            summary.dispatches, summary.barriers, sum_us / 1e3
+            summary.wall_ms,
+            summary.gpu_ms,
+            summary.encode_ms,
+            summary.end_encoding_ms,
+            summary.dispatches,
+            summary.barriers,
+            sum_us / 1e3
         );
         for (st, us) in &stages {
-            println!("  STAGE {:18} {:7.2} ms ({:4.1}%)", st, us / 1e3, 100.0 * us / sum_us.max(1.0));
+            println!(
+                "  STAGE {:18} {:7.2} ms ({:4.1}%)",
+                st,
+                us / 1e3,
+                100.0 * us / sum_us.max(1.0)
+            );
         }
         println!("  --- top 15 kernels ---");
         for (k, cnt, us) in per_kernel.iter().take(15) {

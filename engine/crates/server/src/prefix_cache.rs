@@ -1029,8 +1029,7 @@ pub(crate) fn try_spec_prefix_cache_hit(
             && let Some(raw_cp) = history_checkpoint_len
         {
             let cp_len = align_prefix_checkpoint(raw_cp);
-            if cp_len >= prefix_len + MIN_SYSTEM_CHECKPOINT_TOKENS
-                && cp_len + 16 < prompt_ids.len()
+            if cp_len >= prefix_len + MIN_SYSTEM_CHECKPOINT_TOKENS && cp_len + 16 < prompt_ids.len()
             {
                 let mid_logits = engine.spec_prefill_continue(&prompt_ids[prefix_len..cp_len])?;
                 if let Some((snapshot, byte_size, has_kv)) = capture_spec_snapshot(engine, cache)
@@ -1099,8 +1098,7 @@ pub(crate) fn try_spec_prefix_cache_hit(
             && let Some(raw_cp) = history_checkpoint_len
         {
             let cp_len = align_prefix_checkpoint(raw_cp);
-            if cp_len >= prefix_len + MIN_SYSTEM_CHECKPOINT_TOKENS
-                && cp_len + 16 < prompt_ids.len()
+            if cp_len >= prefix_len + MIN_SYSTEM_CHECKPOINT_TOKENS && cp_len + 16 < prompt_ids.len()
             {
                 let mid_logits = engine.spec_prefill_continue(&prompt_ids[prefix_len..cp_len])?;
                 if let Some((snapshot, byte_size, has_kv)) = capture_spec_snapshot(engine, cache)
@@ -1713,8 +1711,10 @@ mod tests {
         // Oracle: cold prefill with the cache off.
         let mut oracle = SnapshotEchoEngine::default();
         let mut off = policy_cache(PrefixCachePolicy::Off);
-        let (oracle_a, cached_off) = prefill_with_cache(&mut oracle, &prompt_a, None, None, &mut off).unwrap();
-        let (oracle_b, _) = prefill_with_cache(&mut oracle, &prompt_b, None, None, &mut off).unwrap();
+        let (oracle_a, cached_off) =
+            prefill_with_cache(&mut oracle, &prompt_a, None, None, &mut off).unwrap();
+        let (oracle_b, _) =
+            prefill_with_cache(&mut oracle, &prompt_b, None, None, &mut off).unwrap();
         assert_eq!(cached_off, 0);
 
         // Radix: store `sys` first, then both divergent agents must hit the
@@ -1724,11 +1724,13 @@ mod tests {
         prefill_with_cache(&mut eng, &sys, None, None, &mut cache).unwrap();
         assert_eq!(cache.radix.len(), 1);
 
-        let (logits_a, cached_a) = prefill_with_cache(&mut eng, &prompt_a, None, None, &mut cache).unwrap();
+        let (logits_a, cached_a) =
+            prefill_with_cache(&mut eng, &prompt_a, None, None, &mut cache).unwrap();
         assert_eq!(cached_a, 128);
         assert_eq!(logits_a, oracle_a);
 
-        let (logits_b, cached_b) = prefill_with_cache(&mut eng, &prompt_b, None, None, &mut cache).unwrap();
+        let (logits_b, cached_b) =
+            prefill_with_cache(&mut eng, &prompt_b, None, None, &mut cache).unwrap();
         assert_eq!(cached_b, 128);
         assert_eq!(logits_b, oracle_b);
 
@@ -1737,8 +1739,10 @@ mod tests {
         let mut exact = policy_cache(PrefixCachePolicy::Exact);
         let mut eng_exact = SnapshotEchoEngine::default();
         prefill_with_cache(&mut eng_exact, &sys, None, None, &mut exact).unwrap();
-        let (l_a, _) = prefill_with_cache(&mut eng_exact, &prompt_a, None, None, &mut exact).unwrap();
-        let (l_b, _) = prefill_with_cache(&mut eng_exact, &prompt_b, None, None, &mut exact).unwrap();
+        let (l_a, _) =
+            prefill_with_cache(&mut eng_exact, &prompt_a, None, None, &mut exact).unwrap();
+        let (l_b, _) =
+            prefill_with_cache(&mut eng_exact, &prompt_b, None, None, &mut exact).unwrap();
         assert_eq!(l_a, oracle_a);
         assert_eq!(l_b, oracle_b);
     }

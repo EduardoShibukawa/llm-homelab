@@ -534,13 +534,22 @@ pub fn gdn_conv1d_packed_ckpt(
     num_active_slots: usize,
     total_rows: usize,
 ) -> Result<()> {
-    ensure!(num_active_slots > 0, "batch gdn_conv1d_packed_ckpt: num_active_slots must be > 0");
+    ensure!(
+        num_active_slots > 0,
+        "batch gdn_conv1d_packed_ckpt: num_active_slots must be > 0"
+    );
     ensure!(
         total_rows.saturating_sub(num_active_slots) <= MAX_SPEC_CKPTS,
         "batch gdn_conv1d_packed_ckpt: checkpoints exceed {MAX_SPEC_CKPTS}"
     );
-    ensure!(qkv.elements() == total_rows * GDN_CONV_DIM, "batch gdn_conv1d_packed_ckpt: qkv shape mismatch");
-    ensure!(out.elements() == total_rows * GDN_CONV_DIM, "batch gdn_conv1d_packed_ckpt: out shape mismatch");
+    ensure!(
+        qkv.elements() == total_rows * GDN_CONV_DIM,
+        "batch gdn_conv1d_packed_ckpt: qkv shape mismatch"
+    );
+    ensure!(
+        out.elements() == total_rows * GDN_CONV_DIM,
+        "batch gdn_conv1d_packed_ckpt: out shape mismatch"
+    );
     rec.dispatch(
         &gdn_conv1d_packed_ckpt_key(),
         &[
@@ -555,7 +564,11 @@ pub fn gdn_conv1d_packed_ckpt(
         ],
         &[],
         0,
-        shape_2d(GDN_CONV_DIM.div_ceil(ELEM_THREADS), num_active_slots, ELEM_THREADS),
+        shape_2d(
+            GDN_CONV_DIM.div_ceil(ELEM_THREADS),
+            num_active_slots,
+            ELEM_THREADS,
+        ),
     )
 }
 
@@ -576,15 +589,30 @@ pub fn gdn_recurrence_packed_ckpt(
     num_active_slots: usize,
     total_rows: usize,
 ) -> Result<()> {
-    ensure!(num_active_slots > 0, "batch gdn_recurrence_packed_ckpt: num_active_slots must be > 0");
+    ensure!(
+        num_active_slots > 0,
+        "batch gdn_recurrence_packed_ckpt: num_active_slots must be > 0"
+    );
     ensure!(
         total_rows.saturating_sub(num_active_slots) <= MAX_SPEC_CKPTS,
         "batch gdn_recurrence_packed_ckpt: checkpoints exceed {MAX_SPEC_CKPTS}"
     );
-    ensure!(q.elements() == total_rows * GDN_KEY_DIM, "batch gdn_recurrence_packed_ckpt: q shape mismatch");
-    ensure!(k.elements() == total_rows * GDN_KEY_DIM, "batch gdn_recurrence_packed_ckpt: k shape mismatch");
-    ensure!(v.elements() == total_rows * GDN_VALUE_DIM, "batch gdn_recurrence_packed_ckpt: v shape mismatch");
-    ensure!(y.elements() == total_rows * GDN_VALUE_DIM, "batch gdn_recurrence_packed_ckpt: y shape mismatch");
+    ensure!(
+        q.elements() == total_rows * GDN_KEY_DIM,
+        "batch gdn_recurrence_packed_ckpt: q shape mismatch"
+    );
+    ensure!(
+        k.elements() == total_rows * GDN_KEY_DIM,
+        "batch gdn_recurrence_packed_ckpt: k shape mismatch"
+    );
+    ensure!(
+        v.elements() == total_rows * GDN_VALUE_DIM,
+        "batch gdn_recurrence_packed_ckpt: v shape mismatch"
+    );
+    ensure!(
+        y.elements() == total_rows * GDN_VALUE_DIM,
+        "batch gdn_recurrence_packed_ckpt: y shape mismatch"
+    );
     rec.dispatch(
         &gdn_recurrence_packed_ckpt_key(),
         &[
@@ -602,7 +630,11 @@ pub fn gdn_recurrence_packed_ckpt(
         ],
         &[],
         0,
-        shape_2d(GDN_VALUE_HEADS * GDN_HEAD_DIM, num_active_slots, SIMD_THREADS),
+        shape_2d(
+            GDN_VALUE_HEADS * GDN_HEAD_DIM,
+            num_active_slots,
+            SIMD_THREADS,
+        ),
     )
 }
 
@@ -620,12 +652,18 @@ pub fn ple_conv1d_packed_ckpt(
     num_active_slots: usize,
     total_rows: usize,
 ) -> Result<()> {
-    ensure!(num_active_slots > 0, "batch ple_conv1d_packed_ckpt: num_active_slots must be > 0");
+    ensure!(
+        num_active_slots > 0,
+        "batch ple_conv1d_packed_ckpt: num_active_slots must be > 0"
+    );
     ensure!(
         total_rows.saturating_sub(num_active_slots) <= MAX_SPEC_CKPTS,
         "batch ple_conv1d_packed_ckpt: checkpoints exceed {MAX_SPEC_CKPTS}"
     );
-    ensure!(normed.elements() == total_rows * PLE_FLAT, "batch ple_conv1d_packed_ckpt: normed shape mismatch");
+    ensure!(
+        normed.elements() == total_rows * PLE_FLAT,
+        "batch ple_conv1d_packed_ckpt: normed shape mismatch"
+    );
     ensure!(
         convolution.elements() == total_rows * PLE_FLAT,
         "batch ple_conv1d_packed_ckpt: convolution shape mismatch"
@@ -644,7 +682,11 @@ pub fn ple_conv1d_packed_ckpt(
         ],
         &[],
         0,
-        shape_2d(PLE_FLAT.div_ceil(ELEM_THREADS), num_active_slots, ELEM_THREADS),
+        shape_2d(
+            PLE_FLAT.div_ceil(ELEM_THREADS),
+            num_active_slots,
+            ELEM_THREADS,
+        ),
     )
 }
 
@@ -847,7 +889,10 @@ pub fn sdpa_vector_splitk_r2(
     scale: f32,
     rows: usize,
 ) -> Result<()> {
-    ensure!(rows > 0 && n_pairs > 0 && heads > 0 && cap_tokens > 0, "batch sdpa_vector_splitk_r2: invalid dims");
+    ensure!(
+        rows > 0 && n_pairs > 0 && heads > 0 && cap_tokens > 0,
+        "batch sdpa_vector_splitk_r2: invalid dims"
+    );
     ensure!(
         heads == kv_heads * QSA_SPLIT_GQA,
         "batch sdpa_vector_splitk_r2: needs heads {heads} == kv_heads {kv_heads} * {QSA_SPLIT_GQA}"
@@ -887,7 +932,13 @@ pub fn sdpa_vector_splitk_r2(
             (positions_u32.buffer(), positions_u32.offset()),
             (pair_rows_u32.buffer(), pair_rows_u32.offset()),
         ],
-        &[heads as u32, kv_heads as u32, slot_stride_w as u32, scale_bits, max_chunks as u32],
+        &[
+            heads as u32,
+            kv_heads as u32,
+            slot_stride_w as u32,
+            scale_bits,
+            max_chunks as u32,
+        ],
         8,
         shape_3d(kv_heads, n_pairs, n_z, ELEM_THREADS),
     )?;
@@ -1731,14 +1782,33 @@ mod tests {
             let n_pairs = pairs.len() / 2;
             let mut pair_buf = arena.alloc_f32(pairs.len()).expect("pair_buf");
             write_u32_slice(&mut pair_buf, &pairs);
-            let max_visible = case.positions.iter().map(|&p| p as usize + 1).max().expect("rows");
+            let max_visible = case
+                .positions
+                .iter()
+                .map(|&p| p as usize + 1)
+                .max()
+                .expect("rows");
 
             let mut rec = Recorder::new(&ctx, &cache);
             rec.begin_step().expect("begin");
             sdpa_vector_splitk_r2(
-                &mut rec, &b.q, &b.kcache, &b.vcache, &b.out, &b.part_o, &b.part_ml,
-                &b.slot_buf, &b.pos_buf, &pair_buf, n_pairs,
-                T_HEADS, T_KV_HEADS, case.cap_tokens, max_visible, scale, case.slots.len(),
+                &mut rec,
+                &b.q,
+                &b.kcache,
+                &b.vcache,
+                &b.out,
+                &b.part_o,
+                &b.part_ml,
+                &b.slot_buf,
+                &b.pos_buf,
+                &pair_buf,
+                n_pairs,
+                T_HEADS,
+                T_KV_HEADS,
+                case.cap_tokens,
+                max_visible,
+                scale,
+                case.slots.len(),
             )
             .expect("splitk_r2");
             rec.commit_and_wait().expect("wait");
@@ -1746,9 +1816,11 @@ mod tests {
             assert_eq!(got.len(), ref_gqa.len());
             for (idx, (&g, &r)) in got.iter().zip(&ref_gqa).enumerate() {
                 assert_eq!(
-                    g.to_bits(), r.to_bits(),
+                    g.to_bits(),
+                    r.to_bits(),
                     "case {ci} idx {idx}: r2={g} ({:#x}) != gqa={r} ({:#x})",
-                    g.to_bits(), r.to_bits()
+                    g.to_bits(),
+                    r.to_bits()
                 );
             }
         }
@@ -1775,7 +1847,12 @@ mod tests {
         };
         // variant: 0 = original fast path, 1 = split-K per head, 2 = split-K GQA-fused, 3 = split-K GQA-fused r2.
         let time = |b: &SdpaBufs, case: &SdpaCase, variant: u8| -> f64 {
-            let max_visible = case.positions.iter().map(|&p| p as usize + 1).max().expect("rows");
+            let max_visible = case
+                .positions
+                .iter()
+                .map(|&p| p as usize + 1)
+                .max()
+                .expect("rows");
             let mut pairs = Vec::new();
             let mut i = 0usize;
             while i < case.slots.len() {
@@ -1799,9 +1876,23 @@ mod tests {
                 for _ in 0..iters {
                     if variant == 3 {
                         sdpa_vector_splitk_r2(
-                            &mut rec, &b.q, &b.kcache, &b.vcache, &b.out, &b.part_o, &b.part_ml, &b.slot_buf,
-                            &b.pos_buf, &pair_buf, n_pairs, T_HEADS, T_KV_HEADS, case.cap_tokens, max_visible,
-                            scale, case.slots.len(),
+                            &mut rec,
+                            &b.q,
+                            &b.kcache,
+                            &b.vcache,
+                            &b.out,
+                            &b.part_o,
+                            &b.part_ml,
+                            &b.slot_buf,
+                            &b.pos_buf,
+                            &pair_buf,
+                            n_pairs,
+                            T_HEADS,
+                            T_KV_HEADS,
+                            case.cap_tokens,
+                            max_visible,
+                            scale,
+                            case.slots.len(),
                         )
                         .expect("splitk_r2");
                     } else if variant > 0 {
@@ -1881,7 +1972,12 @@ mod tests {
                 report("splitk_r2  cap2048", &case, time(&b, &case, 3));
             }
         }
-        for (cap, pos) in [(16384usize, 10148u32), (32768, 20000), (32768, 30000), (65536, 60000)] {
+        for (cap, pos) in [
+            (16384usize, 10148u32),
+            (32768, 20000),
+            (32768, 30000),
+            (65536, 60000),
+        ] {
             let slots: Vec<u32> = (0..4u32).flat_map(|s| [s, s]).collect();
             let case = SdpaCase {
                 num_slots: 4,
@@ -1895,9 +1991,21 @@ mod tests {
             };
             let mut arena = Arena::new(&ctx.device);
             let b = sdpa_bufs(&mut arena, &case, 11);
-            report(&format!("splitk     cap{cap} pos{pos}"), &case, time(&b, &case, 1));
-            report(&format!("splitk_gqa cap{cap} pos{pos}"), &case, time(&b, &case, 2));
-            report(&format!("splitk_r2  cap{cap} pos{pos}"), &case, time(&b, &case, 3));
+            report(
+                &format!("splitk     cap{cap} pos{pos}"),
+                &case,
+                time(&b, &case, 1),
+            );
+            report(
+                &format!("splitk_gqa cap{cap} pos{pos}"),
+                &case,
+                time(&b, &case, 2),
+            );
+            report(
+                &format!("splitk_r2  cap{cap} pos{pos}"),
+                &case,
+                time(&b, &case, 3),
+            );
         }
     }
 
@@ -1953,16 +2061,24 @@ mod tests {
         let gdn_w_f32: Vec<f32> = (0..GDN_CONV_DIM * GDN_CONV_KERNEL)
             .map(|i| round_bf16(((i % 11) as f32 - 5.0) * 0.06))
             .collect();
-        let mut gdn_w = arena.alloc_bf16(GDN_CONV_DIM * GDN_CONV_KERNEL).expect("gw");
+        let mut gdn_w = arena
+            .alloc_bf16(GDN_CONV_DIM * GDN_CONV_KERNEL)
+            .expect("gw");
         gdn_w.as_bytes_mut().copy_from_slice(
-            &gdn_w_f32.iter().flat_map(|&v| f32_to_bf16_bits(v).to_le_bytes()).collect::<Vec<_>>(),
+            &gdn_w_f32
+                .iter()
+                .flat_map(|&v| f32_to_bf16_bits(v).to_le_bytes())
+                .collect::<Vec<_>>(),
         );
         let ple_w_f32: Vec<f32> = (0..PLE_FLAT * PLE_CONV_KERNEL)
             .map(|i| round_bf16(((i % 7) as f32 - 3.0) * 0.08))
             .collect();
         let mut ple_w = arena.alloc_bf16(PLE_FLAT * PLE_CONV_KERNEL).expect("pw");
         ple_w.as_bytes_mut().copy_from_slice(
-            &ple_w_f32.iter().flat_map(|&v| f32_to_bf16_bits(v).to_le_bytes()).collect::<Vec<_>>(),
+            &ple_w_f32
+                .iter()
+                .flat_map(|&v| f32_to_bf16_bits(v).to_le_bytes())
+                .collect::<Vec<_>>(),
         );
 
         let gc_init: Vec<f32> = (0..num_slots * GDN_CONV_STATE_LEN)
@@ -1984,43 +2100,93 @@ mod tests {
 
         let cache = PipelineCache::new(&ctx, KERNEL_SOURCE).expect("cache");
 
-        let mut gc_p = arena.alloc_f32(num_slots * GDN_CONV_STATE_LEN).expect("gcp");
+        let mut gc_p = arena
+            .alloc_f32(num_slots * GDN_CONV_STATE_LEN)
+            .expect("gcp");
         gc_p.as_f32_mut().copy_from_slice(&gc_init);
         let mut gr_p = arena.alloc_f32(num_slots * GDN_REC_STATE_LEN).expect("grp");
         gr_p.as_f32_mut().copy_from_slice(&gr_init);
-        let mut pc_p = arena.alloc_f32(num_slots * PLE_CONV_BUFFER_LEN).expect("pcp");
+        let mut pc_p = arena
+            .alloc_f32(num_slots * PLE_CONV_BUFFER_LEN)
+            .expect("pcp");
         pc_p.as_f32_mut().copy_from_slice(&pc_init);
 
         let gc_out_p = arena.alloc_f32(total_rows * GDN_CONV_DIM).expect("gcout");
         let gr_out_p = arena.alloc_f32(total_rows * GDN_VALUE_DIM).expect("grout");
         let pc_out_p = arena.alloc_f32(total_rows * PLE_FLAT).expect("pcout");
 
-        let gc_ckpt = arena.alloc_f32(num_ckpts * GDN_CONV_STATE_LEN).expect("gc_ckpt");
-        let gr_ckpt = arena.alloc_f32(num_ckpts * GDN_REC_STATE_LEN).expect("gr_ckpt");
-        let pc_ckpt = arena.alloc_f32(num_ckpts * PLE_CONV_BUFFER_LEN).expect("pc_ckpt");
+        let gc_ckpt = arena
+            .alloc_f32(num_ckpts * GDN_CONV_STATE_LEN)
+            .expect("gc_ckpt");
+        let gr_ckpt = arena
+            .alloc_f32(num_ckpts * GDN_REC_STATE_LEN)
+            .expect("gr_ckpt");
+        let pc_ckpt = arena
+            .alloc_f32(num_ckpts * PLE_CONV_BUFFER_LEN)
+            .expect("pc_ckpt");
 
         let mut rec = Recorder::new(&ctx, &cache);
         rec.begin_step().expect("begin");
         gdn_conv1d_packed_ckpt(
-            &mut rec, &gdn_qkv, &gdn_w, &gc_p, &gc_out_p, &slot_buf, &starts_buf, &lens_buf,
-            gc_ckpt.buffer(), gc_ckpt.offset(), num_active, total_rows,
-        ).expect("gc ckpt");
+            &mut rec,
+            &gdn_qkv,
+            &gdn_w,
+            &gc_p,
+            &gc_out_p,
+            &slot_buf,
+            &starts_buf,
+            &lens_buf,
+            gc_ckpt.buffer(),
+            gc_ckpt.offset(),
+            num_active,
+            total_rows,
+        )
+        .expect("gc ckpt");
         gdn_recurrence_packed_ckpt(
-            &mut rec, &g_q, &g_k, &g_v, &g_g, &g_b, &gr_p, &gr_out_p, &slot_buf, &starts_buf, &lens_buf,
-            gr_ckpt.buffer(), gr_ckpt.offset(), num_active, total_rows,
-        ).expect("gr ckpt");
+            &mut rec,
+            &g_q,
+            &g_k,
+            &g_v,
+            &g_g,
+            &g_b,
+            &gr_p,
+            &gr_out_p,
+            &slot_buf,
+            &starts_buf,
+            &lens_buf,
+            gr_ckpt.buffer(),
+            gr_ckpt.offset(),
+            num_active,
+            total_rows,
+        )
+        .expect("gr ckpt");
         ple_conv1d_packed_ckpt(
-            &mut rec, &ple_normed, &ple_w, &pc_p, &pc_out_p, &slot_buf, &starts_buf, &lens_buf,
-            pc_ckpt.buffer(), pc_ckpt.offset(), num_active, total_rows,
-        ).expect("pc ckpt");
+            &mut rec,
+            &ple_normed,
+            &ple_w,
+            &pc_p,
+            &pc_out_p,
+            &slot_buf,
+            &starts_buf,
+            &lens_buf,
+            pc_ckpt.buffer(),
+            pc_ckpt.offset(),
+            num_active,
+            total_rows,
+        )
+        .expect("pc ckpt");
         rec.commit_and_wait().expect("wait packed");
 
         // Compare every intermediate checkpoint + final state + outputs against sequential 1-tok!
-        let mut gc_s = arena.alloc_f32(num_slots * GDN_CONV_STATE_LEN).expect("gcs");
+        let mut gc_s = arena
+            .alloc_f32(num_slots * GDN_CONV_STATE_LEN)
+            .expect("gcs");
         gc_s.as_f32_mut().copy_from_slice(&gc_init);
         let mut gr_s = arena.alloc_f32(num_slots * GDN_REC_STATE_LEN).expect("grs");
         gr_s.as_f32_mut().copy_from_slice(&gr_init);
-        let mut pc_s = arena.alloc_f32(num_slots * PLE_CONV_BUFFER_LEN).expect("pcs");
+        let mut pc_s = arena
+            .alloc_f32(num_slots * PLE_CONV_BUFFER_LEN)
+            .expect("pcs");
         pc_s.as_f32_mut().copy_from_slice(&pc_init);
 
         for (s, &slot_u32) in active_slots.iter().enumerate() {
@@ -2033,19 +2199,29 @@ mod tests {
                 let mut sb = arena.alloc_f32(1).expect("sb");
                 write_u32_slice(&mut sb, &[slot_u32]);
                 let mut qkv_r = arena.alloc_f32(GDN_CONV_DIM).expect("qkv_r");
-                qkv_r.as_f32_mut().copy_from_slice(&gdn_qkv.as_f32()[row * GDN_CONV_DIM..(row + 1) * GDN_CONV_DIM]);
+                qkv_r.as_f32_mut().copy_from_slice(
+                    &gdn_qkv.as_f32()[row * GDN_CONV_DIM..(row + 1) * GDN_CONV_DIM],
+                );
                 let mut pn_r = arena.alloc_f32(PLE_FLAT).expect("pn_r");
-                pn_r.as_f32_mut().copy_from_slice(&ple_normed.as_f32()[row * PLE_FLAT..(row + 1) * PLE_FLAT]);
+                pn_r.as_f32_mut()
+                    .copy_from_slice(&ple_normed.as_f32()[row * PLE_FLAT..(row + 1) * PLE_FLAT]);
                 let mut q_r = arena.alloc_f32(GDN_KEY_DIM).expect("q_r");
-                q_r.as_f32_mut().copy_from_slice(&g_q.as_f32()[row * GDN_KEY_DIM..(row + 1) * GDN_KEY_DIM]);
+                q_r.as_f32_mut()
+                    .copy_from_slice(&g_q.as_f32()[row * GDN_KEY_DIM..(row + 1) * GDN_KEY_DIM]);
                 let mut k_r = arena.alloc_f32(GDN_KEY_DIM).expect("k_r");
-                k_r.as_f32_mut().copy_from_slice(&g_k.as_f32()[row * GDN_KEY_DIM..(row + 1) * GDN_KEY_DIM]);
+                k_r.as_f32_mut()
+                    .copy_from_slice(&g_k.as_f32()[row * GDN_KEY_DIM..(row + 1) * GDN_KEY_DIM]);
                 let mut v_r = arena.alloc_f32(GDN_VALUE_DIM).expect("v_r");
-                v_r.as_f32_mut().copy_from_slice(&g_v.as_f32()[row * GDN_VALUE_DIM..(row + 1) * GDN_VALUE_DIM]);
+                v_r.as_f32_mut()
+                    .copy_from_slice(&g_v.as_f32()[row * GDN_VALUE_DIM..(row + 1) * GDN_VALUE_DIM]);
                 let mut g_r = arena.alloc_f32(GDN_VALUE_HEADS).expect("g_r");
-                g_r.as_f32_mut().copy_from_slice(&g_g.as_f32()[row * GDN_VALUE_HEADS..(row + 1) * GDN_VALUE_HEADS]);
+                g_r.as_f32_mut().copy_from_slice(
+                    &g_g.as_f32()[row * GDN_VALUE_HEADS..(row + 1) * GDN_VALUE_HEADS],
+                );
                 let mut b_r = arena.alloc_f32(GDN_VALUE_HEADS).expect("b_r");
-                b_r.as_f32_mut().copy_from_slice(&g_b.as_f32()[row * GDN_VALUE_HEADS..(row + 1) * GDN_VALUE_HEADS]);
+                b_r.as_f32_mut().copy_from_slice(
+                    &g_b.as_f32()[row * GDN_VALUE_HEADS..(row + 1) * GDN_VALUE_HEADS],
+                );
                 let gc_o = arena.alloc_f32(GDN_CONV_DIM).expect("gc_o");
                 let gr_o = arena.alloc_f32(GDN_VALUE_DIM).expect("gr_o");
                 let pc_o = arena.alloc_f32(PLE_FLAT).expect("pc_o");
@@ -2053,13 +2229,26 @@ mod tests {
                 let mut rs = Recorder::new(&ctx, &cache);
                 rs.begin_step().expect("bs");
                 gdn_conv1d(&mut rs, &qkv_r, &gdn_w, &gc_s, &gc_o, &sb, 1).expect("s gc");
-                gdn_recurrence(&mut rs, &q_r, &k_r, &v_r, &g_r, &b_r, &gr_s, &gr_o, &sb, 1).expect("s gr");
+                gdn_recurrence(&mut rs, &q_r, &k_r, &v_r, &g_r, &b_r, &gr_s, &gr_o, &sb, 1)
+                    .expect("s gr");
                 ple_conv1d(&mut rs, &pn_r, &ple_w, &pc_s, &pc_o, &sb, 1).expect("s pc");
                 rs.commit_and_wait().expect("ws");
 
-                assert_eq!(gc_o.as_f32(), &gc_out_p.as_f32()[row * GDN_CONV_DIM..(row + 1) * GDN_CONV_DIM], "gdn_conv out row={row}");
-                assert_eq!(gr_o.as_f32(), &gr_out_p.as_f32()[row * GDN_VALUE_DIM..(row + 1) * GDN_VALUE_DIM], "gdn_rec out row={row}");
-                assert_eq!(pc_o.as_f32(), &pc_out_p.as_f32()[row * PLE_FLAT..(row + 1) * PLE_FLAT], "ple_conv out row={row}");
+                assert_eq!(
+                    gc_o.as_f32(),
+                    &gc_out_p.as_f32()[row * GDN_CONV_DIM..(row + 1) * GDN_CONV_DIM],
+                    "gdn_conv out row={row}"
+                );
+                assert_eq!(
+                    gr_o.as_f32(),
+                    &gr_out_p.as_f32()[row * GDN_VALUE_DIM..(row + 1) * GDN_VALUE_DIM],
+                    "gdn_rec out row={row}"
+                );
+                assert_eq!(
+                    pc_o.as_f32(),
+                    &pc_out_p.as_f32()[row * PLE_FLAT..(row + 1) * PLE_FLAT],
+                    "ple_conv out row={row}"
+                );
                 if k + 1 < rl {
                     let ci = ckpt_base + k;
                     assert_eq!(
@@ -2074,7 +2263,8 @@ mod tests {
                     );
                     assert_eq!(
                         &pc_ckpt.as_f32()[ci * PLE_CONV_BUFFER_LEN..(ci + 1) * PLE_CONV_BUFFER_LEN],
-                        &pc_s.as_f32()[slot * PLE_CONV_BUFFER_LEN..(slot + 1) * PLE_CONV_BUFFER_LEN],
+                        &pc_s.as_f32()
+                            [slot * PLE_CONV_BUFFER_LEN..(slot + 1) * PLE_CONV_BUFFER_LEN],
                         "ple_conv ckpt slot={slot} k={k}"
                     );
                 }
@@ -2096,8 +2286,17 @@ mod tests {
             );
         }
         // Inactive slot 2 untouched
-        assert_eq!(&gc_p.as_f32()[2 * GDN_CONV_STATE_LEN..3 * GDN_CONV_STATE_LEN], &gc_init[2 * GDN_CONV_STATE_LEN..3 * GDN_CONV_STATE_LEN]);
-        assert_eq!(&gr_p.as_f32()[2 * GDN_REC_STATE_LEN..3 * GDN_REC_STATE_LEN], &gr_init[2 * GDN_REC_STATE_LEN..3 * GDN_REC_STATE_LEN]);
-        assert_eq!(&pc_p.as_f32()[2 * PLE_CONV_BUFFER_LEN..3 * PLE_CONV_BUFFER_LEN], &pc_init[2 * PLE_CONV_BUFFER_LEN..3 * PLE_CONV_BUFFER_LEN]);
+        assert_eq!(
+            &gc_p.as_f32()[2 * GDN_CONV_STATE_LEN..3 * GDN_CONV_STATE_LEN],
+            &gc_init[2 * GDN_CONV_STATE_LEN..3 * GDN_CONV_STATE_LEN]
+        );
+        assert_eq!(
+            &gr_p.as_f32()[2 * GDN_REC_STATE_LEN..3 * GDN_REC_STATE_LEN],
+            &gr_init[2 * GDN_REC_STATE_LEN..3 * GDN_REC_STATE_LEN]
+        );
+        assert_eq!(
+            &pc_p.as_f32()[2 * PLE_CONV_BUFFER_LEN..3 * PLE_CONV_BUFFER_LEN],
+            &pc_init[2 * PLE_CONV_BUFFER_LEN..3 * PLE_CONV_BUFFER_LEN]
+        );
     }
 }

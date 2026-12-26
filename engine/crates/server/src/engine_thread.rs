@@ -385,7 +385,10 @@ impl EngineSlot {
         }
     }
 
-    pub(crate) fn batch_export_snapshot(&self, slot: usize) -> Option<Box<dyn std::any::Any + Send>> {
+    pub(crate) fn batch_export_snapshot(
+        &self,
+        slot: usize,
+    ) -> Option<Box<dyn std::any::Any + Send>> {
         match self {
             Self::Plain(e) => e.batch_export_snapshot(slot),
             Self::Spec(e) => e.spec_batch_export_snapshot(slot),

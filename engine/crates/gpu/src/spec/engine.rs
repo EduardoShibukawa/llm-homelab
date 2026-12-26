@@ -87,12 +87,24 @@ pub trait SpecLmEngine: LmEngine {
     }
     /// Audit #2: reset per-slot speculative lookup state on batch admission
     /// (delegates to [`LmEngine::batch_reset_spec_slot`] by default).
-    fn spec_batch_reset_spec_slot(&mut self, slot: usize, prompt_tokens: &[u32]) { self.batch_reset_spec_slot(slot, prompt_tokens) }
-    fn spec_batch_spec_stats_summary(&mut self) -> Option<String> { self.batch_spec_stats_summary() }
-    fn spec_batch_pool_cap_tokens(&self) -> Option<usize> { self.batch_pool_cap_tokens() }
-    fn spec_batch_pool_num_slots(&self) -> Option<usize> { self.batch_pool_num_slots() }
-    fn spec_restore_prefix_snapshot(&mut self, snap: &dyn std::any::Any) -> Result<()> { self.restore_prefix_snapshot(snap) }
-    fn spec_prefill_continue(&mut self, ids: &[u32]) -> Result<Vec<f32>> { LmEngine::prefill_continue(self, ids) }
+    fn spec_batch_reset_spec_slot(&mut self, slot: usize, prompt_tokens: &[u32]) {
+        self.batch_reset_spec_slot(slot, prompt_tokens)
+    }
+    fn spec_batch_spec_stats_summary(&mut self) -> Option<String> {
+        self.batch_spec_stats_summary()
+    }
+    fn spec_batch_pool_cap_tokens(&self) -> Option<usize> {
+        self.batch_pool_cap_tokens()
+    }
+    fn spec_batch_pool_num_slots(&self) -> Option<usize> {
+        self.batch_pool_num_slots()
+    }
+    fn spec_restore_prefix_snapshot(&mut self, snap: &dyn std::any::Any) -> Result<()> {
+        self.restore_prefix_snapshot(snap)
+    }
+    fn spec_prefill_continue(&mut self, ids: &[u32]) -> Result<Vec<f32>> {
+        LmEngine::prefill_continue(self, ids)
+    }
     fn spec_prefill_vision(
         &mut self,
         ids: &[u32],
@@ -610,7 +622,8 @@ impl SpecMetalEngine {
     /// prefix-cache hit), the slot starts cleanly in `DecodeOnly` mode.
     pub fn seed_batch_mtp_slot(&mut self, slot: usize, hidden: &[f32]) {
         if self.batch_mtp_slots.len() <= slot {
-            self.batch_mtp_slots.resize_with(slot + 1, SlotMtpState::default);
+            self.batch_mtp_slots
+                .resize_with(slot + 1, SlotMtpState::default);
         }
         let st = &mut self.batch_mtp_slots[slot];
         st.kv_bytes.clear();
@@ -648,13 +661,17 @@ impl SpecMetalEngine {
         max_depth: usize,
     ) -> Result<Vec<Vec<u32>>> {
         self.drain_next_draft()?;
-        let num_slots = self
-            .trunk
-            .batch_pool_num_slots()
-            .unwrap_or(0)
-            .max(slot_ids.iter().copied().max().map(|m| m as usize + 1).unwrap_or(0));
+        let num_slots = self.trunk.batch_pool_num_slots().unwrap_or(0).max(
+            slot_ids
+                .iter()
+                .copied()
+                .max()
+                .map(|m| m as usize + 1)
+                .unwrap_or(0),
+        );
         if self.batch_mtp_slots.len() < num_slots {
-            self.batch_mtp_slots.resize_with(num_slots, SlotMtpState::default);
+            self.batch_mtp_slots
+                .resize_with(num_slots, SlotMtpState::default);
         }
         let max_rows = crate::batch_spec::batch_mtp_max_rows();
         let has_hidden: Vec<bool> = slot_ids
@@ -756,9 +773,9 @@ impl SpecMetalEngine {
         self.batch_mtp_draft_s += t_draft.elapsed().as_secs_f64();
 
         let t_ver = Instant::now();
-        let (outcomes, committed_hiddens) = self
-            .trunk
-            .batch_step_packed_verify_custom_drafts(slot_ids, last_tokens, drafts)?;
+        let (outcomes, committed_hiddens) =
+            self.trunk
+                .batch_step_packed_verify_custom_drafts(slot_ids, last_tokens, drafts)?;
         self.batch_mtp_verify_s += t_ver.elapsed().as_secs_f64();
 
         for (&slot_u32, (outcome, hiddens)) in slot_ids
@@ -774,8 +791,7 @@ impl SpecMetalEngine {
                 .extend_from_slice(&hiddens[last_start..last_start + DECODER_FLAT_HIDDEN]);
             st.has_hidden = true;
             if reappend > 0 {
-                st.pending_hiddens
-                    .extend_from_slice(&hiddens[..last_start]);
+                st.pending_hiddens.extend_from_slice(&hiddens[..last_start]);
                 st.pending_tokens
                     .extend_from_slice(&outcome.emitted[..reappend]);
             }
@@ -960,7 +976,8 @@ impl LmEngine for SpecMetalEngine {
         if crate::batch_spec::batch_mtp_enabled() {
             return self.batch_step_spec_verify_mtp(slot_ids, last_tokens, max_depth);
         }
-        self.trunk.batch_step_spec_verify(slot_ids, last_tokens, max_depth)
+        self.trunk
+            .batch_step_spec_verify(slot_ids, last_tokens, max_depth)
     }
 
     fn batch_reset_spec_slot(&mut self, slot: usize, prompt_tokens: &[u32]) {

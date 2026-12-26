@@ -846,7 +846,9 @@ impl FastMtp {
         if len + needed <= effective_max {
             return Ok(0);
         }
-        let target = effective_max.saturating_sub(slack).min(effective_max.saturating_sub(needed));
+        let target = effective_max
+            .saturating_sub(slack)
+            .min(effective_max.saturating_sub(needed));
         let drop = len.saturating_sub(target);
         if drop > 0 {
             self.cache.shift_front(drop)?;

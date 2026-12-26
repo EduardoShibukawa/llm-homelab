@@ -683,8 +683,16 @@ mod tests {
                 &[k as u32, out as u32, gs as u32],
                 5,
                 DispatchShape {
-                    threadgroups: MTLSize { width: 1, height: out.div_ceil(8), depth: 1 },
-                    threads_per_threadgroup: MTLSize { width: 64, height: 1, depth: 1 },
+                    threadgroups: MTLSize {
+                        width: 1,
+                        height: out.div_ceil(8),
+                        depth: 1,
+                    },
+                    threads_per_threadgroup: MTLSize {
+                        width: 64,
+                        height: 1,
+                        depth: 1,
+                    },
                 },
             )?;
             rec.dispatch(
@@ -699,8 +707,16 @@ mod tests {
                 &[k as u32, out as u32, gs as u32],
                 5,
                 DispatchShape {
-                    threadgroups: MTLSize { width: 1, height: out.div_ceil(16), depth: 1 },
-                    threads_per_threadgroup: MTLSize { width: 64, height: 1, depth: 1 },
+                    threadgroups: MTLSize {
+                        width: 1,
+                        height: out.div_ceil(16),
+                        depth: 1,
+                    },
+                    threads_per_threadgroup: MTLSize {
+                        width: 64,
+                        height: 1,
+                        depth: 1,
+                    },
                 },
             )?;
             rec.commit_and_wait()?;
@@ -752,9 +768,14 @@ mod tests {
                     if ref_bf16.abs() >= 1e-2 {
                         let key = |v: f32| {
                             let bits = (v.to_bits() >> 16) as i32;
-                            if bits & 0x8000 != 0 { -(bits & 0x7FFF) } else { bits }
+                            if bits & 0x8000 != 0 {
+                                -(bits & 0x7FFF)
+                            } else {
+                                bits
+                            }
                         };
-                        max_ulp_vs_f64 = max_ulp_vs_f64.max((key(g) - key(ref_bf16)).unsigned_abs());
+                        max_ulp_vs_f64 =
+                            max_ulp_vs_f64.max((key(g) - key(ref_bf16)).unsigned_abs());
                     }
                 }
             }
@@ -807,8 +828,16 @@ mod tests {
             }
             let y = a.alloc_f32(8 * out)?;
             let shape = DispatchShape {
-                threadgroups: MTLSize { width: 1, height: out.div_ceil(rows_per_tg), depth: 1 },
-                threads_per_threadgroup: MTLSize { width: 64, height: 1, depth: 1 },
+                threadgroups: MTLSize {
+                    width: 1,
+                    height: out.div_ceil(rows_per_tg),
+                    depth: 1,
+                },
+                threads_per_threadgroup: MTLSize {
+                    width: 64,
+                    height: 1,
+                    depth: 1,
+                },
             };
             let run = |n: usize| -> Result<f64> {
                 let mut rec = Recorder::new(&ctx, &cache);
@@ -838,9 +867,33 @@ mod tests {
         };
 
         for (k, out) in [(2048usize, 8192usize), (2048usize, 4096usize)] {
-            let t_r4 = run_bench("wide_q4_m8 (RPS=4)", "k_verify_qmv_wide_q4_m8", k, out, 4, 8, 50)?;
-            let t_r2 = run_bench("wide_q4_m8_r2 (RPS=2)", "k_verify_qmv_wide_q4_m8_r2", k, out, 4, 4, 50)?;
-            let t_sgm = run_bench("q4_sgm_m8 (AMX)", "k_verify_qmv_q4_sgm_m8", k, out, 4, 16, 50)?;
+            let t_r4 = run_bench(
+                "wide_q4_m8 (RPS=4)",
+                "k_verify_qmv_wide_q4_m8",
+                k,
+                out,
+                4,
+                8,
+                50,
+            )?;
+            let t_r2 = run_bench(
+                "wide_q4_m8_r2 (RPS=2)",
+                "k_verify_qmv_wide_q4_m8_r2",
+                k,
+                out,
+                4,
+                4,
+                50,
+            )?;
+            let t_sgm = run_bench(
+                "q4_sgm_m8 (AMX)",
+                "k_verify_qmv_q4_sgm_m8",
+                k,
+                out,
+                4,
+                16,
+                50,
+            )?;
             eprintln!(
                 "  -> ratio r2/r4={:.3}  sgm/r4={:.3}  sgm/r2={:.3}",
                 t_r2 / t_r4,
@@ -848,8 +901,24 @@ mod tests {
                 t_sgm / t_r2
             );
         }
-        let t_q8_w = run_bench("wide_q8_m8 (RPS=4)", "k_verify_qmv_wide_q8_m8", 2048, 151936, 8, 8, 20)?;
-        let t_q8_s = run_bench("q8_sgm_m8 (AMX 1-bar)", "k_verify_qmv_q8_sgm_m8", 2048, 151936, 8, 16, 20)?;
+        let t_q8_w = run_bench(
+            "wide_q8_m8 (RPS=4)",
+            "k_verify_qmv_wide_q8_m8",
+            2048,
+            151936,
+            8,
+            8,
+            20,
+        )?;
+        let t_q8_s = run_bench(
+            "q8_sgm_m8 (AMX 1-bar)",
+            "k_verify_qmv_q8_sgm_m8",
+            2048,
+            151936,
+            8,
+            16,
+            20,
+        )?;
         eprintln!("  -> lm_head q8_sgm/wide={:.3}", t_q8_s / t_q8_w);
         Ok(())
     }
@@ -897,13 +966,21 @@ mod tests {
         let bf16_ulp = |r: f32, g: f32| -> u32 {
             let key = |v: f32| {
                 let bits = (v.to_bits() >> 16) as i32;
-                if bits & 0x8000 != 0 { -(bits & 0x7FFF) } else { bits }
+                if bits & 0x8000 != 0 {
+                    -(bits & 0x7FFF)
+                } else {
+                    bits
+                }
             };
             (key(r) - key(g)).unsigned_abs()
         };
 
         for has_inject in [true, false] {
-            let total_rows = if has_inject { lowrank + streams } else { lowrank };
+            let total_rows = if has_inject {
+                lowrank + streams
+            } else {
+                lowrank
+            };
             let mut rec = Recorder::new(&ctx, &cache);
             rec.begin_step()?;
             rec.dispatch(
@@ -978,7 +1055,11 @@ mod tests {
             )?;
             rec.commit_and_wait()?;
 
-            assert_eq!(rms_ref.as_f32(), rms_sgm.as_f32(), "rms mismatch has_inject={has_inject}");
+            assert_eq!(
+                rms_ref.as_f32(),
+                rms_sgm.as_f32(),
+                "rms mismatch has_inject={has_inject}"
+            );
             let check = |label: &str, r: &[f32], g: &[f32]| {
                 let mut max_abs = 0.0f32;
                 let mut max_mag = 0.0f32;
@@ -991,8 +1072,13 @@ mod tests {
                         max_ulp = max_ulp.max(bf16_ulp(rv, gv));
                     }
                 }
-                eprintln!("hc_sgm_m8 {label} has_inject={has_inject}: max_abs={max_abs:.6} max_mag={max_mag:.4} max_ulp(|r|>=1e-1)={max_ulp}");
-                assert!(max_abs <= 2e-3 && max_ulp <= 1, "hc_sgm_m8 {label} fail: max_abs={max_abs} max_ulp={max_ulp}");
+                eprintln!(
+                    "hc_sgm_m8 {label} has_inject={has_inject}: max_abs={max_abs:.6} max_mag={max_mag:.4} max_ulp(|r|>=1e-1)={max_ulp}"
+                );
+                assert!(
+                    max_abs <= 2e-3 && max_ulp <= 1,
+                    "hc_sgm_m8 {label} fail: max_abs={max_abs} max_ulp={max_ulp}"
+                );
             };
             check("mix", mix_ref.as_f32(), mix_sgm.as_f32());
             if has_inject {
@@ -1111,7 +1197,10 @@ mod tests {
         run(true, 5)?;
         let t_ref = run(false, 81)?;
         let t_sgm = run(true, 81)?;
-        eprintln!("hc_m8 x81: ref={t_ref:.2}ms  sgm={t_sgm:.2}ms  speedup={:.2}x", t_ref / t_sgm);
+        eprintln!(
+            "hc_m8 x81: ref={t_ref:.2}ms  sgm={t_sgm:.2}ms  speedup={:.2}x",
+            t_ref / t_sgm
+        );
         Ok(())
     }
 
@@ -1121,54 +1210,69 @@ mod tests {
         let ctx = MetalContext::new()?;
         let cache = pipeline_cache(&ctx)?;
         let gs = 64usize;
-        let run_one = |label: &str, kernel: &str, k: usize, out: usize, rows_per_tg: usize| -> Result<f64> {
-            let words_per_row = k / 4;
-            let groups_per_row = k / gs;
-            let mut a = crate::arena::Arena::new(&ctx.device);
-            let mut x = a.alloc_f32(8 * k)?;
-            for (i, v) in x.as_f32_mut().iter_mut().enumerate() {
-                *v = (((i % 251) as f32) - 125.0) * 0.008;
-            }
-            let w = a.alloc(out * words_per_row, crate::arena::ElementType::U32)?;
-            let sc = a.alloc(out * groups_per_row / 2, crate::arena::ElementType::U32)?;
-            let bi = a.alloc(out * groups_per_row / 2, crate::arena::ElementType::U32)?;
-            let y = a.alloc_f32(8 * out)?;
-            let shape = DispatchShape {
-                threadgroups: MTLSize { width: 1, height: out.div_ceil(rows_per_tg), depth: 1 },
-                threads_per_threadgroup: MTLSize { width: 64, height: 1, depth: 1 },
-            };
-            let run = |n: usize| -> Result<f64> {
-                let mut rec = Recorder::new(&ctx, &cache);
-                rec.begin_step()?;
-                for _ in 0..n {
-                    rec.dispatch(
-                        &PipelineKey::new(kernel),
-                        &[
-                            (x.buffer(), x.offset()),
-                            (w.buffer(), w.offset()),
-                            (sc.buffer(), sc.offset()),
-                            (bi.buffer(), bi.offset()),
-                            (y.buffer(), y.offset()),
-                        ],
-                        &[k as u32, out as u32, gs as u32],
-                        5,
-                        shape,
-                    )?;
+        let run_one =
+            |label: &str, kernel: &str, k: usize, out: usize, rows_per_tg: usize| -> Result<f64> {
+                let words_per_row = k / 4;
+                let groups_per_row = k / gs;
+                let mut a = crate::arena::Arena::new(&ctx.device);
+                let mut x = a.alloc_f32(8 * k)?;
+                for (i, v) in x.as_f32_mut().iter_mut().enumerate() {
+                    *v = (((i % 251) as f32) - 125.0) * 0.008;
                 }
-                rec.commit_and_wait()?;
-                Ok(rec.gpu_seconds().unwrap_or(0.0) * 1e6 / n as f64)
+                let w = a.alloc(out * words_per_row, crate::arena::ElementType::U32)?;
+                let sc = a.alloc(out * groups_per_row / 2, crate::arena::ElementType::U32)?;
+                let bi = a.alloc(out * groups_per_row / 2, crate::arena::ElementType::U32)?;
+                let y = a.alloc_f32(8 * out)?;
+                let shape = DispatchShape {
+                    threadgroups: MTLSize {
+                        width: 1,
+                        height: out.div_ceil(rows_per_tg),
+                        depth: 1,
+                    },
+                    threads_per_threadgroup: MTLSize {
+                        width: 64,
+                        height: 1,
+                        depth: 1,
+                    },
+                };
+                let run = |n: usize| -> Result<f64> {
+                    let mut rec = Recorder::new(&ctx, &cache);
+                    rec.begin_step()?;
+                    for _ in 0..n {
+                        rec.dispatch(
+                            &PipelineKey::new(kernel),
+                            &[
+                                (x.buffer(), x.offset()),
+                                (w.buffer(), w.offset()),
+                                (sc.buffer(), sc.offset()),
+                                (bi.buffer(), bi.offset()),
+                                (y.buffer(), y.offset()),
+                            ],
+                            &[k as u32, out as u32, gs as u32],
+                            5,
+                            shape,
+                        )?;
+                    }
+                    rec.commit_and_wait()?;
+                    Ok(rec.gpu_seconds().unwrap_or(0.0) * 1e6 / n as f64)
+                };
+                run(5)?;
+                let us = run(50)?;
+                eprintln!("{label:22} K={k:4} out={out:4}: {us:7.1} us/call");
+                Ok(us)
             };
-            run(5)?;
-            let us = run(50)?;
-            eprintln!("{label:22} K={k:4} out={out:4}: {us:7.1} us/call");
-            Ok(us)
-        };
         for (k, out) in [(4096usize, 2048usize), (2048, 8192), (512, 2048)] {
             eprintln!("--- Q8 M=8 K={k} out={out} ---");
             run_one("r1 (RPS=1, tg=2)", "k_verify_qmv_wide_q8_m8_r1", k, out, 2)?;
             run_one("r2 (RPS=2, tg=4)", "k_verify_qmv_wide_q8_m8_r2", k, out, 4)?;
             run_one("r4 (RPS=4, tg=8)", "k_verify_qmv_wide_q8_m8", k, out, 8)?;
-            run_one("r8 (RPS=8, tg=16)", "k_verify_qmv_wide_q8_m8_r8", k, out, 16)?;
+            run_one(
+                "r8 (RPS=8, tg=16)",
+                "k_verify_qmv_wide_q8_m8_r8",
+                k,
+                out,
+                16,
+            )?;
         }
         Ok(())
     }
