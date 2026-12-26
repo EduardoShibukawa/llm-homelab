@@ -653,14 +653,16 @@ pub(crate) fn batch_spec_depth() -> usize {
     parse_batch_spec_depth(std::env::var("LLMH_BATCH_SPEC_DEPTH").ok().as_deref())
 }
 
-/// Effective concurrency cap for a batch wave. Reads `LLMH_MAX_BATCH_SLOTS`
-/// (default `MAX_BATCH_SLOTS`, clamped to [1, `MAX_BATCH_SLOTS`]). Lowering it
-/// limits effective admission concurrency for large prompts (0-tok waves /
-/// swap runaway) without changing the batch pool allocation.
+/// Effective concurrency cap for a batch wave and requested `BatchSlotPool`
+/// slot count. Reads `LLMH_MAX_BATCH_SLOTS` (default `MAX_BATCH_SLOTS`,
+/// clamped to [1, `MAX_BATCH_SLOTS`]). Lowering it reduces both wave admission
+/// concurrency and the reserved KV backing pages for large prompts.
 pub(crate) fn max_batch_slots() -> usize {
-    std::env::var("LLMH_MAX_BATCH_SLOTS")
-        .ok()
-        .and_then(|s| s.trim().parse::<usize>().ok())
+    parse_max_batch_slots(std::env::var("LLMH_MAX_BATCH_SLOTS").ok().as_deref())
+}
+
+pub(crate) fn parse_max_batch_slots(raw: Option<&str>) -> usize {
+    raw.and_then(|s| s.trim().parse::<usize>().ok())
         .map(|n| n.clamp(1, MAX_BATCH_SLOTS))
         .unwrap_or(MAX_BATCH_SLOTS)
 }
@@ -2301,5 +2303,17 @@ mod tests {
         assert_eq!(decide_overflow_action(3, 4), OverflowAction::Requeue);
         assert_eq!(decide_overflow_action(4, 4), OverflowAction::Reject429);
         assert_eq!(decide_overflow_action(0, 0), OverflowAction::Reject429);
+    }
+
+    #[test]
+    fn parse_max_batch_slots_clamps_and_defaults() {
+        use super::{MAX_BATCH_SLOTS, parse_max_batch_slots};
+        assert_eq!(parse_max_batch_slots(None), MAX_BATCH_SLOTS);
+        assert_eq!(parse_max_batch_slots(Some("")), MAX_BATCH_SLOTS);
+        assert_eq!(parse_max_batch_slots(Some("invalid")), MAX_BATCH_SLOTS);
+        assert_eq!(parse_max_batch_slots(Some("4")), 4);
+        assert_eq!(parse_max_batch_slots(Some(" 4 ")), 4);
+        assert_eq!(parse_max_batch_slots(Some("0")), 1);
+        assert_eq!(parse_max_batch_slots(Some("99")), MAX_BATCH_SLOTS);
     }
 }

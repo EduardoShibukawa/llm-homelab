@@ -13,7 +13,7 @@ use thiserror::Error;
 use tokio::sync::mpsc as tokio_mpsc;
 
 use crate::ChatCodec;
-use crate::batch_rt::{MAX_BATCH_SLOTS, batch_decode_enabled, max_batch_slots, run_batch_wave};
+use crate::batch_rt::{batch_decode_enabled, max_batch_slots, run_batch_wave};
 use crate::detok::IncrementalDetok;
 use crate::prefix_cache::{
     PrefixCache, PrefixCachePolicy, PrefixCacheSlot, capture_spec_snapshot, choose_checkpoint_len,
@@ -635,6 +635,19 @@ impl EngineHandle {
         Self::start_slot(slot)
     }
 
+    fn ensure_pool_for_requested_slots(
+        engine: &mut EngineSlot,
+        requested_slots: usize,
+        batch_cap: usize,
+    ) -> Result<Option<(usize, usize)>> {
+        if !engine.ensure_batch_pool(requested_slots, batch_cap)? {
+            return Ok(None);
+        }
+        let actual_cap = engine.batch_pool_cap_tokens().unwrap_or(batch_cap);
+        let actual_slots = engine.batch_pool_num_slots().unwrap_or(requested_slots);
+        Ok(Some((actual_slots, actual_cap)))
+    }
+
     pub fn start_spec(engine: Box<dyn SpecLmEngine>) -> std::io::Result<Self> {
         Self::start_slot(EngineSlot::Spec(engine))
     }
@@ -667,12 +680,15 @@ impl EngineHandle {
                 let cap_cfg = crate::batch_rt::resolve_batch_cap();
                 let mut batch_cap = cap_cfg.effective;
                 let mut batch_ready = false;
-                let mut batch_slots_effective = max_batch_slots();
+                let requested_batch_slots = max_batch_slots();
+                let mut batch_slots_effective = requested_batch_slots;
                 if batch_enabled {
-                    match engine.ensure_batch_pool(MAX_BATCH_SLOTS, batch_cap) {
-                        Ok(true) => {
-                            let actual_cap = engine.batch_pool_cap_tokens().unwrap_or(batch_cap);
-                            let actual_slots = engine.batch_pool_num_slots().unwrap_or(MAX_BATCH_SLOTS);
+                    match Self::ensure_pool_for_requested_slots(
+                        &mut engine,
+                        requested_batch_slots,
+                        batch_cap,
+                    ) {
+                        Ok(Some((actual_slots, actual_cap))) => {
                             if actual_cap != batch_cap {
                                 eprintln!(
                                     "batch_rt: cap_clamped_by_budget_runtime requested={} actual={} (budget selection in pool)",
@@ -681,7 +697,7 @@ impl EngineHandle {
                                 crate::metrics::RuntimeMetrics::global().record_cap_config(cap_cfg.requested, actual_cap, true);
                             }
                             batch_cap = actual_cap;
-                            batch_slots_effective = actual_slots.min(max_batch_slots());
+                            batch_slots_effective = actual_slots.min(requested_batch_slots);
                             batch_ready = true;
                             let kernel_variant = match (
                                 gpu::batch_slots::splitk_used_for_cap(batch_cap),
@@ -739,7 +755,7 @@ impl EngineHandle {
                                 actual_slots, batch_slots_effective, cap_cfg.requested, batch_cap, batch_cap != cap_cfg.requested, kernel_variant
                             );
                         }
-                        Ok(false) => {
+                        Ok(None) => {
                             eprintln!("batch_rt: engine does not support batch decode; falling back to queue");
                         }
                         Err(e) => {
@@ -1480,5 +1496,52 @@ mod context_cap_tests {
                 "agent {i} output must match its prompt"
             );
         }
+    }
+
+    #[test]
+    fn ensure_batch_pool_requests_effective_slots() {
+        struct RecordingEngine {
+            seen: std::sync::Arc<std::sync::Mutex<Option<(usize, usize)>>>,
+            pool_slots: Option<usize>,
+        }
+        impl model::engine_api::LmEngine for RecordingEngine {
+            fn reset(&mut self) {}
+            fn prefill(&mut self, _ids: &[u32]) -> anyhow::Result<Vec<f32>> {
+                Ok(vec![0.0; 8])
+            }
+            fn decode(&mut self, _id: u32) -> anyhow::Result<Vec<f32>> {
+                Ok(vec![0.0; 8])
+            }
+            fn vocab(&self) -> usize {
+                8
+            }
+            fn max_context(&self) -> usize {
+                64
+            }
+            fn ensure_batch_pool(
+                &mut self,
+                num_slots: usize,
+                cap_tokens: usize,
+            ) -> anyhow::Result<bool> {
+                *self.seen.lock().unwrap() = Some((num_slots, cap_tokens));
+                self.pool_slots = Some(num_slots);
+                Ok(true)
+            }
+            fn batch_pool_num_slots(&self) -> Option<usize> {
+                self.pool_slots
+            }
+            fn batch_pool_cap_tokens(&self) -> Option<usize> {
+                Some(65536)
+            }
+        }
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(None));
+        let mut slot = super::EngineSlot::Plain(Box::new(RecordingEngine {
+            seen: std::sync::Arc::clone(&seen),
+            pool_slots: None,
+        }));
+        let res = super::EngineHandle::ensure_pool_for_requested_slots(&mut slot, 4, 65536)
+            .expect("ensure_batch_pool ok");
+        assert_eq!(*seen.lock().unwrap(), Some((4, 65536)));
+        assert_eq!(res, Some((4, 65536)));
     }
 }
