@@ -262,6 +262,8 @@ def run_ab_ttft_side(args, label: str, extra_env: dict[str, str]) -> dict:
 def gate_ab_ttft(args, _tmp: Path) -> tuple[bool, dict]:
     print("LLMH_AGENT_GATE_SERVE preset=production fake=false", flush=True)
     base_env = load_base_env()
+    # Disable prefix cache on both sides so all 3 runs measure true cold TTFT.
+    base_env["LLMH_PREFIX_CACHE"] = "off"
     env_a = dict(base_env)
     env_a.update(M2B_FLAGS_OFF)
     env_b = dict(base_env)
@@ -283,9 +285,10 @@ def gate_telemetry(args, tmp: Path) -> tuple[bool, dict]:
         req0 = int(m0.get("requests_total", 0))
         adm0 = int(((m0.get("runtime") or {}).get("admission") or {}).get("admit_ok", 0))
 
-        # Send one blocking request to occupy the engine thread while two
-        # peers queue up behind it so they coalesce into a single 2-slot wave.
-        lead_prompt = " ".join(["alpha beta gamma delta"] * 80)
+        # Send a ~2048-token lead request and wait until the engine thread has
+        # dequeued it into run_job before spawning the two peers, so they
+        # deterministically coalesce into one 2-slot batch wave (admit_ok == 2).
+        lead_prompt = " ".join(["alpha beta gamma delta"] * 512)
         errors: list[str] = []
 
         def worker(prompt: str, max_tokens: int) -> None:
@@ -296,7 +299,18 @@ def gate_telemetry(args, tmp: Path) -> tuple[bool, dict]:
 
         t_lead = threading.Thread(target=worker, args=(lead_prompt, 24))
         t_lead.start()
-        time.sleep(0.05)
+        deadline = time.time() + 10.0
+        lead_started = False
+        while time.time() < deadline:
+            cur = fetch_metrics(args.host, args.port)
+            cur_req = int(cur.get("requests_total", 0))
+            cur_q = int((cur.get("runtime") or {}).get("queue_depth", 1))
+            if cur_req >= req0 + 1 and cur_q == 0:
+                lead_started = True
+                break
+            time.sleep(0.05)
+        if not lead_started:
+            errors.append("lead request did not dequeue into run_job within 10s")
         t_w1 = threading.Thread(target=worker, args=("Reply with one word: ok", 8))
         t_w2 = threading.Thread(target=worker, args=("Reply with one word: yes", 8))
         t_w1.start()
