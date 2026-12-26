@@ -20,6 +20,14 @@ use crate::prefix_cache::{
     prefill_with_cache, try_spec_prefix_cache_hit,
 };
 
+pub(crate) fn exceeds_session_limit(
+    active_slots: u64,
+    queued_before: u64,
+    session_limit: u64,
+) -> bool {
+    session_limit > 0 && active_slots.saturating_add(queued_before) >= session_limit
+}
+
 pub const SERVER_CONTEXT_LIMIT: usize = 2048;
 
 /// Teto do kernel de atenção atual (`LONG_CONTEXT`; a IDXb já existe em `k_index.rs`).
@@ -699,6 +707,11 @@ impl EngineHandle {
                             batch_cap = actual_cap;
                             batch_slots_effective = actual_slots.min(requested_batch_slots);
                             batch_ready = true;
+                            crate::metrics::RuntimeMetrics::global().set_slots(
+                                0,
+                                batch_slots_effective as u64,
+                                batch_slots_effective as u64,
+                            );
                             let kernel_variant = match (
                                 gpu::batch_slots::splitk_used_for_cap(batch_cap),
                                 gpu::batch_slots::splitk_gqa_enabled(),
@@ -917,19 +930,26 @@ impl EngineHandle {
         Sampler::new(request.sampler.clone(), &[])
             .map_err(|error| SubmitError::InvalidSampler(error.to_string()))?;
 
-        let permit = if self.max_queue == 0 {
+        let (permit, prev_q) = if self.max_queue == 0 {
             self.busy
                 .compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
                 .map_err(|_| SubmitError::Busy)?;
-            BusyPermit {
-                busy: Arc::clone(&self.busy),
-            }
+            (
+                BusyPermit {
+                    busy: Arc::clone(&self.busy),
+                },
+                0usize,
+            )
         } else {
-            let q = self.queued.fetch_add(1, Ordering::AcqRel) + 1;
+            let prev_q = self.queued.fetch_add(1, Ordering::AcqRel);
+            let q = prev_q + 1;
             crate::metrics::RuntimeMetrics::global().set_queue_depth(q as u64);
-            BusyPermit {
-                busy: Arc::clone(&self.busy),
-            }
+            (
+                BusyPermit {
+                    busy: Arc::clone(&self.busy),
+                },
+                prev_q,
+            )
         };
         let (event_sender, event_receiver) = tokio_mpsc::channel(16);
         let job = EngineJob {
@@ -939,7 +959,20 @@ impl EngineHandle {
             _busy: permit,
         };
         match self.sender.try_send(job) {
-            Ok(()) => Ok(event_receiver),
+            Ok(()) => {
+                if self.max_queue > 0 {
+                    let m = crate::metrics::RuntimeMetrics::global();
+                    let limit = if m.max_batch_slots() > 0 {
+                        m.max_batch_slots()
+                    } else {
+                        max_batch_slots() as u64
+                    };
+                    if exceeds_session_limit(m.active_slots(), prev_q as u64, limit) {
+                        m.record_queued();
+                    }
+                }
+                Ok(event_receiver)
+            }
             Err(mpsc::TrySendError::Full(job)) => {
                 if self.max_queue > 0 {
                     let q = self.queued.fetch_sub(1, Ordering::AcqRel).saturating_sub(1);
@@ -1543,5 +1576,60 @@ mod context_cap_tests {
             .expect("ensure_batch_pool ok");
         assert_eq!(*seen.lock().unwrap(), Some((4, 65536)));
         assert_eq!(res, Some((4, 65536)));
+    }
+
+    #[tokio::test]
+    async fn session_limit_queues_new_sessions() {
+        use super::exceeds_session_limit;
+        assert!(!exceeds_session_limit(0, 3, 4));
+        assert!(exceeds_session_limit(0, 4, 4));
+        assert!(exceeds_session_limit(4, 0, 4));
+        assert!(exceeds_session_limit(3, 1, 4));
+        assert!(!exceeds_session_limit(4, 4, 0));
+
+        let m = crate::metrics::RuntimeMetrics::default();
+        assert_eq!(m.snapshot().admission.queued_total, 0);
+        m.record_queued();
+        assert_eq!(m.snapshot().admission.queued_total, 1);
+
+        let limit = 4usize;
+        let handle = super::EngineHandle::start_slot_with_queue(
+            super::EngineSlot::Plain(Box::new(EchoEngine)),
+            limit + 4,
+        )
+        .expect("start queued engine");
+        let codec: std::sync::Arc<dyn crate::ChatCodec> = std::sync::Arc::new(EchoCodec);
+        let mut rxs = Vec::new();
+        for i in 0..(limit as u32 + 1) {
+            let req = super::GenerationRequest {
+                prompt_ids: vec![i + 1],
+                max_tokens: 2,
+                sampler: model::sampler::SamplerConfig {
+                    temperature: 0.0,
+                    ..model::sampler::SamplerConfig::default()
+                },
+                stop_token_ids: std::collections::BTreeSet::new(),
+                codec: std::sync::Arc::clone(&codec),
+                vision: None,
+                prefix_checkpoint_len: None,
+                history_checkpoint_len: None,
+                logprobs: false,
+                top_logprobs: 0,
+            };
+            let rx = handle
+                .try_generate(req)
+                .expect("request beyond session limit must queue instead of failing");
+            rxs.push((i, rx));
+        }
+        for (i, mut rx) in rxs {
+            let mut got = None;
+            while let Some(ev) = rx.recv().await {
+                if let super::EngineEvent::Finished(out) = ev {
+                    got = Some(out.generated_ids);
+                }
+            }
+            let expected = (i + 1) % 7;
+            assert_eq!(got, Some(vec![expected, expected]));
+        }
     }
 }

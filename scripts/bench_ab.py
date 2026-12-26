@@ -48,9 +48,15 @@ BASE_ENV = {
     "LLMH_PREFIX_CACHE_MAX_MB": "6144",
     "LLMH_MAX_QUEUE": "32",
     "LLMH_BATCH_DECODE": "1",
+    "LLMH_BATCH_CAP": "65536",
+    "LLMH_MAX_BATCH_SLOTS": "4",
     "LLMH_PREFILL_PATH": "batched",
     "LLMH_VERIFY_GDN_FUSE": "1",
     "LLMH_BATCH_PREFILL_CHUNK": "256",
+    "LLMH_PREFILL_ADAPTIVE_CHUNK": "1",
+    "LLMH_KV_ONDEMAND": "1",
+    "LLMH_TRUNK_KV_FOLLOWS_BATCH": "1",
+    "LLMH_PREFIX_PAGES": "1",
 }
 
 # name -> (bench_coding_agent args, scenario env on top of BASE_ENV)
@@ -147,6 +153,7 @@ COMMON_METRICS = [
     ("metrics.peak.runtime.cache.evictions_by_slots", True),
     ("metrics.final_admission.preempted_total", True),
     ("metrics.final_admission.reject_swap", True),
+    ("metrics.final_admission.queued_total", False),
 ]
 
 ENV_TOKEN = re.compile(r"^(LLMH_[A-Z0-9_]+)=([A-Za-z0-9_.,:/+-]*)$")

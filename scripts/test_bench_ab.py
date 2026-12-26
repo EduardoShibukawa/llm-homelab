@@ -338,5 +338,34 @@ class ServeLogExcerpt(unittest.TestCase):
         self.assertEqual(kept[-1], "batch_rt: wave_done steps=199")
 
 
+class ProductionPreset(unittest.TestCase):
+    """Ensure bench_ab.BASE_ENV and scripts/serve.ts stay in sync on promoted M2b flags."""
+
+    def test_base_preset_has_promoted_flags(self):
+        import re
+
+        expected = {
+            "LLMH_BATCH_PREFILL_CHUNK": "256",
+            "LLMH_PREFILL_ADAPTIVE_CHUNK": "1",
+            "LLMH_KV_ONDEMAND": "1",
+            "LLMH_TRUNK_KV_FOLLOWS_BATCH": "1",
+            "LLMH_PREFIX_PAGES": "1",
+            "LLMH_BATCH_CAP": "65536",
+            "LLMH_MAX_BATCH_SLOTS": "4",
+        }
+        spec = importlib.util.spec_from_file_location("bench_ab_preset", BENCH_AB)
+        bench_ab = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(bench_ab)
+        for key, value in expected.items():
+            self.assertEqual(bench_ab.BASE_ENV.get(key), value, f"bench_ab.BASE_ENV[{key}]")
+
+        serve_ts = (ROOT / "scripts" / "serve.ts").read_text(encoding="utf-8")
+        m = re.search(r"const LLMH_DEFAULTS: Record<string, string> = \{(.*?)\};", serve_ts, re.S)
+        self.assertIsNotNone(m, "LLMH_DEFAULTS block missing from scripts/serve.ts")
+        defaults = dict(re.findall(r'([A-Z0-9_]+):\s*"([^"]*)"', m.group(1)))
+        for key, value in expected.items():
+            self.assertEqual(defaults.get(key), value, f"scripts/serve.ts LLMH_DEFAULTS[{key}]")
+
+
 if __name__ == "__main__":
     unittest.main()
