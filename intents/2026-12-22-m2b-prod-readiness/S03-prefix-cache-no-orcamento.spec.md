@@ -5,7 +5,7 @@ intent: LH-I001
 milestone: M2b
 title: "Prefix cache inside the KV budget, sharing pages instead of copying them"
 state: approved        # draft | questions | judging | aligned | approved | running | blocked | done | dropped
-exec: duet
+exec: antigravity
 priority: 1
 depends_on: [LH-I001-S02]
 needs_mac: true
@@ -27,7 +27,7 @@ judge:
   findings: https://github.com/EduardoShibukawa/llm-homelab/pull/61#issuecomment-8051477255
 owner_only: true   # its gates and benches run on the owner's Mac GPU runner
 pr: null
-updated: 2026-12-24
+updated: 2026-12-26
 ---
 
 # LH-I001-S03 — Prefix cache inside the KV budget, sharing pages instead of copying them

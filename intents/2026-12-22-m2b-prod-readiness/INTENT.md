@@ -10,7 +10,7 @@ milestones:
   - id: M2b
     title: "pronto para prod"
     specs: [LH-I001-S01, LH-I001-S05, LH-I001-S02, LH-I001-S03, LH-I001-S04]
-updated: 2026-12-22
+updated: 2026-12-26
 ---
 
 # LH-I001 — M2b: sessões reais do pi prontas para prod
@@ -49,6 +49,10 @@ O owner, usando o pi com a LLM local (`serve` do llm-homelab) no dia a dia.
   workspace de prefill e os ~20 GB de pesos. O preempt responde 429 tarde, depois do swap
   subir. O turno 8 vazio pode ser um erro no meio do stream que o bench ignora. O runner do
   Mac ficou com 72% de swap depois do último job.
+
+### Work merged outside the Duet track (main 75d99c4, 2026-12-25/26)
+
+A 10-iteration `llmh` perf-loop was completed and merged onto `main` ([report](../../docs/benchmarks/2026-12-25-llmh-perf-loop.md)): `LLMH_BATCH_MTP` and `LLMH_BATCH_DRAIN_SPEC` promoted default-on, multi-turn history cache, dynamic `SpecCkptTape`, AMX `rows=4..8` optimizations, `splitk_r2` up to 65k, and opt-in `LLMH_BATCH_COALESCE_MS`. Measured gains: 4-agent parallel wave `497.0 -> 318.5 s` (`-35.9%`, `-28.9%` vs `mtplx 3.1.0`), `spec_engine_batch_mtp_parity_e2e` `110.4 -> 192.5 agg tok/s`, coding-agent 8k warm TTFT `1.39-1.56 s` (`91.5-94.2%` hit), and quality `5/5`. The 5 earlier `batch8x8k` S05 sweep runs on `a71c5bf` predate these changes and must be re-baselined on current `main`.
 
 ## Targets and the real session scenario (from S01; targets confirmed by the owner, 2026-12-22)
 
@@ -129,7 +133,7 @@ In short:
 | SPEC | Título | Estado | Depende de |
 |---|---|---|---|
 | [LH-I001-S01](S01-medir-antes.spec.md) | Medir antes de mexer (bench no runner, erros e picos, baseline, metas, sessão real) | done ([#14](https://github.com/EduardoShibukawa/llm-homelab/pull/14), [#19](https://github.com/EduardoShibukawa/llm-homelab/pull/19), [#20](https://github.com/EduardoShibukawa/llm-homelab/pull/20): baseline report, targets confirmed by the owner) | — |
-| [LH-I001-S05](S05-concurrent-prefill.spec.md) | Prefill throughput when several sessions start at once (added from the S01 numbers) | approved (judge: ready, 20 of 20; approved by its hash under the owner's delegation, 2026-12-23); runs first (owner, 2026-12-22) | S01 |
-| [LH-I001-S02](S02-kv-sob-demanda.spec.md) | One KV budget: on-demand paged KV and a preempt that requeues | approved (judge: ready, 20 of 20; approved by its hash under the owner's delegation, 2026-12-23) | S01 |
+| [LH-I001-S05](S05-concurrent-prefill.spec.md) | Prefill throughput when several sessions start at once (added from the S01 numbers) | running (slice 1 integrated on main from PR #67; slices 2-5 pending: re-baseline sweep on current main, prefill metrics, adaptive chunk, final A/B) | S01 |
+| [LH-I001-S02](S02-kv-sob-demanda.spec.md) | One KV budget: on-demand paged KV and a preempt that requeues | running (slices 2, 4, 5 merged in #62, #63, #65; slices 1, 3, 6-12 remaining) | S01 |
 | [LH-I001-S03](S03-prefix-cache-no-orcamento.spec.md) | Prefix cache inside the KV budget, sharing pages instead of copying them | approved (judge: ready, 20 of 20; approved by its hash under the owner's delegation, 2026-12-23) | S02 |
 | [LH-I001-S04](S04-ab-final-e-gates.spec.md) | Real pi sessions: final A/B, the AGENTS.md gates and the decision | approved (judge: ready with caveats, 18 of 20: SC5 failure limits and rollback per risk, SC8 slice 1 size; approved by its hash under the owner's delegation, 2026-12-23) | S02, S03, S05 |

@@ -5,7 +5,7 @@ intent: LH-I001
 milestone: M2b
 title: "Real pi sessions: final A/B, the AGENTS.md gates and the decision"
 state: approved        # draft | questions | judging | aligned | approved | running | blocked | done | dropped
-exec: duet
+exec: antigravity
 priority: 1
 depends_on: [LH-I001-S02, LH-I001-S03, LH-I001-S05]
 needs_mac: true
@@ -27,7 +27,7 @@ judge:
   findings: https://github.com/EduardoShibukawa/llm-homelab/pull/61#issuecomment-8051477255
 owner_only: true   # adds a runner workflow and changes the production preset; runs on the owner's Mac
 pr: null
-updated: 2026-12-24
+updated: 2026-12-26
 ---
 
 # LH-I001-S04 — Real pi sessions: final A/B, the AGENTS.md gates and the decision
