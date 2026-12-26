@@ -52,6 +52,7 @@ Captures immutable architectural decisions, rationale, rejected options, and con
 | [ADRs/004-metal-backend.md](ADRs/004-metal-backend.md) | Accepted | Direct Metal backend in Rust with a realigned, no-copy pack |
 | [ADRs/005-mtp-speculative.md](ADRs/005-mtp-speculative.md) | Accepted | MTP speculative decoding with verify and rollback |
 | [ADRs/006-engine-layered-runtime.md](ADRs/006-engine-layered-runtime.md) | Proposed | Engine as a layered inference runtime |
+| [ADRs/007-cuda-engine-boundary.md](ADRs/007-cuda-engine-boundary.md) | Proposed | Where the CUDA engine plugs in (LH-I002) |
 
 ---
 

@@ -1,0 +1,57 @@
+Summarize the document below for an engineer who has not read it, in five short paragraphs.
+
+---
+id: BENCH-2026-12-22-QWEN4-T4-REFS
+title: "Qwen4-35B-A3B on a free Colab T4: reference engines, published numbers and research"
+type: benchmark
+status: draft
+layer: "8. Benchmarks & Empirical Performance"
+updated: 2026-12-22
+---
+
+# Qwen4-35B-A3B on a free Colab T4: references and research
+
+Input for [LH-I002](../../intents/2026-12-22-qwen4-colab-t4/INTENT.md). Every number below
+is copied from the source linked next to it, read on 2026-12-22. Nothing here was measured
+by us; the first measurement on our own free T4 is [LH-I002-S01](../../intents/2026-12-22-qwen4-colab-t4/S01-measure-and-set-the-bar.spec.md).
+Lines marked **estimate** are our arithmetic, not a source.
+
+## 1. The box
+
+| Item | Value | Source |
+|---|---|---|
+| GPU | Tesla T4 (Turing, `sm_75`), 16 GB GDDR6, 320+ GB/s, 65 TFLOPS FP16 (tensor), 130 TOPS INT8, 260 TOPS INT4, 8.1 TFLOPS FP32, PCIe Gen3 x16, 70 W | [NVIDIA T4 page](https://www.nvidia.com/en-gb/data-center/tesla-t4) |
+| Usable VRAM | ~15 GB (ECC), no native bf16 | [CUDA spec §2.1](../specs/2026-12-22-cuda-backend-colab-validation-spec.md) |
+| Host RAM | "standard system memory profile" on the free tier; no number published. The CUDA spec cites ~12 GB. | [Colab FAQ](https://research.google.com/colaboratory/faq.html) |
+| Disk | Not published | [Colab FAQ](https://research.google.com/colaboratory/faq.html) |
+| Session | at most 12 h, idle timeout, limits not published and variable | [Colab FAQ](https://research.google.com/colaboratory/faq.html) |
+
+Consequence: RAM, disk, PCIe and download throughput are unknown on our account. S01
+measures them before any design choice depends on them.
+
+## 2. The model
+
+From the [Hugging Face release post](https://raw.githubusercontent.com/huggingface/blog/main/qwen4.md):
+~35B main parameters, ~3.8B active per token, plus ~20.5B parameters in the per-layer n-gram
+embedding (PLE / "engram"); 40 layers in a 4-layer pattern (3 Gated DeltaNet, 1 Qwen Sparse
+Attention); 256 routed experts, top-8 plus one shared expert; hidden size 2048 with four
+residual streams; 1M context; MTP drafter; Apache-2.0; BF16 and FP8 checkpoints released.
+
+From our own Mac measurements ([2026-12-20 report](2026-12-20-qwen4-hf-p0-p2.md) §5): with the
+q4/g64 pack, a decode step reads ~3.05 GB of dense trunk plus ~0.58 GB of routed experts
+(top-8 × 40 layers), ~1.8 GB of experts at verify width 4; the monolithic pack is 21.6 GB and
+the PLE sidecar 12.8 GB (CPU mmap, 0.1–0.2 ms per step).
+
+From the [Unsloth GGUF page](https://unsloth.ai/docs/models/qwen4-35b-a3b): the engram alone is
+41.0 GB in BF16, 21.8 GB in Q8_0, 15.4 GB in Q5_1, 11.5 GB in IQ4_NL; whole downloads with an
+IQ4_NL engram go from 21.3 GB (UD-IQ1_S) through 23.4 (UD-IQ2_XXS), 26.6 (UD-IQ2_M),
+28.7 (UD-IQ3_XXS) to 35.2 GB (UD-Q4_K_M). So the main weights (without the engram) are about
+12 GB at ~2 bits and about 24 GB at ~4 bits (**estimate**: download minus 11.5 GB).
+
+## 3. Reference engines and their published numbers
+
+### 3.1 On a T4
+
+| Engine, setup | Prefill | Decode | Source |
+|---|---|---|---|
+| llama.cpp, Qwen4-35B-A3B UD-IQ3_XXS, T4 **High-RAM (~51 GB RAM)**, `cpu-moe` + 8.7 GB GPU expert cache, engram on CPU (mmap, lazy), MTP draft 2, q8_0 KV, FA on, 128K ctx | 273 tok/s (short turn); 190–275 (72–77K ctx) | 41.96 tok/s (1024-token synthetic, solo); 41.5–43.8 (~3K ctx); 29.2–33.5 (72–77K ctx); VRAM 14.2/15.0 GiB | [FakhriF/qwen4-35b-colab-t4-optimized](https://github.com/FakhriF/qwen4-35b-colab-t4-optimized) |

@@ -4,7 +4,7 @@ title: "Qwen4-35B-A3B on a free Colab T4: reference engines, published numbers a
 type: benchmark
 status: draft
 layer: "8. Benchmarks & Empirical Performance"
-updated: 2026-12-22
+updated: 2026-12-24
 ---
 
 # Qwen4-35B-A3B on a free Colab T4: references and research
@@ -109,6 +109,37 @@ published recipes), and FlashAttention-2 does not support Turing: "Ampere, Ada, 
 GPUs", with a separate `flash-attention-turing` project for a core subset
 ([flash-attention README](https://github.com/dao-ailab/flash-attention)). On the free T4,
 llama.cpp is the engine to beat.
+
+### 3.5 LocalMaxxer (added 2026-12-24, owner's pointer)
+
+[LocalMaxxer](https://github.com/LocalMaxxer/LocalMaxxer) (MIT) is a desktop app for
+Qwen4-35B-A3B (chat, agent tools, image and video generation) on its own engine, written from
+scratch in Rust and Vulkan, with an Electron interface. Read on 2026-12-24 from its README; no
+code of it was run.
+
+| Item | What the README says |
+|---|---|
+| GPUs | Vulkan only ("doesn't need CUDA or ROCm"); built and benchmarked on AMD Radeon, NVIDIA through the same Vulkan path; Windows and Linux installers; no Apple Silicon yet (CPU kernels are AVX2) |
+| Minimum | 4 GB GPU and 8 GB RAM; ideal 8 GB GPU and 32 GB RAM |
+| Weights | its own builds at 2, 4, 5 and 8 bits (Compact 2-bit 23.4 GB, Standard 4-bit 32.9 GB) |
+| Techniques | hot experts kept in VRAM with a cache re-ranked per chat, cold experts computed on the CPU in parallel with the GPU, PCIe streaming for long prompts, a separate DFlash2 drafter (790 MB) for speculative decoding ("Turbo") |
+| Numbers | RTX 3050 8 GB (224 GB/s): 70 tok/s chat, 50 agent, 240 tok/s prefill; the FAQ says Compact 2-bit at 40 tok/s on an 8 GB GPU |
+
+All numbers are self-reported, without prompt length, context, driver or settings, and the
+README's tables do not say which rows were measured. The project is small (14 commits).
+
+What it means for LH-I002:
+
+- **A possible third bar.** If its 70 tok/s on a 224 GB/s card holds, the T4 (238 GB/s
+  measured) would decode above llama.cpp's 39–43 tok/s, so it could raise the bar R1 and R2
+  set. It is not in S01's scope; measuring it on the free T4 needs a Vulkan driver in the Colab
+  runtime and a way to run its engine without the desktop interface, neither shown in the
+  README.
+- **The same levers as Strata and llama.cpp's expert cache:** hot experts on the GPU, misses on
+  the host. Two independent engines now point at the GPU expert cache (F2/F3 in the
+  [baseline](2026-12-23-colab-t4-baseline.md)) as the way past the CPU-bound offload.
+- **DFlash2 drafter:** Strata's help also lists `--draft dflash2`; a second engine using it
+  makes it a candidate next to MTP for LH-I002-S07.
 
 ### 3.4 How llama.cpp gets its T4 number
 

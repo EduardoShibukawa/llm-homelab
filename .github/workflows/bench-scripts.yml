@@ -14,6 +14,10 @@ on:
       - "scripts/ab_gate.py"
       - "scripts/test_ab_gate.py"
       - ".github/scripts/machine_state.sh"
+      - "scripts/colab/**"
+      - "scripts/byte_budget.py"
+      - "scripts/test_byte_budget.py"
+      - "scripts/testdata/**"
       - ".github/workflows/**"
       - ".github/models.yaml"
   workflow_dispatch:
@@ -34,7 +38,9 @@ jobs:
         with:
           python-version: "3.13"
       - name: unittest
-        run: python3 -m unittest -v scripts/test_bench_ab.py scripts/test_bench_report.py scripts/test_ab_gate.py
+        run: python3 -m unittest -v scripts/test_bench_ab.py scripts/test_bench_report.py scripts/test_ab_gate.py scripts/test_byte_budget.py
+      - name: unittest (Colab measurement jobs, LH-I002)
+        run: python3 -m unittest discover -v -s scripts/colab -p 'test_*.py'
 
   model-config:
     name: model config check (agent-harness AH-I007-S01)

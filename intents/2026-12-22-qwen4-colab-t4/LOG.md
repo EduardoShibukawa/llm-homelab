@@ -13,4 +13,133 @@ benchmark JSON stays out of git.
 - Decision: promote | keep behind the flag | discard; what comes next.
 ```
 
-No entries yet: S01 is approved and waits for the executor.
+## 2026-12-22 — LH-I002-S01 — probe, session 1 of 2
+- Intent: measure the free T4 box before any fit or speed choice (SPEC scope items 2 and 3).
+- Change: none (measurement only), `scripts/colab/probe.py` at `ac04809`.
+- Run: [cuda (Colab T4) probe (lh-i002-s01-probe1)](https://github.com/EduardoShibukawa/llm-homelab/actions/runs/51125323933), started 17:38Z; Tesla T4, cc 7.5, driver 580.82.07, CUDA 13.0.
+- Result: VRAM 15,360 MiB (14,913 free); host RAM 12,975 MiB (11,904 available); 2 vCPUs (Xeon 2.00 GHz); 252.9 GB free disk. Device copy 237.7 GB/s; H2D 12.3 GB/s pinned, 6.3 pageable; D2H 13.1 pinned, 4.2 pageable; FP16 GEMM 4096³ 47.9 TFLOPS. Disk (O_DIRECT, 2 GB file): 4,019 MB/s sequential, 55,823 IOPS at 4 KiB QD1. Official checkpoint `Qwen/Qwen4-35B-A3B`: 33 safetensors shards, 113.6 GB (BF16). One 1.78 GB shard downloaded at 88.0 MB/s; `hf2pack` build 173 s, conversion 8.9 s (199.5 MB/s) to 0.80 GB.
+- Why: the 113.6 GB BF16 download dominates the weight time: about 22 min of download plus 10 min of conversion per session at these rates, if shards are converted one at a time (disk is not the limit). Host RAM leaves ~11.6 GB for pinned expert copies (F2).
+- Decision: all fields non-null (G1 half met). Probe 2 at another time of day; the per-session weight time and the F1/F2/F3 table go to the results doc (task 8).
+
+## 2026-12-23 — LH-I002-S01 — probe, session 2 of 2
+- Intent: second session at another time of day (G1); fetch the official `config.json` for the fit report.
+- Change: none (measurement only), `probe.py` at `0b3f818`.
+- Run: [cuda (Colab T4) probe (lh-i002-s01-probe2)](https://github.com/EduardoShibukawa/llm-homelab/actions/runs/51271283821), started 06:59Z; Tesla T4, cc 7.5, driver 580.82.07, CUDA 13.0.
+- Result: same box as session 1 (VRAM 15,360 MiB, 14,913 free; RAM 12,975 MiB, 11,906 available; 2 vCPUs; 252.9 GB disk). Device copy 238.8 GB/s; H2D 12.3 pinned, 6.6 pageable; D2H 13.1 pinned, 4.0 pageable; FP16 GEMM 46.9 TFLOPS; disk 4,608 MB/s sequential, 56,907 IOPS. Shard download 154.9 MB/s (session 1: 88.0); `hf2pack` 221.5 MB/s (199.5).
+- Why: the GPU, PCIe and disk numbers repeat within 2% between sessions; download speed moves 1.8x, so the per-session weight time has a range, not a point.
+- Decision: G1 met (all fields non-null in both sessions). Fit report (task 7) runs on the official config from this session.
+
+## 2026-12-23 — LH-I002-S01 — R2 llama.cpp, run 1
+- Intent: measure llama.cpp, the engine to beat on the free T4, with the two GGUF candidates of the SPEC.
+- Change: none (reference), `ref_llamacpp.py` at `38feac9`; llama.cpp `v1.2.0` built for `sm_75` in the session (build 4,675 s on 2 vCPUs).
+- Run: [cuda (Colab T4) ref-llamacpp (lh-i002-s01-llamacpp1)](https://github.com/EduardoShibukawa/llm-homelab/actions/runs/51273076537), 1 h 51 min in one session.
+- Result (median of 3; MTP = 256 greedy tokens, draft 2):
+
+  | Candidate | `--n-cpu-moe` | pp512 | pp4096 | tg128 | MTP code-edit | MTP prose | PPL (16×512) | VRAM peak | RAM peak |
+  |---|---|---|---|---|---|---|---|---|---|
+  | UD-IQ2_M | 8 | 108.0 | 130.5 | 13.7 | 13.9 | 15.0 | 7.515 ± 0.300 | 12,721 MiB | 2,713 MiB |
+  | UD-IQ3_XXS | 13 | 76.0 | 122.0 | 8.0 | 9.0 | 8.2 | 7.522 ± 0.304 | 12,873 MiB | 2,693 MiB |
+
+  MTP acceptance: 67% (code edit) and 75% (prose) for IQ2_M; WikiText-2 zip sha256 `ef7edb56…5a11`.
+- Why: decode is CPU-bound by the MoE layers left on the host (2 vCPUs), so fewer CPU layers wins: IQ2_M keeps 32 of 40 layers on the GPU and is 1.7x faster than IQ3_XXS at the same perplexity. Three issues make this run not yet the bar: 2.3–2.5 GB of VRAM stayed unused (the fit budget was 12.5 GB); the first repetition is slower while the CPU experts enter the page cache (spread 12–14% on tg128 and MTP code edit, above G2's 5%); the 512-token decode prompts were not cut to 512 tokens (1,038 and 1,370 tokens).
+- Decision: R2 candidate is UD-IQ2_M. Run 2 pins `v1.2.0`, fills the VRAM (budget from the free VRAM, out-of-memory steps of 2 layers), adds one discarded warm-up request per prompt, cuts the decode prompts to 512 tokens with the server's tokenizer, and also tries the GPU expert cache (`--cpu-moe --moe-cache-mib`) the published T4 run used.
+
+## 2026-12-23 — LH-I002-S01 — R1 Strata, discover
+- Intent: learn how to start Strata without guessing flags; its docs show only a server and an interactive launcher.
+- Change: none (reference), `ref_strata.py` at `822d446` in discover mode (no weights downloaded).
+- Run: [cuda (Colab T4) ref-strata (lh-i002-s01-strata-discover)](https://github.com/EduardoShibukawa/llm-homelab/actions/runs/51321831556); Strata `v0.2.40` built for `sm_75` in 2,279 s.
+- Result: the build works on the free T4. The engine's help shows a one-shot command, `strata generate --pack DIR --tokens-file PATH --ple-gguf PATH --max-new N --greedy`, with direct (unbuffered) reads of the PLE table by default and `--kv fp16|int8|q4_0`.
+- Why: a one-shot command means no server inside the runtime, and timing whole runs with differences cancels the model load.
+- Decision: the measure run uses `generate`, cuts the fixed prompts to exact token counts with the official tokenizer, and smoke-tests how `--pack` takes the `.strata` file and whether `--mtp` starts before timing.
+
+## 2026-12-23 — LH-I002-S01 — R1 Strata, measure attempt 1
+- Intent: measure the Compact pack through `strata generate`.
+- Change: none (reference), `ref_strata.py` at `2a470d9`.
+- Run: [cuda (Colab T4) ref-strata (lh-i002-s01-strata1)](https://github.com/EduardoShibukawa/llm-homelab/actions/runs/51329724696); build 2,244 s, then a stop on HTTP 404.
+- Result: no numbers. The 404 was the tokenizer: `tokenizer.json` is not at the root of the checkpoint repo. The full `generate --help` is now known: `--pack DIR` takes a pack directory and `--mtp DIR` a draft directory; the Hugging Face repo ships single `.strata` files.
+- Why: the job fetched the tokenizer after the weights and assumed a root `tokenizer.json`; and nothing yet says whether a `.strata` file is an archive to extract or a file the engine opens.
+- Decision: attempt 2 (next day's Colab budget) loads the tokenizer through transformers before any download, records the `.strata` file's format and the lines of Strata's own tools that handle it, extracts it if it is an archive, passes `--mtp DIR`, and keeps every partial finding in the result if a step fails.
+
+## 2026-12-24 — LH-I002-S01 — R2 llama.cpp, run 2
+- Intent: the fair bar: fill the VRAM, drop the cold repetition, cut the decode prompts to 512 tokens, and try the GPU expert cache of the published T4 run.
+- Change: `ref_llamacpp.py` at `7157e53` logic (run from `3f591c5`); llama.cpp `v1.2.0`, UD-IQ2_M only.
+- Run: [cuda (Colab T4) ref-llamacpp (lh-i002-s01-llamacpp2)](https://github.com/EduardoShibukawa/llm-homelab/actions/runs/51641247795), 1 h 37 min (build 4,715 s).
+- Result: `--n-cpu-moe 2` (VRAM budget 14.64 GB), peak VRAM 14,893 MiB, host RAM 2,733 MiB. pp512 132.0, pp4096 143.5, tg128 28.4 tok/s (median of 3). MTP decode, 512-token prompts: 36.9 (code edit), 37.9 (prose). With the GPU expert cache (`--cpu-moe --moe-cache-mib 13128`): 38.9 (code edit), 42.8 (prose). PPL 7.515 ± 0.300 (same as run 1). MTP acceptance 81% (code edit), 74% (prose).
+- Why: 6 fewer MoE layers on the CPU doubled decode (13.7 to 28.4 tok/s): on 2 vCPUs every CPU layer costs. The expert cache matches the published High-RAM number (~42 tok/s) on the free box, because the cache holds the hot experts and the host only serves misses. Spreads stay above 5% on decode (13% tg128, 19–22% MTP code edit): single fast or slow repetitions, not a trend; the free runtime shares its host.
+- Decision: R2 = llama.cpp `v1.2.0`, UD-IQ2_M with the GPU expert cache: **38.9 / 42.8 tok/s MTP decode, 28.4 tok/s without MTP, 132 / 144 tok/s prefill, PPL 7.515**. G2 asks for a fourth repetition when the spread passes 5%: run 3 repeats the same setup with 4 repetitions, after the Strata run (one Colab job at a time).
+
+## 2026-12-24 — LH-I002-S01 — R1 Strata, measure attempt 2
+- Intent: measure the Compact pack with the tokenizer fix of attempt 1.
+- Change: `ref_strata.py` at `3f591c5` (run from `fb90a91`).
+- Run: [cuda (Colab T4) ref-strata (lh-i002-s01-strata2)](https://github.com/EduardoShibukawa/llm-homelab/actions/runs/51656147453); build 2,190 s.
+- Result: no numbers. The tokenizer loaded through the fallback (`transformers` refuses the checkpoint without running its remote code, which the job does not allow). 105 s into the 11.5 GB pack download, the Colab CLI stopped: "no message from the kernel for 30s", its default silence limit, so the job's result never came back.
+- Why: the job prints a heartbeat every 15 s, so the kernel itself went quiet for 30 s while the download saturated the 2 vCPUs and the disk; the CLI's limit, not the job, ended the run.
+- Decision: `run.sh` passes `--timeout 600` to `colab exec` for measurement jobs (`LLMH_COLAB_SILENCE_S`), and attempt 3 runs the same job.
+
+## 2026-12-24 — LH-I002-S01 — R1 Strata, measure attempt 3
+- Intent: measure the Compact pack with the 600 s silence limit.
+- Change: `run.sh` at `9911f44`.
+- Run: [cuda (Colab T4) ref-strata (lh-i002-s01-strata3)](https://github.com/EduardoShibukawa/llm-homelab/actions/runs/51662153923); build 2,213 s, downloads 295 s.
+- Result: no numbers, but the downloads now finish. The `.strata` file is not an archive (magic `STRATA\0`, a single-file format). Every run stopped on `unknown argument: generate`: the help's `strata generate` line names the program, not a subcommand. Strata's own setup says Qwen4's `.strata` v1.2 packs run on a model-shape engine program (the line was cut before the program's name).
+- Why: the job called `strata generate ...` and built only the `strata` target.
+- Decision: attempt 4 drops the `generate` word, builds every CMake target whose name mentions qwen4 and tries that engine first, records the setup lines that name Qwen4 with an engine or its arguments, and gets 210 minutes.
+
+## 2026-12-24 — LH-I002-S01 — R1 Strata, measure attempt 4
+- Intent: run the pack without the `generate` word, on a Qwen4 engine target if the build has one.
+- Change: `ref_strata.py` at `fb934f9`.
+- Run: [cuda (Colab T4) ref-strata (lh-i002-s01-strata4)](https://github.com/EduardoShibukawa/llm-homelab/actions/runs/51668460356); stopped after the main build.
+- Result: no numbers. The build has no Qwen4 engine target; the job read `qwen4` out of an object-file path in CMake's target list and asked to build it.
+- Why: a loose target filter (our bug). The day's four Colab sessions are used.
+- Decision: the target filter keeps only real target names; attempt 5 starts with an `inspect` run that clones Strata without building (a couple of minutes) and prints the setup functions that build a Qwen4 engine command, so the measure run uses Strata's own arguments instead of guesses.
+
+## 2026-12-24 — LH-I002 — reference added: LocalMaxxer
+- Intent: the owner sent LocalMaxxer as one more reference.
+- Change: research doc §3.5 (no code run, README read).
+- Result: Rust + Vulkan engine for Qwen4-35B-A3B; self-reported 70 tok/s decode and 240 tok/s prefill on an RTX 3050 8 GB (224 GB/s); hot-expert GPU cache, cold experts on the CPU, DFlash2 drafter.
+- Why: if its number holds, it beats R2 on similar bandwidth, so it is a candidate bar; its levers match F2/F3.
+- Decision: recorded as a reference; measuring it on the T4 is outside S01's scope and waits for the owner.
+
+## 2026-12-25 — LH-I002-S01 — R1 Strata, inspect 1
+- Intent: read from Strata's own code how it starts a Qwen4 `.strata` pack, before spending another build.
+- Change: `ref_strata.py` inspect mode (clone `v0.2.40`, no build).
+- Run: [cuda (Colab T4) ref-strata (lh-i002-s01-strata-inspect)](https://github.com/EduardoShibukawa/llm-homelab/actions/runs/51698735275), 7 s in the runtime.
+- Result: the dumped setup functions are the server's (chat template, KQP switches, memory flags), not the engine's command; they point to `strata_control/qwen4_family.py` (`engine_args`, `ENGINE_FILE_FLAGS`) and to a program named `strata-q4-lite`.
+- Why: inspect 1 searched function heads for "qwen4" plus an argument word; the command table lives in another module.
+- Decision: inspect 2 dumps the argument blocks of `qwen4_family.py`, the CMake executables and the launch docs.
+
+## 2026-12-25 — LH-I002-S01 — R1 Strata, inspect 2
+- Intent: the engine program and flags Strata writes for a Qwen4 `.strata` tier.
+- Change: `ref_strata.py` at `8a1aba8` (`engine_arg_code`).
+- Run: [cuda (Colab T4) ref-strata (lh-i002-s01-strata-inspect2)](https://github.com/EduardoShibukawa/llm-homelab/actions/runs/51699043126).
+- Result: since 0.2.32 (owner of Strata: "one engine") every `.strata` tier on CUDA runs on the main `strata` program, not `strata-q4-lite`, as `strata --pack <pack> --native <gguf> --native-dense-gguf <gguf> --ple-gguf <ple> --expert-profile <profile> --ple-io direct --expert-cache auto --kv-grow --prefill 4096 [--mtp <rt> --spec K] [--max-context N]` (`main_engine_args`). The pack, the dense GGUF and the expert profile are made from the tier at install (`main_paths`: `<models>/main/compact/{pack, Compact.gguf, profile}`).
+- Why: attempts 1–4 passed the raw `.strata` file as `--pack`, which the engine does not read; the conversion step was missing.
+- Decision: inspect 3 dumps the conversion code.
+
+## 2026-12-25 — LH-I002-S01 — R1 Strata, inspect 3
+- Intent: how setup converts a `.strata` tier for the main engine.
+- Change: `ref_strata.py` at `8a1aba8` + `convert_code`.
+- Run: [cuda (Colab T4) ref-strata (lh-i002-s01-strata-inspect3)](https://github.com/EduardoShibukawa/llm-homelab/actions/runs/51699296602).
+- Result: `install_qwen4_main` prepares the tier with conversion tools named by `qwen4_main_tool(...)` (draft layer: `mtp_rt`); the expert profile comes from a calibrated table in the repo, else the tier's `expert_hot_order`, else a uniform one (`write_main_profile`). Setup fetches the engine from Strata's signed feed. The dump stopped at the 60 KB cap before the tool table and setup's options.
+- Why: one more read is cheaper than a 40-minute build with a guessed command.
+- Decision: inspect 4 dumps `install_qwen4_main` whole, the tool table and setup's options; the measure run (attempt 5) then reproduces that install. Next Colab day, since the fourth session of 2026-12-25 goes to llama.cpp run 3.
+
+## 2026-12-25 — LH-I002-S01 — R2 llama.cpp, run 3
+- Intent: G2's fourth repetition (runs 1 and 2 had decode spreads above 5%), and R2's greedy output text for LH-I002-S09.
+- Change: `ref_llamacpp.py` with `REPS = 4` and the greedy text kept (`8a1aba8`).
+- Run: [cuda (Colab T4) ref-llamacpp (lh-i002-s01-llamacpp3)](https://github.com/EduardoShibukawa/llm-homelab/actions/runs/51699419869), 1 h 38 min (build 4,735 s, download 236 s).
+- Result: UD-IQ2_M, 2 MoE layers on the CPU: pp512 116.9, pp4096 140.7, tg128 28.4 tok/s; MTP decode 40.0 (code edit), 38.1 (prose); with the GPU expert cache 40.8, 42.1. PPL 7.515 ± 0.300. Peak VRAM 14,893 MiB, host RAM 2,706 MiB. Spreads: pp512 4%, pp4096 7%, tg128 15%, MTP 17–31%.
+- Why: decode medians are within 3% of run 2; the spread comes from repetitions that alternate between two levels with identical draft acceptance (157 of 195), which points at the shared free host, not at the setup.
+- Decision: R2 stands as named in run 2 (UD-IQ2_M with the GPU expert cache, about 41–42 tok/s MTP decode); G2 is met by its recorded-spread branch, with 4 repetitions per cell.
+
+## 2026-12-24 — LH-I002-S01 — R1 Strata, stale re-run (cancelled)
+- Intent: none of this task's; a re-run of attempt 2 was started at 20:46Z on code older than attempt 3's fixes.
+- Run: [cuda (Colab T4) ref-strata (lh-i002-s01-strata2)](https://github.com/EduardoShibukawa/llm-homelab/actions/runs/51664257184), cancelled at 21:14Z.
+- Result: no numbers.
+- Why: it would have repeated attempt 2's known failure (the 30 s silence limit) and held the Mac runner's single slot.
+- Decision: cancelled; attempt 3 ran the fixed code.
+
+## 2026-12-25 — LH-I002-S01 — probe 1's log deleted
+- Intent: the AC-11 log scan found the Mac runner's home path in 7 lines of the runner's own git setup in [probe 1's run](https://github.com/EduardoShibukawa/llm-homelab/actions/runs/51125323933) (2026-12-22, before `main` masked `$HOME`).
+- Change: that run's logs deleted through the API on the owner's word ("Apaga", 2026-12-25); the run, its annotation and its numbers in this log and the results doc stay.
+- Result: the job log and the run's log archive now answer 404; no other S01 run's log holds a private IP, home path or e-mail.
+- Decision: probe 1 runs again on the next Colab day (the four sessions of 2026-12-25 are used), so AC-2 has two probe runs with readable results.

@@ -6,9 +6,15 @@
 # uso: scripts/colab/run.sh [ref] [teste ...]
 #   ref     commit ou branch a testar (padrão: HEAD)
 #   teste   testes de engine/crates/cuda/tests (padrão: nvrtc_compile v0_infra)
+#   LLMH_COLAB_JOB=tests   job: `tests` (padrão, os testes do crate CUDA) ou um job
+#                          de medida (`probe`, `ref-strata`, `ref-llamacpp`, LH-I002-S01),
+#                          que roda scripts/colab/colab_job.py e imprime uma linha
+#                          `LLMH_COLAB_RESULT {json}` (e uma annotation no GitHub Actions)
 #   LLMH_COLAB_GPU=T4      GPU pedida (padrão T4, a da conta grátis)
 #   LLMH_COLAB_CPU=1       roda também os testes de CPU do workspace
 #   LLMH_COLAB_AUTH=adc    usa as credenciais do gcloud (ADC) em vez do OAuth2 padrão do CLI
+#   LLMH_COLAB_SILENCE_S=600  measurement jobs: seconds `colab exec` waits for a silent kernel
+#                          (the CLI's default is 30 s; a 12 GB download on 2 vCPUs went past it)
 #   LLMH_COLAB_OUT=<dir>   onde gravar o relatório (padrão: $RUNNER_TEMP no CI,
 #                          senão ~/.cache/llm-homelab/colab-runs)
 #
@@ -58,14 +64,57 @@ else
   tests='["nvrtc_compile","v0_infra"]'
 fi
 cpu_json=false; [ "$cpu" = 1 ] && cpu_json=true
-
-git archive --format=tar.gz -o "$tmp/llmh_src.tgz" "$sha" engine
-printf '{"sha":"%s","ref":"%s","tests":%s,"cpu":%s}\n' "$sha" "$ref" "$tests" "$cpu_json" > "$tmp/llmh_job.json"
+job=${LLMH_COLAB_JOB:-tests}
 
 cleanup() {
   colab ${auth[@]+"${auth[@]}"} stop -s "$session" >/dev/null 2>&1 || true
   rm -rf "$tmp"
 }
+
+if [ "$job" != tests ]; then
+  case "$job" in
+    probe|ref-strata|ref-llamacpp) ;;
+    *) echo "job desconhecido: $job" >&2; exit 2 ;;
+  esac
+  session="llmh-$sha-$job"
+  result="$out_dir/$sha-$job.json"
+  rm -f "$result"
+  git archive --format=tar.gz -o "$tmp/llmh_src.tgz" "$sha" engine scripts
+  printf '{"job":"%s","sha":"%s","ref":"%s"}\n' "$job" "$sha" "$ref" > "$tmp/llmh_job.json"
+  trap cleanup EXIT
+  echo "colab: runtime $session com $gpu, job $job em $ref ($sha)"
+  status=0
+  {
+    colab_ new -s "$session" --gpu "$gpu" &&
+      colab_ upload -s "$session" "$tmp/llmh_src.tgz" /content/llmh_src.tgz &&
+      colab_ upload -s "$session" "$tmp/llmh_job.json" /content/llmh_job.json &&
+      colab_ exec -s "$session" --timeout "${LLMH_COLAB_SILENCE_S:-600}" -f scripts/colab/colab_job.py
+    colab_ download -s "$session" /content/llmh_result.json "$result"
+  } || status=$?
+  # Uma linha de resultado em todo caminho de saída, mesmo sem o JSON do runtime.
+  python3 - "$result" "$job" "$sha" "$status" "${GITHUB_STEP_SUMMARY:-}" <<'PY' | scrub
+import json, os, sys
+path, job, sha, status, summary = sys.argv[1:6]
+try:
+    result = json.load(open(path))
+except (OSError, ValueError) as error:
+    result = {"job": job, "sha": sha, "ok": False, "error": f"no result from the runtime (exit {status}): {error}"}
+line = json.dumps(result, separators=(",", ":"), sort_keys=True)
+print("LLMH_COLAB_RESULT " + line)
+if os.environ.get("GITHUB_ACTIONS") == "true":
+    print("::notice title=LLMH_COLAB_RESULT::" + line[:60000])
+if summary:
+    with open(summary, "a") as handle:
+        handle.write(f"### Colab `{job}`: {'ok' if result.get('ok') else 'FALHOU'} em `{sha}`\n\n")
+        handle.write("```json\n" + json.dumps(result, indent=2, sort_keys=True) + "\n```\n")
+sys.exit(0 if result.get("ok") else 1)
+PY
+  exit "${PIPESTATUS[0]}"
+fi
+
+git archive --format=tar.gz -o "$tmp/llmh_src.tgz" "$sha" engine
+printf '{"sha":"%s","ref":"%s","tests":%s,"cpu":%s}\n' "$sha" "$ref" "$tests" "$cpu_json" > "$tmp/llmh_job.json"
+
 trap cleanup EXIT
 
 echo "colab: runtime $session com $gpu para $ref ($sha)"

@@ -1,0 +1,44 @@
+{
+  "note": "Fixed prompts for LH-I002 (S01 references, S05+). Each file holds at least min_tokens tokens of the Qwen4 tokenizer; benchmark scripts cut it to exactly min_tokens with the engine's own tokenizer and report the count.",
+  "prompts": {
+    "code_edit_4096": {
+      "chars": 16456,
+      "file": "code_edit_4096.txt",
+      "min_tokens": 4096,
+      "sha256": "afa0f922a3d90063d5161a904e03231f71ddf5de1dd1e6bdae8d141b3a6253eb",
+      "source": [
+        "engine/crates/loader/src/lib.rs"
+      ]
+    },
+    "code_edit_512": {
+      "chars": 3706,
+      "file": "code_edit_512.txt",
+      "min_tokens": 512,
+      "sha256": "dfaec0951173e1ea2243b9d0fbdc349c82c8ced948a7d06b4c22e146d229b121",
+      "source": [
+        "engine/crates/loader/src/lib.rs"
+      ]
+    },
+    "prose_4096": {
+      "chars": 21045,
+      "file": "prose_4096.txt",
+      "min_tokens": 4096,
+      "sha256": "fbaa74d58948f17d1e9e6b83f8abe05fb0f43471be0b0e4b84bbf07796a06b58",
+      "source": [
+        "docs/benchmarks/2026-12-22-qwen4-t4-references-and-research.md",
+        "docs/reference/anti-slop-and-architecture-references.md"
+      ]
+    },
+    "prose_512": {
+      "chars": 3568,
+      "file": "prose_512.txt",
+      "min_tokens": 512,
+      "sha256": "821746ffea1a941ba1677ab3ac00a6eb88c7b9e94d85d0ca668aa76e74e2ce3b",
+      "source": [
+        "docs/benchmarks/2026-12-22-qwen4-t4-references-and-research.md",
+        "docs/reference/anti-slop-and-architecture-references.md"
+      ]
+    }
+  },
+  "source_commit": "79475520cfbe"
+}
