@@ -18,8 +18,9 @@ use crate::engine_thread::{
     EngineEvent, EngineJob, EngineSlot, FinishReason, GenerationOutput, emit_token, run_job,
 };
 use crate::prefix_cache::{
-    PrefixCache, PrefixCachePolicy, PrefixCacheSlot, capture_spec_snapshot, choose_checkpoint_len,
-    prefill_with_cache, restore_cached_prefix, try_spec_prefix_cache_hit,
+    MIN_SYSTEM_CHECKPOINT_TOKENS, PrefixCache, PrefixCachePolicy, PrefixCacheSlot,
+    capture_lm_snapshot, capture_spec_snapshot, choose_checkpoint_len, prefill_with_cache,
+    restore_cached_prefix, try_spec_prefix_cache_hit,
 };
 
 pub(crate) const MAX_BATCH_SLOTS: usize = 8;
@@ -146,6 +147,24 @@ pub(crate) struct PendingAdmission {
     job: Option<EngineJob>,
     prefilled: usize,
     arrived: Instant,
+    /// `LLMH_PREFIX_CACHE_CHUNKED_STORE` (on unless `0`).
+    store_prefix: bool,
+    /// What this admission stores, decided on its first step.
+    store: Option<StorePlan>,
+}
+
+/// What a chunked admission stores, so the cache gets what the blocking path
+/// would have stored.
+#[derive(Clone, Copy)]
+struct StorePlan {
+    /// A cached prefix was restored, so earlier entries stay valid.
+    extended: bool,
+    /// Cold prefill: a chunk ends here and the prefix is stored.
+    checkpoint: Option<usize>,
+}
+
+fn chunked_store_enabled(raw: Option<&str>) -> bool {
+    raw.map(str::trim) != Some("0")
 }
 
 impl PendingAdmission {
@@ -155,6 +174,12 @@ impl PendingAdmission {
             job: Some(job),
             prefilled: 0,
             arrived: Instant::now(),
+            store_prefix: chunked_store_enabled(
+                std::env::var("LLMH_PREFIX_CACHE_CHUNKED_STORE")
+                    .ok()
+                    .as_deref(),
+            ),
+            store: None,
         }
     }
 
@@ -175,11 +200,13 @@ impl PendingAdmission {
 
 /// SRPT admission (E3): index of the pending admission with the fewest prompt
 /// tokens left to prefill. Ties keep arrival order; an empty queue gives 0.
+/// A started admission goes first until it ends: the pending ones share the
+/// trunk, so switching halfway would continue on another prompt's KV.
 fn srpt_pending_index(pending: &VecDeque<PendingAdmission>) -> usize {
     pending
         .iter()
         .enumerate()
-        .min_by_key(|(_, p)| p.remaining())
+        .min_by_key(|(_, p)| (p.prefilled == 0 || p.is_complete(), p.remaining()))
         .map_or(0, |(i, _)| i)
 }
 
@@ -247,6 +274,30 @@ fn advance_pending_admission(
                 }
             }
         };
+        let extended = matches!(hit, Ok(Some(_)));
+        if pending.store_prefix {
+            let policy = prefix_cache.policy();
+            let full = prefix_cache.use_full_snapshots();
+            let explicit = pending
+                .job
+                .as_ref()
+                .and_then(|job| job.request.prefix_checkpoint_len);
+            // Plain stores under any policy but `Off`; speculative only under
+            // `Exact`, as `admit_batch_slot` does.
+            let checkpoint = match engine {
+                EngineSlot::Plain(_) if policy != PrefixCachePolicy::Off => {
+                    Some(choose_checkpoint_len(&prompt_ids, explicit, prefix_cache))
+                }
+                EngineSlot::Spec(_) if policy == PrefixCachePolicy::Exact => Some(
+                    explicit.filter(|cp| (MIN_SYSTEM_CHECKPOINT_TOKENS..prompt_len).contains(cp)),
+                ),
+                _ => None,
+            };
+            pending.store = checkpoint.map(|cp| StorePlan {
+                extended,
+                checkpoint: cp.filter(|_| full && !extended),
+            });
+        }
         match hit {
             Ok(Some((logits, cached))) => {
                 pending.prefilled = cached.min(prompt_len);
@@ -272,6 +323,11 @@ fn advance_pending_admission(
     let Some((start, end)) = next_prefill_slice(budget, prompt_len, pending.prefilled) else {
         return Ok(PendingAdvance::Partial);
     };
+    let checkpoint = pending.store.and_then(|plan| plan.checkpoint);
+    // A chunk ends at the checkpoint, so the snapshot holds exactly that prefix.
+    let end = checkpoint
+        .filter(|&cp| start < cp)
+        .map_or(end, |cp| end.min(cp));
     let chunk = {
         let job = pending.job.as_ref().expect("checked above");
         &job.request.prompt_ids[start..end]
@@ -288,8 +344,20 @@ fn advance_pending_admission(
         }
     };
     pending.prefilled = end;
+    if checkpoint == Some(end)
+        && let Some(job) = pending.job.as_ref()
+    {
+        let prefix = &job.request.prompt_ids[..end];
+        store_admitted_prefix(engine, prefix, &logits, prefix_cache, false, true);
+    }
     if !pending.is_complete() {
         return Ok(PendingAdvance::Partial);
+    }
+    if let Some(plan) = pending.store
+        && let Some(job) = pending.job.as_ref()
+    {
+        let prompt = &job.request.prompt_ids;
+        store_admitted_prefix(engine, prompt, &logits, prefix_cache, plan.extended, false);
     }
     let Some(job) = pending.job.take() else {
         return Ok(PendingAdvance::Partial);
@@ -300,6 +368,46 @@ fn advance_pending_admission(
         job,
         logits,
     }))
+}
+
+/// Snapshots the trunk and caches it as `prompt_ids`. `extended` keeps the
+/// restored prefix's entry; `require_kv` skips snapshots without KV bytes.
+fn store_admitted_prefix(
+    engine: &EngineSlot,
+    prompt_ids: &[u32],
+    logits: &[f32],
+    prefix_cache: &mut PrefixCache,
+    extended: bool,
+    require_kv: bool,
+) {
+    let captured = match engine {
+        EngineSlot::Plain(lm) => capture_lm_snapshot(&**lm, prefix_cache),
+        EngineSlot::Spec(spec) => capture_spec_snapshot(&**spec, prefix_cache),
+    };
+    let Some((snapshot, byte_size, has_kv)) = captured else {
+        return;
+    };
+    if require_kv && !has_kv {
+        return;
+    }
+    let entry = PrefixCacheSlot {
+        prompt_ids: prompt_ids.to_vec(),
+        logits: logits.to_vec(),
+        snapshot,
+        byte_size,
+        has_kv,
+        last_used: 0,
+    };
+    if extended {
+        prefix_cache.store_checkpoint(entry);
+    } else {
+        prefix_cache.store_after_reset(entry);
+    }
+    eprintln!(
+        "ttft_prof: prefix_cache=store_chunked prefix_tokens={} slots={}",
+        prompt_ids.len(),
+        prefix_cache.slots.len()
+    );
 }
 
 fn log_admit_telemetry(

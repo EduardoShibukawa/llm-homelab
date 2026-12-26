@@ -10,7 +10,8 @@ use gpu::spec::{SpecLmEngine, TokenPolicy};
 use model::engine_api::LmEngine;
 
 use super::{
-    PendingAdmission, PendingAdvance, PrefillBudget, advance_pending_admission, srpt_pending_index,
+    PendingAdmission, PendingAdvance, PrefillBudget, advance_pending_admission,
+    chunked_store_enabled, srpt_pending_index,
 };
 use crate::engine_thread::{EngineJob, EngineSlot};
 use crate::prefix_cache::{PrefixCache, PrefixCachePolicy, prefill_with_cache};
@@ -268,5 +269,112 @@ fn srpt_picks_fewest_remaining_tokens_and_keeps_arrival_order_on_ties() {
 
     // Remaining tokens decide, not prompt length: 300 - 280 = 20 < 50.
     queue[0].prefilled = 280;
+    assert_eq!(srpt_pending_index(&queue), 0);
+}
+
+/// Cached entries as `(prompt, logits)`, in store order.
+fn entries(cache: &PrefixCache) -> Vec<(Vec<u32>, Vec<f32>)> {
+    cache
+        .slots
+        .iter()
+        .map(|s| (s.prompt_ids.clone(), s.logits.clone()))
+        .collect()
+}
+
+/// A 200-token prompt whose system checkpoint is at 128.
+fn checkpointed(slot: u32) -> PendingAdmission {
+    let mut p = pending(slot, (1..=200).collect());
+    p.job.as_mut().expect("job").request.prefix_checkpoint_len = Some(128);
+    p
+}
+
+fn admit(engine: &mut EngineSlot, cache: &mut PrefixCache) {
+    run_to_completion(engine, &mut checkpointed(0), cache);
+}
+
+/// Admits the same prompt again and returns the tokens that prefilled.
+fn next_turn(engine: &mut EngineSlot, trace: &Mutex<Trace>, cache: &mut PrefixCache) -> usize {
+    let before = trace.lock().unwrap().prefilled_tokens;
+    admit(engine, cache);
+    trace.lock().unwrap().prefilled_tokens - before
+}
+
+#[test]
+fn interleaved_admission_stores_prefix_checkpoint() {
+    let mut cache = PrefixCache::for_test(PrefixCachePolicy::Exact);
+    let (mut engine, _) = trace_slot();
+    admit(&mut engine, &mut cache);
+    let prompt: Vec<u32> = (1..=200).collect();
+    assert_eq!(
+        entries(&cache),
+        vec![
+            (prompt[..128].to_vec(), logits_for(&prompt[..128])),
+            (prompt.clone(), logits_for(&prompt)),
+        ]
+    );
+}
+
+#[test]
+fn interleaved_next_turn_restores_stored_prefix() {
+    let mut cache = PrefixCache::for_test(PrefixCachePolicy::Exact);
+    let (mut engine, trace) = trace_slot();
+    admit(&mut engine, &mut cache);
+    assert_eq!(next_turn(&mut engine, &trace, &mut cache), 0);
+}
+
+#[test]
+fn interleaved_spec_admission_stores_exact_prefix() {
+    let mut cache = PrefixCache::for_test(PrefixCachePolicy::Exact);
+    let (mut engine, _) = trace_spec_slot();
+    admit(&mut engine, &mut cache);
+    let lens: Vec<usize> = entries(&cache).iter().map(|e| e.0.len()).collect();
+    assert_eq!(lens, vec![128, 200]);
+}
+
+#[test]
+fn interleaved_spec_admission_stores_nothing_off_exact() {
+    let mut cache = PrefixCache::for_test(PrefixCachePolicy::Radix);
+    let (mut engine, _) = trace_spec_slot();
+    admit(&mut engine, &mut cache);
+    assert!(entries(&cache).is_empty());
+}
+
+#[test]
+fn interleaved_admission_stores_same_entries_as_blocking() {
+    let prompt: Vec<u32> = (1..=200).collect();
+    let mut blocking = PrefixCache::for_test(PrefixCachePolicy::Exact);
+    let mut lm = TraceEngine::default();
+    prefill_with_cache(&mut lm, &prompt, Some(128), None, &mut blocking).expect("blocking prefill");
+    let mut chunked = PrefixCache::for_test(PrefixCachePolicy::Exact);
+    admit(&mut trace_slot().0, &mut chunked);
+    assert_eq!(entries(&chunked), entries(&blocking));
+}
+
+#[test]
+fn interleaved_spec_next_turn_restores_stored_prefix() {
+    let mut cache = PrefixCache::for_test(PrefixCachePolicy::Exact);
+    let (mut engine, trace) = trace_spec_slot();
+    admit(&mut engine, &mut cache);
+    assert_eq!(next_turn(&mut engine, &trace, &mut cache), 0);
+}
+
+#[test]
+fn interleaved_admission_stores_nothing_with_flag_off() {
+    assert!(chunked_store_enabled(None) && chunked_store_enabled(Some("1")));
+    assert!(!chunked_store_enabled(Some("0")));
+    let mut cache = PrefixCache::for_test(PrefixCachePolicy::Exact);
+    let mut p = checkpointed(0);
+    p.store_prefix = false;
+    run_to_completion(&mut trace_slot().0, &mut p, &mut cache);
+    assert!(entries(&cache).is_empty());
+}
+
+#[test]
+fn a_shorter_arrival_waits_for_the_started_admission() {
+    let mut cache = PrefixCache::for_test(PrefixCachePolicy::Exact);
+    let (mut engine, _) = trace_slot();
+    let mut queue = VecDeque::from([pending(0, (1..=200).collect())]);
+    advance_pending_admission(&mut engine, &mut queue[0], CHUNK, &mut cache).expect("advance");
+    queue.push_back(pending(1, (1..=50).collect()));
     assert_eq!(srpt_pending_index(&queue), 0);
 }
