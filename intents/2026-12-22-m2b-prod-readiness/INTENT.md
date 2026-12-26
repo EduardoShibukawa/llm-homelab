@@ -2,7 +2,7 @@
 kind: intent
 id: LH-I001
 title: "M2b — sessões reais do pi prontas para prod"
-state: active          # open | aligning | active | done | dropped
+state: done            # open | aligning | active | done | dropped
 priority: 1
 requested_at: 2026-12-22
 source: "handoff M2b / prod readiness do owner, chat de 2026-12-22"
