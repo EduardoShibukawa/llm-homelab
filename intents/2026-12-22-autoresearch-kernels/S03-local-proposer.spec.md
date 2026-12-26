@@ -4,14 +4,19 @@ id: LH-I003-S03
 intent: LH-I003
 milestone: K2
 title: "Local Qwen4 proposer in the autoresearch loop: loopback serve hooks, bounded run (>= 10 rows), confirmation run, owner-only draft PR"
-state: draft
+state: running
 exec: antigravity
 priority: 4
 depends_on: [LH-I003-S02, AH-I011-S02, AH-I011-S04, AH-I008]
 needs_mac: true
 draft: S03-local-proposer.draft.md
 source: null
-approval: null
+approval:
+  by: owner
+  at: 2026-12-26T22:55:18Z
+  spec_hash: a628dd5f90768e780d3dd4498c172080cf644bacaa85ccbb9d2e25e8521b3868
+  quote: "sim"
+  notes: "owner waived AH-I008 entry gate for bounded Seatbelt-isolated S03 run"
 judge: null
 owner_only: true   # runs on the owner's Mac GPU runner and opens an autoresearch/* draft PR
 pr: null
