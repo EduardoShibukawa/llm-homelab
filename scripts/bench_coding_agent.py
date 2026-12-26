@@ -758,6 +758,16 @@ def context_cap(args) -> int | None:
     return None
 
 
+def parse_reported_prompt_tokens(raw: dict) -> int | None:
+    """Return server-reported prompt token count from usage or HTTP 400 error text."""
+    pt = raw.get("prompt_tokens")
+    if isinstance(pt, int) and not isinstance(pt, bool):
+        return pt
+    msg = str((raw.get("error") or {}).get("message") or "")
+    match = re.search(r"prompt tokens \((\d+)\)", msg)
+    return int(match.group(1)) if match else None
+
+
 def estimate_tokens(messages) -> int:
     return sum(len(m["content"]) for m in messages) // CHARS_PER_TOKEN
 
@@ -797,10 +807,13 @@ def run_one_session(base: str, args, sources, idx: int, cap: int | None) -> list
                           "under_cap": True})
             prompt_seen = None
             continue
+        reported = parse_reported_prompt_tokens(raw)
+        effective_prompt = reported if reported is not None else estimate
         turns.append({"session": idx, "turn": turn, "warm": turn > 1, **public_metrics(raw),
                       "cache_hit_ratio": cache_ratio(raw),
-                      "under_cap": cap is None or estimate + max_tokens <= cap})
-        prompt_seen = raw["prompt_tokens"]
+                      "under_cap": cap is None or effective_prompt + max_tokens <= cap})
+        if reported is not None:
+            prompt_seen = reported
         print(f"session{idx + 1} turn{turn} ttft={raw['ttft_s']:.3f}s "
               f"prompt={raw['prompt_tokens']} cached={raw['cached_tokens']}"
               + (f" ERROR={raw['error']}" if raw.get("error") else ""), flush=True)

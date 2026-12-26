@@ -42,7 +42,6 @@ class ConfigHelpersTest(unittest.TestCase):
                 "LLMH_KV_ONDEMAND": "0",
                 "LLMH_TRUNK_KV_FOLLOWS_BATCH": "0",
                 "LLMH_PREFIX_PAGES": "0",
-                "LLMH_PREFILL_ADAPTIVE_CHUNK": "0",
             },
         )
 
@@ -51,7 +50,7 @@ class ConfigHelpersTest(unittest.TestCase):
         self.assertEqual(env.get("LLMH_KV_ONDEMAND"), "1")
         self.assertEqual(env.get("LLMH_TRUNK_KV_FOLLOWS_BATCH"), "1")
         self.assertEqual(env.get("LLMH_PREFIX_PAGES"), "1")
-        self.assertEqual(env.get("LLMH_PREFILL_ADAPTIVE_CHUNK"), "1")
+        self.assertEqual(env.get("LLMH_PREFILL_ADAPTIVE_CHUNK"), "0")
         self.assertEqual(env.get("LLMH_BATCH_CAP"), "65536")
         self.assertEqual(env.get("LLMH_MAX_BATCH_SLOTS"), "4")
 

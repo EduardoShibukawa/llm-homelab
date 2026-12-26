@@ -346,7 +346,7 @@ class ProductionPreset(unittest.TestCase):
 
         expected = {
             "LLMH_BATCH_PREFILL_CHUNK": "256",
-            "LLMH_PREFILL_ADAPTIVE_CHUNK": "1",
+            "LLMH_PREFILL_ADAPTIVE_CHUNK": "0",
             "LLMH_KV_ONDEMAND": "1",
             "LLMH_TRUNK_KV_FOLLOWS_BATCH": "1",
             "LLMH_PREFIX_PAGES": "1",
@@ -365,6 +365,46 @@ class ProductionPreset(unittest.TestCase):
         defaults = dict(re.findall(r'([A-Z0-9_]+):\s*"([^"]*)"', m.group(1)))
         for key, value in expected.items():
             self.assertEqual(defaults.get(key), value, f"scripts/serve.ts LLMH_DEFAULTS[{key}]")
+
+    def test_http_400_over_cap_not_counted_as_under_cap(self):
+        bench_path = ROOT / "scripts" / "bench_coding_agent.py"
+        spec = importlib.util.spec_from_file_location("bench_coding_agent_400", bench_path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        over_raw = {
+            "prompt_tokens": None,
+            "error": {
+                "status": 400,
+                "message": "prompt tokens (66129) + max_tokens (256) exceeds context limit 65536",
+            },
+        }
+        self.assertEqual(mod.parse_reported_prompt_tokens(over_raw), 66129)
+        under_raw = {
+            "prompt_tokens": None,
+            "error": {"status": 400, "message": "prompt tokens (1000) bad request"},
+        }
+        self.assertEqual(mod.parse_reported_prompt_tokens(under_raw), 1000)
+
+        turns = [
+            {
+                "warm": True,
+                "error": over_raw["error"],
+                "under_cap": mod.parse_reported_prompt_tokens(over_raw) + 256 <= 65536,
+            },
+            {
+                "warm": True,
+                "error": under_raw["error"],
+                "under_cap": mod.parse_reported_prompt_tokens(under_raw) + 256 <= 65536,
+            },
+        ]
+        summary_over = mod.summarize_sessions([turns[0]], 1.0)
+        self.assertEqual(summary_over["http_400_under_cap"], 0)
+        self.assertEqual(summary_over["stream_errors"], 0)
+
+        summary_under = mod.summarize_sessions([turns[1]], 1.0)
+        self.assertEqual(summary_under["http_400_under_cap"], 1)
+        self.assertEqual(summary_under["stream_errors"], 0)
 
 
 if __name__ == "__main__":
