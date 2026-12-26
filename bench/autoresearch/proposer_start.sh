@@ -18,6 +18,11 @@ if ! [[ "${THINKING_BUDGET}" =~ ^[0-9]+$ ]]; then
   echo "PROPOSER_START_FAIL invalid thinking budget: ${THINKING_BUDGET}" >&2
   exit 2
 fi
+TEMPERATURE="${LLMH_PROPOSER_TEMPERATURE:-0.7}"
+if ! [[ "${TEMPERATURE}" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
+  echo "PROPOSER_START_FAIL invalid temperature: ${TEMPERATURE}" >&2
+  exit 2
+fi
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
@@ -68,7 +73,7 @@ PID=$!
 echo "${PID}" >"${PID_FILE}"
 
 nohup python3 "${SCRIPT_DIR}/proposer_proxy.py" \
-  "${PORT}" "${UPSTREAM_PORT}" "${THINKING_BUDGET}" \
+  "${PORT}" "${UPSTREAM_PORT}" "${THINKING_BUDGET}" "${TEMPERATURE}" \
   >"${PROXY_LOG_FILE}" 2>&1 </dev/null &
 PROXY_PID=$!
 echo "${PROXY_PID}" >"${PROXY_PID_FILE}"
@@ -90,4 +95,4 @@ if ! kill -0 "${PROXY_PID}" 2>/dev/null; then
   exit 1
 fi
 
-echo "PROPOSER_STARTED pid=${PID} proxy_pid=${PROXY_PID} bind=127.0.0.1:${PORT} upstream=127.0.0.1:${UPSTREAM_PORT} thinking_budget=${THINKING_BUDGET}"
+echo "PROPOSER_STARTED pid=${PID} proxy_pid=${PROXY_PID} bind=127.0.0.1:${PORT} upstream=127.0.0.1:${UPSTREAM_PORT} thinking_budget=${THINKING_BUDGET} temperature=${TEMPERATURE}"

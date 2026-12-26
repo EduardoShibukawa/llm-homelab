@@ -39,6 +39,7 @@ env_passthrough:
   - AR_PROPOSER_BIN
   - LLMH_PROPOSER_PORT
   - LLMH_PROPOSER_THINKING_BUDGET
+  - LLMH_PROPOSER_TEMPERATURE
 proposer:
   kind: openai_compatible
   base_url: http://127.0.0.1:18099/v1
@@ -70,7 +71,10 @@ gain `>= +5.03%`).
    targeting memory coalescing, vectorized `float4`/`uint4` loads/stores, reducing
    `threadgroup_barrier` overhead, avoiding redundant divisions, or improving register /
    occupancy usage.
-4. **Do not repeat hypotheses that already reverted** in the ledger rows below.
+4. **Never repeat any hypothesis or edit the same function twice in a row after a
+   `REVERT`.** Explore distinct kernels in `k_elem.metal`: `k_rms_norm_row`,
+   `k_tile_embed`, `k_embed_rows`, `k_add_rp`, `k_silu_compiled`, `k_mean_streams`,
+   `k_mul_rp`, `k_round_bf16`.
 
 ## Answer Format (STRICT)
 
