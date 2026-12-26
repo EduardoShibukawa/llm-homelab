@@ -182,6 +182,75 @@ class BenchAbFakeServer(unittest.TestCase):
         self.assertIn("pi-real3: --mode sessions --sessions 3", out)
         self.assertIn("pi-real8: --mode sessions --sessions 8", out)
 
+    def test_records_phys_footprint_and_ledger_peaks(self):
+        import http.server
+        bench_path = Path(__file__).resolve().parent / "bench_coding_agent.py"
+        spec = importlib.util.spec_from_file_location("bench_coding_agent_mod", bench_path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        samples = iter([
+            {
+                "phys_footprint_mb": 2048.5,
+                "rss_mb": 1000.0,
+                "runtime": {
+                    "memory_ledger": {
+                        "trunk_kv_mb": 512.0,
+                        "batch_pool_contiguous_mb": 1024.0,
+                        "batch_pool_pages_used_mb": 64.0,
+                        "total_mb": 1600.0,
+                    }
+                },
+            },
+            {
+                "phys_footprint_mb": 3072.25,
+                "rss_mb": 900.0,
+                "runtime": {
+                    "memory_ledger": {
+                        "trunk_kv_mb": 512.0,
+                        "batch_pool_contiguous_mb": 1024.0,
+                        "batch_pool_pages_used_mb": 192.0,
+                        "total_mb": 1728.0,
+                    }
+                },
+            },
+        ])
+        last = {"v": None}
+
+        class MetricsHandler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                try:
+                    last["v"] = next(samples)
+                except StopIteration:
+                    pass
+                body = json.dumps(last["v"]).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), MetricsHandler)
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        try:
+            poller = mod.MetricsPoller("127.0.0.1", srv.server_address[1], 10.0)
+            poller._sample()
+            poller._sample()
+            poller.start()
+            summary = poller.stop()
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+        self.assertEqual(summary["peak"]["phys_footprint_mb"], 3072.25)
+        self.assertEqual(summary["peak"]["rss_mb"], 1000.0)
+        self.assertEqual(summary["peak"]["ledger"]["batch_pool_pages_used_mb"], 192.0)
+        self.assertEqual(summary["peak"]["ledger"]["total_mb"], 1728.0)
+
 
 class ParseEnv(unittest.TestCase):
     """parse_env is the input filter of the job on the Mac runner."""

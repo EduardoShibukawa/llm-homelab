@@ -452,7 +452,7 @@ def stop_server(proc, label: str) -> None:
 
 # Fields of the server /metrics snapshot whose run peak is recorded.
 METRICS_PEAK_FIELDS = (
-    "rss_mb", "swap_used_mb", "mem_wired_mb", "mem_compressed_mb",
+    "rss_mb", "phys_footprint_mb", "swap_used_mb", "mem_wired_mb", "mem_compressed_mb",
     "memory_pressure_level", "gpu_busy_pct",
 )
 METRICS_RUNTIME_PEAK_FIELDS = ("active_slots", "queue_depth")
@@ -498,6 +498,13 @@ class MetricsPoller:
             if isinstance(val, (int, float)):
                 prev = self.peak.get(key)
                 self.peak[key] = val if prev is None else max(prev, val)
+        ledger = runtime.get("memory_ledger")
+        if isinstance(ledger, dict):
+            peak_ledger = self.peak.setdefault("ledger", {})
+            for key, val in ledger.items():
+                if isinstance(val, (int, float)):
+                    prev = peak_ledger.get(key)
+                    peak_ledger[key] = val if prev is None else max(prev, val)
 
     def _run(self) -> None:
         while not self._stop.is_set():
@@ -510,11 +517,17 @@ class MetricsPoller:
         self._sample()
         last = self.last or {}
         runtime = last.get("runtime") or {}
+        peak_out = {}
+        for k, v in sorted(self.peak.items()):
+            if isinstance(v, dict):
+                peak_out[k] = {lk: round(lv, 2) for lk, lv in sorted(v.items())}
+            else:
+                peak_out[k] = round(v, 2)
         return {
             "interval_s": self.interval_s,
             "samples": self.samples,
             "errors": self.errors,
-            "peak": {k: round(v, 2) for k, v in sorted(self.peak.items())},
+            "peak": peak_out,
             "final_admission": runtime.get("admission"),
             "final_waves": runtime.get("waves"),
             "final_cache": runtime.get("cache"),

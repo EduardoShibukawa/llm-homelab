@@ -72,20 +72,77 @@ pub fn qsa_indexer_enabled() -> bool {
     matches!(std::env::var("LLMH_QSA_INDEXER").as_deref(), Ok("1"))
 }
 
-/// Derive the runtime KV cache cap from the model's declared max context,
-/// `LLMH_KV_BUDGET_MB` (default 8 GiB), and optional `LLMH_KV_CAP` override.
-pub fn qsa_context_cap_for_model(model_max_pos: usize, num_qsa_layers: usize) -> usize {
-    if !qsa_indexer_enabled() {
+/// Should the trunk KV cache cap follow `LLMH_BATCH_CAP` when batch decode is on?
+pub fn trunk_kv_follows_batch_enabled() -> bool {
+    matches!(
+        std::env::var("LLMH_TRUNK_KV_FOLLOWS_BATCH")
+            .as_deref()
+            .map(str::trim),
+        Ok("1") | Ok("true") | Ok("on")
+    )
+}
+
+/// Parameters for [`resolve_qsa_context_cap`].
+#[derive(Debug, Clone, Copy)]
+pub struct TrunkCapArgs {
+    pub model_max_pos: usize,
+    pub num_qsa_layers: usize,
+    pub indexer_enabled: bool,
+    pub env_kv_cap: Option<usize>,
+    pub budget_bytes: usize,
+    pub batch_decode: bool,
+    pub follow_batch: bool,
+    pub batch_cap: Option<usize>,
+}
+
+/// Pure resolver for the trunk KV context cap (env-free for unit tests).
+pub fn resolve_qsa_context_cap(args: TrunkCapArgs) -> usize {
+    if !args.indexer_enabled {
         return DENSE_CONTEXT;
     }
+    let bpt = crate::paged_kv::qwen4_kv_bytes_per_token(args.num_qsa_layers.max(1), 2, 256, 128, 4);
+    let effective_override = match (args.env_kv_cap, args.batch_decode && args.follow_batch) {
+        (Some(v), _) => Some(v),
+        (None, true) => Some(args.batch_cap.unwrap_or(DENSE_CONTEXT)),
+        (None, false) => None,
+    };
+    let derived = crate::paged_kv::effective_kv_cap(
+        args.model_max_pos,
+        bpt,
+        args.budget_bytes,
+        effective_override,
+    );
+    derived.clamp(DENSE_CONTEXT, LONG_CONTEXT)
+}
+
+/// Derive the runtime KV cache cap from the model's declared max context,
+/// `LLMH_KV_BUDGET_MB` (default 8 GiB), and optional `LLMH_KV_CAP` override.
+/// When `LLMH_BATCH_DECODE=1` and `LLMH_TRUNK_KV_FOLLOWS_BATCH=1`, the trunk
+/// cap follows `LLMH_BATCH_CAP` instead of reserving the full 262K budget.
+pub fn qsa_context_cap_for_model(model_max_pos: usize, num_qsa_layers: usize) -> usize {
     let env_cap = std::env::var("LLMH_KV_CAP")
         .ok()
         .and_then(|s| s.parse::<usize>().ok())
         .filter(|&v| v > 0);
-    let bpt = crate::paged_kv::qwen4_kv_bytes_per_token(num_qsa_layers.max(1), 2, 256, 128, 4);
+    let batch_decode = matches!(
+        std::env::var("LLMH_BATCH_DECODE").as_deref().map(str::trim),
+        Ok("1") | Ok("true") | Ok("on")
+    );
+    let batch_cap = std::env::var("LLMH_BATCH_CAP")
+        .ok()
+        .and_then(|s| s.trim().parse::<usize>().ok())
+        .filter(|&v| v > 0);
     let budget = crate::paged_kv::kv_budget_bytes_from_env();
-    let derived = crate::paged_kv::effective_kv_cap(model_max_pos, bpt, budget, env_cap);
-    derived.clamp(DENSE_CONTEXT, LONG_CONTEXT)
+    resolve_qsa_context_cap(TrunkCapArgs {
+        model_max_pos,
+        num_qsa_layers,
+        indexer_enabled: qsa_indexer_enabled(),
+        env_kv_cap: env_cap,
+        budget_bytes: budget,
+        batch_decode,
+        follow_batch: trunk_kv_follows_batch_enabled(),
+        batch_cap,
+    })
 }
 
 /// Cap do cache KV: o denso para sem indexer, o longo derivado por orçamento com o indexer ligado.
@@ -850,5 +907,61 @@ mod tests {
         assert_eq!(0b00_0011 | 0b1111_1100, (1u32 << 8) - 1);
         assert_eq!(0b0111_1111 | 0b1000_0000, (1u32 << 8) - 1);
         assert_eq!(0b1100_0111_1111 | 0b0011_1000_0000, (1u32 << 12) - 1);
+    }
+
+    #[test]
+    fn trunk_kv_cap_follows_batch_cap() {
+        let budget_8g = 8usize * 1024 * 1024 * 1024;
+        let base = TrunkCapArgs {
+            model_max_pos: LONG_CONTEXT,
+            num_qsa_layers: 10,
+            indexer_enabled: true,
+            env_kv_cap: None,
+            budget_bytes: budget_8g,
+            batch_decode: true,
+            follow_batch: false,
+            batch_cap: Some(65536),
+        };
+        assert_eq!(resolve_qsa_context_cap(base), LONG_CONTEXT);
+        assert_eq!(
+            resolve_qsa_context_cap(TrunkCapArgs {
+                follow_batch: true,
+                ..base
+            }),
+            65536
+        );
+        assert_eq!(
+            resolve_qsa_context_cap(TrunkCapArgs {
+                follow_batch: true,
+                batch_cap: Some(16384),
+                ..base
+            }),
+            16384
+        );
+        assert_eq!(
+            resolve_qsa_context_cap(TrunkCapArgs {
+                batch_decode: false,
+                follow_batch: true,
+                batch_cap: Some(16384),
+                ..base
+            }),
+            LONG_CONTEXT
+        );
+        assert_eq!(
+            resolve_qsa_context_cap(TrunkCapArgs {
+                env_kv_cap: Some(32768),
+                follow_batch: true,
+                ..base
+            }),
+            32768
+        );
+        assert_eq!(
+            resolve_qsa_context_cap(TrunkCapArgs {
+                indexer_enabled: false,
+                follow_batch: true,
+                ..base
+            }),
+            DENSE_CONTEXT
+        );
     }
 }

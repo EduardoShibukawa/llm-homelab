@@ -684,6 +684,28 @@ impl EngineHandle {
                                 (true, true) => "sdpa_split_k_gqa",
                                 (true, false) => "sdpa_split_k",
                             };
+                            let trunk_cap = engine.max_context();
+                            let trunk_kv_bytes = trunk_cap.saturating_mul(
+                                gpu::paged_kv::qwen4_kv_bytes_per_token(10, 2, 256, 128, 4),
+                            ) as u64;
+                            let pool_contig_bytes =
+                                gpu::batch_engine::BatchSlotPool::estimate_memory_bytes(
+                                    actual_slots,
+                                    batch_cap,
+                                    30,
+                                    10,
+                                    true,
+                                    false,
+                                    false,
+                                )
+                                .unwrap_or(0) as u64;
+                            crate::metrics::RuntimeMetrics::global().record_memory_ledger_stores(
+                                trunk_kv_bytes,
+                                pool_contig_bytes,
+                                0,
+                                0,
+                                0,
+                            );
                             eprintln!(
                                 "batch_rt: enabled LLMH_BATCH_DECODE=1 slots_pool={} slots_effective={} cap_requested={} cap_effective={} cap_clamped={} kernel_variant={}",
                                 actual_slots, batch_slots_effective, cap_cfg.requested, batch_cap, batch_cap != cap_cfg.requested, kernel_variant

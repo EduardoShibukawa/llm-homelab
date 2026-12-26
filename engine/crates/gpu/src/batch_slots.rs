@@ -79,6 +79,10 @@ pub fn sdpa_split_1_gqa_key() -> PipelineKey {
     key("k_batch_sdpa_split_1_gqa")
 }
 
+pub fn sdpa_paged_split_1_gqa_key() -> PipelineKey {
+    key("k_batch_sdpa_paged_split_1_gqa")
+}
+
 pub fn sdpa_split_1_gqa_r2_key() -> PipelineKey {
     key("k_batch_sdpa_split_1_gqa_r2")
 }
@@ -863,6 +867,101 @@ pub fn sdpa_vector_splitk(
         &[heads as u32, max_chunks as u32],
         4,
         shape_2d(heads, rows, ELEM_THREADS),
+    )
+}
+
+/// Arguments for [`sdpa_vector_paged_splitk`].
+pub struct PagedSplitKArgs<'a> {
+    pub q: &'a BufView,
+    pub k_pages: &'a BufView,
+    pub v_pages: &'a BufView,
+    pub out: &'a BufView,
+    pub part_o: &'a BufView,
+    pub part_ml: &'a BufView,
+    pub slot_ids_u32: &'a BufView,
+    pub positions_u32: &'a BufView,
+    pub page_tables_u32: &'a BufView,
+    pub heads: usize,
+    pub kv_heads: usize,
+    pub pages_per: usize,
+    pub page_tokens: usize,
+    pub cap_tokens: usize,
+    pub max_visible: usize,
+    pub scale: f32,
+    pub rows: usize,
+}
+
+/// Paged split-K GQA-fused attention (`k_batch_sdpa_paged_split_1_gqa` +
+/// `k_batch_sdpa_split_2`). Bit-identical to `sdpa_vector_splitk(..., true)`
+/// on the same K/V vectors.
+pub fn sdpa_vector_paged_splitk(rec: &mut Recorder<'_>, args: &PagedSplitKArgs<'_>) -> Result<()> {
+    ensure!(
+        args.rows > 0 && args.heads > 0 && args.cap_tokens > 0 && args.page_tokens > 0,
+        "batch sdpa_vector_paged_splitk: invalid dims"
+    );
+    ensure!(
+        args.heads == args.kv_heads * QSA_SPLIT_GQA,
+        "batch sdpa_vector_paged_splitk: needs heads {} == kv_heads {} * {QSA_SPLIT_GQA}",
+        args.heads,
+        args.kv_heads
+    );
+    let max_chunks = args.cap_tokens.div_ceil(QSA_SPLIT_CHUNK);
+    ensure!(
+        max_chunks <= QSA_SPLIT_MAX_CHUNKS,
+        "batch sdpa_vector_paged_splitk: cap {} > {}",
+        args.cap_tokens,
+        QSA_SPLIT_MAX_CHUNKS * QSA_SPLIT_CHUNK
+    );
+    ensure!(
+        args.max_visible > 0 && args.max_visible <= args.cap_tokens,
+        "batch sdpa_vector_paged_splitk: max_visible {} not in 1..={}",
+        args.max_visible,
+        args.cap_tokens
+    );
+    let pairs = args.rows * args.heads * max_chunks;
+    ensure!(
+        args.part_o.len_bytes() >= pairs * QSA_HEAD_DIM * 4
+            && args.part_ml.len_bytes() >= pairs * 2 * 4,
+        "batch sdpa_vector_paged_splitk: partials too small"
+    );
+    let n_z = args.max_visible.div_ceil(QSA_SPLIT_CHUNK);
+    rec.dispatch(
+        &sdpa_paged_split_1_gqa_key(),
+        &[
+            (args.q.buffer(), args.q.offset()),
+            (args.k_pages.buffer(), args.k_pages.offset()),
+            (args.v_pages.buffer(), args.v_pages.offset()),
+            (args.part_o.buffer(), args.part_o.offset()),
+            (args.part_ml.buffer(), args.part_ml.offset()),
+            (args.slot_ids_u32.buffer(), args.slot_ids_u32.offset()),
+            (args.positions_u32.buffer(), args.positions_u32.offset()),
+            (args.page_tables_u32.buffer(), args.page_tables_u32.offset()),
+        ],
+        &[
+            args.heads as u32,
+            args.kv_heads as u32,
+            args.pages_per as u32,
+            args.page_tokens as u32,
+            args.scale.to_bits(),
+            max_chunks as u32,
+        ],
+        8,
+        shape_3d(args.kv_heads, args.rows, n_z, ELEM_THREADS),
+    )?;
+    if rec.dispatch_type() == objc2_metal::MTLDispatchType::Concurrent {
+        rec.memory_barrier()?;
+    }
+    rec.dispatch(
+        &sdpa_split_2_key(),
+        &[
+            (args.part_o.buffer(), args.part_o.offset()),
+            (args.part_ml.buffer(), args.part_ml.offset()),
+            (args.out.buffer(), args.out.offset()),
+            (args.positions_u32.buffer(), args.positions_u32.offset()),
+        ],
+        &[args.heads as u32, max_chunks as u32],
+        4,
+        shape_2d(args.heads, args.rows, ELEM_THREADS),
     )
 }
 

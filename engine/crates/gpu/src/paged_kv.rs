@@ -540,8 +540,20 @@ impl SequencePageTable {
 pub const PAGED_KV_KERNEL_SOURCE: &str = include_str!("../kernels/paged_kv.metal");
 
 pub const KERNEL_PAGED_KV_APPEND: &str = "k_paged_kv_append";
+pub const KERNEL_PAGED_KV_APPEND_BATCHED: &str = "k_paged_kv_append_batched";
 pub const KERNEL_PAGED_SDPA_VECTOR: &str = "k_paged_sdpa_vector";
 pub const KERNEL_PAGED_COPY_PAGE: &str = "k_paged_copy_page";
+
+/// Arguments for [`PagedKvLayer::append_batched`].
+pub struct BatchedAppendArgs<'a> {
+    pub k_in: &'a BufView,
+    pub v_in: &'a BufView,
+    pub page_tables: &'a BufView,
+    pub slot_ids: &'a BufView,
+    pub positions: &'a BufView,
+    pub rows: usize,
+    pub pages_per: usize,
+}
 
 /// Contiguous Metal-backed physical page pool for a single QSA layer's K and V.
 ///
@@ -644,6 +656,38 @@ impl PagedKvLayer {
                 PAGE_TOKENS as u32,
             ],
             5,
+            DispatchShape::linear(groups, 256),
+        )
+    }
+
+    /// Append 1 K/V row per `(slot_ids[r], positions[r])` in a single dispatch.
+    pub fn append_batched(
+        &self,
+        rec: &mut Recorder<'_>,
+        args: &BatchedAppendArgs<'_>,
+    ) -> Result<()> {
+        let width_pairs = self.kv_heads * (self.head_dim / 2);
+        let total = args.rows * width_pairs;
+        let groups = total.div_ceil(256);
+        rec.dispatch(
+            &PipelineKey::new(KERNEL_PAGED_KV_APPEND_BATCHED),
+            &[
+                (args.k_in.buffer(), args.k_in.offset()),
+                (args.v_in.buffer(), args.v_in.offset()),
+                (self.k_pages.buffer(), self.k_pages.offset()),
+                (self.v_pages.buffer(), self.v_pages.offset()),
+                (args.page_tables.buffer(), args.page_tables.offset()),
+                (args.slot_ids.buffer(), args.slot_ids.offset()),
+                (args.positions.buffer(), args.positions.offset()),
+            ],
+            &[
+                args.rows as u32,
+                self.kv_heads as u32,
+                self.head_dim as u32,
+                PAGE_TOKENS as u32,
+                args.pages_per as u32,
+            ],
+            7,
             DispatchShape::linear(groups, 256),
         )
     }
@@ -1226,5 +1270,277 @@ mod tests {
         );
         let got = global_kv_budget_bytes(16 * GIB, 0, None, None, Some(1 << 20));
         assert_eq!(got as u64, 4 * GIB);
+    }
+
+    #[test]
+    fn batch_paged_append_matches_per_row() {
+        let ctx = MetalContext::new().expect("metal context");
+        let pipelines = compile_source_into(&ctx).expect("compile paged_kv.metal");
+
+        let kv_heads = 2usize;
+        let head_dim = QSA_HEAD_DIM;
+        let num_slots = 3usize;
+        let pages_per = 4usize;
+        let max_pages = 16usize;
+        let positions: [u32; 4] = [0, 63, 64, 130];
+        let slot_ids: [u32; 4] = [0, 1, 1, 2];
+        let rows = positions.len();
+        // Scrambled non-sequential physical pages per slot.
+        let tables: [[u32; 4]; 3] = [[7, 2, 11, 4], [13, 0, 9, 5], [3, 15, 6, 1]];
+
+        let mut arena = Arena::new(&ctx.device);
+        let layer_a = PagedKvLayer::new(&mut arena, max_pages, kv_heads, head_dim).unwrap();
+        let layer_b = PagedKvLayer::new(&mut arena, max_pages, kv_heads, head_dim).unwrap();
+
+        let kv_elems = kv_heads * head_dim;
+        let mut k_data = vec![0.0f32; rows * kv_elems];
+        let mut v_data = vec![0.0f32; rows * kv_elems];
+        for (i, x) in k_data.iter_mut().enumerate() {
+            *x = (((i * 31 + 17) % 101) as f32 - 50.0) * 0.03;
+        }
+        for (i, x) in v_data.iter_mut().enumerate() {
+            *x = (((i * 47 + 9) % 97) as f32 - 48.0) * 0.03;
+        }
+        let mut k_in = arena.alloc_f32(k_data.len()).unwrap();
+        let mut v_in = arena.alloc_f32(v_data.len()).unwrap();
+        k_in.fill_f32(&k_data);
+        v_in.fill_f32(&v_data);
+
+        let mut flat_pt = arena.alloc_f32(num_slots * pages_per).unwrap();
+        let mut pt_bytes = Vec::with_capacity(num_slots * pages_per * 4);
+        let mut per_slot_pt = Vec::with_capacity(num_slots);
+        for tbl in &tables {
+            let mut buf = arena.alloc_f32(pages_per).unwrap();
+            let b = buf.as_bytes_mut();
+            for (i, &p) in tbl.iter().enumerate() {
+                let le = p.to_le_bytes();
+                b[i * 4..i * 4 + 4].copy_from_slice(&le);
+                pt_bytes.extend_from_slice(&le);
+            }
+            per_slot_pt.push(buf);
+        }
+        flat_pt.as_bytes_mut().copy_from_slice(&pt_bytes);
+
+        let mut slots_buf = arena.alloc_f32(rows).unwrap();
+        for (i, &s) in slot_ids.iter().enumerate() {
+            slots_buf.as_bytes_mut()[i * 4..i * 4 + 4].copy_from_slice(&s.to_le_bytes());
+        }
+        let mut pos_buf = arena.alloc_f32(rows).unwrap();
+        for (i, &p) in positions.iter().enumerate() {
+            pos_buf.as_bytes_mut()[i * 4..i * 4 + 4].copy_from_slice(&p.to_le_bytes());
+        }
+
+        // Pool A: per-row append.
+        {
+            let mut rec = Recorder::new(&ctx, &pipelines);
+            rec.begin_step().unwrap();
+            for r in 0..rows {
+                let mut kr = k_in.clone();
+                kr.rebind(k_in.offset() + r * kv_elems * 4, kv_elems, 4);
+                let mut vr = v_in.clone();
+                vr.rebind(v_in.offset() + r * kv_elems * 4, kv_elems, 4);
+                layer_a
+                    .append(
+                        &mut rec,
+                        &kr,
+                        &vr,
+                        &per_slot_pt[slot_ids[r] as usize],
+                        positions[r] as usize,
+                        1,
+                    )
+                    .unwrap();
+            }
+            rec.commit_and_wait().unwrap();
+        }
+        // Pool B: single batched dispatch.
+        {
+            let mut rec = Recorder::new(&ctx, &pipelines);
+            rec.begin_step().unwrap();
+            layer_b
+                .append_batched(
+                    &mut rec,
+                    &BatchedAppendArgs {
+                        k_in: &k_in,
+                        v_in: &v_in,
+                        page_tables: &flat_pt,
+                        slot_ids: &slots_buf,
+                        positions: &pos_buf,
+                        rows,
+                        pages_per,
+                    },
+                )
+                .unwrap();
+            rec.commit_and_wait().unwrap();
+        }
+
+        assert_eq!(layer_b.k_pages.as_bytes(), layer_a.k_pages.as_bytes());
+        assert_eq!(layer_b.v_pages.as_bytes(), layer_a.v_pages.as_bytes());
+    }
+
+    #[test]
+    fn batch_sdpa_paged_splitk_matches_contiguous() {
+        use crate::batch_slots::{self, PagedSplitKArgs};
+        let ctx = MetalContext::new().expect("metal context");
+        let pipelines = backend::PipelineCache::new(&ctx, batch_slots::KERNEL_SOURCE)
+            .expect("compile batch_slots.metal");
+
+        let heads = 16usize;
+        let kv_heads = 2usize;
+        let head_dim = QSA_HEAD_DIM;
+        let cap_tokens = 4096usize;
+        let pages_per = cap_tokens / PAGE_TOKENS; // 64
+        let num_slots = 3usize;
+        let positions: [u32; 3] = [319, 580, 73];
+        let slot_ids: [u32; 3] = [0, 1, 2];
+        let max_visible = 581usize;
+        let scale = 1.0f32 / (head_dim as f32).sqrt();
+        let per_tok_w = (kv_heads * head_dim) / 2;
+        let slot_stride_w = cap_tokens * per_tok_w;
+        let max_pages = num_slots * pages_per;
+
+        // Deterministic permutation of physical page IDs across all slots.
+        let mut tables = vec![vec![0u32; pages_per]; num_slots];
+        let mut page_cursor = 0usize;
+        for slot in 0..num_slots {
+            for lp in 0..pages_per {
+                tables[slot][lp] = ((page_cursor * 17 + 11) % max_pages) as u32;
+                page_cursor += 1;
+            }
+        }
+
+        let mut arena = Arena::new(&ctx.device);
+        let mut k_contig = arena.alloc_f32(num_slots * slot_stride_w).unwrap();
+        let mut v_contig = arena.alloc_f32(num_slots * slot_stride_w).unwrap();
+        let mut k_paged = arena
+            .alloc_f32(max_pages * PAGE_TOKENS * per_tok_w)
+            .unwrap();
+        let mut v_paged = arena
+            .alloc_f32(max_pages * PAGE_TOKENS * per_tok_w)
+            .unwrap();
+
+        let pack_bf16_pair = |lo: f32, hi: f32| -> u32 {
+            let round = |v: f32| -> u32 {
+                let bits = v.to_bits();
+                let lsb = (bits >> 16) & 1;
+                bits.wrapping_add(0x7FFF + lsb) & 0xFFFF_0000
+            };
+            (round(hi)) | (round(lo) >> 16)
+        };
+
+        let kc = k_contig.as_bytes_mut();
+        let vc = v_contig.as_bytes_mut();
+        let kp = k_paged.as_bytes_mut();
+        let vp = v_paged.as_bytes_mut();
+        for slot in 0..num_slots {
+            let vis = positions[slot] as usize + 1;
+            for pos in 0..vis {
+                let lp = pos / PAGE_TOKENS;
+                let in_p = pos % PAGE_TOKENS;
+                let phys = tables[slot][lp] as usize;
+                for w in 0..per_tok_w {
+                    let seed = slot * 100_003 + pos * 257 + w;
+                    let k_lo = (((seed * 37 + 13) % 97) as f32 - 48.0) * 0.02;
+                    let k_hi = (((seed * 41 + 7) % 89) as f32 - 44.0) * 0.02;
+                    let v_lo = (((seed * 53 + 19) % 83) as f32 - 41.0) * 0.02;
+                    let v_hi = (((seed * 59 + 3) % 79) as f32 - 39.0) * 0.02;
+                    let kw = pack_bf16_pair(k_lo, k_hi).to_le_bytes();
+                    let vw = pack_bf16_pair(v_lo, v_hi).to_le_bytes();
+                    let c_idx = (slot * slot_stride_w + pos * per_tok_w + w) * 4;
+                    let p_idx = ((phys * PAGE_TOKENS + in_p) * per_tok_w + w) * 4;
+                    kc[c_idx..c_idx + 4].copy_from_slice(&kw);
+                    vc[c_idx..c_idx + 4].copy_from_slice(&vw);
+                    kp[p_idx..p_idx + 4].copy_from_slice(&kw);
+                    vp[p_idx..p_idx + 4].copy_from_slice(&vw);
+                }
+            }
+        }
+
+        let mut q_data = vec![0.0f32; num_slots * heads * head_dim];
+        for (i, x) in q_data.iter_mut().enumerate() {
+            *x = (((i * 29 + 5) % 83) as f32 - 41.0) * 0.02;
+        }
+        let mut q = arena.alloc_f32(q_data.len()).unwrap();
+        q.fill_f32(&q_data);
+
+        let mut slots_buf = arena.alloc_f32(num_slots).unwrap();
+        let mut pos_buf = arena.alloc_f32(num_slots).unwrap();
+        for (i, (&s, &p)) in slot_ids.iter().zip(positions.iter()).enumerate() {
+            slots_buf.as_bytes_mut()[i * 4..i * 4 + 4].copy_from_slice(&s.to_le_bytes());
+            pos_buf.as_bytes_mut()[i * 4..i * 4 + 4].copy_from_slice(&p.to_le_bytes());
+        }
+        let mut pt_buf = arena.alloc_f32(num_slots * pages_per).unwrap();
+        for slot in 0..num_slots {
+            for lp in 0..pages_per {
+                let idx = (slot * pages_per + lp) * 4;
+                pt_buf.as_bytes_mut()[idx..idx + 4]
+                    .copy_from_slice(&tables[slot][lp].to_le_bytes());
+            }
+        }
+
+        let (o_elems, ml_elems) =
+            batch_slots::splitk_partial_elems(num_slots, heads, cap_tokens).unwrap();
+        let part_o = arena.alloc_f32(o_elems).unwrap();
+        let part_ml = arena.alloc_f32(ml_elems).unwrap();
+        let out_contig = arena.alloc_f32(num_slots * heads * head_dim).unwrap();
+        let out_paged = arena.alloc_f32(num_slots * heads * head_dim).unwrap();
+
+        {
+            let mut rec = Recorder::new(&ctx, &pipelines);
+            rec.begin_step().unwrap();
+            batch_slots::sdpa_vector_splitk(
+                &mut rec,
+                &q,
+                &k_contig,
+                &v_contig,
+                &out_contig,
+                &part_o,
+                &part_ml,
+                &slots_buf,
+                &pos_buf,
+                heads,
+                kv_heads,
+                cap_tokens,
+                max_visible,
+                scale,
+                num_slots,
+                true,
+            )
+            .unwrap();
+            rec.commit_and_wait().unwrap();
+        }
+        {
+            let mut rec = Recorder::new(&ctx, &pipelines);
+            rec.begin_step().unwrap();
+            batch_slots::sdpa_vector_paged_splitk(
+                &mut rec,
+                &PagedSplitKArgs {
+                    q: &q,
+                    k_pages: &k_paged,
+                    v_pages: &v_paged,
+                    out: &out_paged,
+                    part_o: &part_o,
+                    part_ml: &part_ml,
+                    slot_ids_u32: &slots_buf,
+                    positions_u32: &pos_buf,
+                    page_tables_u32: &pt_buf,
+                    heads,
+                    kv_heads,
+                    pages_per,
+                    page_tokens: PAGE_TOKENS,
+                    cap_tokens,
+                    max_visible,
+                    scale,
+                    rows: num_slots,
+                },
+            )
+            .unwrap();
+            rec.commit_and_wait().unwrap();
+        }
+
+        assert_eq!(
+            out_paged.as_bytes(),
+            out_contig.as_bytes(),
+            "paged split-K GQA output must be bit-identical to contiguous split-K GQA"
+        );
     }
 }

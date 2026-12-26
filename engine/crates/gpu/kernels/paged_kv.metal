@@ -74,6 +74,42 @@ kernel void k_paged_kv_append(
     v_pages[dst] = pkv_pack_bf16_pair(v_in[src], v_in[src + 1u]);
 }
 
+/// Batched paged KV append: appends 1 new K/V row per entry in `slot_ids`/`positions`
+/// in a single dispatch per QSA layer. `page_tables` has flat layout `[num_slots * pages_per]`.
+kernel void k_paged_kv_append_batched(
+    device const float*    k_in        [[buffer(0)]],
+    device const float*    v_in        [[buffer(1)]],
+    device uint32_t*       k_pages     [[buffer(2)]],
+    device uint32_t*       v_pages     [[buffer(3)]],
+    device const uint32_t* page_tables [[buffer(4)]],
+    device const uint32_t* slot_ids    [[buffer(5)]],
+    device const uint32_t* positions   [[buffer(6)]],
+    constant uint32_t&     rows        [[buffer(7)]],
+    constant uint32_t&     kv_heads    [[buffer(8)]],
+    constant uint32_t&     head_dim    [[buffer(9)]],
+    constant uint32_t&     page_tokens [[buffer(10)]],
+    constant uint32_t&     pages_per   [[buffer(11)]],
+    uint gid [[thread_position_in_grid]])
+{
+    const uint width_pairs = kv_heads * (head_dim >> 1);
+    const uint total = rows * width_pairs;
+    if (gid >= total) return;
+
+    const uint row = gid / width_pairs;
+    const uint pair_idx = gid - row * width_pairs;
+    const uint slot = slot_ids[row];
+    const uint pos = positions[row];
+    const uint logical_page = pos / page_tokens;
+    const uint in_page = pos - logical_page * page_tokens;
+    const uint phys_page = page_tables[size_t(slot) * pages_per + logical_page];
+
+    const size_t src = size_t(row) * (kv_heads * head_dim) + size_t(pair_idx) * 2u;
+    const size_t dst = (size_t(phys_page) * page_tokens + in_page) * width_pairs + pair_idx;
+
+    k_pages[dst] = pkv_pack_bf16_pair(k_in[src], k_in[src + 1u]);
+    v_pages[dst] = pkv_pack_bf16_pair(v_in[src], v_in[src + 1u]);
+}
+
 /// Single-token paged SDPA vector attention (`head_dim = 256`, 1 simdgroup per query head).
 kernel void k_paged_sdpa_vector(
     device const float*    q           [[buffer(0)]],

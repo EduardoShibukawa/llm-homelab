@@ -150,6 +150,22 @@ pub struct CapSnapshot {
     pub supported_caps: Vec<u64>,
 }
 
+/// Per-store memory ledger snapshot (MiB), for diagnosing memory growth across
+/// trunk KV, batch pool (contiguous and pages), prefix cache, workspace and
+/// transient snapshot copies (LH-I001-S02 AC-1).
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct MemoryLedgerSnapshot {
+    pub trunk_kv_mb: f64,
+    pub batch_pool_contiguous_mb: f64,
+    pub batch_pool_pages_reserved_mb: f64,
+    pub batch_pool_pages_used_mb: f64,
+    pub batch_pool_pages_free_mb: f64,
+    pub prefix_cache_mb: f64,
+    pub prefill_workspace_mb: f64,
+    pub snapshot_copies_mb: f64,
+    pub total_mb: f64,
+}
+
 /// Runtime/batch structured counters exposed under `/metrics.runtime`.
 #[derive(Debug, Clone, Serialize, Default)]
 pub struct RuntimeSnapshot {
@@ -164,6 +180,7 @@ pub struct RuntimeSnapshot {
     pub waves: WaveSnapshot,
     pub admission: AdmissionSnapshot,
     pub cap: CapSnapshot,
+    pub memory_ledger: MemoryLedgerSnapshot,
 }
 
 const RECENT_WINDOW: usize = 32;
@@ -260,6 +277,12 @@ struct RuntimeState {
     last_wave_prefill_tok_s: Option<f64>,
     last_wave_decode_steps_lost: Option<u64>,
     last_wave_first_token_ms_by_slot: Vec<SlotFirstToken>,
+    trunk_kv_bytes: u64,
+    batch_pool_contiguous_bytes: u64,
+    batch_pool_pages_reserved_bytes: u64,
+    batch_pool_pages_used_bytes: u64,
+    prefill_workspace_bytes: u64,
+    snapshot_copies_bytes: u64,
 }
 
 /// Global runtime metrics (batch/cache/decode) updated by server hot/cold paths.
@@ -452,6 +475,27 @@ impl RuntimeMetrics {
         st.last_wave_first_token_ms_by_slot = first_token_ms_by_slot;
     }
 
+    pub fn record_memory_ledger_stores(
+        &self,
+        trunk_kv_bytes: u64,
+        batch_pool_contiguous_bytes: u64,
+        batch_pool_pages_reserved_bytes: u64,
+        batch_pool_pages_used_bytes: u64,
+        prefill_workspace_bytes: u64,
+    ) {
+        let mut st = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        st.trunk_kv_bytes = trunk_kv_bytes;
+        st.batch_pool_contiguous_bytes = batch_pool_contiguous_bytes;
+        st.batch_pool_pages_reserved_bytes = batch_pool_pages_reserved_bytes;
+        st.batch_pool_pages_used_bytes = batch_pool_pages_used_bytes;
+        st.prefill_workspace_bytes = prefill_workspace_bytes;
+    }
+
+    pub fn record_snapshot_copy_bytes(&self, bytes: u64) {
+        let mut st = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        st.snapshot_copies_bytes = bytes;
+    }
+
     pub fn snapshot(&self) -> RuntimeSnapshot {
         let st = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         let cache_pct = if st.cache_max_bytes > 0 {
@@ -555,6 +599,35 @@ impl RuntimeMetrics {
                     .map(|&v| v as u64)
                     .collect(),
             },
+            memory_ledger: {
+                let to_mb = |b: u64| b as f64 / (1024.0 * 1024.0);
+                let trunk_kv_mb = to_mb(st.trunk_kv_bytes);
+                let batch_pool_contiguous_mb = to_mb(st.batch_pool_contiguous_bytes);
+                let batch_pool_pages_reserved_mb = to_mb(st.batch_pool_pages_reserved_bytes);
+                let batch_pool_pages_used_mb = to_mb(st.batch_pool_pages_used_bytes);
+                let batch_pool_pages_free_mb =
+                    (batch_pool_pages_reserved_mb - batch_pool_pages_used_mb).max(0.0);
+                let prefix_cache_mb = to_mb(st.cache_bytes);
+                let prefill_workspace_mb = to_mb(st.prefill_workspace_bytes);
+                let snapshot_copies_mb = to_mb(st.snapshot_copies_bytes);
+                let total_mb = trunk_kv_mb
+                    + batch_pool_contiguous_mb
+                    + batch_pool_pages_used_mb
+                    + prefix_cache_mb
+                    + prefill_workspace_mb
+                    + snapshot_copies_mb;
+                MemoryLedgerSnapshot {
+                    trunk_kv_mb,
+                    batch_pool_contiguous_mb,
+                    batch_pool_pages_reserved_mb,
+                    batch_pool_pages_used_mb,
+                    batch_pool_pages_free_mb,
+                    prefix_cache_mb,
+                    prefill_workspace_mb,
+                    snapshot_copies_mb,
+                    total_mb,
+                }
+            },
         }
     }
 }
@@ -565,6 +638,8 @@ pub struct MetricsSnapshot {
     pub uptime_s: f64,
     pub pid: u32,
     pub rss_mb: Option<f64>,
+    /// macOS `ri_phys_footprint` in MiB (the metric driving memory pressure).
+    pub phys_footprint_mb: Option<f64>,
     /// Accumulated CPU seconds (user + system) since process start.
     pub cpu_time_s: f64,
     /// CPU utilization between the previous snapshot and this one, in percent.
@@ -719,6 +794,7 @@ impl MetricsRegistry {
             uptime_s: self.started_at.elapsed().as_secs_f64(),
             pid,
             rss_mb: probe_rss_mb(pid),
+            phys_footprint_mb: probe_phys_footprint_mb(pid),
             cpu_time_s,
             cpu_percent,
             load_1m,
@@ -884,6 +960,23 @@ fn probe_vm_statistics64() -> (Option<f64>, Option<f64>, Option<f64>) {
 fn probe_rss_mb(pid: u32) -> Option<f64> {
     let info = proc_task_info(pid as i32)?;
     Some(info.pti_resident_size as f64 / (1024.0 * 1024.0))
+}
+
+/// Process physical memory footprint (`ri_phys_footprint`) via `proc_pid_rusage`.
+/// This is the value macOS Jetsam and memory pressure account against.
+fn probe_phys_footprint_mb(pid: u32) -> Option<f64> {
+    let mut info: libc::rusage_info_v2 = unsafe { std::mem::zeroed() };
+    let rc = unsafe {
+        libc::proc_pid_rusage(
+            pid as libc::c_int,
+            libc::RUSAGE_INFO_V2,
+            &mut info as *mut libc::rusage_info_v2 as *mut libc::rusage_info_t,
+        )
+    };
+    if rc != 0 {
+        return None;
+    }
+    Some(info.ri_phys_footprint as f64 / (1024.0 * 1024.0))
 }
 
 /// Raw `vm.swapusage` sysctl payload (matches `struct xsw_usage` on macOS).
@@ -1234,5 +1327,36 @@ mod tests {
             "host_statistics64 must be readable"
         );
         assert!(snap.swap_used_mb.is_some(), "vm.swapusage must be readable");
+    }
+
+    #[test]
+    fn metrics_reports_phys_footprint() {
+        let snap = MetricsRegistry::new().snapshot();
+        let fp = snap
+            .phys_footprint_mb
+            .expect("phys_footprint_mb must be Some on macOS");
+        assert!(fp > 0.0, "phys_footprint_mb must be positive, got {fp}");
+    }
+
+    #[test]
+    fn memory_ledger_sums_its_stores() {
+        const MIB: u64 = 1024 * 1024;
+        let m = RuntimeMetrics::default();
+        m.record_memory_ledger_stores(128 * MIB, 512 * MIB, 256 * MIB, 64 * MIB, 32 * MIB);
+        m.record_cache_state(96 * MIB, 1024 * MIB);
+        m.record_snapshot_copy_bytes(16 * MIB);
+        let ledger = m.snapshot().memory_ledger;
+        let expected_total = 128.0 + 512.0 + 64.0 + 96.0 + 32.0 + 16.0;
+        assert!(
+            (ledger.total_mb - expected_total).abs() < 1e-6,
+            "total_mb={} expected={expected_total}",
+            ledger.total_mb
+        );
+        assert!(
+            (ledger.batch_pool_pages_used_mb + ledger.batch_pool_pages_free_mb
+                - ledger.batch_pool_pages_reserved_mb)
+                .abs()
+                < 1e-6
+        );
     }
 }

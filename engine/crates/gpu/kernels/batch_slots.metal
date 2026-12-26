@@ -543,6 +543,158 @@ kernel void k_batch_sdpa_split_1_gqa(
     }
 }
 
+/// Paged split-K pass 1, GQA-fused: identical floating-point math and partial
+/// output layout to `k_batch_sdpa_split_1_gqa`, reading physical pages through
+/// flat `page_tables[slot * pages_per + logical_page]`. Combines with
+/// `k_batch_sdpa_split_2` unchanged.
+kernel void k_batch_sdpa_paged_split_1_gqa(
+    device const float*    q             [[buffer(0)]],
+    device const uint32_t* k_pages       [[buffer(1)]],
+    device const uint32_t* v_pages       [[buffer(2)]],
+    device float*          part_o        [[buffer(3)]],   // [rows*heads*max_chunks*256]
+    device float*          part_ml       [[buffer(4)]],   // [rows*heads*max_chunks*2]
+    device const uint32_t* slot_ids      [[buffer(5)]],
+    device const uint32_t* positions     [[buffer(6)]],
+    device const uint32_t* page_tables   [[buffer(7)]],   // [num_slots * pages_per]
+    constant uint&         heads         [[buffer(8)]],
+    constant uint&         kv_heads      [[buffer(9)]],
+    constant uint&         pages_per     [[buffer(10)]],
+    constant uint&         page_tokens   [[buffer(11)]],
+    constant float&        scale         [[buffer(12)]],
+    constant uint&         max_chunks    [[buffer(13)]],
+    uint3 tgid [[threadgroup_position_in_grid]],
+    uint  sgid [[simdgroup_index_in_threadgroup]],
+    uint  lane [[thread_index_in_simdgroup]])
+{
+    const uint kv_head = tgid.x;
+    const uint row = tgid.y;
+    const uint chunk = tgid.z;
+    const uint visible = positions[row] + 1u;
+    const uint start = chunk * BS_QSA_SPLIT_CHUNK;
+    if (start >= visible) return;   // uniform per TG: safe before barriers
+    const uint len = min(BS_QSA_SPLIT_CHUNK, visible - start);
+
+    const uint tid = sgid * BS_QSA_SIMD + lane;
+    const uint slot = slot_ids[row];
+    const uint head0 = kv_head * BS_QSA_SPLIT_GQA;
+    const uint kv_stride_w = (kv_heads * BS_QSA_HEAD_DIM) >> 1;
+    const uint kv_offset_w = (kv_head * BS_QSA_HEAD_DIM) >> 1;
+    device const uint32_t* pt = page_tables + size_t(slot) * pages_per;
+
+    threadgroup float q_shared[BS_QSA_SPLIT_GQA * BS_QSA_HEAD_DIM];   // 8 KB
+    threadgroup float probs[BS_QSA_SPLIT_GQA * BS_QSA_SPLIT_CHUNK];  // 8 KB
+    threadgroup float sg_max[BS_QSA_SPLIT_GQA * BS_QSA_ATTN_SG];
+    threadgroup float sg_sum[BS_QSA_SPLIT_GQA * BS_QSA_ATTN_SG];
+
+    for (uint h = 0u; h < BS_QSA_SPLIT_GQA; ++h) {
+        q_shared[h * BS_QSA_HEAD_DIM + tid] = q[(row * heads + head0 + h) * BS_QSA_HEAD_DIM + tid];
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+
+    // Phase A: 1 key per thread via page-table lookup, 8 exact sequential dots.
+    float s[BS_QSA_SPLIT_GQA];
+    for (uint h = 0u; h < BS_QSA_SPLIT_GQA; ++h) s[h] = -INFINITY;
+    if (tid < len) {
+        const uint tok = start + tid;
+        const uint lp = tok / page_tokens;
+        const uint in_p = tok - lp * page_tokens;
+        const uint phys = pt[lp];
+        device const uint4* kvec = reinterpret_cast<device const uint4*>(
+            k_pages + (size_t(phys) * page_tokens + in_p) * kv_stride_w + kv_offset_w);
+        float acc[BS_QSA_SPLIT_GQA];
+        for (uint h = 0u; h < BS_QSA_SPLIT_GQA; ++h) acc[h] = 0.0f;
+        for (uint g = 0u; g < BS_QSA_HEAD_DIM / 8u; ++g) {
+            const uint4 w = kvec[g];
+            const float k0 = as_type<float>(w.x << 16);
+            const float k1 = as_type<float>(w.x & 0xFFFF0000u);
+            const float k2 = as_type<float>(w.y << 16);
+            const float k3 = as_type<float>(w.y & 0xFFFF0000u);
+            const float k4 = as_type<float>(w.z << 16);
+            const float k5 = as_type<float>(w.z & 0xFFFF0000u);
+            const float k6 = as_type<float>(w.w << 16);
+            const float k7 = as_type<float>(w.w & 0xFFFF0000u);
+            const uint d = g * 8u;
+            for (uint h = 0u; h < BS_QSA_SPLIT_GQA; ++h) {
+                threadgroup const float* qh = q_shared + h * BS_QSA_HEAD_DIM + d;
+                float a = acc[h];
+                a += qh[0] * k0;
+                a += qh[1] * k1;
+                a += qh[2] * k2;
+                a += qh[3] * k3;
+                a += qh[4] * k4;
+                a += qh[5] * k5;
+                a += qh[6] * k6;
+                a += qh[7] * k7;
+                acc[h] = a;
+            }
+        }
+        for (uint h = 0u; h < BS_QSA_SPLIT_GQA; ++h) s[h] = acc[h] * scale;
+    }
+
+    // Phase B: per-head chunk max/sum (1 exp per key per head).
+    for (uint h = 0u; h < BS_QSA_SPLIT_GQA; ++h) {
+        const float sm = simd_max(s[h]);
+        if (lane == 0u) sg_max[h * BS_QSA_ATTN_SG + sgid] = sm;
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    float m[BS_QSA_SPLIT_GQA];
+    for (uint h = 0u; h < BS_QSA_SPLIT_GQA; ++h) {
+        float mh = -INFINITY;
+        for (uint i = 0u; i < BS_QSA_ATTN_SG; ++i) mh = max(mh, sg_max[h * BS_QSA_ATTN_SG + i]);
+        m[h] = mh;
+        const float e = (tid < len) ? exp(s[h] - mh) : 0.0f;
+        probs[h * BS_QSA_SPLIT_CHUNK + tid] = e;
+        const float ss = simd_sum(e);
+        if (lane == 0u) sg_sum[h * BS_QSA_ATTN_SG + sgid] = ss;
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+
+    // Phase C: P*V across the 4 pages of this 256-token chunk (or generic lookup).
+    float o[BS_QSA_SPLIT_GQA];
+    for (uint h = 0u; h < BS_QSA_SPLIT_GQA; ++h) o[h] = 0.0f;
+    const uint vw_col = kv_offset_w + (tid >> 1);
+    const bool hi = (tid & 1u) != 0u;
+    if (page_tokens == 64u) {
+        const uint lp0 = start >> 6;
+        uint phys4[4] = {0u, 0u, 0u, 0u};
+        for (uint p = 0u; p < 4u; ++p) {
+            if (p * 64u < len) phys4[p] = pt[lp0 + p];
+        }
+        for (uint t = 0u; t < len; ++t) {
+            const uint phys = phys4[t >> 6];
+            const uint in_p = t & 63u;
+            const uint w = v_pages[(size_t(phys) * 64u + in_p) * kv_stride_w + vw_col];
+            const float val = hi ? as_type<float>(w & 0xFFFF0000u) : as_type<float>(w << 16);
+            for (uint h = 0u; h < BS_QSA_SPLIT_GQA; ++h) {
+                o[h] += probs[h * BS_QSA_SPLIT_CHUNK + t] * val;
+            }
+        }
+    } else {
+        for (uint t = 0u; t < len; ++t) {
+            const uint tok = start + t;
+            const uint lp = tok / page_tokens;
+            const uint in_p = tok - lp * page_tokens;
+            const uint phys = pt[lp];
+            const uint w = v_pages[(size_t(phys) * page_tokens + in_p) * kv_stride_w + vw_col];
+            const float val = hi ? as_type<float>(w & 0xFFFF0000u) : as_type<float>(w << 16);
+            for (uint h = 0u; h < BS_QSA_SPLIT_GQA; ++h) {
+                o[h] += probs[h * BS_QSA_SPLIT_CHUNK + t] * val;
+            }
+        }
+    }
+
+    for (uint h = 0u; h < BS_QSA_SPLIT_GQA; ++h) {
+        const uint p = (row * heads + head0 + h) * max_chunks + chunk;
+        part_o[p * BS_QSA_HEAD_DIM + tid] = o[h];
+        if (tid == 0u) {
+            float l = 0.0f;
+            for (uint i = 0u; i < BS_QSA_ATTN_SG; ++i) l += sg_sum[h * BS_QSA_ATTN_SG + i];
+            part_ml[2u * p + 0u] = m[h];
+            part_ml[2u * p + 1u] = l;
+        }
+    }
+}
+
 /// Split-K pass 1, GQA-fused, 2 same-slot rows per TG (`pair_rows = [row0, row1]`,
 /// `row1 == 0xFFFFFFFFu` for singletons). Grid: `(kv_heads, n_pairs, n_chunks)`,
 /// 256 thr/TG. Keeps `q_shared` in aliased TG memory (`scratch` holds Q in Phase A
