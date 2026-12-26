@@ -313,7 +313,7 @@ impl MetalEngine {
     /// GPU already wrote the argmax to `self.top_outputs.tokens[0]`). Mirrors
     /// [`LmEngine::decode`]'s history/cache bookkeeping for the same token.
     pub fn decode_greedy(&mut self, id: u32) -> Result<u32> {
-        validate_decode_id(id, self.history.len(), self.vocab_size)?;
+        validate_decode_id_with_cap(id, self.history.len(), self.vocab_size, self.qsa_cap)?;
         let token = self.forward_token_greedy(id)?;
         self.history.push(id);
         if self.plan.is_some() {

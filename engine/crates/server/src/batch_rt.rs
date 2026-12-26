@@ -1489,7 +1489,7 @@ pub(crate) fn run_batch_wave(
             }
         }
 
-        if active.len() == 1 && pending.is_empty() {
+        if active.len() == 1 && pending.is_empty() && requeue_front.is_empty() {
             // Drain final remaining slot using single-slot decode on trunk.
             // Skipped while a chunked admission is in flight: the trunk is
             // needed for its prefill chunks, so the lone slot keeps decoding
@@ -1640,13 +1640,12 @@ pub(crate) fn run_batch_wave(
             break;
         }
 
-        if active.is_empty() {
-            // No decode peers left: finish the pending admission(s) chunk by
-            // chunk back-to-back instead of dropping them on the floor.
-            loop {
-                if pending.is_empty() {
-                    break;
-                }
+        if active.len() < 2 {
+            // `BatchEngine::step_*` requires `B >= 2` rows (and the trunk is
+            // needed while chunked admissions are in flight). Advance pending
+            // admissions (SRPT) until at least two active slots are ready or
+            // pending drains so `step_*` is never called with 1 slot.
+            while active.len() < 2 && !pending.is_empty() {
                 let chunk_t0 = Instant::now();
                 let best = srpt_pending_index(&pending);
                 let (outcome, chunk_toks) = {

@@ -235,7 +235,7 @@ impl LmEngine for MetalEngine {
     }
 
     fn decode(&mut self, id: u32) -> Result<Vec<f32>> {
-        validate_decode_id(id, self.history.len(), self.vocab_size)?;
+        validate_decode_id_with_cap(id, self.history.len(), self.vocab_size, self.qsa_cap)?;
         let logits = self.forward_token(id)?;
         self.history.push(id);
         if self.plan.is_some() {
@@ -583,7 +583,7 @@ impl LmEngine for MetalEngine {
 
     fn prefill_continue(&mut self, ids: &[u32]) -> Result<Vec<f32>> {
         self.settle_restore()?;
-        validate_prefill_ids(ids, self.vocab_size)?;
+        validate_prefill_ids_with_cap(ids, self.vocab_size, self.qsa_cap)?;
         if ids.is_empty() {
             return Err(EngineError::EmptyPrefill.into());
         }

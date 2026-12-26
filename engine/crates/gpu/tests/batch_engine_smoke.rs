@@ -1252,7 +1252,8 @@ fn batch_engine_splitk_long_ctx_parity_and_step_time() {
         "pack dir not found: {}",
         pack_dir.display()
     );
-    let mut engine = MetalEngine::open(&pack_dir).expect("MetalEngine::open");
+    let mut engine =
+        MetalEngine::open_with_min_context(&pack_dir, 16384).expect("MetalEngine::open");
     let (mut batch, mut pool) = engine
         .open_batch_engine(4, 16384)
         .expect("open_batch_engine");
@@ -1473,7 +1474,8 @@ fn batch_engine_profile_breakdown() {
         "pack dir not found: {}",
         pack_dir.display()
     );
-    let mut engine = MetalEngine::open(&pack_dir).expect("MetalEngine::open");
+    let mut engine =
+        MetalEngine::open_with_min_context(&pack_dir, 16384).expect("MetalEngine::open");
     let (mut batch, mut pool) = engine
         .open_batch_engine(4, 16384)
         .expect("open_batch_engine");

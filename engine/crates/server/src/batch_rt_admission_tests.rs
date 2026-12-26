@@ -378,3 +378,144 @@ fn a_shorter_arrival_waits_for_the_started_admission() {
     queue.push_back(pending(1, (1..=50).collect()));
     assert_eq!(srpt_pending_index(&queue), 0);
 }
+
+#[test]
+fn interleaved_single_active_slot_waits_for_second_before_batch_step() {
+    use std::sync::atomic::AtomicUsize;
+    use tokio::sync::mpsc as tokio_mpsc;
+
+    struct GuardBatchEngine {
+        slot_tokens: Vec<u32>,
+        min_batch_rows: Arc<Mutex<usize>>,
+        batch_calls: Arc<AtomicUsize>,
+    }
+    impl LmEngine for GuardBatchEngine {
+        fn reset(&mut self) {}
+        fn prefill(&mut self, ids: &[u32]) -> Result<Vec<f32>> {
+            Ok(logits_for(ids))
+        }
+        fn decode(&mut self, _id: u32) -> Result<Vec<f32>> {
+            Ok(vec![0.0, 10.0])
+        }
+        fn vocab(&self) -> usize {
+            2
+        }
+        fn max_context(&self) -> usize {
+            4096
+        }
+        fn take_full_prefix_snapshot(&self) -> Option<Box<dyn std::any::Any + Send>> {
+            Some(Box::new(1u32))
+        }
+        fn prefix_snapshot_bytes(&self, _snap: &dyn std::any::Any) -> usize {
+            16
+        }
+        fn prefix_snapshot_has_kv(&self, _snap: &dyn std::any::Any) -> bool {
+            true
+        }
+        fn restore_prefix_snapshot(&mut self, _snap: &dyn std::any::Any) -> Result<()> {
+            Ok(())
+        }
+        fn batch_import_snapshot(&mut self, slot: usize, _snap: &dyn std::any::Any) -> Result<()> {
+            if self.slot_tokens.len() <= slot {
+                self.slot_tokens.resize(slot + 1, 0);
+            }
+            self.slot_tokens[slot] = 1;
+            Ok(())
+        }
+        fn batch_export_snapshot(&self, _slot: usize) -> Option<Box<dyn std::any::Any + Send>> {
+            Some(Box::new(1u32))
+        }
+        fn batch_step_argmax(&mut self, slot_ids: &[u32], _token_ids: &[u32]) -> Result<Vec<u32>> {
+            assert!(
+                slot_ids.len() >= 2,
+                "batch_step_argmax called with {} slot(s)",
+                slot_ids.len()
+            );
+            let mut m = self.min_batch_rows.lock().unwrap();
+            *m = (*m).min(slot_ids.len());
+            self.batch_calls
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            Ok(vec![1u32; slot_ids.len()])
+        }
+        fn batch_step_logits(
+            &mut self,
+            slot_ids: &[u32],
+            _token_ids: &[u32],
+        ) -> Result<Vec<Vec<f32>>> {
+            assert!(
+                slot_ids.len() >= 2,
+                "batch_step_logits called with {} slot(s)",
+                slot_ids.len()
+            );
+            let mut m = self.min_batch_rows.lock().unwrap();
+            *m = (*m).min(slot_ids.len());
+            self.batch_calls
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            Ok(vec![vec![0.0, 10.0]; slot_ids.len()])
+        }
+        fn batch_step_spec_verify(
+            &mut self,
+            slot_ids: &[u32],
+            _last_tokens: &[u32],
+            _max_depth: usize,
+        ) -> Result<Vec<Vec<u32>>> {
+            assert!(
+                slot_ids.len() >= 2,
+                "batch_step_spec_verify called with {} slot(s)",
+                slot_ids.len()
+            );
+            let mut m = self.min_batch_rows.lock().unwrap();
+            *m = (*m).min(slot_ids.len());
+            self.batch_calls
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            Ok(vec![vec![1u32]; slot_ids.len()])
+        }
+    }
+
+    let min_batch_rows = Arc::new(Mutex::new(usize::MAX));
+    let batch_calls = Arc::new(AtomicUsize::new(0));
+    let mut engine = EngineSlot::Plain(Box::new(GuardBatchEngine {
+        slot_tokens: Vec::new(),
+        min_batch_rows: Arc::clone(&min_batch_rows),
+        batch_calls: Arc::clone(&batch_calls),
+    }));
+    let (_tx, rx) = std::sync::mpsc::channel::<EngineJob>();
+    let queued = Arc::new(AtomicUsize::new(0));
+    let mut cache = PrefixCache::for_test(PrefixCachePolicy::Exact);
+
+    let mk_job = |max_tokens: usize| {
+        let mut j = EngineJob::for_test(vec![1, 2, 3]);
+        j.request.max_tokens = max_tokens.max(1);
+        let (etx, erx) = tokio_mpsc::channel(16);
+        j.events = etx;
+        (j, erx)
+    };
+
+    let (j1, mut r1) = mk_job(2);
+    let (j2, mut r2) = mk_job(3);
+    super::run_batch_wave(
+        &mut engine,
+        vec![j1, j2],
+        &rx,
+        &queued,
+        4,
+        16,
+        4,
+        &mut cache,
+    );
+
+    for (label, erx, expected_len) in [("j1", &mut r1, 2usize), ("j2", &mut r2, 3usize)] {
+        let mut got = None;
+        while let Ok(ev) = erx.try_recv() {
+            match ev {
+                crate::engine_thread::EngineEvent::Finished(out) => got = Some(out.generated_ids),
+                crate::engine_thread::EngineEvent::Error(e) => panic!("{label} error: {e}"),
+                _ => {}
+            }
+        }
+        assert_eq!(got.map(|v| v.len()), Some(expected_len), "{label} len");
+    }
+    if batch_calls.load(std::sync::atomic::Ordering::Relaxed) > 0 {
+        assert!(*min_batch_rows.lock().unwrap() >= 2);
+    }
+}
