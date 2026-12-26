@@ -519,3 +519,73 @@ fn interleaved_single_active_slot_waits_for_second_before_batch_step() {
         assert!(*min_batch_rows.lock().unwrap() >= 2);
     }
 }
+
+#[test]
+fn adaptive_chunk_isolates_prefill_time_from_restore_overhead() {
+    struct SlowRestoreEngine {
+        ids: Vec<u32>,
+    }
+    impl LmEngine for SlowRestoreEngine {
+        fn reset(&mut self) {
+            self.ids.clear();
+        }
+        fn prefill(&mut self, ids: &[u32]) -> Result<Vec<f32>> {
+            self.ids = ids.to_vec();
+            Ok(logits_for(&self.ids))
+        }
+        fn prefill_continue(&mut self, ids: &[u32]) -> Result<Vec<f32>> {
+            self.ids.extend_from_slice(ids);
+            Ok(logits_for(&self.ids))
+        }
+        fn decode(&mut self, id: u32) -> Result<Vec<f32>> {
+            self.ids.push(id);
+            Ok(logits_for(&self.ids))
+        }
+        fn vocab(&self) -> usize {
+            2
+        }
+        fn max_context(&self) -> usize {
+            4096
+        }
+        fn take_full_prefix_snapshot(&self) -> Option<Box<dyn std::any::Any + Send>> {
+            Some(Box::new(self.ids.clone()))
+        }
+        fn prefix_snapshot_bytes(&self, _snap: &dyn std::any::Any) -> usize {
+            64
+        }
+        fn prefix_snapshot_has_kv(&self, _snap: &dyn std::any::Any) -> bool {
+            true
+        }
+        fn restore_prefix_snapshot(&mut self, snap: &dyn std::any::Any) -> Result<()> {
+            std::thread::sleep(std::time::Duration::from_millis(40));
+            let Some(ids) = snap.downcast_ref::<Vec<u32>>() else {
+                bail!("unexpected snapshot type");
+            };
+            self.ids = ids.clone();
+            Ok(())
+        }
+    }
+
+    let prefix: Vec<u32> = (1..=128).collect();
+    let mut prompt = prefix.clone();
+    prompt.extend(129..=192);
+    let mut cache = PrefixCache::for_test(PrefixCachePolicy::Exact);
+    prime(&mut cache, &prefix);
+
+    let mut engine = EngineSlot::Plain(Box::new(SlowRestoreEngine { ids: Vec::new() }));
+    let mut p = pending(0, prompt);
+    let wall_t0 = std::time::Instant::now();
+    advance_pending_admission(&mut engine, &mut p, CHUNK, &mut cache).expect("advance");
+    let wall_ms = wall_t0.elapsed().as_secs_f64() * 1000.0;
+
+    assert_eq!(p.last_chunk_prefilled, 64);
+    assert!(
+        wall_ms >= 35.0,
+        "expected restore sleep in wall time, got {wall_ms:.2} ms"
+    );
+    assert!(
+        p.last_chunk_prefill_ms < 25.0,
+        "restore overhead leaked into last_chunk_prefill_ms={:.2} ms (wall={wall_ms:.2} ms)",
+        p.last_chunk_prefill_ms
+    );
+}

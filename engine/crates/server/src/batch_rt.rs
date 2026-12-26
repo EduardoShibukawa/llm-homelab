@@ -325,6 +325,7 @@ pub(crate) struct PendingAdmission {
     job: Option<EngineJob>,
     prefilled: usize,
     last_chunk_prefilled: usize,
+    last_chunk_prefill_ms: f64,
     arrived: Instant,
     /// `LLMH_PREFIX_CACHE_CHUNKED_STORE` (on unless `0`).
     store_prefix: bool,
@@ -353,6 +354,7 @@ impl PendingAdmission {
             job: Some(job),
             prefilled: 0,
             last_chunk_prefilled: 0,
+            last_chunk_prefill_ms: 0.0,
             arrived: Instant::now(),
             store_prefix: chunked_store_enabled(
                 std::env::var("LLMH_PREFIX_CACHE_CHUNKED_STORE")
@@ -422,6 +424,7 @@ fn advance_pending_admission(
     prefix_cache: &mut PrefixCache,
 ) -> Result<PendingAdvance> {
     pending.last_chunk_prefilled = 0;
+    pending.last_chunk_prefill_ms = 0.0;
     let prompt_len = pending
         .job
         .as_ref()
@@ -513,6 +516,7 @@ fn advance_pending_admission(
         let job = pending.job.as_ref().expect("checked above");
         &job.request.prompt_ids[start..end]
     };
+    let prefill_t0 = Instant::now();
     let logits = if pending.prefilled == 0 {
         match engine {
             EngineSlot::Plain(lm) => lm.prefill(chunk)?,
@@ -524,6 +528,7 @@ fn advance_pending_admission(
             EngineSlot::Spec(spec) => spec.prefill_continue(chunk)?,
         }
     };
+    pending.last_chunk_prefill_ms = prefill_t0.elapsed().as_secs_f64() * 1000.0;
     pending.prefilled = end;
     pending.last_chunk_prefilled = end.saturating_sub(start);
     if checkpoint == Some(end)
@@ -1648,16 +1653,16 @@ pub(crate) fn run_batch_wave(
             while active.len() < 2 && !pending.is_empty() {
                 let chunk_t0 = Instant::now();
                 let best = srpt_pending_index(&pending);
-                let (outcome, chunk_toks) = {
+                let (outcome, chunk_toks, prefill_ms) = {
                     let p = pending.get_mut(best).expect("non-empty");
                     let chunk_budget = adaptive.budget_for(0, p.remaining(), 0.0);
                     let res = advance_pending_admission(engine, p, chunk_budget, prefix_cache);
-                    (res, p.last_chunk_prefilled)
+                    (res, p.last_chunk_prefilled, p.last_chunk_prefill_ms)
                 };
                 let chunk_ms = chunk_t0.elapsed().as_secs_f64() * 1000.0;
                 prefill_ms_total += chunk_ms;
                 prefill_tracker.record_interleaved_chunk(chunk_toks, chunk_ms, false);
-                adaptive.observe_chunk(chunk_toks, chunk_ms);
+                adaptive.observe_chunk(chunk_toks, prefill_ms);
                 match outcome {
                     Ok(PendingAdvance::Partial) => continue,
                     Ok(PendingAdvance::Complete(completed)) => {
@@ -1811,17 +1816,17 @@ pub(crate) fn run_batch_wave(
                 let best = srpt_pending_index(&pending);
                 let last_step_ms = step_times.last().copied().unwrap_or(0.0);
                 let during_decode = !active.is_empty();
-                let (outcome, chunk_toks) = {
+                let (outcome, chunk_toks, prefill_ms) = {
                     let p = pending.get_mut(best).expect("non-empty");
                     let chunk_budget =
                         adaptive.budget_for(active.len(), p.remaining(), last_step_ms);
                     let res = advance_pending_admission(engine, p, chunk_budget, prefix_cache);
-                    (res, p.last_chunk_prefilled)
+                    (res, p.last_chunk_prefilled, p.last_chunk_prefill_ms)
                 };
                 let chunk_ms = chunk_t0.elapsed().as_secs_f64() * 1000.0;
                 prefill_ms_total += chunk_ms;
                 prefill_tracker.record_interleaved_chunk(chunk_toks, chunk_ms, during_decode);
-                adaptive.observe_chunk(chunk_toks, chunk_ms);
+                adaptive.observe_chunk(chunk_toks, prefill_ms);
                 match outcome {
                     Ok(PendingAdvance::Partial) => {}
                     Ok(PendingAdvance::Complete(completed)) => {
