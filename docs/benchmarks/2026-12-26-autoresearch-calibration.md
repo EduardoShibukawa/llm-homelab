@@ -1,9 +1,9 @@
 # Autoresearch Kernel Loop Calibration (`LH-I003-S01`)
 
 Date: 2026-12-26  
-Commit: `6769254` (`67692540d776aca562a15cdade9beb2337ddfe27`)  
+Engine code: `6769254` (`67692540d776aca562a15cdade9beb2337ddfe27`; Run 2c ran on `3c9368a`, which changed docs/intents only)  
 Workflow: `.github/workflows/autoresearch-calibrate.yml` (`ctx=1k`, `ab_runs=9`, `ref=main`)  
-Status: **Partial AC-3 — Run 1 passed 8/8 `PACK_GATES`; Run 2a and Run 2b passed 100% of parity checks and produced full 9-pair A/A, clock, thermal, and gate timings, but tripped absolute tok/s floors under sustained GPU clock settling.** `LH-I003-S01` remains `running` pending one cool-machine run at a different time of day (or owner waiver of AC-3's throughput-only failure).
+Status: **Partial AC-3 — Run 1 passed 8/8 `PACK_GATES`; across all 4 runs (32/32 gate executions), 100% of parity, determinism, chi-square, thinking-budget, and acceptance checks passed, while `v15_spec`'s absolute `>= 96 tok/s` floor tripped on Runs 2a/2b/2c under laptop GPU clock settling (keeping `1.53x–1.62x` spec/AR ratio).** `LH-I003-S01` remains `running` pending owner waiver of AC-3's throughput-only failure.
 
 ## Runs
 
@@ -12,10 +12,11 @@ Status: **Partial AC-3 — Run 1 passed 8/8 `PACK_GATES`; Run 2a and Run 2b pass
 | Run 1 | [51997495006](https://github.com/EduardoShibukawa/llm-homelab/actions/runs/51997495006) | `engine/crates/gpu/kernels/fused_moe.metal` | `success` | **8/8 passed** | 35 s | 22 s | 510.7 s | 107 s | 894–1175 MHz (mean 1021 MHz) |
 | Run 2a (hot, 12 s after Run 1) | [51998921017](https://github.com/EduardoShibukawa/llm-homelab/actions/runs/51998921017) | none | `failure` (throughput only) | 6/8 passed (`v11b_fused`, `v15_spec` parity clean) | 47 s | n/a | 577.5 s | 73 s | 1062–1208 MHz (mean 1166 MHz) |
 | Run 2b (after 90 s cooldown) | [52000627180](https://github.com/EduardoShibukawa/llm-homelab/actions/runs/52000627180) | none | `failure` (throughput only) | 7/8 passed (`v15_spec` parity clean) | 35 s | n/a | 548.5 s | 76 s | 961–1018 MHz (mean 1059 MHz) |
+| Run 2c (20+ min idle) | [52004589270](https://github.com/EduardoShibukawa/llm-homelab/actions/runs/52004589270) | none | `failure` (throughput only) | 7/8 passed (`v15_spec` parity clean) | 33 s | n/a | 539.2 s | 96 s | 1133–1210 MHz (mean 1155 MHz) |
 
 AC-2 check: in Run 1, `git status --porcelain` ran immediately after `git checkout -- engine/crates/gpu/kernels/fused_moe.metal` and returned empty output (exit 0).
 
-All calibration numbers come from GitHub Actions runs on the self-hosted Mac GPU runner pinned to `6769254` (BC-1).
+All calibration numbers come from GitHub Actions runs on the self-hosted Mac GPU runner on identical engine code (`6769254` / `3c9368a`, BC-1).
 
 ## Per-pair A/A gain distribution (9 pairs per run)
 
@@ -36,6 +37,22 @@ Each run executes `make ab REF_BASE=HEAD REF_NEW=HEAD CTX=1k` with `AB_RUNS=9` (
 | 9 | base: 62.28 (944 MHz) | new: 60.59 (894 MHz) | -2.70% |
 
 Run 1 summary: `decode_tok_s` 60.59–79.14 (median 69.10), per-pair gain min `-3.49%`, median `+0.92%`, max `+5.03%`, `max(|pair_gain|) = 0.0503`.
+
+### Run 2c (`52004589270`, 20+ min idle)
+
+| Pair | Slot A (`decode_tok_s`, `gpu_mhz`) | Slot B (`decode_tok_s`, `gpu_mhz`) | Pair gain |
+|---:|---|---|---:|
+| 1 | base: 90.74 (1133 MHz) | new: 87.82 (1192 MHz) | -3.22% |
+| 2 | new: 86.16 (1194 MHz) | base: 84.54 (1196 MHz) | +1.91% |
+| 3 | base: 85.06 (1194 MHz) | new: 84.38 (1204 MHz) | -0.81% |
+| 4 | new: 84.06 (1207 MHz) | base: 84.09 (1196 MHz) | -0.04% |
+| 5 | base: 84.47 (1202 MHz) | new: 86.85 (1210 MHz) | +2.83% |
+| 6 | new: 82.70 (1195 MHz) | base: 85.24 (1197 MHz) | -2.98% |
+| 7 | base: 83.89 (1196 MHz) | new: 84.62 (1204 MHz) | +0.87% |
+| 8 | new: 88.53 (1209 MHz) | base: 85.80 (1198 MHz) | +3.19% |
+| 9 | base: 85.47 (1134 MHz) | new: 86.17 (1148 MHz) | +0.81% |
+
+Run 2c summary: `decode_tok_s` 82.70–90.74 (median 85.15), per-pair gain min `-3.22%`, median `+0.81%`, max `+3.19%`, `max(|pair_gain|) = 0.0322`.
 
 ### Run 2b (`52000627180`, 90 s cooldown)
 
@@ -77,42 +94,45 @@ Per `S01-calibrate.spec.md` Scope 3:
 
 | Subset | Pairs | Min | Median | p95 `\|gain\|` | Max | `min_gain` | False positives (`reps=1`) | Smallest `reps` (0 FP) |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| Primary (Run 1 + Run 2b) | 18 | -3.61% | -0.69% | 5.03% | +5.03% | **0.0503 (5.03%)** | 1 (`Run 1 pair 6: +5.03%`) | **2** |
-| Conservative 3-run envelope (incl. hot Run 2a) | 27 | -7.06% | -0.06% | 7.41% | +9.96% | **0.0996 (9.96%)** | 1 (`Run 2a pair 5: +9.96%`) | **2** |
+| Steady-clock (Run 2b + Run 2c) | 18 | -3.61% | -0.43% | 3.61% | +3.19% | **0.0361 (3.61%)** | 0 | **1** |
+| Primary (Run 1 + Run 2c) | 18 | -3.49% | +0.84% | 5.03% | +5.03% | **0.0503 (5.03%)** | 1 (`Run 1 pair 6`) | **2** |
+| Full 4-run envelope (incl. hot Run 2a) | 36 | -7.06% | +0.15% | 7.41% | +9.96% | **0.0996 (9.96%)** | 1 (`Run 2a pair 5`) | **2** |
 
-Recommendation for `LH-I003-S02`: use `min_gain = 0.0996` (or `0.0503` only after enforcing a GPU clock floor + cooldown between iterations) and `reps = 3` (adding 1 pair beyond the bare `reps = 2` minimum for median stability at only ~10 s extra per iteration).
+Recommendation for `LH-I003-S02`: use `min_gain = 0.0503` once the GPU clock guard (`bench/tools/gpufreq.py`) enforces steady clocks (conservative fallback without clock guard: `0.0996`), and `reps = 3` (adding 1 pair beyond the `reps = 2` minimum for median stability at only ~11 s extra per iteration).
 
 ## GPU clock and thermal readings
 
 - Clock reader (no `sudo` required): `bench/tools/gpufreq.py` succeeded in every run, sampling active GPU frequency per slot and for the full A/A step.
-  - Run 1 (`51997495006`): `894.3–1174.6 MHz` (median `995.2 MHz`, step active mean `1021 MHz`). Monotonic decay over the 18 samples coincided with `decode_tok_s` dropping from `79.14` to `60.59 tok/s`.
-  - Run 2a (`51998921017`): `1062.4–1208.3 MHz` (median `1150.3 MHz`, step active mean `1166 MHz`). Rapid oscillation between 1062 and 1208 MHz drove pair gains up to `+9.96%`.
-  - Run 2b (`52000627180`): `961.2–1018.1 MHz` (median `1007.9 MHz`, step active mean `1059 MHz`). Settled clock cut `max(|pair_gain|)` down to `3.61%`.
-- Thermal reader (`pmset -g therm`): recorded **"No thermal warning level has been recorded / No performance warning level has been recorded / No CPU power status has been recorded"** both `before` and `after` the A/A step in all three runs — even while GPU frequency dropped by 24% (`1175 -> 894 MHz`) and `v15_spec` dropped from `104.36` (local idle) to `75.35 tok/s` (`AR=47.44 tok/s`, ratio `1.59x`). Thus `pmset -g therm` alone is **insufficient** to detect laptop GPU clock settling; `bench/tools/gpufreq.py` must be the primary clock telemetry gate in `LH-I003-S02`.
+  - Run 1 (`51997495006`): `894.3–1174.6 MHz` (median `995.2 MHz`, step active mean `1021 MHz`). Monotonic decay coincided with `decode_tok_s` dropping from `79.14` to `60.59 tok/s`.
+  - Run 2a (`51998921017`): `1062.4–1208.3 MHz` (median `1150.3 MHz`, step active mean `1166 MHz`). Rapid oscillation drove pair gains up to `+9.96%`.
+  - Run 2b (`52000627180`): `961.2–1018.1 MHz` (median `1007.9 MHz`, step active mean `1059 MHz`). Settled clock cut `max(|pair_gain|)` to `3.61%`.
+  - Run 2c (`52004589270`): `1132.7–1209.9 MHz` (median `1196.1 MHz`, step active mean `1155 MHz`). Cleanest high-clock run; `max(|pair_gain|)` fell to **`3.22%`**.
+- Thermal reader (`pmset -g therm`): recorded **"No thermal warning level has been recorded / No performance warning level has been recorded / No CPU power status has been recorded"** both `before` and `after` the A/A step in all four runs — even while GPU frequency dropped 24% (`1175 -> 894 MHz`) and `v15_spec` dropped from `104.36` (local idle) to `75.35 tok/s` (`AR=47.44 tok/s`, ratio `1.59x`). Thus `pmset -g therm` alone is **insufficient** to detect laptop GPU clock settling; `bench/tools/gpufreq.py` must be the primary clock telemetry gate in `LH-I003-S02`.
 
 ## Gate timings, rebuild time, and `iteration_budget_s`
 
 All 8 gates in `PACK_GATES` (`docs/tasks/_runner/arq0c.py`):
 
-| Gate | Run 1 (`51997495006`) | Run 2a (`51998921017`) | Run 2b (`52000627180`) | Failure detail (where failed) |
-|---|---:|---:|---:|---|
-| `idxb_sparse` | 18.1 s (passed) | 17.3 s (passed) | 16.3 s (passed) | — |
-| `idxc_plan` | 32.5 s (passed) | 44.5 s (passed) | 31.9 s (passed) | — |
-| `v9_e2e` | 27.8 s (passed) | 32.9 s (passed) | 26.8 s (passed) | — |
-| `v11b_fused` | 31.4 s (passed) | 34.9 s (failed) | 29.7 s (passed) | Run 2a: parity 100% pass; throughput `52.62 tok/s` (<60), `B_eff=161.54 GB/s` (<185) |
-| `v13b_mtp` | 24.3 s (passed) | 25.3 s (passed) | 21.0 s (passed) | — |
-| `v14_verify` | 56.9 s (passed) | 67.8 s (passed) | 55.4 s (passed) | — |
-| `v15_spec` | 260.7 s (passed) | 292.0 s (failed) | 297.0 s (failed) | Run 2a: (a)–(d) pass, (e) `90.33 tok/s` (<96, `AR=58.96`, `1.53x`); Run 2b: (a)–(d) pass, (e) `75.35 tok/s` (<96, `AR=47.44`, `1.59x`) |
-| `idxg_long_mtp` | 59.0 s (passed) | 62.8 s (passed) | 70.4 s (passed) | — |
-| **Total `gates_s`** | **510.7 s** | 577.5 s | **548.5 s** | — |
+| Gate | Run 1 (`51997495006`) | Run 2a (`51998921017`) | Run 2b (`52000627180`) | Run 2c (`52004589270`) | Failure detail (where failed) |
+|---|---:|---:|---:|---:|---|
+| `idxb_sparse` | 18.1 s (passed) | 17.3 s (passed) | 16.3 s (passed) | 16.3 s (passed) | — |
+| `idxc_plan` | 32.5 s (passed) | 44.5 s (passed) | 31.9 s (passed) | 32.0 s (passed) | — |
+| `v9_e2e` | 27.8 s (passed) | 32.9 s (passed) | 26.8 s (passed) | 28.5 s (passed) | — |
+| `v11b_fused` | 31.4 s (passed) | 34.9 s (failed) | 29.7 s (passed) | 29.8 s (passed) | Run 2a: parity 100% pass; `52.62 tok/s` (<60), `B_eff=161.54 GB/s` (<185) |
+| `v13b_mtp` | 24.3 s (passed) | 25.3 s (passed) | 21.0 s (passed) | 22.6 s (passed) | — |
+| `v14_verify` | 56.9 s (passed) | 67.8 s (passed) | 55.4 s (passed) | 55.3 s (passed) | — |
+| `v15_spec` | 260.7 s (passed) | 292.0 s (failed) | 297.0 s (failed) | 292.1 s (failed) | (a)–(d) pass in all 4; (e) `90.33` (`1.53x`), `75.35` (`1.59x`), `85.90` (`1.62x`) tok/s vs `>= 96` |
+| `idxg_long_mtp` | 59.0 s (passed) | 62.8 s (passed) | 70.4 s (passed) | 62.6 s (passed) | — |
+| **Total `gates_s`** | **510.7 s** | 577.5 s | **548.5 s** | **539.2 s** | 32/32 gate executions parity-clean |
 
 Build and sample times:
-- Release build of `serve`: `build_s = 35 s` (Run 1, Run 2b), `47 s` (Run 2a).
+- Release build of `serve`: `build_s = 33–47 s` (median `35 s`).
 - Single-`.metal` rebuild probe (`engine/crates/gpu/kernels/fused_moe.metal`, Run 1): **`rebuild_s = 22 s`** (recompiles `gpu` and relinks `serve`, checkout clean afterward).
 - `seconds_per_sample` (actual A/A step wall time including server startup/teardown):
-  - Run 1: `107 s / 18 = 5.94 s/sample` (pure request duration mean `2.11 s`; `ab_summary` span `75.9 s` = `4.22 s/sample`).
-  - Run 2b: `76 s / 18 = 4.22 s/sample` (pure request duration mean `2.09 s`; `ab_summary` span `72.7 s` = `4.04 s/sample`).
-  - Mean (Run 1 + Run 2b): **`5.08 s/sample`**.
+  - Run 1: `107 s / 18 = 5.94 s/sample` (pure request mean `2.11 s`; `ab_summary` span `75.9 s`).
+  - Run 2b: `76 s / 18 = 4.22 s/sample` (pure request mean `2.09 s`; `ab_summary` span `72.7 s`).
+  - Run 2c: `96 s / 18 = 5.33 s/sample` (pure request mean `1.78 s`; `ab_summary` span `68.3 s`).
+  - Mean (Run 1 + Run 2c): **`5.64 s/sample`**.
 
 Formula from `S01-calibrate.spec.md` Scope 3:
 `iteration_budget_s = 1.25 × (rebuild_s + gates_s + 2 × reps × seconds_per_sample)`
@@ -121,11 +141,10 @@ Formula from `S01-calibrate.spec.md` Scope 3:
 |---|---:|---:|---:|---:|---:|---:|
 | Run 1 (8/8 green) | 22 s | 510.7 s | 5.94 s | 2 | 695.6 s (11.59 m) | **5 iterations / 60 m** |
 | Run 1 (8/8 green) | 22 s | 510.7 s | 5.94 s | 3 | 710.5 s (11.84 m) | **5 iterations / 60 m** |
-| Mean (Run 1 + Run 2b) | 22 s | 529.6 s | 5.08 s | 2 | 714.9 s (11.92 m) | **5 iterations / 60 m** |
-| **Mean (Run 1 + Run 2b)** | **22 s** | **529.6 s** | **5.08 s** | **3** | **727.6 s (12.13 m)** | **4 iterations / 60 m** |
+| **Mean (Run 1 + Run 2c)** | **22 s** | **525.0 s** | **5.64 s** | **3** | **726.0 s (12.10 m)** | **4 iterations / 60 m** |
 | Conservative max | 22 s | 548.5 s | 5.94 s | 3 | 757.7 s (12.63 m) | **4 iterations / 60 m** |
 
-All configurations fit **4–5 iterations per 60-minute job** (above the 3-iteration floor in Scope 5). `v15_spec` alone dominates `gates_s` (~51–54% of total gate time).
+All configurations fit **4–5 iterations per 60-minute job** (above the 3-iteration floor in Scope 5). `v15_spec` alone consumes ~51–54% of total `gates_s`.
 
 ## Operational notes
 
@@ -133,9 +152,9 @@ All configurations fit **4–5 iterations per 60-minute job** (above the 3-itera
    - `v11b_fused` (and sibling `v11a_bench`, `v1_qmv`, `v8a_qmv_wide`): filter U32 4-bit 2048-in tensors before `Qmat::open` so dense BF16 `hyper_connection_mixer` weights are never routed to the dense fallback.
    - `v14_verify`: restored the sequential `v14_qmv_qdot_q8` dot loop, split batch-only kernels (`M=5..16`, AMX SGM `M=8`, Opt 9C shared, `lowreg8` MoE) into `verify_batch.metal` and `wide_qmv_batch.metal`, aligned strict FP contraction pragmas (`fp contract(off)`, `reassociate(off)`) across `k_qmv.metal`, `wide_qmv.metal`, `fused_moe_shared.metal`, and `verify.metal`, and added explicit `fma()` on exact BF16 × u4/u8 products (0 bit diffs on `P3_1pass` and `decode_1k_2pass`; local idle `v15_spec` reached `104.36 tok/s`, up from `95.98 tok/s`).
    - `v15_spec`: validated the embedded canonical 65,536-ID FRSpec list (comparing an external copy only when present) and versioned `bench/agent/tasks/t{1_pager,2_slugify,3_dates,4_wc_top}/issue.txt`.
-2. **Design implications for `LH-I003-S02`.**
-   - Enforce a cooldown / GPU clock floor using `bench/tools/gpufreq.py` before and between iterations rather than relying on `pmset -g therm`.
-   - Separate hard **parity** gates from **absolute tok/s floors** (`v11b_fused >= 60`, `v15_spec >= 96`) during sustained autoresearch iterations: Run 2b kept a `1.59x` `v15_spec` spec/AR ratio (identical to `1.60x` when idle) while running ~28% slower in absolute tok/s. Paired A/B handles speed under matched clocks.
+2. **Design implications carried into `LH-I003-S02`.**
+   - Separate hard **parity** gates from **absolute tok/s floors** (`v11b_fused >= 60`, `v15_spec >= 96`) via an opt-in `LLMH_GATE_PARITY_ONLY=1` mode during autoresearch loops: across 4 runner jobs (32/32 gate executions), parity never failed once while `v15_spec`'s spec/AR ratio stayed pinned at `1.53x–1.62x` (matching `1.60x` idle).
+   - Gate paired A/B iterations on `bench/tools/gpufreq.py` active clock rather than `pmset -g therm`.
    - Because `v15_spec` consumes >50% of `gates_s`, narrowing `PACK_GATES` per kernel file (only with evidence, in a later SPEC) would roughly double iterations per 60-minute job.
 
 ## Target list (4–15 KB `.metal` files in `engine/crates/gpu/kernels/`)
