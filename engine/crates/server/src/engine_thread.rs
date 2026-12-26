@@ -695,21 +695,42 @@ impl EngineHandle {
                             let trunk_kv_bytes = trunk_cap.saturating_mul(
                                 gpu::paged_kv::qwen4_kv_bytes_per_token(10, 2, 256, 128, 4),
                             ) as u64;
-                            let pool_contig_bytes =
-                                gpu::batch_engine::BatchSlotPool::estimate_memory_bytes(
-                                    actual_slots,
-                                    batch_cap,
-                                    30,
-                                    10,
-                                    true,
-                                    false,
-                                    false,
-                                )
-                                .unwrap_or(0) as u64;
+                            let (pool_contig_bytes, pages_reserved_bytes) =
+                                if gpu::paged_kv::kv_ondemand_enabled() {
+                                    let pages_per =
+                                        batch_cap.div_ceil(gpu::paged_kv::PAGE_TOKENS);
+                                    let per_page_bytes = 10
+                                        * 2
+                                        * gpu::paged_kv::PAGE_TOKENS
+                                        * 2
+                                        * 256
+                                        * 2;
+                                    let full_pages = actual_slots * pages_per;
+                                    let budget =
+                                        gpu::batch_engine::BatchSlotPool::budget_bytes_from_env();
+                                    let budget_pages =
+                                        (budget / per_page_bytes.max(1)).max(pages_per);
+                                    let reserved =
+                                        (full_pages.min(budget_pages) * per_page_bytes) as u64;
+                                    (0u64, reserved)
+                                } else {
+                                    let contig =
+                                        gpu::batch_engine::BatchSlotPool::estimate_memory_bytes(
+                                            actual_slots,
+                                            batch_cap,
+                                            30,
+                                            10,
+                                            true,
+                                            false,
+                                            false,
+                                        )
+                                        .unwrap_or(0) as u64;
+                                    (contig, 0u64)
+                                };
                             crate::metrics::RuntimeMetrics::global().record_memory_ledger_stores(
                                 trunk_kv_bytes,
                                 pool_contig_bytes,
-                                0,
+                                pages_reserved_bytes,
                                 0,
                                 0,
                             );

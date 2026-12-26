@@ -1776,4 +1776,43 @@ mod tests {
         assert!(radix.radix.is_empty());
         assert!(radix.slots.is_empty());
     }
+
+    #[test]
+    fn shared_page_restore_matches_host_copy() {
+        use gpu::paged_kv::{PageAllocator, SequencePageTable, SharedPrefixPageStore};
+
+        let prefix: Vec<u32> = (1..=128).collect();
+        let next_turn: Vec<u32> = prefix.iter().copied().chain(500..520).collect();
+
+        // Host-copy restore oracle.
+        let mut host_cache = policy_cache(PrefixCachePolicy::Exact);
+        let mut eng_host = SnapshotEchoEngine::default();
+        prefill_with_cache(&mut eng_host, &prefix, None, None, &mut host_cache).unwrap();
+        let (logits_host, cached_host) =
+            prefill_with_cache(&mut eng_host, &next_turn, None, None, &mut host_cache).unwrap();
+
+        // Shared-page restore: forks the exact full-page prefix and prefills only the delta.
+        let mut alloc = PageAllocator::new(16);
+        let mut page_store = SharedPrefixPageStore::new();
+        let mut turn1_tbl = SequencePageTable::new();
+        turn1_tbl.ensure_tokens(&mut alloc, prefix.len()).unwrap();
+        page_store
+            .cache_prefix(&mut alloc, prefix.clone(), &turn1_tbl)
+            .unwrap();
+        turn1_tbl.release_all(&mut alloc);
+
+        let (matched, mut turn2_tbl) = page_store
+            .restore_prefix(&mut alloc, &next_turn)
+            .unwrap()
+            .expect("shared page hit");
+        assert_eq!(matched, cached_host);
+        let mut eng_shared = SnapshotEchoEngine::default();
+        let _ = eng_shared.prefill(&next_turn[..matched]).unwrap();
+        let logits_shared = eng_shared.prefill_continue(&next_turn[matched..]).unwrap();
+        assert_eq!(logits_shared, logits_host);
+
+        turn2_tbl.release_all(&mut alloc);
+        page_store.clear(&mut alloc);
+        assert_eq!(alloc.used_pages(), 0);
+    }
 }

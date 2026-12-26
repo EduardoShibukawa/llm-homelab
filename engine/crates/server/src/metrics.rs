@@ -125,6 +125,10 @@ pub struct CacheSnapshot {
     pub cache_max_bytes: u64,
     pub cache_mb: f64,
     pub cache_pct: Option<f64>,
+    pub prefix_pages: u64,
+    pub hits_shared_pages: u64,
+    pub hits_host_copy: u64,
+    pub evictions_by_slots: u64,
 }
 
 /// Admission/rejection counters (batch_rt admission path).
@@ -254,6 +258,10 @@ struct RuntimeState {
     cap_clamped: bool,
     cache_bytes: u64,
     cache_max_bytes: u64,
+    prefix_pages: u64,
+    hits_shared_pages: u64,
+    hits_host_copy: u64,
+    evictions_by_slots: u64,
     prefill_ms: RecentWindow,
     queue_wait_ms: RecentWindow,
     decode_tok_s: RecentWindow,
@@ -502,6 +510,22 @@ impl RuntimeMetrics {
         st.snapshot_copies_bytes = bytes;
     }
 
+    pub fn record_prefix_page_metrics(
+        &self,
+        prefix_pages: u64,
+        hits_shared_pages_delta: u64,
+        hits_host_copy_delta: u64,
+        evictions_by_slots_delta: u64,
+    ) {
+        let mut st = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        st.prefix_pages = prefix_pages;
+        st.hits_shared_pages = st.hits_shared_pages.saturating_add(hits_shared_pages_delta);
+        st.hits_host_copy = st.hits_host_copy.saturating_add(hits_host_copy_delta);
+        st.evictions_by_slots = st
+            .evictions_by_slots
+            .saturating_add(evictions_by_slots_delta);
+    }
+
     pub fn snapshot(&self) -> RuntimeSnapshot {
         let st = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         let cache_pct = if st.cache_max_bytes > 0 {
@@ -563,6 +587,10 @@ impl RuntimeMetrics {
                 cache_max_bytes: st.cache_max_bytes,
                 cache_mb: st.cache_bytes as f64 / (1024.0 * 1024.0),
                 cache_pct,
+                prefix_pages: st.prefix_pages,
+                hits_shared_pages: st.hits_shared_pages,
+                hits_host_copy: st.hits_host_copy,
+                evictions_by_slots: st.evictions_by_slots,
             },
             prefill_ms_recent: prefill,
             queue_wait_ms_recent: queue_wait,
@@ -1365,5 +1393,17 @@ mod tests {
                 .abs()
                 < 1e-6
         );
+    }
+
+    #[test]
+    fn metrics_reports_prefix_pages_hits_and_evictions() {
+        let m = RuntimeMetrics::default();
+        m.record_prefix_page_metrics(12, 3, 1, 2);
+        m.record_prefix_page_metrics(8, 2, 0, 1);
+        let c = m.snapshot().cache;
+        assert_eq!(c.prefix_pages, 8);
+        assert_eq!(c.hits_shared_pages, 5);
+        assert_eq!(c.hits_host_copy, 1);
+        assert_eq!(c.evictions_by_slots, 3);
     }
 }

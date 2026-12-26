@@ -182,6 +182,16 @@ pub fn kv_ondemand_enabled() -> bool {
     parse_kv_ondemand(std::env::var("LLMH_KV_ONDEMAND").ok().as_deref())
 }
 
+/// Pure parser for the `LLMH_PREFIX_PAGES` toggle.
+pub fn parse_prefix_pages(raw: Option<&str>) -> bool {
+    parse_paged_kv_read(raw)
+}
+
+/// Read `LLMH_PREFIX_PAGES=1` feature flag (requires `LLMH_KV_ONDEMAND=1`).
+pub fn prefix_pages_enabled() -> bool {
+    kv_ondemand_enabled() && parse_prefix_pages(std::env::var("LLMH_PREFIX_PAGES").ok().as_deref())
+}
+
 /// Read `LLMH_PAGED_KV=1` feature flag (implied by `LLMH_KV_ONDEMAND=1`).
 pub fn paged_kv_enabled() -> bool {
     kv_ondemand_enabled()
@@ -548,6 +558,135 @@ impl SequencePageTable {
             alloc.release(page);
         }
         self.tokens = 0;
+    }
+}
+
+struct CachedPrefixEntry {
+    prompt_ids: Vec<u32>,
+    table: SequencePageTable,
+    last_used: u64,
+}
+
+/// RAM-only shared-page prefix cache (LH-I001-S03): retains complete
+/// `PAGE_TOKENS`-aligned pages via `PageAllocator` refcounts so subsequent
+/// turns fork them zero-copy instead of restoring a host copy, and evicts LRU
+/// entries before any active slot is preempted.
+#[derive(Default)]
+pub struct SharedPrefixPageStore {
+    entries: Vec<CachedPrefixEntry>,
+    clock: u64,
+}
+
+impl SharedPrefixPageStore {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    pub fn cached_pages(&self) -> usize {
+        self.entries.iter().map(|e| e.table.num_pages()).sum()
+    }
+
+    fn bump(&mut self) -> u64 {
+        self.clock = self.clock.wrapping_add(1);
+        self.clock
+    }
+
+    /// Fork all complete `PAGE_TOKENS` pages of `src` into the cache under
+    /// `prompt_ids`. Returns the number of cached pages retained.
+    pub fn cache_prefix(
+        &mut self,
+        alloc: &mut PageAllocator,
+        prompt_ids: Vec<u32>,
+        src: &SequencePageTable,
+    ) -> Result<usize> {
+        let prefix_len = (prompt_ids.len().min(src.tokens()) / PAGE_TOKENS) * PAGE_TOKENS;
+        if prefix_len == 0 {
+            return Ok(0);
+        }
+        let forked = src.fork_prefix(alloc, prefix_len)?;
+        let pages = forked.num_pages();
+        let trimmed = prompt_ids[..prefix_len].to_vec();
+        let stamp = self.bump();
+        if let Some(existing) = self.entries.iter_mut().find(|e| e.prompt_ids == trimmed) {
+            existing.table.release_all(alloc);
+            existing.table = forked;
+            existing.last_used = stamp;
+        } else {
+            self.entries.push(CachedPrefixEntry {
+                prompt_ids: trimmed,
+                table: forked,
+                last_used: stamp,
+            });
+        }
+        Ok(pages)
+    }
+
+    /// Fork the longest cached prefix matching `prompt_ids`. Returns
+    /// `Some((matched_tokens, forked_table))` on hit, or `None` on miss.
+    pub fn restore_prefix(
+        &mut self,
+        alloc: &mut PageAllocator,
+        prompt_ids: &[u32],
+    ) -> Result<Option<(usize, SequencePageTable)>> {
+        let Some(best_idx) = self
+            .entries
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| prompt_ids.starts_with(&e.prompt_ids))
+            .max_by_key(|(_, e)| e.prompt_ids.len())
+            .map(|(i, _)| i)
+        else {
+            return Ok(None);
+        };
+        let stamp = self.bump();
+        let entry = &mut self.entries[best_idx];
+        entry.last_used = stamp;
+        let matched_len = entry.prompt_ids.len();
+        let forked = entry.table.fork_prefix(alloc, entry.table.tokens())?;
+        Ok(Some((matched_len, forked)))
+    }
+
+    /// Evict least-recently-used cached prefixes until `alloc.free_pages() >= needed_free`
+    /// or the store is empty. Returns `(evicted_entries, freed_pages)`.
+    pub fn evict_lru_for_pages(
+        &mut self,
+        alloc: &mut PageAllocator,
+        needed_free: usize,
+    ) -> (usize, usize) {
+        let mut evicted = 0usize;
+        let mut freed = 0usize;
+        while alloc.free_pages() < needed_free && !self.entries.is_empty() {
+            let Some(lru_idx) = self
+                .entries
+                .iter()
+                .enumerate()
+                .min_by_key(|(_, e)| e.last_used)
+                .map(|(i, _)| i)
+            else {
+                break;
+            };
+            let mut entry = self.entries.swap_remove(lru_idx);
+            let before = alloc.free_pages();
+            entry.table.release_all(alloc);
+            freed += alloc.free_pages().saturating_sub(before);
+            evicted += 1;
+        }
+        (evicted, freed)
+    }
+
+    /// Release every cached prefix entry and its retained page references.
+    pub fn clear(&mut self, alloc: &mut PageAllocator) {
+        for mut entry in self.entries.drain(..) {
+            entry.table.release_all(alloc);
+        }
     }
 }
 
@@ -1556,6 +1695,105 @@ mod tests {
             out_paged.as_bytes(),
             out_contig.as_bytes(),
             "paged split-K GQA output must be bit-identical to contiguous split-K GQA"
+        );
+    }
+
+    #[test]
+    fn prefix_pages_fork_on_next_turn() {
+        let mut alloc = PageAllocator::new(8);
+        let mut store = SharedPrefixPageStore::new();
+        let mut turn1 = SequencePageTable::new();
+        let prompt1: Vec<u32> = (0..140).collect(); // 2 full pages (128 tok) + 12 tail
+        turn1.ensure_tokens(&mut alloc, prompt1.len()).unwrap();
+        assert_eq!(turn1.num_pages(), 3);
+        let orig_pages = turn1.pages().to_vec();
+
+        let retained = store
+            .cache_prefix(&mut alloc, prompt1.clone(), &turn1)
+            .unwrap();
+        assert_eq!(retained, 2);
+        assert_eq!(alloc.refcount(orig_pages[0]), 2);
+        assert_eq!(alloc.refcount(orig_pages[1]), 2);
+        assert_eq!(alloc.refcount(orig_pages[2]), 1);
+
+        // Turn 1 finishes; cache still keeps the 2 full prefix pages alive.
+        turn1.release_all(&mut alloc);
+        assert_eq!(alloc.refcount(orig_pages[0]), 1);
+        assert_eq!(alloc.refcount(orig_pages[1]), 1);
+        assert_eq!(alloc.refcount(orig_pages[2]), 0);
+
+        // Turn 2 extends the prompt and forks the exact same physical pages zero-copy.
+        let prompt2: Vec<u32> = (0..180).collect();
+        let (matched, mut turn2) = store
+            .restore_prefix(&mut alloc, &prompt2)
+            .unwrap()
+            .expect("prefix hit");
+        assert_eq!(matched, 128);
+        assert_eq!(turn2.pages(), &orig_pages[..2]);
+        assert_eq!(alloc.refcount(orig_pages[0]), 2);
+        turn2.release_all(&mut alloc);
+        store.clear(&mut alloc);
+        assert_eq!(alloc.used_pages(), 0);
+    }
+
+    #[test]
+    fn prefix_pages_release_with_last_owner() {
+        let mut alloc = PageAllocator::new(4);
+        let mut store = SharedPrefixPageStore::new();
+        let mut slot = SequencePageTable::new();
+        let prompt: Vec<u32> = (0..128).collect();
+        slot.ensure_tokens(&mut alloc, 128).unwrap();
+        let pages = slot.pages().to_vec();
+        store.cache_prefix(&mut alloc, prompt, &slot).unwrap();
+        assert_eq!(alloc.used_pages(), 2);
+
+        // Releasing the slot alone keeps pages alive because the cache owns a ref.
+        slot.release_all(&mut alloc);
+        assert_eq!(alloc.used_pages(), 2);
+        assert_eq!(alloc.refcount(pages[0]), 1);
+
+        // Clearing the cache releases the last owner and frees all pages.
+        store.clear(&mut alloc);
+        assert_eq!(alloc.used_pages(), 0);
+        assert_eq!(alloc.free_pages(), 4);
+    }
+
+    #[test]
+    fn running_slot_evicts_cached_prefixes_before_preempt() {
+        let mut alloc = PageAllocator::new(4);
+        let mut store = SharedPrefixPageStore::new();
+
+        // Cache two 2-page prefixes (A is older, B is more recent) filling the 4-page pool.
+        let mut ta = SequencePageTable::new();
+        ta.ensure_tokens(&mut alloc, 128).unwrap();
+        store
+            .cache_prefix(&mut alloc, (1..=128).collect(), &ta)
+            .unwrap();
+        ta.release_all(&mut alloc);
+
+        let mut tb = SequencePageTable::new();
+        tb.ensure_tokens(&mut alloc, 128).unwrap();
+        store
+            .cache_prefix(&mut alloc, (201..=328).collect(), &tb)
+            .unwrap();
+        tb.release_all(&mut alloc);
+        assert_eq!(alloc.free_pages(), 0);
+
+        // Running slot needs 2 pages -> LRU prefix A is evicted, B stays cached.
+        let (evicted, freed) = store.evict_lru_for_pages(&mut alloc, 2);
+        assert_eq!((evicted, freed), (1, 2));
+        assert_eq!(alloc.free_pages(), 2);
+        assert!(
+            store
+                .restore_prefix(&mut alloc, &(1..=128).collect::<Vec<_>>())
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            store
+                .restore_prefix(&mut alloc, &(201..=328).collect::<Vec<_>>())
+                .unwrap()
+                .is_some()
         );
     }
 }

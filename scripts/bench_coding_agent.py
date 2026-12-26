@@ -494,6 +494,8 @@ class MetricsPoller:
         values.update({f"runtime.{k}": runtime.get(k) for k in METRICS_RUNTIME_PEAK_FIELDS})
         cache = runtime.get("cache") or {}
         values["runtime.cache.cache_mb"] = cache.get("cache_mb")
+        for ckey in ("prefix_pages", "hits_shared_pages", "hits_host_copy", "evictions_by_slots"):
+            values[f"runtime.cache.{ckey}"] = cache.get(ckey)
         for key, val in values.items():
             if isinstance(val, (int, float)):
                 prev = self.peak.get(key)

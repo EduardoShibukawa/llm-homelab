@@ -141,6 +141,10 @@ COMMON_METRICS = [
     ("metrics.peak.ledger.prefix_cache_mb", True),
     ("metrics.peak.mem_compressed_mb", True),
     ("metrics.peak.memory_pressure_level", True),
+    ("metrics.peak.runtime.cache.prefix_pages", False),
+    ("metrics.peak.runtime.cache.hits_shared_pages", False),
+    ("metrics.peak.runtime.cache.hits_host_copy", False),
+    ("metrics.peak.runtime.cache.evictions_by_slots", True),
     ("metrics.final_admission.preempted_total", True),
     ("metrics.final_admission.reject_swap", True),
 ]

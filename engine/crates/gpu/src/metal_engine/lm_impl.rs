@@ -310,15 +310,26 @@ impl LmEngine for MetalEngine {
             }
             let mut s = num_slots;
             loop {
-                let est = crate::batch_engine::BatchSlotPool::estimate_memory_bytes(
-                    s,
-                    cap,
-                    num_gdn_layers,
-                    num_qsa_layers,
-                    ple_layer_id.is_some(),
-                    paged_kv_enabled,
-                    kv_dtype_int8,
-                )?;
+                let est = if crate::paged_kv::kv_ondemand_enabled() {
+                    crate::batch_engine::BatchSlotPool::estimate_ondemand_memory_bytes(
+                        s,
+                        cap,
+                        num_gdn_layers,
+                        num_qsa_layers,
+                        ple_layer_id.is_some(),
+                        budget,
+                    )?
+                } else {
+                    crate::batch_engine::BatchSlotPool::estimate_memory_bytes(
+                        s,
+                        cap,
+                        num_gdn_layers,
+                        num_qsa_layers,
+                        ple_layer_id.is_some(),
+                        paged_kv_enabled,
+                        kv_dtype_int8,
+                    )?
+                };
                 if est <= budget {
                     chosen = Some((cap, s));
                     break;

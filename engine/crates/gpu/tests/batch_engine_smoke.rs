@@ -1634,3 +1634,69 @@ fn prefill_identity_adaptive_chunk() {
         "adaptive chunk prefill must match single-stream prefill byte-for-byte"
     );
 }
+
+/// BC-1 (LH-I001-S03): restoring a cached prefix via zero-copy shared pages
+/// gives the exact same greedy tokens (0 differing tokens) as host-copy restore.
+#[test]
+#[ignore]
+fn prefix_pages_restore_identity() {
+    let pack_dir = std::env::var("LLMH_PACK")
+        .or_else(|_| std::env::var("SMOKE_PACK"))
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| {
+            let home = std::env::var("HOME").expect("HOME");
+            PathBuf::from(home).join(".cache/llm-homelab/qwen4-hf-q4pack")
+        });
+    assert!(
+        pack_dir.exists(),
+        "pack dir not found: {}",
+        pack_dir.display()
+    );
+    let mut engine = MetalEngine::open(&pack_dir).expect("MetalEngine::open");
+    let (mut batch, mut pool) = engine
+        .open_batch_engine(2, 4096)
+        .expect("open_batch_engine");
+    assert!(pool.kv_ondemand(), "requires LLMH_KV_ONDEMAND=1");
+
+    let prompt = long_prompt(512, 0x503_CAFE);
+    engine.reset();
+    let first_logits = engine.prefill(&prompt).expect("prefill");
+    let first_tok = argmax(&first_logits);
+    let snap = engine.prefix_snapshot_full();
+
+    // Seed slot 0 via host copy, retain its full pages in SharedPrefixPageStore,
+    // then release slot 0 and compare host-copy (slot 0) vs shared-page (slot 1).
+    pool.import_snapshot(0, &snap).expect("seed slot 0");
+    let retained = pool
+        .cache_slot_prefix_pages(0, prompt.clone())
+        .expect("cache pages");
+    assert_eq!(retained, 512 / gpu::paged_kv::PAGE_TOKENS);
+    pool.import_snapshot(0, &snap).expect("host copy slot 0");
+    let matched = pool
+        .restore_slot_prefix_pages(1, &prompt, &snap)
+        .expect("shared restore")
+        .expect("cache hit");
+    assert_eq!(matched, 512);
+
+    let mut host_toks = vec![first_tok];
+    let mut shared_toks = vec![first_tok];
+    let mut t0 = first_tok;
+    let mut t1 = first_tok;
+    for _ in 1..8 {
+        let hists = [pool.ple_histories[0], pool.ple_histories[1]];
+        let ple = engine.gather_ple_for_batch(&[t0, t1], &hists).expect("ple");
+        let logits = batch
+            .step(&mut pool, &[0, 1], &[t0, t1], ple.as_deref())
+            .expect("batch step");
+        t0 = argmax(&logits[0]);
+        t1 = argmax(&logits[1]);
+        host_toks.push(t0);
+        shared_toks.push(t1);
+    }
+    println!("prefix_pages_restore_identity host={host_toks:?}");
+    println!("prefix_pages_restore_identity shared={shared_toks:?}");
+    assert_eq!(
+        shared_toks, host_toks,
+        "shared-page restore must match host-copy restore token-for-token"
+    );
+}

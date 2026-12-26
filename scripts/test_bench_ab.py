@@ -251,6 +251,54 @@ class BenchAbFakeServer(unittest.TestCase):
         self.assertEqual(summary["peak"]["ledger"]["batch_pool_pages_used_mb"], 192.0)
         self.assertEqual(summary["peak"]["ledger"]["total_mb"], 1728.0)
 
+    def test_records_prefix_cache_fields(self):
+        import http.server
+        bench_path = Path(__file__).resolve().parent / "bench_coding_agent.py"
+        spec = importlib.util.spec_from_file_location("bench_coding_agent_pfx", bench_path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        payload = {
+            "runtime": {
+                "cache": {
+                    "cache_mb": 256.0,
+                    "prefix_pages": 16,
+                    "hits_shared_pages": 5,
+                    "hits_host_copy": 2,
+                    "evictions_by_slots": 1,
+                }
+            }
+        }
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                body = json.dumps(payload).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        try:
+            poller = mod.MetricsPoller("127.0.0.1", srv.server_address[1], 10.0)
+            poller.start()
+            summary = poller.stop()
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+        peak = summary["peak"]
+        self.assertEqual(peak["runtime.cache.prefix_pages"], 16)
+        self.assertEqual(peak["runtime.cache.hits_shared_pages"], 5)
+        self.assertEqual(peak["runtime.cache.hits_host_copy"], 2)
+        self.assertEqual(peak["runtime.cache.evictions_by_slots"], 1)
+
 
 class ParseEnv(unittest.TestCase):
     """parse_env is the input filter of the job on the Mac runner."""

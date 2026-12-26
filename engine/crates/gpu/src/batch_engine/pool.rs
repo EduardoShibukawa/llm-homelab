@@ -58,6 +58,8 @@ pub(crate) struct PagedKvPoolState {
     /// `LLMH_KV_DTYPE=int8`; empty for the default bf16 path, in which case
     /// `layers` is populated instead.
     pub int8_layers: Vec<crate::paged_kv::PagedKvInt8Layer>, // [qsa_layer]
+    pub prefix_pages: crate::paged_kv::SharedPrefixPageStore,
+    pub prefix_evictions_by_slots: u64,
 }
 
 /// GPU-side backup buffers for `gdn_rec`/`gdn_conv`/`ple_conv`, used by the
@@ -155,6 +157,14 @@ impl PagedKvPoolState {
         let need = tokens
             .div_ceil(crate::paged_kv::PAGE_TOKENS)
             .saturating_sub(tbl.num_pages());
+        if self.allocator.free_pages() < need {
+            let (evicted, _) = self
+                .prefix_pages
+                .evict_lru_for_pages(&mut self.allocator, need);
+            self.prefix_evictions_by_slots = self
+                .prefix_evictions_by_slots
+                .saturating_add(evicted as u64);
+        }
         if self.allocator.free_pages() < need {
             anyhow::bail!(
                 "paged_kv: insufficient free pages (need={} free={} slot={} tokens={})",
@@ -508,6 +518,8 @@ impl BatchSlotPool {
                 page_table_bufs,
                 layers,
                 int8_layers,
+                prefix_pages: crate::paged_kv::SharedPrefixPageStore::new(),
+                prefix_evictions_by_slots: 0,
             })
         } else {
             None
@@ -616,6 +628,125 @@ impl BatchSlotPool {
             .chain(self.qsa_vcache.iter())
             .map(|v| v.len_bytes())
             .sum()
+    }
+
+    pub fn prefix_page_stats(&self) -> (usize, u64) {
+        match self.paged_kv.as_ref() {
+            Some(p) => (p.prefix_pages.cached_pages(), p.prefix_evictions_by_slots),
+            None => (0, 0),
+        }
+    }
+
+    /// Estimate pool bytes for `LLMH_KV_ONDEMAND=1` (no contiguous QSA KV,
+    /// one physical page index shared across all QSA layers, split-K partials included).
+    pub fn estimate_ondemand_memory_bytes(
+        num_slots: usize,
+        cap_tokens: usize,
+        num_gdn_layers: usize,
+        num_qsa_layers: usize,
+        has_ple_layer: bool,
+        budget_bytes: usize,
+    ) -> Result<usize> {
+        ensure!(
+            num_slots > 0 && num_slots <= 16,
+            "BatchSlotPool: num_slots must be 1..=16"
+        );
+        ensure!(
+            cap_tokens > 0 && Self::supported_caps().contains(&cap_tokens),
+            "BatchSlotPool: cap_tokens {cap_tokens} not supported (supported_caps={:?})",
+            Self::supported_caps()
+        );
+        let mut mem = 0usize;
+        for _ in 0..num_gdn_layers {
+            mem += align_arena_bytes(num_slots * GDN_CONV_STATE_LEN * 4);
+            mem += align_arena_bytes(num_slots * GDN_REC_STATE_LEN * 4);
+        }
+        if has_ple_layer {
+            mem += align_arena_bytes(num_slots * PLE_CONV_BUFFER_LEN * 4);
+        }
+        let pages_per = cap_tokens.div_ceil(crate::paged_kv::PAGE_TOKENS);
+        mem += align_arena_bytes((num_slots * pages_per).max(1) * 4);
+        let per_page_all_layers = num_qsa_layers.max(1)
+            * 2
+            * crate::paged_kv::PAGE_TOKENS
+            * QSA_KV_HEADS
+            * QSA_HEAD_DIM
+            * 2;
+        let full_pages = num_slots * pages_per;
+        let budget_pages = (budget_bytes / per_page_all_layers.max(1)).max(pages_per);
+        let total_pages = full_pages.min(budget_pages).max(1);
+        mem += total_pages * per_page_all_layers;
+        let max_chunks = cap_tokens.div_ceil(batch_slots::QSA_SPLIT_CHUNK);
+        let o_elems = MAX_BATCH_DECODE_ROWS * QSA_HEADS * max_chunks * QSA_HEAD_DIM;
+        let ml_elems = MAX_BATCH_DECODE_ROWS * QSA_HEADS * max_chunks * 2;
+        mem += align_arena_bytes(o_elems * 4);
+        mem += align_arena_bytes(ml_elems * 4);
+        Ok(mem)
+    }
+
+    /// Fork `slot`'s complete pages into the shared-page prefix cache.
+    pub fn cache_slot_prefix_pages(&mut self, slot: usize, prompt_ids: Vec<u32>) -> Result<usize> {
+        ensure!(
+            slot < self.num_slots,
+            "cache_slot_prefix_pages: slot {slot} out of range"
+        );
+        let Some(paged) = self.paged_kv.as_mut() else {
+            return Ok(0);
+        };
+        let src = paged.tables[slot].clone();
+        paged
+            .prefix_pages
+            .cache_prefix(&mut paged.allocator, prompt_ids, &src)
+    }
+
+    /// Restore a cached prefix into `slot` by forking shared physical pages
+    /// (zero QSA KV byte copy) and installing GDN/PLE scalars from `snap`.
+    pub fn restore_slot_prefix_pages(
+        &mut self,
+        slot: usize,
+        prompt_ids: &[u32],
+        snap: &PrefixSnapshot,
+    ) -> Result<Option<usize>> {
+        self.settle_pending_blit()?;
+        ensure!(
+            slot < self.num_slots,
+            "restore_slot_prefix_pages: slot {slot} out of range"
+        );
+        let Some(paged) = self.paged_kv.as_mut() else {
+            return Ok(None);
+        };
+        let Some((matched_len, forked)) = paged
+            .prefix_pages
+            .restore_prefix(&mut paged.allocator, prompt_ids)?
+        else {
+            return Ok(None);
+        };
+        for (layer, conv, rec) in &snap.gdn {
+            if let Some(&idx) = self.gdn_index.get(layer) {
+                let c_dst = &mut self.gdn_conv[idx].as_f32_mut()
+                    [slot * GDN_CONV_STATE_LEN..(slot + 1) * GDN_CONV_STATE_LEN];
+                c_dst.copy_from_slice(conv);
+                let r_dst = &mut self.gdn_rec[idx].as_f32_mut()
+                    [slot * GDN_REC_STATE_LEN..(slot + 1) * GDN_REC_STATE_LEN];
+                r_dst.copy_from_slice(rec);
+            }
+        }
+        if let Some((ple_lid, ple_buf)) = self.ple_layer.as_mut()
+            && let Some((_, conv, hist)) = snap.ple.iter().find(|(l, _, _)| l == ple_lid)
+        {
+            let dst = &mut ple_buf.as_f32_mut()
+                [slot * PLE_CONV_BUFFER_LEN..(slot + 1) * PLE_CONV_BUFFER_LEN];
+            dst.copy_from_slice(conv);
+            self.ple_histories[slot] = *hist;
+        }
+        paged.tables[slot].release_all(&mut paged.allocator);
+        paged.tables[slot] = forked;
+        crate::paged_kv::PagedKvLayer::upload_page_table(
+            &mut paged.page_table_bufs[slot],
+            &paged.tables[slot],
+        )?;
+        self.positions[slot] = matched_len as u32;
+        Ok(Some(matched_len))
     }
 
     pub fn position(&self, slot: usize) -> u32 {
