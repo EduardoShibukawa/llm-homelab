@@ -22,7 +22,7 @@ export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/us
 
 CTX="${LLMH_AR_CTX:-1k}"
 NONCE_SEED="${LLMH_AB_NONCE_SEED:-autoresearch}"
-MIN_GPU_MHZ="${LLMH_MIN_GPU_MHZ:-800}"
+MIN_GPU_MHZ="${LLMH_MIN_GPU_MHZ:-900}"
 PACK_DIR="${LLMH_PACK:-$HOME/.cache/llm-homelab/pack-aligned}"
 LOCK_PATH="/tmp/llmh-pack.lock"
 
@@ -124,7 +124,7 @@ run_once() {
       --port "${port}" \
       --ctx "${CTX}" \
       --runs 1 \
-      --warmup 0 \
+      --warmup 1 \
       --nonce-seed "${NONCE_SEED}" \
       --out "${OUT_JSON}" >"${TMP_DIR}/client.log" 2>&1; then
     local reason

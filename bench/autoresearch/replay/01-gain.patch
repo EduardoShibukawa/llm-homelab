@@ -1,20 +1,15 @@
 diff --git b/engine/crates/gpu/kernels/k_elem.metal a/engine/crates/gpu/kernels/k_elem.metal
-index 09dd60e..e6d5cfe 100644
+index 70e17b1..e6d5cfe 100644
 --- b/engine/crates/gpu/kernels/k_elem.metal
 +++ a/engine/crates/gpu/kernels/k_elem.metal
-@@ -176,18 +176,15 @@ kernel void k_rms_norm_row(
+@@ -176,12 +176,15 @@ kernel void k_rms_norm_row(
      // 1. 4 quadrados contíguos por lane, FMA contraído (ordem fixa).
      const uint start = (sgid * 32u + lane) * 4u;
      float acc = 0.0f;
--    for (uint active_t = 0u; active_t < n_threads; ++active_t) {
--        if (tid == active_t && start < group) {
--            #pragma unroll
--            for (uint i = 0u; i < 4u; ++i) {
--                const uint index = start + i;
--                if (index < group) {
--                    const float value = x[base + index];
--                    acc = fma(value, value, acc);
--                }
+-    for (uint idx = 0u; idx < group; ++idx) {
+-        if (idx >= start && idx < start + 4u) {
+-            const float value = x[base + idx];
+-            acc = fma(value, value, acc);
 +    if (start < group) {
 +        #pragma unroll
 +        for (uint i = 0u; i < 4u; ++i) {
@@ -22,13 +17,13 @@ index 09dd60e..e6d5cfe 100644
 +            if (index < group) {
 +                const float value = x[base + index];
 +                acc = fma(value, value, acc);
-             }
++            }
          }
 -        threadgroup_barrier(mem_flags::mem_device);
      }
  
      // 2. butterfly do simdgroup (todas as lanes: é redução coletiva).
-@@ -215,17 +212,14 @@ kernel void k_rms_norm_row(
+@@ -209,17 +212,14 @@ kernel void k_rms_norm_row(
      const float normalized = total / (float)group;
      const float inverse = 1.0f / sqrt(normalized + eps);
  
@@ -53,7 +48,37 @@ index 09dd60e..e6d5cfe 100644
      }
  }
  
-@@ -308,12 +302,7 @@ kernel void k_tile_embed(
+@@ -272,20 +272,15 @@ kernel void k_embed_rows(
+     const uint row_words = hidden / 4u;
+     const uint weight_base = token * row_words;
+     const uint scale_base = token * groups;
+-    for (uint active_t = 0u; active_t < tpg; ++active_t) {
+-        if (tid == active_t) {
+-            for (uint col = tid; col < hidden; col += tpg) {
+-                const uint word = weight[weight_base + col / 4u];
+-                const float quantized = (float)((word >> ((col % 4u) * 8u)) & 0xFFu);
+-                const uint group = col / group_size;
+-                const float scale = bf16_element(scales, scale_base + group);
+-                const float bias = bf16_element(biases, scale_base + group);
+-                // Duas operações separadas (sem FMA) para bater com o oráculo.
+-                const float scaled = quantized * scale;
+-                y[row * hidden + col] = round_bf16_f32(scaled + bias);
+-            }
+-        }
+-        threadgroup_barrier(mem_flags::mem_device);
++    for (uint col = tid; col < hidden; col += tpg) {
++        const uint word = weight[weight_base + col / 4u];
++        const float quantized = (float)((word >> ((col % 4u) * 8u)) & 0xFFu);
++        const uint group = col / group_size;
++        const float scale = bf16_element(scales, scale_base + group);
++        const float bias = bf16_element(biases, scale_base + group);
++        // Duas operações separadas (sem FMA) para bater com o oráculo.
++        const float scaled = quantized * scale;
++        y[row * hidden + col] = round_bf16_f32(scaled + bias);
+     }
+ }
+ 
+@@ -307,12 +302,7 @@ kernel void k_tile_embed(
      const uint row = gid / streams;
      const uint source = row * width;
      const uint target = (row * streams + stream) * width;
