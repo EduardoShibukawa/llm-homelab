@@ -1,7 +1,7 @@
 # Handoff — MVP engine Rust Qwen4 (llm-homelab)
 
 Data: 2026-12-10  
-Repo: `/Users/shibuka/Projetos/llm-homelab` (não é git; nada commitado)  
+Repo: `~/Projetos/llm-homelab` (não é git; nada commitado)  
 Objetivo: engine Rust/Metal para `Qwen4-35B-A3B-MTPLX-Bare-Speed` com paridade por componente/bloco contra MTPLX, API OpenAI+SSE, thinking/tool-calling e gates Fases 0-2.
 
 ## Resumo executivo
@@ -41,7 +41,7 @@ Evidências reais (`--ignored`/execuções):
 - `engine/target/debug/forward_smoke --pack ... --token 9419` → `{"vocab":248320,"best":2365,"logit":3.6612988}`.
 
 ### Referência MTPLX (capturada, limpa)
-Captura feita com extração limpa `/tmp/mtplx-clean` de `mtplx@3e6782b2`, `PYTHONPATH=/tmp/mtplx-clean`, venv `/Users/shibuka/Projetos/mtplx/.venv`, GPU série, 1 processo, sem `local.mtplx.qwen4`.
+Captura feita com extração limpa `/tmp/mtplx-clean` de `mtplx@3e6782b2`, `PYTHONPATH=/tmp/mtplx-clean`, venv `~/Projetos/mtplx/.venv`, GPU série, 1 processo, sem `local.mtplx.qwen4`.
 
 Artefatos em `docs/tasks/TASK-002-artifacts/dumps/`:
 - `CAPTURE_MANIFEST.json` (prompt `Hello`, ids `[9419]`, `Qwen4Tokenizer`).
@@ -86,7 +86,7 @@ P2: parser tool-call e LiveBench (gate MVP).
 - Plano/tarefas/reviews: `docs/PLANO_ENGINE.md`, `docs/MVP.md`, `docs/tasks/TASK-002-fase-0-1-loader-tokenizer-encoder.md`, `docs/reviews/2026-12-10-review-task-002-fase-0-1.md`, `docs/reviews/2026-12-10-tokenizer-rust-arch.md`.
 - Engine: `engine/crates/{loader,model,tokenizer,server,backend}/`.
 - Artefatos: `docs/tasks/TASK-002-artifacts/{manifest, goldens, dumps}/`, `generate_tokenizer_encoder_goldens.py`, `generate_weight_manifest.py`, `capture_reference.py`, `compare_logits.py`.
-- Referência MTPLX limpa: `git -C /Users/shibuka/Projetos/mtplx archive --format=tar 3e6782b2 | tar -x -C /tmp/mtplx-clean --strip-components=0 mtplx`.
+- Referência MTPLX limpa: `git -C ~/Projetos/mtplx archive --format=tar 3e6782b2 | tar -x -C /tmp/mtplx-clean --strip-components=0 mtplx`.
 
 ## Comandos úteis
 
@@ -95,11 +95,11 @@ cd engine && cargo test --workspace
 cd engine && cargo test -p model
 cd engine && cargo test -p model real_pack_hc_mixer_top_smoke -- --ignored --nocapture
 cd engine && cargo test -p model real_pack_plumbing_top_mixer -- --ignored --nocapture
-PYTHONPATH=/tmp/mtplx-clean /Users/shibuka/Projetos/mtplx/.venv/bin/python /tmp/capture_layers2.py
+PYTHONPATH=/tmp/mtplx-clean ~/Projetos/mtplx/.venv/bin/python /tmp/capture_layers2.py
 ```
 
 ## Restrições operacionais
 
-- Não tocar `/Users/shibuka/Projetos/mtplx` (read-only de referência). Usar extração limpa de `3e6782b2`.
+- Não tocar `~/Projetos/mtplx` (read-only de referência). Usar extração limpa de `3e6782b2`.
 - GPU em série, 1 processo por vez. Não religar `local.mtplx.qwen4` sem necessidade.
 - Judge Orca/Claude sempre em sessão nova; workers de execução preferencialmente PI/NVIDIA.

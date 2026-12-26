@@ -19,7 +19,8 @@ use crate::engine_thread::{
 };
 use crate::prefix_cache::{
     PrefixCache, PrefixCachePolicy, PrefixCacheSlot,
-    capture_spec_snapshot, choose_checkpoint_len, prefill_with_cache, try_spec_prefix_cache_hit,
+    capture_spec_snapshot, choose_checkpoint_len, prefill_with_cache, restore_cached_prefix,
+    try_spec_prefix_cache_hit,
 };
 
 pub(crate) const MAX_BATCH_SLOTS: usize = 8;
@@ -46,7 +47,9 @@ impl PrefillBudget {
             },
             _ => 0,
         };
-        Self { chunk_tokens: chunk }
+        Self {
+            chunk_tokens: chunk,
+        }
     }
 
     pub(crate) fn is_interleaved(self) -> bool {
@@ -72,13 +75,18 @@ pub(crate) struct AdmissionScheduler {
 
 impl AdmissionScheduler {
     pub(crate) fn new(stride: usize) -> Self {
-        Self { stride: stride.clamp(1, 64), steps_since_chunk: 0 }
+        Self {
+            stride: stride.clamp(1, 64),
+            steps_since_chunk: 0,
+        }
     }
 
     /// `None` when the budget is blocking (`chunk_tokens == 0`): the wave
     /// keeps the legacy single-shot blocking admission path.
     pub(crate) fn from_budget(budget: PrefillBudget) -> Option<Self> {
-        budget.is_interleaved().then(|| Self::new(admission_stride()))
+        budget
+            .is_interleaved()
+            .then(|| Self::new(admission_stride()))
     }
 
     /// Call once per completed decode wave step; returns `true` every
@@ -125,7 +133,9 @@ fn p95_ms(samples: &[f64]) -> f64 {
     let mut sorted: Vec<f64> = samples.to_vec();
     sorted.sort_by(f64::total_cmp);
     // ceil(0.95 * n) - 1, integer-safe.
-    let idx = ((sorted.len() * 95 + 99) / 100).saturating_sub(1).min(sorted.len() - 1);
+    let idx = ((sorted.len() * 95 + 99) / 100)
+        .saturating_sub(1)
+        .min(sorted.len() - 1);
     sorted[idx]
 }
 
@@ -141,7 +151,12 @@ pub(crate) struct PendingAdmission {
 
 impl PendingAdmission {
     fn new(slot: u32, job: EngineJob) -> Self {
-        Self { slot, job: Some(job), prefilled: 0, arrived: Instant::now() }
+        Self {
+            slot,
+            job: Some(job),
+            prefilled: 0,
+            arrived: Instant::now(),
+        }
     }
 
     fn is_complete(&self) -> bool {
@@ -149,6 +164,24 @@ impl PendingAdmission {
             .as_ref()
             .is_none_or(|job| self.prefilled >= job.request.prompt_ids.len())
     }
+
+    /// Prompt tokens still to prefill (0 once the job was taken).
+    fn remaining(&self) -> usize {
+        self.job
+            .as_ref()
+            .map_or(0, |job| job.request.prompt_ids.len())
+            .saturating_sub(self.prefilled)
+    }
+}
+
+/// SRPT admission (E3): index of the pending admission with the fewest prompt
+/// tokens left to prefill. Ties keep arrival order; an empty queue gives 0.
+fn srpt_pending_index(pending: &VecDeque<PendingAdmission>) -> usize {
+    pending
+        .iter()
+        .enumerate()
+        .min_by_key(|(_, p)| p.remaining())
+        .map_or(0, |(i, _)| i)
 }
 
 /// Result of advancing one chunk of a [`PendingAdmission`].
@@ -172,9 +205,10 @@ pub(crate) struct CompletedAdmission {
 /// decode steps without corrupting in-flight slots. Returns
 /// [`PendingAdvance::Complete`] once the whole prompt is prefilled.
 ///
-/// Interleaved admission bypasses the prefix cache (cached_tokens = 0): the
-/// chunked path trades cache reuse for decode non-blocking. Speculative MTP
-/// history is re-seeded by `prefill_continue` and rebuilt during decode.
+/// On the first step the longest cached prefix is restored (no prefill); the
+/// chunks then cover only the remaining delta, so a hit never prefills a
+/// token twice and a miss never blocks on a whole-prompt prefill. Speculative
+/// MTP history is re-seeded by `prefill_continue` and rebuilt during decode.
 fn advance_pending_admission(
     engine: &mut EngineSlot,
     pending: &mut PendingAdmission,
@@ -189,41 +223,38 @@ fn advance_pending_admission(
         .prompt_ids
         .len();
 
-    // E2: try prefix cache on first step (interleaved admission used to bypass cache).
+    // E2: on the first step, restore the longest cached prefix (restore only,
+    // no prefill) and prefill just the remaining delta in chunks below.
     if pending.prefilled == 0 {
-        let (prompt_ids, checkpoint, hist_cp) = {
-            let job = pending.job.as_ref().expect("checked above");
-            (
-                job.request.prompt_ids.clone(),
-                job.request.prefix_checkpoint_len,
-                job.request.history_checkpoint_len,
-            )
-        };
-        let cache_try = match engine {
+        let prompt_ids = pending
+            .job
+            .as_ref()
+            .map(|job| job.request.prompt_ids.clone())
+            .unwrap_or_default();
+        let hit = match engine {
             EngineSlot::Plain(lm) => {
-                prefill_with_cache(&mut **lm, &prompt_ids, checkpoint, hist_cp, prefix_cache)
+                restore_cached_prefix(&prompt_ids, prefix_cache, &mut |snap| {
+                    lm.restore_prefix_snapshot(snap)
+                })
             }
             EngineSlot::Spec(spec) => {
-                let policy = PrefixCachePolicy::from_env();
-                match try_spec_prefix_cache_hit(
-                    &mut **spec,
-                    &prompt_ids,
-                    hist_cp,
-                    prefix_cache,
-                    policy,
-                ) {
-                    Ok(Some((l, cached))) => Ok((l, cached)),
-                    Ok(None) => Err(anyhow!("__NO_CACHE__")),
-                    Err(e) => Err(e),
+                // The speculative path keeps Exact-policy semantics (RX2b).
+                if prefix_cache.policy() == PrefixCachePolicy::Exact {
+                    restore_cached_prefix(&prompt_ids, prefix_cache, &mut |snap| {
+                        spec.spec_restore_prefix_snapshot(snap)
+                    })
+                } else {
+                    Ok(None)
                 }
             }
         };
-        if let Ok((logits, cached_tokens)) = cache_try {
-            let cached = cached_tokens.min(prompt_len);
-            if cached > 0 {
-                pending.prefilled = cached;
+        match hit {
+            Ok(Some((logits, cached))) => {
+                pending.prefilled = cached.min(prompt_len);
                 if pending.is_complete() {
-                    let Some(job) = pending.job.take() else { return Ok(PendingAdvance::Partial); };
+                    let Some(job) = pending.job.take() else {
+                        return Ok(PendingAdvance::Partial);
+                    };
                     return Ok(PendingAdvance::Complete(CompletedAdmission {
                         slot: pending.slot,
                         arrived: pending.arrived,
@@ -231,15 +262,15 @@ fn advance_pending_admission(
                         logits,
                     }));
                 }
-                // cache restored prefix; continue with chunked prefill of the delta
             }
+            Ok(None) => {}
+            // A failed restore may leave the trunk half-written; the chunked
+            // path below starts with `prefill`, which resets it.
+            Err(e) => eprintln!("batch_rt: prefix cache restore failed, prefilling cold: {e}"),
         }
-        // cache miss: fall through to normal chunked prefill from current prefilled
     }
 
-    let Some((start, end)) =
-        next_prefill_slice(budget, prompt_len, pending.prefilled)
-    else {
+    let Some((start, end)) = next_prefill_slice(budget, prompt_len, pending.prefilled) else {
         return Ok(PendingAdvance::Partial);
     };
     let chunk = {
@@ -356,7 +387,6 @@ pub(crate) struct BatchCapConfig {
     pub clamped: bool,
 }
 
-
 /// Pure cap resolution (no env, no metrics). Used by tests and by `resolve_batch_cap()`.
 pub(crate) fn resolve_batch_cap_from(requested_raw: Option<usize>) -> BatchCapConfig {
     let requested = requested_raw.filter(|&n| n > 0).unwrap_or(2048);
@@ -374,7 +404,11 @@ pub(crate) fn resolve_batch_cap_from(requested_raw: Option<usize>) -> BatchCapCo
             .unwrap_or(2048)
     };
     let clamped = effective != requested;
-    BatchCapConfig { requested, effective, clamped }
+    BatchCapConfig {
+        requested,
+        effective,
+        clamped,
+    }
 }
 
 /// Resolve `LLMH_BATCH_CAP` contra a matriz de caps suportados (kernel+pool).
@@ -392,13 +426,18 @@ pub(crate) fn resolve_batch_cap() -> BatchCapConfig {
     if cfg.clamped {
         eprintln!(
             "batch_rt: cap_clamped requested={} effective={} supported_caps={:?} reason=unsupported_cap",
-            cfg.requested, cfg.effective, supported_batch_caps()
+            cfg.requested,
+            cfg.effective,
+            supported_batch_caps()
         );
     }
-    crate::metrics::RuntimeMetrics::global().record_cap_config(cfg.requested, cfg.effective, cfg.clamped);
+    crate::metrics::RuntimeMetrics::global().record_cap_config(
+        cfg.requested,
+        cfg.effective,
+        cfg.clamped,
+    );
     cfg
 }
-
 
 pub(crate) struct ActiveBatchSlot {
     slot: u32,
@@ -443,13 +482,23 @@ fn over_cap_error_json(prompt_tokens: usize, max_tokens: usize, batch_cap: usize
             "status": 400,
             "type": "invalid_request_error",
             "code": "context_cap_exceeded",
-            "message": format!(
-                "prompt+max_tokens ({needed}) exceeds effective batch cap ({batch_cap}); request is not runnable on the current batch kernel/pool"
-            ),
+            "message": over_cap_message(prompt_tokens, needed, batch_cap),
             "cap_effective": batch_cap,
             "needed": needed,
             "supported_caps": caps,
         })
+    )
+}
+
+/// Says which part is too big: the prompt by itself, or the prompt with the reply asked for.
+fn over_cap_message(prompt_tokens: usize, needed: usize, batch_cap: usize) -> String {
+    let what = if prompt_tokens > batch_cap {
+        format!("the prompt alone ({prompt_tokens} tokens)")
+    } else {
+        format!("prompt+max_tokens ({needed})")
+    };
+    format!(
+        "{what} exceeds effective batch cap ({batch_cap}); request is not runnable on the current batch kernel/pool"
     )
 }
 
@@ -484,9 +533,15 @@ pub(crate) fn min_gen_tokens() -> usize {
     })
 }
 
-fn budget_too_small_error_json(prompt_tokens: usize, requested: usize, batch_cap: usize, available: usize, min_gen: usize) -> String {
+fn budget_too_small_error_json(
+    prompt_tokens: usize,
+    requested: usize,
+    batch_cap: usize,
+    available: usize,
+    min_gen: usize,
+) -> String {
     format!(
-        "__BATCH_ERR__:{}", 
+        "__BATCH_ERR__:{}",
         serde_json::json!({
             "status": 400,
             "type": "invalid_request_error",
@@ -511,24 +566,28 @@ fn budget_too_small_error_json(prompt_tokens: usize, requested: usize, batch_cap
 pub(crate) fn reject_or_clamp_for_cap(job: &mut EngineJob, batch_cap: usize) -> CapDecision {
     let prompt_tokens = job.request.prompt_ids.len();
     if prompt_tokens >= batch_cap {
-        let _ = job.events.blocking_send(EngineEvent::Error(over_cap_error_json(
-            prompt_tokens,
-            job.request.max_tokens,
-            batch_cap,
-        )));
+        let _ = job
+            .events
+            .blocking_send(EngineEvent::Error(over_cap_error_json(
+                prompt_tokens,
+                job.request.max_tokens,
+                batch_cap,
+            )));
         crate::metrics::RuntimeMetrics::global().record_reject_over_cap();
         return CapDecision::RejectedPromptTooLarge;
     }
     let available = batch_cap.saturating_sub(prompt_tokens);
     let min_gen = min_gen_tokens().min(job.request.max_tokens).max(1);
     if available < min_gen {
-        let _ = job.events.blocking_send(EngineEvent::Error(budget_too_small_error_json(
-            prompt_tokens,
-            job.request.max_tokens,
-            batch_cap,
-            available,
-            min_gen,
-        )));
+        let _ = job
+            .events
+            .blocking_send(EngineEvent::Error(budget_too_small_error_json(
+                prompt_tokens,
+                job.request.max_tokens,
+                batch_cap,
+                available,
+                min_gen,
+            )));
         crate::metrics::RuntimeMetrics::global().record_reject_budget_too_small();
         return CapDecision::RejectedBudgetTooSmall { available, min_gen };
     }
@@ -709,7 +768,12 @@ fn finalize_batch_admission(
     // first batch wave on a reused slot (no-op when the packed flag is off).
     engine.batch_reset_spec_slot(slot as usize, &job.request.prompt_ids);
 
-    let prompt_usize: Vec<usize> = job.request.prompt_ids.iter().map(|&id| id as usize).collect();
+    let prompt_usize: Vec<usize> = job
+        .request
+        .prompt_ids
+        .iter()
+        .map(|&id| id as usize)
+        .collect();
     let mut sampler = match Sampler::new(job.request.sampler.clone(), &prompt_usize) {
         Ok(s) => s,
         Err(e) => {
@@ -853,7 +917,10 @@ pub(crate) fn run_batch_wave(
         } else {
             // No free slot: saturation/overflow. Never run_job serially for text.
             let cap_decision = reject_or_clamp_for_cap(&mut job, batch_cap);
-            if matches!(cap_decision, CapDecision::RejectedPromptTooLarge | CapDecision::RejectedBudgetTooSmall { .. }) {
+            if matches!(
+                cap_decision,
+                CapDecision::RejectedPromptTooLarge | CapDecision::RejectedBudgetTooSmall { .. }
+            ) {
                 continue;
             }
             // NOTE: do not count clamp here; this request will be 429'd below.
@@ -864,9 +931,12 @@ pub(crate) fn run_batch_wave(
                 legacy_toks += run_job(engine, job, prefix_cache);
                 continue;
             }
-            let _ = job.events.blocking_send(EngineEvent::Error(
-                admission_backpressure_error_json("no_free_slot", 1),
-            ));
+            let _ =
+                job.events
+                    .blocking_send(EngineEvent::Error(admission_backpressure_error_json(
+                        "no_free_slot",
+                        1,
+                    )));
             crate::metrics::RuntimeMetrics::global().record_reject_swap();
         }
     }
@@ -877,7 +947,11 @@ pub(crate) fn run_batch_wave(
         interleaved,
         max_slots
     );
-    crate::metrics::RuntimeMetrics::global().set_slots(active.len() as u64, free_slots.len() as u64, max_slots as u64);
+    crate::metrics::RuntimeMetrics::global().set_slots(
+        active.len() as u64,
+        free_slots.len() as u64,
+        max_slots as u64,
+    );
 
     while !active.is_empty() || (interleaved && !pending.is_empty()) {
         crate::metrics::RuntimeMetrics::global().set_slots(
@@ -889,10 +963,14 @@ pub(crate) fn run_batch_wave(
             .set_queue_depth(worker_queued.load(Ordering::Relaxed) as u64);
         // E1/C: explicit preempt/retract under severe memory pressure (no silent OOM).
         let preempt_swap_mb = std::env::var("LLMH_PREEMPT_SWAP_MB")
-            .ok().and_then(|s| s.trim().parse::<f64>().ok()).unwrap_or(0.0);
+            .ok()
+            .and_then(|s| s.trim().parse::<f64>().ok())
+            .unwrap_or(0.0);
         let pressure_critical = crate::metrics::memory_pressure_level_now().unwrap_or(0) >= 4;
         let swap_over = preempt_swap_mb > 0.0
-            && crate::metrics::swap_used_mb_now().map(|u| u >= preempt_swap_mb).unwrap_or(false);
+            && crate::metrics::swap_used_mb_now()
+                .map(|u| u >= preempt_swap_mb)
+                .unwrap_or(false);
         if (swap_over || (preempt_swap_mb > 0.0 && pressure_critical)) && active.len() > 1 {
             if let Some(victim) = active.pop() {
                 let _ = victim.job.events.blocking_send(EngineEvent::Error(
@@ -920,7 +998,9 @@ pub(crate) fn run_batch_wave(
                         // Saturação transitória: rejeita explicitamente (sem run_job).
                         match receiver.try_recv() {
                             Ok(next) => {
-                                if max_queue > 0 { worker_queued.fetch_sub(1, Ordering::AcqRel); }
+                                if max_queue > 0 {
+                                    worker_queued.fetch_sub(1, Ordering::AcqRel);
+                                }
                                 crate::metrics::RuntimeMetrics::global().record_reject_swap();
                                 let _ = next.events.blocking_send(EngineEvent::Error(
                                     admission_backpressure_error_json("swap_pressure", 2),
@@ -940,9 +1020,13 @@ pub(crate) fn run_batch_wave(
                     if next.request.vision.is_some() {
                         let prompt_tokens = next.request.prompt_ids.len();
                         if prompt_tokens >= batch_cap {
-                            let _ = next.events.blocking_send(EngineEvent::Error(over_cap_error_json(
-                                prompt_tokens, next.request.max_tokens, batch_cap,
-                            )));
+                            let _ =
+                                next.events
+                                    .blocking_send(EngineEvent::Error(over_cap_error_json(
+                                        prompt_tokens,
+                                        next.request.max_tokens,
+                                        batch_cap,
+                                    )));
                             crate::metrics::RuntimeMetrics::global().record_reject_over_cap();
                             continue;
                         }
@@ -953,9 +1037,8 @@ pub(crate) fn run_batch_wave(
                         continue;
                     }
                     let slot_id = free_slots.pop().expect("non-empty");
-                    let within_cap = next.request.prompt_ids.len()
-                        + next.request.max_tokens
-                        <= batch_cap;
+                    let within_cap =
+                        next.request.prompt_ids.len() + next.request.max_tokens <= batch_cap;
                     if interleaved && within_cap {
                         // Chunked admission: reserve the slot now, advance
                         // the prompt one chunk per `stride` decode steps.
@@ -1156,10 +1239,7 @@ pub(crate) fn run_batch_wave(
                     break;
                 }
                 let chunk_t0 = Instant::now();
-                let best = pending.iter().enumerate().min_by_key(|(_, p)| {
-                    let len = p.job.as_ref().map(|j| j.request.prompt_ids.len()).unwrap_or(0);
-                    len.saturating_sub(p.prefilled)
-                }).map(|(i,_)| i).unwrap_or(0);
+                let best = srpt_pending_index(&pending);
                 let outcome = {
                     let p = pending.get_mut(best).expect("non-empty");
                     advance_pending_admission(engine, p, budget, prefix_cache)
@@ -1299,10 +1379,7 @@ pub(crate) fn run_batch_wave(
         if let Some(sched) = scheduler.as_mut() {
             if sched.on_decode_step() && !pending.is_empty() {
                 let chunk_t0 = Instant::now();
-                let best = pending.iter().enumerate().min_by_key(|(_, p)| {
-                    let len = p.job.as_ref().map(|j| j.request.prompt_ids.len()).unwrap_or(0);
-                    len.saturating_sub(p.prefilled)
-                }).map(|(i,_)| i).unwrap_or(0);
+                let best = srpt_pending_index(&pending);
                 let outcome = {
                     let p = pending.get_mut(best).expect("non-empty");
                     advance_pending_admission(engine, p, budget, prefix_cache)
@@ -1312,35 +1389,35 @@ pub(crate) fn run_batch_wave(
                     Ok(PendingAdvance::Partial) => {}
                     Ok(PendingAdvance::Complete(completed)) => {
                         pending.remove(best);
-                            let prompt_tokens = completed.job.request.prompt_ids.len();
-                            match finalize_batch_admission(
-                                engine,
-                                completed.slot,
-                                completed.job,
-                                completed.logits,
-                                0,
-                                completed.arrived.elapsed().as_micros() as u64,
-                            ) {
-                                Some(s) => {
-                                    crate::metrics::RuntimeMetrics::global().record_admit_ok();
-                                    admitted_count += 1;
-                                    log_admit_telemetry(
-                                        "interleaved",
-                                        completed.slot,
-                                        prompt_tokens,
-                                        completed.arrived,
-                                        &step_times,
-                                    );
-                                    if s.done {
-                                        finish_batch_slot(s);
-                                        free_slots.push(completed.slot);
-                                    } else {
-                                        active.push(s);
-                                    }
+                        let prompt_tokens = completed.job.request.prompt_ids.len();
+                        match finalize_batch_admission(
+                            engine,
+                            completed.slot,
+                            completed.job,
+                            completed.logits,
+                            0,
+                            completed.arrived.elapsed().as_micros() as u64,
+                        ) {
+                            Some(s) => {
+                                crate::metrics::RuntimeMetrics::global().record_admit_ok();
+                                admitted_count += 1;
+                                log_admit_telemetry(
+                                    "interleaved",
+                                    completed.slot,
+                                    prompt_tokens,
+                                    completed.arrived,
+                                    &step_times,
+                                );
+                                if s.done {
+                                    finish_batch_slot(s);
+                                    free_slots.push(completed.slot);
+                                } else {
+                                    active.push(s);
                                 }
-                                None => free_slots.push(completed.slot),
                             }
+                            None => free_slots.push(completed.slot),
                         }
+                    }
                     Err(e) => {
                         let msg = e.to_string();
                         if let Some(p) = pending.remove(best) {
@@ -1377,6 +1454,10 @@ pub(crate) fn run_batch_wave(
     );
     crate::metrics::RuntimeMetrics::global().set_slots(0, max_slots as u64, max_slots as u64);
 }
+
+#[cfg(test)]
+#[path = "batch_rt_admission_tests.rs"]
+mod admission_tests;
 
 #[cfg(test)]
 mod tests {
@@ -1522,7 +1603,10 @@ mod tests {
     fn over_cap_error_is_structured_and_has_no_run_job_path() {
         use super::{over_cap_error_json, supported_batch_caps};
         let msg = over_cap_error_json(1800, 400, 2048);
-        assert!(msg.starts_with("__BATCH_ERR__:"), "prefix for lib.rs mapper");
+        assert!(
+            msg.starts_with("__BATCH_ERR__:"),
+            "prefix for lib.rs mapper"
+        );
         let payload: serde_json::Value =
             serde_json::from_str(msg.strip_prefix("__BATCH_ERR__:").unwrap()).unwrap();
         assert_eq!(payload["status"], 400);
@@ -1537,6 +1621,21 @@ mod tests {
         assert!(caps.contains(&2048));
         assert!(caps.contains(&65536));
         assert!(*caps.last().unwrap() >= 65536);
+    }
+
+    #[test]
+    fn context_cap_exceeded_states_prompt_size_and_cap() {
+        use super::over_cap_error_json;
+        let message = |prompt, max_tokens| {
+            let msg = over_cap_error_json(prompt, max_tokens, 2048);
+            let payload: serde_json::Value =
+                serde_json::from_str(msg.strip_prefix("__BATCH_ERR__:").unwrap()).unwrap();
+            payload["message"].as_str().unwrap().to_string()
+        };
+        let alone = message(3000, 400);
+        assert!(alone.starts_with("the prompt alone (3000 tokens) exceeds"));
+        assert!(alone.contains("(2048)") && !alone.contains("max_tokens"));
+        assert!(message(1800, 400).starts_with("prompt+max_tokens (2200) exceeds"));
     }
 
     #[test]

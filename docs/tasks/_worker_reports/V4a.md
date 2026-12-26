@@ -52,7 +52,7 @@ Comandos (todos sob `lockf -k /tmp/llmh-pack.lock`, `--release`, com
 `LLMH_PACK=$HOME/.cache/llm-homelab/pack-aligned` e `LLMH_DUMPS=$HOME/.cache/llm-homelab/dumps/v2`):
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine
+cd ~/Projetos/llm-homelab/engine
 cargo test --workspace                                   # verde, exceto o alvo do V1 em correção (ver §5)
 lockf -k /tmp/llmh-pack.lock cargo test --release -p gpu --test v4a_dense -- --ignored --nocapture
 cd .. && python3 docs/tasks/_runner/ratchet.py check

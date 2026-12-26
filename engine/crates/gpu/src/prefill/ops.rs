@@ -63,10 +63,16 @@ fn idxn_dense_splitk(
     let count = rows * out;
     rec.dispatch(
         &PipelineKey::new(KERNEL_IDXN_DENSE_SUM),
-        &[(scratch.buffer(), scratch.offset()), (y.buffer(), y.offset())],
+        &[
+            (scratch.buffer(), scratch.offset()),
+            (y.buffer(), y.offset()),
+        ],
         &[count as u32, partitions as u32],
         2,
-        DispatchShape::linear(count.div_ceil(PREFILL_COMBINE_THREADS), PREFILL_COMBINE_THREADS),
+        DispatchShape::linear(
+            count.div_ceil(PREFILL_COMBINE_THREADS),
+            PREFILL_COMBINE_THREADS,
+        ),
     )
     .with_context(|| format!("prefill: idxn dense sum {}", weight.name))
 }
@@ -135,7 +141,8 @@ fn dense_matmul_rows_scratch(
     }
     let fast_ok = out >= 32
         && input.is_multiple_of(32)
-        && (partitions == 0 || (partition % 32 == 0 && (input - (partitions - 1) * partition).is_multiple_of(32)));
+        && (partitions == 0
+            || (partition % 32 == 0 && (input - (partitions - 1) * partition).is_multiple_of(32)));
     if fast_ok
         && partitions > 0
         && out.is_multiple_of(32)
@@ -143,7 +150,9 @@ fn dense_matmul_rows_scratch(
         && let Some(scratch) = idxn_scratch
         && scratch.elements() >= partitions * rows * out
     {
-        return idxn_dense_splitk(rec, x, weight, y, scratch, rows, out, input, partitions, partition);
+        return idxn_dense_splitk(
+            rec, x, weight, y, scratch, rows, out, input, partitions, partition,
+        );
     }
     if !fast_ok {
         k_dense::matmul(rec, x, weight, y, rows)
@@ -205,13 +214,25 @@ pub fn hc_read(
     crate::blk_qsa::idxm_stage(rec, 0, rows, "  hc.norm")?;
     // IDXn: `gates` (escrito só pelo `up`, depois) serve de scratch dos
     // parciais do split-k do `down` (2 x rows x 256 << rows x 8192).
-    dense_matmul_rows_scratch(rec, &normed, &weights.down, &mix, rows, LOWRANK, flat, Some(&gates))?;
+    dense_matmul_rows_scratch(
+        rec,
+        &normed,
+        &weights.down,
+        &mix,
+        rows,
+        LOWRANK,
+        flat,
+        Some(&gates),
+    )?;
     crate::blk_qsa::idxm_stage(rec, 0, rows, "  hc.down")?;
     down_silu(rec, &mut mix, STREAMS)?;
     let up_fused = idxn::on(idxn::HC)
         && weights.up.shape == [flat, LOWRANK]
         && LOWRANK.is_multiple_of(32)
-        && matches!(k_dense::dense_kernel(rows, flat, LOWRANK), k_dense::DenseKernel::Steel);
+        && matches!(
+            k_dense::dense_kernel(rows, flat, LOWRANK),
+            k_dense::DenseKernel::Steel
+        );
     if up_fused {
         // IDXn: up + gate_mean num kernel só (sem escrever/reler `gates`).
         rec.dispatch(
@@ -252,7 +273,10 @@ pub fn hc_read(
             ],
             &[n_out as u32, STREAMS as u32, HIDDEN as u32],
             3,
-            DispatchShape::linear(n_out.div_ceil(PREFILL_COMBINE_THREADS), PREFILL_COMBINE_THREADS),
+            DispatchShape::linear(
+                n_out.div_ceil(PREFILL_COMBINE_THREADS),
+                PREFILL_COMBINE_THREADS,
+            ),
         )?;
     }
     let mut inject = slice_f32(&out.inject, 0, rows * STREAMS)?;
@@ -328,14 +352,7 @@ pub fn ple_layer(
         PLE_HIDDEN,
         PLE_EMBED_DIM,
     )?;
-    k_elem::grouped_rms_norm(
-        rec,
-        &buf_a,
-        &norm_key,
-        &buf_b,
-        PLE_HIDDEN,
-        blk_ple::RMS_EPS,
-    )?;
+    k_elem::grouped_rms_norm(rec, &buf_a, &norm_key, &buf_b, PLE_HIDDEN, blk_ple::RMS_EPS)?;
     k_elem::grouped_rms_norm(
         rec,
         hidden,
@@ -344,14 +361,7 @@ pub fn ple_layer(
         PLE_HIDDEN,
         blk_ple::RMS_EPS,
     )?;
-    blk_ple::gate(
-        rec,
-        &buf_b,
-        &buf_a,
-        &value,
-        &buf_c,
-        &gates,
-    )?;
+    blk_ple::gate(rec, &buf_b, &buf_a, &value, &buf_c, &gates)?;
     k_elem::grouped_rms_norm(
         rec,
         &buf_c,
@@ -360,13 +370,7 @@ pub fn ple_layer(
         PLE_HIDDEN,
         blk_ple::RMS_EPS,
     )?;
-    blk_ple::conv1d(
-        rec,
-        &buf_a,
-        &conv_weight,
-        &ws.conv_state,
-        &buf_b,
-    )?;
+    blk_ple::conv1d(rec, &buf_a, &conv_weight, &ws.conv_state, &buf_b)?;
     k_elem::silu(rec, &buf_b, &buf_a)?;
     k_elem::add_rp(rec, &buf_c, &buf_a, &buf_b)?;
     ws.history = embedding.next_history;
@@ -572,7 +576,10 @@ pub fn gdn_layer(
     partials: &BufView,
     rows: usize,
 ) -> Result<()> {
-    ensure!(rows >= MIN_BATCH_ROWS, "prefill GDN: rows {rows} < {MIN_BATCH_ROWS}");
+    ensure!(
+        rows >= MIN_BATCH_ROWS,
+        "prefill GDN: rows {rows} < {MIN_BATCH_ROWS}"
+    );
     let qkv = slice_f32(&ws.qkv, 0, rows * GDN_CONV_DIM)?;
     let z = slice_f32(&ws.z, 0, rows * GDN_VALUE_DIM)?;
     let a = slice_f32(&ws.a, 0, rows * GDN_VALUE_HEADS)?;
@@ -623,21 +630,18 @@ pub fn gdn_layer(
             DispatchShape::linear(GDN_CONV_DIM.div_ceil(GDN_ELEM_THREADS), GDN_ELEM_THREADS),
         )?;
     } else {
-    rec.dispatch(
-        &PipelineKey::new(k_gdn::KERNEL_CONV1D),
-        &[
-            (qkv.buffer(), qkv.offset()),
-            (weights.conv_weight.buffer(), weights.conv_weight.offset),
-            (state.conv.buffer(), state.conv.offset()),
-            (conv.buffer(), conv.offset()),
-        ],
-        &[rows as u32],
-        4,
-        DispatchShape::linear(
-            GDN_CONV_DIM.div_ceil(GDN_ELEM_THREADS),
-            GDN_ELEM_THREADS,
-        ),
-    )?;
+        rec.dispatch(
+            &PipelineKey::new(k_gdn::KERNEL_CONV1D),
+            &[
+                (qkv.buffer(), qkv.offset()),
+                (weights.conv_weight.buffer(), weights.conv_weight.offset),
+                (state.conv.buffer(), state.conv.offset()),
+                (conv.buffer(), conv.offset()),
+            ],
+            &[rows as u32],
+            4,
+            DispatchShape::linear(GDN_CONV_DIM.div_ceil(GDN_ELEM_THREADS), GDN_ELEM_THREADS),
+        )?;
     }
     let activated = slice_f32(&ws.activated, 0, rows * GDN_CONV_DIM)?;
     k_elem::silu(rec, &conv, &activated)?;
@@ -744,26 +748,26 @@ pub fn gdn_layer(
             ),
         )?;
     } else {
-    rec.dispatch(
-        &PipelineKey::new(crate::blk_gdn::KERNEL_RECURRENCE),
-        &[
-            (q.buffer(), q.offset()),
-            (k.buffer(), k.offset()),
-            (v.buffer(), v.offset()),
-            (g.buffer(), g.offset()),
-            (beta.buffer(), beta.offset()),
-            (state.rec.buffer(), state.rec.offset()),
-            (y.buffer(), y.offset()),
-            (state.rec.buffer(), state.rec.offset()),
-        ],
-        &[
-            rows as u32,
-            (GDN_CONV_STATE_LEN + GDN_REC_STATE_LEN) as u32,
-            0,
-        ],
-        8,
-        DispatchShape::linear(GDN_VALUE_HEADS * GDN_HEAD_DIM, GDN_REC_THREADS),
-    )?;
+        rec.dispatch(
+            &PipelineKey::new(crate::blk_gdn::KERNEL_RECURRENCE),
+            &[
+                (q.buffer(), q.offset()),
+                (k.buffer(), k.offset()),
+                (v.buffer(), v.offset()),
+                (g.buffer(), g.offset()),
+                (beta.buffer(), beta.offset()),
+                (state.rec.buffer(), state.rec.offset()),
+                (y.buffer(), y.offset()),
+                (state.rec.buffer(), state.rec.offset()),
+            ],
+            &[
+                rows as u32,
+                (GDN_CONV_STATE_LEN + GDN_REC_STATE_LEN) as u32,
+                0,
+            ],
+            8,
+            DispatchShape::linear(GDN_VALUE_HEADS * GDN_HEAD_DIM, GDN_REC_THREADS),
+        )?;
     }
 
     crate::blk_qsa::idxm_stage(rec, 0, rows, "gdn.scan")?;
@@ -786,7 +790,10 @@ pub fn gdn_layer(
         ],
         &[gated.elements() as u32],
         3,
-        DispatchShape::linear(gated.elements().div_ceil(GDN_ELEM_THREADS), GDN_ELEM_THREADS),
+        DispatchShape::linear(
+            gated.elements().div_ceil(GDN_ELEM_THREADS),
+            GDN_ELEM_THREADS,
+        ),
     )?;
     crate::blk_qsa::idxm_stage(rec, 0, rows, "gdn.norm_gate")?;
     qmm_project(rec, &weights.out_proj, &gated, partials, out, rows)?;
@@ -826,11 +833,7 @@ pub fn gather_qmm_rhs_tiled(
             (counts.buffer(), counts.offset()),
             (y.buffer(), y.offset()),
         ],
-        &[
-            mat.input as u32,
-            mat.out as u32,
-            mat.group_size as u32,
-        ],
+        &[mat.input as u32, mat.out as u32, mat.group_size as u32],
         8,
         DispatchShape {
             threadgroups: MTLSize {
@@ -912,7 +915,10 @@ pub fn gather_qmm_rhs_dual_silu_mul(
 /// IDXn: monta a lista de tiles `(expert, m0)` de até [`IDXN_V1_BM`] linhas a
 /// partir de `counts` (depois da ordenação), sem readback.
 pub fn idxn_build_moe_tiles(rec: &mut Recorder<'_>, ws: &MoeWorkspace) -> Result<()> {
-    ensure!(NUM_EXPERTS == 256, "IDXn: lista de tiles assume 256 experts");
+    ensure!(
+        NUM_EXPERTS == 256,
+        "IDXn: lista de tiles assume 256 experts"
+    );
     rec.dispatch(
         &PipelineKey::new(KERNEL_IDXN_MOE_TILES),
         &[
@@ -955,7 +961,16 @@ pub fn idxr_gather_qmm_rhs_dual_bf16(
     row_indices: &BufView,
     hidden_bf16: &BufView,
 ) -> Result<()> {
-    gather_dual_tiles(rec, gate_mat, up_mat, x_bf16, ws, row_indices, hidden_bf16, true)
+    gather_dual_tiles(
+        rec,
+        gate_mat,
+        up_mat,
+        x_bf16,
+        ws,
+        row_indices,
+        hidden_bf16,
+        true,
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1003,7 +1018,11 @@ fn gather_dual_tiles(
             (ws.idxn_tile_total.buffer(), ws.idxn_tile_total.offset()),
             (hidden_out.buffer(), hidden_out.offset()),
         ],
-        &[gate_mat.input as u32, gate_mat.out as u32, gate_mat.group_size as u32],
+        &[
+            gate_mat.input as u32,
+            gate_mat.out as u32,
+            gate_mat.group_size as u32,
+        ],
         13,
         DispatchShape {
             threadgroups: MTLSize {
@@ -1056,7 +1075,9 @@ fn gather_tiles(
     bf16: bool,
 ) -> Result<()> {
     ensure!(
-        mat.out.is_multiple_of(128) && mat.input.is_multiple_of(32) && mat.group_size.is_multiple_of(8),
+        mat.out.is_multiple_of(128)
+            && mat.input.is_multiple_of(32)
+            && mat.group_size.is_multiple_of(8),
         "prefill: down incompatível com o kernel IDXn v1"
     );
     let kernel = match (mat.bits, bf16) {
@@ -1112,7 +1133,10 @@ pub fn moe_layer_with_forced_indices(
     rows: usize,
     forced_idx_asc: Option<&[u32]>,
 ) -> Result<()> {
-    ensure!(rows >= MIN_BATCH_ROWS, "prefill MoE: rows {rows} < {MIN_BATCH_ROWS}");
+    ensure!(
+        rows >= MIN_BATCH_ROWS,
+        "prefill MoE: rows {rows} < {MIN_BATCH_ROWS}"
+    );
     let pairs = rows * TOP_K;
     let logits = slice_f32(&ws.router_logits, 0, rows * NUM_EXPERTS)?;
     qmm_project(rec, &weights.router, x, partials, &logits, rows)?;
@@ -1174,11 +1198,17 @@ pub fn moe_layer_with_forced_indices(
     }
     if bf16 {
         // `x_pairs` (pairs * MOE_HIDDEN f32, sem uso no prefill) guarda x em bf16.
-        ensure!((rows * MOE_HIDDEN).is_multiple_of(4), "IDXr: rows * hidden % 4");
+        ensure!(
+            (rows * MOE_HIDDEN).is_multiple_of(4),
+            "IDXr: rows * hidden % 4"
+        );
         let n4 = rows * MOE_HIDDEN / 4;
         rec.dispatch(
             &PipelineKey::new(KERNEL_IDXR_F32_TO_BF16),
-            &[(x.buffer(), x.offset()), (ws.x_pairs.buffer(), ws.x_pairs.offset())],
+            &[
+                (x.buffer(), x.offset()),
+                (ws.x_pairs.buffer(), ws.x_pairs.offset()),
+            ],
             &[n4 as u32],
             2,
             DispatchShape::linear(n4.div_ceil(256), 256),
@@ -1219,9 +1249,23 @@ pub fn moe_layer_with_forced_indices(
     // sendo os mesmos pares e só endereçam a saída, nunca a entrada.
     let expert_out = slice_f32(&ws.expert_out, 0, pairs * MOE_HIDDEN)?;
     if bf16 {
-        idxr_gather_qmm_rhs_bf16(rec, &weights.expert_down, &hidden, &pair_indices, ws, &expert_out)?;
+        idxr_gather_qmm_rhs_bf16(
+            rec,
+            &weights.expert_down,
+            &hidden,
+            &pair_indices,
+            ws,
+            &expert_out,
+        )?;
     } else if idxn_down {
-        idxn_gather_qmm_rhs_v1(rec, &weights.expert_down, &hidden, &pair_indices, ws, &expert_out)?;
+        idxn_gather_qmm_rhs_v1(
+            rec,
+            &weights.expert_down,
+            &hidden,
+            &pair_indices,
+            ws,
+            &expert_out,
+        )?;
     } else {
         gather_qmm_rhs_tiled(
             rec,
@@ -1244,7 +1288,14 @@ pub fn moe_layer_with_forced_indices(
     let shared_hidden = slice_f32(&ws.shared_hidden, 0, rows * MOE_INTERMEDIATE)?;
     k_elem::mul_rp(rec, &shared_gate, &shared_up, &shared_hidden)?;
     let shared_out = slice_f32(&ws.shared_out, 0, rows * MOE_HIDDEN)?;
-    qmm_project(rec, &weights.shared_down, &shared_hidden, partials, &shared_out, rows)?;
+    qmm_project(
+        rec,
+        &weights.shared_down,
+        &shared_hidden,
+        partials,
+        &shared_out,
+        rows,
+    )?;
     let switch = slice_f32(&ws.switch, 0, rows)?;
     qmm_project(rec, &weights.shared_switch, x, partials, &switch, rows)?;
     let gain = slice_f32(&ws.gain, 0, rows)?;
@@ -1411,7 +1462,10 @@ pub fn qsa_layer(
     partials: &BufView,
     rows: usize,
 ) -> Result<()> {
-    ensure!(rows >= MIN_BATCH_ROWS, "prefill QSA: rows {rows} < {MIN_BATCH_ROWS}");
+    ensure!(
+        rows >= MIN_BATCH_ROWS,
+        "prefill QSA: rows {rows} < {MIN_BATCH_ROWS}"
+    );
     let q_projected = slice_f32(&ws.q_projected, 0, rows * NUM_HEADS * 2 * HEAD_DIM)?;
     let q_raw = slice_f32(&ws.q_raw, 0, rows * NUM_HEADS * HEAD_DIM)?;
     let gate = slice_f32(&ws.gate, 0, rows * NUM_HEADS * HEAD_DIM)?;
@@ -1477,7 +1531,10 @@ fn idxm_experiment_flags() -> (bool, bool) {
     static FLAGS: std::sync::OnceLock<(bool, bool)> = std::sync::OnceLock::new();
     *FLAGS.get_or_init(|| {
         let on = |key: &str| crate::config::env_eq_1(key);
-        (on("LLMH_IDXM_EXP_MLX_PROJ"), on("LLMH_IDXM_EXP_SPARSE_ALWAYS"))
+        (
+            on("LLMH_IDXM_EXP_MLX_PROJ"),
+            on("LLMH_IDXM_EXP_SPARSE_ALWAYS"),
+        )
     })
 }
 
@@ -1501,7 +1558,10 @@ pub fn qsa_layer_sparse(
     partials: &BufView,
     rows: usize,
 ) -> Result<()> {
-    ensure!(rows >= MIN_BATCH_ROWS, "prefill QSA esparso: rows {rows} < {MIN_BATCH_ROWS}");
+    ensure!(
+        rows >= MIN_BATCH_ROWS,
+        "prefill QSA esparso: rows {rows} < {MIN_BATCH_ROWS}"
+    );
     let layer = block.layer();
     let q_projected = slice_f32(&ws.q_projected, 0, rows * NUM_HEADS * 2 * HEAD_DIM)?;
     let q_raw = slice_f32(&ws.q_raw, 0, rows * NUM_HEADS * HEAD_DIM)?;
@@ -1569,7 +1629,17 @@ pub fn qsa_layer_sparse(
         block.prefill_indexer_pool_only(rec, x, indexer_ws, rows, project)?;
         let keys = block.cache().keys().clone();
         let values = block.cache().values().clone();
-        prefill_attention(rec, &q_post, &keys, &values, &attended, pos0, kv_len, rows, &ws.two_pass)?;
+        prefill_attention(
+            rec,
+            &q_post,
+            &keys,
+            &values,
+            &attended,
+            pos0,
+            kv_len,
+            rows,
+            &ws.two_pass,
+        )?;
         crate::blk_qsa::idxm_stage(rec, layer, rows, "dense_attn")?;
     } else {
         block.prefill_sparse_attention(rec, x, &q_post, &attended, indexer_ws, rows, project)?;

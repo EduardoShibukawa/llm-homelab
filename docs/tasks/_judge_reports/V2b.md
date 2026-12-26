@@ -2,7 +2,7 @@
 
 Modelo juiz: nvidia/minimaxai/minimax-m3.1-flash
 
-Data: 2026-12-12 · Raiz: `/Users/shibuka/Projetos/llm-homelab` · Máquina: M3 Max 48 GB (`05f31e0b530b`), Apple GPU 40 núcleos, macOS 27.
+Data: 2026-12-12 · Raiz: `~/Projetos/llm-homelab` · Máquina: M3 Max 48 GB (`05f31e0b530b`), Apple GPU 40 núcleos, macOS 27.
 
 Base do julgamento: `docs/tasks/_judge_specs/COMMON.md`, `docs/reviews/2026-12-12-plano-v1-fatias.md` (§2, §3 V2b e §4), `docs/reviews/2026-12-12-juiz-plano-v1.md`, `docs/tasks/_worker_specs/V2b.md` + `COMMON.md`, `docs/tasks/_worker_reports/V2b.md`, os arquivos da fatia e a referência MTPLX read-only `/tmp/mtplx-clean-v2/mtplx`.
 
@@ -48,7 +48,7 @@ O gate da V2b, os alvos V2b em `--release` e a repetição travada do workspace 
 ### 3.1 Gate obrigatório da fatia
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine
+cd ~/Projetos/llm-homelab/engine
 export LLMH_PACK="$HOME/.cache/llm-homelab/pack-aligned" \
        LLMH_DUMPS="$HOME/.cache/llm-homelab/dumps/v2"
 lockf -k /tmp/llmh-pack.lock \
@@ -101,7 +101,7 @@ O aviso de `ngram-table.safetensors` não alinhado a 16 KiB é esperado: o sidec
 ### 3.2 Workspace literal e atribuição da falha alheia
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine
+cd ~/Projetos/llm-homelab/engine
 cargo test --workspace
 ```
 
@@ -169,7 +169,7 @@ O único `#[ignore]` é o gate real, que exige pack, dumps e GPU; os kernels pr�
 ### 3.4 Ratchet
 
 ```text
-$ cd /Users/shibuka/Projetos/llm-homelab
+$ cd ~/Projetos/llm-homelab
 $ python3 docs/tasks/_runner/ratchet.py check
 machine 05f31e0b530b Apple M3 Max 48GB P12/E4 GPU40 macOS27 power=AC
 ...

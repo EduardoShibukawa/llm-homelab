@@ -8,8 +8,8 @@ use anyhow::{Result, ensure};
 use harness_io::metrics::{max_abs, rel_l2};
 use harness_io::npy::{read_npy_f32, read_npy_i64};
 use loader::Pack;
-use model::gdn::{GdnState, GdnWeights, GDN_HIDDEN};
-use model::hc::{hc_read, hc_write, HcWeights};
+use model::gdn::{GDN_HIDDEN, GdnState, GdnWeights};
+use model::hc::{HcWeights, hc_read, hc_write};
 use model::moe_block::{MoeWeights, TOP_K};
 use model::precision::Precision;
 
@@ -69,8 +69,7 @@ fn stages_diagnostic() -> Result<()> {
         // HC attn read against the captured mixed/inject.
         let attn_hc = HcWeights::load(&pack, layer, "attn")?;
         let ref_mixed = read(&dumps.join(format!("layer_{layer:02}_prefill_hc_attn_mixed.npy")))?;
-        let ref_inject =
-            read(&dumps.join(format!("layer_{layer:02}_prefill_hc_attn_inject.npy")))?;
+        let ref_inject = read(&dumps.join(format!("layer_{layer:02}_prefill_hc_attn_inject.npy")))?;
         let (mixed, inject) = hc_read(&attn_hc, &layer_in, rows)?;
         count("hc_attn_mixed", &ref_mixed, &mixed);
         count("hc_attn_inject", &ref_inject, &inject);
@@ -120,7 +119,8 @@ fn stages_diagnostic() -> Result<()> {
         count("hc_mlp_mixed(entrada ref)", &ref_mixed2, &mixed2_ref);
 
         let moe = MoeWeights::open(&pack, layer)?;
-        let (idx, shape) = read_npy_i64(dumps.join(format!("layer_{layer:02}_prefill_moe_topk_idx.npy")))?;
+        let (idx, shape) =
+            read_npy_i64(dumps.join(format!("layer_{layer:02}_prefill_moe_topk_idx.npy")))?;
         ensure!(shape == [rows, TOP_K]);
         let forced: Vec<usize> = idx.into_iter().map(|v| v as usize).collect();
         let ref_moe_out = read(&dumps.join(format!("layer_{layer:02}_prefill_moe_out.npy")))?;

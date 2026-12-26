@@ -3,7 +3,7 @@
 Você é o JUIZ (sessão nova, somente leitura exceto o arquivo de saída). Responda em português.
 
 ## Contexto
-Repo `/Users/shibuka/Projetos/llm-homelab`. Leia primeiro:
+Repo `~/Projetos/llm-homelab`. Leia primeiro:
 - `docs/handoffs/2026-12-10-mvp-engine-qwen4.md` (estado atual)
 - `docs/vision/MVP.md`, `docs/PLANO_ENGINE.md` (Fases 0-2), `docs/specs/SPEC-001-api.md`, `docs/specs/SPEC-002-hybrid-state.md`
 - `docs/tasks/TASK-002-fase-0-1-loader-tokenizer-encoder.md`, `docs/tasks/TASK-002-artifacts/SMOKE_VS_PARIDADE.md`
@@ -12,7 +12,7 @@ Repo `/Users/shibuka/Projetos/llm-homelab`. Leia primeiro:
 
 ## Objetivo do projeto
 Finalizar o MVP do engine Rust (CPU-oracle primeiro, depois Metal quando preciso) do Qwen4-35B-A3B: forward de 40 camadas com paridade por bloco vs MTPLX, geração real via API OpenAI+SSE, sampling, thinking on/off, tool-calling, gates Fase 0-2.
-Restrições: máquina Mac 48 GB RAM, pack 33 GB (quantizado q4/q8 affine), GPU em série, não tocar `/Users/shibuka/Projetos/mtplx`. Workers de execução são modelos NVIDIA via `pi` (capacidade média: precisam de specs pequenas, verificáveis, com comandos de teste exatos).
+Restrições: máquina Mac 48 GB RAM, pack 33 GB (quantizado q4/q8 affine), GPU em série, não tocar `~/Projetos/mtplx`. Workers de execução são modelos NVIDIA via `pi` (capacidade média: precisam de specs pequenas, verificáveis, com comandos de teste exatos).
 
 ## Plano de fatias proposto pelo coordenador (valide, critique, reordene)
 - S1: Fechar paridade `layer_39_out -> final_mixed -> logits_last` (mixer top + lm_head), investigando max_abs_diff 0.1508. Teste Rust `--ignored` lendo `.npy`.

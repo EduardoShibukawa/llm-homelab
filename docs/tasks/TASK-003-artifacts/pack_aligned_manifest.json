@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "source": "/Users/shibuka/.mtplx/models/Youssofal--Qwen4-35B-A3B-MTPLX-Bare-Speed",
-  "destination": "/Users/shibuka/.cache/llm-homelab/pack-aligned",
+  "source": "$HOME/.mtplx/models/Youssofal--Qwen4-35B-A3B-MTPLX-Bare-Speed",
+  "destination": "$HOME/.cache/llm-homelab/pack-aligned",
   "page_alignment": 16384,
   "tensor_alignment": 256,
   "total_tensors": 2119,

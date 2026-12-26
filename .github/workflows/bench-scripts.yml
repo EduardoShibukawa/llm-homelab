@@ -1,0 +1,61 @@
+# Bench scripts against a fake server (no GPU, no serve): catches parser and
+# bookkeeping bugs before a bench burns an hour on the Mac runner. The model-config job
+# checks that no workflow writes a model, endpoint or API key name outside .github/models.yaml.
+name: bench scripts
+
+on:
+  pull_request:
+    paths:
+      - "scripts/bench_ab.py"
+      - "scripts/bench_coding_agent.py"
+      - "scripts/test_bench_ab.py"
+      - "scripts/bench_report.py"
+      - "scripts/test_bench_report.py"
+      - "scripts/ab_gate.py"
+      - "scripts/test_ab_gate.py"
+      - ".github/scripts/machine_state.sh"
+      - ".github/workflows/**"
+      - ".github/models.yaml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fake-server:
+    name: bench_ab against a fake server
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - name: unittest
+        run: python3 -m unittest -v scripts/test_bench_ab.py scripts/test_bench_report.py scripts/test_ab_gate.py
+
+  model-config:
+    name: model config check (agent-harness AH-I007-S01)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      # agent-harness main with scripts/model_config.ts and schemas/models_config.json.
+      HARNESS_SHA: bdd5a7c31ce0740dfc6e57ab1e772f6c2da50f5c
+      BUN_VERSION: 1.4.4
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          repository: EduardoShibukawa/agent-harness
+          ref: ${{ env.HARNESS_SHA }}
+          path: harness
+          persist-credentials: false
+      - name: model_config.ts check
+        run: |
+          set -euo pipefail
+          npm install -g "bun@$BUN_VERSION"
+          bun harness/scripts/model_config.ts check --root .

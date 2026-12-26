@@ -502,7 +502,7 @@ O vídeo sobre otimização do Qwen 4 35B apresenta 3 estratégias. Após valida
 - **O que aprender**: continuous batching, paged KV cache, SSD cache
 
 ### MTPLX (fork local, Apache 2.0)
-- **URL**: /Users/shibuka/Projetos/mtplx
+- **URL**: ~/Projetos/mtplx
 - **Ideias-chave**:
   - kernels Metal (184 metal_kernel)
   - Compiled verify (fused ops)
@@ -513,7 +513,7 @@ O vídeo sobre otimização do Qwen 4 35B apresenta 3 estratégias. Após valida
 - **O que aprender**: kernels Metal, compiled verify, MTP head, KV cache
 
 ### oMLX (Apache 2.0)
-- **URL**: /Users/shibuka/Projetos/omlx
+- **URL**: ~/Projetos/omlx
 - **Ideias-chave**:
   - Sampling controls nativos
   - Thinking on/off nativo
@@ -578,9 +578,9 @@ O vídeo sobre otimização do Qwen 4 35B apresenta 3 estratégias. Após valida
 ## Referências
 
 - **MLX**: https://github.com/ml-explore/mlx (compute base, MIT license, 2.6k+ commits)
-- **MTPLX**: `/Users/shibuka/Projetos/mtplx` (fork com patches, referência de performance)
-- **oMLX**: `/Users/shibuka/Projetos/omlx` (base open-source, Apache 2.0)
-- **LiveBench**: `/Users/shibuka/Projetos/llm-homelab/bench/livebench`
+- **MTPLX**: `~/Projetos/mtplx` (fork com patches, referência de performance)
+- **oMLX**: `~/Projetos/omlx` (base open-source, Apache 2.0)
+- **LiveBench**: `~/Projetos/llm-homelab/bench/livebench`
 - **Strata**: ver seção "Engines Analisados › Strata"
 - **MLX docs**: https://ml-explore.github.io/mlx/
 - **Qwen4 docs**: receita oficial de sampling

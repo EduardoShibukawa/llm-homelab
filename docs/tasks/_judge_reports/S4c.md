@@ -2,8 +2,8 @@
 
 **Modelo juiz: nvidia/stepfun-ai/step-5-preview**
 
-Raiz: `/Users/shibuka/Projetos/llm-homelab`
-Lidos: plano (`docs/reviews/2026-12-10-juiz-j1-plano-fatias-mvp.md` — convenções §97-107, seção "### S4c" §369-386, riscos R9, tabela §3), specs (`docs/tasks/_worker_specs/S4c.md` + `COMMON.md`), relatório do worker (`docs/tasks/_worker_reports/S4c.md`), veredictos anteriores das fatias de que depende (`_judge_reports/S3b.md`, `S4b.md`), código (`engine/crates/model/src/{decoder.rs,model40.rs}`, `engine/crates/model/tests/parity_s4c_layers04.rs`), `compare_S4c.json`, log `docs/tasks/_logs/S4c-worker-092705.log` (1.387 eventos, 59 `edit`/15 `write`) e a referência MTPLX (`/tmp/mtplx-clean-v2/mtplx`, read-only; venv em `/Users/shibuka/Projetos/mtplx/.venv`).
+Raiz: `~/Projetos/llm-homelab`
+Lidos: plano (`docs/reviews/2026-12-10-juiz-j1-plano-fatias-mvp.md` — convenções §97-107, seção "### S4c" §369-386, riscos R9, tabela §3), specs (`docs/tasks/_worker_specs/S4c.md` + `COMMON.md`), relatório do worker (`docs/tasks/_worker_reports/S4c.md`), veredictos anteriores das fatias de que depende (`_judge_reports/S3b.md`, `S4b.md`), código (`engine/crates/model/src/{decoder.rs,model40.rs}`, `engine/crates/model/tests/parity_s4c_layers04.rs`), `compare_S4c.json`, log `docs/tasks/_logs/S4c-worker-092705.log` (1.387 eventos, 59 `edit`/15 `write`) e a referência MTPLX (`/tmp/mtplx-clean-v2/mtplx`, read-only; venv em `~/Projetos/mtplx/.venv`).
 
 ---
 
@@ -12,7 +12,7 @@ Lidos: plano (`docs/reviews/2026-12-10-juiz-j1-plano-fatias-mvp.md` — convenç
 ### 1.1 Gate de paridade (pack + `--release` + lock)
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine
+cd ~/Projetos/llm-homelab/engine
 lockf -k /tmp/llmh-pack.lock cargo test --release -p model --test parity_s4c_layers04 -- --ignored --nocapture
 ```
 
@@ -35,7 +35,7 @@ test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 ### 1.2 Workspace (sem `--ignored`)
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine && cargo test --workspace
+cd ~/Projetos/llm-homelab/engine && cargo test --workspace
 ```
 
 ```text
@@ -119,7 +119,7 @@ linhas com empate EXATO prob8==prob9 (probs ref): 36/115
 - **+1 em norms?** Não. O decoder não toca em pesos de norm; apenas reusa `hc_read/hc_write`, `GdnWeights`, `Qsa`, `MoeWeights`, `PleLayer` das fatias aprovadas.
 - **Usar `RealEmbedLmHead::load` / campo `bits` do manifest?** Não.
 - **Arquivos fora da lista editável?** **Não, pela S4c.** Lista da fatia = `decoder.rs`, `model40.rs`, `tests/parity_s4c_layers04.rs`. Varredura do log (`tool_execution_start` com `edit`/`write`) → só `model40.rs`, `parity_s4c_layers04.rs`, um script em `/tmp` (`/tmp/s4c_hc_probe.py`, já removido). `find crates -newermt "2026-12-11 09:00"` → apenas `decoder.rs` (10:52), `model40.rs` (10:53), `parity_s4c_layers04.rs` (11:07); os `.rs` de `crates/server` foram tocados às 09:05–09:15, **antes** do início do worker S4c (log 09:27), portanto da S6c.
-- **`cargo clean`, git, toque em `/Users/shibuka/Projetos/mtplx`?** Nenhum. Só leitura de `/tmp/mtplx-clean-v2` e do venv (leitura).
+- **`cargo clean`, git, toque em `~/Projetos/mtplx`?** Nenhum. Só leitura de `/tmp/mtplx-clean-v2` e do venv (leitura).
 - **Ollama/llama-server ativo (convenção)?** `pgrep` acha `ollama serve` (PID 88800, app de menu), mas `ollama ps` → **nenhum modelo carregado**. Impacto de RAM desprezível; não iniciado pela S4c.
 
 ---

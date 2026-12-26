@@ -18,8 +18,8 @@ With row-batched decode (`B = 4..8` independent slots per forward step), linear/
 All stateless kernels (Q4/Q8 QMV/QMM projections, HC norms/mixers, MoE router + shared + routed experts, embeddings, LM head) already support multi-row `rows = 2..8` (exercised today by `VerifyPlan`).
 
 Only **5 stateful kernels** needed slot-indexed generalization. Prototypes implemented and GPU-verified in:
-- [batch_slots.metal](file:///Users/shibuka/Projetos/llm-homelab/engine/crates/gpu/kernels/batch_slots.metal)
-- [batch_slots.rs](file:///Users/shibuka/Projetos/llm-homelab/engine/crates/gpu/src/batch_slots.rs)
+- [batch_slots.metal](../../engine/crates/gpu/kernels/batch_slots.metal)
+- [batch_slots.rs](../../engine/crates/gpu/src/batch_slots.rs)
 
 | Kernel | Grid | Per-slot state | Stride (f32 / u32) |
 |---|---|---|---|

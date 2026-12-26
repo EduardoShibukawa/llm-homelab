@@ -3,7 +3,7 @@
 **Modelo juiz: nvidia/stepfun-ai/step-5-preview**
 Data: 2026-12-11
 Fatia: S6c — `engine/crates/server` (thinking)
-Raiz: `/Users/shibuka/Projetos/llm-homelab`
+Raiz: `~/Projetos/llm-homelab`
 
 ## 0. Fontes lidas
 
@@ -13,14 +13,14 @@ Raiz: `/Users/shibuka/Projetos/llm-homelab`
 4. Código da fatia: `engine/crates/server/src/thinking.rs` (novo, 399 linhas), `engine/crates/server/src/lib.rs` (integração), `engine/crates/server/tests/thinking_mock.rs` (novo, 578 linhas). Contratos lidos sem os alterar: `engine/crates/server/src/engine_thread.rs`, `engine/crates/server/src/detok.rs`, `engine/crates/tokenizer/src/chat.rs` (`normalize_thinking_controls`), `engine/crates/model/src/engine_api.rs`.
 5. Referência MTPLX read-only: `/tmp/mtplx-clean-v2/mtplx/reasoning_effort.py`, `thinking_guard.py`, `constrained.py`, `server/openai.py` (`_client_thinking_budget` 39716–39749, `_thinking_enabled_for_request` 39751–39790, `_reasoning_effort_for_state` 39792–39846, `_thinking_guard_config_for_request` 39918–39972), pack `$PACK/encoding_qwen4.py` (`parse_assistant_response_ids` 743–800, tags 63–65) e `docs/tasks/TASK-002-artifacts/goldens/encoder_goldens.json`.
 
-Nenhum arquivo foi editado além deste relatório. Nenhum comando escreveu no pack, em `$LLMH_DUMPS` ou em `/Users/shibuka/Projetos/mtplx`. Não usei git, não rodei `cargo clean`.
+Nenhum arquivo foi editado além deste relatório. Nenhum comando escreveu no pack, em `$LLMH_DUMPS` ou em `~/Projetos/mtplx`. Não usei git, não rodei `cargo clean`.
 
 ## 1. Comandos rodados pelo juiz (saídas colhidas por mim)
 
 ### 1.1 Gate da fatia
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine
+cd ~/Projetos/llm-homelab/engine
 lockf -k /tmp/llmh-pack.lock cargo test --release -p server --test thinking_mock
 ```
 
@@ -87,7 +87,7 @@ api_mock: 7 passed; thinking_mock: 9 passed
 ### 1.5 Qualidade
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine
+cd ~/Projetos/llm-homelab/engine
 cargo fmt -p server -- --check    -> OK, nenhum diff
 cargo clippy --release -p server --all-targets --no-deps -- -D warnings
    -> 0 diagnostic no crate `server`; os 5 avisos restantes vêm de `model` (3) e

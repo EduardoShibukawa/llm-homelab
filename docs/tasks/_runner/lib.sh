@@ -1,4 +1,4 @@
-ROOT=/Users/shibuka/Projetos/llm-homelab; T=$ROOT/docs/tasks; R=$T/_runner
+ROOT=~/Projetos/llm-homelab; T=$ROOT/docs/tasks; R=$T/_runner
 ST=$R/status.txt; touch $ST
 log(){ echo "$(date '+%m-%d %H:%M') $*" >> $ST; }
 gitc(){ (cd $ROOT && git add -A && git commit -q -m "$1

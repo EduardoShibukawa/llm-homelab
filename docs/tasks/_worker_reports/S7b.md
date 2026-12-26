@@ -112,4 +112,4 @@ Ambos passaram após um ajuste pontual de lint no teste mock (`cmp_owned`). Rest
 
 - Não existe linha S7b na tabela da seção 3 do plano (a tabela vai de S6c para S7a); a integração reutiliza exatamente a linha/contrato S7a e os relatórios aprovados de S7a e S6d.
 - Não houve `docs/tasks/_judge_reports/S7b.md` preexistente, portanto esta não foi uma rodada de correção.
-- `docs/tasks/_runner/status.txt` já estava modificado pelo runner e não foi editado por este worker. Não houve commit/reset/checkout/stash/clean, nem escrita em `/Users/shibuka/Projetos/mtplx`.
+- `docs/tasks/_runner/status.txt` já estava modificado pelo runner e não foi editado por este worker. Não houve commit/reset/checkout/stash/clean, nem escrita em `~/Projetos/mtplx`.

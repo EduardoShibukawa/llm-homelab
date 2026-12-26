@@ -1,9 +1,9 @@
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result, bail};
 use loader::Pack;
 use rayon::prelude::*;
 
 use crate::kvcache::KvCache;
-use crate::precision::{round_bf16, rp, Precision};
+use crate::precision::{Precision, round_bf16, rp};
 use crate::qlinear::QLinear;
 use crate::real_forward::read_f32_tensor;
 
@@ -176,8 +176,7 @@ impl<'a> Qsa<'a> {
         cache.check_append(rows)?;
         let pos_start = cache.offset();
 
-        let mut q_projected =
-            self.projection(&self.q_proj, "q_proj", x, rows, precision)?;
+        let mut q_projected = self.projection(&self.q_proj, "q_proj", x, rows, precision)?;
         let mut k = self.projection(&self.k_proj, "k_proj", x, rows, precision)?;
         let mut v = self.projection(&self.v_proj, "v_proj", x, rows, precision)?;
         rp(&mut q_projected, precision);
@@ -263,7 +262,14 @@ impl<'a> Qsa<'a> {
                     output,
                 );
             });
-        rp(&mut attended, if native_sdpa { Precision::Bf16Emu } else { precision });
+        rp(
+            &mut attended,
+            if native_sdpa {
+                Precision::Bf16Emu
+            } else {
+                precision
+            },
+        );
         // The output gate comes straight from the q_proj stream: a BF16 tensor
         // in the reference, so its sigmoid follows the emulated precision.
         let bf16_output_gate = native_sdpa;
@@ -279,8 +285,7 @@ impl<'a> Qsa<'a> {
                 *value * sigmoid
             };
         }
-        let mut output =
-            self.projection(&self.o_proj, "o_proj", &attended, rows, precision)?;
+        let mut output = self.projection(&self.o_proj, "o_proj", &attended, rows, precision)?;
         rp(&mut output, precision);
 
         Ok(QsaOutput {

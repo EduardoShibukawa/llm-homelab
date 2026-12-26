@@ -34,7 +34,7 @@ A limpeza não piorou o critério 3: o pior bloco×CPU permaneceu **1,4553661818
 ### 1. Testes não ignorados da fatia, em release e sob lock
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine
+cd ~/Projetos/llm-homelab/engine
 export LLMH_PACK=$HOME/.cache/llm-homelab/pack-aligned \
        LLMH_DUMPS=$HOME/.cache/llm-homelab/dumps/v2
 lockf -k /tmp/llmh-pack.lock \
@@ -54,7 +54,7 @@ Os testes sintéticos cobriram larguras 1–4, estados, checkpoints, saídas e d
 ### 2. Workspace completo, sem `--ignored`
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine
+cd ~/Projetos/llm-homelab/engine
 lockf -k /tmp/llmh-pack.lock cargo test --workspace
 ```
 
@@ -72,7 +72,7 @@ test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 ### 3. Gate real V5b — N=3, pack alinhado, dumps v2, release e lock
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine
+cd ~/Projetos/llm-homelab/engine
 export LLMH_PACK=$HOME/.cache/llm-homelab/pack-aligned \
        LLMH_DUMPS=$HOME/.cache/llm-homelab/dumps/v2
 lockf -k /tmp/llmh-pack.lock \
@@ -97,7 +97,7 @@ Tempos dos três processos: **133,187510 / 132,270798 / 347,041641 µs**; median
 ### 4. Ratchet
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab
+cd ~/Projetos/llm-homelab
 python3 docs/tasks/_runner/ratchet.py check
 ```
 

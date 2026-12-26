@@ -585,7 +585,11 @@ fn greedy_token(
                 entry.1 = entry.1.saturating_add(1);
             }
         }
-        touched.extend(marks.into_iter().map(|(index, (seen, count))| (index, seen, count)));
+        touched.extend(
+            marks
+                .into_iter()
+                .map(|(index, (seen, count))| (index, seen, count)),
+        );
     }
 
     let repetition = f64::from(config.repetition_penalty);
@@ -788,7 +792,9 @@ mod idxi_greedy_tests {
                 logits[2] = 0.0;
             }
             let history = |rng: &mut SplitMix64, n: usize| -> Vec<usize> {
-                (0..n).map(|_| (rng.next_u64() % (vocab as u64 + 3)) as usize).collect()
+                (0..n)
+                    .map(|_| (rng.next_u64() % (vocab as u64 + 3)) as usize)
+                    .collect()
             };
             let prompt = history(&mut rng, (case % 7) * 3);
             let completion = history(&mut rng, case % 11);
@@ -803,7 +809,11 @@ mod idxi_greedy_tests {
             let mut sampler_rng = SplitMix64::new(1);
             let fast =
                 try_sample_with_history(&logits, &config, &prompt, &completion, &mut sampler_rng);
-            assert_eq!(fast, reference(&logits, &config, &prompt, &completion), "case {case}");
+            assert_eq!(
+                fast,
+                reference(&logits, &config, &prompt, &completion),
+                "case {case}"
+            );
         }
     }
 
@@ -817,7 +827,10 @@ mod idxi_greedy_tests {
         let bad = [0.0, f32::NAN, f32::INFINITY];
         // NaN != NaN, so compare the rendered errors.
         assert_eq!(
-            format!("{:?}", try_sample_with_history(&bad, &config, &[], &[], &mut rng)),
+            format!(
+                "{:?}",
+                try_sample_with_history(&bad, &config, &[], &[], &mut rng)
+            ),
             format!("{:?}", reference(&bad, &config, &[], &[]))
         );
         assert_eq!(

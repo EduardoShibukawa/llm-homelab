@@ -246,10 +246,10 @@ S5A_MOE_STAGES=... S5A_HC_STAGES=... S5A_GDN_STAGES=... S5A_PLE_STAGES=... S5A_Q
   lockf -k /tmp/llmh-pack.lock cargo test --release -p model --test 'bf16emu_*' -- --ignored --nocapture
 S5A_TEACHER=1 S5A_PROMPT=P3 S5A_REF=/tmp/s5a-ref-p3 lockf -k /tmp/llmh-pack.lock \
   cargo test --release -p model --test bf16emu_chain_diag -- --ignored --nocapture
-lockf -k /tmp/llmh-pack.lock /Users/shibuka/Projetos/mtplx/.venv/bin/python docs/tasks/TASK-002-artifacts/s5a_bf16emu_probes/floor.py
+lockf -k /tmp/llmh-pack.lock ~/Projetos/mtplx/.venv/bin/python docs/tasks/TASK-002-artifacts/s5a_bf16emu_probes/floor.py
 ```
 
-Sem `git`, sem `cargo clean`, sem tocar `/Users/shibuka/Projetos/mtplx` (só o venv como
+Sem `git`, sem `cargo clean`, sem tocar `~/Projetos/mtplx` (só o venv como
 interpretador), sem escrita nos dumps oficiais, `qlinear.rs` intocado.
 
 ## 7. Desvios

@@ -10,16 +10,16 @@
 
 ### 1.1. Geração dos goldens (referência Python CPU)
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab && PYTHONPATH=/tmp/mtplx-clean-v2 /Users/shibuka/Projetos/mtplx/.venv/bin/python docs/tasks/TASK-002-artifacts/generate_toolcall_goldens.py
+cd ~/Projetos/llm-homelab && PYTHONPATH=/tmp/mtplx-clean-v2 ~/Projetos/mtplx/.venv/bin/python docs/tasks/TASK-002-artifacts/generate_toolcall_goldens.py
 ```
 Saída:
 ```text
-Wrote /Users/shibuka/Projetos/llm-homelab/docs/tasks/TASK-002-artifacts/goldens/toolcall_parser.json (51 cases; 9 expected errors)
+Wrote ~/Projetos/llm-homelab/docs/tasks/TASK-002-artifacts/goldens/toolcall_parser.json (51 cases; 9 expected errors)
 ```
 
 ### 1.2. Gate de paridade do parser (Rust `--release --ignored`)
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine && cargo test --release -p tokenizer --test golden_toolcall -- --ignored --nocapture
+cd ~/Projetos/llm-homelab/engine && cargo test --release -p tokenizer --test golden_toolcall -- --ignored --nocapture
 ```
 Saída:
 ```text
@@ -35,7 +35,7 @@ test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 
 ### 1.3. Suite completa do workspace (`cargo test --workspace`)
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine && cargo test --workspace
+cd ~/Projetos/llm-homelab/engine && cargo test --workspace
 ```
 Saída (resumo dos resultados):
 ```text

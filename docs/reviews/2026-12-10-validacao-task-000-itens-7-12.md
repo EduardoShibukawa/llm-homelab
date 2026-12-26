@@ -6,10 +6,10 @@
 - **Itens 7–12:** não são golden tests. Os itens 7 e 8 testam um mock, 5 dos 18 testes falham e nenhum dos três "bugs conhecidos" se reproduz.
 
 Referências:
-- MTPLX em `/Users/shibuka/Projetos/MTPLX`, commit `3e6782b2`, diff local `9191a744` (o congelado no item 22). Arquivos: `mtplx/models/qwen4_exp.py` (7.647 linhas), `mtplx/server/openai.py` e `mtplx/cache_state.py`.
+- MTPLX em `~/Projetos/MTPLX`, commit `3e6782b2`, diff local `9191a744` (o congelado no item 22). Arquivos: `mtplx/models/qwen4_exp.py` (7.647 linhas), `mtplx/server/openai.py` e `mtplx/cache_state.py`.
 - Pack: `~/.mtplx/models/Youssofal--Qwen4-35B-A3B-MTPLX-Bare-Speed/config.json`.
 - Execução no venv do MTPLX (`.venv/bin/python`, com `PYTHONPATH` apontando para o repo).
-- Sondas em `/private/tmp/claude-501/-Users-shibuka-Projetos-llm-homelab/3a6d4401-8173-4554-bb27-f7fefec11582/scratchpad/probe_*.py`.
+- Sondas em `/private/tmp/<session>/3a6d4401-8173-4554-bb27-f7fefec11582/scratchpad/probe_*.py`.
 
 ## 1. Achados do relatório anterior
 

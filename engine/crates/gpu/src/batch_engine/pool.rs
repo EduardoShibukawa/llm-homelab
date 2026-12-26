@@ -49,8 +49,8 @@ pub struct BatchSlotPool {
 pub(crate) struct PagedKvPoolState {
     pub allocator: crate::paged_kv::PageAllocator,
     pub tables: Vec<Vec<crate::paged_kv::SequencePageTable>>, // [slot][qsa_layer]
-    pub page_table_bufs: Vec<Vec<BufView>>, // [slot][qsa_layer], u32 page ids
-    pub layers: Vec<crate::paged_kv::PagedKvLayer>, // [qsa_layer]
+    pub page_table_bufs: Vec<Vec<BufView>>,                   // [slot][qsa_layer], u32 page ids
+    pub layers: Vec<crate::paged_kv::PagedKvLayer>,           // [qsa_layer]
     /// int8 paged-KV storage per qsa_layer (audit #5), populated when
     /// `LLMH_KV_DTYPE=int8`; empty for the default bf16 path, in which case
     /// `layers` is populated instead.
@@ -149,15 +149,24 @@ fn i8_as_bytes(data: &[i8]) -> Vec<u8> {
 impl PagedKvPoolState {
     pub fn sync_slot_len(&mut self, slot: usize, tokens: usize) -> Result<()> {
         for (qidx, tbl) in self.tables[slot].iter_mut().enumerate() {
-            let need = tokens.div_ceil(crate::paged_kv::PAGE_TOKENS).saturating_sub(tbl.num_pages());
+            let need = tokens
+                .div_ceil(crate::paged_kv::PAGE_TOKENS)
+                .saturating_sub(tbl.num_pages());
             if self.allocator.free_pages() < need {
                 anyhow::bail!(
                     "paged_kv: insufficient free pages (need={} free={} slot={} layer={} tokens={})",
-                    need, self.allocator.free_pages(), slot, qidx, tokens
+                    need,
+                    self.allocator.free_pages(),
+                    slot,
+                    qidx,
+                    tokens
                 );
             }
             tbl.ensure_tokens(&mut self.allocator, tokens)?;
-            crate::paged_kv::PagedKvLayer::upload_page_table(&mut self.page_table_bufs[slot][qidx], tbl)?;
+            crate::paged_kv::PagedKvLayer::upload_page_table(
+                &mut self.page_table_bufs[slot][qidx],
+                tbl,
+            )?;
         }
         Ok(())
     }
@@ -174,7 +183,10 @@ impl PagedKvPoolState {
     pub fn truncate_slot(&mut self, slot: usize, tokens: usize) -> Result<()> {
         for (qidx, tbl) in self.tables[slot].iter_mut().enumerate() {
             tbl.truncate(&mut self.allocator, tokens);
-            crate::paged_kv::PagedKvLayer::upload_page_table(&mut self.page_table_bufs[slot][qidx], tbl)?;
+            crate::paged_kv::PagedKvLayer::upload_page_table(
+                &mut self.page_table_bufs[slot][qidx],
+                tbl,
+            )?;
         }
         Ok(())
     }
@@ -186,9 +198,17 @@ fn align_arena_bytes(bytes: usize) -> usize {
 
 fn sys_mem_bytes() -> Option<u64> {
     // macOS: sysctl hw.memsize
-    let out = std::process::Command::new("sysctl").args(["-n", "hw.memsize"]).output().ok()?;
-    if !out.status.success() { return None; }
-    String::from_utf8_lossy(&out.stdout).trim().parse::<u64>().ok()
+    let out = std::process::Command::new("sysctl")
+        .args(["-n", "hw.memsize"])
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    String::from_utf8_lossy(&out.stdout)
+        .trim()
+        .parse::<u64>()
+        .ok()
 }
 
 impl BatchSlotPool {
@@ -200,7 +220,9 @@ impl BatchSlotPool {
 
     /// Max cap supported by the split-K kernels (QSA_SPLIT_MAX_CHUNKS * QSA_SPLIT_CHUNK).
     pub fn max_supported_cap() -> usize {
-        *Self::supported_caps().last().unwrap_or(&batch_slots::QSA_MAX_KEYS)
+        *Self::supported_caps()
+            .last()
+            .unwrap_or(&batch_slots::QSA_MAX_KEYS)
     }
 
     /// Pure estimate of the real bytes allocated by `new()` for the same config.
@@ -216,7 +238,10 @@ impl BatchSlotPool {
         paged_kv_enabled: bool,
         kv_dtype_int8: bool,
     ) -> Result<usize> {
-        ensure!(num_slots > 0 && num_slots <= 16, "BatchSlotPool: num_slots must be 1..=16");
+        ensure!(
+            num_slots > 0 && num_slots <= 16,
+            "BatchSlotPool: num_slots must be 1..=16"
+        );
         ensure!(
             cap_tokens > 0 && Self::supported_caps().contains(&cap_tokens),
             "BatchSlotPool: cap_tokens {cap_tokens} not supported (supported_caps={:?})",
@@ -255,7 +280,10 @@ impl BatchSlotPool {
                 }
             } else {
                 // PagedKvLayer::new allocates k_pages,v_pages as f32 words
-                let words = total_pages.max(1) * crate::paged_kv::PAGE_TOKENS * QSA_KV_HEADS * (QSA_HEAD_DIM / 2);
+                let words = total_pages.max(1)
+                    * crate::paged_kv::PAGE_TOKENS
+                    * QSA_KV_HEADS
+                    * (QSA_HEAD_DIM / 2);
                 for _ in 0..num_qsa_layers {
                     mem += align_arena_bytes(words * 4); // k_pages
                     mem += align_arena_bytes(words * 4); // v_pages
@@ -280,7 +308,9 @@ impl BatchSlotPool {
     pub fn budget_bytes_from_env() -> usize {
         let detected = sys_mem_bytes().unwrap_or(16 * 1024 * 1024 * 1024u64);
         let reserve_mb = std::env::var("LLMH_BATCH_MEM_RESERVE_MB")
-            .ok().and_then(|s| s.trim().parse::<u64>().ok()).unwrap_or(12288);
+            .ok()
+            .and_then(|s| s.trim().parse::<u64>().ok())
+            .unwrap_or(12288);
         let reserve = reserve_mb.saturating_mul(1024 * 1024);
         let detected_minus_reserve = detected.saturating_sub(reserve);
         let explicit = std::env::var("LLMH_BATCH_POOL_BUDGET_MB")
@@ -292,7 +322,8 @@ impl BatchSlotPool {
             None => detected_minus_reserve,
         };
         let safety = std::env::var("LLMH_BATCH_BUDGET_SAFETY")
-            .ok().and_then(|s| s.trim().parse::<f64>().ok())
+            .ok()
+            .and_then(|s| s.trim().parse::<f64>().ok())
             .unwrap_or(0.80)
             .clamp(0.5, 0.95);
         ((base as f64) * safety) as usize
@@ -306,7 +337,10 @@ impl BatchSlotPool {
         num_slots: usize,
         cap_tokens: usize,
     ) -> Result<Self> {
-        ensure!(num_slots > 0 && num_slots <= 16, "BatchSlotPool: num_slots must be 1..=16");
+        ensure!(
+            num_slots > 0 && num_slots <= 16,
+            "BatchSlotPool: num_slots must be 1..=16"
+        );
         ensure!(
             cap_tokens > 0 && Self::supported_caps().contains(&cap_tokens),
             "BatchSlotPool: cap_tokens {cap_tokens} not supported (supported_caps={:?})",
@@ -318,9 +352,15 @@ impl BatchSlotPool {
         let mut qsa_layers: Vec<usize> = Vec::new();
         for layer in 0..num_layers {
             let is_gdn = gpu_pack
-                .tensor(&format!("language_model.model.layers.{layer}.linear_attn.in_proj_qkv.weight"))
+                .tensor(&format!(
+                    "language_model.model.layers.{layer}.linear_attn.in_proj_qkv.weight"
+                ))
                 .is_some();
-            if is_gdn { gdn_layers.push(layer); } else { qsa_layers.push(layer); }
+            if is_gdn {
+                gdn_layers.push(layer);
+            } else {
+                qsa_layers.push(layer);
+            }
         }
         let has_ple = ple_layer_id.is_some();
         let paged_kv_enabled = crate::paged_kv::paged_kv_enabled();
@@ -391,13 +431,22 @@ impl BatchSlotPool {
             let budget_pages = {
                 let budget = Self::budget_bytes_from_env();
                 // rough per-page bytes: K+V bf16 for all qsa layers accounted via estimate ratio
-                let per_page_bytes = (qsa_layers.len().max(1)) * 2 * crate::paged_kv::PAGE_TOKENS * QSA_KV_HEADS * QSA_HEAD_DIM * 2;
+                let per_page_bytes = (qsa_layers.len().max(1))
+                    * 2
+                    * crate::paged_kv::PAGE_TOKENS
+                    * QSA_KV_HEADS
+                    * QSA_HEAD_DIM
+                    * 2;
                 (budget / per_page_bytes.max(1)).max(pages_per)
             };
             let total_pages = full_pages.min(budget_pages);
             let allocator = crate::paged_kv::PageAllocator::new(total_pages.max(1));
             let tables = (0..num_slots)
-                .map(|_| (0..qsa_layers.len()).map(|_| crate::paged_kv::SequencePageTable::new()).collect())
+                .map(|_| {
+                    (0..qsa_layers.len())
+                        .map(|_| crate::paged_kv::SequencePageTable::new())
+                        .collect()
+                })
                 .collect();
             let mut page_table_bufs = Vec::with_capacity(num_slots);
             for _ in 0..num_slots {
@@ -437,30 +486,36 @@ impl BatchSlotPool {
                 total_pages,
                 if use_int8 { "int8" } else { "bf16" }
             );
-            Some(PagedKvPoolState { allocator, tables, page_table_bufs, layers, int8_layers })
+            Some(PagedKvPoolState {
+                allocator,
+                tables,
+                page_table_bufs,
+                layers,
+                int8_layers,
+            })
         } else {
             None
         };
 
         let paged_kv_active = paged_kv.is_some();
-        let paged_kv_int8 = paged_kv.as_ref().map(|p| !p.int8_layers.is_empty()).unwrap_or(false);
+        let paged_kv_int8 = paged_kv
+            .as_ref()
+            .map(|p| !p.int8_layers.is_empty())
+            .unwrap_or(false);
         // Split-K partials are per ROW (not per slot): packed/spec steps run up
         // to MAX_BATCH_DECODE_ROWS rows, so sizing by num_slots would let rows
         // >= num_slots write past the buffer.
-        let (qsa_split_o, qsa_split_ml) = match batch_slots::splitk_partial_elems(
-            MAX_BATCH_DECODE_ROWS,
-            QSA_HEADS,
-            cap_tokens,
-        ) {
-            Some((o_elems, ml_elems)) => {
-                let o = arena.alloc_f32(o_elems)?;
-                let ml = arena.alloc_f32(ml_elems)?;
-                mem += align_arena_bytes(o_elems * 4);
-                mem += align_arena_bytes(ml_elems * 4);
-                (Some(o), Some(ml))
-            }
-            None => (None, None),
-        };
+        let (qsa_split_o, qsa_split_ml) =
+            match batch_slots::splitk_partial_elems(MAX_BATCH_DECODE_ROWS, QSA_HEADS, cap_tokens) {
+                Some((o_elems, ml_elems)) => {
+                    let o = arena.alloc_f32(o_elems)?;
+                    let ml = arena.alloc_f32(ml_elems)?;
+                    mem += align_arena_bytes(o_elems * 4);
+                    mem += align_arena_bytes(ml_elems * 4);
+                    (Some(o), Some(ml))
+                }
+                None => (None, None),
+            };
         let memory_bytes = Self::estimate_memory_bytes(
             num_slots,
             cap_tokens,
@@ -523,14 +578,20 @@ impl BatchSlotPool {
 
     /// Paged-KV scaffold: keep per-slot page tables in sync with logical length.
     pub(crate) fn paged_sync_len(&mut self, slot: usize, tokens: usize) -> Result<()> {
-        let Some(paged) = self.paged_kv.as_mut() else { return Ok(()); };
+        let Some(paged) = self.paged_kv.as_mut() else {
+            return Ok(());
+        };
         ensure!(slot < self.num_slots, "paged_sync_len: slot out of range");
         paged.sync_slot_len(slot, tokens)
     }
 
     pub(crate) fn paged_release_slot(&mut self, slot: usize) {
-        let Some(paged) = self.paged_kv.as_mut() else { return; };
-        if slot >= self.num_slots { return; }
+        let Some(paged) = self.paged_kv.as_mut() else {
+            return;
+        };
+        if slot >= self.num_slots {
+            return;
+        }
         paged.release_slot(slot);
     }
 
@@ -573,11 +634,13 @@ impl BatchSlotPool {
 
         match (&self.ple_layer, &mut dst.ple_conv) {
             (Some((_, buf)), Some(dst_v)) => {
-                let src = &buf.as_f32()[slot * PLE_CONV_BUFFER_LEN..(slot + 1) * PLE_CONV_BUFFER_LEN];
+                let src =
+                    &buf.as_f32()[slot * PLE_CONV_BUFFER_LEN..(slot + 1) * PLE_CONV_BUFFER_LEN];
                 copy_f32_into(dst_v, src);
             }
             (Some((_, buf)), None) => {
-                let src = &buf.as_f32()[slot * PLE_CONV_BUFFER_LEN..(slot + 1) * PLE_CONV_BUFFER_LEN];
+                let src =
+                    &buf.as_f32()[slot * PLE_CONV_BUFFER_LEN..(slot + 1) * PLE_CONV_BUFFER_LEN];
                 dst.ple_conv = Some(src.to_vec());
             }
             (None, _) => {
@@ -597,7 +660,11 @@ impl BatchSlotPool {
     pub fn restore_slot_state(&mut self, snap: &SlotStateSnapshot) -> Result<()> {
         self.settle_pending_blit()?;
         let slot = snap.slot;
-        ensure!(slot < self.num_slots, "restore_slot_state: slot {slot} out of range {}", self.num_slots);
+        ensure!(
+            slot < self.num_slots,
+            "restore_slot_state: slot {slot} out of range {}",
+            self.num_slots
+        );
         ensure!(
             snap.gdn_conv.len() == self.gdn_conv.len() && snap.gdn_rec.len() == self.gdn_rec.len(),
             "restore_slot_state: snapshot layer count mismatch (conv {} vs {}, rec {} vs {})",
@@ -607,15 +674,19 @@ impl BatchSlotPool {
             self.gdn_rec.len()
         );
         for (idx, view) in self.gdn_conv.iter_mut().enumerate() {
-            let dst = &mut view.as_f32_mut()[slot * GDN_CONV_STATE_LEN..(slot + 1) * GDN_CONV_STATE_LEN];
+            let dst =
+                &mut view.as_f32_mut()[slot * GDN_CONV_STATE_LEN..(slot + 1) * GDN_CONV_STATE_LEN];
             dst.copy_from_slice(&snap.gdn_conv[idx]);
         }
         for (idx, view) in self.gdn_rec.iter_mut().enumerate() {
-            let dst = &mut view.as_f32_mut()[slot * GDN_REC_STATE_LEN..(slot + 1) * GDN_REC_STATE_LEN];
+            let dst =
+                &mut view.as_f32_mut()[slot * GDN_REC_STATE_LEN..(slot + 1) * GDN_REC_STATE_LEN];
             dst.copy_from_slice(&snap.gdn_rec[idx]);
         }
-        if let (Some((_, ple_buf)), Some(conv)) = (self.ple_layer.as_mut(), snap.ple_conv.as_ref()) {
-            let dst = &mut ple_buf.as_f32_mut()[slot * PLE_CONV_BUFFER_LEN..(slot + 1) * PLE_CONV_BUFFER_LEN];
+        if let (Some((_, ple_buf)), Some(conv)) = (self.ple_layer.as_mut(), snap.ple_conv.as_ref())
+        {
+            let dst = &mut ple_buf.as_f32_mut()
+                [slot * PLE_CONV_BUFFER_LEN..(slot + 1) * PLE_CONV_BUFFER_LEN];
             dst.copy_from_slice(conv);
         }
         self.ple_histories[slot] = snap.ple_history;
@@ -650,7 +721,11 @@ impl BatchSlotPool {
         } else {
             None
         };
-        self.spec_backup = Some(SpecBackup { gdn_conv, gdn_rec, ple_conv });
+        self.spec_backup = Some(SpecBackup {
+            gdn_conv,
+            gdn_rec,
+            ple_conv,
+        });
         Ok(())
     }
 
@@ -700,7 +775,11 @@ impl BatchSlotPool {
         position: u32,
         ple_history: [i64; PLE_CONTEXT_LEN],
     ) -> Result<()> {
-        ensure!(slot < self.num_slots, "restore_slot_scalars: slot {slot} out of range {}", self.num_slots);
+        ensure!(
+            slot < self.num_slots,
+            "restore_slot_scalars: slot {slot} out of range {}",
+            self.num_slots
+        );
         self.ple_histories[slot] = ple_history;
         self.positions[slot] = position;
         if let Some(paged) = self.paged_kv.as_mut() {
@@ -740,7 +819,10 @@ impl BatchSlotPool {
                     .map(|(_, l)| *l)
                     .unwrap_or(0);
                 let half = len * QSA_KV_HEADS * QSA_HEAD_DIM * 2;
-                ensure!(kv_bytes.len() == half * 2, "import_snapshot: kv byte length mismatch");
+                ensure!(
+                    kv_bytes.len() == half * 2,
+                    "import_snapshot: kv byte length mismatch"
+                );
                 let base = slot * kv_per_slot_bytes;
                 if half > 0 {
                     self.qsa_kcache[idx].as_bytes_mut()[base..base + half]
@@ -792,7 +874,9 @@ impl BatchSlotPool {
                     let n_pages = len.div_ceil(page_tokens);
                     for lp in 0..n_pages {
                         let Some(phys) = tbl.physical_page(lp) else {
-                            anyhow::bail!("import_snapshot: missing physical page {lp} for slot {slot} layer {layer}");
+                            anyhow::bail!(
+                                "import_snapshot: missing physical page {lp} for slot {slot} layer {layer}"
+                            );
                         };
                         let tok_start = lp * page_tokens;
                         let tok_end = (tok_start + page_tokens).min(len);
@@ -817,12 +901,14 @@ impl BatchSlotPool {
                             ] {
                                 let f32s =
                                     bf16_bytes_to_f32(&kv_bytes[src_off..src_off + copy_elems * 2]);
-                                let (quants, scales_f16) = crate::kv_quant::quantize_i8_group32_f16(&f32s);
+                                let (quants, scales_f16) =
+                                    crate::kv_quant::quantize_i8_group32_f16(&f32s);
                                 let dst = phys as usize * page_elems + tok_start * row_elems;
                                 pages.as_bytes_mut()[dst..dst + copy_elems]
                                     .copy_from_slice(&i8_as_bytes(&quants));
                                 let s_bytes = tok_count * groups_per_row * 2;
-                                let sdst = (phys as usize * page_groups + tok_start * groups_per_row) * 2;
+                                let sdst =
+                                    (phys as usize * page_groups + tok_start * groups_per_row) * 2;
                                 let scale_bytes: Vec<u8> = scales_f16
                                     .iter()
                                     .flat_map(|bits| bits.to_le_bytes())
@@ -838,7 +924,9 @@ impl BatchSlotPool {
                             layer_buf.k_pages.as_bytes_mut()[dst_base..dst_base + copy_bytes]
                                 .copy_from_slice(&kv_bytes[src_base..src_base + copy_bytes]);
                             layer_buf.v_pages.as_bytes_mut()[dst_base..dst_base + copy_bytes]
-                                .copy_from_slice(&kv_bytes[half + src_base..half + src_base + copy_bytes]);
+                                .copy_from_slice(
+                                    &kv_bytes[half + src_base..half + src_base + copy_bytes],
+                                );
                         }
                     }
                 }
@@ -871,10 +959,8 @@ impl BatchSlotPool {
             let base = slot * kv_per_slot_bytes;
             let mut bytes = vec![0u8; half * 2];
             if half > 0 {
-                bytes[..half]
-                    .copy_from_slice(&self.qsa_kcache[idx].as_bytes()[base..base + half]);
-                bytes[half..]
-                    .copy_from_slice(&self.qsa_vcache[idx].as_bytes()[base..base + half]);
+                bytes[..half].copy_from_slice(&self.qsa_kcache[idx].as_bytes()[base..base + half]);
+                bytes[half..].copy_from_slice(&self.qsa_vcache[idx].as_bytes()[base..base + half]);
             }
             qsa_kv.push((layer, bytes));
         }
@@ -1070,7 +1156,9 @@ mod tests {
         let cap = 2048usize;
         let gdn = 16usize;
         let qsa = 24usize;
-        let est = BatchSlotPool::estimate_memory_bytes(num_slots, cap, gdn, qsa, false, false, false).unwrap();
+        let est =
+            BatchSlotPool::estimate_memory_bytes(num_slots, cap, gdn, qsa, false, false, false)
+                .unwrap();
         let mut expected = 0usize;
         let kv_per_slot_w = cap * (QSA_KV_HEADS * QSA_HEAD_DIM / 2);
         for _ in 0..gdn {
@@ -1088,14 +1176,19 @@ mod tests {
     fn estimate_memory_bytes_budget_rejects_over() {
         // absurdly small budget is checked by caller/new(); here we just show estimate is > 0 and stable.
         let est = BatchSlotPool::estimate_memory_bytes(8, 2048, 16, 24, true, true, false).unwrap();
-        let est_no_paged = BatchSlotPool::estimate_memory_bytes(8, 2048, 16, 24, true, false, false).unwrap();
+        let est_no_paged =
+            BatchSlotPool::estimate_memory_bytes(8, 2048, 16, 24, true, false, false).unwrap();
         assert!(est > est_no_paged, "paged should add memory");
     }
 
     #[test]
     fn supported_caps_include_2048_fast_path_and_splitk_caps() {
         let caps = BatchSlotPool::supported_caps();
-        assert_eq!(caps.first().copied(), Some(2048), "2048 must remain the fast-path cap");
+        assert_eq!(
+            caps.first().copied(),
+            Some(2048),
+            "2048 must remain the fast-path cap"
+        );
         assert!(caps.contains(&4096));
         assert!(caps.contains(&8192));
         assert!(caps.contains(&16384));

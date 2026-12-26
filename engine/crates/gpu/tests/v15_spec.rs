@@ -1,3 +1,4 @@
+#![cfg(target_os = "macos")]
 use std::collections::{BTreeSet, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -1129,11 +1130,19 @@ fn v15_canonical_frspec_matches_mtplx_list() -> Result<()> {
     let builtin = canonical_frspec_ids()?;
     assert_eq!(builtin.len(), 65_536);
     assert!(builtin.windows(2).all(|w| w[0] < w[1]));
-    for path_str in [
+    // Optional external copies of the MTPLX list; the local checkout is found
+    // through MTPLX_ROOT or $HOME, so no home path is written in the repo.
+    let mut candidates = vec![PathBuf::from(
         "/tmp/mtplx-clean-v2/mtplx/data/qwen38_code_ranked_64k.npy",
-        "/Users/shibuka/Projetos/MTPLX/mtplx/data/qwen38_code_ranked_64k.npy",
-    ] {
-        let p = Path::new(path_str);
+    )];
+    let mtplx_root = std::env::var_os("MTPLX_ROOT")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Projetos/MTPLX")));
+    if let Some(root) = mtplx_root {
+        candidates.push(root.join("mtplx/data/qwen38_code_ranked_64k.npy"));
+    }
+    for p in &candidates {
+        let path_str = p.display();
         if p.exists() {
             let external = read_u32_npy(p)?;
             assert_eq!(
@@ -1256,14 +1265,17 @@ fn v15_spec_gate() -> Result<()> {
     );
     engine.set_adaptive_depth(false);
     let p3_spec_fixed = run_spec_greedy(&mut engine, &p3_ids, GREEDY_TOKENS, &parity_stops)?;
-    let p3_parity_fixed =
-        evaluate_e1b_parity("P3_256_fixed_k", p3_ids.len(), &p3_ar, &p3_spec_fixed.tokens);
+    let p3_parity_fixed = evaluate_e1b_parity(
+        "P3_256_fixed_k",
+        p3_ids.len(),
+        &p3_ar,
+        &p3_spec_fixed.tokens,
+    );
     println!(
         "[IDXj] P3 fixed k=2 parity pass={} (adaptive pass={})",
         p3_parity_fixed.pass, p3_parity.pass
     );
-    let crit_a_pass =
-        p3_parity.pass && d1k_parity.pass && p3_deterministic && p3_parity_fixed.pass;
+    let crit_a_pass = p3_parity.pass && d1k_parity.pass && p3_deterministic && p3_parity_fixed.pass;
 
     // Keep the production stop behavior for the acceptance comparison.
     let d1k_spec = run_spec_greedy(&mut engine, &off_ids, GREEDY_TOKENS, &stops)?;
@@ -2125,7 +2137,12 @@ fn idxv_tps_thinking_probe() -> Result<()> {
     println!("IDXV_SWEEP {:?}", sweep);
     println!(
         "IDXV_TPS_THINKING tokens_per_step={:.10} steps={} drafted={} accepted={} tokens={} hash={:016x}",
-        thk.tokens_per_step, thk.steps, thk.drafted, thk.accepted_drafts, thk.tokens.len(), h
+        thk.tokens_per_step,
+        thk.steps,
+        thk.drafted,
+        thk.accepted_drafts,
+        thk.tokens.len(),
+        h
     );
     println!("IDXV_TOKENS {:?}", thk.tokens);
     Ok(())

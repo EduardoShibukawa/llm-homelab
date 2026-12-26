@@ -2,7 +2,7 @@
 
 Modelo juiz: nvidia/minimaxai/minimax-m3.1-flash
 
-Data: 2026-12-13 05:01 -03 · Raiz: `/Users/shibuka/Projetos/llm-homelab` · Máquina: Apple M3 Max 48 GB, na tomada.
+Data: 2026-12-13 05:01 -03 · Raiz: `~/Projetos/llm-homelab` · Máquina: Apple M3 Max 48 GB, na tomada.
 
 ## 1. Fontes e escopo do julgamento
 
@@ -79,7 +79,7 @@ Não encontrei arquivo de código fora dessa lista atribuível à V8b. A linha `
 Como o workspace inclui testes Metal sintéticos não ignorados, também o serializei sob o lock do pack:
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine
+cd ~/Projetos/llm-homelab/engine
 lockf -k /tmp/llmh-pack.lock cargo test --workspace
 ```
 
@@ -107,7 +107,7 @@ Contagem no log completo: **69** linhas `test result: ok.`, **0** linhas `test r
 ### 4.2 Gate exato da fatia
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine
+cd ~/Projetos/llm-homelab/engine
 export LLMH_PACK=$HOME/.cache/llm-homelab/pack-aligned \
        LLMH_DUMPS=$HOME/.cache/llm-homelab/dumps/v2
 lockf -k /tmp/llmh-pack.lock cargo test --release -p gpu \
@@ -148,7 +148,7 @@ test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out
 ### 4.3 Sintéticos em release, não ignorados
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine
+cd ~/Projetos/llm-homelab/engine
 lockf -k /tmp/llmh-pack.lock cargo test --release -p gpu \
   --test v8b_qmm -- --nocapture
 ```
@@ -163,7 +163,7 @@ test result: ok. 2 passed; 0 failed; 1 ignored
 ### 4.4 Ratchet obrigatório
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab
+cd ~/Projetos/llm-homelab
 python3 docs/tasks/_runner/ratchet.py check
 ```
 

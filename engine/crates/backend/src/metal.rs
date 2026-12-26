@@ -38,7 +38,11 @@ impl MetalContext {
             device.recommendedMaxWorkingSetSize(),
             crate::nocopy::page_size(),
         );
-        Ok(Self { device, queue, caps })
+        Ok(Self {
+            device,
+            queue,
+            caps,
+        })
     }
 
     /// Immutable hardware capability snapshot (OCP: downstream branches on
@@ -96,9 +100,7 @@ impl MetalContext {
             .map_err(|e| anyhow!("newResidencySetWithDescriptor: {e}"))
     }
 
-    pub fn command_buffer(
-        &self,
-    ) -> Result<Retained<ProtocolObject<dyn MTLCommandBuffer>>> {
+    pub fn command_buffer(&self) -> Result<Retained<ProtocolObject<dyn MTLCommandBuffer>>> {
         self.queue
             .commandBuffer()
             .ok_or_else(|| anyhow!("no command buffer"))
@@ -127,7 +129,10 @@ impl MetalContext {
             .ok_or_else(|| anyhow!("newBufferWithLength failed"))
     }
 
-    pub fn buffer_zeros_private(&self, len: usize) -> Result<Retained<ProtocolObject<dyn MTLBuffer>>> {
+    pub fn buffer_zeros_private(
+        &self,
+        len: usize,
+    ) -> Result<Retained<ProtocolObject<dyn MTLBuffer>>> {
         self.device
             .newBufferWithLength_options(len, MTLResourceOptions::StorageModePrivate)
             .ok_or_else(|| anyhow!("newBufferWithLength failed"))
@@ -297,7 +302,10 @@ mod tests {
                 return;
             }
         };
-        assert!(ctx.max_buffer_length() >= 1 << 30, "maxBufferLength too small");
+        assert!(
+            ctx.max_buffer_length() >= 1 << 30,
+            "maxBufferLength too small"
+        );
         assert!(ctx.has_unified_memory(), "engine assumes unified memory");
         let buf = ctx.buffer_zeros(4096).expect("buffer_zeros");
         assert_eq!(buf.length(), 4096);

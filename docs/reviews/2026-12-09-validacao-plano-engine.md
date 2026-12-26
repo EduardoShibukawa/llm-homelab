@@ -10,7 +10,7 @@ updated: 2026-12-09
 # Validação do plano do inference engine (2026-12-09)
 
 Revisão de `docs/PLANO_ENGINE.md`, `ADRs/001`, `ADRs/002`, `vision/{MVP,V1,FINAL}.md`, mais `ASR-001`, `PRD-001`, `SPEC-001` e `TASK-001`.
-Fatos conferidos na máquina: Apple M3 Max, 48 GB; Zig **não instalado**; MTPLX em `/Users/shibuka/Projetos/mtplx` tem LICENSE **Apache 2.0**; o tokenizer do Qwen4 (`tokenization_qwen4.py` + `encoding_qwen4.py`, ~1.150 linhas) usa tiktoken + um encoder de chat em Python; o MTPLX roda o Qwen4 com camadas `linear_attn` (GatedDeltaNet), ou seja, o modelo é **híbrido** (linear attention + full attention + MoE).
+Fatos conferidos na máquina: Apple M3 Max, 48 GB; Zig **não instalado**; MTPLX em `~/Projetos/mtplx` tem LICENSE **Apache 2.0**; o tokenizer do Qwen4 (`tokenization_qwen4.py` + `encoding_qwen4.py`, ~1.150 linhas) usa tiktoken + um encoder de chat em Python; o MTPLX roda o Qwen4 com camadas `linear_attn` (GatedDeltaNet), ou seja, o modelo é **híbrido** (linear attention + full attention + MoE).
 
 ## 1. Veredito geral
 

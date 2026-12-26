@@ -39,6 +39,9 @@
 //! | [`prefill`] | V12 | prefill em lote |
 //!
 //! Kernels Metal ficam em `engine/crates/gpu/kernels/<mesmo nome>.metal`.
+// Só macOS (Metal): fora dele o crate compila vazio. Ver a fase C0 de
+// docs/specs/2026-12-22-cuda-backend-colab-validation-spec.md.
+#![cfg(target_os = "macos")]
 
 pub mod arena;
 pub mod harness;
@@ -50,33 +53,33 @@ pub mod v0_infra;
 pub use metal_engine::MetalEngine;
 
 // Fatias irmãs — arquivos reservados pela V0b (cada stub declara o dono).
-pub mod config;
+pub mod batch_engine;
+pub mod batch_slots;
+pub mod batch_spec;
 pub mod blk_gdn;
 pub mod blk_hc;
 pub mod blk_moe;
 pub mod blk_ple;
 pub mod blk_qsa;
 pub mod blk_top;
+pub mod config;
 pub mod k_attn;
 pub mod k_dense;
 pub mod k_elem;
 pub mod k_fused;
 pub mod k_gather;
-pub mod k_index;
 pub mod k_gdn;
+pub mod k_index;
 pub mod k_qmm;
 pub mod k_qmv;
 pub mod k_qmv_wide;
+pub mod kv_quant;
 pub mod metal_engine;
 pub mod mtp;
+pub mod paged_kv;
 pub mod plan;
 pub mod prefill;
 pub mod spec;
-pub mod batch_engine;
-pub mod batch_slots;
-pub mod batch_spec;
-pub mod paged_kv;
-pub mod kv_quant;
 pub mod verify;
 
 pub use backend::{BufferHandle, MetalContext, NoCopyRegion};

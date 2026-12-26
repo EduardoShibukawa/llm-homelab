@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import contextlib
 import json
 import math
 import os
@@ -36,6 +37,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -448,6 +450,78 @@ def stop_server(proc, label: str) -> None:
     print(f"stopped {label}", flush=True)
 
 
+# Fields of the server /metrics snapshot whose run peak is recorded.
+METRICS_PEAK_FIELDS = (
+    "rss_mb", "swap_used_mb", "mem_wired_mb", "mem_compressed_mb",
+    "memory_pressure_level", "gpu_busy_pct",
+)
+METRICS_RUNTIME_PEAK_FIELDS = ("active_slots", "queue_depth")
+
+
+class MetricsPoller:
+    """Poll ``/metrics`` in a background thread and keep per-field peaks.
+
+    Memory and swap are the signals that decide the multi-session A/B (swap
+    runaway, preempts), and the bench's own ``sysctl`` before/after snapshot
+    misses the peak in the middle of a wave.
+    """
+
+    def __init__(self, host: str, port: int, interval_s: float):
+        self.url = f"http://{host}:{port}/metrics"
+        self.interval_s = interval_s
+        self.samples = 0
+        self.errors = 0
+        self.peak: dict = {}
+        self.last = None
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._run, name="metrics-poller", daemon=True)
+
+    def start(self) -> "MetricsPoller":
+        self._thread.start()
+        return self
+
+    def _sample(self) -> None:
+        try:
+            with urllib.request.urlopen(self.url, timeout=2) as resp:
+                snap = json.loads(resp.read().decode("utf-8", "replace"))
+        except Exception:
+            self.errors += 1
+            return
+        self.samples += 1
+        self.last = snap
+        runtime = snap.get("runtime") or {}
+        values = {k: snap.get(k) for k in METRICS_PEAK_FIELDS}
+        values.update({f"runtime.{k}": runtime.get(k) for k in METRICS_RUNTIME_PEAK_FIELDS})
+        cache = runtime.get("cache") or {}
+        values["runtime.cache.cache_mb"] = cache.get("cache_mb")
+        for key, val in values.items():
+            if isinstance(val, (int, float)):
+                prev = self.peak.get(key)
+                self.peak[key] = val if prev is None else max(prev, val)
+
+    def _run(self) -> None:
+        while not self._stop.is_set():
+            self._sample()
+            self._stop.wait(self.interval_s)
+
+    def stop(self) -> dict:
+        self._stop.set()
+        self._thread.join(timeout=5)
+        self._sample()
+        last = self.last or {}
+        runtime = last.get("runtime") or {}
+        return {
+            "interval_s": self.interval_s,
+            "samples": self.samples,
+            "errors": self.errors,
+            "peak": {k: round(v, 2) for k, v in sorted(self.peak.items())},
+            "final_admission": runtime.get("admission"),
+            "final_waves": runtime.get("waves"),
+            "final_cache": runtime.get("cache"),
+            "final_cap": runtime.get("cap"),
+        }
+
+
 def stream_chat(base: str, model: str, messages, max_tokens: int,
                 timeout: float = 900.0) -> dict:
     """Stream one /v1/chat/completions request and return timing/usage metrics."""
@@ -469,7 +543,15 @@ def stream_chat(base: str, model: str, messages, max_tokens: int,
     text_parts = []
     delta_count = 0
     usage = None
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    error = None
+    try:
+        resp = urllib.request.urlopen(req, timeout=timeout)
+    except urllib.error.HTTPError as exc:
+        # Structured 4xx/5xx before the stream starts (over-cap, backpressure).
+        error = server_error_from_body(exc.read(), exc.code)
+        resp = None
+    # No body to stream when the request failed before streaming.
+    with (resp if resp is not None else contextlib.nullcontext(())) as resp:
         for raw in resp:
             line = raw.decode("utf-8", "replace").strip()
             if not line.startswith("data:"):
@@ -481,6 +563,11 @@ def stream_chat(base: str, model: str, messages, max_tokens: int,
                 obj = json.loads(payload)
             except Exception:
                 continue
+            if obj.get("error") is not None and error is None:
+                # Mid-stream structured error (e.g. context_budget_too_small,
+                # preempt_memory_pressure). Without this the turn looked like
+                # an empty completion.
+                error = server_error_from_obj(obj["error"], None)
             if obj.get("usage"):
                 usage = obj["usage"]
             choices = obj.get("choices") or []
@@ -528,7 +615,28 @@ def stream_chat(base: str, model: str, messages, max_tokens: int,
         "wall_s": round(wall, 4),
         "text": "".join(text_parts),
         "delta_chunks": delta_count,
+        "error": error,
     }
+
+
+def server_error_from_obj(err, status):
+    if isinstance(err, dict):
+        return {
+            "status": status,
+            "code": err.get("code"),
+            "type": err.get("type"),
+            "message": str(err.get("message", ""))[:500],
+        }
+    return {"status": status, "code": None, "type": None, "message": str(err)[:500]}
+
+
+def server_error_from_body(body: bytes, status: int):
+    try:
+        obj = json.loads(body.decode("utf-8", "replace"))
+    except Exception:
+        return {"status": status, "code": None, "type": None,
+                "message": body.decode("utf-8", "replace")[:500]}
+    return server_error_from_obj(obj.get("error", obj) if isinstance(obj, dict) else obj, status)
 
 
 def public_metrics(raw: dict) -> dict:
@@ -539,6 +647,7 @@ def public_metrics(raw: dict) -> dict:
         "prompt_tokens": raw["prompt_tokens"],
         "cached_tokens": raw["cached_tokens"],
         "wall_s": raw["wall_s"],
+        "error": raw.get("error"),
     }
 
 
@@ -590,7 +699,8 @@ def run_session(base: str, args, sources) -> dict:
             f"session turn{turn} warm={rec['warm']} ttft={rec['ttft_s']:.3f}s "
             f"decode={rec['decode_tok_s']:.1f}tok/s out={rec['completion_tokens']} "
             f"prompt={rec['prompt_tokens']} cached={rec['cached_tokens']} "
-            f"hit={rec['cache_hit_ratio']}",
+            f"hit={rec['cache_hit_ratio']}"
+            + (f" ERROR={rec['error']}" if rec.get("error") else ""),
             flush=True,
         )
     return {"mode": "session", "turns": turns, "summary": None}
@@ -624,9 +734,105 @@ def summarize_session(turns, swap_delta_mb):
     }
 
 
+def context_cap(args) -> int | None:
+    """The batch context cap the server was started with, when the bench knows it."""
+    for kv in reversed(args.env):
+        key, _, value = kv.partition("=")
+        if key == "LLMH_BATCH_CAP" and value.isdigit():
+            return int(value)
+    return None
+
+
+def estimate_tokens(messages) -> int:
+    return sum(len(m["content"]) for m in messages) // CHARS_PER_TOKEN
+
+
+def run_one_session(base: str, args, sources, idx: int, cap: int | None) -> list[dict]:
+    """One agent session: its own cold prompt, then warm turns that grow its prefix."""
+    shift = (idx * 3) % len(sources)
+    own = sources[shift:] + sources[:shift]
+    header = f"Session #{idx + 1}, worktree agent-{idx + 1}.\n"
+    messages = [
+        {"role": "system", "content": build_system_prompt()},
+        {"role": "user", "content": header + build_t1_user_prompt(own, args.base_tokens)},
+    ]
+    turns = []
+    prompt_seen = None  # the server's own count of the previous prompt
+    for turn in range(1, args.turns + 1):
+        append_tokens = None
+        if turn > 1:
+            assistant, output = build_turn_append(own, turn, args.delta_tokens)
+            messages.append({"role": "assistant", "content": assistant})
+            messages.append({"role": "user", "content": output})
+            append_tokens = (len(assistant) + len(output)) // CHARS_PER_TOKEN
+        max_tokens = (
+            MIXED_OUTPUT_SCHEDULE[(turn - 1) % len(MIXED_OUTPUT_SCHEDULE)]
+            if args.mixed else args.max_tokens
+        )
+        estimate = (prompt_seen + append_tokens
+                    if prompt_seen is not None and append_tokens is not None
+                    else estimate_tokens(messages))
+        t0 = time.perf_counter()
+        try:
+            raw = stream_chat(base, args.model, messages, max_tokens)
+        except Exception as exc:
+            turns.append({"session": idx, "turn": turn, "warm": turn > 1,
+                          "completion_tokens": 0, "wall_s": round(time.perf_counter() - t0, 4),
+                          "error": {"status": None, "message": f"{type(exc).__name__}: {exc}"},
+                          "under_cap": True})
+            prompt_seen = None
+            continue
+        turns.append({"session": idx, "turn": turn, "warm": turn > 1, **public_metrics(raw),
+                      "cache_hit_ratio": cache_ratio(raw),
+                      "under_cap": cap is None or estimate + max_tokens <= cap})
+        prompt_seen = raw["prompt_tokens"]
+        print(f"session{idx + 1} turn{turn} ttft={raw['ttft_s']:.3f}s "
+              f"prompt={raw['prompt_tokens']} cached={raw['cached_tokens']}"
+              + (f" ERROR={raw['error']}" if raw.get("error") else ""), flush=True)
+    return turns
+
+
+def summarize_sessions(turns: list[dict], wall_s: float) -> dict:
+    def status(turn):
+        return (turn.get("error") or {}).get("status")
+
+    ok = [t for t in turns if not t.get("error")]
+    warm = [t for t in ok if t["warm"]]
+    ttfts = [t["ttft_s"] for t in warm]
+    ratios = [t["cache_hit_ratio"] for t in warm if t.get("cache_hit_ratio") is not None]
+    total = sum(t.get("completion_tokens") or 0 for t in ok)
+    return {
+        # A 400 for a request over the cap is the expected answer; it is neither count.
+        "stream_errors": sum(1 for t in turns if t.get("error") and status(t) != 400),
+        "http_400_under_cap": sum(1 for t in turns if status(t) == 400 and t["under_cap"]),
+        "warm_ttft_s_median": round(statistics.median(ttfts), 4) if ttfts else None,
+        "warm_ttft_s_p95": round(percentile(ttfts, 0.95), 4) if ttfts else None,
+        "cache_hit_ratio_mean": round(statistics.mean(ratios), 4) if ratios else None,
+        "decode_tok_s_median": (
+            round(statistics.median(t["decode_tok_s"] for t in warm or ok), 2) if ok else None
+        ),
+        "agg_tok_s": round(total / wall_s, 2) if wall_s > 0 else 0.0,
+    }
+
+
+def run_sessions(base: str, args, sources) -> dict:
+    """``--sessions`` clients at once, each running a whole session (the pi-real scenario)."""
+    count = max(1, args.sessions)
+    cap = context_cap(args)
+    print(f"sessions: n={count} turns={args.turns} base_tokens={args.base_tokens} "
+          f"delta_tokens={args.delta_tokens} cap={cap}", flush=True)
+    t0 = time.perf_counter()
+    with concurrent.futures.ThreadPoolExecutor(max_workers=count) as pool:
+        futures = [pool.submit(run_one_session, base, args, sources, i, cap) for i in range(count)]
+        turns = [t for f in futures for t in f.result()]
+    summary = summarize_sessions(turns, time.perf_counter() - t0)
+    print(f"sessions summary {json.dumps(summary)}", flush=True)
+    return {"mode": "sessions", "sessions": count, "turns": turns, "summary": summary}
+
+
 def run_batch(base: str, args, sources) -> dict:
     concurrency = max(1, args.concurrency)
-    max_tokens = 128
+    max_tokens = max(1, args.batch_max_tokens)
     print(f"batch: concurrency={concurrency} base_tokens={args.base_tokens} "
           f"max_tokens={max_tokens}", flush=True)
     system_prompt = build_system_prompt()
@@ -655,6 +861,9 @@ def run_batch(base: str, args, sources) -> dict:
         t0 = time.perf_counter()
         try:
             raw = stream_chat(base, args.model, prompts[idx], max_tokens)
+            if raw.get("error"):
+                return {"request": idx, "error": f"server: {raw['error']}",
+                        "server_error": raw["error"], "wall_s": raw["wall_s"]}
             rec = {"request": idx, **public_metrics(raw),
                    "cache_hit_ratio": cache_ratio(raw),
                    "output_chars": len(raw["text"])}
@@ -669,7 +878,7 @@ def run_batch(base: str, args, sources) -> dict:
         per_request = [f.result() for f in futures]
     batch_wall = time.perf_counter() - batch_t0
     per_request.sort(key=lambda r: r["request"])
-    ok = [r for r in per_request if "error" not in r]
+    ok = [r for r in per_request if not r.get("error")]
     total_tokens = sum(r.get("completion_tokens", 0) or 0 for r in ok)
     agg_tok_s = round(total_tokens / batch_wall, 2) if batch_wall > 0 else 0.0
     lat_p95 = percentile([r.get("wall_s") for r in ok], 0.95)
@@ -684,7 +893,7 @@ def run_batch(base: str, args, sources) -> dict:
     tpot_p95 = percentile(tpot_ms, 0.95)
     ttft_admit_p95 = percentile(ttft_admit_ms, 0.95)
     for rec in per_request:
-        if "error" in rec:
+        if rec.get("error"):
             print(f"batch request{rec['request']} ERROR {rec['error']}", flush=True)
         else:
             print(
@@ -808,7 +1017,7 @@ def parse_args(argv=None):
                     help="extra server env var (repeatable)")
     ap.add_argument("--no-start", action="store_true",
                     help="assume server is already running on host:port")
-    ap.add_argument("--mode", choices=["session", "batch", "quality", "all"],
+    ap.add_argument("--mode", choices=["session", "sessions", "batch", "quality", "all"],
                     default="session")
     ap.add_argument("--base-tokens", type=int, default=8192,
                     help="cold turn-1 prompt budget and batch prompt budget")
@@ -820,8 +1029,15 @@ def parse_args(argv=None):
                     help="completion budget per session turn (ignored when --mixed is set)")
     ap.add_argument("--mixed", action="store_true",
                     help="use realistic per-turn output budget schedule matching agentsview pi usage")
+    ap.add_argument("--sessions", type=int, default=3,
+                    help="concurrent session clients for sessions mode")
     ap.add_argument("--concurrency", type=int, default=4,
                     help="parallel requests for batch mode")
+    ap.add_argument("--batch-max-tokens", type=int, default=128,
+                    help="completion budget per request in batch mode")
+    ap.add_argument("--metrics-poll-s", type=float, default=0.0,
+                    help="poll the server /metrics every N seconds during the run and "
+                         "record peaks (0 = off)")
     return ap.parse_args(argv)
 
 
@@ -837,6 +1053,7 @@ def main(argv=None) -> None:
     }
     started = time.perf_counter()
     proc = None
+    poller = None
     try:
         if not args.no_start:
             proc = start_server(args)
@@ -844,12 +1061,16 @@ def main(argv=None) -> None:
         else:
             result["server_started"] = False
             print(f"using existing server at {base}", flush=True)
+        if args.metrics_poll_s > 0:
+            poller = MetricsPoller(args.host, args.port, args.metrics_poll_s).start()
         sources = load_rust_sources()
         result["source_files_loaded"] = len(sources)
         modes = ["session", "batch", "quality"] if args.mode == "all" else [args.mode]
         for mode in modes:
             if mode == "session":
                 result["session"] = run_session(base, args, sources)
+            elif mode == "sessions":
+                result["sessions"] = run_sessions(base, args, sources)
             elif mode == "batch":
                 result["batch"] = run_batch(base, args, sources)
             elif mode == "quality":
@@ -870,6 +1091,8 @@ def main(argv=None) -> None:
         )
         result["swap_delta_mb"] = swap_delta_mb
         result["duration_s"] = round(time.perf_counter() - started, 3)
+        if poller is not None:
+            result["metrics"] = poller.stop()
         if "session" in result:
             result["session"]["summary"] = summarize_session(
                 result["session"].get("turns", []), swap_delta_mb)

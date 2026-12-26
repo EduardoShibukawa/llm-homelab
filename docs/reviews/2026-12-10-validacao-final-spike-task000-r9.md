@@ -2,7 +2,7 @@
 
 **Data:** 2026-12-10
 **Escopo:** estado atual após o worker docs r8 (ctx_e300c129d858) e as correções pós-r8 da orquestradora.
-**Referência MTPLX:** `/Users/shibuka/Projetos/mtplx` @ `3e6782b2`. O working tree tem 4 arquivos modificados (`graphbank.py`, `models/qwen4_exp.py`, `server/openai.py`, `server/request_policy.py`). Fiz uma extração limpa via `git archive 3e6782b2` no scratchpad.
+**Referência MTPLX:** `~/Projetos/mtplx` @ `3e6782b2`. O working tree tem 4 arquivos modificados (`graphbank.py`, `models/qwen4_exp.py`, `server/openai.py`, `server/request_policy.py`). Fiz uma extração limpa via `git archive 3e6782b2` no scratchpad.
 **Modo:** somente leitura. Nenhum código ou artefato foi editado; este relatório é o único arquivo escrito.
 
 ---

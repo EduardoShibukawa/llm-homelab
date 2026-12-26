@@ -8,6 +8,7 @@
 //! ```
 //! Variáveis: `LLMH_IDXG_PROMPT` (padrão `prefill_8k`; também `prefill_32k`,
 //! `decode_1k`), `LLMH_IDXG_TOKENS` (padrão 128, mínimo 64).
+#![cfg(target_os = "macos")]
 
 use std::collections::{BTreeSet, HashMap};
 use std::fs;
@@ -257,7 +258,6 @@ fn encode_qwen4_chat_prompt(
     Ok(ids)
 }
 
-
 struct RunOut {
     tokens: Vec<u32>,
     decode_s: f64,
@@ -353,13 +353,16 @@ fn long_context_mtp_depth2_matches_depth0_greedy() -> Result<()> {
         Some(path) => PathBuf::from(path),
         None => repo_root().join(format!("bench/decode_bench/prompts/{prompt_name}.txt")),
     };
-    let text = fs::read_to_string(&text_path)
-        .with_context(|| format!("read {}", text_path.display()))?;
+    let text =
+        fs::read_to_string(&text_path).with_context(|| format!("read {}", text_path.display()))?;
     let prompt = encode_qwen4_chat_prompt(text.trim_end(), "off", &ranks)?;
     println!("IDXg prompt={prompt_name} tokens={} gen={n}", prompt.len());
 
     let mut engine = SpecMetalEngine::open(&pack, 2)?;
-    ensure!(engine.trunk().max_context() >= prompt.len() + n, "contexto do tronco pequeno");
+    ensure!(
+        engine.trunk().max_context() >= prompt.len() + n,
+        "contexto do tronco pequeno"
+    );
 
     engine.set_depth(2)?;
     let spec = generate(&mut engine, &prompt, n)?;
@@ -397,11 +400,7 @@ fn long_context_mtp_depth2_matches_depth0_greedy() -> Result<()> {
         ar.stats.steps,
         ar.stats.fallback_ar_steps
     );
-    let first_diff = spec
-        .tokens
-        .iter()
-        .zip(&ar.tokens)
-        .position(|(a, b)| a != b);
+    let first_diff = spec.tokens.iter().zip(&ar.tokens).position(|(a, b)| a != b);
     println!("IDXg first_diff={first_diff:?}");
     if let Some(i) = first_diff {
         let limit = 2.0 * harness_io::metrics::bf16_ulp(top1[i]);
@@ -417,7 +416,11 @@ fn long_context_mtp_depth2_matches_depth0_greedy() -> Result<()> {
     println!("IDXg depth2 tokens: {:?}", spec.tokens);
     println!("IDXg depth0 tokens: {:?}", ar.tokens);
     // O último passo (1 token restante) é AR por construção (`effective_depth`).
-    ensure!(s.drafted > 0 && s.fallback_ar_steps <= 1, "MTP não ficou ativo (fallback_ar={})", s.fallback_ar_steps);
+    ensure!(
+        s.drafted > 0 && s.fallback_ar_steps <= 1,
+        "MTP não ficou ativo (fallback_ar={})",
+        s.fallback_ar_steps
+    );
     // Critério E1(b) da Emenda E9 (docs/reviews/2026-12-13-emenda-e9-v15-spec.md):
     // saída exata OU primeira divergência com margem AR <= 2 ULP bf16 (inclusive).
     let e1b = match first_diff {
@@ -425,7 +428,10 @@ fn long_context_mtp_depth2_matches_depth0_greedy() -> Result<()> {
         Some(i) => margins[i] <= 2.0 * harness_io::metrics::bf16_ulp(top1[i]),
     };
     println!("IDXg verdict exact={} e1b_pass={e1b}", first_diff.is_none());
-    ensure!(e1b, "saída greedy depth2 != depth0 na posição {first_diff:?} fora do near-tie E1(b)");
+    ensure!(
+        e1b,
+        "saída greedy depth2 != depth0 na posição {first_diff:?} fora do near-tie E1(b)"
+    );
     Ok(())
 }
 
@@ -495,7 +501,10 @@ fn verify_rows_match_ar_decode_logits() -> Result<()> {
 #[ignore = "GPU; regressão IDXg (score multi-linha)"]
 fn indexer_multirow_kernels_match_single_row() -> Result<()> {
     use gpu::arena::{Arena, ElementType};
-    use gpu::k_attn::{self, KvCacheGpu, QSA_HEADS, QSA_HEAD_DIM, QSA_KV_HEADS, SparseArgs, TwoPassScratch, sub_f32};
+    use gpu::k_attn::{
+        self, KvCacheGpu, QSA_HEAD_DIM, QSA_HEADS, QSA_KV_HEADS, SparseArgs, TwoPassScratch,
+        sub_f32,
+    };
     use gpu::k_index::{self, IndexDims};
     use objc2_metal::MTLBuffer;
     let ctx = backend::MetalContext::new()?;
@@ -510,10 +519,14 @@ fn indexer_multirow_kernels_match_single_row() -> Result<()> {
     let n_blocks = kv_len / dims.ratio;
     let qw = dims.n_heads * dims.head_dim;
     let mut q = arena.alloc_f32(ROWS * qw)?;
-    let qd: Vec<f32> = (0..q.elements()).map(|i| ((((i * 7919) % 1009) as f32) - 504.0) * 0.003).collect();
+    let qd: Vec<f32> = (0..q.elements())
+        .map(|i| ((((i * 7919) % 1009) as f32) - 504.0) * 0.003)
+        .collect();
     q.fill_f32(&qd);
     let mut pooled_bf16 = arena.alloc_bf16(n_blocks * dims.head_dim)?;
-    let pd: Vec<f32> = (0..pooled_bf16.elements()).map(|i| ((((i * 104729) % 2003) as f32) - 1001.0) * 0.002).collect();
+    let pd: Vec<f32> = (0..pooled_bf16.elements())
+        .map(|i| ((((i * 104729) % 2003) as f32) - 1001.0) * 0.002)
+        .collect();
     pooled_bf16.fill_bf16(&pd);
     let s3 = arena.alloc_f32(ROWS * n_blocks)?;
     let s1 = arena.alloc_f32(n_blocks)?;
@@ -539,7 +552,9 @@ fn indexer_multirow_kernels_match_single_row() -> Result<()> {
     kv.set_len(kv_len)?;
     let aw = QSA_HEADS * QSA_HEAD_DIM;
     let mut qa = arena.alloc_f32(ROWS * aw)?;
-    let qad: Vec<f32> = (0..qa.elements()).map(|i| ((((i * 19) % 173) as f32) - 86.0) * 0.02).collect();
+    let qad: Vec<f32> = (0..qa.elements())
+        .map(|i| ((((i * 19) % 173) as f32) - 86.0) * 0.02)
+        .collect();
     qa.fill_f32(&qad);
     let o3 = arena.alloc_f32(ROWS * aw)?;
     let o1 = arena.alloc_f32(aw)?;
@@ -548,14 +563,35 @@ fn indexer_multirow_kernels_match_single_row() -> Result<()> {
     for (lib_name, lib3) in [("verify", &ver), ("engine", &eng)] {
         let mut rec = backend::Recorder::new(&ctx, lib3);
         rec.begin_step()?;
-        k_index::score_blocks_bf16(&mut rec, &dims, &q, &pooled_bf16, &s3, ROWS, n_blocks, pos_start)?;
+        k_index::score_blocks_bf16(
+            &mut rec,
+            &dims,
+            &q,
+            &pooled_bf16,
+            &s3,
+            ROWS,
+            n_blocks,
+            pos_start,
+        )?;
         k_index::topk_blocks_parallel(&mut rec, &s3, &ids3, &val3, ROWS, n_blocks, TOP_K)?;
         let keys = kv.keys().clone();
         let values = kv.values().clone();
         k_attn::sdpa_sparse_2pass_opt(
             &mut rec,
-            &SparseArgs { q: &qa, keys: &keys, values: &values, out: &o3, block_ids: &ids3, block_valid: &val3,
-                heads: QSA_HEADS, kv_heads: QSA_KV_HEADS, kv_len, rows: ROWS, top_k: TOP_K, ratio: dims.ratio },
+            &SparseArgs {
+                q: &qa,
+                keys: &keys,
+                values: &values,
+                out: &o3,
+                block_ids: &ids3,
+                block_valid: &val3,
+                heads: QSA_HEADS,
+                kv_heads: QSA_KV_HEADS,
+                kv_len,
+                rows: ROWS,
+                top_k: TOP_K,
+                ratio: dims.ratio,
+            },
             &tp,
         )?;
         rec.commit_and_wait()?;
@@ -572,24 +608,60 @@ fn indexer_multirow_kernels_match_single_row() -> Result<()> {
             let mut rec = backend::Recorder::new(&ctx, &eng);
             rec.begin_step()?;
             let s1v_view = sub_f32(&s1, nb)?;
-            k_index::score_blocks_bf16(&mut rec, &dims, &q1, &pooled_bf16, &s1v_view, 1, nb, pos_start + r)?;
+            k_index::score_blocks_bf16(
+                &mut rec,
+                &dims,
+                &q1,
+                &pooled_bf16,
+                &s1v_view,
+                1,
+                nb,
+                pos_start + r,
+            )?;
             k_index::topk_blocks_parallel(&mut rec, &s1v_view, &ids1, &val1, 1, nb, TOP_K)?;
             let keys = kv.keys().clone();
             let values = kv.values().clone();
             k_attn::sdpa_sparse_2pass_opt(
                 &mut rec,
-                &SparseArgs { q: &qa1, keys: &keys, values: &values, out: &o1, block_ids: &ids1, block_valid: &val1,
-                    heads: QSA_HEADS, kv_heads: QSA_KV_HEADS, kv_len: pos_start + r + 1, rows: 1, top_k: TOP_K, ratio: dims.ratio },
+                &SparseArgs {
+                    q: &qa1,
+                    keys: &keys,
+                    values: &values,
+                    out: &o1,
+                    block_ids: &ids1,
+                    block_valid: &val1,
+                    heads: QSA_HEADS,
+                    kv_heads: QSA_KV_HEADS,
+                    kv_len: pos_start + r + 1,
+                    rows: 1,
+                    top_k: TOP_K,
+                    ratio: dims.ratio,
+                },
                 &tp,
             )?;
             rec.commit_and_wait()?;
-            let s_diff = (0..nb).filter(|&b| s3v[r * n_blocks + b].to_bits() != s1.as_f32()[b].to_bits()).count();
-            let id_diff = (0..TOP_K).filter(|&k| i3v[r * TOP_K + k] != ids1.as_u32()[k]).count();
-            let o_diff = (0..aw).filter(|&k| o3v[r * aw + k].to_bits() != o1.as_f32()[k].to_bits()).count();
-            for b in (0..nb).filter(|&b| s3v[r * n_blocks + b].to_bits() != s1.as_f32()[b].to_bits()).take(4) {
-                println!("  diff blk={b} multi={:e} single={:e}", s3v[r * n_blocks + b], s1.as_f32()[b]);
+            let s_diff = (0..nb)
+                .filter(|&b| s3v[r * n_blocks + b].to_bits() != s1.as_f32()[b].to_bits())
+                .count();
+            let id_diff = (0..TOP_K)
+                .filter(|&k| i3v[r * TOP_K + k] != ids1.as_u32()[k])
+                .count();
+            let o_diff = (0..aw)
+                .filter(|&k| o3v[r * aw + k].to_bits() != o1.as_f32()[k].to_bits())
+                .count();
+            for b in (0..nb)
+                .filter(|&b| s3v[r * n_blocks + b].to_bits() != s1.as_f32()[b].to_bits())
+                .take(4)
+            {
+                println!(
+                    "  diff blk={b} multi={:e} single={:e}",
+                    s3v[r * n_blocks + b],
+                    s1.as_f32()[b]
+                );
             }
-            println!("IDXg kernels lib={lib_name} row={r} score_bit_diffs={s_diff}/{nb} id_diffs={id_diff} attn_bit_diffs={o_diff}/{aw}");
+            println!(
+                "IDXg kernels lib={lib_name} row={r} score_bit_diffs={s_diff}/{nb} id_diffs={id_diff} attn_bit_diffs={o_diff}/{aw}"
+            );
             ensure!(
                 s_diff == 0 && id_diff == 0 && o_diff == 0,
                 "verify multi-linha != decode linha única (lib={lib_name}, row={r})"
@@ -610,11 +682,12 @@ fn verify_commit_chain_matches_ar() -> Result<()> {
         unsafe { std::env::set_var("LLMH_QSA_INDEXER", "1") };
     }
     let mode = std::env::var("LLMH_IDXG_CHAIN").unwrap_or_else(|_| "accept".into());
-    let prompt_name =
-        std::env::var("LLMH_IDXG_PROMPT").unwrap_or_else(|_| "decode_1k".to_string());
+    let prompt_name = std::env::var("LLMH_IDXG_PROMPT").unwrap_or_else(|_| "decode_1k".to_string());
     let pack = pack_path()?;
     let ranks = load_tiktoken_ranks(&pack.join("tiktoken.model"))?;
-    let text = fs::read_to_string(repo_root().join(format!("bench/decode_bench/prompts/{prompt_name}.txt")))?;
+    let text = fs::read_to_string(
+        repo_root().join(format!("bench/decode_bench/prompts/{prompt_name}.txt")),
+    )?;
     let prompt = encode_qwen4_chat_prompt(text.trim_end(), "off", &ranks)?;
     let mut engine = SpecMetalEngine::open(&pack, 2)?;
     engine.set_depth(0)?;
@@ -654,14 +727,25 @@ fn verify_commit_chain_matches_ar() -> Result<()> {
         for r in 0..commit {
             let v = &vr.logits[r * vocab..(r + 1) * vocab];
             let ar = &ar_logits[i + r];
-            let diffs = v.iter().zip(ar).filter(|(a, b)| a.to_bits() != b.to_bits()).count();
-            let mad = v.iter().zip(ar).map(|(a, b)| (a - b).abs()).fold(0f32, f32::max);
+            let diffs = v
+                .iter()
+                .zip(ar)
+                .filter(|(a, b)| a.to_bits() != b.to_bits())
+                .count();
+            let mad = v
+                .iter()
+                .zip(ar)
+                .map(|(a, b)| (a - b).abs())
+                .fold(0f32, f32::max);
             max_abs = max_abs.max(mad);
             sum_abs += mad as f64;
             count += 1;
             if diffs != 0 && first_bad.is_none() {
                 first_bad = Some(i + r);
-                println!("IDXg chain mode={mode} first logits mismatch at ar index {} (row {r}) diffs={diffs}", i + r);
+                println!(
+                    "IDXg chain mode={mode} first logits mismatch at ar index {} (row {r}) diffs={diffs}",
+                    i + r
+                );
             }
         }
         engine.trunk_mut().commit(commit)?;

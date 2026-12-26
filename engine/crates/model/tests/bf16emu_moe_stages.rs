@@ -62,13 +62,21 @@ fn moe_stages_against_mlx() -> Result<()> {
             // Router.
             let router = qk::QMat::from_pack(&pack, &format!("{prefix}.gate"))?;
             let logits = qk::forward(&router, &x, rows);
-            report("router_logits", &load(tag, layer, "router_logits")?, &logits);
+            report(
+                "router_logits",
+                &load(tag, layer, "router_logits")?,
+                &logits,
+            );
             let ref_logits = load(tag, layer, "router_logits")?;
             let mut probs = Vec::new();
             for row in ref_logits.chunks_exact(E) {
                 probs.extend(emu::softmax_precise_row(row));
             }
-            report("probs (softmax precise)", &load(tag, layer, "probs")?, &probs);
+            report(
+                "probs (softmax precise)",
+                &load(tag, layer, "probs")?,
+                &probs,
+            );
             // Scores from the reference raw scores.
             let raw = load(tag, layer, "scores_raw")?;
             let mut sums = Vec::new();
@@ -108,9 +116,21 @@ fn moe_stages_against_mlx() -> Result<()> {
                         .copy_from_slice(&ref_act[pair * INTER..(pair + 1) * INTER]);
                 }
                 let mats = [
-                    qk::QMat::expert_from_pack(&pack, &format!("{prefix}.switch_mlp.up_proj"), expert)?,
-                    qk::QMat::expert_from_pack(&pack, &format!("{prefix}.switch_mlp.gate_proj"), expert)?,
-                    qk::QMat::expert_from_pack(&pack, &format!("{prefix}.switch_mlp.down_proj"), expert)?,
+                    qk::QMat::expert_from_pack(
+                        &pack,
+                        &format!("{prefix}.switch_mlp.up_proj"),
+                        expert,
+                    )?,
+                    qk::QMat::expert_from_pack(
+                        &pack,
+                        &format!("{prefix}.switch_mlp.gate_proj"),
+                        expert,
+                    )?,
+                    qk::QMat::expert_from_pack(
+                        &pack,
+                        &format!("{prefix}.switch_mlp.down_proj"),
+                        expert,
+                    )?,
                 ];
                 let u = qk::gather(&mats[0], &batch, n, total_pairs, E);
                 let g = qk::gather(&mats[1], &batch, n, total_pairs, E);
@@ -138,7 +158,8 @@ fn moe_stages_against_mlx() -> Result<()> {
             let mut wprod = vec![0.0f32; total_pairs * HIDDEN];
             for pair in 0..total_pairs {
                 for h in 0..HIDDEN {
-                    wprod[pair * HIDDEN + h] = round_bf16(ref_down[pair * HIDDEN + h] * ref_scores[pair]);
+                    wprod[pair * HIDDEN + h] =
+                        round_bf16(ref_down[pair * HIDDEN + h] * ref_scores[pair]);
                 }
             }
             report("w * y", &load(tag, layer, "wprod")?, &wprod);
@@ -146,12 +167,22 @@ fn moe_stages_against_mlx() -> Result<()> {
             let ycomb = emu::sum_axis_m2_bf16(&ref_wprod, rows, K, HIDDEN);
             report("sum over k", &load(tag, layer, "ycomb")?, &ycomb);
             // Shared expert.
-            let s_gate_m = qk::QMat::from_pack(&pack, &format!("{prefix}.shared_expert.gate_proj"))?;
+            let s_gate_m =
+                qk::QMat::from_pack(&pack, &format!("{prefix}.shared_expert.gate_proj"))?;
             let s_up_m = qk::QMat::from_pack(&pack, &format!("{prefix}.shared_expert.up_proj"))?;
-            let s_down_m = qk::QMat::from_pack(&pack, &format!("{prefix}.shared_expert.down_proj"))?;
+            let s_down_m =
+                qk::QMat::from_pack(&pack, &format!("{prefix}.shared_expert.down_proj"))?;
             let sg_m = qk::QMat::from_pack(&pack, &format!("{prefix}.shared_expert_gate"))?;
-            report("shared gate_proj", &load(tag, layer, "s_gate")?, &qk::forward(&s_gate_m, &x, rows));
-            report("shared up_proj", &load(tag, layer, "s_up")?, &qk::forward(&s_up_m, &x, rows));
+            report(
+                "shared gate_proj",
+                &load(tag, layer, "s_gate")?,
+                &qk::forward(&s_gate_m, &x, rows),
+            );
+            report(
+                "shared up_proj",
+                &load(tag, layer, "s_up")?,
+                &qk::forward(&s_up_m, &x, rows),
+            );
             let ref_sg = load(tag, layer, "s_gate")?;
             let ref_su = load(tag, layer, "s_up")?;
             let s_act: Vec<f32> = ref_sg
@@ -165,7 +196,11 @@ fn moe_stages_against_mlx() -> Result<()> {
                 &load(tag, layer, "s_down")?,
                 &qk::forward(&s_down_m, &load(tag, layer, "s_act")?, rows),
             );
-            report("shared_expert_gate logit", &load(tag, layer, "sg_logit")?, &qk::forward(&sg_m, &x, rows));
+            report(
+                "shared_expert_gate logit",
+                &load(tag, layer, "sg_logit")?,
+                &qk::forward(&sg_m, &x, rows),
+            );
             let sig: Vec<f32> = load(tag, layer, "sg_logit")?
                 .iter()
                 .map(|&v| emu::sigmoid_bf16(v))
@@ -179,7 +214,11 @@ fn moe_stages_against_mlx() -> Result<()> {
             report("shared_y", &load(tag, layer, "shared_y")?, &shared_y);
             let ref_yc = load(tag, layer, "ycomb")?;
             let ref_sy = load(tag, layer, "shared_y")?;
-            let out: Vec<f32> = ref_yc.iter().zip(&ref_sy).map(|(&a, &b)| round_bf16(a + b)).collect();
+            let out: Vec<f32> = ref_yc
+                .iter()
+                .zip(&ref_sy)
+                .map(|(&a, &b)| round_bf16(a + b))
+                .collect();
             report("y + shared", &load(tag, layer, "out")?, &out);
         }
     }

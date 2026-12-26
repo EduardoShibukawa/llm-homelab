@@ -441,7 +441,10 @@ impl TokenPolicy for ThinkingTokenPolicy<'_> {
     }
 
     fn topk_verify_k(&self) -> Option<usize> {
-        if self.processor.may_apply_within(gpu::spec::MAX_MTP_DEPTH + 1) {
+        if self
+            .processor
+            .may_apply_within(gpu::spec::MAX_MTP_DEPTH + 1)
+        {
             None
         } else {
             self.inner.topk_verify_k()
@@ -454,7 +457,9 @@ impl TokenPolicy for ThinkingTokenPolicy<'_> {
         draft_token: u32,
         draft_probs: Option<&[f64]>,
     ) -> Result<VerifyStepOutcome> {
-        let outcome = self.inner.verify_draft_topk(topk, draft_token, draft_probs)?;
+        let outcome = self
+            .inner
+            .verify_draft_topk(topk, draft_token, draft_probs)?;
         self.processor.observe(outcome.token);
         Ok(outcome)
     }
@@ -564,8 +569,12 @@ impl LmEngine for ThinkingSpecCore {
 }
 
 impl SpecLmEngine for ThinkingSpecCore {
-    fn as_any(&self) -> &dyn std::any::Any { self }
-    fn as_any_mut(&mut self) -> &mut dyn std::any::Any { self }
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+    fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
+        self
+    }
 
     fn spec_take_prefix_snapshot(&self) -> Option<Box<dyn std::any::Any + Send>> {
         self.inner.spec_take_prefix_snapshot()
@@ -588,7 +597,11 @@ impl SpecLmEngine for ThinkingSpecCore {
     fn spec_batch_export_snapshot(&self, slot: usize) -> Option<Box<dyn std::any::Any + Send>> {
         self.inner.spec_batch_export_snapshot(slot)
     }
-    fn spec_batch_step_logits(&mut self, slot_ids: &[u32], token_ids: &[u32]) -> Result<Vec<Vec<f32>>> {
+    fn spec_batch_step_logits(
+        &mut self,
+        slot_ids: &[u32],
+        token_ids: &[u32],
+    ) -> Result<Vec<Vec<f32>>> {
         self.inner.spec_batch_step_logits(slot_ids, token_ids)
     }
     fn spec_batch_step_argmax(&mut self, slot_ids: &[u32], token_ids: &[u32]) -> Result<Vec<u32>> {
@@ -600,7 +613,8 @@ impl SpecLmEngine for ThinkingSpecCore {
         last_tokens: &[u32],
         max_depth: usize,
     ) -> Result<Vec<Vec<u32>>> {
-        self.inner.spec_batch_step_spec_verify(slot_ids, last_tokens, max_depth)
+        self.inner
+            .spec_batch_step_spec_verify(slot_ids, last_tokens, max_depth)
     }
     fn spec_batch_reset_spec_slot(&mut self, slot: usize, prompt_tokens: &[u32]) {
         self.inner.spec_batch_reset_spec_slot(slot, prompt_tokens)
@@ -618,10 +632,15 @@ impl SpecLmEngine for ThinkingSpecCore {
         self.inner.spec_restore_prefix_snapshot(snap)
     }
     fn spec_prefill_continue(&mut self, ids: &[u32]) -> Result<Vec<f32>> {
-        let plan = self.registry.take(ids).unwrap_or(GenerationPlan { enabled: false, budget_tokens: None });
+        let plan = self.registry.take(ids).unwrap_or(GenerationPlan {
+            enabled: false,
+            budget_tokens: None,
+        });
         self.budget = BudgetState::new(plan, ids);
         let mut logits = self.inner.spec_prefill_continue(ids)?;
-        if let Some(budget) = &self.budget { budget.apply(&mut logits)?; }
+        if let Some(budget) = &self.budget {
+            budget.apply(&mut logits)?;
+        }
         Ok(logits)
     }
     fn spec_prefill_vision(
@@ -1174,7 +1193,8 @@ mod tests {
     fn explicit_thinking_budget_overrides_default_reserve() {
         let mut req = base_request();
         req.max_tokens = Some(2048);
-        req.response_format = Some(serde_json::json!({"type":"json_schema","json_schema":{"name":"x","schema":{}}}));
+        req.response_format =
+            Some(serde_json::json!({"type":"json_schema","json_schema":{"name":"x","schema":{}}}));
         req.thinking_budget = Some(serde_json::json!(300));
         let policy = ThinkingPolicy::from_request(&req).expect("policy");
         assert_eq!(policy.budget_tokens, Some(300));

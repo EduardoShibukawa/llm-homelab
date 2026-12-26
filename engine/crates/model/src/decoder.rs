@@ -7,7 +7,7 @@ use crate::hc::{HcWeights, hc_read, hc_write};
 use crate::kvcache::KvCache;
 use crate::moe_block::MoeWeights;
 use crate::moe_block::{NUM_EXPERTS, TOP_K};
-use crate::mtp::{MtpLayer, MTP_GROUP_SIZE};
+use crate::mtp::{MTP_GROUP_SIZE, MtpLayer};
 use crate::ple::PleLayer;
 use crate::precision::{Precision, rp};
 use crate::qsa::{HEAD_DIM, NUM_KV_HEADS, Qsa};
@@ -321,12 +321,8 @@ pub fn load_mtp<'a>(pack: &'a Pack, precision: Precision) -> Result<MtpLayer<'a>
     let layer_prefix = "mtp.layers.0";
     let attn_hc = HcWeights::load_with_prefix(pack, layer_prefix, "attn")
         .with_context(|| format!("load {layer_prefix} attention hyper-connection"))?;
-    let qsa = Qsa::new_with_prefix(
-        pack,
-        &format!("{layer_prefix}.self_attn"),
-        MTP_GROUP_SIZE,
-    )
-    .with_context(|| format!("load {layer_prefix} QSA"))?;
+    let qsa = Qsa::new_with_prefix(pack, &format!("{layer_prefix}.self_attn"), MTP_GROUP_SIZE)
+        .with_context(|| format!("load {layer_prefix} QSA"))?;
     let mlp_hc = HcWeights::load_with_prefix(pack, layer_prefix, "mlp")
         .with_context(|| format!("load {layer_prefix} MLP hyper-connection"))?;
     let moe = MoeWeights::open_with_prefix(

@@ -16,7 +16,9 @@ type BlitCopy<'a> = (
 
 fn slice_f32(view: &BufView, start: usize, elements: usize) -> Result<BufView> {
     ensure!(
-        start.checked_add(elements).is_some_and(|end| end <= view.elements()),
+        start
+            .checked_add(elements)
+            .is_some_and(|end| end <= view.elements()),
         "batch slice out of bounds: {start} + {elements} > {}",
         view.elements()
     );
@@ -183,8 +185,10 @@ impl BatchEngine {
         let mut layers = Vec::with_capacity(num_layers);
         for layer in 0..num_layers {
             let base = format!("language_model.model.layers.{layer}");
-            let attn_hc = VerifyHcWeights::open(gpu_pack, &format!("{base}.attn_hyper_connection"), true)?;
-            let mlp_hc = VerifyHcWeights::open(gpu_pack, &format!("{base}.mlp_hyper_connection"), true)?;
+            let attn_hc =
+                VerifyHcWeights::open(gpu_pack, &format!("{base}.attn_hyper_connection"), true)?;
+            let mlp_hc =
+                VerifyHcWeights::open(gpu_pack, &format!("{base}.mlp_hyper_connection"), true)?;
             let is_gdn = gpu_pack
                 .tensor(&format!("{base}.linear_attn.in_proj_qkv.weight"))
                 .is_some();
@@ -690,13 +694,17 @@ impl BatchEngine {
         // engine's preallocated snapshot buffers across waves (zero heap
         // allocation after the first wave).
         if self.spec_snap_pool.len() < rows {
-            self.spec_snap_pool.resize_with(rows, SlotStateSnapshot::empty);
+            self.spec_snap_pool
+                .resize_with(rows, SlotStateSnapshot::empty);
         }
         let mut saved: Vec<Option<usize>> = Vec::with_capacity(rows);
         let mut snap_idx = 0usize;
         for i in 0..rows {
             if drafts[i].len() < max_draft || !drafts[i].is_empty() {
-                pool.snapshot_slot_state_into(slot_ids[i] as usize, &mut self.spec_snap_pool[snap_idx])?;
+                pool.snapshot_slot_state_into(
+                    slot_ids[i] as usize,
+                    &mut self.spec_snap_pool[snap_idx],
+                )?;
                 saved.push(Some(snap_idx));
                 snap_idx += 1;
             } else {
@@ -712,7 +720,10 @@ impl BatchEngine {
                     if step_idx == 0 {
                         last_tokens[i]
                     } else {
-                        drafts[i].get(step_idx - 1).copied().unwrap_or(last_tokens[i])
+                        drafts[i]
+                            .get(step_idx - 1)
+                            .copied()
+                            .unwrap_or(last_tokens[i])
                     }
                 })
                 .collect();
@@ -736,7 +747,9 @@ impl BatchEngine {
         // fully accepted full-length draft with rollback == 0 stays advanced.
         for (i, outcome) in outcomes.iter().enumerate() {
             let ran_dummy = drafts[i].len() < max_draft;
-            if (ran_dummy || outcome.rollback > 0) && let Some(idx) = saved[i] {
+            if (ran_dummy || outcome.rollback > 0)
+                && let Some(idx) = saved[i]
+            {
                 pool.restore_slot_state(&self.spec_snap_pool[idx])?;
             }
         }
@@ -1114,13 +1127,18 @@ impl BatchEngine {
     ) -> Result<()> {
         let rows = slot_ids.len();
         ensure!(
-            rows == token_ids.len() && (MIN_BATCH_DECODE_ROWS..=MAX_BATCH_DECODE_ROWS).contains(&rows),
+            rows == token_ids.len()
+                && (MIN_BATCH_DECODE_ROWS..=MAX_BATCH_DECODE_ROWS).contains(&rows),
             "BatchEngine::step: rows {rows} must be in {MIN_BATCH_DECODE_ROWS}..={MAX_BATCH_DECODE_ROWS}"
         );
         let mut positions = Vec::with_capacity(rows);
         for &s in slot_ids {
             let si = s as usize;
-            ensure!(si < pool.num_slots, "slot {s} out of range {}", pool.num_slots);
+            ensure!(
+                si < pool.num_slots,
+                "slot {s} out of range {}",
+                pool.num_slots
+            );
             let pos = pool.positions[si];
             ensure!(
                 (pos as usize) < pool.cap_tokens,
@@ -1200,7 +1218,12 @@ impl BatchEngine {
         if pool.ple_layer.is_some() {
             let dst = &mut self.ws.ple_emb.as_f32_mut()[..rows * PLE_EMBED_DIM];
             if let Some(src) = ple_embeds {
-                ensure!(src.len() == rows * PLE_EMBED_DIM, "ple_embeds len {} != {}", src.len(), rows * PLE_EMBED_DIM);
+                ensure!(
+                    src.len() == rows * PLE_EMBED_DIM,
+                    "ple_embeds len {} != {}",
+                    src.len(),
+                    rows * PLE_EMBED_DIM
+                );
                 dst.copy_from_slice(src);
             } else {
                 dst.fill(0.0);
@@ -1381,7 +1404,9 @@ impl BatchEngine {
 
         for (layer_idx, lw) in self.layers.iter().enumerate() {
             // 1. Optional PLE
-            if let (Some(ple_w), Some((ple_lid, ple_states))) = (lw.ple.as_ref(), pool.ple_layer.as_ref()) {
+            if let (Some(ple_w), Some((ple_lid, ple_states))) =
+                (lw.ple.as_ref(), pool.ple_layer.as_ref())
+            {
                 if *ple_lid == layer_idx {
                     dispatch_dense_gemv_bn1(rec, &ple_w.key_proj, &ple_emb_v, &ple_key_v, rows)?;
                     dispatch_dense_gemv_bn1(rec, &ple_w.value_proj, &ple_emb_v, &ple_val_v, rows)?;
@@ -1821,17 +1846,38 @@ impl BatchEngine {
                     (mw.shared_up.weight.buffer(), mw.shared_up.weight.offset),
                     (mw.shared_up.scales.buffer(), mw.shared_up.scales.offset),
                     (mw.shared_up.biases.buffer(), mw.shared_up.biases.offset),
-                    (mw.shared_switch.weight.buffer(), mw.shared_switch.weight.offset),
-                    (mw.shared_switch.scales.buffer(), mw.shared_switch.scales.offset),
-                    (mw.shared_switch.biases.buffer(), mw.shared_switch.biases.offset),
+                    (
+                        mw.shared_switch.weight.buffer(),
+                        mw.shared_switch.weight.offset,
+                    ),
+                    (
+                        mw.shared_switch.scales.buffer(),
+                        mw.shared_switch.scales.offset,
+                    ),
+                    (
+                        mw.shared_switch.biases.buffer(),
+                        mw.shared_switch.biases.offset,
+                    ),
                     (moe_shid_v.buffer(), moe_shid_v.offset()),
                     (moe_sgain_v.buffer(), moe_sgain_v.offset()),
                 ],
-                &[MOE_HIDDEN as u32, MOE_INTERMEDIATE as u32, mw.shared_gate.group_size as u32],
+                &[
+                    MOE_HIDDEN as u32,
+                    MOE_INTERMEDIATE as u32,
+                    mw.shared_gate.group_size as u32,
+                ],
                 12,
                 DispatchShape {
-                    threadgroups: MTLSize { width: 1, height: MOE_INTERMEDIATE.div_ceil(4) + 1, depth: 1 },
-                    threads_per_threadgroup: MTLSize { width: 64, height: 1, depth: 1 },
+                    threadgroups: MTLSize {
+                        width: 1,
+                        height: MOE_INTERMEDIATE.div_ceil(4) + 1,
+                        depth: 1,
+                    },
+                    threads_per_threadgroup: MTLSize {
+                        width: 64,
+                        height: 1,
+                        depth: 1,
+                    },
                 },
             )?;
             rec.memory_barrier()?;
@@ -1902,8 +1948,16 @@ impl BatchEngine {
                 &[TOP_K as u32, MOE_HIDDEN as u32],
                 5,
                 DispatchShape {
-                    threadgroups: MTLSize { width: MOE_HIDDEN.div_ceil(256), height: rows, depth: 1 },
-                    threads_per_threadgroup: MTLSize { width: 256, height: 1, depth: 1 },
+                    threadgroups: MTLSize {
+                        width: MOE_HIDDEN.div_ceil(256),
+                        height: rows,
+                        depth: 1,
+                    },
+                    threads_per_threadgroup: MTLSize {
+                        width: 256,
+                        height: 1,
+                        depth: 1,
+                    },
                 },
             )?;
             rec.memory_barrier()?;

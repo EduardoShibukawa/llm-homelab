@@ -44,14 +44,14 @@ test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 39 filtered out
 ### Gate S3a
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine
+cd ~/Projetos/llm-homelab/engine
 lockf -k /tmp/llmh-pack.lock cargo test --release -p model --test parity_s3a_hc -- --ignored --nocapture
 ```
 
 Últimas linhas:
 
 ```text
-{"test":"S3a","comparisons":20,"failures":0,"pass":true,"output":"/Users/shibuka/Projetos/llm-homelab/engine/crates/model/../../../docs/tasks/TASK-002-artifacts/dumps/v2/compare_S3a.json"}
+{"test":"S3a","comparisons":20,"failures":0,"pass":true,"output":"~/Projetos/llm-homelab/engine/crates/model/../../../docs/tasks/TASK-002-artifacts/dumps/v2/compare_S3a.json"}
 test parity_s3a_hc_p2_prefill_and_decode ... ok
 
 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
@@ -70,7 +70,7 @@ Menor cosseno observado: `0.9999892315593841`. O detalhamento por camada/fase es
 ### Workspace sem `--ignored`
 
 ```bash
-cd /Users/shibuka/Projetos/llm-homelab/engine && cargo test --release --workspace
+cd ~/Projetos/llm-homelab/engine && cargo test --release --workspace
 ```
 
 Resultado igual nas cinco tentativas; últimas linhas da última:

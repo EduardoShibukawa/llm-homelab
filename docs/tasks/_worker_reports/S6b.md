@@ -40,7 +40,7 @@ Os testes executam o `MockEngine` e o sampler reais e cobrem:
 
 ## Gates e verificações
 
-Diretório: `/Users/shibuka/Projetos/llm-homelab/engine`.
+Diretório: `~/Projetos/llm-homelab/engine`.
 
 ### 1. `cargo test --release -p server`
 

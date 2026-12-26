@@ -4,6 +4,7 @@
 //! uses three fresh processes, two warmups and 15 GPU-timestamp samples per
 //! process. M=3 is compared with a freshly measured V1 M=1 baseline; the gate
 //! requires wide/base >= 0.9 on both the real 8192x2048 chain and lm_head.
+#![cfg(target_os = "macos")]
 
 use std::fs::File;
 use std::io::Write;
@@ -15,9 +16,7 @@ use backend::{MetalContext, Recorder};
 use gpu::arena::{Arena, BufView, ElementType};
 use gpu::harness::{self, CompareArtifact, ParityRow, Tier, compare};
 use gpu::k_qmv::{self, Qmat, qmv};
-use gpu::k_qmv_wide::{
-    self, GatherQmat, bytes_per_dispatch, gather_qmv, pipeline_cache, qmv_wide,
-};
+use gpu::k_qmv_wide::{self, GatherQmat, bytes_per_dispatch, gather_qmv, pipeline_cache, qmv_wide};
 use gpu::pack::{GpuPack, GpuTensor};
 use harness_io::npy::read_npy_f32;
 use loader::{DType, Pack};
@@ -205,8 +204,16 @@ struct ParityRun {
 fn run_real_parity() -> Result<ParityRun> {
     let pack_dir = pack_path()?;
     let dumps = dumps_path()?;
-    ensure!(pack_dir.exists(), "pack not found at {}", pack_dir.display());
-    println!("=== V8a paridade real ===\npack: {}\ndumps: {}", pack_dir.display(), dumps.display());
+    ensure!(
+        pack_dir.exists(),
+        "pack not found at {}",
+        pack_dir.display()
+    );
+    println!(
+        "=== V8a paridade real ===\npack: {}\ndumps: {}",
+        pack_dir.display(),
+        dumps.display()
+    );
     let ctx = MetalContext::new()?;
     let pack = GpuPack::open(&ctx, &pack_dir)?;
     let cpu_pack = Pack::open(&pack_dir)?;
@@ -239,7 +246,11 @@ fn run_real_parity() -> Result<ParityRun> {
                 .iter()
                 .zip(&y_b.as_f32()[..count])
                 .all(|(a, b)| a.to_bits() == b.to_bits());
-            ensure!(deterministic, "{} M={rows}: duas execuções divergiram", case.base);
+            ensure!(
+                deterministic,
+                "{} M={rows}: duas execuções divergiram",
+                case.base
+            );
             let expected = oracle_forward(
                 &cpu_pack,
                 case.base,
@@ -308,7 +319,11 @@ fn run_real_gather(
     let base = "language_model.model.layers.0.mlp.switch_mlp.gate_proj";
     let mat = GatherQmat::open(pack, base, GROUP_SIZE)?;
     ensure!(mat.is_fast(), "o expert real deveria usar gather_qmv_fast");
-    let x = dump_rows(&dumps.join("P3/layer_00_prefill_layer_in.npy"), 3, mat.input)?;
+    let x = dump_rows(
+        &dumps.join("P3/layer_00_prefill_layer_in.npy"),
+        3,
+        mat.input,
+    )?;
     let tokens: Vec<u32> = (0..PAIRS).map(|pair| (pair % 3) as u32).collect();
     let experts: Vec<u32> = (0..PAIRS)
         .map(|pair| ((pair * 37 + 11) % mat.experts) as u32)
@@ -325,12 +340,29 @@ fn run_real_gather(
     let y_b = arena.alloc_f32(PAIRS * mat.out)?;
     let mut recorder = Recorder::new(ctx, pipelines);
     recorder.begin_step()?;
-    gather_qmv(&mut recorder, &mat, &x_view, &token_view, &expert_view, &y_a)?;
+    gather_qmv(
+        &mut recorder,
+        &mat,
+        &x_view,
+        &token_view,
+        &expert_view,
+        &y_a,
+    )?;
     recorder.commit_and_wait()?;
     let command_buffers_first_run = recorder.stats().command_buffers;
-    ensure!(command_buffers_first_run == 1, "gather deve usar uma command buffer");
+    ensure!(
+        command_buffers_first_run == 1,
+        "gather deve usar uma command buffer"
+    );
     recorder.begin_step()?;
-    gather_qmv(&mut recorder, &mat, &x_view, &token_view, &expert_view, &y_b)?;
+    gather_qmv(
+        &mut recorder,
+        &mat,
+        &x_view,
+        &token_view,
+        &expert_view,
+        &y_b,
+    )?;
     recorder.commit_and_wait()?;
     let deterministic = y_a
         .as_f32()
@@ -350,8 +382,16 @@ fn run_real_gather(
     let row = compare(Tier::T0, "V8a.gather_qmv", base, &expected, y_a.as_f32());
     println!(
         "gather: R={PAIRS} E={} {}x{} {} mismatch={:.3e} ulp={} rel_l2={:.3e} command_buffers={} determinismo={} pass={}",
-        mat.experts, mat.out, mat.input, mat.kernel_name(), row.mismatch_frac,
-        row.max_ulp_bf16, row.rel_l2, command_buffers_first_run, deterministic, row.pass
+        mat.experts,
+        mat.out,
+        mat.input,
+        mat.kernel_name(),
+        row.mismatch_frac,
+        row.max_ulp_bf16,
+        row.rel_l2,
+        command_buffers_first_run,
+        deterministic,
+        row.pass
     );
     ensure!(row.pass, "gather_qmv fora de T0: {row:?}");
     Ok((
@@ -462,7 +502,11 @@ fn real_chain(pack: &GpuPack) -> Result<Vec<Qmat>> {
                 return None;
             }
             let base = name.trim_end_matches(".weight").to_string();
-            let group_size = if base.starts_with("mtp.") { MTP_GROUP_SIZE } else { GROUP_SIZE };
+            let group_size = if base.starts_with("mtp.") {
+                MTP_GROUP_SIZE
+            } else {
+                GROUP_SIZE
+            };
             Qmat::open(pack, &base, group_size).ok()
         })
         .collect();
@@ -578,14 +622,18 @@ fn run_perf(repetition: usize) -> Result<PerfRun> {
     let base_y: Vec<BufView> = (0..chain.len())
         .map(|_| arena.alloc_f32(8192))
         .collect::<Result<_>>()?;
-    let wide_chain_bytes: u64 = chain.iter().map(|mat| bytes_per_dispatch(mat, 3) as u64).sum();
-    let base_chain_bytes: u64 = chain.iter().map(|mat| mat.bytes_per_dispatch() as u64).sum();
-    let (wide_chain_seconds, wide_samples) = measure_chain(
-        &mut wide_recorder, &chain, &x_view, &wide_y_a, 3, true,
-    )?;
-    let (base_chain_seconds, base_samples) = measure_chain(
-        &mut base_recorder, &chain, &x_view, &base_y, 1, false,
-    )?;
+    let wide_chain_bytes: u64 = chain
+        .iter()
+        .map(|mat| bytes_per_dispatch(mat, 3) as u64)
+        .sum();
+    let base_chain_bytes: u64 = chain
+        .iter()
+        .map(|mat| mat.bytes_per_dispatch() as u64)
+        .sum();
+    let (wide_chain_seconds, wide_samples) =
+        measure_chain(&mut wide_recorder, &chain, &x_view, &wide_y_a, 3, true)?;
+    let (base_chain_seconds, base_samples) =
+        measure_chain(&mut base_recorder, &chain, &x_view, &base_y, 1, false)?;
     chain_once(&mut wide_recorder, &chain, &x_view, &wide_y_b, 3, true)?;
     let mut wide_chain_values = 0usize;
     let mut differences = 0usize;
@@ -604,32 +652,46 @@ fn run_perf(repetition: usize) -> Result<PerfRun> {
     let base_chain_gbps = gbps(base_chain_bytes, base_chain_seconds);
     println!(
         "cadeia: wide M3 {:.1} GB/s ({:.3} ms), base M1 {:.1} GB/s ({:.3} ms), razão {:.3}; min samples {:.1}/{:.1}",
-        wide_chain_gbps, wide_chain_seconds * 1000.0, base_chain_gbps,
-        base_chain_seconds * 1000.0, wide_chain_gbps / base_chain_gbps,
-        wide_samples.iter().map(|&s| gbps(wide_chain_bytes, s)).fold(f64::INFINITY, f64::min),
-        base_samples.iter().map(|&s| gbps(base_chain_bytes, s)).fold(f64::INFINITY, f64::min)
+        wide_chain_gbps,
+        wide_chain_seconds * 1000.0,
+        base_chain_gbps,
+        base_chain_seconds * 1000.0,
+        wide_chain_gbps / base_chain_gbps,
+        wide_samples
+            .iter()
+            .map(|&s| gbps(wide_chain_bytes, s))
+            .fold(f64::INFINITY, f64::min),
+        base_samples
+            .iter()
+            .map(|&s| gbps(base_chain_bytes, s))
+            .fold(f64::INFINITY, f64::min)
     );
 
     let lm = Qmat::open(&pack, "language_model.lm_head", GROUP_SIZE)?;
-    let lm_x = dump_rows(&dumps.join("P3/global_prefill_final_mixed.npy"), 3, lm.input)?;
+    let lm_x = dump_rows(
+        &dumps.join("P3/global_prefill_final_mixed.npy"),
+        3,
+        lm.input,
+    )?;
     let mut lm_x_view = arena.alloc_f32(lm_x.len())?;
     lm_x_view.fill_f32(&lm_x);
     let lm_wide_y = arena.alloc_f32(3 * lm.out)?;
     let lm_base_y = arena.alloc_f32(lm.out)?;
     let wide_lm_bytes = bytes_per_dispatch(&lm, 3) as u64 * LM_HEAD_DISPATCHES as u64;
     let base_lm_bytes = lm.bytes_per_dispatch() as u64 * LM_HEAD_DISPATCHES as u64;
-    let (wide_lm_seconds, _) = measure_lm(
-        &mut wide_recorder, &lm, &lm_x_view, &lm_wide_y, 3, true,
-    )?;
-    let (base_lm_seconds, _) = measure_lm(
-        &mut base_recorder, &lm, &lm_x_view, &lm_base_y, 1, false,
-    )?;
+    let (wide_lm_seconds, _) =
+        measure_lm(&mut wide_recorder, &lm, &lm_x_view, &lm_wide_y, 3, true)?;
+    let (base_lm_seconds, _) =
+        measure_lm(&mut base_recorder, &lm, &lm_x_view, &lm_base_y, 1, false)?;
     let wide_lm_gbps = gbps(wide_lm_bytes, wide_lm_seconds);
     let base_lm_gbps = gbps(base_lm_bytes, base_lm_seconds);
     println!(
         "lm_head: wide M3 {:.1} GB/s ({:.3} ms), base M1 {:.1} GB/s ({:.3} ms), razão {:.3}",
-        wide_lm_gbps, wide_lm_seconds * 1000.0, base_lm_gbps,
-        base_lm_seconds * 1000.0, wide_lm_gbps / base_lm_gbps
+        wide_lm_gbps,
+        wide_lm_seconds * 1000.0,
+        base_lm_gbps,
+        base_lm_seconds * 1000.0,
+        wide_lm_gbps / base_lm_gbps
     );
     Ok(PerfRun {
         repetition,
@@ -659,7 +721,8 @@ fn run_perf(repetition: usize) -> Result<PerfRun> {
 
 fn run_child() -> Result<()> {
     let repetition = std::env::var("LLMH_V8A_REPETITION")?.parse::<usize>()?;
-    let output = PathBuf::from(std::env::var_os("LLMH_V8A_CHILD_ARTIFACT").context("child artifact")?);
+    let output =
+        PathBuf::from(std::env::var_os("LLMH_V8A_CHILD_ARTIFACT").context("child artifact")?);
     let run = run_perf(repetition)?;
     harness::write_json(&output, &run)?;
     Ok(())
@@ -671,18 +734,38 @@ fn pick_median(runs: &[PerfRun], select: impl Fn(&PerfRun) -> f64) -> f64 {
 
 fn median_pair(runs: &[PerfRun], lm_head: bool) -> BenchPair {
     let wide = pick_median(runs, |run| {
-        if lm_head { run.lm_head.wide_m3_gbps_p50 } else { run.chain.wide_m3_gbps_p50 }
+        if lm_head {
+            run.lm_head.wide_m3_gbps_p50
+        } else {
+            run.chain.wide_m3_gbps_p50
+        }
     });
     let base = pick_median(runs, |run| {
-        if lm_head { run.lm_head.base_m1_gbps_p50 } else { run.chain.base_m1_gbps_p50 }
+        if lm_head {
+            run.lm_head.base_m1_gbps_p50
+        } else {
+            run.chain.base_m1_gbps_p50
+        }
     });
     let wide_ms = pick_median(runs, |run| {
-        if lm_head { run.lm_head.wide_ms_p50 } else { run.chain.wide_ms_p50 }
+        if lm_head {
+            run.lm_head.wide_ms_p50
+        } else {
+            run.chain.wide_ms_p50
+        }
     });
     let base_ms = pick_median(runs, |run| {
-        if lm_head { run.lm_head.base_ms_p50 } else { run.chain.base_ms_p50 }
+        if lm_head {
+            run.lm_head.base_ms_p50
+        } else {
+            run.chain.base_ms_p50
+        }
     });
-    let first = if lm_head { &runs[0].lm_head } else { &runs[0].chain };
+    let first = if lm_head {
+        &runs[0].lm_head
+    } else {
+        &runs[0].chain
+    };
     BenchPair {
         wide_m3_gbps_p50: wide,
         base_m1_gbps_p50: base,
@@ -716,11 +799,18 @@ fn run_parent() -> Result<()> {
             .with_context(|| format!("spawn V8a repetição {repetition}"))?;
         print!("{}", String::from_utf8_lossy(&output.stdout));
         eprint!("{}", String::from_utf8_lossy(&output.stderr));
-        ensure!(output.status.success(), "repetição {repetition} falhou: {}", output.status);
+        ensure!(
+            output.status.success(),
+            "repetição {repetition} falhou: {}",
+            output.status
+        );
         let bytes = std::fs::read(&path)?;
         let run: PerfRun = serde_json::from_slice(&bytes)?;
         std::fs::remove_file(&path)?;
-        ensure!(run.repetition == repetition && run.pass, "repetição {repetition} inválida");
+        ensure!(
+            run.repetition == repetition && run.pass,
+            "repetição {repetition} inválida"
+        );
         runs.push(run);
     }
     let chain = median_pair(&runs, false);
@@ -737,11 +827,16 @@ fn run_parent() -> Result<()> {
     );
     println!(
         "lm_head q8: wide M3 {:.1} GB/s, base M1 {:.1} GB/s, razão {:.3} (alvo >= {:.1})",
-        lm_head.wide_m3_gbps_p50, lm_head.base_m1_gbps_p50, lm_head.wide_over_base, MIN_WIDE_OVER_BASE
+        lm_head.wide_m3_gbps_p50,
+        lm_head.base_m1_gbps_p50,
+        lm_head.wide_over_base,
+        MIN_WIDE_OVER_BASE
     );
     println!(
         "paridade T0: {} casos reais (6 matrizes x 5 larguras) + gather R={} = {}",
-        parity.matrices.len(), parity.gather.pairs, parity.pass
+        parity.matrices.len(),
+        parity.gather.pairs,
+        parity.pass
     );
     println!("determinismo: cadeia wide bit-idêntica = {determinism}");
     // Artifacts are written before the verdict so a failing run still leaves
@@ -809,7 +904,10 @@ fn run_parent() -> Result<()> {
                     name: "V8a.qmv_wide_lm_head_m3_gbps".to_string(),
                     file: bench_rel,
                     kind: "path".to_string(),
-                    path: vec!["metrics".to_string(), "V8a.qmv_wide_lm_head_m3_gbps".to_string()],
+                    path: vec![
+                        "metrics".to_string(),
+                        "V8a.qmv_wide_lm_head_m3_gbps".to_string(),
+                    ],
                     direction: "max".to_string(),
                     best: lm_head.wide_m3_gbps_p50,
                     eps: 0.0,
@@ -869,16 +967,65 @@ struct SyntheticSpec {
 }
 
 const SYNTHETIC_CASES: &[SyntheticSpec] = &[
-    SyntheticSpec { base: "wide_q4_g64", n: 37, k: 512, gs: 64, bits: 4, extra_rows: &[] },
-    SyntheticSpec { base: "wide_q8_g64", n: 37, k: 512, gs: 64, bits: 8, extra_rows: &[] },
-    SyntheticSpec { base: "wide_q4_g32", n: 37, k: 512, gs: 32, bits: 4, extra_rows: &[] },
-    SyntheticSpec { base: "wide_q8_g32", n: 37, k: 512, gs: 32, bits: 8, extra_rows: &[] },
+    SyntheticSpec {
+        base: "wide_q4_g64",
+        n: 37,
+        k: 512,
+        gs: 64,
+        bits: 4,
+        extra_rows: &[],
+    },
+    SyntheticSpec {
+        base: "wide_q8_g64",
+        n: 37,
+        k: 512,
+        gs: 64,
+        bits: 8,
+        extra_rows: &[],
+    },
+    SyntheticSpec {
+        base: "wide_q4_g32",
+        n: 37,
+        k: 512,
+        gs: 32,
+        bits: 4,
+        extra_rows: &[],
+    },
+    SyntheticSpec {
+        base: "wide_q8_g32",
+        n: 37,
+        k: 512,
+        gs: 32,
+        bits: 8,
+        extra_rows: &[],
+    },
     // K = 832 is not a multiple of the 512-element staging chunk nor of
     // 8 groups: exercises the partial last chunk and idle k-lanes.
-    SyntheticSpec { base: "wide_q4_g64_k832", n: 21, k: 832, gs: 64, bits: 4, extra_rows: &[] },
-    SyntheticSpec { base: "wide_q8_g32_k832", n: 21, k: 832, gs: 32, bits: 8, extra_rows: &[] },
+    SyntheticSpec {
+        base: "wide_q4_g64_k832",
+        n: 21,
+        k: 832,
+        gs: 64,
+        bits: 4,
+        extra_rows: &[],
+    },
+    SyntheticSpec {
+        base: "wide_q8_g32_k832",
+        n: 21,
+        k: 832,
+        gs: 32,
+        bits: 8,
+        extra_rows: &[],
+    },
     // K = 4096 has VL = 15, so M = 13 and 14 (single staging buffer) are legal.
-    SyntheticSpec { base: "wide_q4_g64_k4096", n: 19, k: 4096, gs: 64, bits: 4, extra_rows: &[13, 14] },
+    SyntheticSpec {
+        base: "wide_q4_g64_k4096",
+        n: 19,
+        k: 4096,
+        gs: 64,
+        bits: 4,
+        extra_rows: &[13, 14],
+    },
 ];
 
 struct Lcg(u32);
@@ -922,19 +1069,28 @@ fn write_synthetic_pack(dir: &Path, spec: &SyntheticSpec, rows: usize) -> Result
             format!("{}.weight", spec.base),
             DType::U32,
             vec![spec.n, kpacked],
-            weight.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>(),
+            weight
+                .iter()
+                .flat_map(|v| v.to_le_bytes())
+                .collect::<Vec<_>>(),
         ),
         (
             format!("{}.scales", spec.base),
             DType::BF16,
             vec![spec.n, groups],
-            scales.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>(),
+            scales
+                .iter()
+                .flat_map(|v| v.to_le_bytes())
+                .collect::<Vec<_>>(),
         ),
         (
             format!("{}.biases", spec.base),
             DType::BF16,
             vec![spec.n, groups],
-            biases.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>(),
+            biases
+                .iter()
+                .flat_map(|v| v.to_le_bytes())
+                .collect::<Vec<_>>(),
         ),
     ];
     let mut header = serde_json::Map::new();
@@ -962,7 +1118,9 @@ fn write_synthetic_pack(dir: &Path, spec: &SyntheticSpec, rows: usize) -> Result
 }
 
 fn tensor_bytes(pack: &Pack, name: &str) -> Result<Vec<u8>> {
-    let (file, _) = pack.tensor(name).ok_or_else(|| anyhow::anyhow!("missing {name}"))?;
+    let (file, _) = pack
+        .tensor(name)
+        .ok_or_else(|| anyhow::anyhow!("missing {name}"))?;
     Ok(file.view_bytes(name)?.to_vec())
 }
 
@@ -994,20 +1152,47 @@ fn run_synthetic_case(
         scales_view.as_bytes_mut()[..scales.len()].copy_from_slice(&scales);
         biases_view.as_bytes_mut()[..biases.len()].copy_from_slice(&biases);
         let detached = |name: String, view: &BufView, shape: Vec<usize>, dtype: DType| {
-            GpuTensor::detached(name, "synthetic", view.buffer().retain(), view.offset(), shape, dtype)
+            GpuTensor::detached(
+                name,
+                "synthetic",
+                view.buffer().retain(),
+                view.offset(),
+                shape,
+                dtype,
+            )
         };
         let mat = Qmat::from_tensors(
-            detached(format!("{}.weight", spec.base), &weight_view, vec![spec.n, kpacked], DType::U32),
-            detached(format!("{}.scales", spec.base), &scales_view, vec![spec.n, groups], DType::BF16),
-            detached(format!("{}.biases", spec.base), &biases_view, vec![spec.n, groups], DType::BF16),
+            detached(
+                format!("{}.weight", spec.base),
+                &weight_view,
+                vec![spec.n, kpacked],
+                DType::U32,
+            ),
+            detached(
+                format!("{}.scales", spec.base),
+                &scales_view,
+                vec![spec.n, groups],
+                DType::BF16,
+            ),
+            detached(
+                format!("{}.biases", spec.base),
+                &biases_view,
+                vec![spec.n, groups],
+                DType::BF16,
+            ),
             spec.gs,
         )?;
         let y_a = arena.alloc_f32(max_rows * spec.n)?;
         let y_b = arena.alloc_f32(max_rows * spec.n)?;
         let mut recorder = Recorder::new(ctx, pipelines);
         for &rows in &all_rows {
-            ensure!(rows < k_qmv_wide::batch_limit(spec.k, spec.n), "{} M={rows} >= VL", spec.base);
-            let expected = oracle_forward(&cpu_pack, spec.base, spec.gs, &x[..rows * spec.k], rows)?;
+            ensure!(
+                rows < k_qmv_wide::batch_limit(spec.k, spec.n),
+                "{} M={rows} >= VL",
+                spec.base
+            );
+            let expected =
+                oracle_forward(&cpu_pack, spec.base, spec.gs, &x[..rows * spec.k], rows)?;
             recorder.begin_step()?;
             qmv_wide(&mut recorder, &mat, &x_view, &y_a, rows)?;
             recorder.commit_and_wait()?;

@@ -3,7 +3,7 @@
 **Modelo juiz: opencode/deepseek-v4.1-flash-free**
 Data: 2026-12-11
 Fatia: S6b — `engine/crates/server` (MockEngine)
-Raiz: `/Users/shibuka/Projetos/llm-homelab`
+Raiz: `~/Projetos/llm-homelab`
 
 ## 0. Fontes lidas
 

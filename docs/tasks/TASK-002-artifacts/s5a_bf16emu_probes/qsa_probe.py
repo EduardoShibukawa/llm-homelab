@@ -5,7 +5,7 @@ import numpy as np
 import mlx.core as mx
 from mtplx.runtime import load
 PACK=os.path.expanduser("~/.mtplx/models/Youssofal--Qwen4-35B-A3B-MTPLX-Bare-Speed")
-OUT="/private/tmp/claude-501/-Users-shibuka-Projetos-llm-homelab/0c176275-fbc1-4d93-aa08-958655c009e5/scratchpad/qsa"
+OUT="/private/tmp/<session>/0c176275-fbc1-4d93-aa08-958655c009e5/scratchpad/qsa"
 os.makedirs(OUT, exist_ok=True)
 rt=load(PACK, mtp=False); m=rt.model
 L=m.language_model.model.layers

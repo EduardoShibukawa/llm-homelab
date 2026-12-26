@@ -1,92 +1,92 @@
 ---
 id: ADR-002
-title: "ADR 002: Escolha de Linguagem"
+title: "ADR 002: Language Choice"
 type: adr
 status: accepted
 layer: "2. Architectural Decision Records (ADRs)"
 updated: 2026-12-10
 ---
 
-# ADR 002: Escolha de Linguagem
+# ADR 002: Language Choice
 
 ## Status
-Aceito após Fase -1 (Spike de decisão com medições reais)
+Accepted after Phase -1 (decision spike with real measurements)
 
-## Contexto
-Precisamos escolher a linguagem para o inference engine. Analisamos:
-- Zig (zero hidden allocations, mas async/await removido, std instável, IA gera com dificuldade)
-- Rust (safety, ecossistema ML, async maduro, IA gera bem)
-- Python (ecossistema rico, mas GC/overhead)
-- C++ (máxima performance, build complexo)
-- Clojure/Elixir/Haskell (funcionais, GC pauses/JVM overhead)
+## Context
+We need to choose the language for the inference engine. We analyzed:
+- Zig (zero hidden allocations, but async/await removed, unstable std, AI generates it with difficulty)
+- Rust (safety, ML ecosystem, mature async, AI generates it well)
+- Python (rich ecosystem, but GC/overhead)
+- C++ (maximum performance, complex build)
+- Clojure/Elixir/Haskell (functional, GC pauses/JVM overhead)
 
-## Fatos corrigidos (validação Opus 5.5)
+## Corrected facts (Opus 5.5 validation)
 
-1. **Zig não compila para Metal**: Zig não gera MSL nem AIR. Os shaders são MSL compilados com `xcrun metal` ou em runtime. A API do Metal é Objective-C: em Zig você chama via `objc_msgSend` (zig-objc) ou por shim C/ObjC. **Rust e Zig estão empatados neste ponto** (Rust usa objc2-metal).
-2. **async/await removido no Zig 0.11**: Não existe em 0.13/0.14/0.15. A nova interface `std.Io` está chegando e ainda é instável. A camada de servidor/scheduler precisa de threads + kqueue/libxev, ou linguagem com async maduro.
-3. **Zig 0.13 desatualizado**: Cada versão menor quebra a std (ArrayList, std.Io, build API). Precisa fixar versão exata e política de upgrade.
-4. **"Zero hidden allocations via comptime"**: Não tem relação com comptime. Alocações são explícitas (alocadores). Para o hot path de inferência, importa pouco: decode é limitado por banda de memória na GPU.
-5. **IA gera Zig com dificuldade**: Pouco Zig nos dados de treino, std muda a cada versão. O modelo mistura APIs de 0.11 a 0.15.
-6. **MTPLX é Apache 2.0**: Não proprietário. Portar código é permitido (manter aviso e NOTICE).
+1. **Zig does not compile to Metal**: Zig does not generate MSL or AIR. The shaders are MSL compiled with `xcrun metal` or at runtime. The Metal API is Objective-C: in Zig you call it via `objc_msgSend` (zig-objc) or through a C/ObjC shim. **Rust and Zig are tied on this point** (Rust uses objc2-metal).
+2. **async/await removed in Zig 0.11**: It does not exist in 0.13/0.14/0.15. The new `std.Io` interface is arriving and is still unstable. The server/scheduler layer needs threads + kqueue/libxev, or a language with mature async.
+3. **Zig 0.13 outdated**: Every minor version breaks the std (ArrayList, std.Io, build API). The exact version must be pinned, with an upgrade policy.
+4. **"Zero hidden allocations via comptime"**: This has nothing to do with comptime. Allocations are explicit (allocators). For the inference hot path it matters little: decode is limited by memory bandwidth on the GPU.
+5. **AI generates Zig with difficulty**: Little Zig in the training data, and the std changes every version. The model mixes APIs from 0.11 to 0.15.
+6. **MTPLX is Apache 2.0**: Not proprietary. Porting code is allowed (keep the notice and NOTICE).
 
-## Decisão
-- **Linguagem principal: Rust**
+## Decision
+- **Main language: Rust**
 - **Kernels**: Metal (MSL shaders) + Rust (via objc2-metal)
 - **API**: OpenAI-compatible (Rust + Axum/tokio)
-- **Concorrência**: tokio (async server) + dedicated Metal worker thread
-- **Sem Python no engine**: Python apenas para ferramentas externas
+- **Concurrency**: tokio (async server) + dedicated Metal worker thread
+- **No Python in the engine**: Python only for external tools
 
-## Justificativa para Rust
-1. **IA gera Rust melhor**: mais treino, ecossistema maduro
-2. **Async maduro**: tokio para servidor/scheduler
-3. **Ecossistema ML**: candle, mistral.rs, tiktoken-rs, tokenizers, minijinja
-4. **Safety**: borrow checker previne bugs de memória
-5. **Metal via objc2-metal**: mesmo custo de FFI que Zig
+## Rationale for Rust
+1. **AI generates Rust better**: more training data, mature ecosystem
+2. **Mature async**: tokio for the server/scheduler
+3. **ML ecosystem**: candle, mistral.rs, tiktoken-rs, tokenizers, minijinja
+4. **Safety**: the borrow checker prevents memory bugs
+5. **Metal via objc2-metal**: same FFI cost as Zig
 
-## Consequências
-- **Rust**: ecossistema rico, async maduro, IA gera bem, build mais complexo (Cargo)
-- **Zig**: não selecionado — std instável, async removido, IA gera código pouco confiável
+## Consequences
+- **Rust**: rich ecosystem, mature async, AI generates it well, more complex build (Cargo)
+- **Zig**: not selected: unstable std, async removed, AI generates unreliable code
 
-## Alternativas consideradas
-- **Python + MLX (oMLX)**: rápido, 98 tok/s, mas dependência de Python e MLX
-- **mlx-c (rota híbrida)**: engine próprio sobre mlx-c, MVP em semanas — **hipótese padrão, a validar no início da Fase 0**
-- **llama.cpp (GGUF)**: máximo suporte, mas não MLX-native
-- **Clojure/Elixir/Haskell**: GC pauses/JVM overhead, sem Metal nativo
+## Alternatives considered
+- **Python + MLX (oMLX)**: fast, 98 tok/s, but depends on Python and MLX
+- **mlx-c (hybrid route)**: own engine on top of mlx-c, MVP in weeks — **default hypothesis, to be validated at the start of Phase 0**
+- **llama.cpp (GGUF)**: maximum support, but not MLX-native
+- **Clojure/Elixir/Haskell**: GC pauses/JVM overhead, no native Metal
 
-## Fase -1: Spike de decisão (1-1.5 semanas)
+## Phase -1: Decision spike (1-1.5 weeks)
 
-Medir GEMV 4-bit + dispatch Metal em Zig, Rust e mlx-c contra MLX:
-1. Kernel de GEMV quantizado 4-bit em Zig (via zig-objc)
-2. Kernel de GEMV quantizado 4-bit em Rust (via objc2-metal)
-3. Braço mlx-c: mesmo GEMV via mlx_quantized_matmul chamado de Rust e Zig
-4. Medir GB/s efetivos no M3 Max
-5. Medir overhead de dispatch (tokens/s de decode sintético com N kernels por camada)
-6. Decidir linguagem (Zig ou Rust): se a diferença de GB/s efetivos entre os braços for ≤ 10%, decide pela produtividade (Rust)
-7. Conferir no header da API C do mlx-c a presença de `mlx_fast_metal_kernel` e `gather_qmm`
-8. Decidir rota (do zero vs mlx-c): mlx-c como padrão; do zero só se mlx-c inviável (falta `metal_kernel`/`gather_qmm` na API C, ou overhead de dispatch do braço mlx-c > 2× o do braço Metal direto)
-9. Registrar resultado no ADR-002
+Measure 4-bit GEMV + Metal dispatch in Zig, Rust and mlx-c against MLX:
+1. 4-bit quantized GEMV kernel in Zig (via zig-objc)
+2. 4-bit quantized GEMV kernel in Rust (via objc2-metal)
+3. mlx-c arm: the same GEMV via mlx_quantized_matmul called from Rust and Zig
+4. Measure effective GB/s on the M3 Max
+5. Measure dispatch overhead (synthetic decode tokens/s with N kernels per layer)
+6. Decide the language (Zig or Rust): if the difference in effective GB/s between the arms is ≤ 10%, decide on productivity (Rust)
+7. Check the mlx-c C API header for the presence of `mlx_fast_metal_kernel` and `gather_qmm`
+8. Decide the route (from scratch vs mlx-c): mlx-c as the default; from scratch only if mlx-c is unviable (`metal_kernel`/`gather_qmm` missing in the C API, or mlx-c arm dispatch overhead > 2× that of the direct Metal arm)
+9. Record the result in ADR-002
 
-## Resultados da Fase -1 (2026-12-10) — Validação Final
+## Phase -1 results (2026-12-10) — Final validation
 
-### Configuração do Spike (comum a todos os braços)
-- **Hardware**: MacBook Pro M3 Max (48 GB unificado)
-- **Kernel fonte único**: `spike/phase_minus_1/shared/gemv_4bit.metal`
-- **Kernel SHA256**: `257d4656b56dd1108cb9070d28771f21d6cffd4515dcd9e03bbe628ec41e5767` (todos os braços Metal direto)
-- **Kernel function**: `gemv_4bit_opt` (otimizado: 512 threadgroups × 64 threads, 2 simdgroups/TG, 4 linhas/simdgroup, uint2 loads, bias factoring, simd_sum)
-- **Configuração GEMV**: K=4096, N=4096, group_size=64, bits=4 (afim, formato MLX: w uint32 [N,K/8], scales/biases half [N,K/gs])
-- **Protocolo de dados**: documentado em `shared/README.md`. (Nota: os braços não usam todos o mesmo gerador de dados — Zig/Obj-C usam splitmix64; Rust chained_v2 usa ChaCha8 com distribuição diferente; por isso `max_abs_err` não é comparável entre Rust e Zig/Obj-C, apenas `max_rel_err`/corretude.)
-- **Iterações**: 10 warmup (cadeia completa) + 50 medições (Rust/Obj-C) / 100 medições (Zig)
-- **Kernels por eval**: 80 (simula ~40 layers × 2 GEMV/layer)
-- **Matrizes distintas**: 80 (~756 MB total, > SLC)
-- **Encadeamento real**: output do kernel i alimenta input do kernel i+1
-- **Tempo de GPU**: medido via GPUStartTime/GPUEndTime do command buffer
-- **Roofline medido**: 354.24 GB/s (3 streams: 1 read + 2 writes, `spike/phase_minus_1/results/roofline.json`)
+### Spike configuration (common to all arms)
+- **Hardware**: MacBook Pro M3 Max (48 GB unified)
+- **Single source kernel**: `spike/phase_minus_1/shared/gemv_4bit.metal`
+- **Kernel SHA256**: `257d4656b56dd1108cb9070d28771f21d6cffd4515dcd9e03bbe628ec41e5767` (all direct Metal arms)
+- **Kernel function**: `gemv_4bit_opt` (optimized: 512 threadgroups × 64 threads, 2 simdgroups/TG, 4 rows/simdgroup, uint2 loads, bias factoring, simd_sum)
+- **GEMV configuration**: K=4096, N=4096, group_size=64, bits=4 (affine, MLX format: w uint32 [N,K/8], scales/biases half [N,K/gs])
+- **Data protocol**: documented in `shared/README.md`. (Note: the arms do not all use the same data generator: Zig/Obj-C use splitmix64; Rust chained_v2 uses ChaCha8 with a different distribution; so `max_abs_err` is not comparable between Rust and Zig/Obj-C, only `max_rel_err`/correctness.)
+- **Iterations**: 10 warmup (full chain) + 50 measurements (Rust/Obj-C) / 100 measurements (Zig)
+- **Kernels per eval**: 80 (simulates ~40 layers × 2 GEMV/layer)
+- **Distinct matrices**: 80 (~756 MB total, > SLC)
+- **Real chaining**: the output of kernel i feeds the input of kernel i+1
+- **GPU time**: measured via the command buffer's GPUStartTime/GPUEndTime
+- **Measured roofline**: 354.24 GB/s (3 streams: 1 read + 2 writes, `spike/phase_minus_1/results/roofline.json`)
 
-### Tabela Unificada de Resultados (Metal Direto)
+### Unified results table (Direct Metal)
 
-| Métrica | Zig + Metal | Rust + Metal | Obj-C + Metal |
+| Metric | Zig + Metal | Rust + Metal | Obj-C + Metal |
 |---|---|---|---|
-| **Arquivo de resultado** | `zig_metal_opt.json` | `rust_metal_chained_v2.json` (válido; `rust_metal_gemv_opt.json` marcado `invalid=true`) | `objc_metal_gemv_opt.json` |
+| **Result file** | `zig_metal_opt.json` | `rust_metal_chained_v2.json` (valid; `rust_metal_gemv_opt.json` marked `invalid=true`) | `objc_metal_gemv_opt.json` |
 | **kernel_sha256** | `257d4656b56dd1108cb9070d28771f21d6cffd4515dcd9e03bbe628ec41e5767` | `257d4656b56dd1108cb9070d28771f21d6cffd4515dcd9e03bbe628ec41e5767` | `257d4656b56dd1108cb9070d28771f21d6cffd4515dcd9e03bbe628ec41e5767` |
 | **correctness_passed** | true | true | true |
 | **max_abs_err** | 6.73e-04 | 2.50e-01 | 6.01e-04 |
@@ -98,46 +98,46 @@ Medir GEMV 4-bit + dispatch Metal em Zig, Rust e mlx-c contra MLX:
 | **Single kernel GPU p50** | 17.8 µs | 17.6 µs | 17.2 µs |
 | **Single kernel GB/s (GPU p50)** | 531 GB/s* | 536 GB/s* | 549 GB/s* |
 | **Encode/host CPU p50 (80 dispatches)** | 49.1 µs | 1718 µs | N/A** |
-| **Iterações** | 100 | 50 | 50 |
+| **Iterations** | 100 | 50 | 50 |
 
-*Single-kernel reusa a mesma matriz (9,45 MB) e provavelmente fica no SLC; não usar como banda DRAM.
-**Obj-C não mede encode/commit separadamente.
-Nota: `rust_metal_gemv_opt.json` (574 GB/s, 162% roofline) está marcado `invalid=true` no disco (dispatch errado 512/4096 rows, corretude inserida à mão). O resultado Rust válido é `rust_metal_chained_v2.json`.
+*Single-kernel reuses the same matrix (9.45 MB) and probably stays in the SLC; do not use it as DRAM bandwidth.
+**Obj-C does not measure encode/commit separately.
+Note: `rust_metal_gemv_opt.json` (574 GB/s, 162% roofline) is marked `invalid=true` on disk (wrong dispatch 512/4096 rows, correctness inserted by hand). The valid Rust result is `rust_metal_chained_v2.json`.
 
-### Braço MLX Python (referência, não é mlx-c)
-- **Chained (80 kernels, 80 matrizes distintas, ~756 MB)**: 278 GB/s (78.5% roofline), `mlx_c_proper_v2.json` (script Python usando `mlx.core`, não a API C do mlx-c).
+### MLX Python arm (reference, not mlx-c)
+- **Chained (80 kernels, 80 distinct matrices, ~756 MB)**: 278 GB/s (78.5% roofline), `mlx_c_proper_v2.json` (Python script using `mlx.core`, not the mlx-c C API).
 - **Single kernel**: 44.6 GB/s
-- Nota: O nome do arquivo é histórico/enganoso; o script usa Python `mlx.core`.
+- Note: The file name is historical/misleading; the script uses Python `mlx.core`.
 
-### Braço Rust + mlx-c
-- **Status**: Binário linka e compila, mas falha em runtime com **SIGSEGV** ao chamar `mlx_matmul`/`mlx_quantized_matmul` (exit 139). Nenhum benchmark válido foi produzido. Ver `spike/phase_minus_1/results/rust_mlx_c_gemv_4bit.json` (erro registrado) e `spike/phase_minus_1/mlx_c/BUILD.md`.
-- **Próximo**: Isolar causa com exemplo C mínimo do mlx-c (`mlx_array_new()` como saída, shapes/dtypes válidos, `mlx.metallib` no path) antes de atribuir a bug do MLX.
+### Rust + mlx-c arm
+- **Status**: The binary links and compiles, but fails at runtime with **SIGSEGV** when calling `mlx_matmul`/`mlx_quantized_matmul` (exit 139). No valid benchmark was produced. See `spike/phase_minus_1/results/rust_mlx_c_gemv_4bit.json` (error recorded) and `spike/phase_minus_1/mlx_c/BUILD.md`.
+- **Next**: Isolate the cause with a minimal mlx-c C example (`mlx_array_new()` as output, valid shapes/dtypes, `mlx.metallib` on the path) before attributing it to an MLX bug.
 
-### Verificação da API C do mlx-c (headers em `third_party/mlx-c/mlx/c/`)
-- ✅ `mlx_fast_metal_kernel_new` em `fast.h:161` — kernels Metal customizados
-- ✅ `mlx_gather_qmm` em `ops.h:539` — MoE com gather
-- ✅ `mlx_quantized_matmul` em `ops.h:925` — GEMV/GEMM quantizado 4-bit
-- ✅ API é **C puro** (extern "C") — usável via FFI de Rust/Zig
+### mlx-c C API check (headers in `third_party/mlx-c/mlx/c/`)
+- ✅ `mlx_fast_metal_kernel_new` in `fast.h:161` — custom Metal kernels
+- ✅ `mlx_gather_qmm` in `ops.h:539` — MoE with gather
+- ✅ `mlx_quantized_matmul` in `ops.h:925` — 4-bit quantized GEMV/GEMM
+- ✅ The API is **pure C** (extern "C") — usable via FFI from Rust/Zig
 
-### Decisões
+### Decisions
 
-**Linguagem: Rust** (aceito)
-- Razão de performance: Zig e Obj-C atingem ~90% do roofline (320 GB/s) e Rust chained_v2 atinge 88,8% (314,5 GB/s) com o **mesmo kernel otimizado**. A diferença entre braços Metal direto é < 10% quando o kernel é idêntico.
-- Razão de produtividade: async/await maduro (tokio), ecossistema ML rico (candle, tokenizers, tiktoken-rs), IA gera código Rust com alta confiabilidade.
-- Zig 0.17.1 resolveu incompatibilidade com macOS 27 (símbolos libSystem), mas não foi selecionado por: async/await removido, ecossistema ML menor, IA gera código menos confiável.
+**Language: Rust** (accepted)
+- Performance reason: Zig and Obj-C reach ~90% of the roofline (320 GB/s) and Rust chained_v2 reaches 88.8% (314.5 GB/s) with the **same optimized kernel**. The difference between direct Metal arms is < 10% when the kernel is identical.
+- Productivity reason: mature async/await (tokio), rich ML ecosystem (candle, tokenizers, tiktoken-rs), AI generates Rust code with high reliability.
+- Zig 0.17.1 fixed the incompatibility with macOS 27 (libSystem symbols), but was not selected because of: async/await removed, smaller ML ecosystem, AI generates less reliable code.
 
-**Rota: mlx-c (híbrida) — hipótese padrão, a validar no início da Fase 0**
-- MLX C API expõe todos os primitivos necessários em C puro.
-- Próximo passo obrigatório: resolver SIGSEGV do mlx-c (binário compila mas falha em runtime ao chamar `mlx_matmul`/`mlx_quantized_matmul`, exit 139), depois compilar mlx-c, gerar bindings Rust via `bindgen`, medir overhead de FFI vs MLX Python direto.
-- Se FFI overhead < 10%, confirmar mlx-c + Rust como padrão; caso contrário, reavaliar rota "do zero" (Metal direto com kernels otimizados).
+**Route: mlx-c (hybrid) — default hypothesis, to be validated at the start of Phase 0**
+- The MLX C API exposes all required primitives in pure C.
+- Mandatory next step: fix the mlx-c SIGSEGV (the binary compiles but fails at runtime when calling `mlx_matmul`/`mlx_quantized_matmul`, exit 139), then compile mlx-c, generate Rust bindings via `bindgen`, and measure FFI overhead vs direct MLX Python.
+- If FFI overhead < 10%, confirm mlx-c + Rust as the default; otherwise, re-evaluate the "from scratch" route (direct Metal with optimized kernels).
 
-**Próximos passos (início da Fase 0)**
-1. Resolver SIGSEGV do mlx-c (exemplo C mínimo com `mlx_array_new()`, shapes/dtypes válidos, `mlx.metallib` no path); compilar mlx-c fixado no commit `3a68346`.
-2. Gerar bindings Rust (`mlx-sys`) via `bindgen` sobre headers `mlx/c/*.h`.
-3. Medir overhead de FFI do mlx-c vs MLX Python direto com GEMV 4-bit encadeado (80 kernels).
-4. Se FFI overhead < 10%, confirmar rota mlx-c + Rust como padrão.
-5. Iniciar Fase 0 (forward pass + paridade + tokenizer/encoder + API OpenAI-compatible).
+**Next steps (start of Phase 0)**
+1. Fix the mlx-c SIGSEGV (minimal C example with `mlx_array_new()`, valid shapes/dtypes, `mlx.metallib` on the path); compile mlx-c pinned at commit `3a68346`.
+2. Generate Rust bindings (`mlx-sys`) via `bindgen` over the `mlx/c/*.h` headers.
+3. Measure mlx-c FFI overhead vs direct MLX Python with chained 4-bit GEMV (80 kernels).
+4. If FFI overhead < 10%, confirm the mlx-c + Rust route as the default.
+5. Start Phase 0 (forward pass + parity + tokenizer/encoder + OpenAI-compatible API).
 
-### Experimentos (paralelo, não bloqueiam a Fase 0)
-10. Testar no MTPLX: top-k 8 vs 16 em matemática (N ≥ 3 seeds)
-11. Testar no MTPLX: indexer_budget padrão vs 4× vs denso (N ≥ 3 seeds)
+### Experiments (parallel, they do not block Phase 0)
+10. Test in MTPLX: top-k 8 vs 16 on math (N ≥ 3 seeds)
+11. Test in MTPLX: default indexer_budget vs 4× vs dense (N ≥ 3 seeds)

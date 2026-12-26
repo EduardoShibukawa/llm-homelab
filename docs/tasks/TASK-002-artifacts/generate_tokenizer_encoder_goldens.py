@@ -56,7 +56,7 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument('--pack', required=True)
     ap.add_argument('--out', required=True)
-    ap.add_argument('--mtplx-repo', default='/Users/shibuka/Projetos/mtplx')
+    ap.add_argument('--mtplx-repo', default='~/Projetos/mtplx')
     args = ap.parse_args()
 
     pack = Path(args.pack).expanduser().resolve()

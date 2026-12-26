@@ -22,7 +22,12 @@ fn check(label: &str, x: &[f32], reference: &[f32], f: impl Fn(f32) -> f32) -> u
             mismatches.push((input, expected, got));
         }
     }
-    println!("{label}: {} mismatches of {}; first {:?}", mismatches.len(), x.len(), &mismatches[..mismatches.len().min(6)]);
+    println!(
+        "{label}: {} mismatches of {}; first {:?}",
+        mismatches.len(),
+        x.len(),
+        &mismatches[..mismatches.len().min(6)]
+    );
     mismatches.len()
 }
 
@@ -36,11 +41,30 @@ fn elementwise_tables() -> Result<()> {
     let load = |name: &str| -> Result<Vec<f32>> { Ok(read_npy_f32(dir.join(name))?.0) };
     let x = load("x.npy")?;
     let mut bad = 0;
-    bad += check("sigmoid (eager)", &x, &load("sigmoid.npy")?, emu::sigmoid_bf16);
-    bad += check("silu (nn.silu, compiled)", &x, &load("silu_compiled.npy")?, emu::silu_bf16);
-    bad += check("x*sigmoid(x) (eager)", &x, &load("silu_eager.npy")?, emu::silu_bf16_eager);
-    bad += check("swiglu(g, 1)", &x, &load("swiglu_u1.npy")?, |g| emu::swiglu_bf16(g, 1.0));
-    bad += check("swiglu(g, 3)", &x, &load("swiglu_u3.npy")?, |g| emu::swiglu_bf16(g, 3.0));
+    bad += check(
+        "sigmoid (eager)",
+        &x,
+        &load("sigmoid.npy")?,
+        emu::sigmoid_bf16,
+    );
+    bad += check(
+        "silu (nn.silu, compiled)",
+        &x,
+        &load("silu_compiled.npy")?,
+        emu::silu_bf16,
+    );
+    bad += check(
+        "x*sigmoid(x) (eager)",
+        &x,
+        &load("silu_eager.npy")?,
+        emu::silu_bf16_eager,
+    );
+    bad += check("swiglu(g, 1)", &x, &load("swiglu_u1.npy")?, |g| {
+        emu::swiglu_bf16(g, 1.0)
+    });
+    bad += check("swiglu(g, 3)", &x, &load("swiglu_u3.npy")?, |g| {
+        emu::swiglu_bf16(g, 3.0)
+    });
     assert_eq!(bad, 0, "elementwise emulation mismatches");
     Ok(())
 }

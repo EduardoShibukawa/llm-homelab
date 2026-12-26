@@ -36,7 +36,7 @@ Nenhum arquivo de outra fatia foi alterado. Não houve `compare_S6c.json`: esta 
 
 ## Gates e verificações
 
-Diretório: `/Users/shibuka/Projetos/llm-homelab/engine`. O prefixo `lockf` é exigido pelo COMMON porque o teste de golden carrega o tokenizer do pack.
+Diretório: `~/Projetos/llm-homelab/engine`. O prefixo `lockf` é exigido pelo COMMON porque o teste de golden carrega o tokenizer do pack.
 
 ### 1. Gate da fatia
 

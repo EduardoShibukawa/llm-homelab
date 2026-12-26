@@ -1,3 +1,4 @@
+#![cfg(target_os = "macos")]
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 use std::net::{SocketAddr, TcpStream};
@@ -208,7 +209,10 @@ fn parse_sse_payloads(body: &[u8]) -> Result<Vec<Value>> {
                 .with_context(|| format!("SSE frame lacks data prefix: {frame:?}"))
         })
         .collect::<Result<Vec<_>>>()?;
-    ensure!(frames.last() == Some(&"[DONE]"), "SSE lacks terminal [DONE]");
+    ensure!(
+        frames.last() == Some(&"[DONE]"),
+        "SSE lacks terminal [DONE]"
+    );
     ensure!(
         frames.iter().filter(|&&frame| frame == "[DONE]").count() == 1,
         "SSE emitted multiple [DONE] frames"
@@ -219,7 +223,9 @@ fn parse_sse_payloads(body: &[u8]) -> Result<Vec<Value>> {
         .map(|frame| serde_json::from_str::<Value>(frame).context("invalid SSE JSON"))
         .collect::<Result<Vec<_>>>()?;
     ensure!(
-        payloads.iter().all(|payload| payload.get("error").is_none()),
+        payloads
+            .iter()
+            .all(|payload| payload.get("error").is_none()),
         "SSE contains an error event: {payloads:?}"
     );
     Ok(payloads)
@@ -381,11 +387,7 @@ fn v10_metal_smoke() -> Result<()> {
         .stderr(Stdio::inherit());
     let mut guard = ChildGuard::spawn(cmd)?;
 
-    let stdout = guard
-        .child
-        .stdout
-        .take()
-        .context("capture serve stdout")?;
+    let stdout = guard.child.stdout.take().context("capture serve stdout")?;
     let mut reader = BufReader::new(stdout);
     let mut banner = String::new();
     let read_bytes = reader.read_line(&mut banner).context("read serve banner")?;
@@ -404,7 +406,10 @@ fn v10_metal_smoke() -> Result<()> {
             Ok(resp) if resp.status == 200 => {
                 let body: Value = serde_json::from_slice(&resp.body)?;
                 ensure!(body["ok"] == true, "health not ok: {body}");
-                ensure!(body["model"] == DEFAULT_MODEL_ID, "wrong health model: {body}");
+                ensure!(
+                    body["model"] == DEFAULT_MODEL_ID,
+                    "wrong health model: {body}"
+                );
                 break body;
             }
             Ok(resp) => bail!(
@@ -425,7 +430,11 @@ fn v10_metal_smoke() -> Result<()> {
     eprintln!("V10 Metal server healthy at {address} in {startup_seconds:.3}s");
 
     let models_resp = http_request(address, "GET", "/v1/models", None)?;
-    ensure!(models_resp.status == 200, "/v1/models returned {}", models_resp.status);
+    ensure!(
+        models_resp.status == 200,
+        "/v1/models returned {}",
+        models_resp.status
+    );
     let models_body: Value = serde_json::from_slice(&models_resp.body)?;
     ensure!(
         models_body["data"][0]["id"] == DEFAULT_MODEL_ID,
@@ -446,7 +455,10 @@ fn v10_metal_smoke() -> Result<()> {
         String::from_utf8_lossy(&non_stream_resp.body)
     );
     let non_stream_body: Value = serde_json::from_slice(&non_stream_resp.body)?;
-    ensure!(non_stream_body["object"] == "chat.completion", "wrong object: {non_stream_body}");
+    ensure!(
+        non_stream_body["object"] == "chat.completion",
+        "wrong object: {non_stream_body}"
+    );
     ensure!(
         non_stream_body["choices"][0]["message"]["role"] == "assistant",
         "wrong role: {non_stream_body}"

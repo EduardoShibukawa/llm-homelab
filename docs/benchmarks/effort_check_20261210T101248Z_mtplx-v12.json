@@ -3,7 +3,7 @@
   "label": "mtplx-v12",
   "base_url": "http://127.0.0.1:8010/v1",
   "model": "mtplx/mtplx-qwen4-35b-a3b-bare-speed",
-  "log": "/Users/shibuka/.mtplx/logs/request-log-8010.jsonl",
+  "log": "$HOME/.mtplx/logs/request-log-8010.jsonl",
   "pid": 21897,
   "results": [
     {

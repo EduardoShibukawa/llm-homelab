@@ -2,6 +2,7 @@
 //!
 //! Run with:
 //! `SMOKE_PACK=~/.cache/llm-homelab/qwen4-hf-q4pack lockf -k /tmp/llmh-pack.lock cargo test --release -p gpu --test batch_engine_smoke -- --ignored --nocapture --test-threads=1`
+#![cfg(target_os = "macos")]
 
 use std::path::PathBuf;
 use std::time::Instant;
@@ -27,7 +28,11 @@ fn batch_engine_parity_and_throughput() {
             let home = std::env::var("HOME").expect("HOME");
             PathBuf::from(home).join(".cache/llm-homelab/qwen4-hf-q4pack")
         });
-    assert!(pack_dir.exists(), "pack dir not found: {}", pack_dir.display());
+    assert!(
+        pack_dir.exists(),
+        "pack dir not found: {}",
+        pack_dir.display()
+    );
 
     let mut engine = MetalEngine::open(&pack_dir).expect("MetalEngine::open");
     let (mut batch, mut pool) = engine.open_batch_engine(4, 2048).expect("open_batch_engine");
@@ -75,16 +80,22 @@ fn batch_engine_parity_and_throughput() {
     // 2. Import all 4 snapshots into BatchSlotPool (out-of-order slot assignment!)
     let slot_order = [3u32, 1u32, 0u32, 2u32];
     for (i, &slot) in slot_order.iter().enumerate() {
-        pool.import_snapshot(slot as usize, &snapshots[i]).expect("import_snapshot");
+        pool.import_snapshot(slot as usize, &snapshots[i])
+            .expect("import_snapshot");
     }
 
     // 3. Measure pure decode throughput for B = 2, 3, 4 and verify parity on B = 4
     let mut cur_toks = first_toks.clone();
     let mut got_seqs: Vec<Vec<u32>> = first_toks.iter().map(|&t| vec![t]).collect();
     // Check step 1 logits vs single-slot engine.decode!
-    let hists: Vec<_> = slot_order.iter().map(|&s| pool.ple_histories[s as usize]).collect();
+    let hists: Vec<_> = slot_order
+        .iter()
+        .map(|&s| pool.ple_histories[s as usize])
+        .collect();
     let ple_w = engine.gather_ple_for_batch(&cur_toks, &hists).expect("ple");
-    let batch_logits = batch.step(&mut pool, &slot_order, &cur_toks, ple_w.as_deref()).expect("warmup step");
+    let batch_logits = batch
+        .step(&mut pool, &slot_order, &cur_toks, ple_w.as_deref())
+        .expect("warmup step");
     for i in 0..4 {
         let got_top = argmax(&batch_logits[i]);
         let mut ref_e_top = ref_seqs[i][1];
@@ -96,7 +107,9 @@ fn batch_engine_parity_and_throughput() {
         let ref_l = engine.decode(first_toks[i]).expect("ref decode");
         for (a, b) in batch_logits[i].iter().zip(ref_l.iter()) {
             let d = (a - b).abs();
-            if d > max_abs { max_abs = d; }
+            if d > max_abs {
+                max_abs = d;
+            }
         }
         println!(
             "  step1 row={i} slot={} ref_top={} got_top={} max_abs={max_abs:.4} ref_max={:.3} got_max={:.3}",
@@ -112,9 +125,14 @@ fn batch_engine_parity_and_throughput() {
 
     let t_batch0 = Instant::now();
     for _ in 2..steps {
-        let hists: Vec<_> = slot_order.iter().map(|&s| pool.ple_histories[s as usize]).collect();
+        let hists: Vec<_> = slot_order
+            .iter()
+            .map(|&s| pool.ple_histories[s as usize])
+            .collect();
         let ple = engine.gather_ple_for_batch(&cur_toks, &hists).expect("ple");
-        let nexts = batch.step_argmax(&mut pool, &slot_order, &cur_toks, ple.as_deref()).expect("batch step");
+        let nexts = batch
+            .step_argmax(&mut pool, &slot_order, &cur_toks, ple.as_deref())
+            .expect("batch step");
         for i in 0..4 {
             got_seqs[i].push(nexts[i]);
             cur_toks[i] = nexts[i];
@@ -132,7 +150,9 @@ fn batch_engine_parity_and_throughput() {
     let mut exact_slots = 0usize;
     for i in 0..4 {
         let ok = got_seqs[i] == ref_seqs[i];
-        if ok { exact_slots += 1; }
+        if ok {
+            exact_slots += 1;
+        }
         println!(
             "  slot={} match={ok}\n    ref={:?}\n    got={:?}",
             slot_order[i], ref_seqs[i], got_seqs[i]
@@ -146,18 +166,29 @@ fn batch_engine_parity_and_throughput() {
         let mut toks = first_toks[..b].to_vec();
         // Reset positions to 16 so they stay valid
         for (i, &s) in slots.iter().enumerate() {
-            pool.import_snapshot(s as usize, &snapshots[i]).expect("reimport");
+            pool.import_snapshot(s as usize, &snapshots[i])
+                .expect("reimport");
         }
-        let hists: Vec<_> = slots.iter().map(|&s| pool.ple_histories[s as usize]).collect();
+        let hists: Vec<_> = slots
+            .iter()
+            .map(|&s| pool.ple_histories[s as usize])
+            .collect();
         let ple_w = engine.gather_ple_for_batch(&toks, &hists).expect("ple");
-        let n = batch.step_argmax(&mut pool, slots, &toks, ple_w.as_deref()).expect("warmup");
+        let n = batch
+            .step_argmax(&mut pool, slots, &toks, ple_w.as_deref())
+            .expect("warmup");
         toks = n;
         let t0 = Instant::now();
         let nsteps = 16usize;
         for _ in 0..nsteps {
-            let hists: Vec<_> = slots.iter().map(|&s| pool.ple_histories[s as usize]).collect();
+            let hists: Vec<_> = slots
+                .iter()
+                .map(|&s| pool.ple_histories[s as usize])
+                .collect();
             let ple = engine.gather_ple_for_batch(&toks, &hists).expect("ple");
-            toks = batch.step_argmax(&mut pool, slots, &toks, ple.as_deref()).expect("step");
+            toks = batch
+                .step_argmax(&mut pool, slots, &toks, ple.as_deref())
+                .expect("step");
         }
         let ms = t0.elapsed().as_secs_f64() * 1000.0;
         let tps = (nsteps * b) as f64 / (ms / 1000.0);
@@ -178,7 +209,11 @@ fn batch_engine_b8_scaling() {
             let home = std::env::var("HOME").expect("HOME");
             PathBuf::from(home).join(".cache/llm-homelab/qwen4-hf-q4pack")
         });
-    assert!(pack_dir.exists(), "pack dir not found: {}", pack_dir.display());
+    assert!(
+        pack_dir.exists(),
+        "pack dir not found: {}",
+        pack_dir.display()
+    );
 
     let mut engine = MetalEngine::open(&pack_dir).expect("MetalEngine::open");
     let (mut batch, mut pool) = engine.open_batch_engine(8, 512).expect("open_batch_engine");
@@ -216,18 +251,30 @@ fn batch_engine_b8_scaling() {
                 pool.import_snapshot(i, &div_snaps[src]).expect("import");
             }
             let active = &slots8[..b];
-            let mut toks: Vec<u32> = (0..b).map(|i| div_first[if use_same { 0 } else { i }]).collect();
+            let mut toks: Vec<u32> = (0..b)
+                .map(|i| div_first[if use_same { 0 } else { i }])
+                .collect();
             for _ in 0..2 {
-                let hists: Vec<_> = active.iter().map(|&s| pool.ple_histories[s as usize]).collect();
+                let hists: Vec<_> = active
+                    .iter()
+                    .map(|&s| pool.ple_histories[s as usize])
+                    .collect();
                 let ple = engine.gather_ple_for_batch(&toks, &hists).expect("ple");
-                toks = batch.step_argmax(&mut pool, active, &toks, ple.as_deref()).expect("warmup");
+                toks = batch
+                    .step_argmax(&mut pool, active, &toks, ple.as_deref())
+                    .expect("warmup");
             }
             let n_steps = 40usize;
             let t0 = Instant::now();
             for _ in 0..n_steps {
-                let hists: Vec<_> = active.iter().map(|&s| pool.ple_histories[s as usize]).collect();
+                let hists: Vec<_> = active
+                    .iter()
+                    .map(|&s| pool.ple_histories[s as usize])
+                    .collect();
                 let ple = engine.gather_ple_for_batch(&toks, &hists).expect("ple");
-                toks = batch.step_argmax(&mut pool, active, &toks, ple.as_deref()).expect("step");
+                toks = batch
+                    .step_argmax(&mut pool, active, &toks, ple.as_deref())
+                    .expect("step");
             }
             let ms = t0.elapsed().as_secs_f64() * 1000.0;
             println!(
@@ -268,7 +315,11 @@ fn batch_engine_spec_verify_smoke() {
             let home = std::env::var("HOME").expect("HOME");
             PathBuf::from(home).join(".cache/llm-homelab/qwen4-hf-q4pack")
         });
-    assert!(pack_dir.exists(), "pack dir not found: {}", pack_dir.display());
+    assert!(
+        pack_dir.exists(),
+        "pack dir not found: {}",
+        pack_dir.display()
+    );
 
     let mut engine = MetalEngine::open(&pack_dir).expect("MetalEngine::open");
     let (mut batch, mut pool) = engine.open_batch_engine(4, 2048).expect("open_batch_engine");
@@ -282,7 +333,9 @@ fn batch_engine_spec_verify_smoke() {
     // for any plausible continuation), exercising the empty-draft path next to
     // the drafting peer in the same wave.
     let prompts: [&[u32]; 4] = [
-        &[198, 279, 279, 279, 279, 279, 279, 279, 279, 13, 279, 279, 279, 279, 279, 279, 279, 279],
+        &[
+            198, 279, 279, 279, 279, 279, 279, 279, 279, 13, 279, 279, 279, 279, 279, 279, 279, 279,
+        ],
         &[151644, 872, 198, 13, 220, 17, 13, 220, 18, 13, 220],
         &[151644, 872, 198, 3838, 374, 279, 6722, 315, 9625, 30],
         &[151644, 872, 198, 1234, 498, 2244, 448, 264, 151645],
@@ -304,7 +357,8 @@ fn batch_engine_spec_verify_smoke() {
     // 2. Baseline AR loop on BatchEngine: 12 steps of step_argmax with
     //    ple_embeds = None, matching what step_spec_verify feeds internally.
     for i in 0..4 {
-        pool.import_snapshot(i, &snapshots[i]).expect("import_snapshot");
+        pool.import_snapshot(i, &snapshots[i])
+            .expect("import_snapshot");
     }
     let mut cur_toks = first_toks.clone();
     let mut ref_seqs: Vec<Vec<u32>> = vec![Vec::new(); 4];
@@ -360,7 +414,10 @@ fn batch_engine_spec_verify_smoke() {
                 need_replay.push(Some(queue));
             } else {
                 // Full-length draft with zero rollback: advanced in place.
-                assert_eq!(out.rollback, 0, "slot {i} advanced in place but reported a rollback");
+                assert_eq!(
+                    out.rollback, 0,
+                    "slot {i} advanced in place but reported a rollback"
+                );
                 need_replay.push(None);
             }
             cur_toks[i] = last;
@@ -400,7 +457,8 @@ fn batch_engine_spec_verify_smoke() {
             }
             for snap in saves.iter() {
                 if let Some(snap) = snap {
-                    pool.restore_slot_state(snap).expect("restore slot after replay");
+                    pool.restore_slot_state(snap)
+                        .expect("restore slot after replay");
                 }
             }
         }
@@ -441,11 +499,13 @@ fn batch_engine_spec_verify_smoke() {
         if ok {
             matches += 1;
         }
-        println!("slot={i} match={ok}\n  ref={:?}\n  got={:?}", ref_seqs[i], got_seqs[i]);
+        println!(
+            "slot={i} match={ok}\n  ref={:?}\n  got={:?}",
+            ref_seqs[i], got_seqs[i]
+        );
     }
     assert_eq!(
-        matches,
-        4,
+        matches, 4,
         "step_spec_verify must match baseline step_argmax exactly on all 4 slots (got {matches}/4)"
     );
     // The repeated-pattern prompt must actually exercise the drafting path:
@@ -483,7 +543,11 @@ fn batch_engine_packed_spec_verify_e2e() {
             let home = std::env::var("HOME").expect("HOME");
             PathBuf::from(home).join(".cache/llm-homelab/qwen4-hf-q4pack")
         });
-    assert!(pack_dir.exists(), "pack dir not found: {}", pack_dir.display());
+    assert!(
+        pack_dir.exists(),
+        "pack dir not found: {}",
+        pack_dir.display()
+    );
 
     let mut engine = MetalEngine::open(&pack_dir).expect("MetalEngine::open");
     let (mut batch, mut pool) = engine.open_batch_engine(4, 2048).expect("open_batch_engine");
@@ -493,7 +557,9 @@ fn batch_engine_packed_spec_verify_e2e() {
     // slots 1-3 are deliberately divergent, exercising the empty-draft
     // (row_len = 1, no rollback) path next to the drafting peer.
     let prompts: [&[u32]; 4] = [
-        &[198, 279, 279, 279, 279, 279, 279, 279, 279, 13, 279, 279, 279, 279, 279, 279, 279, 279],
+        &[
+            198, 279, 279, 279, 279, 279, 279, 279, 279, 13, 279, 279, 279, 279, 279, 279, 279, 279,
+        ],
         &[151644, 872, 198, 13, 220, 17, 13, 220, 18, 13, 220],
         &[151644, 872, 198, 3838, 374, 279, 6722, 315, 9625, 30],
         &[151644, 872, 198, 1234, 498, 2244, 448, 264, 151645],
@@ -515,7 +581,8 @@ fn batch_engine_packed_spec_verify_e2e() {
     // 2. Baseline AR loop on BatchEngine: 12 steps of step_argmax with REAL PLE
     //    embeddings, matching what MetalEngine::batch_step_spec_verify feeds.
     for i in 0..4 {
-        pool.import_snapshot(i, &snapshots[i]).expect("import_snapshot");
+        pool.import_snapshot(i, &snapshots[i])
+            .expect("import_snapshot");
     }
     let mut cur_toks = first_toks.clone();
     let mut ref_seqs: Vec<Vec<u32>> = vec![Vec::new(); 4];
@@ -617,7 +684,10 @@ fn batch_engine_packed_spec_verify_e2e() {
     let st = spec.stats();
     println!(
         "batch_spec_packed_verify: {total_toks} tok in {spec_ms:.1}ms ({agg_tps:.1} agg tok/s) drafted={} accepted={} accept_rate={:.2} rollbacks={}",
-        st.drafted, st.accepted, st.accept_rate(), st.rollbacks
+        st.drafted,
+        st.accepted,
+        st.accept_rate(),
+        st.rollbacks
     );
 
     // step_argmax on Metal with the same weights is deterministic, so the
@@ -633,11 +703,13 @@ fn batch_engine_packed_spec_verify_e2e() {
         if ok {
             matches += 1;
         }
-        println!("slot={i} match={ok}\n  ref={:?}\n  got={:?}", ref_seqs[i], got_seqs[i]);
+        println!(
+            "slot={i} match={ok}\n  ref={:?}\n  got={:?}",
+            ref_seqs[i], got_seqs[i]
+        );
     }
     assert_eq!(
-        matches,
-        4,
+        matches, 4,
         "step_spec_verify_packed must match baseline step_argmax exactly on all 4 slots (got {matches}/4)"
     );
     // The repeated-pattern prompt must actually exercise the drafting path:
@@ -773,7 +845,11 @@ fn batch_engine_packed_verify_smoke() {
             let home = std::env::var("HOME").expect("HOME");
             PathBuf::from(home).join(".cache/llm-homelab/qwen4-hf-q4pack")
         });
-    assert!(pack_dir.exists(), "pack dir not found: {}", pack_dir.display());
+    assert!(
+        pack_dir.exists(),
+        "pack dir not found: {}",
+        pack_dir.display()
+    );
 
     let mut engine = MetalEngine::open(&pack_dir).expect("MetalEngine::open");
     let (mut batch, mut pool) = engine.open_batch_engine(4, 2048).expect("open_batch_engine");
@@ -807,7 +883,8 @@ fn batch_engine_packed_verify_smoke() {
     // Warmup packed call so shader compile overhead is not counted in pk_ms.
     // Results are discarded; snapshots are re-imported afterwards.
     for i in 0..4 {
-        pool.import_snapshot(i, &snapshots[i]).expect("import_snapshot (warmup)");
+        pool.import_snapshot(i, &snapshots[i])
+            .expect("import_snapshot (warmup)");
     }
     let warm_a: Vec<u32> = vec![1; 8];
     batch
@@ -817,7 +894,8 @@ fn batch_engine_packed_verify_smoke() {
     // Sequential baseline: 2 steps of step_argmax, exact AR continuation
     // (step 1 feeds first_toks, step 2 feeds the step-1 argmax output).
     for i in 0..4 {
-        pool.import_snapshot(i, &snapshots[i]).expect("import_snapshot (baseline)");
+        pool.import_snapshot(i, &snapshots[i])
+            .expect("import_snapshot (baseline)");
     }
     let mut cur_a = first_toks.clone();
     let mut seq_out_a: Vec<Vec<u32>> = vec![Vec::new(); 4];
@@ -837,7 +915,8 @@ fn batch_engine_packed_verify_smoke() {
     // row 2i   feeds first_toks[i]   (step 1 token),
     // row 2i+1 feeds seq_out_a[i][0] (argmax output of step 1).
     for i in 0..4 {
-        pool.import_snapshot(i, &snapshots[i]).expect("import_snapshot (packed)");
+        pool.import_snapshot(i, &snapshots[i])
+            .expect("import_snapshot (packed)");
     }
     let mut toks_packed_a: Vec<u32> = Vec::with_capacity(8);
     for i in 0..4 {
@@ -847,7 +926,14 @@ fn batch_engine_packed_verify_smoke() {
     let pre_pos_a: Vec<u32> = (0..4).map(|i| pool.position(i)).collect();
     let t_pk = Instant::now();
     let packed_a = batch
-        .step_packed_argmax(&mut pool, &slots_a, &starts_a, &lens_a, &toks_packed_a, None)
+        .step_packed_argmax(
+            &mut pool,
+            &slots_a,
+            &starts_a,
+            &lens_a,
+            &toks_packed_a,
+            None,
+        )
         .expect("step_packed_argmax");
     let pk_ms_a = t_pk.elapsed().as_secs_f64() * 1000.0;
 
@@ -870,7 +956,10 @@ fn batch_engine_packed_verify_smoke() {
         "packed_B4xK2: seq={seq_ms_a:.1}ms ({seq_agg_a:.1} tok/s) packed={pk_ms_a:.1}ms ({pk_agg_a:.1} tok/s) speedup={:.2}x exact={matches_a}/8",
         seq_ms_a / pk_ms_a
     );
-    assert_eq!(matches_a, 8, "Case A (B4xK2): packed must match sequential exactly on all 8 rows");
+    assert_eq!(
+        matches_a, 8,
+        "Case A (B4xK2): packed must match sequential exactly on all 8 rows"
+    );
 
     // ------------------------------------------------------------------
     // Case B: B = 2 x K = 4 = 8 packed rows (slots 0 and 1 only).
@@ -881,7 +970,8 @@ fn batch_engine_packed_verify_smoke() {
 
     // Warmup packed call for the K=4 layout (discarded; re-import after).
     for i in 0..4 {
-        pool.import_snapshot(i, &snapshots[i]).expect("import_snapshot (warmup B)");
+        pool.import_snapshot(i, &snapshots[i])
+            .expect("import_snapshot (warmup B)");
     }
     let warm_b: Vec<u32> = vec![1; 8];
     batch
@@ -890,7 +980,8 @@ fn batch_engine_packed_verify_smoke() {
 
     // Sequential baseline: 4 steps of step_argmax on slots 0 and 1.
     for i in 0..4 {
-        pool.import_snapshot(i, &snapshots[i]).expect("import_snapshot (baseline B)");
+        pool.import_snapshot(i, &snapshots[i])
+            .expect("import_snapshot (baseline B)");
     }
     let mut cur_b = vec![first_toks[0], first_toks[1]];
     let mut seq_out_b: Vec<Vec<u32>> = vec![Vec::new(); 2];
@@ -909,7 +1000,8 @@ fn batch_engine_packed_verify_smoke() {
     // Packed single-pass with the exact same input tokens as the baseline:
     // row 4i+0 feeds first_toks[i], rows 4i+k (k>0) feed seq_out_b[i][k-1].
     for i in 0..4 {
-        pool.import_snapshot(i, &snapshots[i]).expect("import_snapshot (packed B)");
+        pool.import_snapshot(i, &snapshots[i])
+            .expect("import_snapshot (packed B)");
     }
     let mut toks_packed_b: Vec<u32> = Vec::with_capacity(8);
     for i in 0..2 {
@@ -919,7 +1011,14 @@ fn batch_engine_packed_verify_smoke() {
     let pre_pos_b: Vec<u32> = (0..2).map(|i| pool.position(i)).collect();
     let t_pk = Instant::now();
     let packed_b = batch
-        .step_packed_argmax(&mut pool, &slots_b, &starts_b, &lens_b, &toks_packed_b, None)
+        .step_packed_argmax(
+            &mut pool,
+            &slots_b,
+            &starts_b,
+            &lens_b,
+            &toks_packed_b,
+            None,
+        )
         .expect("step_packed_argmax (B)");
     let pk_ms_b = t_pk.elapsed().as_secs_f64() * 1000.0;
 
@@ -942,7 +1041,10 @@ fn batch_engine_packed_verify_smoke() {
         "packed_B2xK4: seq={seq_ms_b:.1}ms ({seq_agg_b:.1} tok/s) packed={pk_ms_b:.1}ms ({pk_agg_b:.1} tok/s) speedup={:.2}x exact={matches_b}/8",
         seq_ms_b / pk_ms_b
     );
-    assert_eq!(matches_b, 8, "Case B (B2xK4): packed must match sequential exactly on all 8 rows");
+    assert_eq!(
+        matches_b, 8,
+        "Case B (B2xK4): packed must match sequential exactly on all 8 rows"
+    );
 
     // ------------------------------------------------------------------
     // Case C: B = 4 x K = 4 = 16 packed rows (MAX_BATCH_DECODE_ROWS=16).
@@ -952,7 +1054,8 @@ fn batch_engine_packed_verify_smoke() {
     let lens_c: Vec<u32> = vec![4, 4, 4, 4];
 
     for i in 0..4 {
-        pool.import_snapshot(i, &snapshots[i]).expect("import_snapshot (warmup C)");
+        pool.import_snapshot(i, &snapshots[i])
+            .expect("import_snapshot (warmup C)");
     }
     let warm_c: Vec<u32> = vec![1; 16];
     batch
@@ -960,7 +1063,8 @@ fn batch_engine_packed_verify_smoke() {
         .expect("warmup step_packed_argmax (C)");
 
     for i in 0..4 {
-        pool.import_snapshot(i, &snapshots[i]).expect("import_snapshot (baseline C)");
+        pool.import_snapshot(i, &snapshots[i])
+            .expect("import_snapshot (baseline C)");
     }
     let mut cur_c = first_toks.clone();
     let mut seq_out_c: Vec<Vec<u32>> = vec![Vec::new(); 4];
@@ -977,7 +1081,8 @@ fn batch_engine_packed_verify_smoke() {
     let seq_ms_c = t_seq_c.elapsed().as_secs_f64() * 1000.0;
 
     for i in 0..4 {
-        pool.import_snapshot(i, &snapshots[i]).expect("import_snapshot (packed C)");
+        pool.import_snapshot(i, &snapshots[i])
+            .expect("import_snapshot (packed C)");
     }
     let mut toks_packed_c: Vec<u32> = Vec::with_capacity(16);
     for i in 0..4 {
@@ -987,7 +1092,14 @@ fn batch_engine_packed_verify_smoke() {
     let pre_pos_c: Vec<u32> = (0..4).map(|i| pool.position(i)).collect();
     let t_pk_c = Instant::now();
     let packed_c = batch
-        .step_packed_argmax(&mut pool, &slots_c, &starts_c, &lens_c, &toks_packed_c, None)
+        .step_packed_argmax(
+            &mut pool,
+            &slots_c,
+            &starts_c,
+            &lens_c,
+            &toks_packed_c,
+            None,
+        )
         .expect("step_packed_argmax (C)");
     let pk_ms_c = t_pk_c.elapsed().as_secs_f64() * 1000.0;
 
@@ -997,7 +1109,13 @@ fn batch_engine_packed_verify_smoke() {
         if packed_c[r] == ref_tok {
             matches_c += 1;
         } else {
-            println!("  Case C mismatch slot={} k={}: ref={} got={}", r / 4, r % 4, ref_tok, packed_c[r]);
+            println!(
+                "  Case C mismatch slot={} k={}: ref={} got={}",
+                r / 4,
+                r % 4,
+                ref_tok,
+                packed_c[r]
+            );
         }
     }
     for i in 0..4 {
@@ -1013,13 +1131,17 @@ fn batch_engine_packed_verify_smoke() {
         "packed_B4xK4: seq={seq_ms_c:.1}ms ({seq_agg_c:.1} tok/s) packed={pk_ms_c:.1}ms ({pk_agg_c:.1} tok/s) speedup={:.2}x exact={matches_c}/16",
         seq_ms_c / pk_ms_c
     );
-    assert_eq!(matches_c, 16, "Case C (B4xK4): packed must match sequential exactly on all 16 rows");
+    assert_eq!(
+        matches_c, 16,
+        "Case C (B4xK4): packed must match sequential exactly on all 16 rows"
+    );
 
     // ------------------------------------------------------------------
     // Case D: B = 4 x K = 3 = 12 packed rows (MAX_BATCH_DECODE_ROWS=16).
     // ------------------------------------------------------------------
     for i in 0..4 {
-        pool.import_snapshot(i, &snapshots[i]).expect("import_snapshot (D)");
+        pool.import_snapshot(i, &snapshots[i])
+            .expect("import_snapshot (D)");
     }
     let starts_d: Vec<u32> = vec![0, 3, 6, 9];
     let lens_d: Vec<u32> = vec![3, 3, 3, 3];
@@ -1030,7 +1152,14 @@ fn batch_engine_packed_verify_smoke() {
     }
     let t_pk_d = Instant::now();
     let packed_d = batch
-        .step_packed_argmax(&mut pool, &slots_c, &starts_d, &lens_d, &toks_packed_d, None)
+        .step_packed_argmax(
+            &mut pool,
+            &slots_c,
+            &starts_d,
+            &lens_d,
+            &toks_packed_d,
+            None,
+        )
         .expect("step_packed_argmax (D)");
     let pk_ms_d = t_pk_d.elapsed().as_secs_f64() * 1000.0;
     let mut matches_d = 0usize;
@@ -1041,17 +1170,24 @@ fn batch_engine_packed_verify_smoke() {
     }
     let pk_agg_d = 12.0 / (pk_ms_d / 1000.0);
     println!("packed_B4xK3: packed={pk_ms_d:.1}ms ({pk_agg_d:.1} tok/s) exact={matches_d}/12");
-    assert_eq!(matches_d, 12, "Case D (B4xK3): packed must match sequential exactly on all 12 rows");
+    assert_eq!(
+        matches_d, 12,
+        "Case D (B4xK3): packed must match sequential exactly on all 12 rows"
+    );
 }
 
 /// Deterministic synthetic prompt of `len` tokens: chat header + a natural
 /// sentence repeated, interleaved with pseudo-random ordinary-vocab tokens.
 fn long_prompt(len: usize, seed: u64) -> Vec<u32> {
-    let sentence = [3838u32, 374, 279, 6722, 315, 9625, 30, 9707, 11, 1246, 525, 498, 30, 198];
+    let sentence = [
+        3838u32, 374, 279, 6722, 315, 9625, 30, 9707, 11, 1246, 525, 498, 30, 198,
+    ];
     let mut st = seed;
     let mut out = vec![151644u32, 872, 198];
     while out.len() < len {
-        st = st.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        st = st
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
         if (st >> 60) < 4 {
             out.push(1000 + ((st >> 33) % 49000) as u32);
         } else {
@@ -1092,10 +1228,19 @@ fn batch_engine_splitk_long_ctx_parity_and_step_time() {
             let home = std::env::var("HOME").expect("HOME");
             PathBuf::from(home).join(".cache/llm-homelab/qwen4-hf-q4pack")
         });
-    assert!(pack_dir.exists(), "pack dir not found: {}", pack_dir.display());
+    assert!(
+        pack_dir.exists(),
+        "pack dir not found: {}",
+        pack_dir.display()
+    );
     let mut engine = MetalEngine::open(&pack_dir).expect("MetalEngine::open");
-    let (mut batch, mut pool) = engine.open_batch_engine(4, 16384).expect("open_batch_engine");
-    assert_eq!(pool.cap_tokens, 16384, "cap must not be clamped for this test");
+    let (mut batch, mut pool) = engine
+        .open_batch_engine(4, 16384)
+        .expect("open_batch_engine");
+    assert_eq!(
+        pool.cap_tokens, 16384,
+        "cap must not be clamped for this test"
+    );
     println!(
         "splitk_gqa={} pool slots={} cap={} mem={:.1}MB",
         gpu::batch_slots::splitk_gqa_enabled(),
@@ -1109,18 +1254,36 @@ fn batch_engine_splitk_long_ctx_parity_and_step_time() {
     //    1500-token prompt where both sides are dense. The same 1500 prompt on
     //    the original cap-2048 fast path gives the pre-existing batch-vs-single
     //    baseline that split-K must not exceed.
-    let prompts = [long_prompt(4100, 1), long_prompt(2600, 2), long_prompt(1500, 5)];
+    let prompts = [
+        long_prompt(4100, 1),
+        long_prompt(2600, 2),
+        long_prompt(1500, 5),
+    ];
     let split = batch_parity(&mut engine, &mut batch, &mut pool, &prompts);
-    let (mut batch2k, mut pool2k) = engine.open_batch_engine(4, 2048).expect("open_batch_engine 2048");
+    let (mut batch2k, mut pool2k) = engine
+        .open_batch_engine(4, 2048)
+        .expect("open_batch_engine 2048");
     // Batch steps need >= 2 rows: run the 1500 prompt in two slots.
-    let fast = batch_parity(&mut engine, &mut batch2k, &mut pool2k, &[prompts[2].clone(), prompts[2].clone()]);
+    let fast = batch_parity(
+        &mut engine,
+        &mut batch2k,
+        &mut pool2k,
+        &[prompts[2].clone(), prompts[2].clone()],
+    );
     for (p, (top1, kl, ma)) in prompts.iter().zip(&split) {
-        println!("splitk len={}: top1 {top1}/8 kl={kl:.3e} max_abs={ma:.4}", p.len());
+        println!(
+            "splitk len={}: top1 {top1}/8 kl={kl:.3e} max_abs={ma:.4}",
+            p.len()
+        );
     }
     let (fast_top1, fast_kl, fast_ma) = fast[0];
     println!("fast2048 len=1500: top1 {fast_top1}/8 kl={fast_kl:.3e} max_abs={fast_ma:.4}");
     for (p, &(top1, _, _)) in prompts.iter().zip(&split) {
-        assert!(top1 >= 7, "split-K top1 agreement too low at len {}: {top1}/8", p.len());
+        assert!(
+            top1 >= 7,
+            "split-K top1 agreement too low at len {}: {top1}/8",
+            p.len()
+        );
     }
     let split_dense_kl = split[2].1;
     assert!(
@@ -1137,7 +1300,10 @@ fn batch_engine_splitk_long_ctx_parity_and_step_time() {
         pool.import_snapshot(s, &snap).expect("import 10k");
     }
     let ms_per_step = time_b4_steps(&engine, &mut batch, &mut pool, argmax(&logits));
-    println!("batch_B4_ctx10k_cap16384: {ms_per_step:.2}ms/step, {:.1} tok/s/slot", 1000.0 / ms_per_step);
+    println!(
+        "batch_B4_ctx10k_cap16384: {ms_per_step:.2}ms/step, {:.1} tok/s/slot",
+        1000.0 / ms_per_step
+    );
 
     // 3. Reference: B=4 at ~2000 context on the original cap-2048 fast path.
     let short = long_prompt(2000, 4);
@@ -1171,7 +1337,8 @@ fn batch_parity(
     for (i, p) in prompts.iter().enumerate() {
         engine.reset();
         let logits = engine.prefill(p).expect("prefill");
-        pool.import_snapshot(i, &engine.prefix_snapshot_full()).expect("import");
+        pool.import_snapshot(i, &engine.prefix_snapshot_full())
+            .expect("import");
         let mut next = argmax(&logits);
         let mut seq = vec![next];
         let mut ls = Vec::new();
@@ -1187,9 +1354,14 @@ fn batch_parity(
     let mut cur: Vec<u32> = ref_seqs.iter().map(|s| s[0]).collect();
     let mut stats = vec![(0usize, 0.0f64, 0.0f32); prompts.len()];
     for step in 0..steps {
-        let hists: Vec<_> = slots.iter().map(|&s| pool.ple_histories[s as usize]).collect();
+        let hists: Vec<_> = slots
+            .iter()
+            .map(|&s| pool.ple_histories[s as usize])
+            .collect();
         let ple = engine.gather_ple_for_batch(&cur, &hists).expect("ple");
-        let logits = batch.step(pool, &slots, &cur, ple.as_deref()).expect("batch step");
+        let logits = batch
+            .step(pool, &slots, &cur, ple.as_deref())
+            .expect("batch step");
         for i in 0..prompts.len() {
             let (kl, ma) = kl_and_max_abs(&ref_logits[i][step], &logits[i]);
             stats[i].1 = stats[i].1.max(kl);
@@ -1216,9 +1388,14 @@ fn time_b4_steps(
     let mut run = |n: usize| {
         let t0 = Instant::now();
         for _ in 0..n {
-            let hists: Vec<_> = slots.iter().map(|&s| pool.ple_histories[s as usize]).collect();
+            let hists: Vec<_> = slots
+                .iter()
+                .map(|&s| pool.ple_histories[s as usize])
+                .collect();
             let ple = engine.gather_ple_for_batch(&toks, &hists).expect("ple");
-            toks = batch.step_argmax(pool, &slots, &toks, ple.as_deref()).expect("step");
+            toks = batch
+                .step_argmax(pool, &slots, &toks, ple.as_deref())
+                .expect("step");
         }
         t0.elapsed().as_secs_f64() * 1000.0
     };

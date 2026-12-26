@@ -1,7 +1,7 @@
 # Juiz V0a — Pack realinhado para no-copy (CPU, disco)
 
 Modelo juiz: nvidia/stepfun-ai/step-5-preview
-Data: 2026-12-12 · Escopo: fatia **V0a** do plano `docs/reviews/2026-12-12-plano-v1-fatias.md` (§2 convenções, seção "### V0a", linha da §4). Sessão somente leitura: o único arquivo escrito por mim é este relatório. Sem commit/reset/checkout; nada tocado em `/Users/shibuka/Projetos/mtplx`; sem `cargo clean`.
+Data: 2026-12-12 · Escopo: fatia **V0a** do plano `docs/reviews/2026-12-12-plano-v1-fatias.md` (§2 convenções, seção "### V0a", linha da §4). Sessão somente leitura: o único arquivo escrito por mim é este relatório. Sem commit/reset/checkout; nada tocado em `~/Projetos/mtplx`; sem `cargo clean`.
 Máquina: M3 Max, na tomada (AC), ociosa. Todo comando que toca o pack levou `lockf -k /tmp/llmh-pack.lock` e `--release`. Nenhuma GPU/modelo local foi carregado (a fatia é CPU+disco); `ollama ps` vazio.
 
 Fontes lidas: plano, `docs/reviews/2026-12-12-juiz-plano-v1.md` (P1-P4; nada altera o aceite da V0a — P4 só corrige contagens, e a contagem usada pelo worker, 2.119 = 2.116 + 3 do n-gram, é a correta), emendas E1/E2 (não criam exigência nova para a V0a: E1 é piso P3/S5a, E2 é ratchet; `grep V0a docs/reviews/*emenda*.md` → nenhuma ocorrência), spec do worker, relatório do worker e o código.

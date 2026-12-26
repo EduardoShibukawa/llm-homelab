@@ -13,15 +13,15 @@ use std::path::Path;
 use std::time::Instant;
 
 use anyhow::{Context as _, Result, bail, ensure};
-use backend::recorder::InFlightCommandBuffer;
 use backend::MetalContext;
+use backend::recorder::InFlightCommandBuffer;
 use model::decoder::DECODER_FLAT_HIDDEN;
 use model::engine_api::LmEngine;
 
 use crate::MetalEngine;
 
-use super::depth::{LookupPolicy, lookup_policy_enabled};
 use super::depth::*;
+use super::depth::{LookupPolicy, lookup_policy_enabled};
 use super::fast_mtp::*;
 use super::lookup::{SuffixAutomaton, lookup_draft_enabled};
 use super::policy::*;
@@ -44,18 +44,47 @@ pub trait SpecLmEngine: LmEngine {
     fn as_any_mut(&mut self) -> &mut dyn std::any::Any;
 
     /// Prefix-cache snapshot (delegates to LmEngine by default).
-    fn spec_take_prefix_snapshot(&self) -> Option<Box<dyn std::any::Any + Send>> { self.take_prefix_snapshot() }
-    fn spec_take_full_prefix_snapshot(&self) -> Option<Box<dyn std::any::Any + Send>> { self.take_full_prefix_snapshot() }
-    fn spec_prefix_snapshot_bytes(&self, snap: &dyn std::any::Any) -> usize { self.prefix_snapshot_bytes(snap) }
-    fn spec_prefix_snapshot_has_kv(&self, snap: &dyn std::any::Any) -> bool { self.prefix_snapshot_has_kv(snap) }
-    fn spec_ensure_batch_pool(&mut self, num_slots: usize, cap_tokens: usize) -> Result<bool> { self.ensure_batch_pool(num_slots, cap_tokens) }
-    fn spec_batch_import_snapshot(&mut self, slot: usize, snap: &dyn std::any::Any) -> Result<()> { self.batch_import_snapshot(slot, snap) }
-    fn spec_batch_export_snapshot(&self, slot: usize) -> Option<Box<dyn std::any::Any + Send>> { self.batch_export_snapshot(slot) }
-    fn spec_batch_step_logits(&mut self, slot_ids: &[u32], token_ids: &[u32]) -> Result<Vec<Vec<f32>>> { self.batch_step_logits(slot_ids, token_ids) }
-    fn spec_batch_step_argmax(&mut self, slot_ids: &[u32], token_ids: &[u32]) -> Result<Vec<u32>> { self.batch_step_argmax(slot_ids, token_ids) }
+    fn spec_take_prefix_snapshot(&self) -> Option<Box<dyn std::any::Any + Send>> {
+        self.take_prefix_snapshot()
+    }
+    fn spec_take_full_prefix_snapshot(&self) -> Option<Box<dyn std::any::Any + Send>> {
+        self.take_full_prefix_snapshot()
+    }
+    fn spec_prefix_snapshot_bytes(&self, snap: &dyn std::any::Any) -> usize {
+        self.prefix_snapshot_bytes(snap)
+    }
+    fn spec_prefix_snapshot_has_kv(&self, snap: &dyn std::any::Any) -> bool {
+        self.prefix_snapshot_has_kv(snap)
+    }
+    fn spec_ensure_batch_pool(&mut self, num_slots: usize, cap_tokens: usize) -> Result<bool> {
+        self.ensure_batch_pool(num_slots, cap_tokens)
+    }
+    fn spec_batch_import_snapshot(&mut self, slot: usize, snap: &dyn std::any::Any) -> Result<()> {
+        self.batch_import_snapshot(slot, snap)
+    }
+    fn spec_batch_export_snapshot(&self, slot: usize) -> Option<Box<dyn std::any::Any + Send>> {
+        self.batch_export_snapshot(slot)
+    }
+    fn spec_batch_step_logits(
+        &mut self,
+        slot_ids: &[u32],
+        token_ids: &[u32],
+    ) -> Result<Vec<Vec<f32>>> {
+        self.batch_step_logits(slot_ids, token_ids)
+    }
+    fn spec_batch_step_argmax(&mut self, slot_ids: &[u32], token_ids: &[u32]) -> Result<Vec<u32>> {
+        self.batch_step_argmax(slot_ids, token_ids)
+    }
     /// Audit #2: single-pass packed speculative verify wave for greedy batch
     /// slots (delegates to [`LmEngine::batch_step_spec_verify`]).
-    fn spec_batch_step_spec_verify(&mut self, slot_ids: &[u32], last_tokens: &[u32], max_depth: usize) -> Result<Vec<Vec<u32>>> { self.batch_step_spec_verify(slot_ids, last_tokens, max_depth) }
+    fn spec_batch_step_spec_verify(
+        &mut self,
+        slot_ids: &[u32],
+        last_tokens: &[u32],
+        max_depth: usize,
+    ) -> Result<Vec<Vec<u32>>> {
+        self.batch_step_spec_verify(slot_ids, last_tokens, max_depth)
+    }
     /// Audit #2: reset per-slot speculative lookup state on batch admission
     /// (delegates to [`LmEngine::batch_reset_spec_slot`] by default).
     fn spec_batch_reset_spec_slot(&mut self, slot: usize, prompt_tokens: &[u32]) { self.batch_reset_spec_slot(slot, prompt_tokens) }
@@ -76,7 +105,9 @@ pub trait SpecLmEngine: LmEngine {
     /// Reset cumulative speculative stats before a request (no-op if unsupported).
     fn spec_reset_stats(&mut self) {}
     /// Snapshot cumulative speculative stats for telemetry (`None` if unsupported).
-    fn spec_stats(&self) -> Option<SpecStats> { None }
+    fn spec_stats(&self) -> Option<SpecStats> {
+        None
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -319,7 +350,13 @@ impl SpecMetalEngine {
             h ^= u64::from(b);
             h = h.wrapping_mul(0x0100_0000_01b3);
         }
-        for x in self.mtp.cache.keys_f32().iter().chain(&self.mtp.cache.values_f32()) {
+        for x in self
+            .mtp
+            .cache
+            .keys_f32()
+            .iter()
+            .chain(&self.mtp.cache.values_f32())
+        {
             for b in x.to_bits().to_le_bytes() {
                 h ^= u64::from(b);
                 h = h.wrapping_mul(0x0100_0000_01b3);
@@ -534,9 +571,7 @@ impl SpecMetalEngine {
     /// geração que está terminando (o servidor chama `reset` a cada request),
     /// para confirmar a especulação ativa em contexto longo.
     fn log_stats_if_enabled(&self) {
-        if self.stats.steps == 0
-            || !crate::config::spec_log()
-        {
+        if self.stats.steps == 0 || !crate::config::spec_log() {
             return;
         }
         let s = &self.stats;
@@ -777,7 +812,8 @@ impl LmEngine for SpecMetalEngine {
             let hidden_from = prompt_hist_rows.saturating_sub(self.mtp.window_rows());
             let trace_started = std::time::Instant::now();
             let (logits, hiddens) = if self.use_batched_prefill {
-                self.trunk.prefill_batched_with_hidden_from(ids, hidden_from)?
+                self.trunk
+                    .prefill_batched_with_hidden_from(ids, hidden_from)?
             } else {
                 self.trunk.prefill_with_hidden_from(ids, hidden_from)?
             };
@@ -957,7 +993,8 @@ impl LmEngine for SpecMetalEngine {
         self.pending_mtp_hiddens.clear();
         self.pending_mtp_tokens.clear();
         self.last_trunk_hidden.clear();
-        self.last_trunk_hidden.extend_from_slice(self.trunk.last_pre_mixer_hidden());
+        self.last_trunk_hidden
+            .extend_from_slice(self.trunk.last_pre_mixer_hidden());
         Ok(())
     }
 
@@ -966,7 +1003,8 @@ impl LmEngine for SpecMetalEngine {
         self.flush_pending_mtp_history()?;
         let logits = self.trunk.prefill_continue(ids)?;
         self.last_trunk_hidden.clear();
-        self.last_trunk_hidden.extend_from_slice(self.trunk.last_pre_mixer_hidden());
+        self.last_trunk_hidden
+            .extend_from_slice(self.trunk.last_pre_mixer_hidden());
         // Rebuild MTP seed for the full (prefix+delta) prompt context by re-seeding from trunk state:
         // easiest safe approach: reset mtp and reseed from last trunk hidden only.
         // For now, reset MTP window to avoid stale seed.

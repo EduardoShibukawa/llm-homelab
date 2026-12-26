@@ -406,7 +406,10 @@ pub fn sdpa_sparse_2pass_i8(
         "sdpa_sparse_2pass_i8: exige head_dim={QSA_HEAD_DIM} (recebeu {})",
         cache.head_dim()
     );
-    ensure!(rows > 0 && top_k > 0 && ratio > 0, "sdpa_sparse_2pass_i8: rows/top_k/ratio devem ser positivos");
+    ensure!(
+        rows > 0 && top_k > 0 && ratio > 0,
+        "sdpa_sparse_2pass_i8: rows/top_k/ratio devem ser positivos"
+    );
     let per_row = head_elements(heads)?;
     let elements = rows * per_row;
     ensure!(
@@ -640,7 +643,10 @@ pub fn sdpa_sparse_2pass_gated(
         "sdpa_sparse_2pass_gated: scratch incompatível"
     );
     let gqa = args.heads / args.kv_heads;
-    ensure!((1..=8).contains(&gqa), "sdpa_sparse_2pass_gated: GQA {gqa} inválido");
+    ensure!(
+        (1..=8).contains(&gqa),
+        "sdpa_sparse_2pass_gated: GQA {gqa} inválido"
+    );
     rec.dispatch(
         &PipelineKey::new(crate::k_index::KERNEL_ATTN_SPARSE_2PASS_1_OPT),
         &[
@@ -699,7 +705,10 @@ pub struct TwoPassScratch {
 impl TwoPassScratch {
     /// Aloca o scratch para `capacity_rows` linhas de query.
     pub fn new(arena: &mut Arena, capacity_rows: usize, heads: usize) -> Result<Self> {
-        ensure!(capacity_rows >= 1, "TwoPassScratch: capacity_rows deve ser >= 1");
+        ensure!(
+            capacity_rows >= 1,
+            "TwoPassScratch: capacity_rows deve ser >= 1"
+        );
         ensure!(heads > 0, "TwoPassScratch: heads deve ser > 0");
         let slots = capacity_rows
             .checked_mul(heads)
@@ -762,7 +771,12 @@ pub fn split_q_gate(
         .elements()
         .checked_div(2 * per_head)
         .context("split_q_gate: q_projected não é múltiplo de heads*512")?;
-    ensure!(q.elements() == rows * per_head, "split_q_gate: q com {} elementos, esperado {}", q.elements(), rows * per_head);
+    ensure!(
+        q.elements() == rows * per_head,
+        "split_q_gate: q com {} elementos, esperado {}",
+        q.elements(),
+        rows * per_head
+    );
     ensure!(
         gate.elements() == rows * per_head,
         "split_q_gate: gate com {} elementos, esperado {}",
@@ -778,10 +792,7 @@ pub fn split_q_gate(
         ],
         &[(rows * per_head) as u32],
         3,
-        DispatchShape::linear(
-            (rows * per_head / 4).div_ceil(256),
-            256,
-        ),
+        DispatchShape::linear((rows * per_head / 4).div_ceil(256), 256),
     )
 }
 
@@ -921,13 +932,11 @@ pub struct KvCacheGpu {
 
 impl KvCacheGpu {
     /// Aloca o cache com `cap` tokens (`cap <= MAX_KV_CAP`).
-    pub fn new(
-        ctx: &MetalContext,
-        kv_heads: usize,
-        head_dim: usize,
-        cap: usize,
-    ) -> Result<Self> {
-        ensure!(kv_heads > 0 && head_dim > 0, "KvCacheGpu: geometria degenerada");
+    pub fn new(ctx: &MetalContext, kv_heads: usize, head_dim: usize, cap: usize) -> Result<Self> {
+        ensure!(
+            kv_heads > 0 && head_dim > 0,
+            "KvCacheGpu: geometria degenerada"
+        );
         ensure!(cap > 0, "KvCacheGpu: cap deve ser > 0");
         ensure!(
             cap <= MAX_KV_CAP,
@@ -1014,7 +1023,10 @@ impl KvCacheGpu {
             v.elements(),
             expected
         );
-        let new_len = self.len.checked_add(rows).context("KvCacheGpu: overflow de tokens")?;
+        let new_len = self
+            .len
+            .checked_add(rows)
+            .context("KvCacheGpu: overflow de tokens")?;
         ensure!(
             new_len <= self.cap(),
             "cache KV cheio: {new_len} > {} (cap do MVP; a trilha T-IDX sobe o limite)",
@@ -1117,7 +1129,9 @@ impl KvCacheGpu {
 
     /// Elementos BF16 válidos do cache de valores (`len` tokens).
     pub fn values_f32(&self) -> Vec<f32> {
-        bf16_words_to_f32(&self.values.as_bf16_u16()[..self.len * self.kv_heads() * self.head_dim()])
+        bf16_words_to_f32(
+            &self.values.as_bf16_u16()[..self.len * self.kv_heads() * self.head_dim()],
+        )
     }
 
     /// Chaves em `[kv_head, token, head_dim]`, o layout dos dumps MLX.
@@ -1127,7 +1141,12 @@ impl KvCacheGpu {
 
     /// Valores em `[kv_head, token, head_dim]`.
     pub fn values_head_major(&self) -> Vec<f32> {
-        to_head_major(&self.values_f32(), self.len, self.kv_heads(), self.head_dim())
+        to_head_major(
+            &self.values_f32(),
+            self.len,
+            self.kv_heads(),
+            self.head_dim(),
+        )
     }
 
     /// Raw BF16 byte snapshot of the first `len` tokens (`keys || values`).
@@ -1147,7 +1166,11 @@ impl KvCacheGpu {
             // SAFETY: shared MTLBuffers hold `cap * kv_heads * head_dim` u16 values;
             // `len <= cap` and `half_bytes` fits inside each tensor slice.
             unsafe {
-                std::ptr::copy_nonoverlapping(k_ptr.add(self.keys.offset), out.as_mut_ptr(), half_bytes);
+                std::ptr::copy_nonoverlapping(
+                    k_ptr.add(self.keys.offset),
+                    out.as_mut_ptr(),
+                    half_bytes,
+                );
                 std::ptr::copy_nonoverlapping(
                     v_ptr.add(self.values.offset),
                     out.as_mut_ptr().add(half_bytes),
@@ -1210,7 +1233,11 @@ impl KvCacheGpu {
             // SAFETY: exclusive `&mut self` access; shared MTLBuffers hold `cap` tokens;
             // `len <= cap` and `bytes` length was validated above.
             unsafe {
-                std::ptr::copy_nonoverlapping(bytes.as_ptr(), k_ptr.add(self.keys.offset), half_bytes);
+                std::ptr::copy_nonoverlapping(
+                    bytes.as_ptr(),
+                    k_ptr.add(self.keys.offset),
+                    half_bytes,
+                );
                 std::ptr::copy_nonoverlapping(
                     bytes.as_ptr().add(half_bytes),
                     v_ptr.add(self.values.offset),
@@ -1224,7 +1251,10 @@ impl KvCacheGpu {
 }
 
 fn bf16_words_to_f32(words: &[u16]) -> Vec<f32> {
-    words.iter().map(|&bits| crate::harness::bf16_to_f32(bits)).collect()
+    words
+        .iter()
+        .map(|&bits| crate::harness::bf16_to_f32(bits))
+        .collect()
 }
 
 /// Bytes vivos do cache KV int8 assimétrico (K+V `u8` + `scale`/`min` `f16`
@@ -1265,13 +1295,11 @@ pub struct KvCacheInt8 {
 
 impl KvCacheInt8 {
     /// Aloca o cache com `cap` tokens (`head_dim` múltiplo de 16).
-    pub fn new(
-        ctx: &MetalContext,
-        kv_heads: usize,
-        head_dim: usize,
-        cap: usize,
-    ) -> Result<Self> {
-        ensure!(kv_heads > 0 && head_dim > 0, "KvCacheInt8: geometria degenerada");
+    pub fn new(ctx: &MetalContext, kv_heads: usize, head_dim: usize, cap: usize) -> Result<Self> {
+        ensure!(
+            kv_heads > 0 && head_dim > 0,
+            "KvCacheInt8: geometria degenerada"
+        );
         ensure!(
             head_dim % crate::kv_quant::KV_INT8_G16 == 0,
             "KvCacheInt8: head_dim {head_dim} deve ser múltiplo de {}",
@@ -1458,16 +1486,8 @@ impl KvCacheInt8 {
         // guardam `cap` tokens e `len <= cap`, então os slices `words` /
         // `(words / 16) * 2` cabem em cada tensor.
         unsafe {
-            std::ptr::copy_nonoverlapping(
-                k_quants.as_ptr(),
-                k_ptr.add(self.keys.offset),
-                words,
-            );
-            std::ptr::copy_nonoverlapping(
-                v_quants.as_ptr(),
-                v_ptr.add(self.values.offset),
-                words,
-            );
+            std::ptr::copy_nonoverlapping(k_quants.as_ptr(), k_ptr.add(self.keys.offset), words);
+            std::ptr::copy_nonoverlapping(v_quants.as_ptr(), v_ptr.add(self.values.offset), words);
             std::ptr::copy_nonoverlapping(
                 k_scales.as_ptr().cast::<u8>(),
                 ks_ptr.add(self.k_scales.offset),
@@ -1516,7 +1536,10 @@ impl KvCacheInt8 {
             v.elements(),
             expected
         );
-        let new_len = self.len.checked_add(rows).context("KvCacheInt8: overflow de tokens")?;
+        let new_len = self
+            .len
+            .checked_add(rows)
+            .context("KvCacheInt8: overflow de tokens")?;
         ensure!(
             new_len <= self.cap,
             "cache KV int8 cheio: {new_len} > {}",
@@ -1564,7 +1587,11 @@ impl KvCacheInt8 {
             "KvCacheInt8::sdpa_vector: exige head_dim={QSA_HEAD_DIM} (recebeu {})",
             self.head_dim
         );
-        ensure!(heads > 0 && heads.is_multiple_of(self.kv_heads), "KvCacheInt8::sdpa_vector: GQA exige heads {heads} múltiplo de kv_heads {}", self.kv_heads);
+        ensure!(
+            heads > 0 && heads.is_multiple_of(self.kv_heads),
+            "KvCacheInt8::sdpa_vector: GQA exige heads {heads} múltiplo de kv_heads {}",
+            self.kv_heads
+        );
         ensure!(self.len > 0, "KvCacheInt8::sdpa_vector: cache vazio");
         let elements = heads * self.head_dim;
         ensure!(
@@ -1741,7 +1768,10 @@ pub fn sdpa_vector_2pass(rec: &mut Recorder<'_>, args: &SdpaArgs<'_>) -> Result<
             (args.q.buffer(), args.q.offset()),
             (args.keys.buffer(), args.keys.offset),
             (args.values.buffer(), args.values.offset),
-            (args.scratch.partials.buffer(), args.scratch.partials.offset()),
+            (
+                args.scratch.partials.buffer(),
+                args.scratch.partials.offset(),
+            ),
             (args.scratch.sums.buffer(), args.scratch.sums.offset()),
             (args.scratch.maxs.buffer(), args.scratch.maxs.offset()),
         ],
@@ -1753,12 +1783,18 @@ pub fn sdpa_vector_2pass(rec: &mut Recorder<'_>, args: &SdpaArgs<'_>) -> Result<
             args.rows as u32,
         ],
         6,
-        DispatchShape::linear(args.rows * args.kv_heads * (SDPA_2PASS_BLOCKS / 8), gqa * 32),
+        DispatchShape::linear(
+            args.rows * args.kv_heads * (SDPA_2PASS_BLOCKS / 8),
+            gqa * 32,
+        ),
     )?;
     rec.dispatch(
         &sdpa_combine_key(),
         &[
-            (args.scratch.partials.buffer(), args.scratch.partials.offset()),
+            (
+                args.scratch.partials.buffer(),
+                args.scratch.partials.offset(),
+            ),
             (args.scratch.sums.buffer(), args.scratch.sums.offset()),
             (args.scratch.maxs.buffer(), args.scratch.maxs.offset()),
             (args.out.buffer(), args.out.offset()),
@@ -1808,7 +1844,11 @@ impl<'a> UnfusedArgs<'a> {
             self.out.elements(),
             elements
         );
-        ensure!(self.rows > 4, "sdpa_unfused: q_len {} <= 4 usa o sdpa_vector", self.rows);
+        ensure!(
+            self.rows > 4,
+            "sdpa_unfused: q_len {} <= 4 usa o sdpa_vector",
+            self.rows
+        );
         ensure!(self.kv_heads > 0, "sdpa_unfused: kv_heads deve ser > 0");
         ensure!(
             self.heads.is_multiple_of(self.kv_heads),
@@ -1867,7 +1907,8 @@ pub fn sdpa_unfused(rec: &mut Recorder<'_>, args: &UnfusedArgs<'_>) -> Result<()
         4,
         DispatchShape::linear(args.rows * args.heads, SDPA_THREADS),
     )
-}/// `qsa.rs:277-287`: `round_bf16(atendido * sigmoid_bf16(gate))` sobre
+}
+/// `qsa.rs:277-287`: `round_bf16(atendido * sigmoid_bf16(gate))` sobre
 /// `[rows, heads, 256]`.
 pub fn qsa_output_gate(
     rec: &mut Recorder<'_>,
@@ -1959,7 +2000,10 @@ pub fn qmm_batched(
     let total = rows
         .checked_mul(mat.out)
         .context("qmm_batched: rows*N estoura")?;
-    ensure!(u32::try_from(total).is_ok(), "qmm_batched: rows*N não cabe em u32");
+    ensure!(
+        u32::try_from(total).is_ok(),
+        "qmm_batched: rows*N não cabe em u32"
+    );
     rec.dispatch(
         &PipelineKey::new(KERNEL_QSA_QMM),
         &[
@@ -2132,7 +2176,10 @@ mod tests {
         assert!(i8_bytes < bf16_bytes);
         let ratio = i8_bytes as f64 / bf16_bytes as f64;
         assert!(ratio < 0.65, "int8/bf16 = {ratio}");
-        assert!((ratio - (1.0 + 2.0 / 8.0) / 2.0).abs() < 1e-9, "ratio={ratio}");
+        assert!(
+            (ratio - (1.0 + 2.0 / 8.0) / 2.0).abs() < 1e-9,
+            "ratio={ratio}"
+        );
         // Geometria de grupos: head_dim/16 grupos (scale+min) por vetor (1 por 2 lanes de 8 dims).
         assert_eq!(head_dim / crate::kv_quant::KV_INT8_G16, 16);
     }
@@ -2260,8 +2307,12 @@ mod tests {
 
         // Seleção determinística: blocos pares 0, 2, ..., 30 (16 dos 32),
         // todos válidos — a mesma lista alimenta os dois caminhos.
-        let mut block_ids = arena.alloc(rows * top_k, crate::arena::ElementType::U32).unwrap();
-        let mut block_valid = arena.alloc(rows * top_k, crate::arena::ElementType::U32).unwrap();
+        let mut block_ids = arena
+            .alloc(rows * top_k, crate::arena::ElementType::U32)
+            .unwrap();
+        let mut block_valid = arena
+            .alloc(rows * top_k, crate::arena::ElementType::U32)
+            .unwrap();
         let ids: Vec<u32> = (0..top_k as u32).map(|slot| slot * 2).collect();
         {
             let bytes = block_ids.as_bytes_mut();

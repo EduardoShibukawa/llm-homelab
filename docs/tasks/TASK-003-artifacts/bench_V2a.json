@@ -10,7 +10,7 @@
   "metrics": {
     "V2a.gather_qmv_gbps": 253.56593558231015
   },
-  "pack": "/Users/shibuka/.cache/llm-homelab/pack-aligned",
+  "pack": "$HOME/.cache/llm-homelab/pack-aligned",
   "pass": true,
   "protocol": {
     "median_of": [

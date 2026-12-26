@@ -5,11 +5,11 @@
 Implemented and GPU-verified a **full 40-layer, zero-copy row-batched decode engine** (`B ∈ {2, 3, 4}` active slots sharing a single read of the ~21.6 GB Qwen4-35B-A3B weights per decode step) on Apple M3 Max (48 GB unified memory), `PLE ON`, zero swap.
 
 ### Files Added
-- [batch_slots.metal](file:///Users/shibuka/Projetos/llm-homelab/engine/crates/gpu/kernels/batch_slots.metal) — 5 slot-indexed Metal kernels (`k_batch_gdn_conv1d`, `k_batch_gdn_recurrence`, `k_batch_ple_conv1d`, `k_batch_kv_append`, `k_batch_sdpa_vector`).
-- [batch_slots.rs](file:///Users/shibuka/Projetos/llm-homelab/engine/crates/gpu/src/batch_slots.rs) — safe Rust wrappers + bit-exact GPU unit tests (`2/2 PASS`).
-- [batch_engine.rs](file:///Users/shibuka/Projetos/llm-homelab/engine/crates/gpu/src/batch_engine.rs) — `BatchSlotPool` + `BatchEngine` reusing `verify::weights` (zero weight copy), `qmv_wide`, `KERNEL_ROUTER_SELECT` (`moe_uniq_table` expert deduplication across all active agents), `KERNEL_MOE_GATE_UP_SWIGLU`, `KERNEL_MOE_DOWN`, `KERNEL_MOE_COMBINE`, and `batch_slots`.
-- [batch_engine_smoke.rs](file:///Users/shibuka/Projetos/llm-homelab/engine/crates/gpu/tests/batch_engine_smoke.rs) — real-GPU parity and throughput test across 4 divergent prompts.
-- [row-batched-continuous-batching.md](file:///Users/shibuka/Projetos/llm-homelab/docs/architecture/row-batched-continuous-batching.md) — architecture RFC and memory budget.
+- [batch_slots.metal](../../engine/crates/gpu/kernels/batch_slots.metal) — 5 slot-indexed Metal kernels (`k_batch_gdn_conv1d`, `k_batch_gdn_recurrence`, `k_batch_ple_conv1d`, `k_batch_kv_append`, `k_batch_sdpa_vector`).
+- [batch_slots.rs](../../engine/crates/gpu/src/batch_slots.rs) — safe Rust wrappers + bit-exact GPU unit tests (`2/2 PASS`).
+- [batch_engine/mod.rs](../../engine/crates/gpu/src/batch_engine/mod.rs) (was `batch_engine.rs`, split in eb3caad) — `BatchSlotPool` + `BatchEngine` reusing `verify::weights` (zero weight copy), `qmv_wide`, `KERNEL_ROUTER_SELECT` (`moe_uniq_table` expert deduplication across all active agents), `KERNEL_MOE_GATE_UP_SWIGLU`, `KERNEL_MOE_DOWN`, `KERNEL_MOE_COMBINE`, and `batch_slots`.
+- [batch_engine_smoke.rs](../../engine/crates/gpu/tests/batch_engine_smoke.rs) — real-GPU parity and throughput test across 4 divergent prompts.
+- [row-batched-continuous-batching.md](../../docs/architecture/row-batched-continuous-batching.md) — architecture RFC and memory budget.
 
 ### Key Bug Fixed During Bring-Up
 - `moe_uniq` scratch buffer in `BatchWorkspace` was initially sized `pairs * 2 + 4` (`68` u32s) instead of `384` u32s (matching `verify/state.rs:252`), causing out-of-bounds writes into adjacent MoE activations. Fixed to `384` u32s — `step1` top-1 parity immediately jumped to **`4/4` (`max_abs = 0.0000` on slot 0)**.
@@ -68,7 +68,7 @@ Expanded `BatchEngine`, `k_gdn::MAX_ROWS`, `verify/wide_qmv.metal`, `verify/veri
 
 ### Bug Found & Fixed During `B = 8` Bring-Up
 - When `5..8` concurrent agents routed to the same expert (`layer=5, expert=221, n_active=7`), instantiating `v14_moe_down_n<5..8>` caused Metal register-pressure overflow (`NaN` in `eout`, while `hc_mixed`, router logits, and `hid` remained finite), turning tokens into `'!'`.
-- Fixed in [verify.metal](file:///Users/shibuka/Projetos/llm-homelab/engine/crates/gpu/src/verify/verify.metal) by tiling `k_batch_moe_gate_up_swiglu` and `k_batch_moe_down` in chunks of `<= 4` (reusing only the proven, zero-spill `v14_moe_*_n<1..4>` kernels with the 1153-u32 `uniq_table`).
+- Fixed in [verify.metal](../../engine/crates/gpu/src/verify/verify.metal) by tiling `k_batch_moe_gate_up_swiglu` and `k_batch_moe_down` in chunks of `<= 4` (reusing only the proven, zero-spill `v14_moe_*_n<1..4>` kernels with the 1153-u32 `uniq_table`).
 
 ### Measured Results (`serve`, `LLMH_BATCH_DECODE=1`, `slots=8`, `cap=2048`, `temperature=0.0`)
 
@@ -84,8 +84,8 @@ Identical prompt workload (`"Explain concisely how Metal unified memory reduces 
 - **Takeaway (`B=4` vs `B=8`)**: `B=8` runs cleanly with zero `NaN` and zero swap in `824.8 MB`, but on high-collision prompts `B=4` (`105.4 agg tok/s`, `p95=9.71s`) outperforms `B=8` (`93.3 agg tok/s`, `p95=21.95s`) because tiling `n_active > 4` into two chunks re-reads expert weights twice, and `m8` `qmv_wide` has higher register pressure than `m4`. A register-light single-pass `v14_moe_down_n<5..8>` kernel (fewer `ROWS_PER_SG`) is the clear next step for `B=8` peak throughput.
 
 ### Optimization: Eliminating the `B=5..8` Register-Spill Cliff (`lowreg` MoE + Streaming `wide_qmv`)
-1. **`v14_moe_gate_up_lowreg` & `v14_moe_down_lowreg`** ([verify.metal](file:///Users/shibuka/Projetos/llm-homelab/engine/crates/gpu/src/verify/verify.metal)): replaced the `2×` weight-reread outer tiling for `n_active ∈ {5..=8}` with a **single-pass** kernel that loads `wp, sc, bi` once per `k`-block and streams `x` one active entry at a time.
-2. **Zero-spill `wide_qmv` for `VECS > 4`** ([wide_qmv.metal](file:///Users/shibuka/Projetos/llm-homelab/engine/crates/gpu/src/verify/wide_qmv.metal)): specialized `if constexpr (VECS <= 4u)` vs `else` in both `v14_qmv_wide_q4_impl` and `v14_qmv_wide_q8_impl` so `VECS ∈ {5..=8}` loads `wp, sc, bi` once and streams `v` one-by-one (eliminating `x_bf[VECS][4]` thread-local DRAM spill; confirmed by `LLMH_VERIFY_QMV_RPS={1,2,4,8}` sweep where `rps=1` had jumped to `136.9 ms/step` before the fix and dropped to `52.0 ms/step` after). `VECS <= 4` stays 100% untouched.
+1. **`v14_moe_gate_up_lowreg` & `v14_moe_down_lowreg`** ([verify.metal](../../engine/crates/gpu/src/verify/verify.metal)): replaced the `2×` weight-reread outer tiling for `n_active ∈ {5..=8}` with a **single-pass** kernel that loads `wp, sc, bi` once per `k`-block and streams `x` one active entry at a time.
+2. **Zero-spill `wide_qmv` for `VECS > 4`** ([wide_qmv.metal](../../engine/crates/gpu/src/verify/wide_qmv.metal)): specialized `if constexpr (VECS <= 4u)` vs `else` in both `v14_qmv_wide_q4_impl` and `v14_qmv_wide_q8_impl` so `VECS ∈ {5..=8}` loads `wp, sc, bi` once and streams `v` one-by-one (eliminating `x_bf[VECS][4]` thread-local DRAM spill; confirmed by `LLMH_VERIFY_QMV_RPS={1,2,4,8}` sweep where `rps=1` had jumped to `136.9 ms/step` before the fix and dropped to `52.0 ms/step` after). `VECS <= 4` stays 100% untouched.
 
 ### Jitter-Free Pure Decode Scaling (`batch_engine_b8_scaling`, `8×512 = 584.8 MB`, 40 steps, `PLE ON`)
 
@@ -112,7 +112,7 @@ Identical prompt workload (`"Explain concisely how Metal unified memory reduces 
   - `same_prompt`: **`B=4` `24.51 ms` (`163.2 agg tok/s`)**, **`B=6` `33.13 ms` (`181.1 agg tok/s`, `2.75×` vs AR)**, **`B=8` `44.83 ms` (`178.4 agg tok/s`, `2.71×` vs AR)**
 
 ### Hardware `simdgroup_matrix` (`8×8×8` BF16→FP32 AMX) `lm_head` at `B=8`
-- Added `k_verify_qmv_q8_sgm_m8` in [wide_qmv.metal](file:///Users/shibuka/Projetos/llm-homelab/engine/crates/gpu/src/verify/wide_qmv.metal) (`< 2 KB` threadgroup memory, `u8` `0..255` exact in `bfloat16`), dispatched via `LLMH_Q8_SGM` (`lm_head` default for `out >= 16384`, cached with `OnceLock` in [kernels.rs](file:///Users/shibuka/Projetos/llm-homelab/engine/crates/gpu/src/verify/kernels.rs)).
+- Added `k_verify_qmv_q8_sgm_m8` in [wide_qmv.metal](../../engine/crates/gpu/src/verify/wide_qmv.metal) (`< 2 KB` threadgroup memory, `u8` `0..255` exact in `bfloat16`), dispatched via `LLMH_Q8_SGM` (`lm_head` default for `out >= 16384`, cached with `OnceLock` in [kernels.rs](../../engine/crates/gpu/src/verify/kernels.rs)).
 - A/B on `batch_engine_b8_scaling` (`B=8`, `8×512`, `PLE ON`, 40 steps):
   - `LLMH_Q8_SGM=off`: `divergent` `46.11 ms` (`173.5 agg`), `same_prompt` `44.81 ms` (`178.5 agg`)
   - **`LLMH_Q8_SGM=lm_head` (default)**: `divergent` **`45.24 ms` (`176.8 agg tok/s`, `-0.87 ms`)**, `same_prompt` **`44.21 ms` (`180.9 agg tok/s`, `-0.60 ms`)** — **`B=8` now beats `B=6` on both workloads**!

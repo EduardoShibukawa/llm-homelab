@@ -50,10 +50,13 @@ Thumbs.db
 !/README.md
 !/HANDOFF.md
 !/CONTRIBUTING.md
+!/AGENTS.md
+!/CLAUDE.md
 !/engine/
 !/docs/
 !/ui/
 !/botdev-port/
+!/intents/
 /engine/target/
 /botdev-port/build/
 /ui/dist/

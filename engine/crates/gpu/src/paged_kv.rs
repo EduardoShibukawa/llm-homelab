@@ -21,7 +21,13 @@ pub const PAGE_TOKENS: usize = 64;
 pub const DEFAULT_KV_BUDGET_MB: usize = 8192;
 
 /// Exact per-token bytes for Qwen4-35B-A3B QSA layers (BF16 K+V + F32 raw + pooled).
-pub const fn qwen4_kv_bytes_per_token(num_qsa_layers: usize, kv_heads: usize, head_dim: usize, idx_dim: usize, idx_ratio: usize) -> usize {
+pub const fn qwen4_kv_bytes_per_token(
+    num_qsa_layers: usize,
+    kv_heads: usize,
+    head_dim: usize,
+    idx_dim: usize,
+    idx_ratio: usize,
+) -> usize {
     let kv_bf16 = 2 * kv_heads * head_dim * 2; // K + V in BF16
     let idx_raw = idx_dim * 4; // F32 raw key
     let idx_pooled = (idx_dim * (4 + 2)) / idx_ratio; // F32 + BF16 pooled key per ratio tokens
@@ -31,7 +37,13 @@ pub const fn qwen4_kv_bytes_per_token(num_qsa_layers: usize, kv_heads: usize, he
 /// Exact per-token bytes for Qwen4-35B-A3B QSA layers com KV em int8 por grupo de 32
 /// (`LLMH_KV_DTYPE=int8`): K+V em `int8` (1 B/valor) + 1 expoente por grupo de 32.
 /// O indexer QSA permanece como no caminho BF16 (F32 raw + BF16 pooled).
-pub const fn qwen4_kv_int8_bytes_per_token(num_qsa_layers: usize, kv_heads: usize, head_dim: usize, idx_dim: usize, idx_ratio: usize) -> usize {
+pub const fn qwen4_kv_int8_bytes_per_token(
+    num_qsa_layers: usize,
+    kv_heads: usize,
+    head_dim: usize,
+    idx_dim: usize,
+    idx_ratio: usize,
+) -> usize {
     let kv_groups = head_dim / crate::kv_quant::KV_INT8_GROUP;
     let kv_i8 = 2 * kv_heads * head_dim + 2 * kv_heads * kv_groups; // K + V int8 + expoentes
     let idx_raw = idx_dim * 4; // F32 raw key
@@ -67,6 +79,94 @@ pub fn kv_budget_bytes_from_env() -> usize {
         .filter(|&v| v >= 128)
         .unwrap_or(DEFAULT_KV_BUDGET_MB);
     mb * 1024 * 1024
+}
+
+/// What stays free for macOS and other apps (`LLMH_BATCH_MEM_RESERVE_MB`).
+pub const DEFAULT_KV_RESERVE_MB: u64 = 12288;
+/// Share of the remaining memory the KV budget uses (`LLMH_BATCH_BUDGET_SAFETY`).
+pub const DEFAULT_KV_SAFETY: f64 = 0.80;
+
+/// The one KV budget in bytes, by the batch pool's rule applied to the whole of it:
+/// keep the reserve free, use `safety` of the rest and take the weights out. An
+/// explicit `LLMH_KV_GLOBAL_BUDGET_MB` replaces that, but never eats the reserve.
+pub fn global_kv_budget_bytes(
+    detected_bytes: u64,
+    weights_bytes: u64,
+    reserve_mb: Option<u64>,
+    safety: Option<f64>,
+    explicit_mb: Option<u64>,
+) -> usize {
+    const MIB: u64 = 1024 * 1024;
+    let reserve = reserve_mb.unwrap_or(DEFAULT_KV_RESERVE_MB);
+    let free = detected_bytes.saturating_sub(reserve.saturating_mul(MIB));
+    if let Some(mb) = explicit_mb {
+        return mb.saturating_mul(MIB).min(free) as usize;
+    }
+    let safety = safety.unwrap_or(DEFAULT_KV_SAFETY).clamp(0.5, 0.95);
+    ((free as f64 * safety) as u64).saturating_sub(weights_bytes) as usize
+}
+
+/// [`global_kv_budget_bytes`] with its three settings read from the environment.
+pub fn global_kv_budget_bytes_from_env(detected_bytes: u64, weights_bytes: u64) -> usize {
+    fn read<T: std::str::FromStr>(name: &str) -> Option<T> {
+        std::env::var(name).ok()?.trim().parse().ok()
+    }
+    global_kv_budget_bytes(
+        detected_bytes,
+        weights_bytes,
+        read("LLMH_BATCH_MEM_RESERVE_MB"),
+        read("LLMH_BATCH_BUDGET_SAFETY"),
+        read("LLMH_KV_GLOBAL_BUDGET_MB"),
+    )
+}
+
+/// Accounting for the one KV budget: the trunk KV is taken up front and the batch
+/// takes pages from what is left.
+#[derive(Debug)]
+pub struct KvBudget {
+    total_bytes: usize,
+    trunk_bytes: usize,
+    page_bytes: usize,
+    used_pages: usize,
+}
+
+impl KvBudget {
+    /// Fails when the trunk KV alone does not fit.
+    pub fn new(total_bytes: usize, trunk_bytes: usize, page_bytes: usize) -> Result<Self> {
+        ensure!(page_bytes > 0, "KvBudget: page_bytes must be > 0");
+        ensure!(
+            trunk_bytes <= total_bytes,
+            "KvBudget: trunk KV ({trunk_bytes} B) exceeds the budget ({total_bytes} B)"
+        );
+        Ok(Self {
+            total_bytes,
+            trunk_bytes,
+            page_bytes,
+            used_pages: 0,
+        })
+    }
+
+    pub fn free_pages(&self) -> usize {
+        (self.total_bytes - self.trunk_bytes) / self.page_bytes - self.used_pages
+    }
+
+    /// Takes `pages` when they all fit; takes nothing otherwise.
+    pub fn try_take(&mut self, pages: usize) -> bool {
+        let fits = pages <= self.free_pages();
+        if fits {
+            self.used_pages += pages;
+        }
+        fits
+    }
+
+    pub fn release(&mut self, pages: usize) {
+        self.used_pages = self.used_pages.saturating_sub(pages);
+    }
+
+    /// Trunk KV plus the pages taken.
+    pub fn used_bytes(&self) -> usize {
+        self.trunk_bytes + self.used_pages * self.page_bytes
+    }
 }
 
 /// Read `LLMH_PAGED_KV=1` feature flag.
@@ -119,12 +219,19 @@ impl PagedKvColdTier {
     }
 
     fn page_path(&self, layer_idx: usize, key_hash: u64) -> std::path::PathBuf {
-        self.root.join(format!("page_{layer_idx}_{key_hash:016x}.bin"))
+        self.root
+            .join(format!("page_{layer_idx}_{key_hash:016x}.bin"))
     }
 
     /// Pure-CPU primitive: write raw `[k_bytes, v_bytes]` atomically to the page file.
     /// Returns the total bytes written (`2 * page_bytes`). No Metal device involved.
-    pub fn spill_bytes(&self, layer_idx: usize, key_hash: u64, k_bytes: &[u8], v_bytes: &[u8]) -> Result<usize> {
+    pub fn spill_bytes(
+        &self,
+        layer_idx: usize,
+        key_hash: u64,
+        k_bytes: &[u8],
+        v_bytes: &[u8],
+    ) -> Result<usize> {
         ensure!(
             k_bytes.len() == v_bytes.len(),
             "paged_kv cold tier: K page ({} B) != V page ({} B)",
@@ -133,7 +240,10 @@ impl PagedKvColdTier {
         );
         let page_bytes = k_bytes.len();
         let path = self.page_path(layer_idx, key_hash);
-        let tmp = self.root.join(format!(".page_{layer_idx}_{key_hash:016x}.bin.tmp-{}", std::process::id()));
+        let tmp = self.root.join(format!(
+            ".page_{layer_idx}_{key_hash:016x}.bin.tmp-{}",
+            std::process::id()
+        ));
         let write = || -> Result<()> {
             use std::io::Write;
             let mut f = std::fs::File::create(&tmp)?;
@@ -173,12 +283,21 @@ impl PagedKvColdTier {
             bytes.len(),
             2 * expected_page_bytes
         );
-        Ok(Some((bytes[..expected_page_bytes].to_vec(), bytes[expected_page_bytes..].to_vec())))
+        Ok(Some((
+            bytes[..expected_page_bytes].to_vec(),
+            bytes[expected_page_bytes..].to_vec(),
+        )))
     }
 
     /// Spill the physical page `phys_page` of `layer` (raw BF16 bytes) to disk under
     /// `key_hash`. Returns the total bytes written (`2 * page_bytes`).
-    pub fn spill_page(&self, layer: &PagedKvLayer, layer_idx: usize, phys_page: PageId, key_hash: u64) -> Result<usize> {
+    pub fn spill_page(
+        &self,
+        layer: &PagedKvLayer,
+        layer_idx: usize,
+        phys_page: PageId,
+        key_hash: u64,
+    ) -> Result<usize> {
         let page_bytes = PAGE_TOKENS * layer.kv_heads * layer.head_dim * 2;
         let k_all = layer.k_pages.as_bytes();
         let v_all = layer.v_pages.as_bytes();
@@ -187,19 +306,31 @@ impl PagedKvColdTier {
             start + page_bytes <= k_all.len() && start + page_bytes <= v_all.len(),
             "paged_kv cold tier: physical page {phys_page} out of range (layer {layer_idx})"
         );
-        self.spill_bytes(layer_idx, key_hash, &k_all[start..start + page_bytes], &v_all[start..start + page_bytes])
+        self.spill_bytes(
+            layer_idx,
+            key_hash,
+            &k_all[start..start + page_bytes],
+            &v_all[start..start + page_bytes],
+        )
     }
 
     /// Restore the page stored under `key_hash` into physical page `dst_phys_page` of
     /// `layer`, byte-identical. Returns `Ok(false)` when the key is absent on disk.
-    pub fn restore_page(&self, layer: &mut PagedKvLayer, layer_idx: usize, dst_phys_page: PageId, key_hash: u64) -> Result<bool> {
+    pub fn restore_page(
+        &self,
+        layer: &mut PagedKvLayer,
+        layer_idx: usize,
+        dst_phys_page: PageId,
+        key_hash: u64,
+    ) -> Result<bool> {
         let page_bytes = PAGE_TOKENS * layer.kv_heads * layer.head_dim * 2;
         let Some((k, v)) = self.restore_bytes(layer_idx, key_hash, page_bytes)? else {
             return Ok(false);
         };
         let start = dst_phys_page as usize * page_bytes;
         ensure!(
-            start + page_bytes <= layer.k_pages.len_bytes() && start + page_bytes <= layer.v_pages.len_bytes(),
+            start + page_bytes <= layer.k_pages.len_bytes()
+                && start + page_bytes <= layer.v_pages.len_bytes(),
             "paged_kv cold tier: dst physical page {dst_phys_page} out of range (layer {layer_idx})"
         );
         layer.k_pages.as_bytes_mut()[start..start + page_bytes].copy_from_slice(&k);
@@ -262,7 +393,11 @@ impl PageAllocator {
     /// Allocate a fresh physical page with `refcount = 1`.
     pub fn alloc(&mut self) -> Result<PageId> {
         let Some(page) = self.free_list.pop_front() else {
-            anyhow::bail!("paged_kv: out of physical pages ({} / {} in use)", self.used_pages, self.max_pages);
+            anyhow::bail!(
+                "paged_kv: out of physical pages ({} / {} in use)",
+                self.used_pages,
+                self.max_pages
+            );
         };
         let slot = &mut self.refcounts[page as usize];
         debug_assert_eq!(*slot, 0);
@@ -274,7 +409,11 @@ impl PageAllocator {
     /// Increment reference count for zero-copy sharing across sequences.
     pub fn retain(&mut self, page: PageId) -> Result<()> {
         let idx = page as usize;
-        ensure!(idx < self.max_pages, "paged_kv: page {page} out of range {}", self.max_pages);
+        ensure!(
+            idx < self.max_pages,
+            "paged_kv: page {page} out of range {}",
+            self.max_pages
+        );
         let slot = &mut self.refcounts[idx];
         ensure!(*slot > 0, "paged_kv: cannot retain free page {page}");
         *slot = slot.checked_add(1).expect("page refcount overflow");
@@ -360,7 +499,10 @@ impl SequencePageTable {
         alloc: &mut PageAllocator,
         logical_page: usize,
     ) -> Result<Option<(PageId, PageId)>> {
-        ensure!(logical_page < self.pages.len(), "paged_kv: logical page {logical_page} out of range");
+        ensure!(
+            logical_page < self.pages.len(),
+            "paged_kv: logical page {logical_page} out of range"
+        );
         let old = self.pages[logical_page];
         if alloc.refcount(old) <= 1 {
             return Ok(None);
@@ -413,8 +555,16 @@ pub struct PagedKvLayer {
 }
 
 impl PagedKvLayer {
-    pub fn new(arena: &mut Arena, max_pages: usize, kv_heads: usize, head_dim: usize) -> Result<Self> {
-        ensure!(max_pages > 0 && kv_heads > 0 && head_dim % 2 == 0, "paged_kv: invalid geometry");
+    pub fn new(
+        arena: &mut Arena,
+        max_pages: usize,
+        kv_heads: usize,
+        head_dim: usize,
+    ) -> Result<Self> {
+        ensure!(
+            max_pages > 0 && kv_heads > 0 && head_dim % 2 == 0,
+            "paged_kv: invalid geometry"
+        );
         let words = max_pages * PAGE_TOKENS * kv_heads * (head_dim / 2);
         Ok(Self {
             max_pages,
@@ -432,7 +582,10 @@ impl PagedKvLayer {
     /// Upload a sequence's logical-to-physical page table into a reusable GPU `u32` buffer.
     pub fn upload_page_table(dst: &mut BufView, table: &SequencePageTable) -> Result<()> {
         let pages = table.pages();
-        ensure!(dst.elements() >= pages.len(), "paged_kv: page table buffer too small");
+        ensure!(
+            dst.elements() >= pages.len(),
+            "paged_kv: page table buffer too small"
+        );
         let bytes = dst.as_bytes_mut();
         for (i, &p) in pages.iter().enumerate() {
             bytes[i * 4..i * 4 + 4].copy_from_slice(&p.to_le_bytes());
@@ -507,7 +660,10 @@ impl PagedKvLayer {
         kv_len: usize,
         scale: f32,
     ) -> Result<()> {
-        ensure!(self.head_dim == QSA_HEAD_DIM, "paged_kv: sdpa_vector requires head_dim={QSA_HEAD_DIM}");
+        ensure!(
+            self.head_dim == QSA_HEAD_DIM,
+            "paged_kv: sdpa_vector requires head_dim={QSA_HEAD_DIM}"
+        );
         rec.dispatch(
             &PipelineKey::new(KERNEL_PAGED_SDPA_VECTOR),
             &[
@@ -577,8 +733,16 @@ pub struct PagedKvInt8Layer {
 }
 
 impl PagedKvInt8Layer {
-    pub fn new(arena: &mut Arena, max_pages: usize, kv_heads: usize, head_dim: usize) -> Result<Self> {
-        ensure!(max_pages > 0 && kv_heads > 0 && head_dim > 0, "paged_kv: invalid int8 geometry");
+    pub fn new(
+        arena: &mut Arena,
+        max_pages: usize,
+        kv_heads: usize,
+        head_dim: usize,
+    ) -> Result<Self> {
+        ensure!(
+            max_pages > 0 && kv_heads > 0 && head_dim > 0,
+            "paged_kv: invalid int8 geometry"
+        );
         ensure!(
             head_dim % crate::kv_quant::KV_INT8_GROUP == 0,
             "paged_kv: int8 head_dim={head_dim} deve ser múltiplo de {}",
@@ -658,7 +822,10 @@ impl PagedKvInt8Layer {
         kv_len: usize,
         scale: f32,
     ) -> Result<()> {
-        ensure!(self.head_dim == QSA_HEAD_DIM, "paged_kv: sdpa_vector requires head_dim={QSA_HEAD_DIM}");
+        ensure!(
+            self.head_dim == QSA_HEAD_DIM,
+            "paged_kv: sdpa_vector requires head_dim={QSA_HEAD_DIM}"
+        );
         rec.dispatch(
             &PipelineKey::new(KERNEL_PAGED_SDPA_VECTOR_I8),
             &[
@@ -768,14 +935,19 @@ mod tests {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let root = std::env::temp_dir().join(format!("llmh_paged_kv_cold_tier_test_{}_{nanos:x}", std::process::id()));
+        let root = std::env::temp_dir().join(format!(
+            "llmh_paged_kv_cold_tier_test_{}_{nanos:x}",
+            std::process::id()
+        ));
         let tier = PagedKvColdTier::new(&root).unwrap();
         assert_eq!(tier.root(), root.as_path());
 
         // Tiny page geometry mirroring kv_heads=2, head_dim=16: 64 tokens * 2 * 16 * 2 B = 4096 B.
         let page_bytes = PAGE_TOKENS * 2 * 16 * 2;
         let k: Vec<u8> = (0..page_bytes).map(|i| (i % 251) as u8).collect();
-        let v: Vec<u8> = (0..page_bytes).map(|i| (i.wrapping_mul(7) % 199) as u8).collect();
+        let v: Vec<u8> = (0..page_bytes)
+            .map(|i| (i.wrapping_mul(7) % 199) as u8)
+            .collect();
         let key = 0xdead_beef_cafe_f00du64;
 
         // Roundtrip is byte-exact, file layout is [k_page_bytes, v_page_bytes].
@@ -783,7 +955,10 @@ mod tests {
         assert_eq!(written, 2 * page_bytes);
         let path = root.join(format!("page_0_{key:016x}.bin"));
         assert!(path.exists());
-        assert_eq!(std::fs::read(&path).unwrap(), [k.as_slice(), v.as_slice()].concat());
+        assert_eq!(
+            std::fs::read(&path).unwrap(),
+            [k.as_slice(), v.as_slice()].concat()
+        );
         let (k2, v2) = tier.restore_bytes(0, key, page_bytes).unwrap().unwrap();
         assert_eq!(k2, k);
         assert_eq!(v2, v);
@@ -831,12 +1006,21 @@ mod tests {
 
         let elems = 2 * max_pages * PAGE_TOKENS * kv_heads * head_dim; // K + V
         assert_eq!(bf16.byte_size(), elems * 2);
-        assert_eq!(i8.byte_size(), elems + (elems / crate::kv_quant::KV_INT8_GROUP) * 2);
-        assert_eq!(i8.bytes_per_token(), 2 * kv_heads * head_dim + 2 * kv_heads * (head_dim / 32) * 2);
+        assert_eq!(
+            i8.byte_size(),
+            elems + (elems / crate::kv_quant::KV_INT8_GROUP) * 2
+        );
+        assert_eq!(
+            i8.bytes_per_token(),
+            2 * kv_heads * head_dim + 2 * kv_heads * (head_dim / 32) * 2
+        );
 
         let ratio = i8.byte_size() as f64 / bf16.byte_size() as f64;
         assert!(ratio < 0.55, "int8/bf16 = {ratio}");
-        assert!((ratio - (1.0 + 2.0 / 32.0) / 2.0).abs() < 1e-9, "ratio={ratio}");
+        assert!(
+            (ratio - (1.0 + 2.0 / 32.0) / 2.0).abs() < 1e-9,
+            "ratio={ratio}"
+        );
     }
 
     #[test]
@@ -897,21 +1081,29 @@ mod tests {
         {
             let mut rec = Recorder::new(&ctx, &pipelines);
             rec.begin_step().unwrap();
-            bf16.append(&mut rec, &k_in, &v_in, &pt_buf, 0, n_tokens).unwrap();
-            bf16.sdpa_vector(&mut rec, &q_in, &out_bf16, &pt_buf, heads, n_tokens, scale).unwrap();
+            bf16.append(&mut rec, &k_in, &v_in, &pt_buf, 0, n_tokens)
+                .unwrap();
+            bf16.sdpa_vector(&mut rec, &q_in, &out_bf16, &pt_buf, heads, n_tokens, scale)
+                .unwrap();
             rec.commit_and_wait().unwrap();
         }
         {
             let mut rec = Recorder::new(&ctx, &pipelines);
             rec.begin_step().unwrap();
-            i8.append(&mut rec, &k_in, &v_in, &pt_buf, 0, n_tokens).unwrap();
-            i8.sdpa_vector(&mut rec, &q_in, &out_i8, &pt_buf, heads, n_tokens, scale).unwrap();
+            i8.append(&mut rec, &k_in, &v_in, &pt_buf, 0, n_tokens)
+                .unwrap();
+            i8.sdpa_vector(&mut rec, &q_in, &out_i8, &pt_buf, heads, n_tokens, scale)
+                .unwrap();
             rec.commit_and_wait().unwrap();
         }
 
-        let (max_abs, rel_l2) = crate::kv_quant::max_abs_and_rel_l2(&out_bf16.as_f32(), &out_i8.as_f32());
+        let (max_abs, rel_l2) =
+            crate::kv_quant::max_abs_and_rel_l2(&out_bf16.as_f32(), &out_i8.as_f32());
         println!("gpu_paged_kv_i8_matches_bf16: max_abs={max_abs} rel_l2={rel_l2}");
-        assert!(rel_l2 < 0.03, "int8 KV sai longe do BF16: max_abs={max_abs} rel_l2={rel_l2}");
+        assert!(
+            rel_l2 < 0.03,
+            "int8 KV sai longe do BF16: max_abs={max_abs} rel_l2={rel_l2}"
+        );
     }
 
     #[test]
@@ -920,7 +1112,8 @@ mod tests {
         use crate::k_attn::{self, KvCacheGpu};
         let ctx = MetalContext::new().expect("metal context");
         let pipelines = compile_source_into(&ctx).expect("compile paged_kv.metal");
-        let attn_pipes = backend::PipelineCache::new(&ctx, &crate::kernel_source::combined()).expect("compile attn");
+        let attn_pipes = backend::PipelineCache::new(&ctx, &crate::kernel_source::combined())
+            .expect("compile attn");
 
         let heads = 16usize;
         let kv_heads = 2usize;
@@ -965,8 +1158,12 @@ mod tests {
         {
             let mut rec = Recorder::new(&ctx, &pipelines);
             rec.begin_step().unwrap();
-            paged.append(&mut rec, &k_in, &v_in, &pt_buf, 0, n_tokens).unwrap();
-            paged.sdpa_vector(&mut rec, &q_in, &out_paged, &pt_buf, heads, n_tokens, scale).unwrap();
+            paged
+                .append(&mut rec, &k_in, &v_in, &pt_buf, 0, n_tokens)
+                .unwrap();
+            paged
+                .sdpa_vector(&mut rec, &q_in, &out_paged, &pt_buf, heads, n_tokens, scale)
+                .unwrap();
             rec.commit_and_wait().unwrap();
         }
         // 2. Run contiguous append + sdpa_vector
@@ -1001,5 +1198,33 @@ mod tests {
             }
         }
         assert!(max_abs < 1e-4, "paged_kv mismatch: max_abs={max_abs}");
+    }
+
+    #[test]
+    fn kv_budget_counts_trunk_and_pages() {
+        let mut b = KvBudget::new(1000, 300, 100).unwrap();
+        assert_eq!((b.free_pages(), b.used_bytes()), (7, 300));
+        assert!(b.try_take(5));
+        assert!(!b.try_take(3), "more than what is left");
+        assert_eq!((b.free_pages(), b.used_bytes()), (2, 800));
+        b.release(5);
+        assert_eq!((b.free_pages(), b.used_bytes()), (7, 300));
+        assert!(KvBudget::new(1000, 1001, 100).is_err());
+    }
+
+    #[test]
+    fn kv_budget_default_keeps_12gib_and_80pct() {
+        const GIB: u64 = 1024 * 1024 * 1024;
+        let free = (64 - 12) * GIB;
+        let expected = (free as f64 * 0.80) as u64 - 20 * GIB;
+        let got = global_kv_budget_bytes(64 * GIB, 20 * GIB, None, None, None);
+        assert_eq!(got as u64, expected);
+        // Weights larger than the share leave nothing, and an override keeps the reserve.
+        assert_eq!(
+            global_kv_budget_bytes(32 * GIB, 30 * GIB, None, None, None),
+            0
+        );
+        let got = global_kv_budget_bytes(16 * GIB, 0, None, None, Some(1 << 20));
+        assert_eq!(got as u64, 4 * GIB);
     }
 }

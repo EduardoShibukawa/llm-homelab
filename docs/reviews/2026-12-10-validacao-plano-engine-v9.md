@@ -17,10 +17,10 @@ Esta é a revisão independente feita depois das correções da v8 (V8-1 a V8-13
 - **O bloco do ASR-001 confere com o plist e com o `launchctl`.** Comparei por script (`plistlib` contra o XML das L117–169):
   - `ProgramArguments` é igual nos três (37 strings; a v8 contou 31, o que foi erro de contagem dela e não muda nada).
   - `EnvironmentVariables` é igual (9 chaves). O `launchctl print` acrescenta só `OSLogRateLimit` e `XPC_SERVICE_NAME`.
-  - `WorkingDirectory` = `/Users/shibuka/Projetos/MTPLX` (L172 ✅).
+  - `WorkingDirectory` = `~/Projetos/MTPLX` (L172 ✅).
   - O serviço está assim: PID 84202, `state = running`, `KeepAlive = true`.
 - **O commit e o diff conferem.** HEAD = `3e6782b28173969eeedf4de7210e49edbb83d4b5`. O diff não commitado está em `openai.py` (+6/−3) e em `request_policy.py` (+1/−1). O comando registrado na L172 (`git -C … diff | shasum -a 256`) dá `9191a744…fcb64bf` ✅.
-- **O binário nativo confere.** O `lsof -p 84202` mostra carregado `/Users/shibuka/Projetos/MTPLX/native/build/cpython-313-darwin/_engine.cpython-313-darwin.so`, com sha256 `ce972b42…b1c1635` ✅, `VERSION` 0.6.4 e `/health › native_engine.module_version` = `0.6.4` ✅. Existem mais duas cópias:
+- **O binário nativo confere.** O `lsof -p 84202` mostra carregado `~/Projetos/MTPLX/native/build/cpython-313-darwin/_engine.cpython-313-darwin.so`, com sha256 `ce972b42…b1c1635` ✅, `VERSION` 0.6.4 e `/health › native_engine.module_version` = `0.6.4` ✅. Existem mais duas cópias:
   - `native/build-stage/.../_engine…so`, com o mesmo hash;
   - `venv-2.13.3/.../site-packages/mtplx/_engine…so`, com **outro** hash (`997f835d…`, de 2026-12-04). Esta é a que carregaria se o `PYTHONPATH` saísse do plist, e a regra da L182 já cobre isso.
 - **O venv confere.** `venv-2.13.3/bin/pip freeze | shasum -a 256` = `bdf481cb…c03d7` ✅ (`python -m pip freeze` dá o mesmo). As versões são `mlx==0.32.2`, `mlx-metal==0.32.2` e `mlx-lm==0.31.3` ✅, e o `/health › mlx_runtime.version` também diz 0.32.2. Observação: `pip freeze --all` dá outro hash (`b2f747c6…`), então o comando exato importa (V9-5).

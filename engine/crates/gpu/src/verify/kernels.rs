@@ -317,7 +317,11 @@ pub(crate) fn dispatch_qmv_wide(
     y: &BufView,
     rows: usize,
 ) -> Result<()> {
-    ensure!(mat.is_fast(), "verify qmv_wide requires fast matrix {}", mat.weight.name);
+    ensure!(
+        mat.is_fast(),
+        "verify qmv_wide requires fast matrix {}",
+        mat.weight.name
+    );
     // Split rows > 8 into proven 2..=8 slices (e.g. 9 -> 7+2, 12 -> 8+4, 16 -> 8+8).
     // Root cause (verified synthetically): Apple Metal miscompiles
     // `v14_qmv_wide_q4_impl<VECS, ROWS_PER_SG=1>` for `VECS >= 9`
@@ -1216,8 +1220,16 @@ mod tests {
                 &[k as u32, out as u32, gs as u32],
                 5,
                 DispatchShape {
-                    threadgroups: MTLSize { width: 1, height: out.div_ceil(2 * rps), depth: 1 },
-                    threads_per_threadgroup: MTLSize { width: 64, height: 1, depth: 1 },
+                    threadgroups: MTLSize {
+                        width: 1,
+                        height: out.div_ceil(2 * rps),
+                        depth: 1,
+                    },
+                    threads_per_threadgroup: MTLSize {
+                        width: 64,
+                        height: 1,
+                        depth: 1,
+                    },
                 },
             )?;
             rec.commit_and_wait()?;
@@ -1230,7 +1242,11 @@ mod tests {
             ("k_verify_qmv_wide_q4_m16", 4),
         ] {
             let got = run(name, rps)?;
-            let max_d = ref_y.iter().zip(got.iter()).map(|(u, v)| (u - v).abs()).fold(0.0f32, f32::max);
+            let max_d = ref_y
+                .iter()
+                .zip(got.iter())
+                .map(|(u, v)| (u - v).abs())
+                .fold(0.0f32, f32::max);
             assert_eq!(max_d, 0.0, "{name} diverged from m4_r1 by {max_d}");
         }
         Ok(())
@@ -1245,7 +1261,9 @@ mod tests {
     #[ignore]
     fn synthetic_gdn_rec_norm_gate_matches_separate() -> Result<()> {
         use crate::blk_gdn::{GDN_CHECKPOINT_LEN, GDN_RMS_EPS};
-        use model::gdn::{GDN_HEAD_DIM, GDN_KEY_DIM, GDN_REC_STATE_LEN, GDN_VALUE_DIM, GDN_VALUE_HEADS};
+        use model::gdn::{
+            GDN_HEAD_DIM, GDN_KEY_DIM, GDN_REC_STATE_LEN, GDN_VALUE_DIM, GDN_VALUE_HEADS,
+        };
 
         let ctx = match MetalContext::new() {
             Ok(ctx) => ctx,
@@ -1317,7 +1335,10 @@ mod tests {
         }
 
         let max_abs = |x: &[f32], y: &[f32]| -> f32 {
-            x.iter().zip(y).map(|(u, w)| (u - w).abs()).fold(0.0f32, f32::max)
+            x.iter()
+                .zip(y)
+                .map(|(u, w)| (u - w).abs())
+                .fold(0.0f32, f32::max)
         };
 
         for keep in [0u32, 1u32] {
@@ -1377,15 +1398,25 @@ mod tests {
                     (ckpt_b.buffer(), ckpt_b.offset()),
                     (gated_b.buffer(), gated_b.offset()),
                 ],
-                &[ROWS as u32, GDN_CHECKPOINT_LEN as u32, keep, GDN_RMS_EPS.to_bits()],
+                &[
+                    ROWS as u32,
+                    GDN_CHECKPOINT_LEN as u32,
+                    keep,
+                    GDN_RMS_EPS.to_bits(),
+                ],
                 10,
                 DispatchShape::linear(GDN_VALUE_HEADS, 512),
             )?;
             rec.commit_and_wait()?;
 
-            let dg = max_abs(&gated_a.as_f32()[..VALUE_ELEMS], &gated_b.as_f32()[..VALUE_ELEMS]);
-            let ds =
-                max_abs(&state_a.as_f32()[..GDN_REC_STATE_LEN], &state_b.as_f32()[..GDN_REC_STATE_LEN]);
+            let dg = max_abs(
+                &gated_a.as_f32()[..VALUE_ELEMS],
+                &gated_b.as_f32()[..VALUE_ELEMS],
+            );
+            let ds = max_abs(
+                &state_a.as_f32()[..GDN_REC_STATE_LEN],
+                &state_b.as_f32()[..GDN_REC_STATE_LEN],
+            );
             let ckpt_start = if keep == 0 { GDN_CHECKPOINT_LEN } else { 0 };
             let ckpt_end = ROWS * GDN_CHECKPOINT_LEN;
             let dc = max_abs(

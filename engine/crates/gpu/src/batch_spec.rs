@@ -257,7 +257,11 @@ pub fn trim_drafts_to_row_budget(
                 continue;
             }
             let score = accept_scores[i];
-            let score = if score.is_finite() { score } else { f64::INFINITY };
+            let score = if score.is_finite() {
+                score
+            } else {
+                f64::INFINITY
+            };
             let key = (score, draft.len(), i);
             match best {
                 None => best = Some(key),
@@ -303,7 +307,9 @@ impl BatchSpecState {
     pub fn new(num_slots: usize) -> Self {
         Self {
             histories: vec![Vec::new(); num_slots],
-            lookups: (0..num_slots).map(|_| SuffixAutomaton::new(BATCH_SPEC_MIN_MATCH)).collect(),
+            lookups: (0..num_slots)
+                .map(|_| SuffixAutomaton::new(BATCH_SPEC_MIN_MATCH))
+                .collect(),
             accept_emas: vec![0.0; num_slots],
             accept_drafted: vec![0; num_slots],
             stats: BatchSpecStats::default(),
@@ -570,7 +576,10 @@ mod tests {
         // Reset isolates a reused slot from all prior state.
         state.reset_slot(0, &[42]);
         assert_eq!(state.histories[0], vec![42]);
-        assert_eq!(state.propose_drafts(&[0], &[42], 4), vec![Vec::<u32>::new()]);
+        assert_eq!(
+            state.propose_drafts(&[0], &[42], 4),
+            vec![Vec::<u32>::new()]
+        );
     }
 
     #[test]
@@ -689,12 +698,7 @@ mod tests {
 
     #[test]
     fn trim_drafts_under_budget_untouched() {
-        let mut drafts = vec![
-            vec![1u32, 2],
-            vec![3u32],
-            Vec::<u32>::new(),
-            vec![4u32],
-        ];
+        let mut drafts = vec![vec![1u32, 2], vec![3u32], Vec::<u32>::new(), vec![4u32]];
         let scores = vec![0.9, 0.8, 0.7, 0.6];
         // total = 3 + 2 + 1 + 2 = 8 <= 16.
         let before = drafts.clone();
@@ -715,10 +719,7 @@ mod tests {
     fn trim_drafts_never_parks_or_trim_first_unwarmed_slots() {
         // f64::INFINITY is the "not warmed up" sentinel: it is never parked and
         // is trimmed only after every finite (warmed-up) slot.
-        let mut drafts = vec![
-            vec![1u32, 2, 3],
-            vec![4u32, 5, 6],
-        ];
+        let mut drafts = vec![vec![1u32, 2, 3], vec![4u32, 5, 6]];
         let scores = vec![f64::INFINITY, 0.9];
         trim_drafts_to_row_budget(&mut drafts, &scores, 4);
         // Finite slot 1 is trimmed to empty first; the unwarmed slot 0 is
