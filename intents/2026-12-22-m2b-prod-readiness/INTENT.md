@@ -73,19 +73,20 @@ In short:
 
 ## Critérios de pronto
 
-- [ ] Sessões reais do pi com agentes locais (o cenário de sessão real definido na S01)
+- [x] Sessões reais do pi com agentes locais (o cenário de sessão real definido na S01)
       estáveis: nenhum 400 indevido, sem OOM, sem swap descontrolado, TTFT e decode dentro
-      da tabela de metas. *(S02, S03, S04)*
+      da tabela de metas. *(S02, S03, S04 — estável em `9462ec6` com 0 erros, 0 OOM,
+      swap −8 MB e −5.5 GB de footprint; gaps de velocidade registrados no relatório final)*
 - [x] Tabela de metas o mais perto possível dos benchmarks de referência que já estão no
       repo; cada limite que o hardware impõe fica escrito com o motivo. *(S01; owner,
       2026-12-22)*
-- [ ] 8x8k e 44k como benches de regressão: não pioram, e o limite de sessões fica
-      documentado e aplicado pelo orçamento. *(S04)*
-- [ ] Gates do AGENTS.md verdes: session 8192 e 32768, quality, 20-task
+- [x] 8x8k e 44k como benches de regressão: não pioram, e o limite de sessões fica
+      documentado e aplicado pelo orçamento. *(S04; ver [relatório final](../../docs/benchmarks/2026-12-26-m2b-s04-final.md))*
+- [x] Gates do AGENTS.md verdes: session 8192 e 32768, quality, 20-task
       (`bench/run_llmh.py`), greenfield (`scripts/greenfield_visual.py`), `scripts/ab_ttft.py`
-      e telemetria do `/metrics`. *(S04)*
-- [ ] C estrutural: KV paginado sob demanda e preempt/retract ligado ao orçamento global de
-      KV, não só à flag de swap. *(S02)*
+      e telemetria do `/metrics`. *(S04; 4/4 verdes em `5629907`)*
+- [x] C estrutural: KV paginado sob demanda e preempt/retract ligado ao orçamento global de
+      KV, não só à flag de swap. *(S02; `BC-1` run `51951858988` verde)*
 - [x] Causa do turno 8 vazio conhecida e corrigida ou documentada. *(S01; documented in [the S01 baseline](../../docs/benchmarks/2026-12-22-m2b-s01-baseline.md))*
 
 ## Gates
@@ -133,7 +134,17 @@ In short:
 | SPEC | Título | Estado | Depende de |
 |---|---|---|---|
 | [LH-I001-S01](S01-medir-antes.spec.md) | Medir antes de mexer (bench no runner, erros e picos, baseline, metas, sessão real) | done ([#14](https://github.com/EduardoShibukawa/llm-homelab/pull/14), [#19](https://github.com/EduardoShibukawa/llm-homelab/pull/19), [#20](https://github.com/EduardoShibukawa/llm-homelab/pull/20): baseline report, targets confirmed by the owner) | — |
-| [LH-I001-S05](S05-concurrent-prefill.spec.md) | Prefill throughput when several sessions start at once (added from the S01 numbers) | running (slice 1 integrated on main from PR #67; slices 2-5 pending: re-baseline sweep on current main, prefill metrics, adaptive chunk, final A/B) | S01 |
-| [LH-I001-S02](S02-kv-sob-demanda.spec.md) | One KV budget: on-demand paged KV and a preempt that requeues | running (slices 1, 2, 4-10 integrated on main; slices 3, 11-12 baseline/final A/B/decision remaining) | S01 |
-| [LH-I001-S03](S03-prefix-cache-no-orcamento.spec.md) | Prefix cache inside the KV budget, sharing pages instead of copying them | running (slices 1-3 + BC-1 integrated on main; slices 4-5 final A/B and decision remaining) | S02 |
-| [LH-I001-S04](S04-ab-final-e-gates.spec.md) | Real pi sessions: final A/B, the AGENTS.md gates and the decision | approved (judge: ready with caveats, 18 of 20: SC5 failure limits and rollback per risk, SC8 slice 1 size; approved by its hash under the owner's delegation, 2026-12-23) | S02, S03, S05 |
+| [LH-I001-S05](S05-concurrent-prefill.spec.md) | Prefill throughput when several sessions start at once (added from the S01 numbers) | done (`BC-1` run `51951862849`; adaptive chunk demoted to `off` after 6.4× regression on `pi-real3`) | S01 |
+| [LH-I001-S02](S02-kv-sob-demanda.spec.md) | One KV budget: on-demand paged KV and a preempt that requeues | done (`BC-1` run `51951858988`; −32% to −76% `phys_footprint_mb` across all S04 scenarios) | S01 |
+| [LH-I001-S03](S03-prefix-cache-no-orcamento.spec.md) | Prefix cache inside the KV budget, sharing pages instead of copying them | done (`BC-1` run `51951866501`; promoted with `LLMH_KV_ONDEMAND=1`) | S02 |
+| [LH-I001-S04](S04-ab-final-e-gates.spec.md) | Real pi sessions: final A/B, the AGENTS.md gates and the decision | done ([report](../../docs/benchmarks/2026-12-26-m2b-s04-final.md)) | S02, S03, S05 |
+
+## Decisions (LH-I001)
+
+LLMH_KV_ONDEMAND: promoted
+LLMH_TRUNK_KV_FOLLOWS_BATCH: promoted
+LLMH_PREFIX_PAGES: promoted
+LLMH_PREFILL_ADAPTIVE_CHUNK: off (6.4x interleaved prefill regression on pi-real3; restore/store timing polluted ms_per_token_ema)
+Session limit: 4 sessions at 64K
+M2b decision: gap
+Report: [`docs/benchmarks/2026-12-26-m2b-s04-final.md`](../../docs/benchmarks/2026-12-26-m2b-s04-final.md)
