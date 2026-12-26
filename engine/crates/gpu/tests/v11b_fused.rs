@@ -923,6 +923,7 @@ fn v11b_fused_gate() -> Result<()> {
     let e3_det_ok = runs
         .iter()
         .all(|r| r.e3.mlx_bit_identical && r.e3.qdot_bit_identical);
+    let parity_only = std::env::var("LLMH_GATE_PARITY_ONLY").is_ok_and(|v| v == "1");
     let perf_ok = fused_tok_s >= 60.0 && fused_beff >= 185.0;
     let e4_ok = e4_floor_max <= 1.0;
 
@@ -953,6 +954,7 @@ fn v11b_fused_gate() -> Result<()> {
     let bench_doc = json!({
         "test": "v11b_fused",
         "pass": parity_ok && e3_det_ok && perf_ok && e4_ok,
+        "parity_only": parity_only,
         "power": guard.power,
         "valid": guard.valid,
         "gpu_mhz": guard.gpu_mhz,
@@ -1097,10 +1099,18 @@ fn v11b_fused_gate() -> Result<()> {
     ensure!(parity_ok, "V11b parity or determinism failed");
     ensure!(e3_det_ok, "V11b E3 determinism failed");
     ensure!(e4_ok, "V11b E4 ratio {e4_floor_max:.3} > 1.0");
-    ensure!(
-        perf_ok,
-        "V11b perf below target: decode={fused_tok_s:.2} tok/s (<60) or B_eff={fused_beff:.2} GB/s (<185)"
-    );
+    if parity_only {
+        if !perf_ok {
+            println!(
+                "[LLMH_GATE_PARITY_ONLY=1] skipping absolute throughput floor (decode={fused_tok_s:.2} tok/s, B_eff={fused_beff:.2} GB/s); parity/det/E4 enforced"
+            );
+        }
+    } else {
+        ensure!(
+            perf_ok,
+            "V11b perf below target: decode={fused_tok_s:.2} tok/s (<60) or B_eff={fused_beff:.2} GB/s (<185)"
+        );
+    }
     Ok(())
 }
 

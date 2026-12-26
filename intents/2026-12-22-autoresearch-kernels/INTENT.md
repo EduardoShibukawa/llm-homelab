@@ -65,15 +65,15 @@ with the ledger, under the same parity and ratchet rules as any kernel change.
 
 ## Done when
 
-- [ ] **Noise floor known:** A/A runs of the chosen decode scenario give, per metric, the
+- [x] **Noise floor known:** A/A runs of the chosen decode scenario give, per metric, the
       spread of the paired ratio, and from it `min_gain` and `reps` for the contract; the
       thermal or clock reading that works without `sudo` is named, or "none". (S01 —
-      measured in [2026-12-26 report](../../docs/benchmarks/2026-12-26-autoresearch-calibration.md);
-      awaiting second cool-machine green run or owner AC-3 waiver)
-- [ ] **Iteration time known:** measured time of one iteration (release rebuild after a
+      closed `done` 2026-12-26 with owner AC-3 throughput-only waiver;
+      [2026-12-26 report](../../docs/benchmarks/2026-12-26-autoresearch-calibration.md))
+- [x] **Iteration time known:** measured time of one iteration (release rebuild after a
       `.metal` edit, the mapped pack gates, the paired bench) sets `iteration_budget_s`. (S01 —
-      measured in [2026-12-26 report](../../docs/benchmarks/2026-12-26-autoresearch-calibration.md);
-      awaiting second cool-machine green run or owner AC-3 waiver)
+      closed `done` 2026-12-26 with owner AC-3 throughput-only waiver;
+      [2026-12-26 report](../../docs/benchmarks/2026-12-26-autoresearch-calibration.md))
 - [ ] **Runner job:** an `autoresearch (Mac GPU)` workflow builds the best and the candidate
       binaries, runs the target's mandatory pack gates with `--ignored` under the lock, runs
       the paired bench of the two binaries, applies AH-I011's decision rule, and stops at its
@@ -153,6 +153,6 @@ the same message.
 
 | SPEC | Title | State | Depends on |
 |---|---|---|---|
-| [LH-I003-S01](S01-calibrate.spec.md) | A/A noise floor, clock and thermal reading per rep, iteration time, target list with mandatory gates | running (4 runs in [autoresearch-calibration](../../docs/benchmarks/2026-12-26-autoresearch-calibration.md); Run 1 8/8 green, 32/32 gate executions parity-clean; Run 2a/2b/2c tripped `v15_spec` absolute tok/s floor with `1.53x–1.62x` ratio; awaiting owner AC-3 waiver) | — |
-| [LH-I003-S02](S02-autoresearch-loop.spec.md) | `autoresearch (Mac GPU)` workflow: two-binary paired bench, parity-only gates, decision rule, 4-candidate replay check | draft (ready for judge & owner approval) | S01, AH-I011-S01 |
+| [LH-I003-S01](S01-calibrate.spec.md) | A/A noise floor, clock and thermal reading per rep, iteration time, target list with mandatory gates | done (2026-12-26; owner AC-3 throughput-only waiver; 4 runs in [autoresearch-calibration](../../docs/benchmarks/2026-12-26-autoresearch-calibration.md)) | — |
+| [LH-I003-S02](S02-autoresearch-loop.spec.md) | `autoresearch (Mac GPU)` workflow: two-binary paired bench, parity-only gates, decision rule, 4-candidate replay check | running (owner approved 2026-12-26) | S01, AH-I011-S01 |
 | LH-I003-S03 | First run with the local model as proposer, confirmation run, draft PR | sketch | S02, AH-I011-S02, AH-I011-S04 (sandbox without network or credential reads, required before any model-written code runs), AH-I008 entry gate, Q1 |

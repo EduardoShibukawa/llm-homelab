@@ -3,7 +3,7 @@
 Date: 2026-12-26  
 Engine code: `6769254` (`67692540d776aca562a15cdade9beb2337ddfe27`; Run 2c ran on `3c9368a`, which changed docs/intents only)  
 Workflow: `.github/workflows/autoresearch-calibrate.yml` (`ctx=1k`, `ab_runs=9`, `ref=main`)  
-Status: **Partial AC-3 — Run 1 passed 8/8 `PACK_GATES`; across all 4 runs (32/32 gate executions), 100% of parity, determinism, chi-square, thinking-budget, and acceptance checks passed, while `v15_spec`'s absolute `>= 96 tok/s` floor tripped on Runs 2a/2b/2c under laptop GPU clock settling (keeping `1.53x–1.62x` spec/AR ratio).** `LH-I003-S01` remains `running` pending owner waiver of AC-3's throughput-only failure.
+Status: **`LH-I003-S01` closed `done` (2026-12-26; owner waiver of AC-3's throughput-only failure).** Run 1 passed 8/8 `PACK_GATES`; across all 4 runs (32/32 gate executions), 100% of parity, determinism, chi-square, thinking-budget, and acceptance checks passed, while `v15_spec`'s absolute `>= 96 tok/s` floor tripped on Runs 2a/2b/2c under laptop GPU clock settling (keeping `1.53x–1.62x` spec/AR ratio). `LH-I003-S02` approved by owner (`"vamos"`) and in progress with opt-in `LLMH_GATE_PARITY_ONLY=1`.
 
 ## Runs
 

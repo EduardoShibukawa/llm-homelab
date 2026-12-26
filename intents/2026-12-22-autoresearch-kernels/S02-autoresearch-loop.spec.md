@@ -4,14 +4,18 @@ id: LH-I003-S02
 intent: LH-I003
 milestone: K1
 title: "Autoresearch Mac runner workflow: two-binary paired bench, parity-only gates, keep-or-revert, deterministic 4-candidate replay"
-state: draft
+state: running
 exec: antigravity
 priority: 4
 depends_on: [LH-I003-S01, AH-I011-S01]
 needs_mac: true
 draft: S02-autoresearch-loop.draft.md
 source: null
-approval: null
+approval:
+  by: owner
+  at: 2026-12-26T20:46:27Z
+  spec_hash: 62c6d18fd80ea6005b9698b4b8fb1806db6179a50d27300ebf728afdb713d7dd
+  quote: "vamos"
 judge: null
 owner_only: true   # its jobs run on the owner's Mac GPU runner
 pr: null

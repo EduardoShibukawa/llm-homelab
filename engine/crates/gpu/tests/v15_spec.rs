@@ -1871,6 +1871,7 @@ fn v15_spec_gate() -> Result<()> {
     // Emenda E9 §2: 4-prompt mean >= 0.95 x MTPLX mean (off & thinking).
     let crit_d_pass = off_vs_mtplx_ratio >= ACCEPT_MTPLX_RATIO_MIN
         && low_vs_mtplx_ratio >= ACCEPT_MTPLX_RATIO_MIN;
+    let parity_only = std::env::var("LLMH_GATE_PARITY_ONLY").is_ok_and(|v| v == "1");
     let crit_e_pass = decode_tok_s_off >= DECODE_OFF_TOK_S_MIN;
     let all_pass = crit_a_pass && crit_b_pass && crit_c_pass && crit_d_pass && crit_e_pass;
 
@@ -2115,10 +2116,19 @@ fn v15_spec_gate() -> Result<()> {
         crit_d_pass,
         "Criterion (d) 4-prompt acceptance failed (E9): off={mean_acc_off:.4}/MTPLX {mtplx_mean_off:.4} ({off_vs_mtplx_ratio:.3}x), low={mean_acc_low:.4}/MTPLX {mtplx_mean_low:.4} ({low_vs_mtplx_ratio:.3}x), min ratio {ACCEPT_MTPLX_RATIO_MIN}"
     );
-    ensure!(
-        crit_e_pass,
-        "Criterion (e) decode speed failed: {decode_tok_s_off:.2} tok/s (< {DECODE_OFF_TOK_S_MIN})"
-    );
+    if parity_only {
+        if !crit_e_pass {
+            println!(
+                "[LLMH_GATE_PARITY_ONLY=1] skipping Criterion (e) absolute tok/s floor (spec={decode_tok_s_off:.2} tok/s, ratio={:.2}x); Criteria (a)-(d) enforced",
+                decode_tok_s_off / ar_off_tok_s.max(1e-9)
+            );
+        }
+    } else {
+        ensure!(
+            crit_e_pass,
+            "Criterion (e) decode speed failed: {decode_tok_s_off:.2} tok/s (< {DECODE_OFF_TOK_S_MIN})"
+        );
+    }
     Ok(())
 }
 

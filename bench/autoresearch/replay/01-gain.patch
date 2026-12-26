@@ -1,0 +1,71 @@
+diff --git b/engine/crates/gpu/kernels/k_elem.metal a/engine/crates/gpu/kernels/k_elem.metal
+index 09dd60e..e6d5cfe 100644
+--- b/engine/crates/gpu/kernels/k_elem.metal
++++ a/engine/crates/gpu/kernels/k_elem.metal
+@@ -176,18 +176,15 @@ kernel void k_rms_norm_row(
+     // 1. 4 quadrados contíguos por lane, FMA contraído (ordem fixa).
+     const uint start = (sgid * 32u + lane) * 4u;
+     float acc = 0.0f;
+-    for (uint active_t = 0u; active_t < n_threads; ++active_t) {
+-        if (tid == active_t && start < group) {
+-            #pragma unroll
+-            for (uint i = 0u; i < 4u; ++i) {
+-                const uint index = start + i;
+-                if (index < group) {
+-                    const float value = x[base + index];
+-                    acc = fma(value, value, acc);
+-                }
++    if (start < group) {
++        #pragma unroll
++        for (uint i = 0u; i < 4u; ++i) {
++            const uint index = start + i;
++            if (index < group) {
++                const float value = x[base + index];
++                acc = fma(value, value, acc);
+             }
+         }
+-        threadgroup_barrier(mem_flags::mem_device);
+     }
+ 
+     // 2. butterfly do simdgroup (todas as lanes: é redução coletiva).
+@@ -215,17 +212,14 @@ kernel void k_rms_norm_row(
+     const float normalized = total / (float)group;
+     const float inverse = 1.0f / sqrt(normalized + eps);
+ 
+-    for (uint i = 0u; i < group; ++i) {
+-        if (tid == 0u) {
+-            const float value = x[base + i];
+-            const float scaled = round_bf16_f32(value * inverse);
+-            if (has_weight != 0u) {
+-                y[base + i] = round_bf16_f32(scaled * bf16_element(weight, group_in_row * group + i));
+-            } else {
+-                y[base + i] = scaled;
+-            }
++    for (uint i = tid; i < group; i += n_threads) {
++        const float value = x[base + i];
++        const float scaled = round_bf16_f32(value * inverse);
++        if (has_weight != 0u) {
++            y[base + i] = round_bf16_f32(scaled * bf16_element(weight, group_in_row * group + i));
++        } else {
++            y[base + i] = scaled;
+         }
+-        threadgroup_barrier(mem_flags::mem_device);
+     }
+ }
+ 
+@@ -308,12 +302,7 @@ kernel void k_tile_embed(
+     const uint row = gid / streams;
+     const uint source = row * width;
+     const uint target = (row * streams + stream) * width;
+-    for (uint active_t = 0u; active_t < tpg; ++active_t) {
+-        if (tid == active_t) {
+-            for (uint col = tid; col < width; col += tpg) {
+-                y[target + col] = x[source + col];
+-            }
+-        }
+-        threadgroup_barrier(mem_flags::mem_device);
++    for (uint col = tid; col < width; col += tpg) {
++        y[target + col] = x[source + col];
+     }
+ }
+\ No newline at end of file
