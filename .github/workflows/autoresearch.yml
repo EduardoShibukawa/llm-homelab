@@ -148,7 +148,7 @@ jobs:
           open(dst, "w", encoding="utf-8").write(text)
           PY
             if [ "$AR_MODE" = "local_proposer" ]; then
-              cp bench/autoresearch/proposer_start.sh bench/autoresearch/proposer_stop.sh "$AR_CONTRACT_DIR/"
+              cp bench/autoresearch/proposer_start.sh bench/autoresearch/proposer_stop.sh bench/autoresearch/proposer_proxy.py "$AR_CONTRACT_DIR/"
             fi
             CONTRACT="$OUT_CONTRACT"
           fi

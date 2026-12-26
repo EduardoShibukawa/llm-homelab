@@ -38,6 +38,7 @@ env_passthrough:
   - LLMH_MIN_GPU_MHZ
   - AR_PROPOSER_BIN
   - LLMH_PROPOSER_PORT
+  - LLMH_PROPOSER_THINKING_BUDGET
 proposer:
   kind: openai_compatible
   base_url: http://127.0.0.1:18099/v1
