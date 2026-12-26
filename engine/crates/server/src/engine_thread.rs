@@ -378,6 +378,13 @@ impl EngineSlot {
         }
     }
 
+    pub(crate) fn batch_release_slot(&mut self, slot: usize) {
+        match self {
+            Self::Plain(e) => e.batch_release_slot(slot),
+            Self::Spec(e) => e.spec_batch_release_slot(slot),
+        }
+    }
+
     pub(crate) fn batch_spec_stats_summary(&mut self) -> Option<String> {
         match self {
             Self::Plain(e) => e.batch_spec_stats_summary(),

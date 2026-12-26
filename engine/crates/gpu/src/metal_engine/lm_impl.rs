@@ -415,6 +415,12 @@ impl LmEngine for MetalEngine {
         self.batch_rt.as_ref().map(|(_, pool)| pool.cap_tokens)
     }
 
+    fn batch_release_slot(&mut self, slot: usize) {
+        if let Some((_, pool)) = self.batch_rt.as_mut() {
+            pool.paged_release_slot(slot);
+        }
+    }
+
     fn batch_pool_num_slots(&self) -> Option<usize> {
         self.batch_rt.as_ref().map(|(_, pool)| pool.num_slots)
     }

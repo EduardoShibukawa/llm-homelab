@@ -169,9 +169,23 @@ impl KvBudget {
     }
 }
 
-/// Read `LLMH_PAGED_KV=1` feature flag.
+/// Pure parser for the `LLMH_KV_ONDEMAND` toggle: accepts `1`, `true`, `on`
+/// (case-insensitive, whitespace-trimmed); everything else is off.
+pub fn parse_kv_ondemand(raw: Option<&str>) -> bool {
+    parse_paged_kv_read(raw)
+}
+
+/// Read `LLMH_KV_ONDEMAND=1` feature flag (default off). When enabled, the
+/// batch pool skips allocating the contiguous `slots x cap` KV buffers and
+/// serves attention directly from on-demand 64-token physical pages.
+pub fn kv_ondemand_enabled() -> bool {
+    parse_kv_ondemand(std::env::var("LLMH_KV_ONDEMAND").ok().as_deref())
+}
+
+/// Read `LLMH_PAGED_KV=1` feature flag (implied by `LLMH_KV_ONDEMAND=1`).
 pub fn paged_kv_enabled() -> bool {
-    std::env::var("LLMH_PAGED_KV").is_ok_and(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+    kv_ondemand_enabled()
+        || std::env::var("LLMH_PAGED_KV").is_ok_and(|v| v == "1" || v.eq_ignore_ascii_case("true"))
 }
 
 /// Pure parser for the `LLMH_PAGED_KV_READ` toggle: accepts `1`, `true`, `on`
@@ -183,9 +197,10 @@ pub fn parse_paged_kv_read(raw: Option<&str>) -> bool {
     )
 }
 
-/// Read `LLMH_PAGED_KV_READ=1` feature flag (default off).
+/// Read `LLMH_PAGED_KV_READ=1` feature flag (default off; implied by `LLMH_KV_ONDEMAND=1`).
 pub fn paged_kv_read_enabled() -> bool {
-    parse_paged_kv_read(std::env::var("LLMH_PAGED_KV_READ").ok().as_deref())
+    kv_ondemand_enabled()
+        || parse_paged_kv_read(std::env::var("LLMH_PAGED_KV_READ").ok().as_deref())
 }
 
 /// Read `LLMH_PAGED_KV_COLD_DIR`: opt-in directory for the file-backed cold tier.

@@ -48,9 +48,12 @@ pub struct BatchSlotPool {
 
 pub(crate) struct PagedKvPoolState {
     pub allocator: crate::paged_kv::PageAllocator,
-    pub tables: Vec<Vec<crate::paged_kv::SequencePageTable>>, // [slot][qsa_layer]
-    pub page_table_bufs: Vec<Vec<BufView>>,                   // [slot][qsa_layer], u32 page ids
-    pub layers: Vec<crate::paged_kv::PagedKvLayer>,           // [qsa_layer]
+    pub pages_per: usize,
+    pub max_pages: usize,
+    pub tables: Vec<crate::paged_kv::SequencePageTable>, // [slot], shared across QSA layers
+    pub flat_page_table: BufView,                        // [num_slots * pages_per], u32 page ids
+    pub page_table_bufs: Vec<BufView>,                   // [slot] sub-views into flat_page_table
+    pub layers: Vec<crate::paged_kv::PagedKvLayer>,      // [qsa_layer]
     /// int8 paged-KV storage per qsa_layer (audit #5), populated when
     /// `LLMH_KV_DTYPE=int8`; empty for the default bf16 path, in which case
     /// `layers` is populated instead.
@@ -148,47 +151,48 @@ fn i8_as_bytes(data: &[i8]) -> Vec<u8> {
 
 impl PagedKvPoolState {
     pub fn sync_slot_len(&mut self, slot: usize, tokens: usize) -> Result<()> {
-        for (qidx, tbl) in self.tables[slot].iter_mut().enumerate() {
-            let need = tokens
-                .div_ceil(crate::paged_kv::PAGE_TOKENS)
-                .saturating_sub(tbl.num_pages());
-            if self.allocator.free_pages() < need {
-                anyhow::bail!(
-                    "paged_kv: insufficient free pages (need={} free={} slot={} layer={} tokens={})",
-                    need,
-                    self.allocator.free_pages(),
-                    slot,
-                    qidx,
-                    tokens
-                );
-            }
-            tbl.ensure_tokens(&mut self.allocator, tokens)?;
-            crate::paged_kv::PagedKvLayer::upload_page_table(
-                &mut self.page_table_bufs[slot][qidx],
-                tbl,
-            )?;
+        let tbl = &mut self.tables[slot];
+        let need = tokens
+            .div_ceil(crate::paged_kv::PAGE_TOKENS)
+            .saturating_sub(tbl.num_pages());
+        if self.allocator.free_pages() < need {
+            anyhow::bail!(
+                "paged_kv: insufficient free pages (need={} free={} slot={} tokens={})",
+                need,
+                self.allocator.free_pages(),
+                slot,
+                tokens
+            );
         }
-        Ok(())
+        tbl.ensure_tokens(&mut self.allocator, tokens)?;
+        crate::paged_kv::PagedKvLayer::upload_page_table(&mut self.page_table_bufs[slot], tbl)
     }
 
     pub fn release_slot(&mut self, slot: usize) {
-        for tbl in &mut self.tables[slot] {
-            tbl.release_all(&mut self.allocator);
-        }
+        self.tables[slot].release_all(&mut self.allocator);
     }
 
-    /// Roll one slot's logical length back to `tokens`: truncates every qsa
-    /// layer's page table (freeing pages past the prefix) and re-uploads the
-    /// page-table buffers so the GPU view never carries a stale length.
+    /// Roll one slot's logical length back to `tokens`: truncates the slot's
+    /// page table (freeing pages past the prefix) and re-uploads the
+    /// page-table buffer so the GPU view never carries a stale length.
     pub fn truncate_slot(&mut self, slot: usize, tokens: usize) -> Result<()> {
-        for (qidx, tbl) in self.tables[slot].iter_mut().enumerate() {
-            tbl.truncate(&mut self.allocator, tokens);
-            crate::paged_kv::PagedKvLayer::upload_page_table(
-                &mut self.page_table_bufs[slot][qidx],
-                tbl,
-            )?;
+        let tbl = &mut self.tables[slot];
+        tbl.truncate(&mut self.allocator, tokens);
+        crate::paged_kv::PagedKvLayer::upload_page_table(&mut self.page_table_bufs[slot], tbl)
+    }
+
+    pub fn reserved_bytes(&self) -> usize {
+        let layers_b: usize = self.layers.iter().map(|l| l.byte_size()).sum();
+        let i8_b: usize = self.int8_layers.iter().map(|l| l.byte_size()).sum();
+        layers_b + i8_b
+    }
+
+    pub fn used_bytes(&self) -> usize {
+        if self.max_pages == 0 {
+            return 0;
         }
-        Ok(())
+        let used = self.allocator.used_pages();
+        (self.reserved_bytes() as u128 * used as u128 / self.max_pages as u128) as usize
     }
 }
 
@@ -363,28 +367,31 @@ impl BatchSlotPool {
             }
         }
         let has_ple = ple_layer_id.is_some();
+        let kv_ondemand = crate::paged_kv::kv_ondemand_enabled();
         let paged_kv_enabled = crate::paged_kv::paged_kv_enabled();
         let kv_dtype_int8 = crate::config::kv_dtype() == crate::config::KvDtype::Int8;
-        let estimated = Self::estimate_memory_bytes(
-            num_slots,
-            cap_tokens,
-            gdn_layers.len(),
-            qsa_layers.len(),
-            has_ple,
-            paged_kv_enabled,
-            kv_dtype_int8,
-        )?;
         let budget = Self::budget_bytes_from_env();
-        ensure!(
-            estimated <= budget,
-            "BatchSlotPool: estimated memory {:.1}MB exceeds LLMH_BATCH_POOL_BUDGET_MB budget {:.1}MB (slots={num_slots} cap={cap_tokens} gdn={} qsa={} paged={} int8={})",
-            estimated as f64 / (1024.0 * 1024.0),
-            budget as f64 / (1024.0 * 1024.0),
-            gdn_layers.len(),
-            qsa_layers.len(),
-            paged_kv_enabled,
-            kv_dtype_int8,
-        );
+        if !kv_ondemand {
+            let estimated = Self::estimate_memory_bytes(
+                num_slots,
+                cap_tokens,
+                gdn_layers.len(),
+                qsa_layers.len(),
+                has_ple,
+                paged_kv_enabled,
+                kv_dtype_int8,
+            )?;
+            ensure!(
+                estimated <= budget,
+                "BatchSlotPool: estimated memory {:.1}MB exceeds LLMH_BATCH_POOL_BUDGET_MB budget {:.1}MB (slots={num_slots} cap={cap_tokens} gdn={} qsa={} paged={} int8={})",
+                estimated as f64 / (1024.0 * 1024.0),
+                budget as f64 / (1024.0 * 1024.0),
+                gdn_layers.len(),
+                qsa_layers.len(),
+                paged_kv_enabled,
+                kv_dtype_int8,
+            );
+        }
 
         let mut arena = Arena::new(&ctx.device);
         let mut gdn_index = BTreeMap::new();
@@ -408,12 +415,14 @@ impl BatchSlotPool {
         }
         for (idx, &layer) in qsa_layers.iter().enumerate() {
             qsa_index.insert(layer, idx);
-            let k = arena.alloc_f32(num_slots * kv_per_slot_w)?;
-            let v = arena.alloc_f32(num_slots * kv_per_slot_w)?;
-            mem += align_arena_bytes(num_slots * kv_per_slot_w * 4);
-            mem += align_arena_bytes(num_slots * kv_per_slot_w * 4);
-            qsa_kcache.push(k);
-            qsa_vcache.push(v);
+            if !kv_ondemand {
+                let k = arena.alloc_f32(num_slots * kv_per_slot_w)?;
+                let v = arena.alloc_f32(num_slots * kv_per_slot_w)?;
+                mem += align_arena_bytes(num_slots * kv_per_slot_w * 4);
+                mem += align_arena_bytes(num_slots * kv_per_slot_w * 4);
+                qsa_kcache.push(k);
+                qsa_vcache.push(v);
+            }
         }
 
         let ple_layer = if let Some(lid) = ple_layer_id {
@@ -424,62 +433,66 @@ impl BatchSlotPool {
             None
         };
 
-        let paged_kv = if crate::paged_kv::paged_kv_enabled() {
+        let paged_kv = if paged_kv_enabled {
             let pages_per = cap_tokens.div_ceil(crate::paged_kv::PAGE_TOKENS);
-            // C: global page budget (cap by budget, not full num_slots*cap reservation).
-            let full_pages = num_slots * qsa_layers.len() * pages_per;
-            let budget_pages = {
-                let budget = Self::budget_bytes_from_env();
-                // rough per-page bytes: K+V bf16 for all qsa layers accounted via estimate ratio
-                let per_page_bytes = (qsa_layers.len().max(1))
-                    * 2
-                    * crate::paged_kv::PAGE_TOKENS
-                    * QSA_KV_HEADS
-                    * QSA_HEAD_DIM
-                    * 2;
-                (budget / per_page_bytes.max(1)).max(pages_per)
-            };
-            let total_pages = full_pages.min(budget_pages);
-            let allocator = crate::paged_kv::PageAllocator::new(total_pages.max(1));
-            let tables = (0..num_slots)
-                .map(|_| {
-                    (0..qsa_layers.len())
-                        .map(|_| crate::paged_kv::SequencePageTable::new())
-                        .collect()
-                })
-                .collect();
-            let mut page_table_bufs = Vec::with_capacity(num_slots);
-            for _ in 0..num_slots {
-                let mut bufs = Vec::with_capacity(qsa_layers.len());
-                for _ in 0..qsa_layers.len() {
-                    bufs.push(arena.alloc_f32(pages_per.max(1))?);
-                }
-                page_table_bufs.push(bufs);
-            }
+            // One physical page index covers all QSA layers of a slot simultaneously,
+            // so `full_pages = num_slots * pages_per` (not multiplied by qsa_layers).
+            let full_pages = num_slots * pages_per;
             let use_int8 = crate::config::kv_dtype() == crate::config::KvDtype::Int8;
+            let bytes_per_val = if use_int8 { 1usize } else { 2usize };
+            let per_page_all_layers = qsa_layers.len().max(1)
+                * 2
+                * crate::paged_kv::PAGE_TOKENS
+                * QSA_KV_HEADS
+                * QSA_HEAD_DIM
+                * bytes_per_val;
+            let budget_pages = (budget / per_page_all_layers.max(1)).max(pages_per);
+            let total_pages = full_pages.min(budget_pages).max(1);
+            let allocator = crate::paged_kv::PageAllocator::new(total_pages);
+            let tables = (0..num_slots)
+                .map(|_| crate::paged_kv::SequencePageTable::new())
+                .collect();
+            let flat_page_table = arena.alloc_f32((num_slots * pages_per).max(1))?;
+            mem += align_arena_bytes((num_slots * pages_per).max(1) * 4);
+            let mut page_table_bufs = Vec::with_capacity(num_slots);
+            for slot in 0..num_slots {
+                let mut sub = flat_page_table.clone();
+                sub.rebind(
+                    flat_page_table.offset() + slot * pages_per * 4,
+                    pages_per.max(1),
+                    4,
+                );
+                page_table_bufs.push(sub);
+            }
             let mut layers = Vec::new();
             let mut int8_layers = Vec::new();
             if use_int8 {
                 for _ in 0..qsa_layers.len() {
-                    int8_layers.push(crate::paged_kv::PagedKvInt8Layer::new(
+                    let l = crate::paged_kv::PagedKvInt8Layer::new(
                         &mut arena,
-                        total_pages.max(1),
+                        total_pages,
                         QSA_KV_HEADS,
                         QSA_HEAD_DIM,
-                    )?);
+                    )?;
+                    mem += align_arena_bytes(l.byte_size());
+                    int8_layers.push(l);
                 }
             } else {
                 for _ in 0..qsa_layers.len() {
-                    layers.push(crate::paged_kv::PagedKvLayer::new(
+                    let l = crate::paged_kv::PagedKvLayer::new(
                         &mut arena,
-                        total_pages.max(1),
+                        total_pages,
                         QSA_KV_HEADS,
                         QSA_HEAD_DIM,
-                    )?);
+                    )?;
+                    mem += align_arena_bytes(l.k_pages.len_bytes());
+                    mem += align_arena_bytes(l.v_pages.len_bytes());
+                    layers.push(l);
                 }
             }
             eprintln!(
-                "batch_slot_pool: paged_kv scaffold enabled slots={} qsa_layers={} pages_per={} total_pages={} dtype={}",
+                "batch_slot_pool: paged_kv enabled ondemand={} slots={} qsa_layers={} pages_per={} total_pages={} dtype={}",
+                kv_ondemand,
                 num_slots,
                 qsa_layers.len(),
                 pages_per,
@@ -488,7 +501,10 @@ impl BatchSlotPool {
             );
             Some(PagedKvPoolState {
                 allocator,
+                pages_per,
+                max_pages: total_pages,
                 tables,
+                flat_page_table,
                 page_table_bufs,
                 layers,
                 int8_layers,
@@ -503,28 +519,39 @@ impl BatchSlotPool {
             .map(|p| !p.int8_layers.is_empty())
             .unwrap_or(false);
         // Split-K partials are per ROW (not per slot): packed/spec steps run up
-        // to MAX_BATCH_DECODE_ROWS rows, so sizing by num_slots would let rows
-        // >= num_slots write past the buffer.
-        let (qsa_split_o, qsa_split_ml) =
-            match batch_slots::splitk_partial_elems(MAX_BATCH_DECODE_ROWS, QSA_HEADS, cap_tokens) {
-                Some((o_elems, ml_elems)) => {
-                    let o = arena.alloc_f32(o_elems)?;
-                    let ml = arena.alloc_f32(ml_elems)?;
-                    mem += align_arena_bytes(o_elems * 4);
-                    mem += align_arena_bytes(ml_elems * 4);
-                    (Some(o), Some(ml))
-                }
-                None => (None, None),
-            };
-        let memory_bytes = Self::estimate_memory_bytes(
-            num_slots,
-            cap_tokens,
-            gdn_layers.len(),
-            qsa_layers.len(),
-            ple_layer.is_some(),
-            paged_kv_active,
-            paged_kv_int8,
-        )?;
+        // to MAX_BATCH_DECODE_ROWS rows. On-demand paged attention also uses
+        // split-K at cap <= 2048, so allocate partials unconditionally there.
+        let splitk_sizes = if kv_ondemand {
+            let max_chunks = cap_tokens.div_ceil(batch_slots::QSA_SPLIT_CHUNK);
+            let o_elems = MAX_BATCH_DECODE_ROWS * QSA_HEADS * max_chunks * QSA_HEAD_DIM;
+            let ml_elems = MAX_BATCH_DECODE_ROWS * QSA_HEADS * max_chunks * 2;
+            Some((o_elems, ml_elems))
+        } else {
+            batch_slots::splitk_partial_elems(MAX_BATCH_DECODE_ROWS, QSA_HEADS, cap_tokens)
+        };
+        let (qsa_split_o, qsa_split_ml) = match splitk_sizes {
+            Some((o_elems, ml_elems)) => {
+                let o = arena.alloc_f32(o_elems)?;
+                let ml = arena.alloc_f32(ml_elems)?;
+                mem += align_arena_bytes(o_elems * 4);
+                mem += align_arena_bytes(ml_elems * 4);
+                (Some(o), Some(ml))
+            }
+            None => (None, None),
+        };
+        let memory_bytes = if kv_ondemand {
+            mem
+        } else {
+            Self::estimate_memory_bytes(
+                num_slots,
+                cap_tokens,
+                gdn_layers.len(),
+                qsa_layers.len(),
+                ple_layer.is_some(),
+                paged_kv_active,
+                paged_kv_int8,
+            )?
+        };
         // Non-paged manual tally must match the estimator exactly (same model).
         if !paged_kv_active {
             debug_assert_eq!(mem, memory_bytes);
@@ -570,6 +597,25 @@ impl BatchSlotPool {
 
     pub fn memory_bytes(&self) -> usize {
         self.memory_bytes
+    }
+
+    pub fn kv_ondemand(&self) -> bool {
+        self.qsa_kcache.is_empty()
+    }
+
+    pub fn paged_memory_stats(&self) -> (usize, usize) {
+        match self.paged_kv.as_ref() {
+            Some(p) => (p.reserved_bytes(), p.used_bytes()),
+            None => (0, 0),
+        }
+    }
+
+    pub fn contiguous_kv_bytes(&self) -> usize {
+        self.qsa_kcache
+            .iter()
+            .chain(self.qsa_vcache.iter())
+            .map(|v| v.len_bytes())
+            .sum()
     }
 
     pub fn position(&self, slot: usize) -> u32 {
@@ -823,26 +869,28 @@ impl BatchSlotPool {
                 r_dst.copy_from_slice(rec);
             }
         }
-        let kv_per_slot_bytes = self.cap_tokens * QSA_KV_HEADS * QSA_HEAD_DIM * 2;
-        for (layer, kv_bytes) in &snap.qsa_kv {
-            if let Some(&idx) = self.qsa_index.get(layer) {
-                let len = snap
-                    .qsa_lens
-                    .iter()
-                    .find(|(l, _)| l == layer)
-                    .map(|(_, l)| *l)
-                    .unwrap_or(0);
-                let half = len * QSA_KV_HEADS * QSA_HEAD_DIM * 2;
-                ensure!(
-                    kv_bytes.len() == half * 2,
-                    "import_snapshot: kv byte length mismatch"
-                );
-                let base = slot * kv_per_slot_bytes;
-                if half > 0 {
-                    self.qsa_kcache[idx].as_bytes_mut()[base..base + half]
-                        .copy_from_slice(&kv_bytes[..half]);
-                    self.qsa_vcache[idx].as_bytes_mut()[base..base + half]
-                        .copy_from_slice(&kv_bytes[half..]);
+        if !self.qsa_kcache.is_empty() {
+            let kv_per_slot_bytes = self.cap_tokens * QSA_KV_HEADS * QSA_HEAD_DIM * 2;
+            for (layer, kv_bytes) in &snap.qsa_kv {
+                if let Some(&idx) = self.qsa_index.get(layer) {
+                    let len = snap
+                        .qsa_lens
+                        .iter()
+                        .find(|(l, _)| l == layer)
+                        .map(|(_, l)| *l)
+                        .unwrap_or(0);
+                    let half = len * QSA_KV_HEADS * QSA_HEAD_DIM * 2;
+                    ensure!(
+                        kv_bytes.len() == half * 2,
+                        "import_snapshot: kv byte length mismatch"
+                    );
+                    let base = slot * kv_per_slot_bytes;
+                    if half > 0 {
+                        self.qsa_kcache[idx].as_bytes_mut()[base..base + half]
+                            .copy_from_slice(&kv_bytes[..half]);
+                        self.qsa_vcache[idx].as_bytes_mut()[base..base + half]
+                            .copy_from_slice(&kv_bytes[half..]);
+                    }
                 }
             }
         }
@@ -884,7 +932,7 @@ impl BatchSlotPool {
                         snap.prompt_len
                     );
                     let half = len * row_bytes;
-                    let tbl = &paged.tables[slot][idx];
+                    let tbl = &paged.tables[slot];
                     let n_pages = len.div_ceil(page_tokens);
                     for lp in 0..n_pages {
                         let Some(phys) = tbl.physical_page(lp) else {
@@ -968,16 +1016,48 @@ impl BatchSlotPool {
             gdn.push((layer, conv, rec));
         }
         let kv_per_slot_bytes = self.cap_tokens * QSA_KV_HEADS * QSA_HEAD_DIM * 2;
-        let half = len * QSA_KV_HEADS * QSA_HEAD_DIM * 2;
+        let row_bytes = QSA_KV_HEADS * QSA_HEAD_DIM * 2;
+        let half = len * row_bytes;
         let mut qsa_lens = Vec::with_capacity(self.qsa_layers.len());
         let mut qsa_kv = Vec::with_capacity(self.qsa_layers.len());
         for (idx, &layer) in self.qsa_layers.iter().enumerate() {
             qsa_lens.push((layer, len));
-            let base = slot * kv_per_slot_bytes;
             let mut bytes = vec![0u8; half * 2];
             if half > 0 {
-                bytes[..half].copy_from_slice(&self.qsa_kcache[idx].as_bytes()[base..base + half]);
-                bytes[half..].copy_from_slice(&self.qsa_vcache[idx].as_bytes()[base..base + half]);
+                if !self.qsa_kcache.is_empty() {
+                    let base = slot * kv_per_slot_bytes;
+                    bytes[..half]
+                        .copy_from_slice(&self.qsa_kcache[idx].as_bytes()[base..base + half]);
+                    bytes[half..]
+                        .copy_from_slice(&self.qsa_vcache[idx].as_bytes()[base..base + half]);
+                } else if let Some(paged) = self.paged_kv.as_ref() {
+                    ensure!(
+                        paged.int8_layers.is_empty(),
+                        "export_snapshot: on-demand int8 page export is not yet supported"
+                    );
+                    let tbl = &paged.tables[slot];
+                    let page_tokens = crate::paged_kv::PAGE_TOKENS;
+                    let n_pages = len.div_ceil(page_tokens);
+                    let layer_buf = &paged.layers[idx];
+                    for lp in 0..n_pages {
+                        let Some(phys) = tbl.physical_page(lp) else {
+                            anyhow::bail!(
+                                "export_snapshot: missing physical page {lp} for slot {slot} layer {layer}"
+                            );
+                        };
+                        let tok_start = lp * page_tokens;
+                        let tok_count = (tok_start + page_tokens).min(len) - tok_start;
+                        let copy_bytes = tok_count * row_bytes;
+                        let src_base = phys as usize * page_tokens * row_bytes;
+                        let dst_base = tok_start * row_bytes;
+                        bytes[dst_base..dst_base + copy_bytes].copy_from_slice(
+                            &layer_buf.k_pages.as_bytes()[src_base..src_base + copy_bytes],
+                        );
+                        bytes[half + dst_base..half + dst_base + copy_bytes].copy_from_slice(
+                            &layer_buf.v_pages.as_bytes()[src_base..src_base + copy_bytes],
+                        );
+                    }
+                }
             }
             qsa_kv.push((layer, bytes));
         }

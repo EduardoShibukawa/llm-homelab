@@ -139,6 +139,7 @@ pub struct AdmissionSnapshot {
     pub max_tokens_clamped: u64,
     pub reject_budget_too_small: u64,
     pub preempted_total: u64,
+    pub preempt_requeued_total: u64,
 }
 
 /// Batch cap resolution (requested vs effective) exposed for observability.
@@ -247,6 +248,7 @@ struct RuntimeState {
     max_tokens_clamped: u64,
     reject_budget_too_small: u64,
     preempted_total: u64,
+    preempt_requeued_total: u64,
     cap_requested: u64,
     cap_effective: u64,
     cap_clamped: bool,
@@ -378,6 +380,10 @@ impl RuntimeMetrics {
     pub fn record_preempted(&self) {
         let mut st = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         st.preempted_total += 1;
+    }
+    pub fn record_preempt_requeued(&self) {
+        let mut st = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        st.preempt_requeued_total += 1;
     }
     pub fn record_cap_config(&self, requested: usize, effective: usize, clamped: bool) {
         let mut st = self.inner.lock().unwrap_or_else(|e| e.into_inner());
@@ -589,6 +595,7 @@ impl RuntimeMetrics {
                 max_tokens_clamped: st.max_tokens_clamped,
                 reject_budget_too_small: st.reject_budget_too_small,
                 preempted_total: st.preempted_total,
+                preempt_requeued_total: st.preempt_requeued_total,
             },
             cap: CapSnapshot {
                 cap_requested: st.cap_requested,

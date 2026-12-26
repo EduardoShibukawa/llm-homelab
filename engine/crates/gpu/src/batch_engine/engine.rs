@@ -1740,45 +1740,50 @@ impl BatchEngine {
                     QSA_HEADS,
                     RMS_NORM_EPS,
                 )?;
-                batch_slots::kv_append(
-                    rec,
-                    &qsa_kpost_v,
-                    &qsa_v_v,
-                    &pool.qsa_kcache[qidx],
-                    &pool.qsa_vcache[qidx],
-                    &slots_v,
-                    &pos_v,
-                    QSA_KV_HEADS,
-                    pool.cap_tokens,
-                    rows,
-                )?;
-                // Paged-KV dual-write: mirror this step's K/V into the physical
-                // paged pool per (slot, qsa_layer). The contiguous caches above
-                // remain the source of truth; sdpa_vector below still reads them.
+                if !pool.qsa_kcache.is_empty() {
+                    batch_slots::kv_append(
+                        rec,
+                        &qsa_kpost_v,
+                        &qsa_v_v,
+                        &pool.qsa_kcache[qidx],
+                        &pool.qsa_vcache[qidx],
+                        &slots_v,
+                        &pos_v,
+                        QSA_KV_HEADS,
+                        pool.cap_tokens,
+                        rows,
+                    )?;
+                }
+                // Paged-KV write: single batched dispatch per QSA layer for BF16,
+                // per-row fallback for int8.
                 if let Some(paged) = pool.paged_kv.as_ref() {
-                    let kv_elems = QSA_KV_HEADS * QSA_HEAD_DIM;
-                    for (row, &s) in slot_ids_exp.iter().enumerate() {
-                        let slot = s as usize;
-                        let pos = positions_exp[row] as usize;
-                        let mut k_row = qsa_kpost_v.clone();
-                        k_row.rebind(qsa_kpost_v.offset() + row * kv_elems * 4, kv_elems, 4);
-                        let mut v_row = qsa_v_v.clone();
-                        v_row.rebind(qsa_v_v.offset() + row * kv_elems * 4, kv_elems, 4);
-                        if !paged.int8_layers.is_empty() {
+                    if paged.int8_layers.is_empty() {
+                        paged.layers[qidx].append_batched(
+                            rec,
+                            &crate::paged_kv::BatchedAppendArgs {
+                                k_in: &qsa_kpost_v,
+                                v_in: &qsa_v_v,
+                                page_tables: &paged.flat_page_table,
+                                slot_ids: &slots_v,
+                                positions: &pos_v,
+                                rows,
+                                pages_per: paged.pages_per,
+                            },
+                        )?;
+                    } else {
+                        let kv_elems = QSA_KV_HEADS * QSA_HEAD_DIM;
+                        for (row, &s) in slot_ids_exp.iter().enumerate() {
+                            let slot = s as usize;
+                            let pos = positions_exp[row] as usize;
+                            let mut k_row = qsa_kpost_v.clone();
+                            k_row.rebind(qsa_kpost_v.offset() + row * kv_elems * 4, kv_elems, 4);
+                            let mut v_row = qsa_v_v.clone();
+                            v_row.rebind(qsa_v_v.offset() + row * kv_elems * 4, kv_elems, 4);
                             paged.int8_layers[qidx].append(
                                 rec,
                                 &k_row,
                                 &v_row,
-                                &paged.page_table_bufs[slot][qidx],
-                                pos,
-                                1,
-                            )?;
-                        } else {
-                            paged.layers[qidx].append(
-                                rec,
-                                &k_row,
-                                &v_row,
-                                &paged.page_table_bufs[slot][qidx],
+                                &paged.page_table_bufs[slot],
                                 pos,
                                 1,
                             )?;
@@ -1786,40 +1791,72 @@ impl BatchEngine {
                     }
                 }
                 rec.memory_barrier()?;
-                // Attention read path: paged (`LLMH_PAGED_KV_READ=1`, requires
-                // `LLMH_PAGED_KV=1` so the pool exists) or the default
-                // contiguous-cache read. Both read the dual-written K/V.
-                if crate::paged_kv::paged_kv_read_enabled()
+                // Attention read path: paged (`LLMH_KV_ONDEMAND=1` or
+                // `LLMH_PAGED_KV_READ=1`) or the default contiguous read.
+                if (pool.qsa_kcache.is_empty() || crate::paged_kv::paged_kv_read_enabled())
                     && let Some(paged) = pool.paged_kv.as_ref()
                 {
-                    let q_elems = QSA_HEADS * QSA_HEAD_DIM;
-                    for (row, &s) in slot_ids_exp.iter().enumerate() {
-                        let slot = s as usize;
-                        let kv_len = positions_exp[row] as usize + 1;
-                        let mut q_row = qsa_qpost_v.clone();
-                        q_row.rebind(qsa_qpost_v.offset() + row * q_elems * 4, q_elems, 4);
-                        let mut att_row = qsa_att_v.clone();
-                        att_row.rebind(qsa_att_v.offset() + row * q_elems * 4, q_elems, 4);
-                        if !paged.int8_layers.is_empty() {
-                            paged.int8_layers[qidx].sdpa_vector(
-                                rec,
-                                &q_row,
-                                &att_row,
-                                &paged.page_table_bufs[slot][qidx],
-                                QSA_HEADS,
-                                kv_len,
-                                qsa_scale,
-                            )?;
-                        } else {
-                            paged.layers[qidx].sdpa_vector(
-                                rec,
-                                &q_row,
-                                &att_row,
-                                &paged.page_table_bufs[slot][qidx],
-                                QSA_HEADS,
-                                kv_len,
-                                qsa_scale,
-                            )?;
+                    if paged.int8_layers.is_empty()
+                        && let (Some(split_o), Some(split_ml)) =
+                            (pool.qsa_split_o.as_ref(), pool.qsa_split_ml.as_ref())
+                    {
+                        let max_visible = positions_exp
+                            .iter()
+                            .map(|&p| p as usize + 1)
+                            .max()
+                            .unwrap_or(1);
+                        batch_slots::sdpa_vector_paged_splitk(
+                            rec,
+                            &batch_slots::PagedSplitKArgs {
+                                q: &qsa_qpost_v,
+                                k_pages: &paged.layers[qidx].k_pages,
+                                v_pages: &paged.layers[qidx].v_pages,
+                                out: &qsa_att_v,
+                                part_o: split_o,
+                                part_ml: split_ml,
+                                slot_ids_u32: &slots_v,
+                                positions_u32: &pos_v,
+                                page_tables_u32: &paged.flat_page_table,
+                                heads: QSA_HEADS,
+                                kv_heads: QSA_KV_HEADS,
+                                pages_per: paged.pages_per,
+                                page_tokens: crate::paged_kv::PAGE_TOKENS,
+                                cap_tokens: pool.cap_tokens,
+                                max_visible,
+                                scale: qsa_scale,
+                                rows,
+                            },
+                        )?;
+                    } else {
+                        let q_elems = QSA_HEADS * QSA_HEAD_DIM;
+                        for (row, &s) in slot_ids_exp.iter().enumerate() {
+                            let slot = s as usize;
+                            let kv_len = positions_exp[row] as usize + 1;
+                            let mut q_row = qsa_qpost_v.clone();
+                            q_row.rebind(qsa_qpost_v.offset() + row * q_elems * 4, q_elems, 4);
+                            let mut att_row = qsa_att_v.clone();
+                            att_row.rebind(qsa_att_v.offset() + row * q_elems * 4, q_elems, 4);
+                            if !paged.int8_layers.is_empty() {
+                                paged.int8_layers[qidx].sdpa_vector(
+                                    rec,
+                                    &q_row,
+                                    &att_row,
+                                    &paged.page_table_bufs[slot],
+                                    QSA_HEADS,
+                                    kv_len,
+                                    qsa_scale,
+                                )?;
+                            } else {
+                                paged.layers[qidx].sdpa_vector(
+                                    rec,
+                                    &q_row,
+                                    &att_row,
+                                    &paged.page_table_bufs[slot],
+                                    QSA_HEADS,
+                                    kv_len,
+                                    qsa_scale,
+                                )?;
+                            }
                         }
                     }
                 } else if let (Some(split_o), Some(split_ml)) =

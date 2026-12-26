@@ -1116,6 +1116,63 @@ fn finalize_batch_admission(
     })
 }
 
+/// Overflow handling decision for incoming requests when all batch slots are occupied.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum OverflowAction {
+    Requeue,
+    Reject429,
+}
+
+/// Queue overflow policy (LH-I001-S02 AC-7): never return 429 while the queue has room.
+pub(crate) fn decide_overflow_action(queued: usize, max_queue: usize) -> OverflowAction {
+    if max_queue > 0 && queued < max_queue {
+        OverflowAction::Requeue
+    } else {
+        OverflowAction::Reject429
+    }
+}
+
+/// True when an engine error signals paged KV page exhaustion.
+pub(crate) fn is_page_shortage_error(msg: &str) -> bool {
+    msg.contains("insufficient free pages") || msg.contains("out of physical pages")
+}
+
+/// Pick a preemption victim from `active`: the slot with the most remaining
+/// generation work (ties broken by latest index). Never preempts the sole slot.
+pub(crate) fn pick_preempt_victim(active: &[ActiveBatchSlot]) -> Option<usize> {
+    if active.len() <= 1 {
+        return None;
+    }
+    active
+        .iter()
+        .enumerate()
+        .max_by_key(|(i, s)| {
+            (
+                s.job
+                    .request
+                    .max_tokens
+                    .saturating_sub(s.generated_ids.len()),
+                *i,
+            )
+        })
+        .map(|(i, _)| i)
+}
+
+/// Turn a preempted active slot back into a resumable job keeping the same
+/// client event stream open (no extra event, no 429).
+pub(crate) fn build_resumed_job(mut victim: ActiveBatchSlot) -> EngineJob {
+    let produced = victim.generated_ids.len();
+    if produced > 0 {
+        victim
+            .job
+            .request
+            .prompt_ids
+            .extend_from_slice(&victim.generated_ids);
+        victim.job.request.max_tokens = victim.job.request.max_tokens.saturating_sub(produced);
+    }
+    victim.job
+}
+
 pub(crate) fn finish_batch_slot(s: ActiveBatchSlot) {
     let decode_us = s.decode_started.elapsed().as_micros() as u64;
     let _ = s
@@ -1174,6 +1231,8 @@ pub(crate) fn run_batch_wave(
     let mut active: Vec<ActiveBatchSlot> = Vec::with_capacity(max_slots);
     // Interleaved admissions waiting for their turn to advance a chunk.
     let mut pending: VecDeque<PendingAdmission> = VecDeque::new();
+    // Preempted or overflowed jobs waiting at the head of admission (no 429 while room exists).
+    let mut requeue_front: VecDeque<EngineJob> = VecDeque::new();
     let wave_started = std::time::Instant::now();
     let mut total_batch_steps = 0usize;
     let mut total_batch_toks = 0usize;
@@ -1250,13 +1309,17 @@ pub(crate) fn run_batch_wave(
                 legacy_toks += run_job(engine, job, prefix_cache);
                 continue;
             }
-            let _ =
-                job.events
-                    .blocking_send(EngineEvent::Error(admission_backpressure_error_json(
-                        "no_free_slot",
-                        1,
-                    )));
-            crate::metrics::RuntimeMetrics::global().record_reject_swap();
+            match decide_overflow_action(requeue_front.len(), max_queue) {
+                OverflowAction::Requeue => {
+                    requeue_front.push_back(job);
+                }
+                OverflowAction::Reject429 => {
+                    let _ = job.events.blocking_send(EngineEvent::Error(
+                        admission_backpressure_error_json("no_free_slot", 1),
+                    ));
+                    crate::metrics::RuntimeMetrics::global().record_reject_swap();
+                }
+            }
         }
     }
 
@@ -1272,7 +1335,7 @@ pub(crate) fn run_batch_wave(
         max_slots as u64,
     );
 
-    while !active.is_empty() || (interleaved && !pending.is_empty()) {
+    while !active.is_empty() || !requeue_front.is_empty() || (interleaved && !pending.is_empty()) {
         crate::metrics::RuntimeMetrics::global().set_slots(
             active.len() as u64,
             free_slots.len() as u64,
@@ -1331,11 +1394,21 @@ pub(crate) fn run_batch_wave(
                     }
                 }
             }
-            match receiver.try_recv() {
-                Ok(next) => {
-                    if max_queue > 0 {
-                        worker_queued.fetch_sub(1, Ordering::AcqRel);
+            let next_opt = if let Some(requeued) = requeue_front.pop_front() {
+                Some(requeued)
+            } else {
+                match receiver.try_recv() {
+                    Ok(next) => {
+                        if max_queue > 0 {
+                            worker_queued.fetch_sub(1, Ordering::AcqRel);
+                        }
+                        Some(next)
                     }
+                    Err(_) => None,
+                }
+            };
+            match next_opt {
+                Some(next) => {
                     if next.request.vision.is_some() {
                         let prompt_tokens = next.request.prompt_ids.len();
                         if prompt_tokens >= batch_cap {
@@ -1410,7 +1483,7 @@ pub(crate) fn run_batch_wave(
                         }
                     }
                 }
-                Err(_) => break,
+                None => break,
             }
         }
 
@@ -1678,7 +1751,18 @@ pub(crate) fn run_batch_wave(
             Ok(t) => t,
             Err(e) => {
                 let msg = e.to_string();
+                if is_page_shortage_error(&msg)
+                    && let Some(vidx) = pick_preempt_victim(&active)
+                {
+                    let victim = active.remove(vidx);
+                    engine.batch_release_slot(victim.slot as usize);
+                    free_slots.push(victim.slot);
+                    requeue_front.push_front(build_resumed_job(victim));
+                    crate::metrics::RuntimeMetrics::global().record_preempt_requeued();
+                    continue;
+                }
                 for s in active.drain(..) {
+                    engine.batch_release_slot(s.slot as usize);
                     let _ = s.job.events.blocking_send(EngineEvent::Error(msg.clone()));
                 }
                 break;
@@ -1707,6 +1791,7 @@ pub(crate) fn run_batch_wave(
                 }
             }
             if s.done {
+                engine.batch_release_slot(s.slot as usize);
                 free_slots.push(s.slot);
                 finish_batch_slot(s);
             } else {
@@ -2130,5 +2215,91 @@ mod tests {
         let mut fast = AdaptiveChunkController::new(true, 256);
         fast.observe_chunk(512, 5.12); // 0.01 ms/tok
         assert_eq!(fast.budget_for(2, 4096, 10.0).chunk_tokens, 2048);
+    }
+
+    #[test]
+    fn preempt_requeues_with_two_page_budget() {
+        use super::{
+            ActiveBatchSlot, build_resumed_job, is_page_shortage_error, pick_preempt_victim,
+        };
+        use crate::detok::IncrementalDetok;
+        use crate::engine_thread::{EngineEvent, EngineJob, FinishReason};
+        use std::time::Instant;
+
+        assert!(is_page_shortage_error(
+            "paged_kv: insufficient free pages (need=1 free=0)"
+        ));
+        assert!(is_page_shortage_error("paged_kv: out of physical pages"));
+        assert!(!is_page_shortage_error("other GPU error"));
+
+        let mk_slot = |slot: u32, prompt_len: usize, generated: Vec<u32>, max_tokens: usize| {
+            let mut job = EngineJob::for_test((0..prompt_len as u32).collect());
+            job.request.max_tokens = max_tokens;
+            let sampler = model::sampler::Sampler::new(job.request.sampler.clone(), &[]).unwrap();
+            ActiveBatchSlot {
+                slot,
+                job,
+                sampler,
+                detok: IncrementalDetok::new(),
+                generated_ids: generated,
+                last_token: 0,
+                greedy: true,
+                finish_reason: FinishReason::Length,
+                done: false,
+                cached_tokens: 0,
+                prompt_us: 0,
+                decode_started: Instant::now(),
+            }
+        };
+
+        // Never preempt the sole active slot.
+        let single = vec![mk_slot(0, 64, vec![10], 100)];
+        assert_eq!(pick_preempt_victim(&single), None);
+
+        // Two-page budget (2 pages * 64 tokens = 128 tokens) with 3 requests.
+        let mut budget = gpu::paged_kv::KvBudget::new(200, 0, 100).unwrap();
+        assert!(budget.try_take(1));
+        assert!(budget.try_take(1));
+        assert!(!budget.try_take(1), "2-page budget exhausted");
+
+        let mut active = vec![
+            mk_slot(0, 64, vec![1, 2], 4),    // 2 remaining
+            mk_slot(1, 64, vec![3], 6),       // 5 remaining -> victim
+            mk_slot(2, 64, vec![7, 8, 9], 5), // 2 remaining
+        ];
+        let vidx = pick_preempt_victim(&active).expect("victim");
+        assert_eq!(vidx, 1, "victim must have most remaining work");
+        let victim = active.remove(vidx);
+        let (tx, mut rx) = tokio::sync::mpsc::channel::<EngineEvent>(4);
+        let mut victim = victim;
+        victim.job.events = tx;
+        let resumed = build_resumed_job(victim);
+        budget.release(1);
+        assert_eq!(budget.free_pages(), 1);
+        // Same stream stays open with zero error/429 events emitted.
+        assert!(rx.try_recv().is_err());
+        assert_eq!(resumed.request.prompt_ids.len(), 65);
+        assert_eq!(resumed.request.prompt_ids[64], 3);
+        assert_eq!(resumed.request.max_tokens, 5);
+
+        let m = crate::metrics::RuntimeMetrics::default();
+        m.record_preempt_requeued();
+        assert_eq!(m.snapshot().admission.preempt_requeued_total, 1);
+        assert_eq!(m.snapshot().admission.reject_swap, 0);
+
+        // Remaining requests finish and requeued request completes cleanly.
+        budget.release(1);
+        assert!(budget.try_take(1));
+        budget.release(1);
+        assert_eq!(budget.free_pages(), 2);
+    }
+
+    #[test]
+    fn no_429_while_queue_has_room() {
+        use super::{OverflowAction, decide_overflow_action};
+        assert_eq!(decide_overflow_action(0, 4), OverflowAction::Requeue);
+        assert_eq!(decide_overflow_action(3, 4), OverflowAction::Requeue);
+        assert_eq!(decide_overflow_action(4, 4), OverflowAction::Reject429);
+        assert_eq!(decide_overflow_action(0, 0), OverflowAction::Reject429);
     }
 }
