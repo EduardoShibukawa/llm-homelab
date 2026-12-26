@@ -31,6 +31,8 @@ restore_artifacts() {
     docs/tasks/TASK-003-artifacts/compare_V9.json \
     docs/tasks/TASK-003-artifacts/compare_V11b.json \
     docs/tasks/TASK-003-artifacts/bench_V11b.json \
+    docs/tasks/TASK-003-artifacts/compare_V13b.json \
+    docs/tasks/TASK-003-artifacts/bench_V13b.json \
     docs/tasks/TASK-003-artifacts/compare_V14.json \
     docs/tasks/TASK-003-artifacts/bench_V14.json \
     docs/tasks/TASK-003-artifacts/compare_V15.json \
