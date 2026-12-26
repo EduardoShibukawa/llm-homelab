@@ -13,7 +13,7 @@ milestones:            # only group SPECs, for progress summaries
   - id: K2
     title: "Local model proposes edits to small kernel files"
     specs: [LH-I003-S03]
-updated: 2026-12-23
+updated: 2026-12-26
 ---
 
 # LH-I003 — Autoresearch on kernels, keep or revert
@@ -67,9 +67,13 @@ with the ledger, under the same parity and ratchet rules as any kernel change.
 
 - [ ] **Noise floor known:** A/A runs of the chosen decode scenario give, per metric, the
       spread of the paired ratio, and from it `min_gain` and `reps` for the contract; the
-      thermal or clock reading that works without `sudo` is named, or "none". (S01)
+      thermal or clock reading that works without `sudo` is named, or "none". (S01 —
+      measured in [2026-12-26 report](../../docs/benchmarks/2026-12-26-autoresearch-calibration.md);
+      awaiting second cool-machine green run or owner AC-3 waiver)
 - [ ] **Iteration time known:** measured time of one iteration (release rebuild after a
-      `.metal` edit, the mapped pack gates, the paired bench) sets `iteration_budget_s`. (S01)
+      `.metal` edit, the mapped pack gates, the paired bench) sets `iteration_budget_s`. (S01 —
+      measured in [2026-12-26 report](../../docs/benchmarks/2026-12-26-autoresearch-calibration.md);
+      awaiting second cool-machine green run or owner AC-3 waiver)
 - [ ] **Runner job:** an `autoresearch (Mac GPU)` workflow builds the best and the candidate
       binaries, runs the target's mandatory pack gates with `--ignored` under the lock, runs
       the paired bench of the two binaries, applies AH-I011's decision rule, and stops at its
@@ -132,6 +136,9 @@ architecture decisions. These are those recommendations; the owner can change an
 | D3 | Branch and PR | `autoresearch/<slug>-<date>`, committed by a cloud session from the job's patch series, opened as a draft with the ledger as an artifact |
 | D4 | Confirmation | a fresh run of the S02 job, `main` vs the branch head, before anything goes to `ratchet_pending` |
 | D5 | Gates per target | the full `make gates-pack` list for every target until S01 shows which gates exercise which kernel file; a narrower map needs its evidence in the S01 report |
+| D6 | `min_gain` and `reps` | from [autoresearch-calibration](../../docs/benchmarks/2026-12-26-autoresearch-calibration.md): conservative 3-run `min_gain = 0.0996` (steady-clock 2-run `min_gain = 0.0503`), `reps = 3` (smallest 0-FP count is `2`; `+1` for median stability) |
+| D7 | `iteration_budget_s` | from [autoresearch-calibration](../../docs/benchmarks/2026-12-26-autoresearch-calibration.md): `rebuild_s = 22 s` (`fused_moe.metal`), `gates_s = 510.7–548.5 s` (mean `529.6 s`), `seconds_per_sample = 5.08 s` -> `iteration_budget_s = 727.6 s` (12.13 m; conservative max `757.7 s`), fitting **4–5 iterations per 60 m job** |
+| D8 | Clock/thermal telemetry & target list | `bench/tools/gpufreq.py` (no `sudo`) is the primary clock reader; `pmset -g therm` reported no warnings even while GPU clock dropped `1175 -> 894 MHz` and cannot detect laptop clock settling alone. Target list (17 files, 4–15 KB, all `PACK_GATES`, zero open LH-I001 PRs): [autoresearch-calibration](../../docs/benchmarks/2026-12-26-autoresearch-calibration.md) |
 
 ## Open questions
 
@@ -146,6 +153,6 @@ the same message.
 
 | SPEC | Title | State | Depends on |
 |---|---|---|---|
-| [LH-I003-S01](S01-calibrate.spec.md) | A/A noise floor, clock and thermal reading per rep, iteration time, target list with mandatory gates | approved (judge ready 20/20; owner approved on 2026-12-23) | — |
+| [LH-I003-S01](S01-calibrate.spec.md) | A/A noise floor, clock and thermal reading per rep, iteration time, target list with mandatory gates | running (report published 2026-12-26 in [autoresearch-calibration](../../docs/benchmarks/2026-12-26-autoresearch-calibration.md); Run 1 8/8 green, Run 2a/2b 100% parity-clean but tripped absolute tok/s floors under sustained load; awaiting second cool run at a different time of day or owner AC-3 waiver) | — |
 | LH-I003-S02 | `autoresearch (Mac GPU)` workflow: two-binary paired bench, pack gates, decision rule, replay check | sketch | S01, AH-I011-S01 |
 | LH-I003-S03 | First run with the local model as proposer, confirmation run, draft PR | sketch | S02, AH-I011-S02, AH-I011-S04 (sandbox without network or credential reads, required before any model-written code runs), AH-I008 entry gate, Q1 |
