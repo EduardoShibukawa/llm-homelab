@@ -4,7 +4,7 @@ id: LH-I003-S02
 intent: LH-I003
 milestone: K1
 title: "Autoresearch Mac runner workflow: two-binary paired bench, parity-only gates, keep-or-revert, deterministic 4-candidate replay"
-state: running
+state: done
 exec: antigravity
 priority: 4
 depends_on: [LH-I003-S01, AH-I011-S01]

@@ -74,13 +74,17 @@ with the ledger, under the same parity and ratchet rules as any kernel change.
       `.metal` edit, the mapped pack gates, the paired bench) sets `iteration_budget_s`. (S01 —
       closed `done` 2026-12-26 with owner AC-3 throughput-only waiver;
       [2026-12-26 report](../../docs/benchmarks/2026-12-26-autoresearch-calibration.md))
-- [ ] **Runner job:** an `autoresearch (Mac GPU)` workflow builds the best and the candidate
+- [x] **Runner job:** an `autoresearch (Mac GPU)` workflow builds the best and the candidate
       binaries, runs the target's mandatory pack gates with `--ignored` under the lock, runs
       the paired bench of the two binaries, applies AH-I011's decision rule, and stops at its
-      job budget; it holds no token and prints the ledger and the kept patches. (S02)
-- [ ] **Replay passes:** fed a fixed list (a known past gain re-applied on its parent, a
+      job budget; it holds no token and prints the ledger and the kept patches. (S02 —
+      [Run 1](https://github.com/EduardoShibukawa/llm-homelab/actions/runs/52013516400),
+      [Run 2](https://github.com/EduardoShibukawa/llm-homelab/actions/runs/52016134844))
+- [x] **Replay passes:** fed a fixed list (a known past gain re-applied on its parent, a
       neutral edit, an edit that breaks parity, an edit outside the target), the job returns
-      `KEEP`, `REVERT`, `REVERT` and `SCOPE`, the same on two runs. (S02)
+      `KEEP`, `REVERT`, `REVERT` and `SCOPE`, the same on two runs. (S02 —
+      [Run 1](https://github.com/EduardoShibukawa/llm-homelab/actions/runs/52013516400),
+      [Run 2](https://github.com/EduardoShibukawa/llm-homelab/actions/runs/52016134844))
 - [ ] **Local proposer (after the AH-I008 entry gate and AH-I011 Q2):** one bounded run on a
       kernel file of at most 15 KB produced at least 10 ledger rows; every kept edit passed a
       fresh confirmation run (paired against `main`, all mandatory gates) before the draft PR
@@ -154,5 +158,5 @@ the same message.
 | SPEC | Title | State | Depends on |
 |---|---|---|---|
 | [LH-I003-S01](S01-calibrate.spec.md) | A/A noise floor, clock and thermal reading per rep, iteration time, target list with mandatory gates | done (2026-12-26; owner AC-3 throughput-only waiver; 4 runs in [autoresearch-calibration](../../docs/benchmarks/2026-12-26-autoresearch-calibration.md)) | — |
-| [LH-I003-S02](S02-autoresearch-loop.spec.md) | `autoresearch (Mac GPU)` workflow: two-binary paired bench, parity-only gates, decision rule, 4-candidate replay check | running (owner approved 2026-12-26) | S01, AH-I011-S01 |
+| [LH-I003-S02](S02-autoresearch-loop.spec.md) | `autoresearch (Mac GPU)` workflow: two-binary paired bench, parity-only gates, decision rule, 4-candidate replay check | done (2026-12-26; Run 1 [52013516400](https://github.com/EduardoShibukawa/llm-homelab/actions/runs/52013516400) & Run 2 [52016134844](https://github.com/EduardoShibukawa/llm-homelab/actions/runs/52016134844) identical `KEEP`/`REVERT`/`REVERT`/`SCOPE`) | S01, AH-I011-S01 |
 | LH-I003-S03 | First run with the local model as proposer, confirmation run, draft PR | sketch | S02, AH-I011-S02, AH-I011-S04 (sandbox without network or credential reads, required before any model-written code runs), AH-I008 entry gate, Q1 |
