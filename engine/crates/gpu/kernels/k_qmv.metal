@@ -30,6 +30,12 @@
 #include <metal_stdlib>
 using namespace metal;
 
+// Explicit FMA only: match CPU oracle `lane_results[lane] += scale.mul_add(accum, sum * bias)`
+// and prevent divergent implicit contraction between M=1 and M=2..4 QMV kernels.
+#pragma METAL fp contract(off)
+#pragma clang fp contract(off)
+#pragma clang fp reassociate(off)
+
 constant constexpr uint SIMD_WIDTH = 32;
 constant constexpr uint NUM_SIMDGROUPS = 2;
 constant constexpr uint RESULTS_PER_SIMDGROUP = 4;
@@ -143,10 +149,10 @@ inline float qdot_full(
         #pragma unroll
         for (uint g = 0; g < VPT / 4u; ++g) {
             const uint packed = word_half(wl, g);
-            const float p = x_thread[4 * g + 0] * float(packed & 0x000Fu)
-                          + x_thread[4 * g + 1] * float(packed & 0x00F0u)
-                          + x_thread[4 * g + 2] * float(packed & 0x0F00u)
-                          + x_thread[4 * g + 3] * float(packed & 0xF000u);
+            float p = x_thread[4 * g + 0] * float(packed & 0x000Fu);
+            p = fma(x_thread[4 * g + 1], float(packed & 0x00F0u), p);
+            p = fma(x_thread[4 * g + 2], float(packed & 0x0F00u), p);
+            p = fma(x_thread[4 * g + 3], float(packed & 0xF000u), p);
             accum += p;
         }
     } else {
@@ -154,7 +160,7 @@ inline float qdot_full(
         for (uint i = 0; i < VPT; ++i) {
             const uint word = wl[i >> 2];
             const uint q = (word >> (8u * (i & 3u))) & 0xFFu;
-            accum += x_thread[i] * float(q);
+            accum = fma(x_thread[i], float(q), accum);
         }
     }
     return fma(scale, accum, sum * bias);
@@ -176,15 +182,15 @@ inline float qdot_partial(
         for (uint g = 0; g < remaining / 4u; ++g) {
             const uint lo = wb[2 * g + 0];
             const uint hi = wb[2 * g + 1];
-            const float p = x_thread[4 * g + 0] * nibble_at(lo, 0)
-                          + x_thread[4 * g + 1] * nibble_at(lo, 1)
-                          + x_thread[4 * g + 2] * nibble_at(hi, 0)
-                          + x_thread[4 * g + 3] * nibble_at(hi, 1);
+            float p = x_thread[4 * g + 0] * nibble_at(lo, 0);
+            p = fma(x_thread[4 * g + 1], nibble_at(lo, 1), p);
+            p = fma(x_thread[4 * g + 2], nibble_at(hi, 0), p);
+            p = fma(x_thread[4 * g + 3], nibble_at(hi, 1), p);
             accum += p;
         }
     } else {
         for (uint i = 0; i < remaining; ++i) {
-            accum += x_thread[i] * float(wb[i]);
+            accum = fma(x_thread[i], float(wb[i]), accum);
         }
     }
     return fma(scale, accum, sum * bias);

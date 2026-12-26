@@ -162,7 +162,7 @@ impl BatchEngine {
         ple_layer_id: Option<usize>,
         vocab: usize,
     ) -> Result<Self> {
-        let mut source = combined_kernel_source();
+        let mut source = batch_combined_kernel_source();
         // Append GDN pre/rec kernels (k_gdn_l2norm_precise, k_gdn_gates, k_gdn_compute_g_precise).
         for src in [
             k_gdn::KERNEL_SOURCE,

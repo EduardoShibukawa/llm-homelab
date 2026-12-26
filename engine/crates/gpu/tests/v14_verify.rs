@@ -364,8 +364,10 @@ fn compare_states(
         );
         let m0 = metrics(&r.tensors[0], &c.tensors[0]);
         let m1 = metrics(&r.tensors[1], &c.tensors[1]);
-        total_bit_diffs += bit_diff_count(&r.tensors[0], &c.tensors[0]);
-        total_bit_diffs += bit_diff_count(&r.tensors[1], &c.tensors[1]);
+        let bd0 = bit_diff_count(&r.tensors[0], &c.tensors[0]);
+        let bd1 = bit_diff_count(&r.tensors[1], &c.tensors[1]);
+        total_bit_diffs += bd0;
+        total_bit_diffs += bd1;
         if r.kind == "gdn" {
             worst_gdn_conv = worst_gdn_conv.max(m0.rel_l2);
             worst_gdn_rec = worst_gdn_rec.max(m1.rel_l2);

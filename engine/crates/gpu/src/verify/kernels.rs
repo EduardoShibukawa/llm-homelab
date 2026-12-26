@@ -72,10 +72,19 @@ pub const KERNEL_SHARED_GATE_UP_M3: &str = "k_verify_shared_gate_up_swiglu_m3";
 pub const KERNEL_SHARED_GATE_UP_M4: &str = "k_verify_shared_gate_up_swiglu_m4";
 pub const KERNEL_MOE_COMBINE: &str = "k_verify_moe_combine";
 
-/// Wide QMV kernels compiled FIRST in `combined_kernel_source` with Metal's
-/// default FP mode (no `fp contract(off)`), mirroring `k_qmv.metal` at the top
-/// of `MetalEngine::kernel_source()`.
+/// Wide QMV kernels compiled FIRST in `combined_kernel_source` with strict
+/// FP contraction (`fp contract(off)` + explicit `fma`), matching `k_qmv.metal`
+/// and the CPU oracle `mlx_emu.rs:417`.
 pub const WIDE_QMV_KERNEL_SOURCE: &str = include_str!("wide_qmv.metal");
+
+/// Batch wide QMV kernels (`M=5..16`) and AMX SGM kernels (`M=8`), kept out
+/// of `combined_kernel_source` so they never perturb `M=2..4` `v14_verify` codegen.
+pub const WIDE_QMV_BATCH_KERNEL_SOURCE: &str = include_str!("wide_qmv_batch.metal");
+
+/// Batch-only V14 verify kernels (`M=5..16`, AMX SGM `M=8`, Opt 9C shared,
+/// `lowreg8` MoE), kept out of `combined_kernel_source` so `VerifyState` only
+/// compiles `M=2..4`.
+pub const VERIFY_BATCH_KERNEL_SOURCE: &str = include_str!("verify_batch.metal");
 
 pub const KERNEL_SOURCE: &str = include_str!("verify.metal");
 
@@ -95,6 +104,7 @@ pub fn idxo_chain_enabled() -> bool {
 }
 
 /// Combined MSL library for `VerifyState` (compiled lazily on first `verify`).
+/// Strictly `M=2..4` kernels — matches the `f0507cc` translation unit.
 pub fn combined_kernel_source() -> String {
     let mut out = String::with_capacity(
         WIDE_QMV_KERNEL_SOURCE.len()
@@ -105,6 +115,7 @@ pub fn combined_kernel_source() -> String {
             + blk_ple::KERNEL_SOURCE.len()
             + crate::blk_top::KERNEL_SOURCE.len()
             + KERNEL_SOURCE.len()
+            + IDXO_KERNEL_SOURCE.len()
             + 64,
     );
     for src in [
@@ -124,8 +135,25 @@ pub fn combined_kernel_source() -> String {
     out
 }
 
+/// Combined MSL library for `BatchEngine` (`M=2..16`, AMX SGM `M=8`, MoE batch).
+pub fn batch_combined_kernel_source() -> String {
+    let mut out = combined_kernel_source();
+    out.reserve(VERIFY_BATCH_KERNEL_SOURCE.len() + WIDE_QMV_BATCH_KERNEL_SOURCE.len() + 16);
+    for src in [VERIFY_BATCH_KERNEL_SOURCE, WIDE_QMV_BATCH_KERNEL_SOURCE] {
+        out.push('\n');
+        out.push_str(src);
+        out.push('\n');
+    }
+    out
+}
+
 pub fn pipeline_cache(ctx: &MetalContext) -> Result<PipelineCache> {
     PipelineCache::new(ctx, &combined_kernel_source())
+}
+
+#[cfg(test)]
+pub fn batch_pipeline_cache(ctx: &MetalContext) -> Result<PipelineCache> {
+    PipelineCache::new(ctx, &batch_combined_kernel_source())
 }
 
 // --------------------------------------------------------- dispatch wrappers
@@ -641,7 +669,7 @@ mod tests {
             Ok(ctx) => ctx,
             Err(_) => return Ok(()),
         };
-        let cache = pipeline_cache(&ctx)?;
+        let cache = batch_pipeline_cache(&ctx)?;
         let gs = 64usize;
         for (k, out) in [(2048usize, 4096usize), (2048usize, 8192usize)] {
             let words_per_row = k / 8;
@@ -795,7 +823,7 @@ mod tests {
     #[ignore = "GPU micro-bench: requires idle AC machine and pack lock"]
     fn q4_m8_microbench() -> Result<()> {
         let ctx = MetalContext::new()?;
-        let cache = pipeline_cache(&ctx)?;
+        let cache = batch_pipeline_cache(&ctx)?;
         let gs = 64usize;
         let run_bench = |name: &str,
                          kernel: &str,
@@ -929,7 +957,7 @@ mod tests {
             Ok(ctx) => ctx,
             Err(_) => return Ok(()),
         };
-        let cache = pipeline_cache(&ctx)?;
+        let cache = batch_pipeline_cache(&ctx)?;
         let (rows, streams, hidden, lowrank) = (8usize, 4usize, 2048usize, 256usize);
         let flat = streams * hidden;
         let mut a = crate::arena::Arena::new(&ctx.device);
@@ -1093,7 +1121,7 @@ mod tests {
     #[ignore = "GPU micro-bench: requires idle AC machine and pack lock"]
     fn hc_m8_microbench() -> Result<()> {
         let ctx = MetalContext::new()?;
-        let cache = pipeline_cache(&ctx)?;
+        let cache = batch_pipeline_cache(&ctx)?;
         let (rows, streams, hidden, lowrank) = (8usize, 4usize, 2048usize, 256usize);
         let flat = streams * hidden;
         let mut a = crate::arena::Arena::new(&ctx.device);
@@ -1208,7 +1236,7 @@ mod tests {
     #[ignore = "GPU micro-bench: requires idle AC machine and pack lock"]
     fn q8_m8_microbench() -> Result<()> {
         let ctx = MetalContext::new()?;
-        let cache = pipeline_cache(&ctx)?;
+        let cache = batch_pipeline_cache(&ctx)?;
         let gs = 64usize;
         let run_one =
             |label: &str, kernel: &str, k: usize, out: usize, rows_per_tg: usize| -> Result<f64> {
@@ -1283,7 +1311,7 @@ mod tests {
             Ok(ctx) => ctx,
             Err(_) => return Ok(()),
         };
-        let cache = pipeline_cache(&ctx)?;
+        let cache = batch_pipeline_cache(&ctx)?;
         let (k, out, gs) = (2048usize, 32usize, 64usize);
         let words_per_row = k / 8;
         let groups_per_row = k / gs;
@@ -1530,6 +1558,145 @@ mod tests {
             assert_eq!(dg, 0.0, "keep_slot0={keep}: gated_out diverged by {dg}");
             assert_eq!(ds, 0.0, "keep_slot0={keep}: state diverged by {ds}");
             assert_eq!(dc, 0.0, "keep_slot0={keep}: ckpt diverged by {dc}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn verify_qmv_wide_m2_m4_matches_qmv_fast() -> Result<()> {
+        let ctx = match MetalContext::new() {
+            Ok(ctx) => ctx,
+            Err(err) => {
+                eprintln!("skip: no Metal device ({err})");
+                return Ok(());
+            }
+        };
+        let qmv_cache = crate::k_qmv::pipeline_cache(&ctx)?;
+        let ver_cache = pipeline_cache(&ctx)?;
+        let gs = 64usize;
+        let shapes = [(2048usize, 512usize), (8192, 2048), (2048, 256)];
+        for bits in [4u8, 8u8] {
+            let vpw = 32 / (bits as usize);
+            for (k, out) in shapes {
+                let words_per_row = k / vpw;
+                let groups_per_row = k / gs;
+                let mut a = crate::arena::Arena::new(&ctx.device);
+                let mut x = a.alloc_f32(4 * k)?;
+                let mut seed = 0xCAFE_BABEu32 ^ (bits as u32) ^ (k as u32) ^ ((out as u32) << 8);
+                let mut next = || {
+                    seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                    let f = ((seed >> 8) as f32 / 8388608.0 - 1.0) * 0.5;
+                    f32::from_bits(
+                        ((f.to_bits().wrapping_add(0x7fff + ((f.to_bits() >> 16) & 1))) >> 16)
+                            << 16,
+                    )
+                };
+                for v in x.as_f32_mut() {
+                    *v = next();
+                }
+                let mut w = a.alloc(out * words_per_row, crate::arena::ElementType::U32)?;
+                let mut wseed = 0xDEAD_BEEFu32 ^ (bits as u32) ^ (k as u32) ^ ((out as u32) << 8);
+                for b in w.as_bytes_mut() {
+                    wseed = wseed.wrapping_mul(1664525).wrapping_add(1013904223);
+                    *b = (wseed >> 24) as u8;
+                }
+                let mut s = a.alloc(out * groups_per_row / 2, crate::arena::ElementType::U32)?;
+                let mut b = a.alloc(out * groups_per_row / 2, crate::arena::ElementType::U32)?;
+                for buf in [&mut s, &mut b] {
+                    for chunk in buf.as_bytes_mut().chunks_exact_mut(4) {
+                        let lo = (next() * 0.05).to_bits() >> 16;
+                        let hi = (next() * 0.05).to_bits() >> 16;
+                        chunk.copy_from_slice(&(lo | (hi << 16)).to_le_bytes());
+                    }
+                }
+                let y_ref = a.alloc_f32(4 * out)?;
+                let fast_name = if bits == 4 {
+                    crate::k_qmv::KERNEL_FAST_Q4
+                } else {
+                    crate::k_qmv::KERNEL_FAST_Q8
+                };
+                let mut rec = Recorder::new(&ctx, &qmv_cache);
+                rec.begin_step()?;
+                for row in 0..4 {
+                    let mut xr = x.clone();
+                    xr.rebind(x.offset() + row * k * 4, k, 4);
+                    let mut yr = y_ref.clone();
+                    yr.rebind(y_ref.offset() + row * out * 4, out, 4);
+                    rec.dispatch(
+                        &PipelineKey::new(fast_name),
+                        &[
+                            (xr.buffer(), xr.offset()),
+                            (w.buffer(), w.offset()),
+                            (s.buffer(), s.offset()),
+                            (b.buffer(), b.offset()),
+                            (yr.buffer(), yr.offset()),
+                        ],
+                        &[k as u32, out as u32, gs as u32],
+                        5,
+                        DispatchShape {
+                            threadgroups: MTLSize {
+                                width: 1,
+                                height: out.div_ceil(8),
+                                depth: 1,
+                            },
+                            threads_per_threadgroup: MTLSize {
+                                width: 32,
+                                height: 2,
+                                depth: 1,
+                            },
+                        },
+                    )?;
+                }
+                rec.commit_and_wait()?;
+
+                let y_cand = a.alloc_f32(4 * out)?;
+                for rows in [2usize, 3, 4] {
+                    for rps in [1usize, 2, 4] {
+                        let kname = qmv_wide_kernel(bits, rows, rps)?;
+                        let mut rec = Recorder::new(&ctx, &ver_cache);
+                        rec.begin_step()?;
+                        rec.dispatch(
+                            &PipelineKey::new(kname),
+                            &[
+                                (x.buffer(), x.offset()),
+                                (w.buffer(), w.offset()),
+                                (s.buffer(), s.offset()),
+                                (b.buffer(), b.offset()),
+                                (y_cand.buffer(), y_cand.offset()),
+                            ],
+                            &[k as u32, out as u32, gs as u32],
+                            5,
+                            DispatchShape {
+                                threadgroups: MTLSize {
+                                    width: 1,
+                                    height: out.div_ceil(2 * rps),
+                                    depth: 1,
+                                },
+                                threads_per_threadgroup: MTLSize {
+                                    width: 32,
+                                    height: 2,
+                                    depth: 1,
+                                },
+                            },
+                        )?;
+                        rec.commit_and_wait()?;
+                        let mut diffs = 0usize;
+                        for i in 0..rows * out {
+                            if y_ref.as_f32()[i].to_bits() != y_cand.as_f32()[i].to_bits() {
+                                diffs += 1;
+                            }
+                        }
+                        assert_eq!(
+                            diffs,
+                            0,
+                            "{kname} ({k}->{out}) vs {fast_name}: {diffs} bit diffs (first idx={:?})",
+                            (0..rows * out)
+                                .find(|&i| y_ref.as_f32()[i].to_bits()
+                                    != y_cand.as_f32()[i].to_bits())
+                        );
+                    }
+                }
+            }
         }
         Ok(())
     }

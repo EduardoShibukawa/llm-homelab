@@ -1,0 +1,4 @@
+blog/slug.py has a stub slugify() that raises NotImplementedError, and blog.posts.create_post depends on it.
+Implement slugify(title): lowercase, strip accents (e.g. 'Café' -> 'cafe'), replace every run of non-alphanumeric characters
+with a single '-', trim leading/trailing '-', and return 'untitled' if nothing is left.
+Make the tests in tests/ pass without changing their intent.
