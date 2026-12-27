@@ -2,7 +2,7 @@
 kind: intent
 id: LH-I005
 title: "Secrets behind our own ports: Doppler now, local vault as the exit path"
-state: open            # open | aligning | active | done | dropped
+state: aligning       # open | aligning | active | done | dropped
 priority: 3            # new topic; the owner sets the priority
 requested_at: 2026-12-26
 source: "owner chat, 2026-12-26"
@@ -65,7 +65,7 @@ commands.
 
 ## Done when
 
-Each item names the SPEC that will cover it; no SPEC exists yet.
+Each item names the SPEC that covers it.
 
 - [ ] The reading port (`SecretStore`: `names`, `get`, `load`) and the writing port
       (`SecretWriter`: `put`) exist in TypeScript, plus the use cases `run`, `list`,
@@ -78,14 +78,14 @@ Each item names the SPEC that will cover it; no SPEC exists yet.
       file (S01).
 - [ ] The local vault adapter stores secrets in one encrypted file under `~/.config/llmh/`,
       with the key in the macOS keychain (owner decision, Q2), and passes the same
-      contract tests as the Doppler adapter (S02).
+      contract tests as the Doppler adapter (S01).
 - [ ] `migrate` copies every secret from one adapter to another (Doppler to local, local to
       Doppler; a push to GitHub Secrets may be a later SPEC) without printing values, and
-      running it twice leaves the destination unchanged (S02).
+      running it twice leaves the destination unchanged (S01).
 - [ ] `doctor` reports the active provider, whether the token exists and what is missing,
       never reveals a value, and exits 0 only when the provider is usable (S01).
 - [ ] Exit tested: with the local vault holding the secrets, `run` works with Doppler
-      unavailable, and migrating back to Doppler works the same way (S02).
+      unavailable, and migrating back to Doppler works the same way (S01).
 
 ## Gates
 
@@ -145,7 +145,8 @@ Each item names the SPEC that will cover it; no SPEC exists yet.
 
 ## SPECs
 
-None yet (state `open`).
+One SPEC (state `aligning`).
 
 | SPEC | Title | State | Depends on |
 |---|---|---|---|
+| LH-I005-S01 | [Ports, Doppler adapter, local vault adapter and migration](S01-secrets-port-adapters.spec.md) | aligned | — |
