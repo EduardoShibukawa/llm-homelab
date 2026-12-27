@@ -47,9 +47,10 @@ commands.
   (`.github/workflows/spec-judge.yml`); `.github/models.yaml` holds the secret's name, never
   its value. Locally, a secret is in the shell environment or the macOS keychain (the Colab
   CLI login goes through gcloud ADC). The repo does not use Doppler yet.
-- **Where the code can live.** `.gitignore` is an allowlist (`!/docs/`, `!/ui/`,
-  `!/intents/`, `!/engine/`, `!/bench/`); `scripts/` and `tools/` are not in it, so a new
-  folder needs a `!/<name>` line before it enters git (`AGENTS.md`).
+- **Where the code lives.** `tools/secrets/`, decided by the owner (2026-12-26): its own
+  Bun package, separate from the dashboard. `.gitignore` is an allowlist (`!/docs/`,
+  `!/ui/`, `!/intents/`, `!/engine/`, `!/bench/`); `tools/` is not in it yet, so S01 adds a
+  `!/tools/` line before the folder enters git (`AGENTS.md`).
 - **What the providers give.**
   - Doppler: the student plan is free while the owner is a student (Team), paid after. No
     native "migrate" command: the docs copy between configs with `doppler secrets download`
@@ -75,8 +76,9 @@ Each item names the SPEC that will cover it; no SPEC exists yet.
       not copy Doppler's CLI; `project`, `config` and `token` live inside the adapter);
       `run` injects the secrets into a child process; no value appears in a log, artifact or
       file (S01).
-- [ ] The local vault adapter stores secrets in `~/.config/llmh/` (storage decided in Q2) and
-      passes the same contract tests as the Doppler adapter (S02).
+- [ ] The local vault adapter stores secrets in one encrypted file under `~/.config/llmh/`,
+      with the key in the macOS keychain (owner decision, Q2), and passes the same
+      contract tests as the Doppler adapter (S02).
 - [ ] `migrate` copies every secret from one adapter to another (Doppler to local, local to
       Doppler; a push to GitHub Secrets may be a later SPEC) without printing values, and
       running it twice leaves the destination unchanged (S02).
@@ -101,6 +103,8 @@ Each item names the SPEC that will cover it; no SPEC exists yet.
   implementation is ports and adapters.
 - No key, token or value in the repo, in logs, artifacts or command output; the repo is
   public. No real machine hostname, IP or port, and no home path (`/Users/<name>`; use `~`).
+- First real use: none is forced in S01 or S02 (owner decision, Q3); the owner picks the
+  first real consumer of `secrets run` after S02.
 - Secret values stay outside the repo and outside `git`; a local file goes under `~/.config/`
   with the key outside the repo (keychain).
 - Per `intents/README.md` (agent-harness), a SPEC that creates, moves or changes a real
@@ -135,9 +139,9 @@ Each item names the SPEC that will cover it; no SPEC exists yet.
 
 | # | Question | Options | Recommendation | Answer | Evidence | Incorporated in |
 |---|---|---|---|---|---|---|
-| Q1 | Where does the code live? | `tools/secrets/` as its own Bun package with a new `!/tools/` line in `.gitignore`; inside `ui/`; another path | `tools/secrets/` (separate from the dashboard, still versioned by the allowlist) | — | — | — |
-| Q2 | How is the local vault stored? | (a) one encrypted file under `~/.config/llmh/`, key in the macOS keychain; (b) only the macOS keychain, one item per secret; (c) another format | (a): one file to copy or export, key outside the repo | — | — | — |
-| Q3 | Which real consumer runs first under `secrets run`? | the local `Spec judge` with the NVIDIA key; agent CLIs with cloud keys; none forced (only the smoke tests of S01 and S02) | none forced: the owner picks the first real use after S02 | — | — | — |
+| Q1 | Where does the code live? | `tools/secrets/` as its own Bun package with a new `!/tools/` line in `.gitignore`; inside `ui/`; another path | `tools/secrets/` (separate from the dashboard, still versioned by the allowlist) | `tools/secrets/`, its own Bun package | owner chat, 2026-12-26 (chat choice) | Context, "Where the code lives"; S01 |
+| Q2 | How is the local vault stored? | (a) one encrypted file under `~/.config/llmh/`, key in the macOS keychain; (b) only the macOS keychain, one item per secret; (c) another format | (a): one file to copy or export, key outside the repo | (a): one encrypted file under `~/.config/llmh/`, key in the macOS keychain | owner chat, 2026-12-26 (chat choice) | Done when (local vault); S02 |
+| Q3 | Which real consumer runs first under `secrets run`? | the local `Spec judge` with the NVIDIA key; agent CLIs with cloud keys; none forced (only the smoke tests of S01 and S02) | none forced: the owner picks the first real use after S02 | none forced; owner picks the first real use after S02 | owner chat, 2026-12-26 (chat choice) | Constraints ("First real use"); S01, S02 |
 
 ## SPECs
 
