@@ -2,7 +2,7 @@
 kind: spec
 id: LH-I005-S01
 title: "Ports, Doppler adapter, local vault adapter and migration"
-state: aligned       # draft | questions | judging | aligned | approved | running | blocked | done | dropped
+state: approved      # draft | questions | judging | aligned | approved | running | blocked | done | dropped
 intent: LH-I005
 milestone: M1
 priority: 3
@@ -21,6 +21,10 @@ judge:
   spec_hash: eb8c656031aca5490b056990f3889b5068dc4851f7343bae16f8b22567be6d2d
   at: 2026-12-27T05:24:54.572Z
   findings: local codex run (gpt-6-luna), 2026-12-27; no GitHub Actions run
+approval:
+  by: owner
+  at: 2026-12-27T06:00:00Z
+  spec_hash: eb8c656031aca5490b056990f3889b5068dc4851f7343bae16f8b22567be6d2d
 draft: S01-secrets-port-adapters.draft.md
 pr: https://github.com/EduardoShibukawa/llm-homelab/pull/70
 ---
