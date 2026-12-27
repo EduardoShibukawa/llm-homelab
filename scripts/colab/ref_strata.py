@@ -30,6 +30,7 @@ import re
 import os
 import shutil
 import statistics
+import sys
 import time
 import urllib.request
 
@@ -51,7 +52,7 @@ BASE_TOKENS = 16
 
 # "discover" records the help and the build layout (2026-12-23); "inspect" clones without building
 # and returns how Strata's own setup starts a Qwen4 pack (2026-12-25); "measure" times the runs.
-MODE = "inspect"
+MODE = "measure"
 
 
 def latest_tag(opener=urllib.request.urlopen):
@@ -413,8 +414,12 @@ def find_pack_args(pack_dir, smoke):
 
 def find_mtp_args(mtp_dir, smoke):
     """`--mtp DIR` (the engine's help: "--mtp DIR is still needed for DIR/draft_vocab.bin") with
-    the setup's default verify window (`--spec 4 --spec-min-p 0.5`), else without it."""
-    candidates = [["--mtp", mtp_dir, "--spec", "4", "--spec-min-p", "0.5"], ["--mtp", mtp_dir]]
+    the main route's `--spec 2` first, then `--spec 4 --spec-min-p 0.5`, else bare `--mtp DIR`."""
+    candidates = [
+        ["--mtp", mtp_dir, "--spec", "2"],
+        ["--mtp", mtp_dir, "--spec", "4", "--spec-min-p", "0.5"],
+        ["--mtp", mtp_dir],
+    ]
     errors = []
     for extra in candidates:
         try:
@@ -423,6 +428,121 @@ def find_mtp_args(mtp_dir, smoke):
         except RuntimeError as error:
             errors.append(str(error))
     return None, " | ".join(errors)
+
+
+TOKENIZER_FILES = (
+    "tokenizer.json",
+    "tokenizer_config.json",
+    "chat_template.jinja",
+    "generation_config.json",
+)
+
+
+def _ensure_hf_dir(src, model_dir, fetch=download):
+    """Build the HF tokenizer directory expected by qwen4_strata_to_gguf.py."""
+    hf_dir = os.path.join(model_dir, "hf")
+    os.makedirs(hf_dir, exist_ok=True)
+    shipped = os.path.join(src, "tests", "data", "qwen4")
+    tok_map = {}
+    for name in TOKENIZER_FILES:
+        dest = os.path.join(model_dir, name)
+        if not os.path.isfile(dest):
+            vendored = os.path.join(shipped, name)
+            if name != "tokenizer.json" and os.path.isfile(vendored):
+                dest = vendored
+            else:
+                fetch(TOKENIZER_REPO, name, dest)
+        tok_map[name] = dest
+    term_dir = os.path.join(src, "terminal")
+    try:
+        from pathlib import Path
+
+        if term_dir not in sys.path:
+            sys.path.insert(0, term_dir)
+        from strata_control import qwen4_family
+
+        qwen4_family.build_hf_dir({k: Path(v) for k, v in tok_map.items()}, Path(hf_dir))
+    except Exception:  # noqa: BLE001 - fall back to copying tokenizer files directly
+        for name, path in tok_map.items():
+            dst = os.path.join(hf_dir, name)
+            if os.path.abspath(path) != os.path.abspath(dst):
+                shutil.copy2(path, dst)
+    return hf_dir
+
+
+def _write_main_profile(src, profile_path, compact_strata):
+    """Write STRP expert profile via Strata's own helper, else leave uniform bytes."""
+    from pathlib import Path
+
+    term_dir = os.path.join(src, "terminal")
+    if term_dir not in sys.path:
+        sys.path.insert(0, term_dir)
+    from strata_control import qwen4_family
+
+    qwen4_family.write_main_profile(Path(profile_path), strata_path=Path(compact_strata))
+
+
+def prepare_main_tier(src, model_dir, compact_strata, ple, mtp_strata, sh=run, fetch=download,
+                      write_profile=_write_main_profile, ensure_hf=_ensure_hf_dir):
+    """Replicate Strata v0.2.40 `qwen4_main_prepare` for a `.strata` tier on CUDA."""
+    try:
+        import zstandard  # noqa: F401
+    except ImportError:
+        checked(sh, [sys.executable, "-m", "pip", "install", "-q", "zstandard"])
+
+    hf_dir = ensure_hf(src, model_dir, fetch)
+    out_dir = os.path.join(model_dir, "main", "compact")
+    gguf = os.path.join(out_dir, "Compact.gguf")
+    pack = os.path.join(out_dir, "pack")
+    profile = os.path.join(out_dir, "profile")
+    mtp_rt = os.path.join(out_dir, "mtp", "rt")
+    os.makedirs(out_dir, exist_ok=True)
+    os.makedirs(os.path.dirname(mtp_rt), exist_ok=True)
+
+    with Heartbeat("converting Strata Compact tier"):
+        checked(sh, [
+            "env", "Q4S_ROT=0", sys.executable,
+            os.path.join(src, "tools", "qwen4_strata_to_gguf.py"),
+            "--strata", compact_strata, "--hf-dir", hf_dir,
+            "--ple-gguf", ple, "--out", gguf,
+        ])
+        checked(sh, [
+            sys.executable, os.path.join(src, "tools", "iq_pack.py"),
+            "--gguf", gguf, "--out", pack, "--compat-bf16",
+        ])
+        checked(sh, [
+            sys.executable, os.path.join(src, "tools", "qwen4_strata_pack_fix.py"),
+            pack, "--q4s", "--strata", compact_strata,
+        ])
+        write_profile(src, profile, compact_strata)
+
+    mtp_ok = False
+    mtp_convert_error = None
+    try:
+        checked(sh, [
+            sys.executable, os.path.join(src, "tools", "qwen4_mtp_strata_rt.py"),
+            "--strata", mtp_strata, "--out", mtp_rt,
+        ])
+        mtp_ok = True
+    except RuntimeError as error:
+        mtp_convert_error = str(error)
+
+    pack_args = [
+        "--pack", pack,
+        "--native", gguf,
+        "--native-dense-gguf", gguf,
+        "--expert-profile", profile,
+        "--ple-io", "direct",
+        "--expert-cache", "auto",
+        "--kv-grow",
+        "--prefill", "4096",
+        "--kv", "int8",
+    ]
+    return {
+        "pack_args": pack_args,
+        "mtp_rt": mtp_rt if mtp_ok else None,
+        "mtp_convert_error": mtp_convert_error,
+    }
 
 
 TIMING_WORDS = ("tok/s", "timing", "prefill", "decode")
@@ -473,22 +593,62 @@ def measure(exe, deps, prompts_dir, out=None):
     for name in PACK_FILES:
         deps["download"](PACK_REPO, name, files[name])
     out["download_s"] = round(time.perf_counter() - started, 1)
-    out["pack_format"] = pack_format(files[PACK_FILES[0]])
-    pack_dir = prepare(files[PACK_FILES[0]], out["pack_format"])
-    mtp_dir = prepare(files[PACK_FILES[2]], pack_format(files[PACK_FILES[2]]))
-    out["pack_entries"] = sorted(os.listdir(pack_dir))[:40]
     ple = files[PACK_FILES[1]]
+    use_main = bool(deps.get("prepare_main")) or os.path.isfile(
+        os.path.join(SRC, "tools", "qwen4_strata_to_gguf.py")
+    )
     with PeakSampler(deps["smi"]) as peaks:
-        pack_args, out["pack_errors"] = find_pack_args(
-            pack_dir, lambda args: timed(deps["sh"], Generator(exe, args, ple, help_text, deps["sh"])
-                                         .cmd(prompts["base"], 1)))
-        gen = Generator(exe, pack_args, ple, help_text, deps["sh"])
+        if use_main:
+            conv_start = time.perf_counter()
+            prep_fn = deps.get("prepare_main") or prepare_main_tier
+            prep = prep_fn(
+                SRC, MODEL_DIR, files[PACK_FILES[0]], ple, files[PACK_FILES[2]],
+                sh=deps["sh"], fetch=deps["download"],
+            )
+            out["convert_s"] = round(time.perf_counter() - conv_start, 1)
+            pack_args = prep["pack_args"]
+            mtp_dir = prep.get("mtp_rt")
+            if prep.get("mtp_convert_error"):
+                out["mtp_convert_error"] = prep["mtp_convert_error"]
+            gen = Generator(exe, pack_args, ple, help_text, deps["sh"])
+            gen.run(prompts["base"], 1)
+            out["pack_errors"] = []
+        else:
+            out["pack_format"] = pack_format(files[PACK_FILES[0]])
+            pack_dir = prepare(files[PACK_FILES[0]], out["pack_format"])
+            mtp_dir = prepare(files[PACK_FILES[2]], pack_format(files[PACK_FILES[2]]))
+            out["pack_entries"] = sorted(os.listdir(pack_dir))[:40]
+            pack_args, out["pack_errors"] = find_pack_args(
+                pack_dir, lambda args: timed(deps["sh"], Generator(exe, args, ple, help_text, deps["sh"])
+                                             .cmd(prompts["base"], 1)))
+            gen = Generator(exe, pack_args, ple, help_text, deps["sh"])
         out["pack_args"] = [os.path.basename(a) if os.sep in a else a for a in pack_args]
         out["without_mtp"] = measure_side(gen, prompts)
-        mtp, out["mtp_error"] = find_mtp_args(mtp_dir, lambda extra: gen.run(prompts["base"], 1, extra))
+        if mtp_dir:
+            mtp, out["mtp_error"] = find_mtp_args(mtp_dir, lambda extra: gen.run(prompts["base"], 1, extra))
+        else:
+            mtp = None
+            out["mtp_error"] = out.get("mtp_convert_error") or "MTP draft runtime not available"
         if mtp:
             out["mtp_args"] = [os.path.basename(a) if os.sep in a else a for a in mtp]
             out["with_mtp"] = measure_side(gen, prompts, mtp)
+    out["prefill"] = {
+        "512": out["without_mtp"]["prefill_512"],
+        "4096": out["without_mtp"]["prefill_4096"],
+    }
+    out["decode"] = {
+        "code_edit_512": out["without_mtp"]["decode_code_edit_512"],
+        "prose_512": out["without_mtp"]["decode_prose_512"],
+    }
+    if out.get("with_mtp"):
+        out["mtp"] = {
+            "code_edit_512": out["with_mtp"]["decode_code_edit_512"],
+            "prose_512": out["with_mtp"]["decode_prose_512"],
+        }
+    else:
+        out["mtp"] = None
+        out["mtp_reason"] = out.get("mtp_error") or "Strata MTP draft failed to start"
+    out["ppl_reason"] = "Strata v0.2.40 exposes no perplexity tool in its CLI"
     out["peak_vram_mib"], out["peak_host_ram_mib"] = peaks.vram_mib, peaks.ram_mib
     return out
 

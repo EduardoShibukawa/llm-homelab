@@ -441,9 +441,45 @@ class RefStrataTest(unittest.TestCase):
         self.assertAlmostEqual(m["with_mtp"]["decode_prose_512"]["median"], 40.0, places=1)
         self.assertAlmostEqual(m["without_mtp"]["prefill_4096"]["median"], 500.0, places=1)
         self.assertEqual(m["with_mtp"]["engine_timing_lines"], ["strata decode timing: 20.0 tok/s"])
+        self.assertEqual(m["prefill"]["512"]["reps"], m["without_mtp"]["prefill_512"]["reps"])
+        self.assertEqual(m["decode"]["prose_512"]["reps"], m["without_mtp"]["decode_prose_512"]["reps"])
+        self.assertEqual(m["mtp"]["prose_512"]["reps"], m["with_mtp"]["decode_prose_512"]["reps"])
+        self.assertTrue(m["ppl_reason"])
         self.assertEqual(result["build"]["tag"], ref_strata.DEFAULT_TAG)
         self.assertFalse(os.path.exists(ref_strata.MODEL_DIR))  # weights deleted
         json.dumps(result)
+
+    def test_prepare_main_tier_runs_conversion_tools(self):
+        calls, profiles = [], []
+
+        def sh(cmd, check=True):
+            calls.append(cmd)
+            return 0, ""
+
+        def write_profile(src, profile_path, compact_strata):
+            profiles.append((src, profile_path, compact_strata))
+            with open(profile_path, "wb") as handle:
+                handle.write(b"STRP")
+
+        def ensure_hf(src, model_dir, fetch):
+            hf = os.path.join(model_dir, "hf")
+            os.makedirs(hf, exist_ok=True)
+            return hf
+
+        out = ref_strata.prepare_main_tier(
+            "/src/Strata", self.tmp.name,
+            "/m/Compact.strata", "/m/PLE.gguf", "/m/MTP.strata",
+            sh=sh, write_profile=write_profile, ensure_hf=ensure_hf,
+        )
+        joined = [" ".join(c) for c in calls]
+        self.assertTrue(any("Q4S_ROT=0" in c and "qwen4_strata_to_gguf.py" in c for c in joined))
+        self.assertTrue(any("iq_pack.py" in c and "--compat-bf16" in c for c in joined))
+        self.assertTrue(any("qwen4_strata_pack_fix.py" in c and "--q4s" in c for c in joined))
+        self.assertTrue(any("qwen4_mtp_strata_rt.py" in c for c in joined))
+        self.assertEqual(len(profiles), 1)
+        self.assertIn("--native", out["pack_args"])
+        self.assertIn("--expert-cache", out["pack_args"])
+        self.assertIsNotNone(out["mtp_rt"])
 
 
 class ColabJobTest(unittest.TestCase):
