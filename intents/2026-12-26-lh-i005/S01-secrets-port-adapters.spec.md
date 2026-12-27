@@ -21,54 +21,81 @@ pr: ""
 ---
 # LH-I005-S01 — Ports, Doppler adapter, local vault adapter and migration
 
-## Por que
+## Why
 
-O Doppler deveria ter um comando para migrar de x para y tambem. O dono queria gerenciar segredos atras das portas que definimos, com adaptadores: Doppler atraves do SDK oficial enquanto o plano estudantil e livre, e um vault local como caminho de saida quando o plano acaba. Um comando roda outro comando com os segredos no seu ambiente, e nao depende de qual provedor os guarda. O estudante nao pode migrar segredos automaticamente (doc: `doppler secrets download` + `doppler secrets upload`, que aceita .env/JSON/YAML; sync GitHub eo vento uma via Doppler->GitHub). O comando de migrar e nosso, entre adaptadores.
+The Doppler should have a migration command from x to y too. The owner wanted to manage secrets behind the ports we define, with adapters: Doppler through its official SDK while the student plan is free, and a local vault as the exit path when the plan ends. A command runs another command with the secrets in its environment, and does not depend on which provider holds them. The student cannot migrate secrets automatically (doc: `doppler secrets download` + `doppler secrets upload`, which accepts `.env`, JSON or YAML. The GitHub sync is one-way (Doppler to GitHub Secrets), because GitHub never returns a secret's value). The migrate command is ours, between adapters.
 
-## Escopo
+## Scope
 
-1. **Portas.** `SecretStore` com `names`, `get`, `load` e `SecretWriter` com `put` existem em TypeScript (Bun). O nucleo importa nenhum SDK e os testes usam um adaptador em memoria (Gate: `bun test` no pacote, 0 falhas, 0 pulados).
-2. **Adaptador Doppler.** Le segredos atraves de `@dopplerhq/node-sdk` com um token de servico do keychain. A CLI e nossa (nome, comandos e flags nao copiam a CLI do Doppler; `project`, `config` e `token` vivem dentro do adaptador). `run` injeta os segredos num processo filho; nenhum valor aparece em log, artefato ou arquivo (Gate: `bun test` 0 falhas, 0 pulados; `bunx tsc --noEmit` exit 0).
-3. **Adaptador vault local.** Armazena segredos em um arquivo unico cifrado sob `~/.config/llmh/`, com a chave no keychain do macOS. Passa os mesmos testes de contrato que o adaptador Doppler (Gate: `bun test` 0 falhas, 0 pulados).
-4. **`migrate` comando.** Copia todo segredo de um adaptador para outro (Doppler <-> local). Rodando duas vezes deixa o destino inalterado. Nao imprime valores (Gate: `bun test` 0 falhas, 0 pulados).
-5. **`doctor` comando.** Relata o provedor ativo, se o token existe e o que falta, jamais revela um valor, sai 0 so quando o provedor usavel (Gate: `bun test` 0 falhas, 0 pulados).
-6. **Teste de saida.** Com o vault local segurando os segredos, `run` funciona com Doppler indisponivel, e migrar de volta para Doppler funciona da mesma forma (manual, dono).
+1. **Ports.** `SecretStore` with `names`, `get`, `load` and `SecretWriter` with `put` exist in TypeScript (Bun). The core imports no SDK and the tests use an in-memory adapter (Gate: `bun test` in the package, 0 failed, 0 skipped).
+2. **Doppler adapter.** Reads secrets through `@dopplerhq/node-sdk` with a service token from the keychain. The CLI is ours (naming, commands and flags do not copy Doppler's CLI; `project`, `config` and `token` live inside the adapter). `run` injects the secrets into a child process; no value appears in a log, artifact or file (Gate: `bun test` 0 failed, 0 skipped; `bunx tsc --noEmit` exit 0).
+3. **Local vault adapter.** Stores secrets in one encrypted file under `~/.config/llmh/`, with the key in the macOS keychain. Passes the same contract tests as the Doppler adapter (Gate: `bun test` 0 failed, 0 skipped).
+4. **`migrate` command.** Copies every secret from one adapter to another (Doppler ↔ local). Running it twice leaves the destination unchanged. Does not print values (Gate: `bun test` 0 failed, 0 skipped).
+5. **`doctor` command.** Reports the active provider, whether the token exists and what is missing, never reveals a value, exits 0 only when the provider is usable (Gate: `bun test` 0 failed, 0 skipped).
+6. **Exit test.** With the local vault holding the secrets, `run` works with Doppler unavailable, and migrating back to Doppler works the same way (manual, owner).
 
-## Critérios de pronto
+## Done when
 
-- [ ] `bun test` no pacote: 0 falhas, 0 pulados.
-- [ ] `bunx tsc --noEmit`: exit 0.
-- [ ] `secret-scan` (gitleaks) no PR: passa.
-- [ ] Uso manual do dono: `doctor` e `run` com um token de servico real, exit 0, nenhum valor impresso.
+Each item names the gate that will verify it; no gate exists yet.
 
-## Gates
+- [ ] The reading port (`SecretStore`: `names`, `get`, `load`) and the writing port (`SecretWriter`: `put`) exist in TypeScript, plus the use cases `run`, `list`, `export`, `migrate` and `doctor`; the core imports no SDK and the tests use an in-memory adapter (Gate: `bun test` in the package, 0 failed, 0 skipped).
+- [ ] The Doppler adapter reads secrets through `@dopplerhq/node-sdk` with a service token from the keychain; the command-line interface is ours (naming, commands and flags do not copy Doppler's CLI; `project`, `config` and `token` live inside the adapter); `run` injects the secrets into a child process; no value appears in a log, artifact or file (Gate: `bun test` 0 failed, 0 skipped).
+- [ ] The local vault adapter stores secrets in one encrypted file under `~/.config/llmh/`, with the key in the macOS keychain (owner decision, Q2), and passes the same contract tests as the Doppler adapter (Gate: `bun test` 0 failed, 0 skipped).
+- [ ] `migrate` copies every secret from one adapter to another (Doppler to local, local to Doppler; a push to GitHub Secrets may be a later SPEC) without printing values, and running it twice leaves the destination unchanged (Gate: `bun test` 0 failed, 0 skipped).
+- [ ] `doctor` reports the active provider, whether the token exists and what is missing, never reveals a value, and exits 0 only when the provider is usable (Gate: `bun test` 0 failed, 0 skipped).
+- [ ] Exit tested: with the local vault holding the secrets, `run` works with Doppler unavailable, and migrating back to Doppler works the same way (manual, owner, Gate: manual).
 
-| Gate | Comando ou job | Onde | Passa quando |
+## Verifier
+
+N/A for draft; after approval the owner validates the implementation in the `secrets-wt` worktree. The SPEC defines ports, adapters and use cases; implementation is blocked until owner approves.
+
+## Dependencies and order
+
+- Q1: Where does the code live? → `tools/secrets/`, its own Bun package (owner decision, 2026-12-26).
+- Q2: How is the local vault stored? → One encrypted file under `~/.config/llmh/`, key in the macOS keychain (owner decision, Q2).
+- Q3: Which real consumer runs first under `secrets run`? → None forced (owner picks the first real use after S02).
+
+## Size and risk
+
+- TypeScript (Bun); no shell scripts (`.sh`).
+- The owner's words (2026-12-26): "nada de sh, typescript", the interface is ours, and the implementation is ports and adapters.
+- No key, token or value in the repo, in logs, artifacts or command output; the repo is public. No real machine hostname, IP or port, and no home path (`/Users/<name>`; use `~`).
+- Per `intents/README.md` (agent-harness), a SPEC that creates, moves or changes a real secret, adds a dependency or component, or changes the owner's Mac is `owner_only: true`. Creating the Doppler project and service token, storing keychain items and installing anything are steps the owner does by hand; approving a SPEC never approves them.
+- Secret values stay outside the repo and outside `git`; a local file goes under `~/.config/` with the key outside the repo (keychain).
+- The apps keep reading ordinary environment variables; the engine and the UI do not import the SDK or talk to a provider.
+
+## Risks and rollback
+
+- The DKV can vary between rounds: each round records the initial state; if it varies a lot, the report says so and the meta uses only comparable rounds.
+- The owner needs to create the Doppler project and the service token, store items in the keychain and install anything; these are steps the owner does by hand, approving a SPEC never approves them.
+- Secrets stay outside the repo and outside `git`; a local file goes under `~/.config/` with the key outside the repo (keychain).
+- The CLI does not use `.sh` scripts (owner rule: "nothing of sh, typescript").
+
+## Questions for the owner
+
+| # | Question | Blocking | Answer |
 |---|---|---|---|
-| Teste de contrato | `bun test` no pacote | cloud | 0 falhas, 0 pulados |
-| Tipos | `bunx tsc --noEmit` | cloud | exit 0 |
-| Nenhum segredo no diff ou logs | `secret-scan` (gitleaks) no PR | cloud | passa |
-| Uso real do Doppler (manual, dono) | `doctor` e `run` com um token de servico real | local (dono) | exit 0, nenhum valor impresso |
+| 1 | Where does the code live? (LH-I005 Q1) | no | `tools/secrets/`, its own Bun package. |
+| 2 | How is the local vault stored? (LH-I005 Q2) | no | Encrypted file under `~/.config/llmh/`, key in the macOS keychain. |
+| 3 | Which real consumer runs first under `secrets run`? (LH-I005 Q3) | no | None forced: the owner picks the first real use after S02. |
 
-## Riscos e rollback
+## Acceptance criteria
 
-- O DKV pode variar entre rodadas: cada rodada registra o estado inicial; se variar muito, o relatorio diz e a meta usa apenas rodadas comparaveis.
-- O dono precisa criar o projeto Doppler e o token de servico, armazenar itens no keychain e instalar tudo; esses sao passos que o dono faz a mao, aprovar um SPEC nunca aprova eles.
-- Segredos ficam fora do repo e fora do `git`; um arquivo local fica sob `~/.config/` com a chave fora do repo (keychain).
-- A CLI nao usa scripts `.sh` (regra do dono: "nada de sh, typescript").
+- [ ] No secret value, home path, IP or hostname appears in logs, artifacts or command output.
+- [ ] The repo is public. No real machine hostname, IP or port.
+- [ ] The apps keep reading ordinary environment variables; the engine and the UI do not import the SDK or talk to a provider.
+- [ ] Per `intents/README.md` (agent-harness), creating/ changing a real secret or adding a dependency/component is `owner_only: true`.
 
-## Perguntas para o owner
-
-| # | Pergunta | Bloqueante | Resposta |
-|---|---|---|---|
-| 1 | Onde mora o codigo das portas e adaptadores? (LH-I005 Q1) | nao | `tools/secrets/`, seu proprio pacote Bun. |
-| 2 | Como o vault local guarda os segredos? (LH-I005 Q2) | nao | Arquivo cifrado em `~/.config/llmh/` + chave no keychain do macOS. |
-| 3 | Qual consumidor real usa `secrets run` primeiro? (LH-I005 Q3) | nao | Nenhum forcado: o dono escolhe o primeiro uso depois do S02. |
-
-## Aceite
-
-Nenhum valor de segredo, caminho home, IP ou hostname aparece em logs, artefatos ou saida de comando. O repositorio e publico. Nenhuma maquina hostname, IP ou port real.
-
-## Limite de fronteira
+## Boundary check
 
 Nada disso afeta o engine ou a UI. Os apps continuam lendo variaveis de ambiente ordinarias.
+
+## Touch files
+
+Nenhum arquivo de código-fonte é tocado automaticamente; o dono implementa os adaptadores em `tools/secrets/`.
+
+## Slice sizes
+
+N/A for this SPEC; the scope and gates are well-defined for a ports/adapters implementation.
+
+--
