@@ -143,3 +143,11 @@ benchmark JSON stays out of git.
 - Change: that run's logs deleted through the API on the owner's word ("Apaga", 2026-12-25); the run, its annotation and its numbers in this log and the results doc stay.
 - Result: the job log and the run's log archive now answer 404; no other S01 run's log holds a private IP, home path or e-mail.
 - Decision: probe 1 runs again on the next Colab day (the four sessions of 2026-12-25 are used), so AC-2 has two probe runs with readable results.
+
+## 2026-12-27 — LH-I002-S01 — probe 3 (re-run of probe 1)
+- Intent: replace probe 1's deleted log (`51125323933`) so AC-2 and BC-1 have two distinct Tesla T4 probe runs with readable, clean logs.
+- Change: none (measurement only), `probe.py` at `07c5e14` (after merging `main` into `spec/lh-i002-s01`).
+- Run: [cuda (Colab T4) probe (lh-i002-s01-probe3)](https://github.com/EduardoShibukawa/llm-homelab/actions/runs/52050489910), 4 min 12 s (`duration_s: 225.3`).
+- Result: `ok: true`, `missing: []`. Tesla T4 (CC 7.5, CUDA 13.0, driver 580.82.07), VRAM 15,360 MiB (14,913 free), host RAM 12,975 MiB (11,919 available), free disk 252.9 GB, 2 vCPUs (Xeon 2.00 GHz). D2D 237.97 GB/s, FP16 GEMM 47.26 TFLOPS, pinned H2D 12.29 / D2H 13.08 GB/s, pageable H2D 6.23 / D2H 5.03 GB/s, disk seq read 3,868.4 MB/s, rand4k QD1 60,041 IOPS. Download 76.8 MB/s; `hf2pack` built in 157.5 s and converted `model-00033-of-00033.safetensors` (1.78 GB -> 0.80 GB) in 11.2 s (158.8 MB/s). AC-11 scan: clean (0 matches across 819 lines).
+- Why: satisfies AC-2 and BC-1 with two readable T4 probe runs (`probe2` `51271283821` and `probe3` `52050489910`).
+- Decision: proceed to Strata `inspect 4` (`lh-i002-s01-strata-inspect4`).
