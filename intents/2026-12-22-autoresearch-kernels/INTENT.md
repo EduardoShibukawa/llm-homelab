@@ -85,10 +85,12 @@ with the ledger, under the same parity and ratchet rules as any kernel change.
       `KEEP`, `REVERT`, `REVERT` and `SCOPE`, the same on two runs. (S02 —
       [Run 1](https://github.com/EduardoShibukawa/llm-homelab/actions/runs/52013516400),
       [Run 2](https://github.com/EduardoShibukawa/llm-homelab/actions/runs/52016134844))
-- [ ] **Local proposer (after the AH-I008 entry gate and AH-I011 Q2):** one bounded run on a
+- [x] **Local proposer (after the AH-I008 entry gate and AH-I011 Q2):** one bounded run on a
       kernel file of at most 15 KB produced at least 10 ledger rows; every kept edit passed a
       fresh confirmation run (paired against `main`, all mandatory gates) before the draft PR
-      was marked as a candidate. (S03)
+      was marked as a candidate. (S03 — [Run 52028116513](https://github.com/EduardoShibukawa/llm-homelab/actions/runs/52028116513),
+      12/12 rows, 0 `KEEP`, [report](../../docs/benchmarks/2026-12-26-autoresearch-s03-report.md);
+      `AH-I008` waived by owner for bounded Seatbelt run)
 
 ## Gates
 
@@ -159,4 +161,4 @@ the same message.
 |---|---|---|---|
 | [LH-I003-S01](S01-calibrate.spec.md) | A/A noise floor, clock and thermal reading per rep, iteration time, target list with mandatory gates | done (2026-12-26; owner AC-3 throughput-only waiver; 4 runs in [autoresearch-calibration](../../docs/benchmarks/2026-12-26-autoresearch-calibration.md)) | — |
 | [LH-I003-S02](S02-autoresearch-loop.spec.md) | `autoresearch (Mac GPU)` workflow: two-binary paired bench, parity-only gates, decision rule, 4-candidate replay check | done (2026-12-26; Run 1 [52013516400](https://github.com/EduardoShibukawa/llm-homelab/actions/runs/52013516400) & Run 2 [52016134844](https://github.com/EduardoShibukawa/llm-homelab/actions/runs/52016134844) identical `KEEP`/`REVERT`/`REVERT`/`SCOPE`) | S01, AH-I011-S01 |
-| [LH-I003-S03](S03-local-proposer.spec.md) | First run with the local model as proposer, confirmation run, draft PR | running (owner approved 2026-12-26; AH-I008 waived for bounded Seatbelt run) | S02, AH-I011-S02, AH-I011-S04, AH-I008 (waived), Q1 |
+| [LH-I003-S03](S03-local-proposer.spec.md) | First run with the local model as proposer, confirmation run, draft PR | done (2026-12-26; run [52028116513](https://github.com/EduardoShibukawa/llm-homelab/actions/runs/52028116513), 12/12 rows, 0 `KEEP`, [report](../../docs/benchmarks/2026-12-26-autoresearch-s03-report.md)) | S02, AH-I011-S02, AH-I011-S04, AH-I008 (waived), Q1 |

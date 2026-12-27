@@ -4,7 +4,7 @@ id: LH-I003-S03
 intent: LH-I003
 milestone: K2
 title: "Local Qwen4 proposer in the autoresearch loop: loopback serve hooks, bounded run (>= 10 rows), confirmation run, owner-only draft PR"
-state: running
+state: done
 exec: antigravity
 priority: 4
 depends_on: [LH-I003-S02, AH-I011-S02, AH-I011-S04, AH-I008]
