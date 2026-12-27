@@ -10,6 +10,9 @@ author: "owner chat, 2026-12-26"
 updated: 2026-12-26
 depends_on: []
 needs_mac: false
+owner_only: true
+exec: duet
+judge: true
 draft: S01-secrets-port-adapters.draft.md
 approval:
   by: owner
@@ -17,6 +20,9 @@ approval:
   spec_hash: d42c716d8b06bc71c6f5c6337832115ce362270ea9e99fe468e79b7413291c7c
   evidence: chat:cmsg_01UxSukBWj4nVfUtqr2oC2zEDqRvjWzSprzNRPRu3BHxFy
   quote: "O Doppler tambem faria sentido, mas com alguma forma facil de migrar quando acabar o estudante neh"
+  owner_only: true
+exec: duet
+judge: true
 pr: https://github.com/EduardoShibukawa/llm-homelab/pull/70
 ---
 # LH-I005-S01 — Ports, Doppler adapter, local vault adapter and migration
@@ -92,7 +98,7 @@ Nada disso afeta o engine ou a UI. Os apps continuam lendo variaveis de ambiente
 
 ## Touch files
 
-Nenhum arquivo de código-fonte é tocado automaticamente; o dono implementa os adaptadores em `tools/secrets/`.
+No source code files are touched automatically; the owner implements the adapters in `tools/secrets/`.
 
 ## Slice sizes
 
