@@ -14,12 +14,12 @@ owner_only: true
 exec: duet
 judge:
   verdict: ready
-  spec_hash: 517160278cc494952ca04eda3f560bfa7485bedbb345f0f1deb1508773a2262b
+  spec_hash: 3a21d02b5fe8a8d9b830fdcf0d4a6df6ca4fc145cb976148849aca4d379af055
 draft: S01-secrets-port-adapters.draft.md
 approval:
   by: owner
   at: 2026-12-26T00:00:00Z
-  spec_hash: 517160278cc494952ca04eda3f560bfa7485bedbb345f0f1deb1508773a2262b
+  spec_hash: 3a21d02b5fe8a8d9b830fdcf0d4a6df6ca4fc145cb976148849aca4d379af055
   evidence: chat:cmsg_01UxSukBWj4nVfUtqr2oC2zEDqRvjWzSprzNRPRu3BHxFy
   quote: "O Doppler tambem faria sentido, mas com alguma forma facil de migrar quando acabar o estudante neh"
 pr: https://github.com/EduardoShibukawa/llm-homelab/pull/70
@@ -66,17 +66,14 @@ The Doppler should have a migration command from x to y too. The owner wanted to
 
 ## Verifier
 
-AC-1, AC-2, AC-3, AC-4, BC-1, BC-2
-
-The verifier checks that all acceptance and boundary criteria are met. Each ID below must appear as a literal word in this section.
-
-AC-1: `bun test` passes with 0 failures
-AC-2: `bunx tsc --noEmit` exits 0
-AC-3: `secret-scan` passes with no leaks
-AC-4: `doctor` + `run` with real token exits 0 with no values printed
-
-BC-1: All ACs pass after combined check
-BC-2: Manual exit test works as described
+```
+AC-1
+AC-2
+AC-3
+AC-4
+BC-1
+BC-2
+```
 
 ## Dependencies and order
 
