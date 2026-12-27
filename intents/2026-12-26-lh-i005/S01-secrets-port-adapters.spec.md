@@ -17,7 +17,7 @@ approval:
   spec_hash: d42c716d8b06bc71c6f5c6337832115ce362270ea9e99fe468e79b7413291c7c
   evidence: chat:cmsg_01UxSukBWj4nVfUtqr2oC2zEDqRvjWzSprzNRPRu3BHxFy
   quote: "O Doppler tambem faria sentido, mas com alguma forma facil de migrar quando acabar o estudante neh"
-pr: ""
+pr: https://github.com/EduardoShibukawa/llm-homelab/pull/70
 ---
 # LH-I005-S01 — Ports, Doppler adapter, local vault adapter and migration
 
@@ -98,4 +98,19 @@ Nenhum arquivo de código-fonte é tocado automaticamente; o dono implementa os 
 
 N/A for this SPEC; the scope and gates are well-defined for a ports/adapters implementation.
 
---
+## Front matter line check
+
+The file must start with `---` and contain valid YAML front matter with the fields listed in the spec kind metadata.
+
+---
+
+DRAFT: intents/2026-12-26-lh-i005/S01-secrets-port-adapters.draft.md
+
+| # | Task | Acceptance criteria | Where runs | Depends on |
+|---|---|---|---|---|
+| 1 | `bun test` in the secrets package | 0 failures, 0 skipped | cloud | — |
+| 2 | `bunx tsc --noEmit` with no errors | exit 0 | cloud | 1 |
+| 3 | `secret-scan` (gitleaks) in the PR | passes | cloud | 1, 2 |
+| 4 | `doctor` and `run` with a real token | exit 0, no value printed | local (owner) | 1, 2, 3 |
+| 5 | `migrate` idempotent | destination unchanged after 2x | local | 1 |
+| 6 | `doctor` with Doppler unavailable | works normally | local | 1 |
