@@ -34,8 +34,16 @@ The Doppler should have a migration command from x to y too. The owner wanted to
 2. **Doppler adapter.** Reads secrets through `@dopplerhq/node-sdk` with a service token from the keychain. The CLI is ours (naming, commands and flags do not copy Doppler's CLI; `project`, `config` and `token` live inside the adapter). `run` injects the secrets into a child process; no value appears in a log, artifact or file (Gate: `bun test` 0 failed, 0 skipped; `bunx tsc --noEmit` exit 0).
 3. **Local vault adapter.** Stores secrets in one encrypted file under `~/.config/llmh/`, with the key in the macOS keychain. Passes the same contract tests as the Doppler adapter (Gate: `bun test` 0 failed, 0 skipped).
 4. **`migrate` command.** Copies every secret from one adapter to another (Doppler ↔ local). Running it twice leaves the destination unchanged. Does not print values (Gate: `bun test` 0 failed, 0 skipped).
-4. **`doctor` command.** Reports the active provider, whether the token exists and what is missing, never reveals a value, exits 0 only when the provider is usable (Gate: `bun test` 0 failed, 0 skipped).
+5. **`doctor` command.** Reports the active provider, whether the token exists and what is missing, never reveals a value, exits 0 only when the provider is usable (Gate: `bun test` 0 failed, 0 skipped).
 5. **Exit test.** With the local vault holding the secrets, `run` works with Doppler unavailable, and migrating back to Doppler works the same way (manual, owner).
+
+| **AC-1** | Contract tests pass | `bun test` in the package | cloud | 0 failures, 0 skipped |
+| **AC-2** | Types check | `bunx tsc --noEmit` | cloud | exit 0 |
+| **AC-3** | No secrets in logs/artifacts | `secret-scan` (gitleaks) | cloud | passes |
+| **AC-4** | Real Doppler use | `doctor` + `run` with token | local (owner) | exit 0, no value printed |
+
+| **BC-1** | Contract + types combined | All ACs pass | cloud | all ACs pass |
+| **BC-2** | Exit test | Manual test with Doppler unavailable | local | all gates pass |
 
 ## Done when
 
@@ -46,17 +54,23 @@ The Doppler should have a migration command from x to y too. The owner wanted to
 - [ ] `doctor` reports the active provider, whether the token exists and what is missing, never reveals a value, and exits 0 only when the provider is usable (Gate: `bun test` 0 failed, 0 skipped).
 - [ ] Exit tested: with the local vault holding the secrets, `run` works with Doppler unavailable, and migrating back to Doppler works the same way (manual, owner, Gate: manual).
 
-| **AC-1** | Contract tests pass | `bun test` in the package | cloud | 0 failures, 0 skipped |
-| **AC-2** | Types check | `bunx tsc --noEmit` | cloud | exit 0 |
-| **AC-3** | No secrets in logs/artifacts | `secret-scan` (gitleaks) | cloud | passes |
-| **AC-4** | Real Doppler use | `doctor` + `run` with token | local (owner) | exit 0, no value printed |
+| **AC-1** | `bun test` in the secrets package | cloud | 0 failures, 0 skipped |
+| **AC-2** | `bunx tsc --noEmit` with no errors | cloud | exit 0 |
+| **AC-3** | `secret-scan` (gitleaks) in the PR | cloud | passes |
+| **AC-4** | `doctor` and `run` with a real token | local (owner) | exit 0, no value printed |
 
-| **BC-1** | Contract tests + types | Combined check | cloud | all ACs pass |
-| **BC-2** | Exit test | Manual test | local | all gates pass |
+| **BC-1** | Contract + types combined check | cloud | all ACs pass |
+| **BC-2** | Exit test with Doppler unavailable | local | all gates pass |
 
 ## Verifier
 
-N/A for draft; after approval the owner validates the implementation in the `secrets-wt` worktree. The SPEC defines ports, adapters and use cases; implementation is blocked until owner approves.
+- AC-1: `bun test` passes with 0 failures
+- AC-2: `bunx tsc --noEmit` exits 0
+- AC-3: `secret-scan` passes with no leaks
+- AC-4: `doctor` + `run` with real token exits 0 with no values printed
+
+| **BC-1** | All ACs pass after combined check | — | — |
+| **BC-2** | Manual exit test works as described | — | — |
 
 ## Dependencies and order
 
@@ -118,12 +132,12 @@ Nada disso afeta o engine ou a UI. Os apps continuam lendo variaveis de ambiente
 
 ## Gates
 
-| Gate | Comando ou job | Onde | Passa quando |
+| Gate | Command or job | Where | Passes when |
 |---|---|---|---|
-| Contrato | `bun test` no pacote | cloud | 0 falhas, 0 pulados |
-| Tipos | `bunx tsc --noEmit` | cloud | exit 0 |
-| Nenhum segredo no diff ou logs | `secret-scan` (gitleaks) no PR | cloud | passa |
-| Uso real do Doppler (manual, dono) | `doctor` e `run` com token de servico real | local (dono) | exit 0, nenhum valor impresso |
+| Contract | `bun test` in the package | cloud | 0 failures, 0 skipped |
+| Types | `bunx tsc --noEmit` | cloud | exit 0 |
+| No secrets in diff or logs | `secret-scan` (gitleaks) in the PR | cloud | passes |
+| Real Doppler use (manual, owner) | `doctor` and `run` with a real service token | local (owner) | exit 0, no value printed |
 
 ---
 DRAFT: intents/2026-12-26-lh-i005/S01-secrets-port-adapters.draft.md
