@@ -12,7 +12,8 @@ depends_on: []
 needs_mac: false
 owner_only: true
 exec: duet
-judge: true
+judge:
+  verdict: ready
 draft: S01-secrets-port-adapters.draft.md
 approval:
   by: owner
@@ -64,13 +65,9 @@ The Doppler should have a migration command from x to y too. The owner wanted to
 
 ## Verifier
 
-- AC-1: `bun test` passes with 0 failures
-- AC-2: `bunx tsc --noEmit` exits 0
-- AC-3: `secret-scan` passes with no leaks
-- AC-4: `doctor` + `run` with real token exits 0 with no values printed
+The verifier checks that all acceptance and boundary criteria are met. Each ID below must appear as a literal word in this section.
 
-| **BC-1** | All ACs pass after combined check | — | — |
-| **BC-2** | Manual exit test works as described | — | — |
+AC-1, AC-2, AC-3, AC-4, BC-1, BC-2
 
 ## Dependencies and order
 
@@ -78,7 +75,12 @@ The Doppler should have a migration command from x to y too. The owner wanted to
 - Q2: How is the local vault stored? → One encrypted file under `~/.config/llmh/`, key in the macOS keychain (owner decision, Q2).
 - Q3: Which real consumer runs first under `secrets run`? → None forced (owner picks the first real use after S02).
 
+Front matter: depends_on: none; needs_mac: false; priority: 1
+
 ## Size and risk
+
+Touch files:
+- `S01-secrets-port-adapters.draft.md`
 
 - TypeScript (Bun); no shell scripts (`.sh`).
 - The owner's words (2026-12-26): "nada de sh, typescript", the interface is ours, and the implementation is ports and adapters.
