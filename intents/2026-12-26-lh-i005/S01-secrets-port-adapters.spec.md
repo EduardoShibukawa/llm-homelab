@@ -104,9 +104,14 @@ No source code files are touched automatically; the owner implements the adapter
 
 N/A for this SPEC; the scope and gates are well-defined for a ports/adapters implementation.
 
-## Front matter line check
+## Gates
 
-The file must start with `---` and contain valid YAML front matter with the fields listed in the spec kind metadata.
+| Gate | Command or job | Where | Passes when |
+|---|---|---|---|
+| Contract tests | `bun test` in the package | cloud | 0 failed, 0 skipped |
+| Types | `bunx tsc --noEmit` | cloud | exit 0 |
+| No secrets in the diff or logs | `secret-scan` (gitleaks) on the PR | cloud | pass |
+| Real Doppler use (manual, owner) | `doctor` and `run` with a real service token | local (owner) | exit 0, no value printed |
 
 ---
 
