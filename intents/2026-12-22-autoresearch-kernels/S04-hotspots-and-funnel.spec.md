@@ -4,7 +4,7 @@ id: LH-I003-S04
 intent: LH-I003
 milestone: K2
 title: "Autoresearch hotspots and 2-stage funnel: spec-decode target surface, GPU-timestamp micro-bench screening, intra-pair clock guard, and bounded campaign"
-state: active
+state: done
 exec: antigravity
 priority: 4
 depends_on: [LH-I003-S03]

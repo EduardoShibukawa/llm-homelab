@@ -11,6 +11,7 @@ import {
   evaluateGpuTsSample,
   extractMetalKernelNames,
   extractPriorHypotheses,
+  nextForwardedPromptSeq,
   parseGpuFreqActiveMhz,
   resolveSmokeGate,
   saveForwardedPrompt,
@@ -227,6 +228,7 @@ describe("LH-I003-S04 2-stage funnel and clock guard", () => {
     const tmp = mkdtempSync(path.join(os.tmpdir(), "ar-prompts-sent-"));
     try {
       const fakeHome = "/example/runner-home";
+      expect(nextForwardedPromptSeq(tmp)).toBe(1);
       const file = saveForwardedPrompt(
         tmp,
         1,
@@ -234,6 +236,15 @@ describe("LH-I003-S04 2-stage funnel and clock guard", () => {
         fakeHome,
       );
       expect(file.endsWith("prompts_sent/req-0001.json")).toBe(true);
+      expect(nextForwardedPromptSeq(tmp)).toBe(2);
+      const file2 = saveForwardedPrompt(
+        tmp,
+        nextForwardedPromptSeq(tmp),
+        { messages: [{ role: "user", content: "second" }], temperature: 0.7 },
+        fakeHome,
+      );
+      expect(file2.endsWith("prompts_sent/req-0002.json")).toBe(true);
+      expect(nextForwardedPromptSeq(tmp)).toBe(3);
       const saved = readFileSync(file, "utf8");
       expect(saved).not.toContain(fakeHome);
       expect(saved).toContain("path=~/repo");

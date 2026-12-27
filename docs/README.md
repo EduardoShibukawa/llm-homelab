@@ -164,6 +164,7 @@ Empirical measurement reports, benchmarking protocols, and raw telemetry dataset
 - [benchmarks/2026-12-22-qwen4-t4-references-and-research.md](benchmarks/2026-12-22-qwen4-t4-references-and-research.md) — Qwen4 on a free Colab T4: published numbers, reference engines and research (input to LH-I002)
 - [benchmarks/2026-12-26-autoresearch-calibration.md](benchmarks/2026-12-26-autoresearch-calibration.md) — Autoresearch kernel loop calibration (`LH-I003-S01`): A/A noise floor, GPU clock and thermal readings, rebuild/gate timings, `iteration_budget_s`, and 4–15 KB target list
 - [benchmarks/2026-12-26-autoresearch-s03-report.md](benchmarks/2026-12-26-autoresearch-s03-report.md) — Autoresearch local Qwen4 proposer run (`LH-I003-S03`): 12-row ledger (`52028116513`), local proposer telemetry (`88.17 tok/s`), and independent audit findings motivating `LH-I003-S04`
+- [benchmarks/2026-12-27-autoresearch-s04-report.md](benchmarks/2026-12-27-autoresearch-s04-report.md) — Autoresearch hotspots & 2-stage funnel (`LH-I003-S04`): `verify.metal` 8-file split, GPU-ts A/A calibration (`0.413%` max clock-matched diff), `wide_qmv.metal` campaign (`52042259906`, 25m33s, 1 `KEEP` confirmed `5/5 +1.269%` micro-bench / rejected `-1.45%` end-to-end)
 
 #### Raw Execution Telemetry (JSON)
 - [benchmarks/decode_bench_20261210T094156Z_referencia-mtplx.json](benchmarks/decode_bench_20261210T094156Z_referencia-mtplx.json)

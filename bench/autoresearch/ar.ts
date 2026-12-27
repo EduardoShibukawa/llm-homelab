@@ -18,6 +18,7 @@ import {
   mkdtempSync,
   openSync,
   closeSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -190,6 +191,19 @@ export function shouldTriggerStage2(
     gains.push((p.cand - p.tree) / p.tree);
   }
   return medianNumber(gains) >= minGain;
+}
+
+export function nextForwardedPromptSeq(outDir: string): number {
+  const dir = path.join(outDir, "prompts_sent");
+  if (!existsSync(dir)) return 1;
+  let max = 0;
+  for (const name of readdirSync(dir)) {
+    const m = name.match(/^req-(\d+)\.json$/);
+    if (!m) continue;
+    const n = Number(m[1]);
+    if (Number.isInteger(n) && n > max) max = n;
+  }
+  return max + 1;
 }
 
 export function saveForwardedPrompt(
@@ -1150,7 +1164,7 @@ async function cmdProxy(args: string[]): Promise<number> {
   const upstream = `http://127.0.0.1:${upstreamPort}`;
   const outDir = process.env.AR_OUT_DIR || "";
   const home = process.env.HOME ?? os.homedir();
-  let reqSeq = 0;
+  let reqSeq = outDir ? nextForwardedPromptSeq(outDir) - 1 : 0;
   Bun.serve({
     hostname: "127.0.0.1",
     port: listenPort,

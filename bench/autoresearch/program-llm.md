@@ -86,7 +86,7 @@ automatically runs the remaining 7 `PACK_GATES` (including `v15_spec`) on any St
 ## Answer Format (STRICT)
 
 Output **only**:
-1. One line: `HYPOTHESIS: <concise single-line hypothesis, <= 200 chars>`
+1. One short line: `HYPOTHESIS: <single concise sentence, STRICTLY <= 140 characters (hard parser limit is 200 chars; exceeding 200 causes immediate NOPROPOSAL)>`
 2. Exactly **one** fenced code block (` ```metal ` ... ` ``` `) containing the **entire
    updated file**, complete and compilable with zero omissions or `...` placeholders.
 
