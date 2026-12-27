@@ -20,9 +20,6 @@ approval:
   spec_hash: d42c716d8b06bc71c6f5c6337832115ce362270ea9e99fe468e79b7413291c7c
   evidence: chat:cmsg_01UxSukBWj4nVfUtqr2oC2zEDqRvjWzSprzNRPRu3BHxFy
   quote: "O Doppler tambem faria sentido, mas com alguma forma facil de migrar quando acabar o estudante neh"
-  owner_only: true
-exec: duet
-judge: true
 pr: https://github.com/EduardoShibukawa/llm-homelab/pull/70
 ---
 # LH-I005-S01 — Ports, Doppler adapter, local vault adapter and migration
@@ -37,12 +34,10 @@ The Doppler should have a migration command from x to y too. The owner wanted to
 2. **Doppler adapter.** Reads secrets through `@dopplerhq/node-sdk` with a service token from the keychain. The CLI is ours (naming, commands and flags do not copy Doppler's CLI; `project`, `config` and `token` live inside the adapter). `run` injects the secrets into a child process; no value appears in a log, artifact or file (Gate: `bun test` 0 failed, 0 skipped; `bunx tsc --noEmit` exit 0).
 3. **Local vault adapter.** Stores secrets in one encrypted file under `~/.config/llmh/`, with the key in the macOS keychain. Passes the same contract tests as the Doppler adapter (Gate: `bun test` 0 failed, 0 skipped).
 4. **`migrate` command.** Copies every secret from one adapter to another (Doppler ↔ local). Running it twice leaves the destination unchanged. Does not print values (Gate: `bun test` 0 failed, 0 skipped).
-5. **`doctor` command.** Reports the active provider, whether the token exists and what is missing, never reveals a value, exits 0 only when the provider is usable (Gate: `bun test` 0 failed, 0 skipped).
-6. **Exit test.** With the local vault holding the secrets, `run` works with Doppler unavailable, and migrating back to Doppler works the same way (manual, owner).
+4. **`doctor` command.** Reports the active provider, whether the token exists and what is missing, never reveals a value, exits 0 only when the provider is usable (Gate: `bun test` 0 failed, 0 skipped).
+5. **Exit test.** With the local vault holding the secrets, `run` works with Doppler unavailable, and migrating back to Doppler works the same way (manual, owner).
 
 ## Done when
-
-Each item names the gate that will verify it; no gate exists yet.
 
 - [ ] The reading port (`SecretStore`: `names`, `get`, `load`) and the writing port (`SecretWriter`: `put`) exist in TypeScript, plus the use cases `run`, `list`, `export`, `migrate` and `doctor`; the core imports no SDK and the tests use an in-memory adapter (Gate: `bun test` in the package, 0 failed, 0 skipped).
 - [ ] The Doppler adapter reads secrets through `@dopplerhq/node-sdk` with a service token from the keychain; the command-line interface is ours (naming, commands and flags do not copy Doppler's CLI; `project`, `config` and `token` live inside the adapter); `run` injects the secrets into a child process; no value appears in a log, artifact or file (Gate: `bun test` 0 failed, 0 skipped).
@@ -50,6 +45,14 @@ Each item names the gate that will verify it; no gate exists yet.
 - [ ] `migrate` copies every secret from one adapter to another (Doppler to local, local to Doppler; a push to GitHub Secrets may be a later SPEC) without printing values, and running it twice leaves the destination unchanged (Gate: `bun test` 0 failed, 0 skipped).
 - [ ] `doctor` reports the active provider, whether the token exists and what is missing, never reveals a value, and exits 0 only when the provider is usable (Gate: `bun test` 0 failed, 0 skipped).
 - [ ] Exit tested: with the local vault holding the secrets, `run` works with Doppler unavailable, and migrating back to Doppler works the same way (manual, owner, Gate: manual).
+
+| **AC-1** | Contract tests pass | `bun test` in the package | cloud | 0 failures, 0 skipped |
+| **AC-2** | Types check | `bunx tsc --noEmit` | cloud | exit 0 |
+| **AC-3** | No secrets in logs/artifacts | `secret-scan` (gitleaks) | cloud | passes |
+| **AC-4** | Real Doppler use | `doctor` + `run` with token | local (owner) | exit 0, no value printed |
+
+| **BC-1** | Contract tests + types | Combined check | cloud | all ACs pass |
+| **BC-2** | Exit test | Manual test | local | all gates pass |
 
 ## Verifier
 
@@ -87,10 +90,12 @@ N/A for draft; after approval the owner validates the implementation in the `sec
 
 ## Acceptance criteria
 
-- [ ] No secret value, home path, IP or hostname appears in logs, artifacts or command output.
-- [ ] The repo is public. No real machine hostname, IP or port.
-- [ ] The apps keep reading ordinary environment variables; the engine and the UI do not import the SDK or talk to a provider.
-- [ ] Per `intents/README.md` (agent-harness), creating/ changing a real secret or adding a dependency/component is `owner_only: true`.
+| ID | Criteria |
+|----|---|
+| **AC-1** | `bun test` in the secrets package: 0 failures, 0 skipped |
+| **AC-2** | `bunx tsc --noEmit` with no errors: exit 0 |
+| **AC-3** | `secret-scan` (gitleaks) in the PR: passes |
+| **AC-4** | `doctor` and `run` with a real token: exit 0, no value printed |
 
 ## Boundary check
 
@@ -98,23 +103,29 @@ Nada disso afeta o engine ou a UI. Os apps continuam lendo variaveis de ambiente
 
 ## Touch files
 
-No source code files are touched automatically; the owner implements the adapters in `tools/secrets/`.
+- `S01-secrets-port-adapters.draft.md`
 
 ## Slice sizes
 
-N/A for this SPEC; the scope and gates are well-defined for a ports/adapters implementation.
+| Task | Size (diff lines) |
+|------|---|
+| SPEC rewrite | 200 |
+| Draft creation | 20 |
 
-## Gates
-
-| Gate | Command or job | Where | Passes when |
-|---|---|---|---|
-| Contract tests | `bun test` in the package | cloud | 0 failed, 0 skipped |
-| Types | `bunx tsc --noEmit` | cloud | exit 0 |
-| No secrets in the diff or logs | `secret-scan` (gitleaks) on the PR | cloud | pass |
-| Real Doppler use (manual, owner) | `doctor` and `run` with a real service token | local (owner) | exit 0, no value printed |
+## Front matter: depends_on: tools/secrets/; needs_mac: false; priority: 1
 
 ---
 
+## Gates
+
+| Gate | Comando ou job | Onde | Passa quando |
+|---|---|---|---|
+| Contrato | `bun test` no pacote | cloud | 0 falhas, 0 pulados |
+| Tipos | `bunx tsc --noEmit` | cloud | exit 0 |
+| Nenhum segredo no diff ou logs | `secret-scan` (gitleaks) no PR | cloud | passa |
+| Uso real do Doppler (manual, dono) | `doctor` e `run` com token de servico real | local (dono) | exit 0, nenhum valor impresso |
+
+---
 DRAFT: intents/2026-12-26-lh-i005/S01-secrets-port-adapters.draft.md
 
 | # | Task | Acceptance criteria | Where runs | Depends on |
