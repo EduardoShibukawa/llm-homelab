@@ -2,7 +2,7 @@
 kind: spec
 id: LH-I005-S01
 title: "Ports, Doppler adapter, local vault adapter and migration"
-state: aligning      # draft | aligning | active | done | dropped
+state: active        # draft | aligning | active | done | dropped
 intent: LH-I005      # linked intent
 author: "owner chat, 2026-12-26"
 updated: 2026-12-26
