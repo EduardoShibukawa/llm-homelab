@@ -2,7 +2,7 @@
   "duration_seconds": 11.459031167032663,
   "env_mtplx": {},
   "eos_token_id": 248044,
-  "extraction_method": "verify existing git archive extraction; if absent: git -C /Users/shibuka/Projetos/mtplx archive --format=tar 3e6782b2 mtplx | tar -x -C /tmp/mtplx-clean-v2",
+  "extraction_method": "verify existing git archive extraction; if absent: git -C $HOME/Projetos/mtplx archive --format=tar 3e6782b2 mtplx | tar -x -C /tmp/mtplx-clean-v2",
   "files": [
     {
       "dtype": "float32",

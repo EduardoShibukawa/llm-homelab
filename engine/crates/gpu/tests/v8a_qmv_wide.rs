@@ -498,7 +498,10 @@ fn real_chain(pack: &GpuPack) -> Result<Vec<Qmat>> {
         .filter(|name| name.ends_with(".weight"))
         .filter_map(|name| {
             let tensor = pack.tensor(&name)?;
-            if tensor.shape.len() != 2 || tensor.shape != vec![8192usize, 256] {
+            if tensor.dtype != loader::DType::U32
+                || tensor.shape.len() != 2
+                || tensor.shape != vec![8192usize, 256]
+            {
                 return None;
             }
             let base = name.trim_end_matches(".weight").to_string();
@@ -507,7 +510,9 @@ fn real_chain(pack: &GpuPack) -> Result<Vec<Qmat>> {
             } else {
                 GROUP_SIZE
             };
-            Qmat::open(pack, &base, group_size).ok()
+            Qmat::open(pack, &base, group_size)
+                .ok()
+                .filter(|m| m.bits == 4 && m.input == 2048)
         })
         .collect();
     ensure!(chain.len() >= 30, "cadeia tem só {} matrizes", chain.len());

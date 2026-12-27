@@ -182,6 +182,123 @@ class BenchAbFakeServer(unittest.TestCase):
         self.assertIn("pi-real3: --mode sessions --sessions 3", out)
         self.assertIn("pi-real8: --mode sessions --sessions 8", out)
 
+    def test_records_phys_footprint_and_ledger_peaks(self):
+        import http.server
+        bench_path = Path(__file__).resolve().parent / "bench_coding_agent.py"
+        spec = importlib.util.spec_from_file_location("bench_coding_agent_mod", bench_path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        samples = iter([
+            {
+                "phys_footprint_mb": 2048.5,
+                "rss_mb": 1000.0,
+                "runtime": {
+                    "memory_ledger": {
+                        "trunk_kv_mb": 512.0,
+                        "batch_pool_contiguous_mb": 1024.0,
+                        "batch_pool_pages_used_mb": 64.0,
+                        "total_mb": 1600.0,
+                    }
+                },
+            },
+            {
+                "phys_footprint_mb": 3072.25,
+                "rss_mb": 900.0,
+                "runtime": {
+                    "memory_ledger": {
+                        "trunk_kv_mb": 512.0,
+                        "batch_pool_contiguous_mb": 1024.0,
+                        "batch_pool_pages_used_mb": 192.0,
+                        "total_mb": 1728.0,
+                    }
+                },
+            },
+        ])
+        last = {"v": None}
+
+        class MetricsHandler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                try:
+                    last["v"] = next(samples)
+                except StopIteration:
+                    pass
+                body = json.dumps(last["v"]).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), MetricsHandler)
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        try:
+            poller = mod.MetricsPoller("127.0.0.1", srv.server_address[1], 10.0)
+            poller._sample()
+            poller._sample()
+            poller.start()
+            summary = poller.stop()
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+        self.assertEqual(summary["peak"]["phys_footprint_mb"], 3072.25)
+        self.assertEqual(summary["peak"]["rss_mb"], 1000.0)
+        self.assertEqual(summary["peak"]["ledger"]["batch_pool_pages_used_mb"], 192.0)
+        self.assertEqual(summary["peak"]["ledger"]["total_mb"], 1728.0)
+
+    def test_records_prefix_cache_fields(self):
+        import http.server
+        bench_path = Path(__file__).resolve().parent / "bench_coding_agent.py"
+        spec = importlib.util.spec_from_file_location("bench_coding_agent_pfx", bench_path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        payload = {
+            "runtime": {
+                "cache": {
+                    "cache_mb": 256.0,
+                    "prefix_pages": 16,
+                    "hits_shared_pages": 5,
+                    "hits_host_copy": 2,
+                    "evictions_by_slots": 1,
+                }
+            }
+        }
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                body = json.dumps(payload).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        try:
+            poller = mod.MetricsPoller("127.0.0.1", srv.server_address[1], 10.0)
+            poller.start()
+            summary = poller.stop()
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+        peak = summary["peak"]
+        self.assertEqual(peak["runtime.cache.prefix_pages"], 16)
+        self.assertEqual(peak["runtime.cache.hits_shared_pages"], 5)
+        self.assertEqual(peak["runtime.cache.hits_host_copy"], 2)
+        self.assertEqual(peak["runtime.cache.evictions_by_slots"], 1)
+
 
 class ParseEnv(unittest.TestCase):
     """parse_env is the input filter of the job on the Mac runner."""
@@ -219,6 +336,75 @@ class ServeLogExcerpt(unittest.TestCase):
         self.assertNotIn("ttft_prof: queue_wait_ms=1.0 queue_depth=0", kept)
         self.assertEqual(len(kept), 21)
         self.assertEqual(kept[-1], "batch_rt: wave_done steps=199")
+
+
+class ProductionPreset(unittest.TestCase):
+    """Ensure bench_ab.BASE_ENV and scripts/serve.ts stay in sync on promoted M2b flags."""
+
+    def test_base_preset_has_promoted_flags(self):
+        import re
+
+        expected = {
+            "LLMH_BATCH_PREFILL_CHUNK": "256",
+            "LLMH_PREFILL_ADAPTIVE_CHUNK": "0",
+            "LLMH_KV_ONDEMAND": "1",
+            "LLMH_TRUNK_KV_FOLLOWS_BATCH": "1",
+            "LLMH_PREFIX_PAGES": "1",
+            "LLMH_BATCH_CAP": "65536",
+            "LLMH_MAX_BATCH_SLOTS": "4",
+        }
+        spec = importlib.util.spec_from_file_location("bench_ab_preset", BENCH_AB)
+        bench_ab = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(bench_ab)
+        for key, value in expected.items():
+            self.assertEqual(bench_ab.BASE_ENV.get(key), value, f"bench_ab.BASE_ENV[{key}]")
+
+        serve_ts = (ROOT / "scripts" / "serve.ts").read_text(encoding="utf-8")
+        m = re.search(r"const LLMH_DEFAULTS: Record<string, string> = \{(.*?)\};", serve_ts, re.S)
+        self.assertIsNotNone(m, "LLMH_DEFAULTS block missing from scripts/serve.ts")
+        defaults = dict(re.findall(r'([A-Z0-9_]+):\s*"([^"]*)"', m.group(1)))
+        for key, value in expected.items():
+            self.assertEqual(defaults.get(key), value, f"scripts/serve.ts LLMH_DEFAULTS[{key}]")
+
+    def test_http_400_over_cap_not_counted_as_under_cap(self):
+        bench_path = ROOT / "scripts" / "bench_coding_agent.py"
+        spec = importlib.util.spec_from_file_location("bench_coding_agent_400", bench_path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        over_raw = {
+            "prompt_tokens": None,
+            "error": {
+                "status": 400,
+                "message": "prompt tokens (66129) + max_tokens (256) exceeds context limit 65536",
+            },
+        }
+        self.assertEqual(mod.parse_reported_prompt_tokens(over_raw), 66129)
+        under_raw = {
+            "prompt_tokens": None,
+            "error": {"status": 400, "message": "prompt tokens (1000) bad request"},
+        }
+        self.assertEqual(mod.parse_reported_prompt_tokens(under_raw), 1000)
+
+        turns = [
+            {
+                "warm": True,
+                "error": over_raw["error"],
+                "under_cap": mod.parse_reported_prompt_tokens(over_raw) + 256 <= 65536,
+            },
+            {
+                "warm": True,
+                "error": under_raw["error"],
+                "under_cap": mod.parse_reported_prompt_tokens(under_raw) + 256 <= 65536,
+            },
+        ]
+        summary_over = mod.summarize_sessions([turns[0]], 1.0)
+        self.assertEqual(summary_over["http_400_under_cap"], 0)
+        self.assertEqual(summary_over["stream_errors"], 0)
+
+        summary_under = mod.summarize_sessions([turns[1]], 1.0)
+        self.assertEqual(summary_under["http_400_under_cap"], 1)
+        self.assertEqual(summary_under["stream_errors"], 0)
 
 
 if __name__ == "__main__":

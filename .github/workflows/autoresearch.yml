@@ -1,0 +1,291 @@
+# LH-I003-S02 / S03: Runs hkit autoresearch over either a fixed directory of
+# candidate patches (`mode=patches`) or the local Qwen4 loopback proposer
+# (`mode=local_proposer`) on the owner's self-hosted Mac GPU runner, with
+# two-binary paired benchmarking (`bench/autoresearch/paired_bench.sh`), full
+# PACK_GATES parity enforcement (`LLMH_GATE_PARITY_ONLY=1`), and Seatbelt
+# isolation (--require-isolation).
+# Holds read-only permissions, never pushes branches or opens PRs, and uploads
+# results.tsv, kept/*.patch, prompts/*.json (when present), and sanitized logs
+# ($HOME replaced by "~").
+# Machine rules: docs/ci-self-hosted-runner.md.
+name: autoresearch (Mac GPU)
+run-name: autoresearch ${{ inputs.mode || 'patches' }} ${{ inputs.ref }} (${{ inputs.target_file }})
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Branch of this repo to evaluate (no SHA, no pull/ refs)"
+        required: true
+        default: main
+      mode:
+        description: "Candidate source: patches (replay/fixed) or local_proposer (loopback Qwen4)"
+        required: true
+        default: patches
+        type: choice
+        options: ["patches", "local_proposer"]
+      target_file:
+        description: "Single decode-path kernel file to allow edits in"
+        required: true
+        default: engine/crates/gpu/kernels/k_elem.metal
+      candidates_dir:
+        description: "Repo-relative directory under bench/autoresearch/ containing *.patch files (patches mode only)"
+        required: false
+        default: bench/autoresearch/replay
+      max_iterations:
+        description: "Optional max_iterations override (1..20; empty uses contract default)"
+        required: false
+        default: ""
+      min_gain:
+        description: "Optional min_gain override (empty uses contract default, e.g. 0.0996 without clock guard)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  autoresearch:
+    name: autoresearch
+    runs-on: [self-hosted, macOS, ARM64, llmh-gpu]
+    timeout-minutes: 180
+    env:
+      AR_REF: ${{ inputs.ref }}
+      AR_MODE: ${{ inputs.mode }}
+      AR_TARGET_FILE: ${{ inputs.target_file }}
+      AR_CANDIDATES_DIR: ${{ inputs.candidates_dir }}
+      AR_MAX_ITERATIONS: ${{ inputs.max_iterations }}
+      AR_MIN_GAIN: ${{ inputs.min_gain }}
+    steps:
+      # The repo is public: from here on, the runner's home path shows as ***.
+      - name: Mask the home path in the log
+        run: echo "::add-mask::$HOME"
+
+      - name: Validate inputs
+        run: |
+          echo "AR_OUT=$RUNNER_TEMP/llmh-autoresearch-out" >> "$GITHUB_ENV"
+          echo "AR_TARGET_DIR=$RUNNER_TEMP/llmh-ar-target" >> "$GITHUB_ENV"
+          echo "AR_CONTRACT_DIR=$RUNNER_TEMP/llmh-ar-contract" >> "$GITHUB_ENV"
+          echo "LLMH_CI_STATE_OUT=$RUNNER_TEMP/llmh-machine-state.jsonl" >> "$GITHUB_ENV"
+          rm -rf "$RUNNER_TEMP/llmh-autoresearch-out" "$RUNNER_TEMP/llmh-ar-contract" "$RUNNER_TEMP/llmh-machine-state.jsonl"
+          mkdir -p "$RUNNER_TEMP/llmh-ar-contract" "$RUNNER_TEMP/llmh-ar-target"
+          [[ "$AR_MODE" =~ ^(patches|local_proposer)$ ]] \
+            || { echo "::error::mode must be patches or local_proposer"; exit 1; }
+          [[ "$AR_TARGET_FILE" =~ ^engine/crates/gpu/(kernels|src/verify|src/spec)/[a-z0-9_]+\.metal$ ]] \
+            || { echo "::error::target_file must match ^engine/crates/gpu/(kernels|src/verify|src/spec)/[a-z0-9_]+\.metal$"; exit 1; }
+          if [ "$AR_MODE" = "patches" ]; then
+            [[ "$AR_CANDIDATES_DIR" =~ ^bench/autoresearch/[A-Za-z0-9._/-]+$ ]] \
+              || { echo "::error::candidates_dir must be a safe path under bench/autoresearch/"; exit 1; }
+            case "$AR_CANDIDATES_DIR" in *..*|*/|*//*) echo "::error::bad candidates_dir"; exit 1 ;; esac
+          fi
+          [[ -z "$AR_MAX_ITERATIONS" || "$AR_MAX_ITERATIONS" =~ ^([1-9]|1[0-9]|20)$ ]] \
+            || { echo "::error::max_iterations must be empty or 1..20"; exit 1; }
+          [[ -z "$AR_MIN_GAIN" || "$AR_MIN_GAIN" =~ ^0\.[0-9]{1,6}$ ]] \
+            || { echo "::error::min_gain must be empty or 0.<digits>"; exit 1; }
+          [[ "$AR_REF" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$ ]] || { echo "::error::bad ref"; exit 1; }
+          case "$AR_REF" in *..*|refs/*|pull/*|*.lock|*/) echo "::error::ref must be a plain branch name"; exit 1 ;; esac
+          git ls-remote --exit-code --heads "https://github.com/${GITHUB_REPOSITORY}" "refs/heads/$AR_REF" >/dev/null \
+            || { echo "::error::branch $AR_REF not found"; exit 1; }
+
+      - uses: actions/checkout@v5
+        with:
+          ref: refs/heads/${{ inputs.ref }}
+          persist-credentials: false
+
+      - name: Machine state (before)
+        run: .github/scripts/machine_state.sh pre
+
+      - name: Pre-warm release server and pack gate binaries
+        run: |
+          export PATH="/opt/homebrew/bin:$HOME/.local/share/mise/shims:$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
+          echo "/opt/homebrew/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.local/share/mise/shims" >> "$GITHUB_PATH"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          command -v mise >/dev/null || { echo "::error::mise not found on runner PATH"; exit 1; }
+          mise install bun
+          echo "Bun version: $(mise exec -- bun --version)"
+          command -v hkit >/dev/null || { echo "::error::hkit not found on runner PATH"; exit 1; }
+          BASE_CONTRACT="bench/autoresearch/program.md"
+          if [ "$AR_MODE" = "local_proposer" ]; then
+            BASE_CONTRACT="bench/autoresearch/program-llm.md"
+          fi
+          hkit autoresearch check "$BASE_CONTRACT" >/dev/null \
+            || { echo "::error::installed hkit rejected $BASE_CONTRACT"; exit 1; }
+          test -d "$HOME/.cache/llm-homelab/pack-aligned" \
+            || { echo "::error::model pack not found under ~/.cache/llm-homelab/pack-aligned"; exit 1; }
+          if [ "$AR_MODE" = "patches" ]; then
+            test -d "$AR_CANDIDATES_DIR" \
+              || { echo "::error::candidates_dir not found: $AR_CANDIDATES_DIR"; exit 1; }
+          fi
+
+          (cd engine && rustup toolchain install && rustc --version)
+          rm -rf "$AR_TARGET_DIR/tree" "$AR_TARGET_DIR/cand"
+          mkdir -p "$AR_TARGET_DIR/tree"
+          CARGO_TARGET_DIR="$AR_TARGET_DIR/tree" \
+            cargo build --manifest-path engine/Cargo.toml --release -p server --bin serve
+          CARGO_TARGET_DIR="$AR_TARGET_DIR/tree" \
+            cargo test --manifest-path engine/Cargo.toml --release -p gpu --no-run \
+              --test idxb_sparse --test idxc_plan --test v9_e2e --test v11b_fused \
+              --test v13b_mtp --test v14_verify --test v15_spec --test idxg_long_mtp
+          # APFS copy-on-write clone so best (`tree`) and candidate (`cand`) do not rebuild cold.
+          cp -c -R "$AR_TARGET_DIR/tree" "$AR_TARGET_DIR/cand" \
+            || cp -R "$AR_TARGET_DIR/tree" "$AR_TARGET_DIR/cand"
+
+      - name: Run hkit autoresearch
+        run: |
+          export PATH="/opt/homebrew/bin:$HOME/.local/share/mise/shims:$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
+          CONTRACT="bench/autoresearch/program.md"
+          if [ "$AR_MODE" = "local_proposer" ]; then
+            CONTRACT="bench/autoresearch/program-llm.md"
+          fi
+          if ! grep -qx "target_file: ${AR_TARGET_FILE}" "$CONTRACT" || [ -n "$AR_MIN_GAIN" ] || [ -n "$AR_MAX_ITERATIONS" ]; then
+            OUT_CONTRACT="$AR_CONTRACT_DIR/$(basename "$CONTRACT")"
+            python3 - "$CONTRACT" "$OUT_CONTRACT" "$AR_TARGET_FILE" "$AR_MIN_GAIN" "$AR_MAX_ITERATIONS" <<'PY'
+          import re, sys
+          src, dst, target, min_gain, max_iters = sys.argv[1:]
+          text = open(src, "r", encoding="utf-8").read()
+          text = re.sub(r"(?m)^target_file:.*$", f"target_file: {target}", text, count=1)
+          if min_gain:
+              text = re.sub(r"(?m)^min_gain:.*$", f"min_gain: {min_gain}", text, count=1)
+          if max_iters:
+              text = re.sub(r"(?m)^max_iterations:.*$", f"max_iterations: {max_iters}", text, count=1)
+          open(dst, "w", encoding="utf-8").write(text)
+          PY
+            if [ "$AR_MODE" = "local_proposer" ]; then
+              cp bench/autoresearch/proposer_start.sh bench/autoresearch/proposer_stop.sh bench/autoresearch/ar.ts "$AR_CONTRACT_DIR/"
+            fi
+            CONTRACT="$OUT_CONTRACT"
+          fi
+          EFFECTIVE_BENCH_MODE="serve"
+          if [ "$AR_MODE" = "local_proposer" ]; then
+            EFFECTIVE_BENCH_MODE="gpu_ts"
+          fi
+          EFFECTIVE_MIN_GAIN="$(python3 -c 'import re,sys;m=re.search(r"(?m)^min_gain:\s*([0-9.]+)",open(sys.argv[1]).read());print(m.group(1) if m else "0.015")' "$CONTRACT")"
+          CONTRACT_HASH="$(hkit autoresearch check "$CONTRACT")"
+          echo "AR_CONTRACT_HASH=$CONTRACT_HASH" >> "$GITHUB_ENV"
+          echo "Contract hash: $CONTRACT_HASH (bench_mode=$EFFECTIVE_BENCH_MODE, min_gain=$EFFECTIVE_MIN_GAIN)"
+
+          CAND_ARGS=()
+          if [ "$AR_MODE" = "patches" ]; then
+            CAND_ARGS=(--candidates "$AR_CANDIDATES_DIR")
+          fi
+
+          LLMH_CI_WAIT_LIGHT=1 .github/scripts/machine_state.sh pre
+          # Invoke hkit autoresearch run (Seatbelt isolation required)
+          set +e
+          CARGO_TARGET_DIR="$AR_TARGET_DIR" \
+          AR_REPO_ROOT="$GITHUB_WORKSPACE" \
+          AR_TARGET_FILE="$AR_TARGET_FILE" \
+          AR_PROPOSER_BIN="$AR_TARGET_DIR/tree/release/serve" \
+          LLMH_PACK="$HOME/.cache/llm-homelab/pack-aligned" \
+          LLMH_GATE_PARITY_ONLY=1 \
+          LLMH_AR_BENCH_MODE="$EFFECTIVE_BENCH_MODE" \
+          LLMH_AR_MIN_GAIN="$EFFECTIVE_MIN_GAIN" \
+          LLMH_AR_MAX_CLOCK_DRIFT="0.03" \
+          LLMH_AR_STAGE2_ENABLED="1" \
+          hkit autoresearch run "$CONTRACT" \
+            --repo "$GITHUB_WORKSPACE" \
+            "${CAND_ARGS[@]}" \
+            --out "$AR_OUT" \
+            --require-isolation 2>&1 | tee "$RUNNER_TEMP/hkit-autoresearch.log"
+          RC="${PIPESTATUS[0]}"
+          set -e
+          echo "$RC" > "$RUNNER_TEMP/hkit-autoresearch.exit"
+          exit "$RC"
+
+      - name: Stop proposer if still running
+        if: always()
+        run: |
+          export PATH="/opt/homebrew/bin:$HOME/.local/share/mise/shims:$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
+          AR_REPO_ROOT="$GITHUB_WORKSPACE" AR_OUT_DIR="$AR_OUT" bench/autoresearch/proposer_stop.sh || true
+
+      - name: Machine state (after)
+        if: always()
+        run: .github/scripts/machine_state.sh post
+
+      - name: Summary and sanitize artifacts
+        if: always()
+        run: |
+          python3 - "$AR_OUT" "$RUNNER_TEMP/hkit-autoresearch.log" "$RUNNER_TEMP/hkit-autoresearch.exit" <<'PY'
+          import csv, json, os, pathlib, shutil, subprocess, sys
+
+          out = pathlib.Path(sys.argv[1])
+          run_log = pathlib.Path(sys.argv[2])
+          exit_file = pathlib.Path(sys.argv[3])
+          home = os.environ["HOME"]
+
+          # Drop disposable git worktrees before artifact upload.
+          for name in ("tree", "cand"):
+              p = out / name
+              if p.exists():
+                  shutil.rmtree(p)
+
+          out.mkdir(parents=True, exist_ok=True)
+          if run_log.is_file():
+              (out / "runner_stdout.log").write_text(run_log.read_text(errors="replace"))
+
+          rows = []
+          verdicts = []
+          tsv = out / "results.tsv"
+          if tsv.is_file():
+              with tsv.open(encoding="utf-8", errors="replace", newline="") as fh:
+                  reader = csv.DictReader(fh, delimiter="\t")
+                  for row in reader:
+                      rows.append(row)
+                      verdicts.append(row.get("verdict", ""))
+
+          kept_dir = out / "kept"
+          kept_patches = sorted(p.name for p in kept_dir.glob("*.patch")) if kept_dir.is_dir() else []
+
+          state_path = os.environ.get("LLMH_CI_STATE_OUT", "")
+          machine_state = [
+              json.loads(l) for l in (pathlib.Path(state_path).read_text().splitlines() if state_path and os.path.isfile(state_path) else [])
+          ]
+
+          summary = {
+              "sha": subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip(),
+              "ref": os.environ["AR_REF"],
+              "mode": os.environ["AR_MODE"],
+              "target_file": os.environ["AR_TARGET_FILE"],
+              "candidates_dir": os.environ.get("AR_CANDIDATES_DIR") if os.environ["AR_MODE"] == "patches" else None,
+              "contract_hash": os.environ.get("AR_CONTRACT_HASH"),
+              "exit_code": int(exit_file.read_text().strip()) if exit_file.is_file() else None,
+              "verdicts": verdicts,
+              "rows": rows,
+              "kept_patches": kept_patches,
+              "machine_state": machine_state,
+          }
+
+          line = json.dumps(summary, separators=(",", ":")).replace(home, "~")
+          (out / "summary.json").write_text(line + "\n")
+
+          # Sanitize $HOME out of every uploaded artifact file.
+          home_b = home.encode()
+          for path in out.rglob("*"):
+              if path.is_file():
+                  data = path.read_bytes()
+                  if home_b in data:
+                      path.write_bytes(data.replace(home_b, b"~"))
+
+          print("LLMH_AUTORESEARCH " + line)
+          print("::notice title=LLMH_AUTORESEARCH::" + line.replace("%", "%25"))
+          PY
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: llmh-autoresearch-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/llmh-autoresearch-out/results.tsv
+            ${{ runner.temp }}/llmh-autoresearch-out/kept/
+            ${{ runner.temp }}/llmh-autoresearch-out/prompts/
+            ${{ runner.temp }}/llmh-autoresearch-out/prompts_sent/
+            ${{ runner.temp }}/llmh-autoresearch-out/proposer.log
+            ${{ runner.temp }}/llmh-autoresearch-out/proposer_proxy.log
+            ${{ runner.temp }}/llmh-autoresearch-out/stdout.log
+            ${{ runner.temp }}/llmh-autoresearch-out/runner_stdout.log
+            ${{ runner.temp }}/llmh-autoresearch-out/summary.json
+          retention-days: 14
+          if-no-files-found: warn

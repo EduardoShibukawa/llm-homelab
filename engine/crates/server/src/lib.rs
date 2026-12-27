@@ -176,6 +176,14 @@ pub trait ChatCodec: Send + Sync {
         None
     }
 
+    fn history_prefix_end(
+        &self,
+        _request: &ChatCompletionRequest,
+        _prompt_ids: &[u32],
+    ) -> Option<usize> {
+        None
+    }
+
     /// Decode a complete ID span, joining split UTF-8 bytes before validation.
     fn decode_tokens(&self, ids: &[u32]) -> Result<String> {
         let mut bytes = Vec::new();
@@ -276,6 +284,13 @@ impl ChatCodec for HfChatEncoder {
     ) -> Option<usize> {
         detect_system_prefix_end(request, prompt_ids, self.eos?)
     }
+    fn history_prefix_end(
+        &self,
+        request: &ChatCompletionRequest,
+        prompt_ids: &[u32],
+    ) -> Option<usize> {
+        detect_history_prefix_end(request, prompt_ids, self.eos?)
+    }
 }
 
 /// Returns the exclusive token index right after the leading `<|im_end|>` token
@@ -300,6 +315,34 @@ fn detect_system_prefix_end(
     } else {
         first
     };
+    if end < prompt_ids.len() {
+        Some(end)
+    } else {
+        None
+    }
+}
+
+/// Returns the exclusive token index right after the second-to-last `<|im_end|>`
+/// token for multi-turn prompts (`messages.len() >= 3`), enabling shared-history
+/// prefix checkpoints (e.g. `system + shared context` across parallel agents).
+fn detect_history_prefix_end(
+    request: &ChatCompletionRequest,
+    prompt_ids: &[u32],
+    im_end_id: u32,
+) -> Option<usize> {
+    if request.messages.len() < 3 {
+        return None;
+    }
+    let ends: Vec<usize> = prompt_ids
+        .iter()
+        .enumerate()
+        .filter(|&(_, &id)| id == im_end_id)
+        .map(|(pos, _)| pos + 1)
+        .collect();
+    if ends.len() < 2 {
+        return None;
+    }
+    let end = ends[ends.len() - 2];
     if end < prompt_ids.len() {
         Some(end)
     } else {
@@ -354,6 +397,14 @@ impl ChatCodec for Qwen4ChatEncoder {
         prompt_ids: &[u32],
     ) -> Option<usize> {
         detect_system_prefix_end(request, prompt_ids, 248_046)
+    }
+
+    fn history_prefix_end(
+        &self,
+        request: &ChatCompletionRequest,
+        prompt_ids: &[u32],
+    ) -> Option<usize> {
+        detect_history_prefix_end(request, prompt_ids, 248_046)
     }
 
     fn decode_token(&self, token: u32) -> Result<Vec<u8>> {
@@ -713,14 +764,37 @@ fn non_stream_chunk(
     if let Some(logprobs_content) = logprobs_content {
         choice["logprobs"] = json!({"content": logprobs_content});
     }
-    json!({
+    let mut resp = json!({
         "id": meta.id,
         "object": "chat.completion",
         "created": meta.created,
         "model": meta.model,
         "choices": [choice],
         "usage": Usage::from_output(output, reasoning_tokens)
-    })
+    });
+    if output.prompt_us > 0 || output.decode_us > 0 {
+        let prompt_ms = output.prompt_us as f64 / 1000.0;
+        let predicted_ms = output.decode_us as f64 / 1000.0;
+        let prompt_per_second = if output.prompt_us > 0 {
+            let eff_pt = output.prompt_tokens.saturating_sub(output.cached_tokens);
+            (eff_pt.max(1) as f64) / (output.prompt_us as f64 / 1_000_000.0)
+        } else {
+            0.0
+        };
+        let predicted_per_second = if output.decode_us > 0 && output.completion_tokens > 0 {
+            (output.completion_tokens as f64) / (output.decode_us as f64 / 1_000_000.0)
+        } else {
+            0.0
+        };
+        resp["timings"] = json!({
+            "cached_tokens": output.cached_tokens,
+            "prompt_ms": (prompt_ms * 100.0).round() / 100.0,
+            "predicted_ms": (predicted_ms * 100.0).round() / 100.0,
+            "prompt_per_second": (prompt_per_second * 100.0).round() / 100.0,
+            "predicted_per_second": (predicted_per_second * 100.0).round() / 100.0,
+        });
+    }
+    resp
 }
 
 fn usage_reasoning_tokens(requested: bool, reasoning_tokens: usize) -> Option<usize> {
@@ -1023,6 +1097,11 @@ async fn chat_completions(
     } else {
         None
     };
+    let history_checkpoint_len = if vision_input.is_none() {
+        state.codec.history_prefix_end(&request, &prompt_ids)
+    } else {
+        None
+    };
     let mut receiver = match state.engine.try_generate(GenerationRequest {
         prompt_ids,
         max_tokens: {
@@ -1036,6 +1115,7 @@ async fn chat_completions(
         codec: Arc::clone(&state.codec),
         vision: vision_input,
         prefix_checkpoint_len,
+        history_checkpoint_len,
         logprobs: logprobs_requested,
         top_logprobs,
     }) {
@@ -1409,6 +1489,8 @@ mod usage_cache_tests {
             generated_ids: Vec::new(),
             finish_reason: FinishReason::Stop,
             cached_tokens,
+            prompt_us: 0,
+            decode_us: 0,
         };
         Usage::from_output(&output, None)
     }
@@ -1423,6 +1505,23 @@ mod usage_cache_tests {
             cached["prompt_tokens_details"],
             json!({"cached_tokens": 4096})
         );
+    }
+
+    #[test]
+    fn detect_history_prefix_end_returns_second_to_last_im_end() {
+        let req: ChatCompletionRequest = serde_json::from_value(json!({
+            "model": "qwen4",
+            "messages": [
+                {"role": "system", "content": "sys"},
+                {"role": "user", "content": "shared"},
+                {"role": "assistant", "content": "ok"},
+                {"role": "user", "content": "task"}
+            ]
+        }))
+        .unwrap();
+        let ids = vec![1, 2, 99, 3, 4, 99, 5, 99, 6, 99, 7];
+        assert_eq!(detect_history_prefix_end(&req, &ids, 99), Some(8));
+        assert_eq!(detect_history_prefix_end(&req, &[1, 2, 99, 3], 99), None);
     }
 }
 

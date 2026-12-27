@@ -5,7 +5,7 @@ intent: LH-I002
 milestone: M1
 title: "Measure LocalMaxxer on the free T4 as a third reference (R3)"
 state: approved        # draft | questions | judging | aligned | approved | running | blocked | done | dropped
-exec: duet
+exec: antigravity
 priority: 2
 depends_on: [LH-I002-S01]
 needs_mac: true        # the Colab job is dispatched by the Mac runner; the Mac GPU is not used
@@ -28,7 +28,7 @@ judge:
   findings: https://github.com/EduardoShibukawa/llm-homelab/pull/58
 owner_only: true   # adds a job to a workflow; dispatched through the owner's Mac runner
 pr: 58
-updated: 2026-12-25
+updated: 2026-12-26
 ---
 
 # LH-I002-S09 — Measure LocalMaxxer on the free T4 as a third reference (R3)

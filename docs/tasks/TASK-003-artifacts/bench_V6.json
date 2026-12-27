@@ -1,7 +1,7 @@
 {
   "test": "v6_ple",
-  "pack": "/Users/shibuka/.cache/llm-homelab/pack-aligned",
-  "dumps": "/Users/shibuka/.cache/llm-homelab/dumps/v2",
+  "pack": "$HOME/.cache/llm-homelab/pack-aligned",
+  "dumps": "$HOME/.cache/llm-homelab/dumps/v2",
   "device": "Apple M3 Max",
   "pass": true,
   "protocol": {

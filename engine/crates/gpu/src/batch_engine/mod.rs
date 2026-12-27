@@ -52,8 +52,8 @@ use crate::metal_engine::PrefixSnapshot;
 use crate::pack::{GpuPack, GpuTensor};
 use crate::verify::kernels::{
     KERNEL_GDN_NORM_GATE, KERNEL_MOE_COMBINE, KERNEL_SHARED_GATE_UP_M2, KERNEL_SHARED_GATE_UP_M3,
-    KERNEL_SHARED_GATE_UP_M4, combined_kernel_source, dispatch_dense_gemv_bn1, dispatch_hc_read,
-    dispatch_qmv_wide,
+    KERNEL_SHARED_GATE_UP_M4, batch_combined_kernel_source, dispatch_dense_gemv_bn1,
+    dispatch_hc_read, dispatch_qmv_wide,
 };
 use crate::verify::weights::{
     VerifyGdnWeights, VerifyHcWeights, VerifyMoeWeights, VerifyPleWeights, VerifyQsaWeights,

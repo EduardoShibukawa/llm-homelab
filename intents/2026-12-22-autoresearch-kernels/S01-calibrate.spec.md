@@ -4,8 +4,8 @@ id: LH-I003-S01
 intent: LH-I003
 milestone: K1
 title: "Calibrate the autoresearch loop on the runner: A/A noise, clock per sample, rebuild and gate times, target list"
-state: approved
-exec: duet
+state: done
+exec: antigravity
 priority: 4
 depends_on: []
 needs_mac: true
@@ -26,8 +26,8 @@ judge:
   at: 2026-12-23T19:56:17Z
   findings: https://github.com/EduardoShibukawa/llm-homelab/actions/runs/51422443957
 owner_only: true   # its jobs run on the owner's Mac GPU runner
-pr: null
-updated: 2026-12-23
+pr: https://github.com/EduardoShibukawa/llm-homelab/pull/68
+updated: 2026-12-26
 ---
 
 # LH-I003-S01 — Calibrate on the runner

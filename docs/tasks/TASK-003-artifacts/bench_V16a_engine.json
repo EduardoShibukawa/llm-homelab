@@ -1015,7 +1015,7 @@
     "service_mode": "direct_release_binary",
     "backend": "metal",
     "mtp_depth": 2,
-    "pack": "/Users/shibuka/.cache/llm-homelab/pack-aligned",
+    "pack": "$HOME/.cache/llm-homelab/pack-aligned",
     "context_limit": 2048,
     "on_ac": true,
     "startup_s": 0.824096833,

@@ -1,0 +1,3 @@
+wc.py prints 'lines words chars' for a file. Add an optional flag --top N: after the totals line, print the N most frequent words,
+one per line as '<word> <count>', words lowercased and matched with the regex [a-z0-9']+, sorted by count descending then word ascending.
+main(argv) must return 0 and print to stdout. Keep the existing behavior without --top. Add a test for it in tests/.

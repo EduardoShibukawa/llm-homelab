@@ -1,0 +1,4 @@
+The pager module returns the wrong items. Pages are documented as 1-indexed, but paginate(items, 1, 10) returns the second page.
+total_pages is also wrong when the item count is not a multiple of per_page.
+Also: page < 1 or per_page < 1 must raise ValueError. A page past the last one returns [].
+Fix it so all tests in tests/ pass.

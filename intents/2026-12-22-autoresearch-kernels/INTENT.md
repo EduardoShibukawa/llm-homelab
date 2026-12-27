@@ -12,8 +12,8 @@ milestones:            # only group SPECs, for progress summaries
     specs: [LH-I003-S01, LH-I003-S02]
   - id: K2
     title: "Local model proposes edits to small kernel files"
-    specs: [LH-I003-S03]
-updated: 2026-12-23
+    specs: [LH-I003-S03, LH-I003-S04]
+updated: 2026-12-26
 ---
 
 # LH-I003 — Autoresearch on kernels, keep or revert
@@ -65,22 +65,32 @@ with the ledger, under the same parity and ratchet rules as any kernel change.
 
 ## Done when
 
-- [ ] **Noise floor known:** A/A runs of the chosen decode scenario give, per metric, the
+- [x] **Noise floor known:** A/A runs of the chosen decode scenario give, per metric, the
       spread of the paired ratio, and from it `min_gain` and `reps` for the contract; the
-      thermal or clock reading that works without `sudo` is named, or "none". (S01)
-- [ ] **Iteration time known:** measured time of one iteration (release rebuild after a
-      `.metal` edit, the mapped pack gates, the paired bench) sets `iteration_budget_s`. (S01)
-- [ ] **Runner job:** an `autoresearch (Mac GPU)` workflow builds the best and the candidate
+      thermal or clock reading that works without `sudo` is named, or "none". (S01 —
+      closed `done` 2026-12-26 with owner AC-3 throughput-only waiver;
+      [2026-12-26 report](../../docs/benchmarks/2026-12-26-autoresearch-calibration.md))
+- [x] **Iteration time known:** measured time of one iteration (release rebuild after a
+      `.metal` edit, the mapped pack gates, the paired bench) sets `iteration_budget_s`. (S01 —
+      closed `done` 2026-12-26 with owner AC-3 throughput-only waiver;
+      [2026-12-26 report](../../docs/benchmarks/2026-12-26-autoresearch-calibration.md))
+- [x] **Runner job:** an `autoresearch (Mac GPU)` workflow builds the best and the candidate
       binaries, runs the target's mandatory pack gates with `--ignored` under the lock, runs
       the paired bench of the two binaries, applies AH-I011's decision rule, and stops at its
-      job budget; it holds no token and prints the ledger and the kept patches. (S02)
-- [ ] **Replay passes:** fed a fixed list (a known past gain re-applied on its parent, a
+      job budget; it holds no token and prints the ledger and the kept patches. (S02 —
+      [Run 1](https://github.com/EduardoShibukawa/llm-homelab/actions/runs/52013516400),
+      [Run 2](https://github.com/EduardoShibukawa/llm-homelab/actions/runs/52016134844))
+- [x] **Replay passes:** fed a fixed list (a known past gain re-applied on its parent, a
       neutral edit, an edit that breaks parity, an edit outside the target), the job returns
-      `KEEP`, `REVERT`, `REVERT` and `SCOPE`, the same on two runs. (S02)
-- [ ] **Local proposer (after the AH-I008 entry gate and AH-I011 Q2):** one bounded run on a
+      `KEEP`, `REVERT`, `REVERT` and `SCOPE`, the same on two runs. (S02 —
+      [Run 1](https://github.com/EduardoShibukawa/llm-homelab/actions/runs/52013516400),
+      [Run 2](https://github.com/EduardoShibukawa/llm-homelab/actions/runs/52016134844))
+- [x] **Local proposer (after the AH-I008 entry gate and AH-I011 Q2):** one bounded run on a
       kernel file of at most 15 KB produced at least 10 ledger rows; every kept edit passed a
       fresh confirmation run (paired against `main`, all mandatory gates) before the draft PR
-      was marked as a candidate. (S03)
+      was marked as a candidate. (S03 — [Run 52028116513](https://github.com/EduardoShibukawa/llm-homelab/actions/runs/52028116513),
+      12/12 rows, 0 `KEEP`, [report](../../docs/benchmarks/2026-12-26-autoresearch-s03-report.md);
+      `AH-I008` waived by owner for bounded Seatbelt run)
 
 ## Gates
 
@@ -132,6 +142,9 @@ architecture decisions. These are those recommendations; the owner can change an
 | D3 | Branch and PR | `autoresearch/<slug>-<date>`, committed by a cloud session from the job's patch series, opened as a draft with the ledger as an artifact |
 | D4 | Confirmation | a fresh run of the S02 job, `main` vs the branch head, before anything goes to `ratchet_pending` |
 | D5 | Gates per target | the full `make gates-pack` list for every target until S01 shows which gates exercise which kernel file; a narrower map needs its evidence in the S01 report |
+| D6 | `min_gain` and `reps` | from [autoresearch-calibration](../../docs/benchmarks/2026-12-26-autoresearch-calibration.md) (4 runs / 36 pairs): steady-clock 2-run `min_gain = 0.0361`, primary 2-run `min_gain = 0.0503` (recommended with clock guard), conservative 4-run envelope `min_gain = 0.0996`; `reps = 3` (smallest 0-FP count is `2`; `+1` for median stability) |
+| D7 | `iteration_budget_s` | from [autoresearch-calibration](../../docs/benchmarks/2026-12-26-autoresearch-calibration.md): `rebuild_s = 22 s` (`fused_moe.metal`), `gates_s = 510.7–548.5 s` (mean R1+R2c `525.0 s`), `seconds_per_sample = 5.64 s` -> `iteration_budget_s = 726.0 s` (12.10 m; conservative max `757.7 s`), fitting **4–5 iterations per 60 m job** |
+| D8 | Clock/thermal telemetry & target list | `bench/tools/gpufreq.py` (no `sudo`) is the primary clock reader; `pmset -g therm` reported no warnings even while GPU clock dropped `1175 -> 894 MHz` and cannot detect laptop clock settling alone. Target list (17 files, 4–15 KB, all `PACK_GATES`, zero open LH-I001 PRs): [autoresearch-calibration](../../docs/benchmarks/2026-12-26-autoresearch-calibration.md) |
 
 ## Open questions
 
@@ -146,6 +159,7 @@ the same message.
 
 | SPEC | Title | State | Depends on |
 |---|---|---|---|
-| [LH-I003-S01](S01-calibrate.spec.md) | A/A noise floor, clock and thermal reading per rep, iteration time, target list with mandatory gates | approved (judge ready 20/20; owner approved on 2026-12-23) | — |
-| LH-I003-S02 | `autoresearch (Mac GPU)` workflow: two-binary paired bench, pack gates, decision rule, replay check | sketch | S01, AH-I011-S01 |
-| LH-I003-S03 | First run with the local model as proposer, confirmation run, draft PR | sketch | S02, AH-I011-S02, AH-I011-S04 (sandbox without network or credential reads, required before any model-written code runs), AH-I008 entry gate, Q1 |
+| [LH-I003-S01](S01-calibrate.spec.md) | A/A noise floor, clock and thermal reading per rep, iteration time, target list with mandatory gates | done (2026-12-26; owner AC-3 throughput-only waiver; 4 runs in [autoresearch-calibration](../../docs/benchmarks/2026-12-26-autoresearch-calibration.md)) | — |
+| [LH-I003-S02](S02-autoresearch-loop.spec.md) | `autoresearch (Mac GPU)` workflow: two-binary paired bench, parity-only gates, decision rule, 4-candidate replay check | done (2026-12-26; Run 1 [52013516400](https://github.com/EduardoShibukawa/llm-homelab/actions/runs/52013516400) & Run 2 [52016134844](https://github.com/EduardoShibukawa/llm-homelab/actions/runs/52016134844) identical `KEEP`/`REVERT`/`REVERT`/`SCOPE`) | S01, AH-I011-S01 |
+| [LH-I003-S03](S03-local-proposer.spec.md) | First run with the local model as proposer, confirmation run, draft PR | done (2026-12-26; run [52028116513](https://github.com/EduardoShibukawa/llm-homelab/actions/runs/52028116513), 12/12 rows, 0 `KEEP`, [report](../../docs/benchmarks/2026-12-26-autoresearch-s03-report.md)) | S02, AH-I011-S02, AH-I011-S04, AH-I008 (waived), Q1 |
+| [LH-I003-S04](S04-hotspots-and-funnel.spec.md) | Spec-decode hotspots (`src/verify/`, `src/spec/`), 2-stage GPU-timestamp funnel, intra-pair clock guard, proposer contract hygiene | done (2026-12-27; run [52042259906](https://github.com/EduardoShibukawa/llm-homelab/actions/runs/52042259906), 12/12 rows in 25m33s, 1 `KEEP` confirmed `+1.27%` micro-bench / not promoted e2e, [report](../../docs/benchmarks/2026-12-27-autoresearch-s04-report.md)) | S03 |

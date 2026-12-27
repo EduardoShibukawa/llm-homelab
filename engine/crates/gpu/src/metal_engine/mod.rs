@@ -250,6 +250,7 @@ pub struct MetalEngine {
 
     encode_mode: EncodeMode,
     vocab_size: usize,
+    qsa_cap: usize,
     history: Vec<u32>,
     last_stats: RecorderStats,
     last_gpu_seconds: Option<f64>,
@@ -300,7 +301,15 @@ impl MetalEngine {
     /// build the pre-resolved [`DecodePlan`].
     pub fn open(pack: impl AsRef<Path>) -> Result<Self> {
         let ctx = MetalContext::new().context("create Metal context")?;
-        Self::open_with_context(ctx, pack)
+        Self::open_inner(ctx, pack, None)
+    }
+
+    /// Same as [`MetalEngine::open`], enforcing at least `min_context` QSA
+    /// capacity (clamped to `model_max_pos`) so long-context pack gates work
+    /// even when `LLMH_QSA_INDEXER=1` is not set in the environment.
+    pub fn open_with_min_context(pack: impl AsRef<Path>, min_context: usize) -> Result<Self> {
+        let ctx = MetalContext::new().context("create Metal context")?;
+        Self::open_inner(ctx, pack, Some(min_context))
     }
 
     /// IDXv2: same as [`MetalEngine::open`], but takes an already created
@@ -308,6 +317,14 @@ impl MetalEngine {
     /// without the driver-bound `MetalContext::new`. `open` is exactly
     /// `MetalContext::new` followed by this call.
     pub fn open_with_context(ctx: MetalContext, pack: impl AsRef<Path>) -> Result<Self> {
+        Self::open_inner(ctx, pack, None)
+    }
+
+    fn open_inner(
+        ctx: MetalContext,
+        pack: impl AsRef<Path>,
+        min_context: Option<usize>,
+    ) -> Result<Self> {
         let pack_path = pack.as_ref().to_path_buf();
         let mut legacy_indexer_prefill = idxm_legacy_qsa_prefill();
         let gpu_pack = GpuPack::open(&ctx, &pack_path)
@@ -367,7 +384,10 @@ impl MetalEngine {
         } else {
             LONG_CONTEXT
         };
-        let qsa_cap = crate::plan::qsa_context_cap_for_model(model_max_pos, num_qsa_layers);
+        let mut qsa_cap = crate::plan::qsa_context_cap_for_model(model_max_pos, num_qsa_layers);
+        if let Some(min_ctx) = min_context {
+            qsa_cap = qsa_cap.max(min_ctx).min(model_max_pos);
+        }
 
         let mut layers = Vec::with_capacity(NUM_LAYERS);
         let has_hc = text.has_hyper_connections();
@@ -513,6 +533,7 @@ impl MetalEngine {
                     &argmax,
                     FusionConfig::all_enabled(),
                     fusion_scratch,
+                    qsa_cap,
                 )
                 .context("build pre-resolved DecodePlan")?,
             )
@@ -552,6 +573,7 @@ impl MetalEngine {
                 EncodeMode::PlanConcurrent
             },
             vocab_size: text.vocab_size,
+            qsa_cap,
             history: Vec::new(),
             last_stats: RecorderStats::default(),
             last_gpu_seconds: None,
@@ -579,7 +601,7 @@ impl MetalEngine {
     }
 
     pub fn max_context(&self) -> usize {
-        qsa_context_cap()
+        self.qsa_cap
     }
 
     pub fn history(&self) -> &[u32] {
@@ -792,6 +814,7 @@ fn build_decode_plan(
     argmax: &ArgmaxScratch,
     fusion_config: FusionConfig,
     fusion_scratch: FusionScratch,
+    qsa_cap: usize,
 ) -> Result<DecodePlan> {
     scratch_arena.reset();
     let mut cap = Recorder::new_capture(ctx, pipelines);
@@ -887,7 +910,7 @@ fn build_decode_plan(
         fusion_config,
         fusion_scratch,
         Some(qsa_layer_count),
-        qsa_context_cap(),
+        qsa_cap,
     )
 }
 
@@ -1058,15 +1081,15 @@ fn validate_config(text: &model::config::TextConfig) -> Result<()> {
     Ok(())
 }
 
-fn validate_prefill_ids(ids: &[u32], vocab_size: usize) -> Result<()> {
+fn validate_prefill_ids_with_cap(ids: &[u32], vocab_size: usize, max_context: usize) -> Result<()> {
     if ids.is_empty() {
         return Err(EngineError::EmptyPrefill.into());
     }
-    if ids.len() > qsa_context_cap() {
+    if ids.len() > max_context {
         return Err(EngineError::ContextOverflow {
             operation: "prefill",
             new_len: ids.len(),
-            max_context: qsa_context_cap(),
+            max_context,
         }
         .into());
     }
@@ -1078,7 +1101,17 @@ fn validate_prefill_ids(ids: &[u32], vocab_size: usize) -> Result<()> {
     Ok(())
 }
 
-fn validate_decode_id(id: u32, history_len: usize, vocab_size: usize) -> Result<()> {
+#[cfg(test)]
+fn validate_prefill_ids(ids: &[u32], vocab_size: usize) -> Result<()> {
+    validate_prefill_ids_with_cap(ids, vocab_size, qsa_context_cap())
+}
+
+fn validate_decode_id_with_cap(
+    id: u32,
+    history_len: usize,
+    vocab_size: usize,
+    max_context: usize,
+) -> Result<()> {
     if history_len == 0 {
         return Err(EngineError::DecodeWithoutPrefill.into());
     }
@@ -1088,15 +1121,20 @@ fn validate_decode_id(id: u32, history_len: usize, vocab_size: usize) -> Result<
     let new_len = history_len
         .checked_add(1)
         .context("context length overflow")?;
-    if new_len > qsa_context_cap() {
+    if new_len > max_context {
         return Err(EngineError::ContextOverflow {
             operation: "decode",
             new_len,
-            max_context: qsa_context_cap(),
+            max_context,
         }
         .into());
     }
     Ok(())
+}
+
+#[cfg(test)]
+fn validate_decode_id(id: u32, history_len: usize, vocab_size: usize) -> Result<()> {
+    validate_decode_id_with_cap(id, history_len, vocab_size, qsa_context_cap())
 }
 
 /// One MTLLibrary for every kernel used by the engine. The MoE source already

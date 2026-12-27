@@ -20,7 +20,7 @@ impl MetalEngine {
         image_embeds: &[f32],
     ) -> Result<Vec<f32>> {
         self.settle_restore()?;
-        validate_prefill_ids(ids, self.vocab_size)?;
+        validate_prefill_ids_with_cap(ids, self.vocab_size, self.qsa_cap)?;
         self.reset();
         let saved_mode = self.encode_mode;
         self.encode_mode = EncodeMode::LegacySerial;
@@ -104,7 +104,7 @@ impl MetalEngine {
     /// atenção não fundida.  Uma cauda menor que 128 linhas cai no decode M=1
     /// já validado.
     pub fn prefill_batched(&mut self, ids: &[u32]) -> Result<Vec<f32>> {
-        validate_prefill_ids(ids, self.vocab_size)?;
+        validate_prefill_ids_with_cap(ids, self.vocab_size, self.qsa_cap)?;
         self.reset();
         if ids.is_empty() {
             return Err(EngineError::EmptyPrefill.into());
@@ -235,7 +235,7 @@ impl MetalEngine {
         ids: &[u32],
         hidden_from: usize,
     ) -> Result<(Vec<f32>, Vec<f32>)> {
-        validate_prefill_ids(ids, self.vocab_size)?;
+        validate_prefill_ids_with_cap(ids, self.vocab_size, self.qsa_cap)?;
         self.reset();
         let kept = ids.len().saturating_sub(hidden_from);
         let mut hiddens = Vec::with_capacity(kept * DECODER_FLAT_HIDDEN);
@@ -266,7 +266,7 @@ impl MetalEngine {
         ids: &[u32],
         hidden_from: usize,
     ) -> Result<(Vec<f32>, Vec<f32>)> {
-        validate_prefill_ids(ids, self.vocab_size)?;
+        validate_prefill_ids_with_cap(ids, self.vocab_size, self.qsa_cap)?;
         self.reset();
         if ids.is_empty() {
             return Err(EngineError::EmptyPrefill.into());
@@ -1030,7 +1030,7 @@ impl MetalEngine {
         input: &[f32],
         ids: &[u32],
     ) -> Result<Vec<f32>> {
-        validate_prefill_ids(ids, self.vocab_size)?;
+        validate_prefill_ids_with_cap(ids, self.vocab_size, self.qsa_cap)?;
         self.reset();
         self.teacher_forced_layer_impl(layer_index, input, ids)
     }
@@ -1043,7 +1043,7 @@ impl MetalEngine {
         input: &[f32],
         id: u32,
     ) -> Result<Vec<f32>> {
-        validate_decode_id(id, self.history.len(), self.vocab_size)?;
+        validate_decode_id_with_cap(id, self.history.len(), self.vocab_size, self.qsa_cap)?;
         self.teacher_forced_layer_impl(layer_index, input, &[id])
     }
 
@@ -1099,7 +1099,7 @@ impl MetalEngine {
 
     pub(super) fn prefill_impl(&mut self, ids: &[u32], all_logits: bool) -> Result<Vec<f32>> {
         self.settle_restore()?;
-        validate_prefill_ids(ids, self.vocab_size)?;
+        validate_prefill_ids_with_cap(ids, self.vocab_size, self.qsa_cap)?;
         self.reset();
         // A/B: batched prefill (V12) por config/env; default conserva token-a-token.
         if !all_logits

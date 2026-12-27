@@ -14,6 +14,7 @@ on:
       - "scripts/ab_gate.py"
       - "scripts/test_ab_gate.py"
       - ".github/scripts/machine_state.sh"
+      - ".github/scripts/machine_state.ts"
       - "scripts/colab/**"
       - "scripts/byte_budget.py"
       - "scripts/test_byte_budget.py"
@@ -49,7 +50,7 @@ jobs:
     env:
       # agent-harness main with scripts/model_config.ts and schemas/models_config.json.
       HARNESS_SHA: bdd5a7c31ce0740dfc6e57ab1e772f6c2da50f5c
-      BUN_VERSION: 1.4.4
+      BUN_VERSION: 1.5.0
     steps:
       - uses: actions/checkout@v5
         with:

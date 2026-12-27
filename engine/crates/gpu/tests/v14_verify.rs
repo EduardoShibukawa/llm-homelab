@@ -364,8 +364,10 @@ fn compare_states(
         );
         let m0 = metrics(&r.tensors[0], &c.tensors[0]);
         let m1 = metrics(&r.tensors[1], &c.tensors[1]);
-        total_bit_diffs += bit_diff_count(&r.tensors[0], &c.tensors[0]);
-        total_bit_diffs += bit_diff_count(&r.tensors[1], &c.tensors[1]);
+        let bd0 = bit_diff_count(&r.tensors[0], &c.tensors[0]);
+        let bd1 = bit_diff_count(&r.tensors[1], &c.tensors[1]);
+        total_bit_diffs += bd0;
+        total_bit_diffs += bd1;
         if r.kind == "gdn" {
             worst_gdn_conv = worst_gdn_conv.max(m0.rel_l2);
             worst_gdn_rec = worst_gdn_rec.max(m1.rel_l2);
@@ -873,6 +875,7 @@ fn run_paired_ratio(engine: &mut MetalEngine, prompt: &[u32]) -> Result<PairedRa
 }
 
 fn run_child(process_idx: usize) -> Result<ChildReport> {
+    let parity_only = std::env::var("LLMH_GATE_PARITY_ONLY").is_ok_and(|v| v == "1");
     let guard = bench_guard()?;
     let pack = pack_path()?;
     let dumps = dumps_path()?;
@@ -885,31 +888,57 @@ fn run_child(process_idx: usize) -> Result<ChildReport> {
     let plan_stats_r3 = engine.verify_plan_stats(3).context("missing r=3 plan")?;
     let plan_stats_r4 = engine.verify_plan_stats(4).context("missing r=4 plan")?;
 
-    // Run apples-to-apples performance sample on P3 first (fresh GPU state in each child).
-    let perf_p3 = run_perf_sample(&mut engine, &p3)?;
-    println!(
-        "  [proc {process_idx}] P3 decode(1)={:.3}ms (gpu {:.3}ms) | verify(2)={:.3}ms verify(3)={:.3}ms (gpu {:.3}ms) verify(4)={:.3}ms | ratio={:.4}x (gpu {:.4}x) | rollback={:.3}ms",
-        perf_p3.decode1_wall_ms,
-        perf_p3.decode1_gpu_ms,
-        perf_p3.verify2_wall_ms,
-        perf_p3.verify3_wall_ms,
-        perf_p3.verify3_gpu_ms,
-        perf_p3.verify4_wall_ms,
-        perf_p3.verify3_over_decode1,
-        perf_p3.verify3_over_decode1_gpu,
-        perf_p3.rollback_ms,
-    );
+    let (perf_p3, paired_p3) = if parity_only {
+        println!(
+            "  [proc {process_idx}] [LLMH_GATE_PARITY_ONLY=1] skipping timing-only passes; Crit(a)/Crit(b)/Det/MTP enforced"
+        );
+        (
+            PerfSample {
+                decode1_wall_ms: 0.0,
+                decode1_gpu_ms: 0.0,
+                verify2_wall_ms: 0.0,
+                verify2_gpu_ms: 0.0,
+                verify3_wall_ms: 0.0,
+                verify3_gpu_ms: 0.0,
+                verify4_wall_ms: 0.0,
+                verify4_gpu_ms: 0.0,
+                verify3_over_decode1: 0.0,
+                verify3_over_decode1_gpu: 0.0,
+                rollback_ms: 0.0,
+            },
+            PairedRatio {
+                pairs: Vec::new(),
+                median_ratio: 0.0,
+            },
+        )
+    } else {
+        // Run apples-to-apples performance sample on P3 first (fresh GPU state in each child).
+        let perf_p3 = run_perf_sample(&mut engine, &p3)?;
+        println!(
+            "  [proc {process_idx}] P3 decode(1)={:.3}ms (gpu {:.3}ms) | verify(2)={:.3}ms verify(3)={:.3}ms (gpu {:.3}ms) verify(4)={:.3}ms | ratio={:.4}x (gpu {:.4}x) | rollback={:.3}ms",
+            perf_p3.decode1_wall_ms,
+            perf_p3.decode1_gpu_ms,
+            perf_p3.verify2_wall_ms,
+            perf_p3.verify3_wall_ms,
+            perf_p3.verify3_gpu_ms,
+            perf_p3.verify4_wall_ms,
+            perf_p3.verify3_over_decode1,
+            perf_p3.verify3_over_decode1_gpu,
+            perf_p3.rollback_ms,
+        );
 
-    let paired_p3 = run_paired_ratio(&mut engine, &p3)?;
-    println!(
-        "  [proc {process_idx}] P3 paired verify(3)/decode(1): median={:.4}x pairs={:?}",
-        paired_p3.median_ratio,
-        paired_p3
-            .pairs
-            .iter()
-            .map(|p| format!("{:.3}/{:.3}={:.4}", p.1, p.0, p.2))
-            .collect::<Vec<_>>(),
-    );
+        let paired_p3 = run_paired_ratio(&mut engine, &p3)?;
+        println!(
+            "  [proc {process_idx}] P3 paired verify(3)/decode(1): median={:.4}x pairs={:?}",
+            paired_p3.median_ratio,
+            paired_p3
+                .pairs
+                .iter()
+                .map(|p| format!("{:.3}/{:.3}={:.4}", p.1, p.0, p.2))
+                .collect::<Vec<_>>(),
+        );
+        (perf_p3, paired_p3)
+    };
 
     let mut criterion_a = Vec::new();
     let mut criterion_b = Vec::new();
@@ -1023,19 +1052,21 @@ fn run_child(process_idx: usize) -> Result<ChildReport> {
             "decode_1k_2pass",
         )?);
 
-        // Criterion (c): U(r) for r ∈ {2, 3, 4} over 24 generated tokens after decode_1k.
-        unique_experts = measure_unique_experts(&mut engine, &decode_1k, &cont_1k[..24])?;
+        if !parity_only {
+            // Criterion (c): U(r) for r ∈ {2, 3, 4} over 24 generated tokens after decode_1k.
+            unique_experts = measure_unique_experts(&mut engine, &decode_1k, &cont_1k[..24])?;
 
-        // Diagnostic perf sample at 1k+ context (2-pass SDPA)
-        let perf_1k = run_perf_sample(&mut engine, &prompt_2pass)?;
-        println!(
-            "  [diag 2-pass kL=1024] decode(1)={:.3}ms verify(3)={:.3}ms ratio={:.4}x rollback={:.3}ms",
-            perf_1k.decode1_wall_ms,
-            perf_1k.verify3_wall_ms,
-            perf_1k.verify3_over_decode1,
-            perf_1k.rollback_ms,
-        );
-        perf_decode_1k_diag = Some(perf_1k);
+            // Diagnostic perf sample at 1k+ context (2-pass SDPA)
+            let perf_1k = run_perf_sample(&mut engine, &prompt_2pass)?;
+            println!(
+                "  [diag 2-pass kL=1024] decode(1)={:.3}ms verify(3)={:.3}ms ratio={:.4}x rollback={:.3}ms",
+                perf_1k.decode1_wall_ms,
+                perf_1k.verify3_wall_ms,
+                perf_1k.verify3_over_decode1,
+                perf_1k.rollback_ms,
+            );
+            perf_decode_1k_diag = Some(perf_1k);
+        }
     }
 
     Ok(ChildReport {
@@ -1100,10 +1131,12 @@ fn v14_verify_gate() -> Result<()> {
         return Ok(());
     }
 
+    let parity_only = std::env::var("LLMH_GATE_PARITY_ONLY").is_ok_and(|v| v == "1");
+    let n_procs = if parity_only { 1 } else { PROCESSES };
     let guard = bench_guard()?;
     let exe = std::env::current_exe()?;
-    let mut runs = Vec::with_capacity(PROCESSES);
-    for idx in 0..PROCESSES {
+    let mut runs = Vec::with_capacity(n_procs);
+    for idx in 0..n_procs {
         let out_file =
             std::env::temp_dir().join(format!("llmh-v14-{}-{}.json", std::process::id(), idx));
         let status = Command::new(&exe)
@@ -1297,7 +1330,7 @@ fn v14_verify_gate() -> Result<()> {
     )?;
 
     println!(
-        "\n=== V14 SUMMARY (median N={PROCESSES}, AC={ac_ok}) ===\n  decode(1)={decode1_wall_ms:.3}ms (gpu {decode1_gpu_ms:.3}ms)\n  verify(2)={verify2_wall_ms:.3}ms verify(3)={verify3_wall_ms:.3}ms (gpu {verify3_gpu_ms:.3}ms) verify(4)={verify4_wall_ms:.3}ms\n  verify(3)/decode(1)={verify3_over_decode1:.4}x (gpu {verify3_over_decode1_gpu:.4}x, informative)\n  paired verify(3)/decode(1)={verify3_over_decode1_paired:.4}x (N={PAIRED_N}, informative ceiling {VERIFY3_OVER_DECODE1_LIMIT}x)\n  rollback={rollback_ms:.3}ms\n  U(2)={u2:.2} U(3)={u3:.2} U(4)={u4:.2}\n  Crit(a)={crit_a_ok} Crit(b)={crit_b_ok} MTP={mtp_ok} Det={det_ok} Crit(d) ceiling (informative)={crit_d_ceiling_ok}; blocking (d) = bench/tools/ab_v14d.py"
+        "\n=== V14 SUMMARY (median N={n_procs}, parity_only={parity_only}, AC={ac_ok}) ===\n  decode(1)={decode1_wall_ms:.3}ms (gpu {decode1_gpu_ms:.3}ms)\n  verify(2)={verify2_wall_ms:.3}ms verify(3)={verify3_wall_ms:.3}ms (gpu {verify3_gpu_ms:.3}ms) verify(4)={verify4_wall_ms:.3}ms\n  verify(3)/decode(1)={verify3_over_decode1:.4}x (gpu {verify3_over_decode1_gpu:.4}x, informative)\n  paired verify(3)/decode(1)={verify3_over_decode1_paired:.4}x (N={PAIRED_N}, informative ceiling {VERIFY3_OVER_DECODE1_LIMIT}x)\n  rollback={rollback_ms:.3}ms\n  U(2)={u2:.2} U(3)={u3:.2} U(4)={u4:.2}\n  Crit(a)={crit_a_ok} Crit(b)={crit_b_ok} MTP={mtp_ok} Det={det_ok} Crit(d) ceiling (informative)={crit_d_ceiling_ok}; blocking (d) = bench/tools/ab_v14d.py"
     );
 
     ensure!(crit_a_ok, "Criterion (a) failed");
@@ -1324,6 +1357,14 @@ const PROBE_OUT_ENV: &str = "LLMH_V14_PROBE_OUT";
 #[test]
 #[ignore = "GPU timing probe for bench/tools/ab_v14d.py (lockf, release, AC)"]
 fn v14_paired_probe() -> Result<()> {
+    if std::env::var("LLMH_GATE_PARITY_ONLY").as_deref() == Ok("1")
+        && std::env::var_os(PROBE_OUT_ENV).is_none()
+    {
+        println!(
+            "[LLMH_GATE_PARITY_ONLY=1] skipping timing-only v14_paired_probe (no {PROBE_OUT_ENV})"
+        );
+        return Ok(());
+    }
     let guard = bench_guard()?;
     let p3 = read_ids(&dumps_path()?.join("P3/ids.npy"))?;
     let mut engine = MetalEngine::open(pack_path()?)?;
@@ -1343,6 +1384,109 @@ fn v14_paired_probe() -> Result<()> {
     });
     println!("V14_PAIRED_PROBE {}", serde_json::to_string(&doc)?);
     if let Some(out) = std::env::var_os(PROBE_OUT_ENV) {
+        fs::write(out, serde_json::to_vec_pretty(&doc)?)?;
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// LH-I003-S04: In-process Metal GPU-timestamp micro-bench for verify(3) at 1K.
+// Uses `res.gpu_seconds` (Metal `GPUStartTime`/`GPUEndTime`). Writes NO repo
+// artifacts; only writes JSON to `LLMH_V14_GPU_TS_OUT` when requested.
+// ---------------------------------------------------------------------------
+
+const GPU_TS_OUT_ENV: &str = "LLMH_V14_GPU_TS_OUT";
+const GPU_TS_WARMUP_WINDOWS: usize = 4;
+const GPU_TS_TIMED_WINDOWS: usize = 24;
+
+fn percentile(values: &[f64], p: f64) -> f64 {
+    let mut sorted = values.to_vec();
+    sorted.sort_by(|a, b| a.total_cmp(b));
+    if sorted.is_empty() {
+        return 0.0;
+    }
+    let idx = ((sorted.len() - 1) as f64 * p).round() as usize;
+    sorted[idx.min(sorted.len() - 1)]
+}
+
+#[test]
+#[ignore = "GPU-timestamp verify(3) micro-bench probe for autoresearch (lockf, release, AC)"]
+fn v14_gpu_ts_probe() -> Result<()> {
+    if std::env::var("LLMH_GATE_PARITY_ONLY").as_deref() == Ok("1")
+        && std::env::var_os(GPU_TS_OUT_ENV).is_none()
+    {
+        println!(
+            "[LLMH_GATE_PARITY_ONLY=1] skipping timing-only v14_gpu_ts_probe (no {GPU_TS_OUT_ENV})"
+        );
+        return Ok(());
+    }
+    let guard = bench_guard()?;
+    let pack = pack_path()?;
+    let mut engine = MetalEngine::open(&pack)?;
+    engine.prepare_verify()?;
+
+    let decode_1k = tokenize_decode_1k(&pack)?;
+    let mut prompt_2pass = decode_1k.clone();
+    let logits_1k = engine.prefill(&decode_1k)?;
+    let mut tok = argmax(&logits_1k);
+    let mut continuation = Vec::with_capacity(48);
+    for _ in 0..48 {
+        continuation.push(tok);
+        let lg = engine.decode(tok)?;
+        tok = argmax(&lg);
+    }
+    let mut fill_idx = 0usize;
+    while prompt_2pass.len() < 1024 {
+        prompt_2pass.push(continuation[fill_idx]);
+        fill_idx += 1;
+    }
+
+    // Re-prefill once to run warmups + timed verify(3) windows back-to-back.
+    engine.prefill(&prompt_2pass)?;
+    for w in 0..GPU_TS_WARMUP_WINDOWS {
+        let off = (w * 3) % (continuation.len() - 3);
+        let chunk = &continuation[off..off + 3];
+        let _ = engine.verify_tokens(chunk)?;
+        engine.commit(3)?;
+    }
+
+    let mut gpu_ms = Vec::with_capacity(GPU_TS_TIMED_WINDOWS);
+    for w in 0..GPU_TS_TIMED_WINDOWS {
+        let off = ((w + GPU_TS_WARMUP_WINDOWS) * 3) % (continuation.len() - 3);
+        let chunk = &continuation[off..off + 3];
+        let res = engine.verify_tokens(chunk)?;
+        if w == 0 {
+            ensure!(
+                res.argmax_tokens[0] == argmax(&res.logits[..VOCAB]),
+                "argmax mismatch in v14_gpu_ts_probe"
+            );
+        }
+        let ms = res.gpu_seconds.unwrap_or(0.0) * 1e3;
+        ensure!(
+            ms > 0.0,
+            "expected positive GPUStartTime/GPUEndTime delta on window {w}, got {ms}"
+        );
+        gpu_ms.push(ms);
+        engine.commit(3)?;
+    }
+
+    let verify3_gpu_ms = median(&gpu_ms);
+    let verify3_tok_s_gpu = 3000.0 / verify3_gpu_ms;
+    let p10_ms = percentile(&gpu_ms, 0.10);
+    let p90_ms = percentile(&gpu_ms, 0.90);
+    let doc = json!({
+        "metric": "verify3_tok_s_gpu",
+        "verify3_gpu_ms": verify3_gpu_ms,
+        "verify3_tok_s_gpu": verify3_tok_s_gpu,
+        "n_windows": GPU_TS_TIMED_WINDOWS,
+        "p10_ms": p10_ms,
+        "p90_ms": p90_ms,
+        "power": guard.power,
+        "valid": guard.valid,
+        "gpu_mhz": guard.gpu_mhz,
+    });
+    println!("V14_GPU_TS_PROBE {}", serde_json::to_string(&doc)?);
+    if let Some(out) = std::env::var_os(GPU_TS_OUT_ENV) {
         fs::write(out, serde_json::to_vec_pretty(&doc)?)?;
     }
     Ok(())

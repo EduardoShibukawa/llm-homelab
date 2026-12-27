@@ -1,5 +1,5 @@
 {
-  "pack": "/Users/shibuka/.mtplx/models/Youssofal--Qwen4-35B-A3B-MTPLX-Bare-Speed",
+  "pack": "$HOME/.mtplx/models/Youssofal--Qwen4-35B-A3B-MTPLX-Bare-Speed",
   "resolved_sha": "fb6fbb531aa02f02b471deb72026bd719ec4ba81",
   "total_tensors": 2452,
   "by_kind": {

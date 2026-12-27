@@ -7,10 +7,11 @@
 #include <metal_stdlib>
 using namespace metal;
 
-// The engine concatenates several translation units. Reset their file-scope FP
-// state to the mode used by the standalone V1 qmv source.
-#pragma METAL fp contract(fast)
-#pragma clang fp reassociate(on)
+// The engine concatenates several translation units. Keep strict explicit-FMA
+// mode matching `k_qmv.metal` and the CPU oracle.
+#pragma METAL fp contract(off)
+#pragma clang fp contract(off)
+#pragma clang fp reassociate(off)
 
 constant constexpr uint FMOS_SIMD = 32;
 constant constexpr uint FMOS_NUM_SG = 2;
@@ -91,10 +92,10 @@ kernel void k_fused_shared_gate_up_swiglu(
             const float sum = ((x0 + x1) + x2) + x3;
             const uint word = wl[0];
             float accum = 0.0f;
-            accum += x0 * float(word & 0xFFu);
-            accum += x1 * float((word >> 8u) & 0xFFu);
-            accum += x2 * float((word >> 16u) & 0xFFu);
-            accum += x3 * float((word >> 24u) & 0xFFu);
+            accum = fma(x0, float(word & 0xFFu), accum);
+            accum = fma(x1, float((word >> 8u) & 0xFFu), accum);
+            accum = fma(x2, float((word >> 16u) & 0xFFu), accum);
+            accum = fma(x3, float((word >> 24u) & 0xFFu), accum);
             const size_t g_idx = k / group_size + lane_group_s;
             res += fma(fmos_bf16_at(sw_s, g_idx), accum,
                        sum * fmos_bf16_at(sw_b, g_idx));
@@ -149,7 +150,7 @@ kernel void k_fused_shared_gate_up_swiglu(
                 for (uint i = 0u; i < VPT; ++i) {
                     const uint word = wr[i >> 2];
                     const uint q = (word >> (8u * (i & 3u))) & 0xFFu;
-                    accum += x_thread[i] * float(q);
+                    accum = fma(x_thread[i], float(q), accum);
                 }
                 g_res[row] += fma(s, accum, sum * b);
             }
@@ -162,7 +163,7 @@ kernel void k_fused_shared_gate_up_swiglu(
                 for (uint i = 0u; i < VPT; ++i) {
                     const uint word = wr[i >> 2];
                     const uint q = (word >> (8u * (i & 3u))) & 0xFFu;
-                    accum += x_thread[i] * float(q);
+                    accum = fma(x_thread[i], float(q), accum);
                 }
                 u_res[row] += fma(s, accum, sum * b);
             }

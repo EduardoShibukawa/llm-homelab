@@ -1,0 +1,12 @@
+diff --git a/engine/crates/gpu/kernels/k_elem.metal b/engine/crates/gpu/kernels/k_elem.metal
+--- a/engine/crates/gpu/kernels/k_elem.metal
++++ b/engine/crates/gpu/kernels/k_elem.metal
+@@ -85,7 +85,7 @@
+     device float*       y [[buffer(2)]],
+     constant uint&      n [[buffer(3)]],
+     uint tid [[thread_position_in_grid]]) {
+-    if (tid < n) y[tid] = round_bf16_f32(a[tid] + b[tid]);
++    if (tid < n) y[tid] = round_bf16_f32(a[tid] - b[tid]);
+ }
+ 
+ /// `rp` de fronteira de um produto: `round_bf16(a * b)`.

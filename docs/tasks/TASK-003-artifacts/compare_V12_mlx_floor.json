@@ -1,6 +1,6 @@
 {
   "test": "V12.mlx_batch_vs_token_by_token_floor",
-  "pack": "/Users/shibuka/.mtplx/models/Youssofal--Qwen4-35B-A3B-MTPLX-Bare-Speed",
+  "pack": "$HOME/.mtplx/models/Youssofal--Qwen4-35B-A3B-MTPLX-Bare-Speed",
   "prompt": "P3",
   "tokens": 156,
   "logits_rel_l2": 0.36363989488730003,

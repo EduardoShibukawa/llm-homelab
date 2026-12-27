@@ -13,7 +13,7 @@
   "health": {
     "ok": true,
     "model": "mtplx-qwen4-35b-a3b-bare-speed",
-    "model_path": "/Users/shibuka/.mtplx/models/Youssofal--Qwen4-35B-A3B-MTPLX-Bare-Speed",
+    "model_path": "$HOME/.mtplx/models/Youssofal--Qwen4-35B-A3B-MTPLX-Bare-Speed",
     "vision": {
       "enabled": true,
       "formats": [
@@ -166,7 +166,7 @@
       },
       "model_controls": {
         "schema_version": 1,
-        "model_ref": "/Users/shibuka/.mtplx/models/Youssofal--Qwen4-35B-A3B-MTPLX-Bare-Speed",
+        "model_ref": "$HOME/.mtplx/models/Youssofal--Qwen4-35B-A3B-MTPLX-Bare-Speed",
         "model_family": "qwen4_exp",
         "backend_id": "native_mtp",
         "architecture_id": "native-contract-mtp",
@@ -931,7 +931,7 @@
       "cold_tier": {
         "format_version": 3,
         "mode": "on",
-        "dir": "/Users/shibuka/.mtplx/session-bank",
+        "dir": "$HOME/.mtplx/session-bank",
         "max_bytes": 17179869184,
         "min_prefix_tokens": 512,
         "block_size": 256,
@@ -984,7 +984,7 @@
         "writer_backlog_budget_bytes": 4294967296,
         "written_bytes_last_hour": 4264209552,
         "write_budget_per_hour_bytes": 137438953472,
-        "manifest_path": "/Users/shibuka/.mtplx/session-bank/manifest.sqlite",
+        "manifest_path": "$HOME/.mtplx/session-bank/manifest.sqlite",
         "entries": 3,
         "logical_bytes": 4266900912,
         "bytes": 4264209552,
@@ -1030,7 +1030,7 @@
           "session_id": "anon-6750e4f4039ab58d",
           "prefix_len": 32280,
           "token_hash": "406113d09096c8b098b887c7102ef5ef30b41ba4115dbbfc5e0192f1d746f977",
-          "model_path": "/Users/shibuka/.mtplx/models/Youssofal--Qwen4-35B-A3B-MTPLX-Bare-Speed",
+          "model_path": "$HOME/.mtplx/models/Youssofal--Qwen4-35B-A3B-MTPLX-Bare-Speed",
           "mtp_enabled": true,
           "hidden_variant": "post_norm",
           "template_hash": "fa5c7fb06ab489f8",
@@ -1066,7 +1066,7 @@
           "session_id": "anon-b605895d187b10ed",
           "prefix_len": 32280,
           "token_hash": "8c0d48a207db7ceec3ac445f0d8c524c1d3c64191464b05e5e8972e67e4ce45c",
-          "model_path": "/Users/shibuka/.mtplx/models/Youssofal--Qwen4-35B-A3B-MTPLX-Bare-Speed",
+          "model_path": "$HOME/.mtplx/models/Youssofal--Qwen4-35B-A3B-MTPLX-Bare-Speed",
           "mtp_enabled": true,
           "hidden_variant": "post_norm",
           "template_hash": "fa5c7fb06ab489f8",
@@ -1102,7 +1102,7 @@
           "session_id": "anon-48ccc5ddb77aff9c",
           "prefix_len": 32280,
           "token_hash": "7f3b4fb87fa6ca97aac5789ab6576957b5e322832889ffdd7c731af5b2d3ec7c",
-          "model_path": "/Users/shibuka/.mtplx/models/Youssofal--Qwen4-35B-A3B-MTPLX-Bare-Speed",
+          "model_path": "$HOME/.mtplx/models/Youssofal--Qwen4-35B-A3B-MTPLX-Bare-Speed",
           "mtp_enabled": true,
           "hidden_variant": "post_norm",
           "template_hash": "fa5c7fb06ab489f8",
@@ -1333,7 +1333,7 @@
     "ssd_session_cache": {
       "format_version": 3,
       "mode": "on",
-      "dir": "/Users/shibuka/.mtplx/session-bank",
+      "dir": "$HOME/.mtplx/session-bank",
       "max_bytes": 17179869184,
       "min_prefix_tokens": 512,
       "block_size": 256,
@@ -1386,7 +1386,7 @@
       "writer_backlog_budget_bytes": 4294967296,
       "written_bytes_last_hour": 4264209552,
       "write_budget_per_hour_bytes": 137438953472,
-      "manifest_path": "/Users/shibuka/.mtplx/session-bank/manifest.sqlite",
+      "manifest_path": "$HOME/.mtplx/session-bank/manifest.sqlite",
       "entries": 3,
       "logical_bytes": 4266900912,
       "bytes": 4264209552,
@@ -1598,7 +1598,7 @@
         ]
       },
       "ngram_prewarm": {
-        "path": "/Users/shibuka/.mtplx/models/Youssofal--Qwen4-35B-A3B-MTPLX-Bare-Speed/ngram-table.safetensors",
+        "path": "$HOME/.mtplx/models/Youssofal--Qwen4-35B-A3B-MTPLX-Bare-Speed/ngram-table.safetensors",
         "bytes": 0,
         "file_bytes": 12800287096,
         "complete": false,
@@ -2590,7 +2590,7 @@
     "service_mode": "direct_exact_plist_arguments",
     "launchctl_bootstrap_deviation": "Pi sandbox rejected launchctl bootstrap with rc=5; exact frozen ProgramArguments/environment were launched directly",
     "session_bank_reset": true,
-    "session_bank_backup": "/Users/shibuka/.mtplx/session-bank.v16a-backup-20261214T023148Z",
+    "session_bank_backup": "$HOME/.mtplx/session-bank.v16a-backup-20261214T023148Z",
     "session_bank_entries_at_start": 0,
     "plist_sha256": "4cb1ee078ce7747493cdf5f87139b4175e649e4bb05450345864b7344fcea945",
     "mtplx_commit": "3e6782b28173969eeedf4de7210e49edbb83d4b5",

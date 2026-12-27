@@ -48,9 +48,15 @@ BASE_ENV = {
     "LLMH_PREFIX_CACHE_MAX_MB": "6144",
     "LLMH_MAX_QUEUE": "32",
     "LLMH_BATCH_DECODE": "1",
+    "LLMH_BATCH_CAP": "65536",
+    "LLMH_MAX_BATCH_SLOTS": "4",
     "LLMH_PREFILL_PATH": "batched",
     "LLMH_VERIFY_GDN_FUSE": "1",
     "LLMH_BATCH_PREFILL_CHUNK": "256",
+    "LLMH_PREFILL_ADAPTIVE_CHUNK": "0",
+    "LLMH_KV_ONDEMAND": "1",
+    "LLMH_TRUNK_KV_FOLLOWS_BATCH": "1",
+    "LLMH_PREFIX_PAGES": "1",
 }
 
 # name -> (bench_coding_agent args, scenario env on top of BASE_ENV)
@@ -122,6 +128,7 @@ BATCH_METRICS = [
     ("batch.batch_wall_s", True),
     ("batch.ttft_admit_p95_ms", True),
     ("batch.tpot_p95_ms", True),
+    ("batch.prefill_tok_s", False),
     ("batch.agg_tok_s", False),
     ("batch.successes", False),
     ("batch.errors", True),
@@ -132,10 +139,21 @@ COMMON_METRICS = [
     ("swap_delta_mb", True),
     ("metrics.peak.swap_used_mb", True),
     ("metrics.peak.rss_mb", True),
+    ("metrics.peak.phys_footprint_mb", True),
+    ("metrics.peak.ledger.total_mb", True),
+    ("metrics.peak.ledger.trunk_kv_mb", True),
+    ("metrics.peak.ledger.batch_pool_contiguous_mb", True),
+    ("metrics.peak.ledger.batch_pool_pages_used_mb", True),
+    ("metrics.peak.ledger.prefix_cache_mb", True),
     ("metrics.peak.mem_compressed_mb", True),
     ("metrics.peak.memory_pressure_level", True),
+    ("metrics.peak.runtime.cache.prefix_pages", False),
+    ("metrics.peak.runtime.cache.hits_shared_pages", False),
+    ("metrics.peak.runtime.cache.hits_host_copy", False),
+    ("metrics.peak.runtime.cache.evictions_by_slots", True),
     ("metrics.final_admission.preempted_total", True),
     ("metrics.final_admission.reject_swap", True),
+    ("metrics.final_admission.queued_total", False),
 ]
 
 ENV_TOKEN = re.compile(r"^(LLMH_[A-Z0-9_]+)=([A-Za-z0-9_.,:/+-]*)$")

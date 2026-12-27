@@ -2,7 +2,7 @@
 kind: intent
 id: LH-I004
 title: "llm-homelab iterates on its own, with one report per iteration"
-state: active          # open | aligning | active | done | dropped
+state: done            # open | aligning | active | done | dropped
 priority: 2            # 1 (highest) to 4
 requested_at: 2026-12-24
 source: "owner chat, 2026-12-24 (cmsg_01UxSukBWj4nVfUtqr2oC2zEPTyPNc31pUCJBPNegWCXAa)"
@@ -10,7 +10,7 @@ milestones:
   - id: M1
     title: "Autonomy rule and iteration reports"
     specs: [LH-I004-S01]
-updated: 2026-12-24
+updated: 2026-12-26
 ---
 
 # LH-I004 — llm-homelab iterates on its own, with one report per iteration
@@ -44,11 +44,11 @@ experiment from earlier reports.
 
 ## Done when
 
-- [ ] A SPEC that only dispatches existing runner workflows or uses free Colab is approved by the
+- [x] A SPEC that only dispatches existing runner workflows or uses free Colab is approved by the
   judge rule, without the owner (LH-I004-S01).
-- [ ] Every bench iteration of a SPEC leaves a report on `main`, with the expectation fixed
+- [x] Every bench iteration of a SPEC leaves a report on `main`, with the expectation fixed
   before the run (LH-I004-S01).
-- [ ] A PR that needs a report cannot pass CI without a valid one (LH-I004-S01).
+- [x] A PR that needs a report cannot pass CI without a valid one (LH-I004-S01).
 
 ## Gates
 

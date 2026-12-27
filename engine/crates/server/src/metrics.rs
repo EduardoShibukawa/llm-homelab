@@ -47,6 +47,13 @@ pub struct DecodeRecentSnapshot {
     pub spec_steps_total: u64,
 }
 
+/// Time from wave start to first decoded token (ms) for one admitted slot.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct SlotFirstToken {
+    pub slot: u32,
+    pub first_token_ms: f64,
+}
+
 /// Batch wave / scheduler counters (critical for 0-tok wave diagnosis).
 #[derive(Debug, Clone, Serialize, Default)]
 pub struct WaveSnapshot {
@@ -94,6 +101,16 @@ pub struct WaveSnapshot {
     /// path (trunk AR decode of the last remaining slot), which does not use
     /// `batch_step` and is therefore invisible to `last_wave_steps`.
     pub last_wave_drain_toks: Option<u64>,
+    /// Blocking-admission prefill throughput (tok/s) in the last wave.
+    pub last_wave_blocking_prefill_tok_s: Option<f64>,
+    /// Interleaved-chunk prefill throughput (tok/s) in the last wave.
+    pub last_wave_interleaved_prefill_tok_s: Option<f64>,
+    /// Combined prefill throughput (tok/s) across modes in the last wave.
+    pub last_wave_prefill_tok_s: Option<f64>,
+    /// Estimated decode steps lost to prefill during active decode in the last wave.
+    pub last_wave_decode_steps_lost: Option<u64>,
+    /// Time from wave start to first decoded token (ms) for each admitted slot.
+    pub last_wave_first_token_ms_by_slot: Vec<SlotFirstToken>,
 }
 
 /// Cache counters snapshot.
@@ -108,6 +125,10 @@ pub struct CacheSnapshot {
     pub cache_max_bytes: u64,
     pub cache_mb: f64,
     pub cache_pct: Option<f64>,
+    pub prefix_pages: u64,
+    pub hits_shared_pages: u64,
+    pub hits_host_copy: u64,
+    pub evictions_by_slots: u64,
 }
 
 /// Admission/rejection counters (batch_rt admission path).
@@ -122,6 +143,8 @@ pub struct AdmissionSnapshot {
     pub max_tokens_clamped: u64,
     pub reject_budget_too_small: u64,
     pub preempted_total: u64,
+    pub preempt_requeued_total: u64,
+    pub queued_total: u64,
 }
 
 /// Batch cap resolution (requested vs effective) exposed for observability.
@@ -131,6 +154,22 @@ pub struct CapSnapshot {
     pub cap_effective: u64,
     pub cap_clamped: bool,
     pub supported_caps: Vec<u64>,
+}
+
+/// Per-store memory ledger snapshot (MiB), for diagnosing memory growth across
+/// trunk KV, batch pool (contiguous and pages), prefix cache, workspace and
+/// transient snapshot copies (LH-I001-S02 AC-1).
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct MemoryLedgerSnapshot {
+    pub trunk_kv_mb: f64,
+    pub batch_pool_contiguous_mb: f64,
+    pub batch_pool_pages_reserved_mb: f64,
+    pub batch_pool_pages_used_mb: f64,
+    pub batch_pool_pages_free_mb: f64,
+    pub prefix_cache_mb: f64,
+    pub prefill_workspace_mb: f64,
+    pub snapshot_copies_mb: f64,
+    pub total_mb: f64,
 }
 
 /// Runtime/batch structured counters exposed under `/metrics.runtime`.
@@ -147,6 +186,7 @@ pub struct RuntimeSnapshot {
     pub waves: WaveSnapshot,
     pub admission: AdmissionSnapshot,
     pub cap: CapSnapshot,
+    pub memory_ledger: MemoryLedgerSnapshot,
 }
 
 const RECENT_WINDOW: usize = 32;
@@ -213,11 +253,17 @@ struct RuntimeState {
     max_tokens_clamped: u64,
     reject_budget_too_small: u64,
     preempted_total: u64,
+    preempt_requeued_total: u64,
+    queued_total: u64,
     cap_requested: u64,
     cap_effective: u64,
     cap_clamped: bool,
     cache_bytes: u64,
     cache_max_bytes: u64,
+    prefix_pages: u64,
+    hits_shared_pages: u64,
+    hits_host_copy: u64,
+    evictions_by_slots: u64,
     prefill_ms: RecentWindow,
     queue_wait_ms: RecentWindow,
     decode_tok_s: RecentWindow,
@@ -238,6 +284,17 @@ struct RuntimeState {
     waves_prefill_only_total: u64,
     last_wave_legacy_toks: Option<u64>,
     last_wave_drain_toks: Option<u64>,
+    last_wave_blocking_prefill_tok_s: Option<f64>,
+    last_wave_interleaved_prefill_tok_s: Option<f64>,
+    last_wave_prefill_tok_s: Option<f64>,
+    last_wave_decode_steps_lost: Option<u64>,
+    last_wave_first_token_ms_by_slot: Vec<SlotFirstToken>,
+    trunk_kv_bytes: u64,
+    batch_pool_contiguous_bytes: u64,
+    batch_pool_pages_reserved_bytes: u64,
+    batch_pool_pages_used_bytes: u64,
+    prefill_workspace_bytes: u64,
+    snapshot_copies_bytes: u64,
 }
 
 /// Global runtime metrics (batch/cache/decode) updated by server hot/cold paths.
@@ -269,6 +326,18 @@ impl RuntimeMetrics {
         st.active_slots = active;
         st.free_slots = free;
         st.max_batch_slots = max_batch;
+    }
+    pub fn active_slots(&self) -> u64 {
+        self.inner
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .active_slots
+    }
+    pub fn max_batch_slots(&self) -> u64 {
+        self.inner
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .max_batch_slots
     }
     pub fn record_cache_ram_hit(&self) {
         let mut st = self.inner.lock().unwrap_or_else(|e| e.into_inner());
@@ -333,6 +402,14 @@ impl RuntimeMetrics {
     pub fn record_preempted(&self) {
         let mut st = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         st.preempted_total += 1;
+    }
+    pub fn record_preempt_requeued(&self) {
+        let mut st = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        st.preempt_requeued_total += 1;
+    }
+    pub fn record_queued(&self) {
+        let mut st = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        st.queued_total += 1;
     }
     pub fn record_cap_config(&self, requested: usize, effective: usize, clamped: bool) {
         let mut st = self.inner.lock().unwrap_or_else(|e| e.into_inner());
@@ -413,6 +490,60 @@ impl RuntimeMetrics {
         }
     }
 
+    pub fn record_wave_prefill(
+        &self,
+        blocking_tok_s: Option<f64>,
+        interleaved_tok_s: Option<f64>,
+        total_tok_s: Option<f64>,
+        decode_steps_lost: u64,
+        first_token_ms_by_slot: Vec<SlotFirstToken>,
+    ) {
+        let mut st = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        st.last_wave_blocking_prefill_tok_s = blocking_tok_s.filter(|v| v.is_finite() && *v >= 0.0);
+        st.last_wave_interleaved_prefill_tok_s =
+            interleaved_tok_s.filter(|v| v.is_finite() && *v >= 0.0);
+        st.last_wave_prefill_tok_s = total_tok_s.filter(|v| v.is_finite() && *v >= 0.0);
+        st.last_wave_decode_steps_lost = Some(decode_steps_lost);
+        st.last_wave_first_token_ms_by_slot = first_token_ms_by_slot;
+    }
+
+    pub fn record_memory_ledger_stores(
+        &self,
+        trunk_kv_bytes: u64,
+        batch_pool_contiguous_bytes: u64,
+        batch_pool_pages_reserved_bytes: u64,
+        batch_pool_pages_used_bytes: u64,
+        prefill_workspace_bytes: u64,
+    ) {
+        let mut st = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        st.trunk_kv_bytes = trunk_kv_bytes;
+        st.batch_pool_contiguous_bytes = batch_pool_contiguous_bytes;
+        st.batch_pool_pages_reserved_bytes = batch_pool_pages_reserved_bytes;
+        st.batch_pool_pages_used_bytes = batch_pool_pages_used_bytes;
+        st.prefill_workspace_bytes = prefill_workspace_bytes;
+    }
+
+    pub fn record_snapshot_copy_bytes(&self, bytes: u64) {
+        let mut st = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        st.snapshot_copies_bytes = bytes;
+    }
+
+    pub fn record_prefix_page_metrics(
+        &self,
+        prefix_pages: u64,
+        hits_shared_pages_delta: u64,
+        hits_host_copy_delta: u64,
+        evictions_by_slots_delta: u64,
+    ) {
+        let mut st = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        st.prefix_pages = prefix_pages;
+        st.hits_shared_pages = st.hits_shared_pages.saturating_add(hits_shared_pages_delta);
+        st.hits_host_copy = st.hits_host_copy.saturating_add(hits_host_copy_delta);
+        st.evictions_by_slots = st
+            .evictions_by_slots
+            .saturating_add(evictions_by_slots_delta);
+    }
+
     pub fn snapshot(&self) -> RuntimeSnapshot {
         let st = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         let cache_pct = if st.cache_max_bytes > 0 {
@@ -474,6 +605,10 @@ impl RuntimeMetrics {
                 cache_max_bytes: st.cache_max_bytes,
                 cache_mb: st.cache_bytes as f64 / (1024.0 * 1024.0),
                 cache_pct,
+                prefix_pages: st.prefix_pages,
+                hits_shared_pages: st.hits_shared_pages,
+                hits_host_copy: st.hits_host_copy,
+                evictions_by_slots: st.evictions_by_slots,
             },
             prefill_ms_recent: prefill,
             queue_wait_ms_recent: queue_wait,
@@ -490,6 +625,11 @@ impl RuntimeMetrics {
                 waves_prefill_only_total: st.waves_prefill_only_total,
                 last_wave_legacy_toks: st.last_wave_legacy_toks,
                 last_wave_drain_toks: st.last_wave_drain_toks,
+                last_wave_blocking_prefill_tok_s: st.last_wave_blocking_prefill_tok_s,
+                last_wave_interleaved_prefill_tok_s: st.last_wave_interleaved_prefill_tok_s,
+                last_wave_prefill_tok_s: st.last_wave_prefill_tok_s,
+                last_wave_decode_steps_lost: st.last_wave_decode_steps_lost,
+                last_wave_first_token_ms_by_slot: st.last_wave_first_token_ms_by_slot.clone(),
             },
             admission: AdmissionSnapshot {
                 admit_ok: st.admit_ok,
@@ -501,6 +641,8 @@ impl RuntimeMetrics {
                 max_tokens_clamped: st.max_tokens_clamped,
                 reject_budget_too_small: st.reject_budget_too_small,
                 preempted_total: st.preempted_total,
+                preempt_requeued_total: st.preempt_requeued_total,
+                queued_total: st.queued_total,
             },
             cap: CapSnapshot {
                 cap_requested: st.cap_requested,
@@ -510,6 +652,35 @@ impl RuntimeMetrics {
                     .iter()
                     .map(|&v| v as u64)
                     .collect(),
+            },
+            memory_ledger: {
+                let to_mb = |b: u64| b as f64 / (1024.0 * 1024.0);
+                let trunk_kv_mb = to_mb(st.trunk_kv_bytes);
+                let batch_pool_contiguous_mb = to_mb(st.batch_pool_contiguous_bytes);
+                let batch_pool_pages_reserved_mb = to_mb(st.batch_pool_pages_reserved_bytes);
+                let batch_pool_pages_used_mb = to_mb(st.batch_pool_pages_used_bytes);
+                let batch_pool_pages_free_mb =
+                    (batch_pool_pages_reserved_mb - batch_pool_pages_used_mb).max(0.0);
+                let prefix_cache_mb = to_mb(st.cache_bytes);
+                let prefill_workspace_mb = to_mb(st.prefill_workspace_bytes);
+                let snapshot_copies_mb = to_mb(st.snapshot_copies_bytes);
+                let total_mb = trunk_kv_mb
+                    + batch_pool_contiguous_mb
+                    + batch_pool_pages_used_mb
+                    + prefix_cache_mb
+                    + prefill_workspace_mb
+                    + snapshot_copies_mb;
+                MemoryLedgerSnapshot {
+                    trunk_kv_mb,
+                    batch_pool_contiguous_mb,
+                    batch_pool_pages_reserved_mb,
+                    batch_pool_pages_used_mb,
+                    batch_pool_pages_free_mb,
+                    prefix_cache_mb,
+                    prefill_workspace_mb,
+                    snapshot_copies_mb,
+                    total_mb,
+                }
             },
         }
     }
@@ -521,6 +692,8 @@ pub struct MetricsSnapshot {
     pub uptime_s: f64,
     pub pid: u32,
     pub rss_mb: Option<f64>,
+    /// macOS `ri_phys_footprint` in MiB (the metric driving memory pressure).
+    pub phys_footprint_mb: Option<f64>,
     /// Accumulated CPU seconds (user + system) since process start.
     pub cpu_time_s: f64,
     /// CPU utilization between the previous snapshot and this one, in percent.
@@ -675,6 +848,7 @@ impl MetricsRegistry {
             uptime_s: self.started_at.elapsed().as_secs_f64(),
             pid,
             rss_mb: probe_rss_mb(pid),
+            phys_footprint_mb: probe_phys_footprint_mb(pid),
             cpu_time_s,
             cpu_percent,
             load_1m,
@@ -840,6 +1014,23 @@ fn probe_vm_statistics64() -> (Option<f64>, Option<f64>, Option<f64>) {
 fn probe_rss_mb(pid: u32) -> Option<f64> {
     let info = proc_task_info(pid as i32)?;
     Some(info.pti_resident_size as f64 / (1024.0 * 1024.0))
+}
+
+/// Process physical memory footprint (`ri_phys_footprint`) via `proc_pid_rusage`.
+/// This is the value macOS Jetsam and memory pressure account against.
+fn probe_phys_footprint_mb(pid: u32) -> Option<f64> {
+    let mut info: libc::rusage_info_v2 = unsafe { std::mem::zeroed() };
+    let rc = unsafe {
+        libc::proc_pid_rusage(
+            pid as libc::c_int,
+            libc::RUSAGE_INFO_V2,
+            &mut info as *mut libc::rusage_info_v2 as *mut libc::rusage_info_t,
+        )
+    };
+    if rc != 0 {
+        return None;
+    }
+    Some(info.ri_phys_footprint as f64 / (1024.0 * 1024.0))
 }
 
 /// Raw `vm.swapusage` sysctl payload (matches `struct xsw_usage` on macOS).
@@ -1190,5 +1381,48 @@ mod tests {
             "host_statistics64 must be readable"
         );
         assert!(snap.swap_used_mb.is_some(), "vm.swapusage must be readable");
+    }
+
+    #[test]
+    fn metrics_reports_phys_footprint() {
+        let snap = MetricsRegistry::new().snapshot();
+        let fp = snap
+            .phys_footprint_mb
+            .expect("phys_footprint_mb must be Some on macOS");
+        assert!(fp > 0.0, "phys_footprint_mb must be positive, got {fp}");
+    }
+
+    #[test]
+    fn memory_ledger_sums_its_stores() {
+        const MIB: u64 = 1024 * 1024;
+        let m = RuntimeMetrics::default();
+        m.record_memory_ledger_stores(128 * MIB, 512 * MIB, 256 * MIB, 64 * MIB, 32 * MIB);
+        m.record_cache_state(96 * MIB, 1024 * MIB);
+        m.record_snapshot_copy_bytes(16 * MIB);
+        let ledger = m.snapshot().memory_ledger;
+        let expected_total = 128.0 + 512.0 + 64.0 + 96.0 + 32.0 + 16.0;
+        assert!(
+            (ledger.total_mb - expected_total).abs() < 1e-6,
+            "total_mb={} expected={expected_total}",
+            ledger.total_mb
+        );
+        assert!(
+            (ledger.batch_pool_pages_used_mb + ledger.batch_pool_pages_free_mb
+                - ledger.batch_pool_pages_reserved_mb)
+                .abs()
+                < 1e-6
+        );
+    }
+
+    #[test]
+    fn metrics_reports_prefix_pages_hits_and_evictions() {
+        let m = RuntimeMetrics::default();
+        m.record_prefix_page_metrics(12, 3, 1, 2);
+        m.record_prefix_page_metrics(8, 2, 0, 1);
+        let c = m.snapshot().cache;
+        assert_eq!(c.prefix_pages, 8);
+        assert_eq!(c.hits_shared_pages, 5);
+        assert_eq!(c.hits_host_copy, 1);
+        assert_eq!(c.evictions_by_slots, 3);
     }
 }

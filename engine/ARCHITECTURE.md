@@ -17,7 +17,7 @@
 >
 > **Update 2026-12-22 (second audit):** the workspace now has eight crates. `cuda` (CUDA backend, PRs #4 and #10)
 > compiles empty unless its `cuda` feature is on and depends only on `harness-io`. Since PR #8 the whole workspace builds on Linux:
-> the Metal crates (`backend`, `gpu`) compile empty there, and the CPU tests (`loader`, `model`, `tokenizer`, `harness-io`) run.
+> the Metal crates (`backend`, `gpu`) and `server` (`server/src/lib.rs:3`) compile empty there, and the CPU tests (`loader`, `model`, `tokenizer`, `harness-io`) run.
 > The "sete crates" below is the count at the baseline.
 >
 > Autoridade: [ADR 006 — runtime em camadas](../docs/ADRs/006-engine-layered-runtime.md).

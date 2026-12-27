@@ -1,0 +1,215 @@
+# LH-I003-S01: measures `main` against itself on the owner's Mac (self-hosted
+# runner): rebuild time after a kernel edit, seconds and result of every pack
+# gate, and an A/A `make ab` with GPU clock and thermal readings. The result is
+# one `LLMH_CALIBRATE {json}` line and annotation, plus an artifact with the
+# same JSON and the logs ($HOME replaced by "~"). Only users with write access
+# can dispatch. Machine rules: docs/ci-self-hosted-runner.md.
+name: autoresearch calibrate (Mac GPU)
+run-name: autoresearch calibrate ${{ inputs.ref }} (ctx ${{ inputs.ctx }}, ${{ inputs.ab_runs }} pairs)
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Branch of this repo to build and measure (no SHA, no pull/ refs)"
+        required: true
+        default: main
+      ab_runs:
+        description: "A/A pairs (1 to 9)"
+        required: true
+        default: "9"
+      ctx:
+        description: "Decode context"
+        required: true
+        default: "1k"
+        type: choice
+        options: ["1k", "8k", "both"]
+      rebuild_probe:
+        description: "Empty, or engine/crates/gpu/kernels/<name>.metal to time a rebuild"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  calibrate:
+    name: calibrate
+    runs-on: [self-hosted, macOS, ARM64, llmh-gpu]
+    timeout-minutes: 180
+    env:
+      CAL_REF: ${{ inputs.ref }}
+      CAL_AB_RUNS: ${{ inputs.ab_runs }}
+      CAL_CTX: ${{ inputs.ctx }}
+      CAL_PROBE: ${{ inputs.rebuild_probe }}
+    steps:
+      # The repo is public: from here on, the runner's home path shows as ***.
+      - name: Mask the home path in the log
+        run: echo "::add-mask::$HOME"
+
+      - name: Validate inputs
+        run: |
+          echo "CAL_OUT=$RUNNER_TEMP/llmh-calibrate-out" >> "$GITHUB_ENV"
+          echo "LLMH_CI_STATE_OUT=$RUNNER_TEMP/llmh-machine-state.jsonl" >> "$GITHUB_ENV"
+          rm -rf "$RUNNER_TEMP/llmh-calibrate-out" "$RUNNER_TEMP/llmh-machine-state.jsonl"
+          mkdir -p "$RUNNER_TEMP/llmh-calibrate-out"
+          [[ "$CAL_AB_RUNS" =~ ^[1-9]$ ]] || { echo "::error::ab_runs must be 1..9"; exit 1; }
+          [[ "$CAL_CTX" =~ ^(1k|8k|both)$ ]] || { echo "::error::bad ctx"; exit 1; }
+          [[ -z "$CAL_PROBE" || "$CAL_PROBE" =~ ^engine/crates/gpu/kernels/[a-z0-9_]+\.metal$ ]] \
+            || { echo "::error::rebuild_probe must be a kernel file"; exit 1; }
+          [[ "$CAL_REF" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$ ]] || { echo "::error::bad ref"; exit 1; }
+          case "$CAL_REF" in *..*|refs/*|pull/*|*.lock|*/) echo "::error::ref must be a plain branch name"; exit 1 ;; esac
+          git ls-remote --exit-code --heads "https://github.com/${GITHUB_REPOSITORY}" "refs/heads/$CAL_REF" >/dev/null \
+            || { echo "::error::branch $CAL_REF not found"; exit 1; }
+
+      - uses: actions/checkout@v5
+        with:
+          ref: refs/heads/${{ inputs.ref }}
+          persist-credentials: false
+
+      - name: Machine state (before)
+        run: .github/scripts/machine_state.sh pre
+
+      - name: Build serve (release)
+        run: |
+          export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:$PATH"
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          (cd engine && rustup toolchain install && rustc --version)
+          start=$(date +%s)
+          cargo build --manifest-path engine/Cargo.toml --release -p server
+          echo $(( $(date +%s) - start )) > "$CAL_OUT/build_s"
+          test -d "$HOME/.cache/llm-homelab/qwen4-hf-q4pack" \
+            || { echo "::error::model pack not found under ~/.cache/llm-homelab"; exit 1; }
+
+      - name: Rebuild probe
+        if: inputs.rebuild_probe != ''
+        run: |
+          test -f "$CAL_PROBE"
+          echo "// calibration probe" >> "$CAL_PROBE"
+          start=$(date +%s)
+          cargo build --manifest-path engine/Cargo.toml --release -p server
+          echo $(( $(date +%s) - start )) > "$CAL_OUT/rebuild_s"
+          git checkout -- "$CAL_PROBE"
+          git status --porcelain
+          test -z "$(git status --porcelain)"
+
+      # Every line gets its time, so each gate's seconds come from its marker.
+      # A failed gate is a finding: the A/A still runs and the job fails at the end.
+      - name: Pack gates
+        run: |
+          .github/scripts/machine_state.sh pre
+          set +e
+          make gates-pack 2>&1 \
+            | python3 -u -c 'import sys,time
+          for line in sys.stdin: print(f"{time.time():.1f} {line}", end="", flush=True)' \
+            | tee "$CAL_OUT/gates.log"
+          echo "${PIPESTATUS[0]}" > "$CAL_OUT/gates_exit"
+
+      - name: A/A with clock and thermal readings
+        run: |
+          LLMH_CI_WAIT_LIGHT=1 .github/scripts/machine_state.sh pre
+          ctx="$CAL_CTX"; [ "$ctx" != both ] || ctx="1k 8k"
+          pmset -g therm > "$CAL_OUT/therm_before.txt" 2>&1 || echo unavailable > "$CAL_OUT/therm_before.txt"
+          python3 bench/tools/gpufreq.py "$CAL_OUT/gpu_clock.csv" 1000 > "$CAL_OUT/gpufreq.log" 2>&1 &
+          sampler=$!
+          trap 'kill "$sampler" 2>/dev/null || true' EXIT
+          AB_RUNS="$CAL_AB_RUNS" AB_OUT="$CAL_OUT/ab_summary.json" \
+            make ab REF_BASE=HEAD REF_NEW=HEAD CTX="$ctx" 2>&1 | tee "$CAL_OUT/ab.log"
+          status=${PIPESTATUS[0]}
+          pmset -g therm > "$CAL_OUT/therm_after.txt" 2>&1 || echo unavailable > "$CAL_OUT/therm_after.txt"
+          cp /tmp/arq0c/ab/server-slot-*.log "$CAL_OUT"/ 2>/dev/null || true
+          exit "$status"
+
+      - name: Machine state (after)
+        if: always()
+        run: .github/scripts/machine_state.sh post
+
+      - name: Calibration line
+        if: always()
+        run: |
+          python3 - "$CAL_OUT" <<'PY'
+          import json, os, pathlib, re, subprocess, sys
+
+          out = pathlib.Path(sys.argv[1])
+          home = os.environ["HOME"]
+
+          def text(name):
+              path = out / name
+              return path.read_text(errors="replace").strip() if path.is_file() else None
+
+          def number(name):
+              value = text(name)
+              return int(value) if value else None
+
+          result = {
+              "sha": subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip(),
+              "ref": os.environ["CAL_REF"], "ctx": os.environ["CAL_CTX"],
+              "build_s": number("build_s"), "rebuild_probe": os.environ["CAL_PROBE"] or None,
+              "rebuild_s": number("rebuild_s"), "gates": [], "samples": [], "pair_gain": {},
+          }
+
+          log, starts, end, failed = text("gates.log") or "", [], None, set()
+          for line in log.splitlines():
+              stamp, _, rest = line.partition(" ")
+              marker = re.match(r"=== ARQ0c G-pack: (\w+) ===", rest)
+              if marker:
+                  starts.append((marker[1], float(stamp)))
+              bad = re.match(r"ARQ0c G-pack FAILED: (\w+):", rest)
+              if bad:
+                  failed.add(bad[1])
+              if re.match(r"ARQ0c G-pack: \d+/\d+ gates passed", rest):
+                  end = float(stamp)
+          for i, (name, at) in enumerate(starts):
+              stop = starts[i + 1][1] if i + 1 < len(starts) else end
+              state = "failed" if name in failed else "passed" if stop else "unfinished"
+              result["gates"].append({"name": name, "seconds": round(stop - at, 1) if stop else None, "result": state})
+
+          summary = json.loads(text("ab_summary.json") or "{}")
+          samples = summary.get("samples", [])
+          for s in samples:
+              result["samples"].append({
+                  "slot": s["slot"], "arm": s["arm"],
+                  "decode_tok_s": {c: v["median_decode_tok_s"] for c, v in s["ctx"].items()},
+                  "gpu_mhz": s.get("gpu_mhz_active_mean"),
+              })
+          arms = {arm: [s for s in result["samples"] if s["arm"] == arm] for arm in ("base", "new")}
+          for c in summary.get("contexts", []):
+              result["pair_gain"][c] = [
+                  round(n["decode_tok_s"][c] / b["decode_tok_s"][c] - 1, 4)
+                  for b, n in zip(arms["base"], arms["new"])
+              ]
+
+          weight = total = 0.0
+          for line in (text("gpu_clock.csv") or "").splitlines()[1:]:
+              if not line.startswith("#"):
+                  cols = line.split(",")
+                  weight += float(cols[1])
+                  total += float(cols[1]) * float(cols[2])
+          result["step_gpu_mhz_active_mean"] = round(total / weight) if weight else "unavailable"
+          result["therm"] = {k: (text(f"therm_{k}.txt") or "unavailable")[:600] for k in ("before", "after")}
+          state = os.environ.get("LLMH_CI_STATE_OUT", "")
+          result["machine_state"] = [
+              json.loads(l) for l in (pathlib.Path(state).read_text().splitlines() if os.path.isfile(state) else [])
+          ]
+
+          line = json.dumps(result, separators=(",", ":")).replace(home, "~")
+          (out / "calibrate.json").write_text(line + "\n")
+          for path in out.rglob("*"):
+              if path.is_file():
+                  path.write_bytes(path.read_bytes().replace(home.encode(), b"~"))
+          print("LLMH_CALIBRATE " + line)
+          print("::notice title=LLMH_CALIBRATE::" + line.replace("%", "%25"))
+          PY
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: llmh-calibrate-${{ github.run_id }}
+          path: ${{ runner.temp }}/llmh-calibrate-out
+          retention-days: 14
+          if-no-files-found: warn
+
+      - name: Fail if a pack gate failed
+        if: always()
+        run: test "$(cat "$CAL_OUT/gates_exit" 2>/dev/null)" = 0

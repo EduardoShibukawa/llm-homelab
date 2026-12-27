@@ -452,7 +452,7 @@ def stop_server(proc, label: str) -> None:
 
 # Fields of the server /metrics snapshot whose run peak is recorded.
 METRICS_PEAK_FIELDS = (
-    "rss_mb", "swap_used_mb", "mem_wired_mb", "mem_compressed_mb",
+    "rss_mb", "phys_footprint_mb", "swap_used_mb", "mem_wired_mb", "mem_compressed_mb",
     "memory_pressure_level", "gpu_busy_pct",
 )
 METRICS_RUNTIME_PEAK_FIELDS = ("active_slots", "queue_depth")
@@ -494,10 +494,19 @@ class MetricsPoller:
         values.update({f"runtime.{k}": runtime.get(k) for k in METRICS_RUNTIME_PEAK_FIELDS})
         cache = runtime.get("cache") or {}
         values["runtime.cache.cache_mb"] = cache.get("cache_mb")
+        for ckey in ("prefix_pages", "hits_shared_pages", "hits_host_copy", "evictions_by_slots"):
+            values[f"runtime.cache.{ckey}"] = cache.get(ckey)
         for key, val in values.items():
             if isinstance(val, (int, float)):
                 prev = self.peak.get(key)
                 self.peak[key] = val if prev is None else max(prev, val)
+        ledger = runtime.get("memory_ledger")
+        if isinstance(ledger, dict):
+            peak_ledger = self.peak.setdefault("ledger", {})
+            for key, val in ledger.items():
+                if isinstance(val, (int, float)):
+                    prev = peak_ledger.get(key)
+                    peak_ledger[key] = val if prev is None else max(prev, val)
 
     def _run(self) -> None:
         while not self._stop.is_set():
@@ -510,11 +519,17 @@ class MetricsPoller:
         self._sample()
         last = self.last or {}
         runtime = last.get("runtime") or {}
+        peak_out = {}
+        for k, v in sorted(self.peak.items()):
+            if isinstance(v, dict):
+                peak_out[k] = {lk: round(lv, 2) for lk, lv in sorted(v.items())}
+            else:
+                peak_out[k] = round(v, 2)
         return {
             "interval_s": self.interval_s,
             "samples": self.samples,
             "errors": self.errors,
-            "peak": {k: round(v, 2) for k, v in sorted(self.peak.items())},
+            "peak": peak_out,
             "final_admission": runtime.get("admission"),
             "final_waves": runtime.get("waves"),
             "final_cache": runtime.get("cache"),
@@ -743,6 +758,16 @@ def context_cap(args) -> int | None:
     return None
 
 
+def parse_reported_prompt_tokens(raw: dict) -> int | None:
+    """Return server-reported prompt token count from usage or HTTP 400 error text."""
+    pt = raw.get("prompt_tokens")
+    if isinstance(pt, int) and not isinstance(pt, bool):
+        return pt
+    msg = str((raw.get("error") or {}).get("message") or "")
+    match = re.search(r"prompt tokens \((\d+)\)", msg)
+    return int(match.group(1)) if match else None
+
+
 def estimate_tokens(messages) -> int:
     return sum(len(m["content"]) for m in messages) // CHARS_PER_TOKEN
 
@@ -782,10 +807,13 @@ def run_one_session(base: str, args, sources, idx: int, cap: int | None) -> list
                           "under_cap": True})
             prompt_seen = None
             continue
+        reported = parse_reported_prompt_tokens(raw)
+        effective_prompt = reported if reported is not None else estimate
         turns.append({"session": idx, "turn": turn, "warm": turn > 1, **public_metrics(raw),
                       "cache_hit_ratio": cache_ratio(raw),
-                      "under_cap": cap is None or estimate + max_tokens <= cap})
-        prompt_seen = raw["prompt_tokens"]
+                      "under_cap": cap is None or effective_prompt + max_tokens <= cap})
+        if reported is not None:
+            prompt_seen = reported
         print(f"session{idx + 1} turn{turn} ttft={raw['ttft_s']:.3f}s "
               f"prompt={raw['prompt_tokens']} cached={raw['cached_tokens']}"
               + (f" ERROR={raw['error']}" if raw.get("error") else ""), flush=True)
@@ -892,6 +920,16 @@ def run_batch(base: str, args, sources) -> dict:
     ttft_admit_ms = [r["ttft_s"] * 1000.0 for r in ok if r.get("ttft_s") is not None]
     tpot_p95 = percentile(tpot_ms, 0.95)
     ttft_admit_p95 = percentile(ttft_admit_ms, 0.95)
+    uncached_tokens = sum(
+        max(0, (r.get("prompt_tokens") or 0) - (r.get("cached_tokens") or 0))
+        for r in ok
+    )
+    max_ttft_s = max((r["ttft_s"] for r in ok if r.get("ttft_s")), default=0.0)
+    prefill_tok_s = (
+        round(uncached_tokens / max_ttft_s, 1)
+        if uncached_tokens > 0 and max_ttft_s > 0.0
+        else None
+    )
     for rec in per_request:
         if rec.get("error"):
             print(f"batch request{rec['request']} ERROR {rec['error']}", flush=True)
@@ -917,6 +955,7 @@ def run_batch(base: str, args, sources) -> dict:
         "ttft_admit_p95_ms": (
             round(ttft_admit_p95, 3) if ttft_admit_p95 is not None else None
         ),
+        "prefill_tok_s": prefill_tok_s,
         "total_completion_tokens": total_tokens,
         "successes": len(ok),
         "errors": concurrency - len(ok),
@@ -1093,6 +1132,9 @@ def main(argv=None) -> None:
         result["duration_s"] = round(time.perf_counter() - started, 3)
         if poller is not None:
             result["metrics"] = poller.stop()
+            fw = (result["metrics"] or {}).get("final_waves") or {}
+            if "batch" in result and fw.get("last_wave_prefill_tok_s") is not None:
+                result["batch"]["prefill_tok_s"] = round(fw["last_wave_prefill_tok_s"], 1)
         if "session" in result:
             result["session"]["summary"] = summarize_session(
                 result["session"].get("turns", []), swap_delta_mb)

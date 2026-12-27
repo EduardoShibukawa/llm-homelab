@@ -192,6 +192,7 @@ pub fn argmax(
             },
         },
     )?;
+    rec.memory_barrier()?;
     // Passagem 2: um threadgroup por linha.
     rec.dispatch(
         &argmax_reduce_key(),

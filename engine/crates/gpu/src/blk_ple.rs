@@ -296,6 +296,11 @@ impl<'a> PleBlock<'a> {
         &mut self.conv_state
     }
 
+    /// Borrow the read-only CPU n-gram sidecar weights (`Sync` for parallel gather).
+    pub fn cpu_weights(&self) -> &PleWeights<'a> {
+        &self.cpu_weights
+    }
+
     /// Compute exact rows and gather the sidecar using an explicit starting history.
     pub fn embedding_with_history(
         &self,

@@ -1,5 +1,5 @@
 [tools]
-bun = "1.4.4"
+bun = "1.5.0"
 
 [tasks]
 "serve:start" = "bun run scripts/serve.ts start"
@@ -7,6 +7,15 @@ bun = "1.4.4"
 "serve:status" = "bun run scripts/serve.ts status"
 "serve:restart" = "bun run scripts/serve.ts restart"
 "serve:logs" = "bun run scripts/serve.ts logs"
+"autoresearch:gate" = "bun run bench/autoresearch/ar.ts gate"
+"autoresearch:bench" = "bun run bench/autoresearch/ar.ts bench"
+"autoresearch:proposer-start" = "bun run bench/autoresearch/ar.ts proposer-start"
+"autoresearch:proposer-stop" = "bun run bench/autoresearch/ar.ts proposer-stop"
+"autoresearch:proxy" = "bun run bench/autoresearch/ar.ts proxy"
+"autoresearch:test" = "bun test bench/autoresearch/ar.test.ts"
+"ci:machine-state" = "bun run .github/scripts/machine_state.ts"
+"verify:slice" = "bun run scripts/verify_slice.ts"
+"scripts:test" = "bun test bench/autoresearch/ar.test.ts && bun test ./.github/scripts/machine_state.test.ts"
 "check" = "cargo check --manifest-path engine/Cargo.toml --release --workspace --tests"
 # Lib tests of backend, gpu and server use the Metal GPU, so they take the GPU lock (AGENTS.md rule 1).
 "test" = "lockf -k /tmp/llmh-pack.lock cargo test --manifest-path engine/Cargo.toml --release --workspace --lib"

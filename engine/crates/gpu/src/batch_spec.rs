@@ -67,6 +67,62 @@ pub fn batch_spec_packed_enabled() -> bool {
     parse_batch_spec(std::env::var("LLMH_BATCH_SPEC_PACKED").ok().as_deref())
 }
 
+/// Parse the `LLMH_BATCH_MTP` toggle (default ON after Exp 6A/6B: `326.69 s`,
+/// `-121.4 s` vs `mtplx 3.1.0`, `accept_rate=0.846-0.902`, `5/5` quality).
+/// Disable explicitly with `0`, `false`, or `off`.
+pub fn parse_batch_mtp(raw: Option<&str>) -> bool {
+    !matches!(
+        raw.map(|s| s.trim().to_ascii_lowercase()).as_deref(),
+        Some("0") | Some("false") | Some("off")
+    )
+}
+
+/// Whether `LLMH_BATCH_MTP` enables batched neural MTP drafting. Default on.
+pub fn batch_mtp_enabled() -> bool {
+    parse_batch_mtp(std::env::var("LLMH_BATCH_MTP").ok().as_deref())
+}
+
+/// Parse `LLMH_BATCH_MTP_MAX_ROWS`: maximum total packed rows per batch MTP
+/// wave. Default `8` hits the AMX `k_verify_qmv_q8_sgm_m8` sweet spot and
+/// avoids splitting `dispatch_qmv_wide` (`rows > 8` reads weights twice).
+pub fn parse_batch_mtp_max_rows(raw: Option<&str>) -> usize {
+    match raw.map(str::trim) {
+        Some(s) if !s.is_empty() => s.parse::<usize>().map(|n| n.clamp(4, 16)).unwrap_or(8),
+        _ => 8,
+    }
+}
+
+pub fn batch_mtp_max_rows() -> usize {
+    parse_batch_mtp_max_rows(std::env::var("LLMH_BATCH_MTP_MAX_ROWS").ok().as_deref())
+}
+
+/// Distribute `max_rows - num_slots` draft rows round-robin across ready slots
+/// up to `max_depth` each so `sum(1 + ks[i]) <= max_rows`.
+pub fn allocate_mtp_draft_depths(
+    num_slots: usize,
+    has_hidden: &[bool],
+    max_depth: usize,
+    max_rows: usize,
+) -> Vec<usize> {
+    let mut ks = vec![0usize; num_slots];
+    if num_slots >= max_rows || max_depth == 0 {
+        return ks;
+    }
+    let mut rem = max_rows - num_slots;
+    for _ in 0..max_depth {
+        for i in 0..num_slots {
+            if rem == 0 {
+                return ks;
+            }
+            if has_hidden.get(i).copied().unwrap_or(false) && ks[i] < max_depth {
+                ks[i] += 1;
+                rem -= 1;
+            }
+        }
+    }
+    ks
+}
+
 /// Aggregate counters for the batched speculative loop.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct BatchSpecStats {
@@ -177,8 +233,15 @@ pub fn trim_drafts_to_row_budget(
         accept_scores.len()
     );
 
-    // Park any warmed-up slot whose acceptance EMA has fallen below the
-    // threshold: its drafts are not worth the verify rows they consume.
+    // When the whole wave already fits in `max_total_rows`, keep every slot's
+    // draft alive so a temporary dip in acceptance EMA cannot permanently
+    // starve (park) a slot that has no way to update its EMA while silent.
+    if drafts.iter().map(|d| 1 + d.len()).sum::<usize>() <= max_total_rows {
+        return;
+    }
+
+    // Under budget contention, park any warmed-up slot whose acceptance EMA
+    // has fallen below the threshold so higher-acceptance peers keep verify rows.
     for (draft, &score) in drafts.iter_mut().zip(accept_scores) {
         if score.is_finite() && score < BATCH_SPEC_ACCEPT_PARK_THRESHOLD {
             draft.clear();
@@ -313,18 +376,36 @@ impl BatchSpecState {
             .collect()
     }
 
-    /// Commit verification results: append each outcome's emitted tokens to its
+    /// Commit verification results: append each slot's newly consumed tokens
+    /// (`[last_tokens[i]] ++ outcome.emitted[..emitted.len() - 1]`) — strictly
+    /// excluding the new pending token `*outcome.emitted.last()` — to its
     /// slot's history, incrementally extend that slot's automaton, fold the
     /// outcome's accounting into the stats (one step per outcome), and update
     /// the slot's acceptance EMA.
-    pub fn commit_outcomes(&mut self, outcomes: &[BatchSpecOutcome]) {
-        for outcome in outcomes {
+    pub fn commit_outcomes_with_last(
+        &mut self,
+        outcomes: &[BatchSpecOutcome],
+        last_tokens: &[u32],
+    ) {
+        assert_eq!(
+            outcomes.len(),
+            last_tokens.len(),
+            "commit_outcomes_with_last: outcomes {} vs last_tokens {} must match",
+            outcomes.len(),
+            last_tokens.len()
+        );
+        for (outcome, &last_tok) in outcomes.iter().zip(last_tokens.iter()) {
             let slot = outcome.slot as usize;
             if slot >= self.histories.len() {
                 continue;
             }
-            self.histories[slot].extend_from_slice(&outcome.emitted);
-            self.lookups[slot].extend(&outcome.emitted);
+            let consumed_tail = &outcome.emitted[..outcome.emitted.len().saturating_sub(1)];
+            self.histories[slot].push(last_tok);
+            self.histories[slot].extend_from_slice(consumed_tail);
+            self.lookups[slot].extend(std::slice::from_ref(&last_tok));
+            if !consumed_tail.is_empty() {
+                self.lookups[slot].extend(consumed_tail);
+            }
             self.stats.steps += 1;
             self.stats.drafted += outcome.drafted;
             self.stats.accepted += outcome.accepted;
@@ -337,6 +418,10 @@ impl BatchSpecState {
                 self.accept_drafted[slot] += outcome.drafted;
             }
         }
+    }
+
+    pub fn reset_stats(&mut self) {
+        self.stats = BatchSpecStats::default();
     }
 }
 
@@ -364,6 +449,52 @@ mod tests {
         assert!(parse_batch_spec_packed(Some("true")));
         assert!(parse_batch_spec_packed(Some("on")));
         assert!(!parse_batch_spec_packed(Some(" OFF ")));
+    }
+
+    #[test]
+    fn parse_batch_mtp_toggle() {
+        assert!(parse_batch_mtp(None));
+        assert!(parse_batch_mtp(Some("")));
+        assert!(!parse_batch_mtp(Some("0")));
+        assert!(!parse_batch_mtp(Some("false")));
+        assert!(parse_batch_mtp(Some("1")));
+        assert!(parse_batch_mtp(Some("true")));
+        assert!(parse_batch_mtp(Some("on")));
+        assert!(!parse_batch_mtp(Some(" OFF ")));
+    }
+
+    #[test]
+    fn parse_batch_mtp_max_rows_defaults_and_clamps() {
+        assert_eq!(parse_batch_mtp_max_rows(None), 8);
+        assert_eq!(parse_batch_mtp_max_rows(Some("")), 8);
+        assert_eq!(parse_batch_mtp_max_rows(Some("bad")), 8);
+        assert_eq!(parse_batch_mtp_max_rows(Some("2")), 4);
+        assert_eq!(parse_batch_mtp_max_rows(Some("12")), 12);
+        assert_eq!(parse_batch_mtp_max_rows(Some("99")), 16);
+    }
+
+    #[test]
+    fn allocate_mtp_draft_depths_hits_rows8_sweet_spot() {
+        assert_eq!(
+            allocate_mtp_draft_depths(2, &[true, true], 3, 8),
+            vec![3, 3]
+        );
+        assert_eq!(
+            allocate_mtp_draft_depths(3, &[true, true, true], 3, 8),
+            vec![2, 2, 1]
+        );
+        assert_eq!(
+            allocate_mtp_draft_depths(4, &[true, true, true, true], 2, 8),
+            vec![1, 1, 1, 1]
+        );
+        assert_eq!(
+            allocate_mtp_draft_depths(5, &[true; 5], 2, 8),
+            vec![1, 1, 1, 0, 0]
+        );
+        assert_eq!(
+            allocate_mtp_draft_depths(4, &[true, false, true, true], 3, 8),
+            vec![2, 0, 1, 1]
+        );
     }
 
     #[test]
@@ -443,11 +574,12 @@ mod tests {
             &drafts,
             &[vec![1u32, 2, 3, 4, 9], vec![6u32, 6, 6, 6, 6]],
         );
-        state.commit_outcomes(&outcomes);
+        state.commit_outcomes_with_last(&outcomes, &[4, 8]);
 
-        // Histories diverge per slot: no token from slot 1 lands in slot 0.
-        assert_eq!(state.histories[0], vec![1, 2, 3, 4, 1, 2, 3, 1, 2, 3, 4, 9]);
-        assert_eq!(state.histories[1], vec![5, 6, 7, 8, 5, 6, 7, 6]);
+        // Histories store consumed tokens strictly before the new pending token
+        // (`9` for slot 0, `6` for slot 1), with zero cross-slot bleed.
+        assert_eq!(state.histories[0], vec![1, 2, 3, 4, 1, 2, 3, 4, 1, 2, 3, 4]);
+        assert_eq!(state.histories[1], vec![5, 6, 7, 8, 5, 6, 7, 8]);
         assert!(!state.histories[0].contains(&5));
         assert!(!state.histories[1].contains(&1));
 
@@ -470,7 +602,7 @@ mod tests {
         let mut state = BatchSpecState::new(2);
         assert_eq!(state.stats().accept_rate(), 0.0);
 
-        state.commit_outcomes(&[]);
+        state.commit_outcomes_with_last(&[], &[]);
         assert_eq!(*state.stats(), BatchSpecStats::default());
         assert_eq!(state.stats().accept_rate(), 0.0);
 
@@ -490,7 +622,7 @@ mod tests {
                 rollback: 0,
             },
         ];
-        state.commit_outcomes(&outcomes);
+        state.commit_outcomes_with_last(&outcomes, &[9, 6]);
         assert_eq!(
             *state.stats(),
             BatchSpecStats {
@@ -504,13 +636,16 @@ mod tests {
         assert_eq!(state.stats().accept_rate(), 0.5);
 
         // A perfect follow-up step accumulates without breaking the ratio math.
-        state.commit_outcomes(&[BatchSpecOutcome {
-            slot: 0,
-            emitted: vec![1, 2],
-            accepted: 1,
-            drafted: 1,
-            rollback: 0,
-        }]);
+        state.commit_outcomes_with_last(
+            &[BatchSpecOutcome {
+                slot: 0,
+                emitted: vec![1, 2],
+                accepted: 1,
+                drafted: 1,
+                rollback: 0,
+            }],
+            &[12],
+        );
         assert_eq!(state.stats().steps, 3);
         assert_eq!(state.stats().drafted, 5);
         assert_eq!(state.stats().accepted, 3);
@@ -521,15 +656,26 @@ mod tests {
     }
 
     #[test]
-    fn trim_drafts_parks_low_acceptance_slots() {
+    fn trim_drafts_parks_low_acceptance_slots_under_contention() {
         let mut drafts = vec![
-            vec![1u32, 2, 3], // warmed-up score 0.1 < 0.25 -> parked
+            vec![1u32, 2, 3], // warmed-up score 0.1 < 0.25 -> parked when over budget
             vec![4u32, 5],
             vec![6u32],
         ];
         let scores = vec![0.1, 0.9, 0.8];
-        trim_drafts_to_row_budget(&mut drafts, &scores, 16);
+        // total rows = 4 + 3 + 2 = 9 > 8 -> contention triggers parking.
+        trim_drafts_to_row_budget(&mut drafts, &scores, 8);
         assert_eq!(drafts, vec![Vec::<u32>::new(), vec![4, 5], vec![6]]);
+    }
+
+    #[test]
+    fn trim_drafts_under_budget_keeps_low_ema_slot_alive() {
+        let mut drafts = vec![vec![1u32, 2, 3], vec![4u32, 5], vec![6u32]];
+        let scores = vec![0.1, 0.9, 0.8];
+        let before = drafts.clone();
+        // total rows = 9 <= 16 -> no permanent parking when rows are free.
+        trim_drafts_to_row_budget(&mut drafts, &scores, 16);
+        assert_eq!(drafts, before);
     }
 
     #[test]
@@ -606,28 +752,49 @@ mod tests {
         );
 
         // 4 drafted / 2 accepted -> ratio 0.5, EMA 0.25, drafted 4 < warmup 8.
-        state.commit_outcomes(&[BatchSpecOutcome {
-            slot: 0,
-            emitted: vec![1, 2, 3],
-            accepted: 2,
-            drafted: 4,
-            rollback: 2,
-        }]);
+        state.commit_outcomes_with_last(
+            &[BatchSpecOutcome {
+                slot: 0,
+                emitted: vec![1, 2, 3],
+                accepted: 2,
+                drafted: 4,
+                rollback: 2,
+            }],
+            &[0],
+        );
         assert_eq!(state.accept_scores(&[0]), vec![f64::INFINITY]);
 
         // 4 drafted / 4 accepted -> EMA 0.625, drafted 8 >= warmup 8.
-        state.commit_outcomes(&[BatchSpecOutcome {
-            slot: 0,
-            emitted: vec![4, 5, 6, 7, 8],
-            accepted: 4,
-            drafted: 4,
-            rollback: 0,
-        }]);
+        state.commit_outcomes_with_last(
+            &[BatchSpecOutcome {
+                slot: 0,
+                emitted: vec![4, 5, 6, 7, 8],
+                accepted: 4,
+                drafted: 4,
+                rollback: 0,
+            }],
+            &[3],
+        );
         let scores = state.accept_scores(&[0]);
         assert!((scores[0] - 0.625).abs() < 1e-12);
 
         // reset_slot clears the per-slot tracker.
         state.reset_slot(0, &[42]);
         assert_eq!(state.accept_scores(&[0]), vec![f64::INFINITY]);
+    }
+
+    #[test]
+    fn commit_outcomes_with_last_keeps_continuing_cycle_aligned() {
+        let mut state = BatchSpecState::new(1);
+        // Repeating 4-token cycle `[1, 2, 3, 4]`, pending token `last = 4`.
+        state.reset_slot(0, &[1, 2, 3, 4, 1, 2, 3]);
+        let drafts1 = state.propose_drafts(&[0], &[4], 4);
+        assert_eq!(drafts1, vec![vec![1u32, 2, 3, 4]]);
+        let outcomes1 = verify_greedy_batch(&[0], &drafts1, &[vec![1u32, 2, 3, 4, 1]]);
+        state.commit_outcomes_with_last(&outcomes1, &[4]);
+        // New pending token is `1`, so consumed history ends in `[..., 1, 2, 3, 4]`.
+        assert_eq!(state.histories[0], vec![1, 2, 3, 4, 1, 2, 3, 4, 1, 2, 3, 4]);
+        let drafts2 = state.propose_drafts(&[0], &[1], 4);
+        assert_eq!(drafts2, vec![vec![2u32, 3, 4, 1]]);
     }
 }

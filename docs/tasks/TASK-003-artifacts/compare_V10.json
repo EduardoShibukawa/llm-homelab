@@ -2,7 +2,7 @@
   "test": "V10.metal_smoke",
   "kind": "server_metal_smoke_and_parity",
   "backend": "metal",
-  "pack": "/Users/shibuka/.cache/llm-homelab/pack-aligned",
+  "pack": "$HOME/.cache/llm-homelab/pack-aligned",
   "startup_seconds": 2.927886833,
   "startup_limit_seconds": 20.0,
   "health": {

@@ -101,8 +101,26 @@ fn align_up(value: usize, alignment: usize) -> Result<usize> {
     Ok(with_padding & !(alignment - 1))
 }
 
+/// A path as the manifest and the report record it: under the user's home it is written as
+/// `$HOME/...`, so the committed artifacts carry no home path; the reuse check compares
+/// paths in this same form, so it behaves as before.
 fn path_string(path: &Path) -> String {
-    path.to_string_lossy().into_owned()
+    home_relative(
+        &path.to_string_lossy(),
+        std::env::var("HOME").ok().as_deref(),
+    )
+}
+
+fn home_relative(text: &str, home: Option<&str>) -> String {
+    let home = home.map(|h| h.trim_end_matches('/')).unwrap_or("");
+    if home.is_empty() {
+        return text.to_string();
+    }
+    match text.strip_prefix(home) {
+        Some("") => "$HOME".to_string(),
+        Some(rest) if rest.starts_with('/') => format!("$HOME{rest}"),
+        _ => text.to_string(),
+    }
 }
 
 fn relative_name(path: &Path) -> Result<String> {
@@ -863,6 +881,28 @@ mod tests {
     use super::*;
     use crate::Pack;
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn home_paths_are_written_relative_to_home() {
+        let home = Some("/home/someone");
+        assert_eq!(
+            home_relative("/home/someone/.cache/x", home),
+            "$HOME/.cache/x"
+        );
+        assert_eq!(home_relative("/home/someone", home), "$HOME");
+        assert_eq!(
+            home_relative("/home/someone/", Some("/home/someone/")),
+            "$HOME/"
+        );
+        assert_eq!(
+            home_relative("/home/someoneelse/x", home),
+            "/home/someoneelse/x"
+        );
+        assert_eq!(home_relative("/tmp/x", home), "/tmp/x");
+        assert_eq!(home_relative("relative/name", home), "relative/name");
+        assert_eq!(home_relative("/tmp/x", None), "/tmp/x");
+        assert_eq!(home_relative("/x", Some("/")), "/x");
+    }
 
     fn temporary_directory(label: &str) -> PathBuf {
         let nonce = SystemTime::now()

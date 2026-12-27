@@ -1,5 +1,5 @@
 {
-  "destination": "/Users/shibuka/.cache/llm-homelab/pack-aligned",
+  "destination": "$HOME/.cache/llm-homelab/pack-aligned",
   "elapsed_seconds": 315.764130792,
   "failures": [],
   "files": [
@@ -277,7 +277,7 @@
     "pass": true,
     "reused": true
   },
-  "manifest": "/Users/shibuka/Projetos/llm-homelab/engine/crates/loader/../../../docs/tasks/TASK-003-artifacts/pack_aligned_manifest.json",
+  "manifest": "$HOME/Projetos/llm-homelab/engine/crates/loader/../../../docs/tasks/TASK-003-artifacts/pack_aligned_manifest.json",
   "pack_open": {
     "files": 7,
     "ngram_symlink": true,
@@ -286,7 +286,7 @@
     "vision_omitted": true
   },
   "pass": true,
-  "source": "/Users/shibuka/.mtplx/models/Youssofal--Qwen4-35B-A3B-MTPLX-Bare-Speed",
+  "source": "$HOME/.mtplx/models/Youssofal--Qwen4-35B-A3B-MTPLX-Bare-Speed",
   "tensors": [
     {
       "absolute_offset": 3662775040,

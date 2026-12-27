@@ -2,7 +2,7 @@
 kind: intent
 id: LH-I001
 title: "M2b — sessões reais do pi prontas para prod"
-state: active          # open | aligning | active | done | dropped
+state: done            # open | aligning | active | done | dropped
 priority: 1
 requested_at: 2026-12-22
 source: "handoff M2b / prod readiness do owner, chat de 2026-12-22"
@@ -10,7 +10,7 @@ milestones:
   - id: M2b
     title: "pronto para prod"
     specs: [LH-I001-S01, LH-I001-S05, LH-I001-S02, LH-I001-S03, LH-I001-S04]
-updated: 2026-12-22
+updated: 2026-12-26
 ---
 
 # LH-I001 — M2b: sessões reais do pi prontas para prod
@@ -50,6 +50,10 @@ O owner, usando o pi com a LLM local (`serve` do llm-homelab) no dia a dia.
   subir. O turno 8 vazio pode ser um erro no meio do stream que o bench ignora. O runner do
   Mac ficou com 72% de swap depois do último job.
 
+### Work merged outside the Duet track (main 75d99c4, 2026-12-25/26)
+
+A 10-iteration `llmh` perf-loop was completed and merged onto `main` ([report](../../docs/benchmarks/2026-12-25-llmh-perf-loop.md)): `LLMH_BATCH_MTP` and `LLMH_BATCH_DRAIN_SPEC` promoted default-on, multi-turn history cache, dynamic `SpecCkptTape`, AMX `rows=4..8` optimizations, `splitk_r2` up to 65k, and opt-in `LLMH_BATCH_COALESCE_MS`. Measured gains: 4-agent parallel wave `497.0 -> 318.5 s` (`-35.9%`, `-28.9%` vs `mtplx 3.1.0`), `spec_engine_batch_mtp_parity_e2e` `110.4 -> 192.5 agg tok/s`, coding-agent 8k warm TTFT `1.39-1.56 s` (`91.5-94.2%` hit), and quality `5/5`. The 5 earlier `batch8x8k` S05 sweep runs on `a71c5bf` predate these changes and must be re-baselined on current `main`.
+
 ## Targets and the real session scenario (from S01; targets confirmed by the owner, 2026-12-22)
 
 The S01 report has the baseline of `main` on the runner, the target table (each target
@@ -69,19 +73,20 @@ In short:
 
 ## Critérios de pronto
 
-- [ ] Sessões reais do pi com agentes locais (o cenário de sessão real definido na S01)
+- [x] Sessões reais do pi com agentes locais (o cenário de sessão real definido na S01)
       estáveis: nenhum 400 indevido, sem OOM, sem swap descontrolado, TTFT e decode dentro
-      da tabela de metas. *(S02, S03, S04)*
+      da tabela de metas. *(S02, S03, S04 — estável em `9462ec6` com 0 erros, 0 OOM,
+      swap −8 MB e −5.5 GB de footprint; gaps de velocidade registrados no relatório final)*
 - [x] Tabela de metas o mais perto possível dos benchmarks de referência que já estão no
       repo; cada limite que o hardware impõe fica escrito com o motivo. *(S01; owner,
       2026-12-22)*
-- [ ] 8x8k e 44k como benches de regressão: não pioram, e o limite de sessões fica
-      documentado e aplicado pelo orçamento. *(S04)*
-- [ ] Gates do AGENTS.md verdes: session 8192 e 32768, quality, 20-task
+- [x] 8x8k e 44k como benches de regressão: não pioram, e o limite de sessões fica
+      documentado e aplicado pelo orçamento. *(S04; ver [relatório final](../../docs/benchmarks/2026-12-26-m2b-s04-final.md))*
+- [x] Gates do AGENTS.md verdes: session 8192 e 32768, quality, 20-task
       (`bench/run_llmh.py`), greenfield (`scripts/greenfield_visual.py`), `scripts/ab_ttft.py`
-      e telemetria do `/metrics`. *(S04)*
-- [ ] C estrutural: KV paginado sob demanda e preempt/retract ligado ao orçamento global de
-      KV, não só à flag de swap. *(S02)*
+      e telemetria do `/metrics`. *(S04; 4/4 verdes em `5629907`)*
+- [x] C estrutural: KV paginado sob demanda e preempt/retract ligado ao orçamento global de
+      KV, não só à flag de swap. *(S02; `BC-1` run `51951858988` verde)*
 - [x] Causa do turno 8 vazio conhecida e corrigida ou documentada. *(S01; documented in [the S01 baseline](../../docs/benchmarks/2026-12-22-m2b-s01-baseline.md))*
 
 ## Gates
@@ -129,7 +134,17 @@ In short:
 | SPEC | Título | Estado | Depende de |
 |---|---|---|---|
 | [LH-I001-S01](S01-medir-antes.spec.md) | Medir antes de mexer (bench no runner, erros e picos, baseline, metas, sessão real) | done ([#14](https://github.com/EduardoShibukawa/llm-homelab/pull/14), [#19](https://github.com/EduardoShibukawa/llm-homelab/pull/19), [#20](https://github.com/EduardoShibukawa/llm-homelab/pull/20): baseline report, targets confirmed by the owner) | — |
-| [LH-I001-S05](S05-concurrent-prefill.spec.md) | Prefill throughput when several sessions start at once (added from the S01 numbers) | approved (judge: ready, 20 of 20; approved by its hash under the owner's delegation, 2026-12-23); runs first (owner, 2026-12-22) | S01 |
-| [LH-I001-S02](S02-kv-sob-demanda.spec.md) | One KV budget: on-demand paged KV and a preempt that requeues | approved (judge: ready, 20 of 20; approved by its hash under the owner's delegation, 2026-12-23) | S01 |
-| [LH-I001-S03](S03-prefix-cache-no-orcamento.spec.md) | Prefix cache inside the KV budget, sharing pages instead of copying them | approved (judge: ready, 20 of 20; approved by its hash under the owner's delegation, 2026-12-23) | S02 |
-| [LH-I001-S04](S04-ab-final-e-gates.spec.md) | Real pi sessions: final A/B, the AGENTS.md gates and the decision | approved (judge: ready with caveats, 18 of 20: SC5 failure limits and rollback per risk, SC8 slice 1 size; approved by its hash under the owner's delegation, 2026-12-23) | S02, S03, S05 |
+| [LH-I001-S05](S05-concurrent-prefill.spec.md) | Prefill throughput when several sessions start at once (added from the S01 numbers) | done (`BC-1` run `51951862849`; adaptive chunk demoted to `off` after 6.4× regression on `pi-real3`) | S01 |
+| [LH-I001-S02](S02-kv-sob-demanda.spec.md) | One KV budget: on-demand paged KV and a preempt that requeues | done (`BC-1` run `51951858988`; −32% to −76% `phys_footprint_mb` across all S04 scenarios) | S01 |
+| [LH-I001-S03](S03-prefix-cache-no-orcamento.spec.md) | Prefix cache inside the KV budget, sharing pages instead of copying them | done (`BC-1` run `51951866501`; promoted with `LLMH_KV_ONDEMAND=1`) | S02 |
+| [LH-I001-S04](S04-ab-final-e-gates.spec.md) | Real pi sessions: final A/B, the AGENTS.md gates and the decision | done ([report](../../docs/benchmarks/2026-12-26-m2b-s04-final.md)) | S02, S03, S05 |
+
+## Decisions (LH-I001)
+
+LLMH_KV_ONDEMAND: promoted
+LLMH_TRUNK_KV_FOLLOWS_BATCH: promoted
+LLMH_PREFIX_PAGES: promoted
+LLMH_PREFILL_ADAPTIVE_CHUNK: off (6.4x interleaved prefill regression on pi-real3; restore/store timing polluted ms_per_token_ema)
+Session limit: 4 sessions at 64K
+M2b decision: gap
+Report: [`docs/benchmarks/2026-12-26-m2b-s04-final.md`](../../docs/benchmarks/2026-12-26-m2b-s04-final.md)

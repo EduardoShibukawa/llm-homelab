@@ -671,6 +671,7 @@ pub(crate) fn prefill_with_cache<E: LmEngine + ?Sized>(
     engine: &mut E,
     prompt_ids: &[u32],
     prefix_checkpoint_len: Option<usize>,
+    history_checkpoint_len: Option<usize>,
     cache: &mut PrefixCache,
 ) -> Result<(Vec<f32>, usize)> {
     let policy = cache.policy;
@@ -709,7 +710,38 @@ pub(crate) fn prefill_with_cache<E: LmEngine + ?Sized>(
             engine.restore_prefix_snapshot(cache.slots[idx].snapshot.as_ref())?;
             let delta = &prompt_ids[prefix_len..];
             let prefill_started = std::time::Instant::now();
-            let logits = engine.prefill_continue(delta)?;
+            let logits = if cache.use_full_snapshots()
+                && let Some(raw_cp) = history_checkpoint_len
+            {
+                let cp_len = align_prefix_checkpoint(raw_cp);
+                if cp_len >= prefix_len + MIN_SYSTEM_CHECKPOINT_TOKENS
+                    && cp_len + 16 < prompt_ids.len()
+                {
+                    let mid_logits = engine.prefill_continue(&prompt_ids[prefix_len..cp_len])?;
+                    if let Some((snapshot, byte_size, has_kv)) = capture_lm_snapshot(engine, cache)
+                        && has_kv
+                    {
+                        cache.store_checkpoint(PrefixCacheSlot {
+                            prompt_ids: prompt_ids[..cp_len].to_vec(),
+                            logits: mid_logits,
+                            snapshot,
+                            byte_size,
+                            has_kv,
+                            last_used: 0,
+                        });
+                        eprintln!(
+                            "ttft_prof: prefix_cache=store_history prefix_tokens={cp_len} slots={} cache_mb={:.1}",
+                            cache.slots.len(),
+                            cache.total_bytes as f64 / (1024.0 * 1024.0)
+                        );
+                    }
+                    engine.prefill_continue(&prompt_ids[cp_len..])?
+                } else {
+                    engine.prefill_continue(delta)?
+                }
+            } else {
+                engine.prefill_continue(delta)?
+            };
             let prefill_ms = prefill_started.elapsed().as_secs_f64() * 1000.0;
             eprintln!(
                 "ttft_prof: prefix_cache=extend_hit prefix_tokens={} delta_tokens={} prefill_ms={:.2}",
@@ -764,7 +796,38 @@ pub(crate) fn prefill_with_cache<E: LmEngine + ?Sized>(
             engine.restore_prefix_snapshot(snap.as_ref())?;
             let delta = &prompt_ids[prefix_len..];
             let prefill_started = std::time::Instant::now();
-            let logits = engine.prefill_continue(delta)?;
+            let logits = if cache.use_full_snapshots()
+                && let Some(raw_cp) = history_checkpoint_len
+            {
+                let cp_len = align_prefix_checkpoint(raw_cp);
+                if cp_len >= prefix_len + MIN_SYSTEM_CHECKPOINT_TOKENS
+                    && cp_len + 16 < prompt_ids.len()
+                {
+                    let mid_logits = engine.prefill_continue(&prompt_ids[prefix_len..cp_len])?;
+                    if let Some((snapshot, byte_size, has_kv)) = capture_lm_snapshot(engine, cache)
+                        && has_kv
+                    {
+                        cache.store_checkpoint(PrefixCacheSlot {
+                            prompt_ids: prompt_ids[..cp_len].to_vec(),
+                            logits: mid_logits,
+                            snapshot,
+                            byte_size,
+                            has_kv,
+                            last_used: 0,
+                        });
+                        eprintln!(
+                            "ttft_prof: prefix_cache=store_history prefix_tokens={cp_len} slots={} cache_mb={:.1}",
+                            cache.slots.len(),
+                            cache.total_bytes as f64 / (1024.0 * 1024.0)
+                        );
+                    }
+                    engine.prefill_continue(&prompt_ids[cp_len..])?
+                } else {
+                    engine.prefill_continue(delta)?
+                }
+            } else {
+                engine.prefill_continue(delta)?
+            };
             let prefill_ms = prefill_started.elapsed().as_secs_f64() * 1000.0;
             eprintln!(
                 "ttft_prof: prefix_cache=disk_hit prefix_tokens={prefix_len} delta_tokens={} prefill_ms={:.2} disk_mb={:.1}",
@@ -909,6 +972,7 @@ pub(crate) fn restore_cached_prefix(
 pub(crate) fn try_spec_prefix_cache_hit(
     engine: &mut dyn SpecLmEngine,
     prompt_ids: &[u32],
+    history_checkpoint_len: Option<usize>,
     cache: &mut PrefixCache,
     policy: PrefixCachePolicy,
 ) -> Result<Option<(Vec<f32>, usize)>> {
@@ -961,7 +1025,37 @@ pub(crate) fn try_spec_prefix_cache_hit(
         engine.spec_restore_prefix_snapshot(cache.slots[idx].snapshot.as_ref())?;
         let delta = &prompt_ids[prefix_len..];
         let t0 = std::time::Instant::now();
-        let logits = engine.spec_prefill_continue(delta)?;
+        let logits = if cache.use_full_snapshots()
+            && let Some(raw_cp) = history_checkpoint_len
+        {
+            let cp_len = align_prefix_checkpoint(raw_cp);
+            if cp_len >= prefix_len + MIN_SYSTEM_CHECKPOINT_TOKENS && cp_len + 16 < prompt_ids.len()
+            {
+                let mid_logits = engine.spec_prefill_continue(&prompt_ids[prefix_len..cp_len])?;
+                if let Some((snapshot, byte_size, has_kv)) = capture_spec_snapshot(engine, cache)
+                    && has_kv
+                {
+                    cache.store_checkpoint(PrefixCacheSlot {
+                        prompt_ids: prompt_ids[..cp_len].to_vec(),
+                        logits: mid_logits,
+                        snapshot,
+                        byte_size,
+                        has_kv,
+                        last_used: 0,
+                    });
+                    eprintln!(
+                        "ttft_prof: prefix_cache=store_history prefix_tokens={cp_len} slots={} cache_mb={:.1}",
+                        cache.slots.len(),
+                        cache.total_bytes as f64 / (1024.0 * 1024.0)
+                    );
+                }
+                engine.spec_prefill_continue(&prompt_ids[cp_len..])?
+            } else {
+                engine.spec_prefill_continue(delta)?
+            }
+        } else {
+            engine.spec_prefill_continue(delta)?
+        };
         let prefill_ms = t0.elapsed().as_secs_f64() * 1000.0;
         eprintln!(
             "ttft_prof: prefix_cache=extend_hit prefix_tokens={} delta_tokens={} prefill_ms={:.2}",
@@ -1000,7 +1094,37 @@ pub(crate) fn try_spec_prefix_cache_hit(
         engine.spec_restore_prefix_snapshot(snap.as_ref())?;
         let delta = &prompt_ids[prefix_len..];
         let t0 = std::time::Instant::now();
-        let logits = engine.spec_prefill_continue(delta)?;
+        let logits = if cache.use_full_snapshots()
+            && let Some(raw_cp) = history_checkpoint_len
+        {
+            let cp_len = align_prefix_checkpoint(raw_cp);
+            if cp_len >= prefix_len + MIN_SYSTEM_CHECKPOINT_TOKENS && cp_len + 16 < prompt_ids.len()
+            {
+                let mid_logits = engine.spec_prefill_continue(&prompt_ids[prefix_len..cp_len])?;
+                if let Some((snapshot, byte_size, has_kv)) = capture_spec_snapshot(engine, cache)
+                    && has_kv
+                {
+                    cache.store_checkpoint(PrefixCacheSlot {
+                        prompt_ids: prompt_ids[..cp_len].to_vec(),
+                        logits: mid_logits,
+                        snapshot,
+                        byte_size,
+                        has_kv,
+                        last_used: 0,
+                    });
+                    eprintln!(
+                        "ttft_prof: prefix_cache=store_history prefix_tokens={cp_len} slots={} cache_mb={:.1}",
+                        cache.slots.len(),
+                        cache.total_bytes as f64 / (1024.0 * 1024.0)
+                    );
+                }
+                engine.spec_prefill_continue(&prompt_ids[cp_len..])?
+            } else {
+                engine.spec_prefill_continue(delta)?
+            }
+        } else {
+            engine.spec_prefill_continue(delta)?
+        };
         let prefill_ms = t0.elapsed().as_secs_f64() * 1000.0;
         eprintln!(
             "ttft_prof: prefix_cache=disk_hit prefix_tokens={prefix_len} delta_tokens={} prefill_ms={:.2} disk_mb={:.1}",
@@ -1588,24 +1712,25 @@ mod tests {
         let mut oracle = SnapshotEchoEngine::default();
         let mut off = policy_cache(PrefixCachePolicy::Off);
         let (oracle_a, cached_off) =
-            prefill_with_cache(&mut oracle, &prompt_a, None, &mut off).unwrap();
-        let (oracle_b, _) = prefill_with_cache(&mut oracle, &prompt_b, None, &mut off).unwrap();
+            prefill_with_cache(&mut oracle, &prompt_a, None, None, &mut off).unwrap();
+        let (oracle_b, _) =
+            prefill_with_cache(&mut oracle, &prompt_b, None, None, &mut off).unwrap();
         assert_eq!(cached_off, 0);
 
         // Radix: store `sys` first, then both divergent agents must hit the
         // shared 128-token sub-prefix and prefill only their own delta.
         let mut cache = policy_cache(PrefixCachePolicy::Radix);
         let mut eng = SnapshotEchoEngine::default();
-        prefill_with_cache(&mut eng, &sys, None, &mut cache).unwrap();
+        prefill_with_cache(&mut eng, &sys, None, None, &mut cache).unwrap();
         assert_eq!(cache.radix.len(), 1);
 
         let (logits_a, cached_a) =
-            prefill_with_cache(&mut eng, &prompt_a, None, &mut cache).unwrap();
+            prefill_with_cache(&mut eng, &prompt_a, None, None, &mut cache).unwrap();
         assert_eq!(cached_a, 128);
         assert_eq!(logits_a, oracle_a);
 
         let (logits_b, cached_b) =
-            prefill_with_cache(&mut eng, &prompt_b, None, &mut cache).unwrap();
+            prefill_with_cache(&mut eng, &prompt_b, None, None, &mut cache).unwrap();
         assert_eq!(cached_b, 128);
         assert_eq!(logits_b, oracle_b);
 
@@ -1613,9 +1738,11 @@ mod tests {
         // the LRU extend-hit path.
         let mut exact = policy_cache(PrefixCachePolicy::Exact);
         let mut eng_exact = SnapshotEchoEngine::default();
-        prefill_with_cache(&mut eng_exact, &sys, None, &mut exact).unwrap();
-        let (l_a, _) = prefill_with_cache(&mut eng_exact, &prompt_a, None, &mut exact).unwrap();
-        let (l_b, _) = prefill_with_cache(&mut eng_exact, &prompt_b, None, &mut exact).unwrap();
+        prefill_with_cache(&mut eng_exact, &sys, None, None, &mut exact).unwrap();
+        let (l_a, _) =
+            prefill_with_cache(&mut eng_exact, &prompt_a, None, None, &mut exact).unwrap();
+        let (l_b, _) =
+            prefill_with_cache(&mut eng_exact, &prompt_b, None, None, &mut exact).unwrap();
         assert_eq!(l_a, oracle_a);
         assert_eq!(l_b, oracle_b);
     }
@@ -1648,5 +1775,44 @@ mod tests {
         radix.clear();
         assert!(radix.radix.is_empty());
         assert!(radix.slots.is_empty());
+    }
+
+    #[test]
+    fn shared_page_restore_matches_host_copy() {
+        use gpu::paged_kv::{PageAllocator, SequencePageTable, SharedPrefixPageStore};
+
+        let prefix: Vec<u32> = (1..=128).collect();
+        let next_turn: Vec<u32> = prefix.iter().copied().chain(500..520).collect();
+
+        // Host-copy restore oracle.
+        let mut host_cache = policy_cache(PrefixCachePolicy::Exact);
+        let mut eng_host = SnapshotEchoEngine::default();
+        prefill_with_cache(&mut eng_host, &prefix, None, None, &mut host_cache).unwrap();
+        let (logits_host, cached_host) =
+            prefill_with_cache(&mut eng_host, &next_turn, None, None, &mut host_cache).unwrap();
+
+        // Shared-page restore: forks the exact full-page prefix and prefills only the delta.
+        let mut alloc = PageAllocator::new(16);
+        let mut page_store = SharedPrefixPageStore::new();
+        let mut turn1_tbl = SequencePageTable::new();
+        turn1_tbl.ensure_tokens(&mut alloc, prefix.len()).unwrap();
+        page_store
+            .cache_prefix(&mut alloc, prefix.clone(), &turn1_tbl)
+            .unwrap();
+        turn1_tbl.release_all(&mut alloc);
+
+        let (matched, mut turn2_tbl) = page_store
+            .restore_prefix(&mut alloc, &next_turn)
+            .unwrap()
+            .expect("shared page hit");
+        assert_eq!(matched, cached_host);
+        let mut eng_shared = SnapshotEchoEngine::default();
+        let _ = eng_shared.prefill(&next_turn[..matched]).unwrap();
+        let logits_shared = eng_shared.prefill_continue(&next_turn[matched..]).unwrap();
+        assert_eq!(logits_shared, logits_host);
+
+        turn2_tbl.release_all(&mut alloc);
+        page_store.clear(&mut alloc);
+        assert_eq!(alloc.used_pages(), 0);
     }
 }

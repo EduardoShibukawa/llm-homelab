@@ -13,12 +13,20 @@ use thiserror::Error;
 use tokio::sync::mpsc as tokio_mpsc;
 
 use crate::ChatCodec;
-use crate::batch_rt::{MAX_BATCH_SLOTS, batch_decode_enabled, max_batch_slots, run_batch_wave};
+use crate::batch_rt::{batch_decode_enabled, max_batch_slots, run_batch_wave};
 use crate::detok::IncrementalDetok;
 use crate::prefix_cache::{
     PrefixCache, PrefixCachePolicy, PrefixCacheSlot, capture_spec_snapshot, choose_checkpoint_len,
     prefill_with_cache, try_spec_prefix_cache_hit,
 };
+
+pub(crate) fn exceeds_session_limit(
+    active_slots: u64,
+    queued_before: u64,
+    session_limit: u64,
+) -> bool {
+    session_limit > 0 && active_slots.saturating_add(queued_before) >= session_limit
+}
 
 pub const SERVER_CONTEXT_LIMIT: usize = 2048;
 
@@ -225,6 +233,14 @@ impl LmEngine for SpecLmBridge {
         }
     }
 
+    fn batch_spec_stats_summary(&mut self) -> Option<String> {
+        self.slot
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_mut()
+            .and_then(|engine| engine.spec_batch_spec_stats_summary())
+    }
+
     fn batch_export_snapshot(&self, slot: usize) -> Option<Box<dyn std::any::Any + Send>> {
         let guard = self.slot.lock().unwrap_or_else(|e| e.into_inner());
         guard.as_ref()?.spec_batch_export_snapshot(slot)
@@ -370,6 +386,20 @@ impl EngineSlot {
         }
     }
 
+    pub(crate) fn batch_release_slot(&mut self, slot: usize) {
+        match self {
+            Self::Plain(e) => e.batch_release_slot(slot),
+            Self::Spec(e) => e.spec_batch_release_slot(slot),
+        }
+    }
+
+    pub(crate) fn batch_spec_stats_summary(&mut self) -> Option<String> {
+        match self {
+            Self::Plain(e) => e.batch_spec_stats_summary(),
+            Self::Spec(e) => e.spec_batch_spec_stats_summary(),
+        }
+    }
+
     pub(crate) fn batch_export_snapshot(
         &self,
         slot: usize,
@@ -468,6 +498,10 @@ pub struct GenerationOutput {
     pub finish_reason: FinishReason,
     /// Prompt tokens served from the prefix cache (0 on a cold prefill).
     pub cached_tokens: usize,
+    /// Prompt prefill wall time in microseconds (0 when unmeasured).
+    pub prompt_us: u64,
+    /// Decode wall time in microseconds (0 when unmeasured).
+    pub decode_us: u64,
 }
 
 #[derive(Debug)]
@@ -490,6 +524,10 @@ pub struct GenerationRequest {
     pub codec: Arc<dyn ChatCodec>,
     pub vision: Option<VisionInput>,
     pub prefix_checkpoint_len: Option<usize>,
+    /// Exclusive token offset at the end of the shared multi-turn history
+    /// (second-to-last `<|im_end|>`), used to checkpoint shared context before
+    /// the final worker-specific user message.
+    pub history_checkpoint_len: Option<usize>,
     /// Record per-token logprobs (audit #4). Default `false`: no overhead.
     pub logprobs: bool,
     /// Top-k alternatives recorded per token when `logprobs` is set.
@@ -557,6 +595,7 @@ impl EngineJob {
                 codec: Arc::new(NoCodec),
                 vision: None,
                 prefix_checkpoint_len: None,
+                history_checkpoint_len: None,
                 logprobs: false,
                 top_logprobs: 0,
             },
@@ -604,6 +643,19 @@ impl EngineHandle {
         Self::start_slot(slot)
     }
 
+    fn ensure_pool_for_requested_slots(
+        engine: &mut EngineSlot,
+        requested_slots: usize,
+        batch_cap: usize,
+    ) -> Result<Option<(usize, usize)>> {
+        if !engine.ensure_batch_pool(requested_slots, batch_cap)? {
+            return Ok(None);
+        }
+        let actual_cap = engine.batch_pool_cap_tokens().unwrap_or(batch_cap);
+        let actual_slots = engine.batch_pool_num_slots().unwrap_or(requested_slots);
+        Ok(Some((actual_slots, actual_cap)))
+    }
+
     pub fn start_spec(engine: Box<dyn SpecLmEngine>) -> std::io::Result<Self> {
         Self::start_slot(EngineSlot::Spec(engine))
     }
@@ -636,12 +688,15 @@ impl EngineHandle {
                 let cap_cfg = crate::batch_rt::resolve_batch_cap();
                 let mut batch_cap = cap_cfg.effective;
                 let mut batch_ready = false;
-                let mut batch_slots_effective = max_batch_slots();
+                let requested_batch_slots = max_batch_slots();
+                let mut batch_slots_effective = requested_batch_slots;
                 if batch_enabled {
-                    match engine.ensure_batch_pool(MAX_BATCH_SLOTS, batch_cap) {
-                        Ok(true) => {
-                            let actual_cap = engine.batch_pool_cap_tokens().unwrap_or(batch_cap);
-                            let actual_slots = engine.batch_pool_num_slots().unwrap_or(MAX_BATCH_SLOTS);
+                    match Self::ensure_pool_for_requested_slots(
+                        &mut engine,
+                        requested_batch_slots,
+                        batch_cap,
+                    ) {
+                        Ok(Some((actual_slots, actual_cap))) => {
                             if actual_cap != batch_cap {
                                 eprintln!(
                                     "batch_rt: cap_clamped_by_budget_runtime requested={} actual={} (budget selection in pool)",
@@ -650,8 +705,13 @@ impl EngineHandle {
                                 crate::metrics::RuntimeMetrics::global().record_cap_config(cap_cfg.requested, actual_cap, true);
                             }
                             batch_cap = actual_cap;
-                            batch_slots_effective = actual_slots.min(max_batch_slots());
+                            batch_slots_effective = actual_slots.min(requested_batch_slots);
                             batch_ready = true;
+                            crate::metrics::RuntimeMetrics::global().set_slots(
+                                0,
+                                batch_slots_effective as u64,
+                                batch_slots_effective as u64,
+                            );
                             let kernel_variant = match (
                                 gpu::batch_slots::splitk_used_for_cap(batch_cap),
                                 gpu::batch_slots::splitk_gqa_enabled(),
@@ -660,12 +720,55 @@ impl EngineHandle {
                                 (true, true) => "sdpa_split_k_gqa",
                                 (true, false) => "sdpa_split_k",
                             };
+                            let trunk_cap = engine.max_context();
+                            let trunk_kv_bytes = trunk_cap.saturating_mul(
+                                gpu::paged_kv::qwen4_kv_bytes_per_token(10, 2, 256, 128, 4),
+                            ) as u64;
+                            let (pool_contig_bytes, pages_reserved_bytes) =
+                                if gpu::paged_kv::kv_ondemand_enabled() {
+                                    let pages_per =
+                                        batch_cap.div_ceil(gpu::paged_kv::PAGE_TOKENS);
+                                    let per_page_bytes = 10
+                                        * 2
+                                        * gpu::paged_kv::PAGE_TOKENS
+                                        * 2
+                                        * 256
+                                        * 2;
+                                    let full_pages = actual_slots * pages_per;
+                                    let budget =
+                                        gpu::batch_engine::BatchSlotPool::budget_bytes_from_env();
+                                    let budget_pages =
+                                        (budget / per_page_bytes.max(1)).max(pages_per);
+                                    let reserved =
+                                        (full_pages.min(budget_pages) * per_page_bytes) as u64;
+                                    (0u64, reserved)
+                                } else {
+                                    let contig =
+                                        gpu::batch_engine::BatchSlotPool::estimate_memory_bytes(
+                                            actual_slots,
+                                            batch_cap,
+                                            30,
+                                            10,
+                                            true,
+                                            false,
+                                            false,
+                                        )
+                                        .unwrap_or(0) as u64;
+                                    (contig, 0u64)
+                                };
+                            crate::metrics::RuntimeMetrics::global().record_memory_ledger_stores(
+                                trunk_kv_bytes,
+                                pool_contig_bytes,
+                                pages_reserved_bytes,
+                                0,
+                                0,
+                            );
                             eprintln!(
                                 "batch_rt: enabled LLMH_BATCH_DECODE=1 slots_pool={} slots_effective={} cap_requested={} cap_effective={} cap_clamped={} kernel_variant={}",
                                 actual_slots, batch_slots_effective, cap_cfg.requested, batch_cap, batch_cap != cap_cfg.requested, kernel_variant
                             );
                         }
-                        Ok(false) => {
+                        Ok(None) => {
                             eprintln!("batch_rt: engine does not support batch decode; falling back to queue");
                         }
                         Err(e) => {
@@ -705,42 +808,60 @@ impl EngineHandle {
                     // Brief coalescing drain: pick up immediately waiting text jobs for row-batching.
                     let mut jobs = vec![first_job];
                     let max_slots = if batch_ready { batch_slots_effective } else { max_batch_slots() };
+                    let mut handle_coalesced = |mut next: EngineJob, jobs: &mut Vec<EngineJob>| {
+                        if max_queue > 0 {
+                            worker_queued.fetch_sub(1, Ordering::AcqRel);
+                        }
+                        let nw = next.enqueued_at.elapsed().as_secs_f64() * 1000.0;
+                        eprintln!("ttft_prof: queue_wait_ms={nw:.2} batch_coalesce=1");
+                        crate::metrics::RuntimeMetrics::global().record_queue_wait_ms(nw);
+                        if next.request.vision.is_some() {
+                            let mut rejected = false;
+                            match crate::batch_rt::reject_or_clamp_for_cap(&mut next, batch_cap) {
+                                crate::batch_rt::CapDecision::RejectedPromptTooLarge
+                                | crate::batch_rt::CapDecision::RejectedBudgetTooSmall { .. } => { rejected = true; }
+                                crate::batch_rt::CapDecision::Clamped { .. } => {
+                                    crate::metrics::RuntimeMetrics::global().record_max_tokens_clamped();
+                                }
+                                crate::batch_rt::CapDecision::Ok => {}
+                            }
+                            if !rejected {
+                                run_job(&mut engine, next, &mut prefix_cache);
+                            }
+                        } else {
+                            // clamp/prompt-check for batch text jobs too (before coalescing)
+                            match crate::batch_rt::reject_or_clamp_for_cap(&mut next, batch_cap) {
+                                crate::batch_rt::CapDecision::RejectedPromptTooLarge
+                                | crate::batch_rt::CapDecision::RejectedBudgetTooSmall { .. } => { return; }
+                                crate::batch_rt::CapDecision::Clamped { .. } => {
+                                    crate::metrics::RuntimeMetrics::global().record_max_tokens_clamped();
+                                }
+                                crate::batch_rt::CapDecision::Ok => {}
+                            }
+                            jobs.push(next);
+                        }
+                    };
                     while jobs.len() < max_slots {
                         match receiver.try_recv() {
-                            Ok(mut next) => {
-                                if max_queue > 0 {
-                                    worker_queued.fetch_sub(1, Ordering::AcqRel);
+                            Ok(next) => handle_coalesced(next, &mut jobs),
+                            Err(_) => break,
+                        }
+                    }
+                    if batch_ready && jobs.len() == 1 {
+                        let coalesce_ms = crate::batch_rt::batch_coalesce_ms();
+                        if coalesce_ms > 0 {
+                            let deadline = std::time::Instant::now()
+                                + std::time::Duration::from_millis(coalesce_ms);
+                            while jobs.len() < max_slots {
+                                let rem = deadline.saturating_duration_since(std::time::Instant::now());
+                                if rem.is_zero() {
+                                    break;
                                 }
-                                let nw = next.enqueued_at.elapsed().as_secs_f64() * 1000.0;
-                                eprintln!("ttft_prof: queue_wait_ms={nw:.2} batch_coalesce=1");
-                                crate::metrics::RuntimeMetrics::global().record_queue_wait_ms(nw);
-                                if next.request.vision.is_some() {
-                                    let mut rejected = false;
-                                    match crate::batch_rt::reject_or_clamp_for_cap(&mut next, batch_cap) {
-                                        crate::batch_rt::CapDecision::RejectedPromptTooLarge
-                                        | crate::batch_rt::CapDecision::RejectedBudgetTooSmall { .. } => { rejected = true; }
-                                        crate::batch_rt::CapDecision::Clamped { .. } => {
-                                            crate::metrics::RuntimeMetrics::global().record_max_tokens_clamped();
-                                        }
-                                        crate::batch_rt::CapDecision::Ok => {}
-                                    }
-                                    if !rejected {
-                                        run_job(&mut engine, next, &mut prefix_cache);
-                                    }
-                                } else {
-                                    // clamp/prompt-check for batch text jobs too (before coalescing)
-                                    match crate::batch_rt::reject_or_clamp_for_cap(&mut next, batch_cap) {
-                                        crate::batch_rt::CapDecision::RejectedPromptTooLarge
-                                        | crate::batch_rt::CapDecision::RejectedBudgetTooSmall { .. } => { continue; }
-                                        crate::batch_rt::CapDecision::Clamped { .. } => {
-                                            crate::metrics::RuntimeMetrics::global().record_max_tokens_clamped();
-                                        }
-                                        crate::batch_rt::CapDecision::Ok => {}
-                                    }
-                                    jobs.push(next);
+                                match receiver.recv_timeout(rem) {
+                                    Ok(next) => handle_coalesced(next, &mut jobs),
+                                    Err(_) => break,
                                 }
                             }
-                            Err(_) => break,
                         }
                     }
                     if jobs.len() == 1 {
@@ -809,19 +930,26 @@ impl EngineHandle {
         Sampler::new(request.sampler.clone(), &[])
             .map_err(|error| SubmitError::InvalidSampler(error.to_string()))?;
 
-        let permit = if self.max_queue == 0 {
+        let (permit, prev_q) = if self.max_queue == 0 {
             self.busy
                 .compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
                 .map_err(|_| SubmitError::Busy)?;
-            BusyPermit {
-                busy: Arc::clone(&self.busy),
-            }
+            (
+                BusyPermit {
+                    busy: Arc::clone(&self.busy),
+                },
+                0usize,
+            )
         } else {
-            let q = self.queued.fetch_add(1, Ordering::AcqRel) + 1;
+            let prev_q = self.queued.fetch_add(1, Ordering::AcqRel);
+            let q = prev_q + 1;
             crate::metrics::RuntimeMetrics::global().set_queue_depth(q as u64);
-            BusyPermit {
-                busy: Arc::clone(&self.busy),
-            }
+            (
+                BusyPermit {
+                    busy: Arc::clone(&self.busy),
+                },
+                prev_q,
+            )
         };
         let (event_sender, event_receiver) = tokio_mpsc::channel(16);
         let job = EngineJob {
@@ -831,7 +959,20 @@ impl EngineHandle {
             _busy: permit,
         };
         match self.sender.try_send(job) {
-            Ok(()) => Ok(event_receiver),
+            Ok(()) => {
+                if self.max_queue > 0 {
+                    let m = crate::metrics::RuntimeMetrics::global();
+                    let limit = if m.max_batch_slots() > 0 {
+                        m.max_batch_slots()
+                    } else {
+                        max_batch_slots() as u64
+                    };
+                    if exceeds_session_limit(m.active_slots(), prev_q as u64, limit) {
+                        m.record_queued();
+                    }
+                }
+                Ok(event_receiver)
+            }
             Err(mpsc::TrySendError::Full(job)) => {
                 if self.max_queue > 0 {
                     let q = self.queued.fetch_sub(1, Ordering::AcqRel).saturating_sub(1);
@@ -946,6 +1087,7 @@ fn generate(
     events: &tokio_mpsc::Sender<EngineEvent>,
     prefix_cache: &mut PrefixCache,
 ) -> Result<usize> {
+    let request_started = std::time::Instant::now();
     let (mut logits, cached_tokens) = if let Some(vision) = request.vision.as_ref() {
         prefix_cache.clear();
         engine.reset();
@@ -965,10 +1107,12 @@ fn generate(
             engine,
             &request.prompt_ids,
             request.prefix_checkpoint_len,
+            request.history_checkpoint_len,
             prefix_cache,
         )?
     };
     let cached_tokens = cached_tokens.min(request.prompt_ids.len());
+    let prompt_us = request_started.elapsed().as_micros() as u64;
     let prompt_tokens: Vec<usize> = request
         .prompt_ids
         .iter()
@@ -1009,6 +1153,7 @@ fn generate(
     }
 
     detok.finish()?;
+    let decode_us = decode_started.elapsed().as_micros() as u64;
     report_host_prof("ar", generated_ids.len(), decode_started);
     let completion_tokens = generated_ids.len();
     let output = GenerationOutput {
@@ -1017,6 +1162,8 @@ fn generate(
         generated_ids,
         finish_reason,
         cached_tokens,
+        prompt_us,
+        decode_us,
     };
     events
         .blocking_send(EngineEvent::Finished(output))
@@ -1048,6 +1195,7 @@ fn generate_spec(
     let (logits, cached_tokens) = match try_spec_prefix_cache_hit(
         engine,
         &request.prompt_ids,
+        request.history_checkpoint_len,
         prefix_cache,
         policy_cache,
     )? {
@@ -1119,6 +1267,7 @@ fn generate_spec(
         }
     };
     let cached_tokens = cached_tokens.min(request.prompt_ids.len());
+    let prompt_us = request_started.elapsed().as_micros() as u64;
     if std::env::var_os("LLMH_V17_TRACE").is_some() {
         eprintln!(
             "IDXm server reset+prefill={:.1}ms",
@@ -1194,6 +1343,7 @@ fn generate_spec(
     }
 
     detok.finish()?;
+    let decode_us = decode_started.elapsed().as_micros() as u64;
     report_host_prof("spec", generated_ids.len(), decode_started);
     if let Some(st) = engine.spec_stats()
         && st.steps > 0
@@ -1229,6 +1379,8 @@ fn generate_spec(
         generated_ids,
         finish_reason,
         cached_tokens,
+        prompt_us,
+        decode_us,
     };
     events
         .blocking_send(EngineEvent::Finished(output))
@@ -1353,6 +1505,7 @@ mod context_cap_tests {
                 codec: std::sync::Arc::clone(&codec),
                 vision: None,
                 prefix_checkpoint_len: None,
+                history_checkpoint_len: None,
                 logprobs: false,
                 top_logprobs: 0,
             };
@@ -1375,6 +1528,108 @@ mod context_cap_tests {
                 vec![expected, expected],
                 "agent {i} output must match its prompt"
             );
+        }
+    }
+
+    #[test]
+    fn ensure_batch_pool_requests_effective_slots() {
+        struct RecordingEngine {
+            seen: std::sync::Arc<std::sync::Mutex<Option<(usize, usize)>>>,
+            pool_slots: Option<usize>,
+        }
+        impl model::engine_api::LmEngine for RecordingEngine {
+            fn reset(&mut self) {}
+            fn prefill(&mut self, _ids: &[u32]) -> anyhow::Result<Vec<f32>> {
+                Ok(vec![0.0; 8])
+            }
+            fn decode(&mut self, _id: u32) -> anyhow::Result<Vec<f32>> {
+                Ok(vec![0.0; 8])
+            }
+            fn vocab(&self) -> usize {
+                8
+            }
+            fn max_context(&self) -> usize {
+                64
+            }
+            fn ensure_batch_pool(
+                &mut self,
+                num_slots: usize,
+                cap_tokens: usize,
+            ) -> anyhow::Result<bool> {
+                *self.seen.lock().unwrap() = Some((num_slots, cap_tokens));
+                self.pool_slots = Some(num_slots);
+                Ok(true)
+            }
+            fn batch_pool_num_slots(&self) -> Option<usize> {
+                self.pool_slots
+            }
+            fn batch_pool_cap_tokens(&self) -> Option<usize> {
+                Some(65536)
+            }
+        }
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(None));
+        let mut slot = super::EngineSlot::Plain(Box::new(RecordingEngine {
+            seen: std::sync::Arc::clone(&seen),
+            pool_slots: None,
+        }));
+        let res = super::EngineHandle::ensure_pool_for_requested_slots(&mut slot, 4, 65536)
+            .expect("ensure_batch_pool ok");
+        assert_eq!(*seen.lock().unwrap(), Some((4, 65536)));
+        assert_eq!(res, Some((4, 65536)));
+    }
+
+    #[tokio::test]
+    async fn session_limit_queues_new_sessions() {
+        use super::exceeds_session_limit;
+        assert!(!exceeds_session_limit(0, 3, 4));
+        assert!(exceeds_session_limit(0, 4, 4));
+        assert!(exceeds_session_limit(4, 0, 4));
+        assert!(exceeds_session_limit(3, 1, 4));
+        assert!(!exceeds_session_limit(4, 4, 0));
+
+        let m = crate::metrics::RuntimeMetrics::default();
+        assert_eq!(m.snapshot().admission.queued_total, 0);
+        m.record_queued();
+        assert_eq!(m.snapshot().admission.queued_total, 1);
+
+        let limit = 4usize;
+        let handle = super::EngineHandle::start_slot_with_queue(
+            super::EngineSlot::Plain(Box::new(EchoEngine)),
+            limit + 4,
+        )
+        .expect("start queued engine");
+        let codec: std::sync::Arc<dyn crate::ChatCodec> = std::sync::Arc::new(EchoCodec);
+        let mut rxs = Vec::new();
+        for i in 0..(limit as u32 + 1) {
+            let req = super::GenerationRequest {
+                prompt_ids: vec![i + 1],
+                max_tokens: 2,
+                sampler: model::sampler::SamplerConfig {
+                    temperature: 0.0,
+                    ..model::sampler::SamplerConfig::default()
+                },
+                stop_token_ids: std::collections::BTreeSet::new(),
+                codec: std::sync::Arc::clone(&codec),
+                vision: None,
+                prefix_checkpoint_len: None,
+                history_checkpoint_len: None,
+                logprobs: false,
+                top_logprobs: 0,
+            };
+            let rx = handle
+                .try_generate(req)
+                .expect("request beyond session limit must queue instead of failing");
+            rxs.push((i, rx));
+        }
+        for (i, mut rx) in rxs {
+            let mut got = None;
+            while let Some(ev) = rx.recv().await {
+                if let super::EngineEvent::Finished(out) = ev {
+                    got = Some(out.generated_ids);
+                }
+            }
+            let expected = (i + 1) % 7;
+            assert_eq!(got, Some(vec![expected, expected]));
         }
     }
 }
