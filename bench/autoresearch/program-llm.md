@@ -9,6 +9,7 @@ frozen:
   - .github/**
   - docs/benchmarks/ratchet.json
   - docs/tasks/TASK-003-artifacts/compare_V12.json
+  - mise.toml
   - bench/autoresearch/program.md
   - bench/autoresearch/program-llm.md
 gate_cmds:
@@ -40,6 +41,7 @@ env_passthrough:
   - LLMH_PROPOSER_PORT
   - LLMH_PROPOSER_THINKING_BUDGET
   - LLMH_PROPOSER_TEMPERATURE
+  - AR_REPO_ROOT
 proposer:
   kind: openai_compatible
   base_url: http://127.0.0.1:18099/v1

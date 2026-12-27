@@ -97,9 +97,14 @@ jobs:
 
       - name: Pre-warm release server and pack gate binaries
         run: |
-          export PATH="$HOME/.local/bin:$HOME/.cargo/bin:/opt/homebrew/bin:$PATH"
+          export PATH="/opt/homebrew/bin:$HOME/.local/share/mise/shims:$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
+          echo "/opt/homebrew/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.local/share/mise/shims" >> "$GITHUB_PATH"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          command -v mise >/dev/null || { echo "::error::mise not found on runner PATH"; exit 1; }
+          mise install bun
+          echo "Bun version: $(mise exec -- bun --version)"
           command -v hkit >/dev/null || { echo "::error::hkit not found on runner PATH"; exit 1; }
           BASE_CONTRACT="bench/autoresearch/program.md"
           if [ "$AR_MODE" = "local_proposer" ]; then
@@ -129,7 +134,7 @@ jobs:
 
       - name: Run hkit autoresearch
         run: |
-          export PATH="$HOME/.local/bin:$HOME/.cargo/bin:/opt/homebrew/bin:$PATH"
+          export PATH="/opt/homebrew/bin:$HOME/.local/share/mise/shims:$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
           CONTRACT="bench/autoresearch/program.md"
           if [ "$AR_MODE" = "local_proposer" ]; then
             CONTRACT="bench/autoresearch/program-llm.md"
@@ -148,7 +153,7 @@ jobs:
           open(dst, "w", encoding="utf-8").write(text)
           PY
             if [ "$AR_MODE" = "local_proposer" ]; then
-              cp bench/autoresearch/proposer_start.sh bench/autoresearch/proposer_stop.sh bench/autoresearch/proposer_proxy.py "$AR_CONTRACT_DIR/"
+              cp bench/autoresearch/proposer_start.sh bench/autoresearch/proposer_stop.sh bench/autoresearch/ar.ts "$AR_CONTRACT_DIR/"
             fi
             CONTRACT="$OUT_CONTRACT"
           fi
@@ -165,6 +170,7 @@ jobs:
           # Invoke hkit autoresearch run (Seatbelt isolation required)
           set +e
           CARGO_TARGET_DIR="$AR_TARGET_DIR" \
+          AR_REPO_ROOT="$GITHUB_WORKSPACE" \
           AR_PROPOSER_BIN="$AR_TARGET_DIR/tree/release/serve" \
           LLMH_PACK="$HOME/.cache/llm-homelab/pack-aligned" \
           LLMH_GATE_PARITY_ONLY=1 \
@@ -177,6 +183,12 @@ jobs:
           set -e
           echo "$RC" > "$RUNNER_TEMP/hkit-autoresearch.exit"
           exit "$RC"
+
+      - name: Stop proposer if still running
+        if: always()
+        run: |
+          export PATH="/opt/homebrew/bin:$HOME/.local/share/mise/shims:$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
+          AR_REPO_ROOT="$GITHUB_WORKSPACE" AR_OUT_DIR="$AR_OUT" bench/autoresearch/proposer_stop.sh || true
 
       - name: Machine state (after)
         if: always()
@@ -259,6 +271,8 @@ jobs:
             ${{ runner.temp }}/llmh-autoresearch-out/results.tsv
             ${{ runner.temp }}/llmh-autoresearch-out/kept/
             ${{ runner.temp }}/llmh-autoresearch-out/prompts/
+            ${{ runner.temp }}/llmh-autoresearch-out/proposer.log
+            ${{ runner.temp }}/llmh-autoresearch-out/proposer_proxy.log
             ${{ runner.temp }}/llmh-autoresearch-out/stdout.log
             ${{ runner.temp }}/llmh-autoresearch-out/runner_stdout.log
             ${{ runner.temp }}/llmh-autoresearch-out/summary.json

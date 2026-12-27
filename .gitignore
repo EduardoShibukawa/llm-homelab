@@ -49,6 +49,7 @@ Thumbs.db
 !/.github/
 !/Makefile
 !/justfile
+!/mise.toml
 !/README.md
 !/HANDOFF.md
 !/CONTRIBUTING.md

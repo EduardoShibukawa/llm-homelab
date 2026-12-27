@@ -9,6 +9,7 @@ frozen:
   - .github/**
   - docs/benchmarks/ratchet.json
   - docs/tasks/TASK-003-artifacts/compare_V12.json
+  - mise.toml
   - bench/autoresearch/program.md
 gate_cmds:
   - bench/autoresearch/run_gates.sh idxb_sparse
@@ -35,6 +36,7 @@ env_passthrough:
   - LLMH_AR_CTX
   - LLMH_AB_NONCE_SEED
   - LLMH_MIN_GPU_MHZ
+  - AR_REPO_ROOT
 proposer:
   kind: patches
 ---
