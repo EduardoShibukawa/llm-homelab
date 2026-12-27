@@ -11,6 +11,7 @@
  *   proxy <listen> <upstream> <budget> [temperature]   Loopback HTTP proxy for local proposer
  */
 
+import { createHash } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
@@ -38,6 +39,7 @@ export const PACK_GATES = new Set([
 
 const LOCK_PATH = "/tmp/llmh-pack.lock";
 const MAX_PROXY_BODY_BYTES = 1024 * 1024;
+const DEFAULT_MAX_CLOCK_DRIFT = 0.03;
 const LEDGER_ROW_RE = /^(\d+)\t\d{4}-[^\t]+\tmodel:\d+\t([^\n]*)$/gm;
 const KERNEL_DECL_RE = /\bkernel\s+void\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(/g;
 
@@ -46,12 +48,163 @@ export interface BenchSampleResult {
   retry?: boolean;
   reason?: string;
   payload?: {
-    decode_tok_s: number;
-    ttft_s: number;
+    decode_tok_s?: number;
+    ttft_s?: number;
+    verify3_tok_s_gpu?: number;
+    verify3_gpu_ms?: number;
     gpu_mhz: number | null;
-    ctx: string;
+    ctx?: string;
     arm: string;
+    stage2?: string;
   };
+}
+
+export interface FunnelPair {
+  tree: number;
+  cand: number;
+  tree_mhz?: number | null;
+  cand_mhz?: number | null;
+}
+
+interface FunnelState {
+  candKey: string;
+  pendingArm: { arm: string; metric: number; gpu_mhz: number | null } | null;
+  pairs: FunnelPair[];
+}
+
+export function resolveSmokeGate(targetFile: string): string {
+  const norm = targetFile.replace(/\\/g, "/");
+  if (norm.includes("src/verify/")) return "v14_verify";
+  if (norm.includes("src/spec/")) return "v13b_mtp";
+  return "v9_e2e";
+}
+
+export function checkClockDrift(
+  mhzA: number | null,
+  mhzB: number | null,
+  maxDrift = DEFAULT_MAX_CLOCK_DRIFT,
+): { ok: boolean; drift: number | null } {
+  if (
+    mhzA === null ||
+    mhzB === null ||
+    !Number.isFinite(mhzA) ||
+    !Number.isFinite(mhzB) ||
+    mhzA <= 0 ||
+    mhzB <= 0
+  ) {
+    return { ok: true, drift: null };
+  }
+  const drift = Math.abs(mhzA - mhzB) / mhzA;
+  return { ok: drift <= maxDrift, drift };
+}
+
+export function parseGpuFreqActiveMhz(csv: string): number | null {
+  const active: number[] = [];
+  const positive: number[] = [];
+  for (const rawLine of csv.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith("#") || line.startsWith("unix_ms,")) continue;
+    const cols = line.split(",");
+    if (cols.length < 3) continue;
+    const activePct = Number(cols[1]);
+    const avgMhz = Number(cols[2]);
+    if (!Number.isFinite(avgMhz) || avgMhz <= 0) continue;
+    positive.push(avgMhz);
+    if (Number.isFinite(activePct) && activePct >= 20) {
+      active.push(avgMhz);
+    }
+  }
+  const sample = active.length > 0 ? active : positive;
+  if (sample.length === 0) return null;
+  const mean = sample.reduce((acc, v) => acc + v, 0) / sample.length;
+  return Math.round(mean * 10) / 10;
+}
+
+export function evaluateGpuTsSample(
+  doc: Record<string, unknown>,
+  minMhz: number,
+  arm: string,
+  csvGpuMhz: number | null,
+): BenchSampleResult {
+  if (doc.power !== "AC Power" || doc.valid !== true) {
+    return { ok: false, reason: "not_ac_power" };
+  }
+  const rawDocMhz = doc.gpu_mhz;
+  const mhz =
+    csvGpuMhz !== null && Number.isFinite(csvGpuMhz) && csvGpuMhz > 0
+      ? csvGpuMhz
+      : typeof rawDocMhz === "number" && Number.isFinite(rawDocMhz) && rawDocMhz > 0
+        ? rawDocMhz
+        : null;
+  if (mhz !== null && mhz < minMhz) {
+    return {
+      ok: false,
+      retry: true,
+      reason: `gpu_clock_below_floor:${mhz.toFixed(1)}<${minMhz.toFixed(1)}`,
+    };
+  }
+  const tokS = doc.verify3_tok_s_gpu;
+  const gpuMs = doc.verify3_gpu_ms;
+  if (
+    typeof tokS !== "number" ||
+    !Number.isFinite(tokS) ||
+    tokS <= 0 ||
+    typeof gpuMs !== "number" ||
+    !Number.isFinite(gpuMs) ||
+    gpuMs <= 0
+  ) {
+    return { ok: false, reason: "missing_gpu_ts_metric" };
+  }
+  return {
+    ok: true,
+    payload: {
+      verify3_tok_s_gpu: Math.round(tokS * 1000) / 1000,
+      verify3_gpu_ms: Math.round(gpuMs * 10000) / 10000,
+      gpu_mhz: mhz !== null ? Math.round(mhz * 10) / 10 : null,
+      arm,
+    },
+  };
+}
+
+function medianNumber(values: number[]): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  const n = sorted.length;
+  if (n === 0) return 0;
+  const mid = Math.floor(n / 2);
+  return n % 2 === 1 ? sorted[mid] : 0.5 * (sorted[mid - 1] + sorted[mid]);
+}
+
+export function shouldTriggerStage2(
+  pairs: FunnelPair[],
+  reps: number,
+  minGain: number,
+): boolean {
+  if (reps <= 0 || pairs.length < reps) return false;
+  const window = pairs.slice(-reps);
+  const gains: number[] = [];
+  for (const p of window) {
+    if (!Number.isFinite(p.tree) || !Number.isFinite(p.cand) || p.tree <= 0) {
+      return false;
+    }
+    if (!(p.cand > p.tree)) return false;
+    gains.push((p.cand - p.tree) / p.tree);
+  }
+  return medianNumber(gains) >= minGain;
+}
+
+export function saveForwardedPrompt(
+  outDir: string,
+  seq: number,
+  payload: Record<string, unknown>,
+  home: string,
+): string {
+  const dir = path.join(outDir, "prompts_sent");
+  mkdirSync(dir, { recursive: true });
+  const filePath = path.join(dir, `req-${String(seq).padStart(4, "0")}.json`);
+  const serialized = JSON.stringify(payload, null, 2);
+  const sanitized = home ? serialized.split(home).join("~") : serialized;
+  writeFileSync(filePath, sanitized + "\n");
+  return filePath;
 }
 
 export function validateGateName(name: string | undefined): string {
@@ -351,22 +504,15 @@ function spawnDetached(cmd: string[], logFile: string, env: Record<string, strin
   }
 }
 
-async function cmdGate(args: string[]): Promise<number> {
-  let gate: string;
-  try {
-    gate = validateGateName(args[0]);
-  } catch (err) {
-    console.log(`GATE_FAIL ${(err as Error).message}`);
-    return 2;
-  }
-
-  const cwd = process.env.AR_CWD || process.cwd();
-  const targetDir = armTargetDir(cwd, process.env.CARGO_TARGET_DIR);
+async function runGateOnce(
+  gate: string,
+  cwd: string,
+  targetDir: string | undefined,
+): Promise<{ ok: boolean; code: number; tail: string }> {
   const env = baseEnv({
     CARGO_TARGET_DIR: targetDir,
     LLMH_GATE_PARITY_ONLY: "1",
   });
-
   try {
     const proc = Bun.spawn(["python3", "docs/tasks/_runner/arq0c.py", "gate", "--test", gate], {
       cwd,
@@ -379,24 +525,318 @@ async function cmdGate(args: string[]): Promise<number> {
       new Response(proc.stderr).text(),
       proc.exited,
     ]);
-    if (code !== 0) {
-      const tail = (stdout + "\n" + stderr)
-        .trim()
-        .split(/\r?\n/)
-        .slice(-15)
-        .join("  ")
-        .slice(0, 140);
-      console.log(`GATE_FAIL ${gate} rc=${code}: ${tail}`);
-      return code;
-    }
-    console.log(`GATE_PASS ${gate}`);
-    return 0;
+    const tail = (stdout + "\n" + stderr)
+      .trim()
+      .split(/\r?\n/)
+      .slice(-15)
+      .join("  ")
+      .slice(0, 140);
+    return { ok: code === 0, code, tail };
   } finally {
     restoreArtifacts(cwd);
   }
 }
 
+function detectSmokeTarget(cwd: string): string {
+  if (process.env.AR_TARGET_FILE) return process.env.AR_TARGET_FILE;
+  const diff = Bun.spawnSync(["git", "diff", "--name-only", "HEAD"], {
+    cwd,
+    stdout: "pipe",
+    stderr: "ignore",
+  });
+  const files = new TextDecoder().decode(diff.stdout).split(/\r?\n/).filter(Boolean);
+  return files[0] ?? "";
+}
+
+async function cmdGate(args: string[]): Promise<number> {
+  const cwd = process.env.AR_CWD || process.cwd();
+  let gate: string;
+  if (args[0] === "smoke") {
+    gate = resolveSmokeGate(detectSmokeTarget(cwd));
+  } else {
+    try {
+      gate = validateGateName(args[0]);
+    } catch (err) {
+      console.log(`GATE_FAIL ${(err as Error).message}`);
+      return 2;
+    }
+  }
+
+  const targetDir = armTargetDir(cwd, process.env.CARGO_TARGET_DIR);
+  const res = await runGateOnce(gate, cwd, targetDir);
+  if (!res.ok) {
+    console.log(`GATE_FAIL ${gate} rc=${res.code}: ${res.tail}`);
+    return res.code;
+  }
+  console.log(`GATE_PASS ${gate}`);
+  return 0;
+}
+
+function computeCandKey(cwd: string): string {
+  const candDir = path.join(path.dirname(cwd), "cand");
+  const dir = existsSync(candDir) ? candDir : cwd;
+  const headRes = Bun.spawnSync(["git", "rev-parse", "HEAD"], {
+    cwd: dir,
+    stdout: "pipe",
+    stderr: "ignore",
+  });
+  const diffRes = Bun.spawnSync(["git", "diff"], {
+    cwd: dir,
+    stdout: "pipe",
+    stderr: "ignore",
+  });
+  const h = createHash("sha256");
+  h.update(headRes.stdout);
+  h.update("\n");
+  h.update(diffRes.stdout);
+  return h.digest("hex").slice(0, 16);
+}
+
+function readFunnelState(statePath: string, candKey: string): FunnelState {
+  try {
+    if (existsSync(statePath)) {
+      const parsed = JSON.parse(readFileSync(statePath, "utf8")) as FunnelState;
+      if (parsed && parsed.candKey === candKey && Array.isArray(parsed.pairs)) {
+        return parsed;
+      }
+    }
+  } catch {
+    // start fresh
+  }
+  return { candKey, pendingArm: null, pairs: [] };
+}
+
+function writeFunnelState(statePath: string, state: FunnelState): void {
+  mkdirSync(path.dirname(statePath), { recursive: true });
+  writeFileSync(statePath, JSON.stringify(state) + "\n");
+}
+
+async function runGpuTsBench(): Promise<number> {
+  const cwd = process.env.AR_CWD || process.cwd();
+  const arm = path.basename(cwd);
+  const home = process.env.HOME ?? os.homedir();
+  const baseTargetDir = process.env.CARGO_TARGET_DIR?.replace(/\/+$/, "");
+  const targetDir = armTargetDir(cwd, baseTargetDir);
+  const packDir = process.env.LLMH_PACK || path.join(home, ".cache/llm-homelab/pack-aligned");
+  const minMhz = Number(process.env.LLMH_MIN_GPU_MHZ || "900");
+  const maxClockDrift = Number(process.env.LLMH_AR_MAX_CLOCK_DRIFT || String(DEFAULT_MAX_CLOCK_DRIFT));
+  const reps = Number(process.env.LLMH_AR_REPS || "3");
+  const minGain = Number(process.env.LLMH_AR_MIN_GAIN || "0.015");
+  const stage2Enabled = process.env.LLMH_AR_STAGE2_ENABLED !== "0";
+
+  if (!existsSync(packDir)) {
+    console.log("BENCH_FAIL missing model pack directory");
+    return 1;
+  }
+  if (!existsSync("bench/tools/gpufreq.py")) {
+    console.log("BENCH_FAIL missing bench/tools/gpufreq.py");
+    return 1;
+  }
+  if (!Number.isFinite(minMhz) || minMhz < 0 || !Number.isFinite(maxClockDrift) || maxClockDrift < 0) {
+    console.log("BENCH_FAIL invalid clock guard parameters");
+    return 1;
+  }
+
+  const tmpDir = mkdtempSync(path.join(process.env.TMPDIR || os.tmpdir(), `llmh-ar-gputs-${arm}-`));
+  const outJson = path.join(tmpDir, "gpu_ts.json");
+  const freqCsv = path.join(tmpDir, "gpufreq.csv");
+  const freqLog = path.join(tmpDir, "gpufreq.log");
+  const env = baseEnv({ CARGO_TARGET_DIR: targetDir, LLMH_PACK: packDir });
+
+  try {
+    const build = Bun.spawn(
+      [
+        "cargo",
+        "test",
+        "--manifest-path",
+        "engine/Cargo.toml",
+        "--release",
+        "-p",
+        "gpu",
+        "--test",
+        "v14_verify",
+        "--no-run",
+        "--message-format=json",
+      ],
+      { cwd, env, stdout: "pipe", stderr: "pipe" },
+    );
+    const [bOut, bErr, bCode] = await Promise.all([
+      new Response(build.stdout).text(),
+      new Response(build.stderr).text(),
+      build.exited,
+    ]);
+    if (bCode !== 0) {
+      const tail = (bOut + "\n" + bErr)
+        .trim()
+        .split(/\r?\n/)
+        .slice(-10)
+        .join("  ")
+        .slice(0, 120);
+      console.log(`BENCH_FAIL build_v14: ${tail}`);
+      return 1;
+    }
+
+    let testBin = "";
+    for (const line of bOut.split(/\r?\n/)) {
+      if (!line.startsWith("{")) continue;
+      try {
+        const msg = JSON.parse(line) as {
+          reason?: string;
+          target?: { name?: string };
+          executable?: string | null;
+        };
+        if (msg.reason === "compiler-artifact" && msg.target?.name === "v14_verify" && msg.executable) {
+          testBin = msg.executable;
+        }
+      } catch {
+        // ignore non-JSON lines
+      }
+    }
+    if (!testBin || !existsSync(testBin)) {
+      console.log("BENCH_FAIL v14_verify executable not found after build");
+      return 1;
+    }
+
+    const runOnce = async (): Promise<BenchSampleResult> => {
+      rmSync(outJson, { force: true });
+      rmSync(freqCsv, { force: true });
+      const freqFd = openSync(freqLog, "w");
+      const freqProc = Bun.spawn(["python3", "bench/tools/gpufreq.py", freqCsv, "100"], {
+        cwd,
+        env,
+        stdin: "ignore",
+        stdout: freqFd,
+        stderr: freqFd,
+      });
+      closeSync(freqFd);
+
+      try {
+        const probeEnv = baseEnv({
+          CARGO_TARGET_DIR: targetDir,
+          LLMH_PACK: packDir,
+          LLMH_V14_GPU_TS_OUT: outJson,
+        });
+        const probe = Bun.spawn(
+          ["lockf", "-k", LOCK_PATH, testBin, "--exact", "v14_gpu_ts_probe", "--ignored", "--nocapture"],
+          { cwd, env: probeEnv, stdout: "pipe", stderr: "pipe" },
+        );
+        const [pOut, pErr, pCode] = await Promise.all([
+          new Response(probe.stdout).text(),
+          new Response(probe.stderr).text(),
+          probe.exited,
+        ]);
+        if (pCode !== 0 || !existsSync(outJson)) {
+          const tail = (pOut + "\n" + pErr)
+            .trim()
+            .split(/\r?\n/)
+            .slice(-10)
+            .join("  ")
+            .slice(0, 120);
+          return { ok: false, reason: `gpu_ts_probe:${tail}` };
+        }
+      } finally {
+        await stopPid(freqProc.pid);
+      }
+
+      const csvMhz = existsSync(freqCsv)
+        ? parseGpuFreqActiveMhz(readFileSync(freqCsv, "utf8"))
+        : null;
+      const doc = JSON.parse(readFileSync(outJson, "utf8")) as Record<string, unknown>;
+      return evaluateGpuTsSample(doc, minMhz, arm, csvMhz);
+    };
+
+    const statePath = path.join(baseTargetDir || os.tmpdir(), "ar_funnel_state.json");
+    const candKey = computeCandKey(cwd);
+    const state = readFunnelState(statePath, candKey);
+
+    let result = await runOnce();
+    if (!result.ok && result.retry) {
+      await Bun.sleep(10_000);
+      // Enforce min_mhz on retry as well (never silently accept throttled clocks).
+      result = await runOnce();
+    }
+    if (!result.ok || !result.payload || typeof result.payload.verify3_tok_s_gpu !== "number") {
+      console.log(`BENCH_FAIL ${result.reason ?? "unknown"}`);
+      return 1;
+    }
+
+    if (state.pendingArm && state.pendingArm.arm !== arm) {
+      let driftCheck = checkClockDrift(state.pendingArm.gpu_mhz, result.payload.gpu_mhz, maxClockDrift);
+      for (let retryIdx = 0; !driftCheck.ok && retryIdx < 2; retryIdx += 1) {
+        await Bun.sleep(5_000);
+        const retried = await runOnce();
+        if (!retried.ok || !retried.payload || typeof retried.payload.verify3_tok_s_gpu !== "number") {
+          state.pendingArm = null;
+          writeFunnelState(statePath, state);
+          console.log(`BENCH_FAIL ${retried.reason ?? "clock_drift_retry_failed"}`);
+          return 1;
+        }
+        result = retried;
+        driftCheck = checkClockDrift(state.pendingArm.gpu_mhz, result.payload.gpu_mhz, maxClockDrift);
+      }
+      if (!driftCheck.ok) {
+        const dPct = driftCheck.drift !== null ? (driftCheck.drift * 100).toFixed(2) : "?";
+        const prevMhz = state.pendingArm.gpu_mhz ?? "?";
+        state.pendingArm = null;
+        writeFunnelState(statePath, state);
+        console.log(`BENCH_FAIL intra_pair_clock_drift:${dPct}%>${(maxClockDrift * 100).toFixed(1)}% (${prevMhz}vs${result.payload.gpu_mhz})`);
+        return 1;
+      }
+
+      const pair: FunnelPair =
+        arm === "cand"
+          ? {
+              tree: state.pendingArm.metric,
+              cand: result.payload.verify3_tok_s_gpu,
+              tree_mhz: state.pendingArm.gpu_mhz,
+              cand_mhz: result.payload.gpu_mhz,
+            }
+          : {
+              tree: result.payload.verify3_tok_s_gpu,
+              cand: state.pendingArm.metric,
+              tree_mhz: result.payload.gpu_mhz,
+              cand_mhz: state.pendingArm.gpu_mhz,
+            };
+      state.pairs.push(pair);
+      state.pendingArm = null;
+      writeFunnelState(statePath, state);
+
+      if (
+        stage2Enabled &&
+        arm === "cand" &&
+        shouldTriggerStage2(state.pairs, reps, minGain)
+      ) {
+        const smokeGate = resolveSmokeGate(detectSmokeTarget(cwd));
+        for (const gate of PACK_GATES) {
+          if (gate === smokeGate) continue;
+          const gateRes = await runGateOnce(gate, cwd, targetDir);
+          if (!gateRes.ok) {
+            console.log(`STAGE2_GATE_FAIL ${gate} rc=${gateRes.code}: ${gateRes.tail}`);
+            return 1;
+          }
+        }
+        result.payload.stage2 = "pass";
+      }
+    } else {
+      state.pendingArm = {
+        arm,
+        metric: result.payload.verify3_tok_s_gpu,
+        gpu_mhz: result.payload.gpu_mhz,
+      };
+      writeFunnelState(statePath, state);
+    }
+
+    console.log(JSON.stringify(result.payload));
+    return 0;
+  } finally {
+    rmSync(tmpDir, { recursive: true, force: true });
+  }
+}
+
 async function cmdBench(): Promise<number> {
+  if (process.env.LLMH_AR_BENCH_MODE === "gpu_ts") {
+    return runGpuTsBench();
+  }
   const cwd = process.env.AR_CWD || process.cwd();
   const arm = path.basename(cwd);
   const home = process.env.HOME ?? os.homedir();
@@ -633,7 +1073,7 @@ async function cmdProposerStart(): Promise<number> {
       String(temperature),
     ],
     proxyLogFile,
-    baseEnv(),
+    baseEnv({ AR_OUT_DIR: outDir }),
   );
   writeFileSync(proxyPidFile, `${proxyPid}\n`);
 
@@ -708,6 +1148,9 @@ async function cmdProxy(args: string[]): Promise<number> {
   }
 
   const upstream = `http://127.0.0.1:${upstreamPort}`;
+  const outDir = process.env.AR_OUT_DIR || "";
+  const home = process.env.HOME ?? os.homedir();
+  let reqSeq = 0;
   Bun.serve({
     hostname: "127.0.0.1",
     port: listenPort,
@@ -747,6 +1190,14 @@ async function cmdProxy(args: string[]): Promise<number> {
         const payload = parsed as Record<string, unknown>;
         applyThinkingAndSampling(payload, thinkingBudget, temperature);
         augmentPromptDiversity(payload);
+        if (outDir) {
+          reqSeq += 1;
+          try {
+            saveForwardedPrompt(outDir, reqSeq, payload, home);
+          } catch {
+            // do not fail proxy request if audit log write fails
+          }
+        }
         try {
           const resp = await fetch(`${upstream}${url.pathname}`, {
             method: "POST",

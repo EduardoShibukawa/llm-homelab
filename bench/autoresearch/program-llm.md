@@ -1,5 +1,5 @@
 ---
-target_file: engine/crates/gpu/kernels/k_elem.metal
+target_file: engine/crates/gpu/src/verify/wide_qmv.metal
 frozen:
   - engine/crates/gpu/src/harness.rs
   - engine/crates/model/**
@@ -13,21 +13,14 @@ frozen:
   - bench/autoresearch/program.md
   - bench/autoresearch/program-llm.md
 gate_cmds:
-  - bench/autoresearch/run_gates.sh idxb_sparse
-  - bench/autoresearch/run_gates.sh idxc_plan
-  - bench/autoresearch/run_gates.sh v9_e2e
-  - bench/autoresearch/run_gates.sh v11b_fused
-  - bench/autoresearch/run_gates.sh v13b_mtp
-  - bench/autoresearch/run_gates.sh v14_verify
-  - bench/autoresearch/run_gates.sh v15_spec
-  - bench/autoresearch/run_gates.sh idxg_long_mtp
+  - bench/autoresearch/run_gates.sh smoke
 bench_cmd: bench/autoresearch/paired_bench.sh
 metric:
-  name: decode_tok_s_1k
-  path: decode_tok_s
+  name: verify3_tok_s_gpu
+  path: verify3_tok_s_gpu
   direction: maximize
 reps: 3
-min_gain: 0.0503
+min_gain: 0.015
 iteration_budget_s: 760
 job_budget_s: 7200
 max_iterations: 12
@@ -37,6 +30,11 @@ env_passthrough:
   - LLMH_AR_CTX
   - LLMH_AB_NONCE_SEED
   - LLMH_MIN_GPU_MHZ
+  - LLMH_AR_BENCH_MODE
+  - LLMH_AR_MAX_CLOCK_DRIFT
+  - LLMH_AR_STAGE2_ENABLED
+  - LLMH_AR_MIN_GAIN
+  - AR_TARGET_FILE
   - AR_PROPOSER_BIN
   - LLMH_PROPOSER_PORT
   - LLMH_PROPOSER_THINKING_BUDGET
@@ -53,30 +51,37 @@ proposer:
   stop_cmd: ./proposer_stop.sh
 ---
 
-# llm-homelab Kernel Autoresearch — Local Qwen4 Proposer (`LH-I003-S03`)
+# llm-homelab Kernel Autoresearch — Spec-Decode Hotspots (`LH-I003-S04`)
 
-You are optimizing a single Metal Shading Language (MSL) kernel file on an Apple Silicon
-M3 Max GPU to **maximize `decode_tok_s`** (greedy decode throughput at 1K context,
-measured in ABBA paired order across 3 pairs; candidate must win 3/3 pairs with median
-gain `>= +5.03%`).
+You are optimizing a single Metal Shading Language (MSL) spec-decode hotspot file on an
+Apple Silicon M3 Max GPU to **maximize `verify3_tok_s_gpu`** (in-process Metal
+`GPUStartTime`/`GPUEndTime` throughput of `verify(3)` at 1K context, measured in ABBA paired
+order with intra-pair GPU clock drift `<= 3%`).
+
+Stage 1 screens candidates quickly with one targeted parity smoke gate (`v14_verify` for
+`src/verify/*`, `v13b_mtp` for `src/spec/*`) plus the GPU-timestamp micro-bench. Stage 2
+automatically runs the remaining 7 `PACK_GATES` (including `v15_spec`) on any Stage 1 winner.
 
 ## Hard Rules (violations cause immediate REVERT)
 
 1. **Preserve every kernel name, buffer binding, parameter list, and launch shape.**
    Rust dispatches these kernels directly; you may only change kernel bodies and private
    helpers inside this single `.metal` file.
-2. **Keep `#pragma clang fp contract(off)`** and exact rounding behavior (`round_bf16_f32`,
-   explicit `fma()` where already written, exact `exp()` where required). Every candidate
-   is tested by all 8 `PACK_GATES` parity gates (`idxb_sparse`, `idxc_plan`, `v9_e2e`,
-   `v11b_fused`, `v13b_mtp`, `v14_verify`, `v15_spec`, `idxg_long_mtp`).
-3. **No comments-only or no-op changes.** Make a concrete, well-reasoned optimization
-   targeting memory coalescing, vectorized `float4`/`uint4` loads/stores, reducing
-   `threadgroup_barrier` overhead, avoiding redundant divisions, or improving register /
-   occupancy usage.
-4. **Never repeat any hypothesis or edit the same function twice in a row after a
-   `REVERT`.** Explore distinct kernels in `k_elem.metal`: `k_rms_norm_row`,
-   `k_tile_embed`, `k_embed_rows`, `k_add_rp`, `k_silu_compiled`, `k_mean_streams`,
-   `k_mul_rp`, `k_round_bf16`.
+2. **Keep strict FP pragmas and exact reduction order.** Preserve `#pragma METAL fp
+   contract(off)`, `#pragma clang fp contract(off)`, and `#pragma clang fp reassociate(off)`,
+   explicit `fma()` calls, BF16 rounding barriers, and zero `atomic_` operations.
+3. **No comments-only or no-op changes.** Make one concrete, measurable optimization per
+   iteration, such as:
+   - reducing register pressure / live ranges to raise GPU occupancy;
+   - hoisting loop-invariant pointer, scale/bias index, or mask calculations;
+   - improving instruction-level parallelism (ILP) or unroll structure inside the existing
+     thread/simdgroup mapping;
+   - avoiding redundant address arithmetic, branches, or intermediate copies inside the hot
+     loop;
+   - overlapping independent loads before dependent `fma()` / `simd_sum()` chains.
+4. **Never repeat any hypothesis or edit the exact same mechanism twice in a row after a
+   `REVERT`.** Check the `DO NOT REPEAT` section and explore distinct hot paths and
+   techniques inside the target file.
 
 ## Answer Format (STRICT)
 

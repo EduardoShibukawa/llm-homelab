@@ -4,18 +4,22 @@ id: LH-I003-S04
 intent: LH-I003
 milestone: K2
 title: "Autoresearch hotspots and 2-stage funnel: spec-decode target surface, GPU-timestamp micro-bench screening, intra-pair clock guard, and bounded campaign"
-state: draft
+state: active
 exec: antigravity
 priority: 4
 depends_on: [LH-I003-S03]
 needs_mac: true
 draft: S04-hotspots-and-funnel.draft.md
 source: null
-approval: null
+approval:
+  by: owner
+  at: 2026-12-27T01:51:48Z
+  spec_hash: aa14d8936f15e7226071b435f04a4f83c46c3f33a0dc2d2dfdb7f77a7a09e2da
+  quote: "sim"
 judge: null
 owner_only: true   # runs on the owner's Mac GPU runner and opens an autoresearch/* draft PR
 pr: null
-updated: 2026-12-26
+updated: 2026-12-27
 ---
 
 # LH-I003-S04 — Spec-decode hotspots, 2-stage funnel, and proposer hygiene

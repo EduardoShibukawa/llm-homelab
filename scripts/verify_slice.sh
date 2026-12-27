@@ -1,26 +1,8 @@
 #!/usr/bin/env bash
+# Thin mise shim -> `bun run scripts/verify_slice.ts`.
 set -euo pipefail
-# Per-slice verification (CPU by default). GPU smoke only with RUN_GPU=1.
-# Usage: scripts/verify_slice.sh
-#        RUN_GPU=1 scripts/verify_slice.sh
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-cd "$ROOT"
-
-echo "== git status =="
-git status --short
-
-echo "== cargo check =="
-(cd engine && cargo check -p gpu -p server)
-
-echo "== gpu prefill tests =="
-(cd engine && cargo test -p gpu prefill --lib)
-
-echo "== spec tests =="
-(cd engine && cargo test -p gpu spec:: --lib)
-
-if [[ "${RUN_GPU:-0}" == "1" ]]; then
-  echo "== gpu smoke (lockf) =="
-  (cd engine && lockf -k /tmp/llmh-pack.lock cargo test -p gpu --release --lib gpu_paged_kv_matches_contiguous_kv -- --ignored --nocapture)
-fi
-
-echo "OK"
+export PATH="/opt/homebrew/bin:$HOME/.local/share/mise/shims:$HOME/.local/bin:$HOME/.cargo/bin:${PATH:-}"
+export MISE_DISABLE_VERSION_CHECK=1 MISE_NOT_FOUND_AUTO_INSTALL=0
+REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+export AR_CWD="$PWD"
+exec mise --cd "${REPO_ROOT}" run -q verify:slice -- "$@"

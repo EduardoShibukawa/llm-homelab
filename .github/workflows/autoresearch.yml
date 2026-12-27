@@ -71,8 +71,8 @@ jobs:
           mkdir -p "$RUNNER_TEMP/llmh-ar-contract" "$RUNNER_TEMP/llmh-ar-target"
           [[ "$AR_MODE" =~ ^(patches|local_proposer)$ ]] \
             || { echo "::error::mode must be patches or local_proposer"; exit 1; }
-          [[ "$AR_TARGET_FILE" =~ ^engine/crates/gpu/kernels/[a-z0-9_]+\.metal$ ]] \
-            || { echo "::error::target_file must match ^engine/crates/gpu/kernels/[a-z0-9_]+\.metal$"; exit 1; }
+          [[ "$AR_TARGET_FILE" =~ ^engine/crates/gpu/(kernels|src/verify|src/spec)/[a-z0-9_]+\.metal$ ]] \
+            || { echo "::error::target_file must match ^engine/crates/gpu/(kernels|src/verify|src/spec)/[a-z0-9_]+\.metal$"; exit 1; }
           if [ "$AR_MODE" = "patches" ]; then
             [[ "$AR_CANDIDATES_DIR" =~ ^bench/autoresearch/[A-Za-z0-9._/-]+$ ]] \
               || { echo "::error::candidates_dir must be a safe path under bench/autoresearch/"; exit 1; }
@@ -139,7 +139,7 @@ jobs:
           if [ "$AR_MODE" = "local_proposer" ]; then
             CONTRACT="bench/autoresearch/program-llm.md"
           fi
-          if [ "$AR_TARGET_FILE" != "engine/crates/gpu/kernels/k_elem.metal" ] || [ -n "$AR_MIN_GAIN" ] || [ -n "$AR_MAX_ITERATIONS" ]; then
+          if ! grep -qx "target_file: ${AR_TARGET_FILE}" "$CONTRACT" || [ -n "$AR_MIN_GAIN" ] || [ -n "$AR_MAX_ITERATIONS" ]; then
             OUT_CONTRACT="$AR_CONTRACT_DIR/$(basename "$CONTRACT")"
             python3 - "$CONTRACT" "$OUT_CONTRACT" "$AR_TARGET_FILE" "$AR_MIN_GAIN" "$AR_MAX_ITERATIONS" <<'PY'
           import re, sys
@@ -157,9 +157,14 @@ jobs:
             fi
             CONTRACT="$OUT_CONTRACT"
           fi
+          EFFECTIVE_BENCH_MODE="serve"
+          if [ "$AR_MODE" = "local_proposer" ]; then
+            EFFECTIVE_BENCH_MODE="gpu_ts"
+          fi
+          EFFECTIVE_MIN_GAIN="$(python3 -c 'import re,sys;m=re.search(r"(?m)^min_gain:\s*([0-9.]+)",open(sys.argv[1]).read());print(m.group(1) if m else "0.015")' "$CONTRACT")"
           CONTRACT_HASH="$(hkit autoresearch check "$CONTRACT")"
           echo "AR_CONTRACT_HASH=$CONTRACT_HASH" >> "$GITHUB_ENV"
-          echo "Contract hash: $CONTRACT_HASH"
+          echo "Contract hash: $CONTRACT_HASH (bench_mode=$EFFECTIVE_BENCH_MODE, min_gain=$EFFECTIVE_MIN_GAIN)"
 
           CAND_ARGS=()
           if [ "$AR_MODE" = "patches" ]; then
@@ -171,9 +176,14 @@ jobs:
           set +e
           CARGO_TARGET_DIR="$AR_TARGET_DIR" \
           AR_REPO_ROOT="$GITHUB_WORKSPACE" \
+          AR_TARGET_FILE="$AR_TARGET_FILE" \
           AR_PROPOSER_BIN="$AR_TARGET_DIR/tree/release/serve" \
           LLMH_PACK="$HOME/.cache/llm-homelab/pack-aligned" \
           LLMH_GATE_PARITY_ONLY=1 \
+          LLMH_AR_BENCH_MODE="$EFFECTIVE_BENCH_MODE" \
+          LLMH_AR_MIN_GAIN="$EFFECTIVE_MIN_GAIN" \
+          LLMH_AR_MAX_CLOCK_DRIFT="0.03" \
+          LLMH_AR_STAGE2_ENABLED="1" \
           hkit autoresearch run "$CONTRACT" \
             --repo "$GITHUB_WORKSPACE" \
             "${CAND_ARGS[@]}" \
@@ -271,6 +281,7 @@ jobs:
             ${{ runner.temp }}/llmh-autoresearch-out/results.tsv
             ${{ runner.temp }}/llmh-autoresearch-out/kept/
             ${{ runner.temp }}/llmh-autoresearch-out/prompts/
+            ${{ runner.temp }}/llmh-autoresearch-out/prompts_sent/
             ${{ runner.temp }}/llmh-autoresearch-out/proposer.log
             ${{ runner.temp }}/llmh-autoresearch-out/proposer_proxy.log
             ${{ runner.temp }}/llmh-autoresearch-out/stdout.log

@@ -1,11 +1,20 @@
 import { describe, expect, test } from "bun:test";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import {
   applyThinkingAndSampling,
   armTargetDir,
   augmentPromptDiversity,
+  checkClockDrift,
   evaluateBenchSample,
+  evaluateGpuTsSample,
   extractMetalKernelNames,
   extractPriorHypotheses,
+  parseGpuFreqActiveMhz,
+  resolveSmokeGate,
+  saveForwardedPrompt,
+  shouldTriggerStage2,
   validateGateName,
   validatePort,
   validateTemperature,
@@ -113,5 +122,123 @@ describe("evaluateBenchSample", () => {
       ctx: "1k",
       arm: "tree",
     });
+  });
+});
+
+describe("LH-I003-S04 2-stage funnel and clock guard", () => {
+  test("routes smoke gate by target directory", () => {
+    expect(resolveSmokeGate("engine/crates/gpu/src/verify/wide_qmv.metal")).toBe("v14_verify");
+    expect(resolveSmokeGate("engine/crates/gpu/src/spec/frspec.metal")).toBe("v13b_mtp");
+    expect(resolveSmokeGate("engine/crates/gpu/kernels/k_elem.metal")).toBe("v9_e2e");
+  });
+
+  test("enforces intra-pair GPU clock drift guard (<= 3%)", () => {
+    expect(checkClockDrift(1000, 1025, 0.03)).toEqual({ ok: true, drift: 0.025 });
+    expect(checkClockDrift(1000, 1040, 0.03)).toEqual({ ok: false, drift: 0.04 });
+    expect(checkClockDrift(null, 1040, 0.03)).toEqual({ ok: true, drift: null });
+  });
+
+  test("parses gpufreq.py CSV preferring active samples", () => {
+    const csv = [
+      "unix_ms,active_pct,avg_active_mhz,gpu_w,OFF",
+      "# freqs_mhz=444;612;1000;1398",
+      "1000,5.0,444,1.2,100",
+      "1100,85.0,1180,25.0,10",
+      "1200,90.0,1220,28.0,5",
+    ].join("\n");
+    expect(parseGpuFreqActiveMhz(csv)).toBe(1200);
+  });
+
+  test("evaluates GPU-timestamp probe sample", () => {
+    expect(
+      evaluateGpuTsSample(
+        { power: "AC Power", valid: true, verify3_tok_s_gpu: 112.3456, verify3_gpu_ms: 26.7033 },
+        900,
+        "cand",
+        1180.5,
+      ),
+    ).toEqual({
+      ok: true,
+      payload: {
+        verify3_tok_s_gpu: 112.346,
+        verify3_gpu_ms: 26.7033,
+        gpu_mhz: 1180.5,
+        arm: "cand",
+      },
+    });
+    const slowClock = evaluateGpuTsSample(
+      { power: "AC Power", valid: true, verify3_tok_s_gpu: 100, verify3_gpu_ms: 30 },
+      900,
+      "cand",
+      850,
+    );
+    expect(slowClock.ok).toBe(false);
+    expect(slowClock.retry).toBe(true);
+    const battery = evaluateGpuTsSample(
+      { power: "Battery Power", valid: false, verify3_tok_s_gpu: 100, verify3_gpu_ms: 30 },
+      900,
+      "cand",
+      1100,
+    );
+    expect(battery.ok).toBe(false);
+  });
+
+  test("promotes to Stage 2 only when all reps win and median gain >= minGain", () => {
+    expect(
+      shouldTriggerStage2(
+        [
+          { tree: 100, cand: 102 },
+          { tree: 100, cand: 101.6 },
+          { tree: 100, cand: 103 },
+        ],
+        3,
+        0.015,
+      ),
+    ).toBe(true);
+    // 2/3 win -> false
+    expect(
+      shouldTriggerStage2(
+        [
+          { tree: 100, cand: 105 },
+          { tree: 100, cand: 99 },
+          { tree: 100, cand: 105 },
+        ],
+        3,
+        0.015,
+      ),
+    ).toBe(false);
+    // 3/3 win but median gain < minGain -> false
+    expect(
+      shouldTriggerStage2(
+        [
+          { tree: 100, cand: 101 },
+          { tree: 100, cand: 101.2 },
+          { tree: 100, cand: 101.4 },
+        ],
+        3,
+        0.015,
+      ),
+    ).toBe(false);
+    // insufficient pairs -> false
+    expect(shouldTriggerStage2([{ tree: 100, cand: 110 }], 3, 0.015)).toBe(false);
+  });
+
+  test("persists sanitized forwarded proxy payloads to prompts_sent/", () => {
+    const tmp = mkdtempSync(path.join(os.tmpdir(), "ar-prompts-sent-"));
+    try {
+      const fakeHome = "/example/runner-home";
+      const file = saveForwardedPrompt(
+        tmp,
+        1,
+        { messages: [{ role: "user", content: `path=${fakeHome}/repo` }], temperature: 0.7 },
+        fakeHome,
+      );
+      expect(file.endsWith("prompts_sent/req-0001.json")).toBe(true);
+      const saved = readFileSync(file, "utf8");
+      expect(saved).not.toContain(fakeHome);
+      expect(saved).toContain("path=~/repo");
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
   });
 });

@@ -86,7 +86,16 @@ pub const WIDE_QMV_BATCH_KERNEL_SOURCE: &str = include_str!("wide_qmv_batch.meta
 /// compiles `M=2..4`.
 pub const VERIFY_BATCH_KERNEL_SOURCE: &str = include_str!("verify_batch.metal");
 
-pub const KERNEL_SOURCE: &str = include_str!("verify.metal");
+pub const KERNEL_SOURCE: &str = concat!(
+    include_str!("verify.metal"),
+    include_str!("verify_hc.metal"),
+    include_str!("verify_gdn_pre.metal"),
+    include_str!("verify_gdn.metal"),
+    include_str!("verify_ple_router.metal"),
+    include_str!("verify_moe.metal"),
+    include_str!("verify_moe_down.metal"),
+    include_str!("verify_moe_shared.metal"),
+);
 
 /// IDXo: chained verify. Copies the `k` GPU-argmax draft tokens (one u32
 /// each, in the MTP draft buffers) into rows `1..=k` of the verify token

@@ -67,7 +67,7 @@ env:
   # The judge's default model and endpoint come from .github/models.yaml on main (use
   # `spec_judge`, agent-harness AH-I007-S01); the `model` and `base_url` inputs override them.
   CODEX_VERSION: 0.94.0
-  BUN_VERSION: 1.4.4
+  BUN_VERSION: 1.5.0
   GITLEAKS_VERSION: 8.30.1
 
 jobs:
