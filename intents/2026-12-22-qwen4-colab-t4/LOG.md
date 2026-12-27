@@ -151,3 +151,11 @@ benchmark JSON stays out of git.
 - Result: `ok: true`, `missing: []`. Tesla T4 (CC 7.5, CUDA 13.0, driver 580.82.07), VRAM 15,360 MiB (14,913 free), host RAM 12,975 MiB (11,919 available), free disk 252.9 GB, 2 vCPUs (Xeon 2.00 GHz). D2D 237.97 GB/s, FP16 GEMM 47.26 TFLOPS, pinned H2D 12.29 / D2H 13.08 GB/s, pageable H2D 6.23 / D2H 5.03 GB/s, disk seq read 3,868.4 MB/s, rand4k QD1 60,041 IOPS. Download 76.8 MB/s; `hf2pack` built in 157.5 s and converted `model-00033-of-00033.safetensors` (1.78 GB -> 0.80 GB) in 11.2 s (158.8 MB/s). AC-11 scan: clean (0 matches across 819 lines).
 - Why: satisfies AC-2 and BC-1 with two readable T4 probe runs (`probe2` `51271283821` and `probe3` `52050489910`).
 - Decision: proceed to Strata `inspect 4` (`lh-i002-s01-strata-inspect4`).
+
+## 2026-12-27 — LH-I002-S01 — R1 Strata, inspect 4
+- Intent: dump the whole `install_qwen4_main`, `MAIN_TOOLS`, and setup flags so the measure run can reproduce Strata's main-route install directly.
+- Change: none (`ref_strata.py` at `b0e79a7`, `MODE = "inspect"`).
+- Run: [cuda (Colab T4) ref-strata (lh-i002-s01-strata-inspect4)](https://github.com/EduardoShibukawa/llm-homelab/actions/runs/52051023720), 34 s (`duration_s: 7.7`).
+- Result: `ok: true`; AC-11 scan clean (0 matches across 921 lines). `install_qwen4_main` (terminal/setup.py:14463) downloads the `.strata` tier + PLE (+ optional MTP), resolves tokenizer via `qwen4_tokenizer_raw(...)`, converts via `qwen4_main_prepare(mp, strata, ple_path, tok, mtp_strata, None, build=model, free_bytes=free_bytes)` (with `MAIN_TOOLS = {**METAL_TOOLS, "mtp_rt": "tools/qwen4_mtp_strata_rt.py"}`), and builds the exact `strata` command args with `qwen4_family.main_engine_args(mp, ple_path, ctx=ctx, kv=kv, vision=False, loop=None, build=model, backend="cuda")`.
+- Why: calling Strata's own `qwen4_main_prepare` + `main_engine_args` (or replicating its exact steps) eliminates all guesswork from attempts 1–4.
+- Decision: implement `MODE = "measure"` using `qwen4_main_prepare` and `main_engine_args` for Colab Session 3 (Strata measure run).
