@@ -28,6 +28,40 @@ measurement job instead of the CUDA tests. `run.sh` sends `engine/` and `scripts
 Unit tests, with the GPU, network and cargo faked:
 `python3 -m unittest discover -s scripts/colab -p 'test_*.py'`.
 
+## Benchmark na GCP (L4) com imagem base e cache
+
+Para benchmark em várias engines (Strata, llama.cpp e o nosso engine) sem reinstalar
+tudo a cada rodada. O estado da máquina fica salvo numa **machine image** (driver
+NVIDIA, CUDA, build tools e o venv Python) e num **disco persistente** com o cache
+(`Strata` compilado, packs baixados e o tier convertido).
+
+Uma vez, crie a imagem base (~15 min):
+
+```bash
+uv run scripts/colab/gcp_bench.py image
+```
+
+A cada rodada, uma VM nova a partir da imagem, com o disco de cache anexado:
+
+```bash
+uv run scripts/colab/gcp_bench.py run ref-strata   # --out strata_l4_result.json
+uv run scripts/colab/gcp_bench.py status
+uv run scripts/colab/gcp_bench.py down    # apaga a VM; imagem e disco ficam
+```
+
+O `run` grava o JSON do resultado no arquivo de `--out` (padrão `llmh_result.json`).
+
+`gcp_run.py` roda dentro da VM e reusa o que já está no cache, numa chave
+tag + arquitetura CUDA + geometria + `PATCH_VERSION`. Chave nova invalida só o build
+e o tier convertido; os packs baixados ficam. A imagem e o disco ficam na zona
+`LLMH_GCP_ZONE` (padrão `asia-southeast1-b`); o disco custa ~US$ 6–12/mês e a imagem
+~US$ 2–3/mês, o resto é só o tempo ligado.
+
+Ajustes por variável: `LLMH_GCP_PROJECT`, `LLMH_GCP_ZONE`, `LLMH_GCP_MACHINE`,
+`LLMH_GCP_CACHE_GB`, `LLMH_GCP_SPOT=1` (Spot, mais barato e interrompível) e
+`LLMH_GCP_TAG`. A VM se apaga sozinha no fim de `LLMH_GCP_MAX_RUN` (padrão 2 h);
+num erro o `trap` apaga a VM e mantém a imagem e o disco.
+
 ## Pelo runner do Mac, sem clicar no Colab
 
 O workflow `cuda (Colab T4)` roda no runner self-hosted do Mac

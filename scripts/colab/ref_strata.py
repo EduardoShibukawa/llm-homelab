@@ -187,10 +187,21 @@ class Generator:
         with open(path, "w") as handle:
             handle.write(",".join(str(t) for t in tokens))
         # attempt 3: the binary takes no `generate` word ("unknown argument: generate")
+        # extra (the MTP words) replaces the same flag in pack_args instead of repeating it
         base = list(self.pack_args)
-        if "--spec" in extra and "--spec" in base:  # the MTP candidate names its own depth
-            at = base.index("--spec")
-            del base[at:at + 2]
+        if extra:
+            extra_flags = {a for a in extra if a.startswith("--")}
+            kept, i = [], 0
+            while i < len(base):
+                a = base[i]
+                if a in extra_flags:
+                    i += 1
+                    if i < len(base) and not base[i].startswith("--"):
+                        i += 1
+                    continue
+                kept.append(a)
+                i += 1
+            base = kept
         return [self.exe, *base, "--ple-gguf", self.ple, "--tokens-file", path,
                 "--max-new", str(max_new), "--max-context", "8192", *self.common, *extra]
 
@@ -799,5 +810,6 @@ def main(job, deps=None, prompts_dir=None):
     except Exception as error:
         result["ok"], result["error"] = False, f"{type(error).__name__}: {error}"
     finally:
-        shutil.rmtree(MODEL_DIR, ignore_errors=True)
+        if not os.environ.get("LLMH_KEEP_MODEL"):
+            shutil.rmtree(MODEL_DIR, ignore_errors=True)
     return result

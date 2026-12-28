@@ -1,0 +1,177 @@
+"""Run an LH-I002 benchmark job on a GCP GPU VM with a persistent cache.
+
+Inside the VM. The Mac side (`gcp_bench.py`) creates the VM, uploads `scripts/colab/`
+and a job JSON, runs this file, and downloads the result. The cache disk is mounted at
+`/mnt/llmh-cache` (or `LLMH_CACHE`); Strata sources, packs and the converted tier stay
+there between runs, so a second run skips clone, build, download and convert.
+
+The cache is keyed by Strata tag, CUDA architecture, geometry and the local patch
+version (`PATCH_VERSION`). A new key drops only the build and the converted tier; the
+downloaded pack files (tag-independent, from the Hugging Face repo) are kept.
+
+usage: gcp_run.py --job job.json --out result.json
+"""
+
+import argparse
+import json
+import os
+import shutil
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+
+import ref_strata  # noqa: E402
+from common import log, run  # noqa: E402
+from probe import download  # noqa: E402
+
+PATCH_VERSION = 1
+ARCH = 89
+CACHE = os.environ.get("LLMH_CACHE", "/mnt/llmh-cache")
+WORK = os.path.join(CACHE, "work")
+SRC = os.path.join(WORK, "Strata")
+MODEL_DIR = os.path.join(WORK, "model")
+KEY_FILE = os.path.join(WORK, ".cache_key")
+
+
+def cache_key(tag, arch):
+    return f"{tag}|cuda{arch}|q4_lite|p{PATCH_VERSION}"
+
+
+def reset_on_key_change(key):
+    """A new key invalidates the build and the converted tier, not the downloads."""
+    if os.path.isfile(KEY_FILE):
+        with open(KEY_FILE) as handle:
+            have = handle.read().strip()
+        if have == key:
+            return False
+        shutil.rmtree(SRC, ignore_errors=True)
+        shutil.rmtree(os.path.join(MODEL_DIR, "main"), ignore_errors=True)
+    os.makedirs(WORK, exist_ok=True)
+    with open(KEY_FILE, "w") as handle:
+        handle.write(key)
+    return True
+
+
+def _cached_binary():
+    try:
+        return ref_strata.engine_binaries(SRC)[0]
+    except RuntimeError:
+        return None
+
+
+def build_cached(tag, sh=run, src=None):
+    """Clone, patch and build Strata once per cache key; reuse the binary after that."""
+    src = src or SRC
+    arch = str(ARCH)
+    key = cache_key(tag, arch)
+    marker = os.path.join(src, ".llmh_build_key")
+    exe = _cached_binary()
+    if exe and os.path.isfile(marker):
+        with open(marker) as handle:
+            if handle.read().strip() == key:
+                log(f"cache: reuse Strata build for {key}")
+                return {"tag": tag, "build_s": 0.0, "cuda_arch": arch,
+                        "qwen4_targets": [], "cached": True}
+    started = time.perf_counter()
+    ref_strata.clone(tag, sh=sh, src=src)
+    kernels = os.path.join(src, "engine", "src", "prefill", "kernels.cu")
+    if os.path.isfile(kernels):
+        with open(kernels) as handle:
+            text = handle.read()
+        old = "#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 890"
+        new = "#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 900"
+        if old in text:  # FP8 instruction is sm_90-only; sm_89 (L4) must skip it
+            with open(kernels, "w") as handle:
+                handle.write(text.replace(old, new, 1))
+            log("patched kernels.cu: CUDA_ARCH guard 890 -> 900")
+    ref_strata.checked(sh, [
+        "cmake", "-S", os.path.join(src, "engine"), "-B", os.path.join(src, "build"),
+        "-DCMAKE_BUILD_TYPE=Release", "-DSTRATA_ENABLE_CUDA=ON",
+        "-DSTRATA_GEOMETRY=q4_lite", f"-DCMAKE_CUDA_ARCHITECTURES={arch}",
+    ])
+    _, targets_text = sh(["cmake", "--build", os.path.join(src, "build"), "--target", "help"],
+                         check=False)
+    names = [line[4:].split()[0] for line in targets_text.splitlines()
+             if line.startswith("... ") and line[4:].strip()]
+    targets = sorted({t for t in names if "qwen4" in t.lower() and "/" not in t and "." not in t})
+    for target in ["strata", *targets]:
+        ref_strata.checked(sh, ["cmake", "--build", os.path.join(src, "build"),
+                                "--target", target, "-j", str(os.cpu_count() or 2)])
+    with open(marker, "w") as handle:
+        handle.write(key)
+    return {"tag": tag, "build_s": round(time.perf_counter() - started, 1),
+            "cuda_arch": arch, "qwen4_targets": targets, "cached": False}
+
+
+def download_cached(repo, name, dest, opener=None):
+    """Download once: a `.done` marker next to the file means the file is complete."""
+    done = dest + ".done"
+    if os.path.isfile(done) and os.path.isfile(dest):
+        log(f"cache: reuse {name}")
+        return
+    fetch = download if opener is None else (lambda r, n, d: download(r, n, d, opener=opener))
+    fetch(repo, name, dest)
+    open(done, "w").close()
+
+
+def prepare_main_cached(src, model_dir, compact_strata, ple, mtp_strata, sh=run, fetch=None):
+    """Convert the tier once; later runs read the saved pack arguments from prep.json."""
+    out_dir = os.path.join(model_dir, "main", "compact")
+    meta = os.path.join(out_dir, "prep.json")
+    if os.path.isfile(meta):
+        with open(meta) as handle:
+            prep = json.load(handle)
+        if "--spec" in prep.get("pack_args", []):
+            log("cache: reuse converted Strata tier")
+            return prep
+        log("cache: converted tier has no --spec (old prep.json): re-preparing")
+    prep = ref_strata.prepare_main_tier(
+        src, model_dir, compact_strata, ple, mtp_strata, sh=sh, fetch=fetch or download_cached,
+    )
+    os.makedirs(out_dir, exist_ok=True)
+    with open(meta, "w") as handle:
+        json.dump(prep, handle)
+    return prep
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--job", required=True)
+    parser.add_argument("--out", required=True)
+    args = parser.parse_args()
+
+    with open(args.job) as handle:
+        job = json.load(handle)
+    global ARCH
+    ARCH = int(job.get("cuda_arch", 89))
+    tag = job.get("strata_tag") or ref_strata.DEFAULT_TAG
+
+    os.environ["LLMH_KEEP_MODEL"] = "1"
+    ref_strata.WORK, ref_strata.SRC, ref_strata.MODEL_DIR = WORK, SRC, MODEL_DIR
+    changed = reset_on_key_change(cache_key(tag, ARCH))
+    if changed:
+        log(f"cache key is new ({cache_key(tag, ARCH)}): rebuild")
+
+    deps = ref_strata.default_deps()
+    deps["build"] = build_cached
+    deps["download"] = download_cached
+    deps["prepare_main"] = prepare_main_cached
+    exe = _cached_binary()
+    if exe:
+        deps["binary"] = exe
+
+    started = time.time()
+    result = ref_strata.main(job, deps=deps)
+    result.update({"job": job.get("job"), "sha": job.get("sha"), "ref": job.get("ref"),
+                   "cuda_arch": ARCH, "cache_key": cache_key(tag, ARCH),
+                   "duration_s": round(time.time() - started, 1)})
+    with open(args.out, "w") as handle:
+        json.dump(result, handle, indent=2, sort_keys=True)
+    print("LLMH_GCP_RESULT " + json.dumps(result, separators=(",", ":"), sort_keys=True), flush=True)
+
+
+if __name__ == "__main__":
+    main()

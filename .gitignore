@@ -60,6 +60,12 @@ Thumbs.db
 !/ui/
 !/botdev-port/
 !/intents/
+!/scripts/
+/scripts/*
+!/scripts/colab/
+/scripts/colab/*
+!/scripts/colab/gcp_bench.py
+!/scripts/colab/gcp_run.py
 !/bench/
 /bench/*
 !/bench/autoresearch/
@@ -96,3 +102,5 @@ Thumbs.db
 # logs brutos dos workers/juízes (MBs, regeneráveis); relatórios ficam versionados
 /docs/tasks/_logs/
 **/__pycache__/
+llmh_result.json
+llmh_result.log

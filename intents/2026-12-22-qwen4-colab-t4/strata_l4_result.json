@@ -1,0 +1,254 @@
+{
+  "build": {
+    "build_s": 0.0,
+    "cached": true,
+    "cuda_arch": "89",
+    "qwen4_targets": [],
+    "tag": "v0.2.40"
+  },
+  "cache_key": "v0.2.40|cuda89|q4_lite|p1",
+  "cuda_arch": 89,
+  "duration_s": 717.8,
+  "engine": "strata",
+  "job": "ref-strata",
+  "measure": {
+    "binaries": [
+      "strata"
+    ],
+    "convert_s": 190.0,
+    "decode": {
+      "code_edit_512": {
+        "median": 64.76,
+        "reps": [
+          64.7,
+          65.37,
+          64.76
+        ],
+        "spread": 0.0103
+      },
+      "prose_512": {
+        "median": 75.59,
+        "reps": [
+          75.59,
+          76.84,
+          75.55
+        ],
+        "spread": 0.0171
+      }
+    },
+    "download_s": 0.0,
+    "help_chars": 29277,
+    "mtp": {
+      "code_edit_512": {
+        "median": 86.56,
+        "reps": [
+          86.71,
+          85.44,
+          86.56
+        ],
+        "spread": 0.0147
+      },
+      "prose_512": {
+        "median": 95.08,
+        "reps": [
+          96.03,
+          92.13,
+          95.08
+        ],
+        "spread": 0.041
+      }
+    },
+    "mtp_args": [
+      "--mtp",
+      "rt",
+      "--spec",
+      "2"
+    ],
+    "mtp_error": null,
+    "pack_args": [
+      "--pack",
+      "pack",
+      "--native",
+      "Compact.gguf",
+      "--native-dense-gguf",
+      "Compact.gguf",
+      "--expert-profile",
+      "profile",
+      "--ple-io",
+      "direct",
+      "--expert-cache",
+      "auto",
+      "--kv-grow",
+      "--prefill",
+      "4096",
+      "--kv",
+      "int8",
+      "--spec",
+      "2"
+    ],
+    "pack_errors": [],
+    "peak_host_ram_mib": 11159,
+    "peak_vram_mib": 19600,
+    "ppl_reason": "Strata v0.2.40 exposes no perplexity tool in its CLI",
+    "prefill": {
+      "4096": {
+        "median": 518.56,
+        "reps": [
+          521.52,
+          514.98,
+          518.56
+        ],
+        "spread": 0.0126
+      },
+      "512": {
+        "median": 1568.67,
+        "reps": [
+          1679.5,
+          1375.71,
+          1568.67
+        ],
+        "spread": 0.1937
+      }
+    },
+    "repo_mentions": [
+      "terminal/serve/frontend.py:429: return qwen4_dialect.effort_kwargs(value)",
+      "terminal/serve/frontend.py:502: return qwen4_dialect.thinking_enabled(qwen4_dialect.template_kwargs(kwargs))",
+      "terminal/serve/kqp_default.py:62: #: the engine version gate: \"kqp_default\" (NVIDIA, B70) and \"kqp_r9700\" (R9700, only where the package has no verify_max_t) of qwen4_family.ENGINE_FEATURE_MIN",
+      "terminal/serve/kqp_default.py:242: return qwen4_family.engine_has(FEATURE[family])      # R9700 without the key: the engine version decides",
+      "terminal/serve/kqp_default.py:247: return qwen4_family.engine_has(FEATURE[family])",
+      "terminal/serve/kqp_default.py:308: build = qwen4_family.build_of_config(cfg, args)",
+      "terminal/serve/kqp_default.py:320: return kind == \"strata\" and qwen4_family.build_of_config(cfg, args) in STRATA_TIERS_ON.get(family, ())",
+      "terminal/serve/kqp_default.py:326: return qwen4_kind._requested_parallel([str(a) for a in (args if args is not None else cfg.get(\"args\") or [])], cfg) or 1",
+      "terminal/serve/qwen4_kind.py:1: \"\"\"Qwen Qwen4-35B-A3B in serve: the shape engine `strata-q4-lite` is a compile of the Strata engine program, so its start, its protocol and its chat template go the Flash-Next way",
+      "terminal/serve/qwen4_kind.py:5: `qwen4_mtp` (+ `qwen4_mtp_mode` auto | on) and `qwen4_loop` (the Loop file's path, present only when Loop is on) -> qwen4_family.engine_args / mtp_engine_args;",
+      "terminal/serve/qwen4_kind.py:10: The engine's flags are PROVISIONAL until Q4-CORE's CORE-API.md: they are read from qwen4_family.ENGINE_FILE_FLAGS, one table.  Nothing here changes a config of any other model.",
+      "terminal/serve/qwen4_kind.py:27: NO_IMAGES_NOTE = (\"Qwen4-35B-A3B: this engine does not read images yet (no images=1 in its --info --kv line), so it starts without the picture reader; \"",
+      "terminal/serve/qwen4_kind.py:39: NO_MTP_NOTE = \"Qwen4-35B-A3B: this engine does not take the MTP sidecar (mtp=0 in its --info --kv line), so it starts without it\"",
+      "terminal/serve/qwen4_kind.py:43: \"\"\"The run config is Qwen4-35B-A3B's: its arch, or its engine reference.\"\"\"",
+      "terminal/serve/qwen4_kind.py:80: return qwen4_family.model_arg(args)                  # --model (a .strata build) or --native (the GGUF build's trunk view)",
+      "terminal/serve/qwen4_kind.py:164: \"\"\"AMD, Linux: the architecture of each card this start's engine runs on, for the main route's MTP depth (qwen4_family.main_spec_deep_backend).  The card is the one",
+      "terminal/serve/qwen4_kind.py:223: build = qwen4_family.build_of_model_name(name) or qwen4_family.build_of_file(qwen4_family.model_arg(cfg.get(\"args\")))",
+      "terminal/serve/qwen4_kind.py:283: build = qwen4_family.build_of_model_name(name) or qwen4_family.build_of_file(qwen4_family.model_arg(cfg.get(\"args\")))",
+      "terminal/serve/qwen4_kind.py:308: if not qwen4_family.is_main_converted_config(cfg, list(cfg.get(\"args\") or [])):",
+      "terminal/serve/qwen4_kind.py:330: pass it; Off or no key: nothing) and the Loop file (only when its key is there) go in as qwen4_family says; pictures stay only on an engine that reads them.\"\"\"",
+      "terminal/serve/qwen4_kind.py:336: info = probe(exe, args, cfg) if exe and (\"--vision\" in args or cfg.get(qwen4_family.MTP_CONFIG_KEY)) else None",
+      "terminal/serve/qwen4_kind.py:337: build = qwen4_family.build_of_config(cfg, args)                         # (#8403: the file the start names says the build when the config's model_name is a name of the person's)",
+      "terminal/serve/qwen4_kind.py:341: renv = qwen4_family.saved_route_env(cfg, args)                         # the route this saved config is ON (never the fresh-install rule: a q4-lite config not moved yet still reads pictures with `--vision <file>`)",
+      "terminal/serve/qwen4_kind.py:342: main_conv = qwen4_family.is_main_converted_config(cfg, args)",
+      "terminal/serve/qwen4_kind.py:343: if main_conv and \"--kv-grow\" not in qwen4_family.main_run_args(be):",
+      "terminal/serve/qwen4_kind.py:349: elif not main_conv and qwen4_family.is_gguf_build(build) and \"--kv-grow\" not in args and qwen4_family.gguf_kv_grow(be):",
+      "terminal/serve/qwen4_kind.py:354: args = qwen4_family._with_kv_grow(_without(args, (\"--kv-resident\",)))",
+      "terminal/serve/qwen4_kind.py:355: on_strata = main_conv or not qwen4_family.uses_standalone_host(build or qwen4_family.build_of_file(qwen4_family.model_arg(args)), be, **_route(renv))        # the program `strata` (the GGUF builds, Mac tiers, and CUDA/HIP/SYCL main-route tiers): `--vision` is a bare switch there and the reader is the config's \"vision\" section",
+      "terminal/serve/qwen4_kind.py:376: if \"--vision\" in args and ((not (main_conv or qwen4_family.vision_ready(qwen4_family.build_of_model_name(cfg.get(\"model_name\")), be, **_route(renv))) and not block) or (info is not None and info.get(\"images\") != \"1\")):          # a .strata build: the engine takes no --vision yet (it would exit 2); an engine that cannot be asked (the Metal `strata` has no --info: probe gives None) keeps it",
+      "terminal/serve/qwen4_kind.py:381: for path in qwen4_family.required_files_missing(args):          # what the model cannot start without: said plainly (the engine would only say \"cannot open\")"
+    ],
+    "with_mtp": {
+      "decode_code_edit_512": {
+        "median": 86.56,
+        "reps": [
+          86.71,
+          85.44,
+          86.56
+        ],
+        "spread": 0.0147
+      },
+      "decode_prose_512": {
+        "median": 95.08,
+        "reps": [
+          96.03,
+          92.13,
+          95.08
+        ],
+        "spread": 0.041
+      },
+      "engine_timing_lines": [
+        "strata: sm_89 ADA (Lovelace): 30 speed switches on by default (STRATA_SM89_PERF=0 turns them off, as does STRATA_DEFAULTS=026; a switch you set is kept): ADAPT_LAG ATTN_DAILY GR_UP75 GU_SWIGLU QSA_ROWS B6_MMVQ_ROWS HC_UPMIX Q80_ROWS1 EXP_MODE SIDE_MIXER DEQUANT_SIDE LFUSE PLE_COMPACT PLE_COPY_STREAM PREFILL_CPU_SHARE_NT PREFILL_CPU_SHARE_MAX KQP_CUDA KQP_CUDA_FAST HC_BF16TC K256_CPASYNC PF_GEMM_W8A8 PA_I8_TR DQ_FAST AD102_QSA AD102_OPT NV8211 QFUSE SMALL_UNR VHEAD_BITPLANE VERIFY_DEVICE_HITS",
+        "strata prefill: warmed the BF16 and FP16 GEMM libraries on GPU 0 in 1581 ms (STRATA_PREFILL_WARM=0 skips)",
+        "strata generate: Q4S page-locked tier: 2636 experts (0 without a slot, then the coldest the prompt path borrows; 2636 asked), 1.77 GiB of RAM, 1.3 s; the decode window reads the misses over PCIe and the prompt path DMAs them (STRATA_Q4S_PCIE_TIER=0 turns it off)",
+        "strata prefill: chunk 512 tokens: STRATA_PF_HC_REGION on (the hyper-connection read's scratch is in the shared region);",
+        "prefill gemm: persistent row-scaled W8A8 dense weight cache active (budget 3072 MiB, reserve 3072 MiB)",
+        "prefill gemm: W8A8 INT8 Tensor Core path active (STRATA_PF_GEMM_W8A8=1, per-row symmetric INT8, cached weights + shared X_i8)",
+        "strata prefill: QSA layers: norm + rope in one pass on, attention gate in the attention epilogue off",
+        "prefill gemm: W8A8 INT8 Tensor Core path active (STRATA_PF_GEMM_W8A8=1, per-row symmetric INT8, not bit-exact to FP16)",
+        "strata generate: prefill 511 tokens in 1 chunks, 395.1 ms (1293.3 tok/s); experts streamed 188 (58 by DMA, host 10.5 ms), resident 7698, on the CPU 0 (share 0.00); PLE 144.2 ms",
+        "decode                   257 tokens in 2965.9 ms  ->  86.65 tok/s",
+        "prefill                  511 tokens in 420.9 ms  ->  1214.20 tok/s  (time to first token 747.2 ms)"
+      ],
+      "prefill_4096": {
+        "median": 514.57,
+        "reps": [
+          515.55,
+          513.18,
+          514.57
+        ],
+        "spread": 0.0046
+      },
+      "prefill_512": {
+        "median": 1453.15,
+        "reps": [
+          1464.52,
+          1453.15,
+          1449.9
+        ],
+        "spread": 0.0101
+      }
+    },
+    "without_mtp": {
+      "decode_code_edit_512": {
+        "median": 64.76,
+        "reps": [
+          64.7,
+          65.37,
+          64.76
+        ],
+        "spread": 0.0103
+      },
+      "decode_prose_512": {
+        "median": 75.59,
+        "reps": [
+          75.59,
+          76.84,
+          75.55
+        ],
+        "spread": 0.0171
+      },
+      "engine_timing_lines": [
+        "strata: sm_89 ADA (Lovelace): 30 speed switches on by default (STRATA_SM89_PERF=0 turns them off, as does STRATA_DEFAULTS=026; a switch you set is kept): ADAPT_LAG ATTN_DAILY GR_UP75 GU_SWIGLU QSA_ROWS B6_MMVQ_ROWS HC_UPMIX Q80_ROWS1 EXP_MODE SIDE_MIXER DEQUANT_SIDE LFUSE PLE_COMPACT PLE_COPY_STREAM PREFILL_CPU_SHARE_NT PREFILL_CPU_SHARE_MAX KQP_CUDA KQP_CUDA_FAST HC_BF16TC K256_CPASYNC PF_GEMM_W8A8 PA_I8_TR DQ_FAST AD102_QSA AD102_OPT NV8211 QFUSE SMALL_UNR VHEAD_BITPLANE VERIFY_DEVICE_HITS",
+        "strata prefill: warmed the BF16 and FP16 GEMM libraries on GPU 0 in 1572 ms (STRATA_PREFILL_WARM=0 skips)",
+        "strata generate: Q4S page-locked tier: 2636 experts (0 without a slot, then the coldest the prompt path borrows; 2636 asked), 1.77 GiB of RAM, 1.3 s; the decode window reads the misses over PCIe and the prompt path DMAs them (STRATA_Q4S_PCIE_TIER=0 turns it off)",
+        "strata prefill: chunk 512 tokens: STRATA_PF_HC_REGION on (the hyper-connection read's scratch is in the shared region);",
+        "prefill gemm: persistent row-scaled W8A8 dense weight cache active (budget 3072 MiB, reserve 3072 MiB)",
+        "prefill gemm: W8A8 INT8 Tensor Core path active (STRATA_PF_GEMM_W8A8=1, per-row symmetric INT8, cached weights + shared X_i8)",
+        "strata prefill: QSA layers: norm + rope in one pass on, attention gate in the attention epilogue off",
+        "prefill gemm: W8A8 INT8 Tensor Core path active (STRATA_PF_GEMM_W8A8=1, per-row symmetric INT8, not bit-exact to FP16)",
+        "strata generate: prefill 511 tokens in 1 chunks, 391.0 ms (1306.9 tok/s); experts streamed 188 (58 by DMA, host 13.2 ms), resident 7698, on the CPU 0 (share 0.00); PLE 141.5 ms",
+        "decode                   257 tokens in 3931.9 ms  ->  65.36 tok/s",
+        "prefill                  511 tokens in 416.6 ms  ->  1226.46 tok/s  (time to first token 742.9 ms)"
+      ],
+      "prefill_4096": {
+        "median": 518.56,
+        "reps": [
+          521.52,
+          514.98,
+          518.56
+        ],
+        "spread": 0.0126
+      },
+      "prefill_512": {
+        "median": 1568.67,
+        "reps": [
+          1679.5,
+          1375.71,
+          1568.67
+        ],
+        "spread": 0.1937
+      }
+    }
+  },
+  "mode": "measure",
+  "ok": true,
+  "pack_repo": "strata-engine/Qwen4-35B-A3B-Strata",
+  "ref": "d0a1d0dcd6f2",
+  "sha": null,
+  "stated_requirement": "every pack starts on a graphics card with 6 GB of memory; no host RAM figure"
+}
