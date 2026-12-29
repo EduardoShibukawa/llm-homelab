@@ -183,3 +183,11 @@ benchmark JSON stays out of git.
 - Result: no numbers, but the whole conversion now runs: the dense GGUF, the engine pack, the Q4S expert table and the MTP draft runtime. The first `strata` start refused the pack: `native_experts.txt is v6; this engine reads up to v5`.
 - Why: Strata's source (read at `v0.2.40`) compiles the Q4S expert route, which reads table v6, only into the `q4_lite` model shape (`engine/cmake/strata_geometry.cmake`), and its setup runs Qwen4 on that shape's engine. The job compiled the default shape, `flash_next`.
 - Decision: the build passes `-DSTRATA_GEOMETRY=q4_lite`. Attempt 8 runs the same steps on that engine.
+
+## 2026-12-29 — LH-I002-S01 — R1 Strata, measure attempt 8
+- Intent: run the converted tier on the `q4_lite` engine.
+- Change: `ref_strata.py` at `f71133b` (`-DSTRATA_GEOMETRY=q4_lite`).
+- Run: [cuda (Colab T4) ref-strata (lh-i002-s01-strata8)](https://github.com/EduardoShibukawa/llm-homelab/actions/runs/52467102329), 48 min (build 2,319 s, download 248 s, conversion 294 s).
+- Result: no numbers. The engine now accepts the converted pack (no version error), reads the PCIe link (12.2 GB/s host to device), picks its AVX-2 CPU expert kernels, and then stops before loading: the pack "is a native (IQ) pack: it needs --native SHARD1, --spec T (T >= 2) and --prefill CHUNK". The command had `--native` and `--prefill 4096` but no `--spec`.
+- Why: Strata's own start always passes `--spec 2` on this route, and `--mtp <rt> --spec K` when the MTP runtime is there (`qwen4_family.main_engine_args`, `MAIN_SPEC_ARGS`); the job left `--spec` to the MTP side only.
+- Decision: the base arguments carry `--spec 2`, as Strata's own start does, and an MTP candidate's own `--spec K` replaces it. The "without MTP" numbers are therefore Strata's start without a draft runtime. Attempt 9 uses the fourth and last Colab session of 2026-12-29.

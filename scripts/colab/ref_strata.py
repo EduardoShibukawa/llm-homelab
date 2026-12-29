@@ -187,7 +187,11 @@ class Generator:
         with open(path, "w") as handle:
             handle.write(",".join(str(t) for t in tokens))
         # attempt 3: the binary takes no `generate` word ("unknown argument: generate")
-        return [self.exe, *self.pack_args, "--ple-gguf", self.ple, "--tokens-file", path,
+        base = list(self.pack_args)
+        if "--spec" in extra and "--spec" in base:  # the MTP candidate names its own depth
+            at = base.index("--spec")
+            del base[at:at + 2]
+        return [self.exe, *base, "--ple-gguf", self.ple, "--tokens-file", path,
                 "--max-new", str(max_new), "--max-context", "8192", *self.common, *extra]
 
     def run(self, tokens, max_new, extra=()):
@@ -601,6 +605,9 @@ def prepare_main_tier(src, model_dir, compact_strata, ple, mtp_strata, sh=run, f
         "--kv-grow",
         "--prefill", "4096",
         "--kv", "int8",
+        # attempt 8: a native (IQ) pack "needs --native SHARD1, --spec T (T >= 2) and --prefill CHUNK";
+        # Strata's own start passes --spec 2 when no MTP runtime is given (MAIN_SPEC_ARGS)
+        "--spec", "2",
     ]
     return {
         "pack_args": pack_args,

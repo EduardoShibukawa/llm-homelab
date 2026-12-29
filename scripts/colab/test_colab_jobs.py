@@ -486,6 +486,12 @@ class RefStrataTest(unittest.TestCase):
         self.assertIn("--native", out["pack_args"])
         self.assertIn("--expert-cache", out["pack_args"])
         self.assertIsNotNone(out["mtp_rt"])
+        self.assertEqual(out["pack_args"][out["pack_args"].index("--spec") + 1], "2")
+        gen = ref_strata.Generator("/x/strata", out["pack_args"], "/m/PLE.gguf", "", work=self.tmp.name)
+        with_mtp = gen.cmd([1, 2], 1, ["--mtp", "rt", "--spec", "4"])
+        self.assertEqual(with_mtp.count("--spec"), 1)
+        self.assertEqual(with_mtp[with_mtp.index("--spec") + 1], "4")
+        self.assertEqual(gen.cmd([1, 2], 1).count("--spec"), 1)
         self.assertTrue(any(os.path.join("terminal", "tools", "iq_pack.py") in c for c in joined))
 
     def test_build_compiles_the_q4_lite_shape(self):
