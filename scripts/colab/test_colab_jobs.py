@@ -424,7 +424,8 @@ class RefStrataTest(unittest.TestCase):
         try:
             deps = {"build": lambda tag: {"tag": tag}, "download": lambda repo, name, dest: open(dest, "wb").close(),
                     "sh": sh, "encoder": lambda model_dir: (lambda text: list(range(len(text)))),
-                    "smi": False, "binary": "/x/strata", "mentions": lambda: ["terminal/x.py:1: unpack .strata"]}
+                    "smi": False, "binary": "/x/strata", "mentions": lambda: ["terminal/x.py:1: unpack .strata"],
+                    "raw_pack": True}
             result = ref_strata.main({}, deps=deps)
         finally:
             ref_strata.time.perf_counter = real_perf
@@ -466,8 +467,13 @@ class RefStrataTest(unittest.TestCase):
             os.makedirs(hf, exist_ok=True)
             return hf
 
+        src = os.path.join(self.tmp.name, "Strata")
+        tools = os.path.join(src, "terminal", "tools")
+        os.makedirs(tools)
+        for name in ref_strata.MAIN_TOOL_FILES:
+            open(os.path.join(tools, name), "w").close()
         out = ref_strata.prepare_main_tier(
-            "/src/Strata", self.tmp.name,
+            src, self.tmp.name,
             "/m/Compact.strata", "/m/PLE.gguf", "/m/MTP.strata",
             sh=sh, write_profile=write_profile, ensure_hf=ensure_hf,
         )
@@ -480,6 +486,17 @@ class RefStrataTest(unittest.TestCase):
         self.assertIn("--native", out["pack_args"])
         self.assertIn("--expert-cache", out["pack_args"])
         self.assertIsNotNone(out["mtp_rt"])
+        self.assertTrue(any(os.path.join("terminal", "tools", "iq_pack.py") in c for c in joined))
+
+    def test_measure_stops_when_the_conversion_tools_are_missing(self):
+        # attempt 5: with the tools not found, the job fell back to the raw AVX-512 pack
+        src = os.path.join(self.tmp.name, "Strata")
+        os.makedirs(os.path.join(src, "terminal", "tools"))
+        open(os.path.join(src, "terminal", "tools", "iq_pack.py"), "w").close()
+        with self.assertRaises(RuntimeError) as caught:
+            ref_strata.main_tools(src)
+        self.assertIn("qwen4_strata_to_gguf.py", str(caught.exception))
+        self.assertNotIn("iq_pack.py", str(caught.exception))
 
 
 class ColabJobTest(unittest.TestCase):

@@ -68,10 +68,12 @@ def checked(sh, cmd):
     return out
 
 
-def build(tag, sh=run, src=None):
+def build(tag, sh=run, src=None, precheck=None):
     src = src or SRC
     shutil.rmtree(src, ignore_errors=True)
     checked(sh, ["git", "clone", "-q", "--depth", "1", "--branch", tag, REPO + ".git", src])
+    if precheck:
+        precheck(src)  # fail before the 37-minute compile, not after it
     started = time.perf_counter()
     checked(sh, ["cmake", "-S", os.path.join(src, "engine"), "-B", os.path.join(src, "build"),
                  "-DCMAKE_BUILD_TYPE=Release", "-DSTRATA_ENABLE_CUDA=ON", "-DCMAKE_CUDA_ARCHITECTURES=75"])
@@ -482,14 +484,39 @@ def _write_main_profile(src, profile_path, compact_strata):
     qwen4_family.write_main_profile(Path(profile_path), strata_path=Path(compact_strata))
 
 
+MAIN_TOOL_FILES = ("qwen4_strata_to_gguf.py", "iq_pack.py", "qwen4_strata_pack_fix.py", "qwen4_mtp_strata_rt.py")
+
+
+def find_tool(src, name):
+    """Where this Strata keeps a conversion tool (attempt 5 looked only in `tools/` at the root and
+    fell back to the raw `.strata` pack; setup resolves them against its own folder)."""
+    for base in (os.path.join(src, "terminal", "tools"), os.path.join(src, "tools")):
+        if os.path.isfile(os.path.join(base, name)):
+            return os.path.join(base, name)
+    hits = sorted(h for h in glob.glob(os.path.join(src, "**", name), recursive=True)
+                  if os.sep + "build" + os.sep not in h)
+    return hits[0] if hits else None
+
+
+def main_tools(src):
+    """Every main-route conversion tool, or a RuntimeError that names the missing ones: the raw
+    `.strata` pack is the AVX-512 Q2_0 pack, which the free T4's CPU cannot run (attempt 5)."""
+    found = {name: find_tool(src, name) for name in MAIN_TOOL_FILES}
+    missing = [name for name, path in found.items() if not path]
+    if missing:
+        raise RuntimeError("Strata's main-route conversion tools not found: " + ", ".join(missing))
+    return found
+
+
 def prepare_main_tier(src, model_dir, compact_strata, ple, mtp_strata, sh=run, fetch=download,
-                      write_profile=_write_main_profile, ensure_hf=_ensure_hf_dir):
+                      write_profile=_write_main_profile, ensure_hf=_ensure_hf_dir, tools=None):
     """Replicate Strata v0.2.40 `qwen4_main_prepare` for a `.strata` tier on CUDA."""
     try:
         import zstandard  # noqa: F401
     except ImportError:
         checked(sh, [sys.executable, "-m", "pip", "install", "-q", "zstandard"])
 
+    tools = tools or main_tools(src)
     hf_dir = ensure_hf(src, model_dir, fetch)
     out_dir = os.path.join(model_dir, "main", "compact")
     gguf = os.path.join(out_dir, "Compact.gguf")
@@ -502,16 +529,16 @@ def prepare_main_tier(src, model_dir, compact_strata, ple, mtp_strata, sh=run, f
     with Heartbeat("converting Strata Compact tier"):
         checked(sh, [
             "env", "Q4S_ROT=0", sys.executable,
-            os.path.join(src, "tools", "qwen4_strata_to_gguf.py"),
+            tools["qwen4_strata_to_gguf.py"],
             "--strata", compact_strata, "--hf-dir", hf_dir,
             "--ple-gguf", ple, "--out", gguf,
         ])
         checked(sh, [
-            sys.executable, os.path.join(src, "tools", "iq_pack.py"),
+            sys.executable, tools["iq_pack.py"],
             "--gguf", gguf, "--out", pack, "--compat-bf16",
         ])
         checked(sh, [
-            sys.executable, os.path.join(src, "tools", "qwen4_strata_pack_fix.py"),
+            sys.executable, tools["qwen4_strata_pack_fix.py"],
             pack, "--q4s", "--strata", compact_strata,
         ])
         write_profile(src, profile, compact_strata)
@@ -520,7 +547,7 @@ def prepare_main_tier(src, model_dir, compact_strata, ple, mtp_strata, sh=run, f
     mtp_convert_error = None
     try:
         checked(sh, [
-            sys.executable, os.path.join(src, "tools", "qwen4_mtp_strata_rt.py"),
+            sys.executable, tools["qwen4_mtp_strata_rt.py"],
             "--strata", mtp_strata, "--out", mtp_rt,
         ])
         mtp_ok = True
@@ -594,9 +621,10 @@ def measure(exe, deps, prompts_dir, out=None):
         deps["download"](PACK_REPO, name, files[name])
     out["download_s"] = round(time.perf_counter() - started, 1)
     ple = files[PACK_FILES[1]]
-    use_main = bool(deps.get("prepare_main")) or os.path.isfile(
-        os.path.join(SRC, "tools", "qwen4_strata_to_gguf.py")
-    )
+    # The raw tier is the AVX-512 Q2_0 pack (attempt 5): always take the main route, and stop with
+    # the missing tool's name rather than fall back to a pack this CPU cannot run.
+    # (`raw_pack` is for the unit test of the timing logic only; the job never sets it.)
+    use_main = bool(deps.get("prepare_main")) or (not deps.get("raw_pack") and bool(main_tools(SRC)))
     with PeakSampler(deps["smi"]) as peaks:
         if use_main:
             conv_start = time.perf_counter()
@@ -654,7 +682,8 @@ def measure(exe, deps, prompts_dir, out=None):
 
 
 def default_deps():
-    return {"build": build, "discover": discover, "download": download, "sh": run, "encoder": official_encoder,
+    precheck = main_tools if MODE == "measure" else None
+    return {"build": lambda tag: build(tag, precheck=precheck), "discover": discover, "download": download, "sh": run, "encoder": official_encoder,
             "smi": True}
 
 
