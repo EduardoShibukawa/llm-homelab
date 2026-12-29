@@ -624,23 +624,56 @@ def timing_lines(out, limit=12):
     return lines[-limit:]
 
 
+ENGINE_RATE = re.compile(r"^\s*(prefill|decode)\s+(\d+)\s+tokens\s+in\s+[\d.]+\s*ms\s*->\s*([\d.]+)\s*tok/s")
+MAX_SPREAD = 0.05  # G2: a fourth repetition when a decode cell spreads more than this
+
+
+def engine_rates(out):
+    """Strata's own summary lines ("decode  257 tokens in 7611.1 ms  ->  33.77 tok/s"), the SPEC's
+    "timing output". Attempt 9 timed whole runs instead; the start-up (page-locking the experts took
+    2.7 s in one run and 11 s in another) swamped the difference and gave 7.5 to 369 tok/s."""
+    rates = {}
+    for line in out.splitlines():
+        m = ENGINE_RATE.match(line)
+        if m:
+            rates[m.group(1)] = (int(m.group(2)), float(m.group(3)))
+    return rates
+
+
 def measure_side(gen, prompts, extra=()):
     rows = {"prefill_512": [], "prefill_4096": [], "decode_code_edit_512": [], "decode_prose_512": []}
+    source = {name: [] for name in rows}
     engine_lines = []
-    for _ in range(REPS):
+
+    def take(name, rates, kind, wall):
+        if kind in rates:
+            rows[name].append(round(rates[kind][1], 2))
+            source[name].append("engine")
+        else:  # no summary line: the whole run's time, marked so the doc can say which is which
+            rows[name].append(wall)
+            source[name].append("wall")
+
+    def one_rep():
+        nonlocal engine_lines
         with Heartbeat("strata generate"):
             base, _ = gen.run(prompts["base"], 1, extra)
-            code1, _ = gen.run(prompts["code_edit_512"], 1, extra)
-            code257, out = gen.run(prompts["code_edit_512"], 257, extra)
+            code, out = gen.run(prompts["code_edit_512"], 257, extra)
             engine_lines = timing_lines(out)
-            long1, _ = gen.run(prompts["code_edit_4096"], 1, extra)
-            prose1, _ = gen.run(prompts["prose_512"], 1, extra)
-            prose257, _ = gen.run(prompts["prose_512"], 257, extra)
-        rows["prefill_512"].append(rate(512 - BASE_TOKENS, code1 - base))
-        rows["prefill_4096"].append(rate(4096 - BASE_TOKENS, long1 - base))
-        rows["decode_code_edit_512"].append(rate(256, code257 - code1))
-        rows["decode_prose_512"].append(rate(256, prose257 - prose1))
-    out = {name: {"reps": reps, "median": statistics.median([r or 0 for r in reps]), "spread": spread(reps)}
+            code_r = engine_rates(out)
+            long, long_out = gen.run(prompts["code_edit_4096"], 1, extra)
+            prose, prose_out = gen.run(prompts["prose_512"], 257, extra)
+        take("prefill_512", code_r, "prefill", None)
+        take("prefill_4096", engine_rates(long_out), "prefill", rate(4096 - BASE_TOKENS, long - base))
+        take("decode_code_edit_512", code_r, "decode", None)
+        take("decode_prose_512", engine_rates(prose_out), "decode", None)
+
+    for _ in range(REPS):
+        one_rep()
+    decode_cells = ("decode_code_edit_512", "decode_prose_512")
+    if any((spread(rows[c]) or 0) > MAX_SPREAD for c in decode_cells):
+        one_rep()  # G2: one fourth repetition, never a fifth
+    out = {name: {"reps": reps, "median": statistics.median([r or 0 for r in reps]), "spread": spread(reps),
+                  "source": source[name]}
            for name, reps in rows.items()}
     out["engine_timing_lines"] = engine_lines
     return out

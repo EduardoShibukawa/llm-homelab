@@ -417,7 +417,12 @@ class RefStrataTest(unittest.TestCase):
             # 20 s load, 2 ms per prompt token, 50 ms per new token (25 with MTP)
             clock[0] += 20 + 0.002 * n_prompt + (0.025 if mtp else 0.05) * n_new
             runs.append(cmd)
-            return 0, "strata decode timing: 20.0 tok/s\n"
+            # Strata's own summary, as attempt 9 printed it; start-up noise stays in the wall clock only
+            clock[0] += 9.0 * (len(runs) % 3)
+            lines = [f"prefill {n_prompt:>8} tokens in 1000.0 ms  ->  500.00 tok/s  (time to first token 1 ms)"]
+            if n_new > 1:
+                lines.append(f"decode {n_new:>9} tokens in 1000.0 ms  ->  {40.0 if mtp else 20.0:.2f} tok/s")
+            return 0, "\n".join(lines) + "\n"
 
         real_perf = ref_strata.time.perf_counter
         ref_strata.time.perf_counter = lambda: clock[0]
@@ -441,7 +446,10 @@ class RefStrataTest(unittest.TestCase):
         self.assertAlmostEqual(m["without_mtp"]["decode_prose_512"]["median"], 20.0, places=1)
         self.assertAlmostEqual(m["with_mtp"]["decode_prose_512"]["median"], 40.0, places=1)
         self.assertAlmostEqual(m["without_mtp"]["prefill_4096"]["median"], 500.0, places=1)
-        self.assertEqual(m["with_mtp"]["engine_timing_lines"], ["strata decode timing: 20.0 tok/s"])
+        self.assertIn("decode       257 tokens in 1000.0 ms  ->  40.00 tok/s", m["with_mtp"]["engine_timing_lines"])
+        self.assertEqual(m["without_mtp"]["decode_prose_512"]["source"], ["engine"] * 3)
+        self.assertEqual(len(m["without_mtp"]["decode_prose_512"]["reps"]), 3)  # no spread: no fourth rep
+        self.assertAlmostEqual(m["without_mtp"]["prefill_512"]["median"], 500.0, places=1)
         self.assertEqual(m["prefill"]["512"]["reps"], m["without_mtp"]["prefill_512"]["reps"])
         self.assertEqual(m["decode"]["prose_512"]["reps"], m["without_mtp"]["decode_prose_512"]["reps"])
         self.assertEqual(m["mtp"]["prose_512"]["reps"], m["with_mtp"]["decode_prose_512"]["reps"])
@@ -449,6 +457,25 @@ class RefStrataTest(unittest.TestCase):
         self.assertEqual(result["build"]["tag"], ref_strata.DEFAULT_TAG)
         self.assertFalse(os.path.exists(ref_strata.MODEL_DIR))  # weights deleted
         json.dumps(result)
+
+    def test_engine_rates_and_the_fourth_repetition(self):
+        self.assertEqual(ref_strata.engine_rates(
+            "strata generate: prefill 511 tokens in 1 chunks, 3475.8 ms (147.0 tok/s)\n"
+            "   decode                   257 tokens in 7611.1 ms  ->  33.77 tok/s\n"
+            "   prefill                  511 tokens in 3504.0 ms  ->  145.83 tok/s  (time to first token 3876.8 ms)\n"),
+            {"decode": (257, 33.77), "prefill": (511, 145.83)})
+        speeds = iter([30.0, 33.0, 36.0, 34.0] * 2)
+
+        class Gen:
+            def run(self, tokens, max_new, extra=()):
+                line = "prefill 9 tokens in 1.0 ms  ->  100.0 tok/s\n"
+                if max_new > 1:
+                    line += f"decode 257 tokens in 1.0 ms  ->  {next(speeds)} tok/s\n"
+                return 1.0, line
+
+        prompts = {k: [0] for k in ("base", "code_edit_512", "code_edit_4096", "prose_512")}
+        side = ref_strata.measure_side(Gen(), prompts)
+        self.assertEqual(len(side["decode_code_edit_512"]["reps"]), 4)  # spread above 5%: one more, no fifth
 
     def test_prepare_main_tier_runs_conversion_tools(self):
         calls, profiles = [], []
