@@ -17,6 +17,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import colab_job  # noqa: E402
 import common  # noqa: E402
 import probe  # noqa: E402
+import ref_ikllamacpp  # noqa: E402
 import ref_llamacpp  # noqa: E402
 import ref_strata  # noqa: E402
 
@@ -262,6 +263,122 @@ class RefLlamaCppTest(unittest.TestCase):
         self.assertIn("moe-cache-mib", iq2["mtp_decode_cache"]["error"])  # the cache side failing is recorded
         self.assertEqual(iq3["mtp_decode_cache"]["code_edit_512"]["decode_median"], 55.0)
         self.assertEqual(result["build"]["tag"], "b0000")
+        json.dumps(result)
+
+
+class RefIkLlamaCppTest(unittest.TestCase):
+    def test_parsers_read_the_ik_output(self):
+        text = "Final estimate: PPL over 16 chunks for n_ctx=512 = 7.5011 +/- 0.29989\n"
+        self.assertEqual(ref_ikllamacpp.parse_ppl(text), {"ppl": 7.5011, "stderr": 0.29989})
+        self.assertEqual(ref_ikllamacpp.parse_ppl("Final estimate: PPL = 7.5 +/- 0.1\n"),
+                         {"ppl": 7.5, "stderr": 0.1})
+        self.assertIsNone(ref_ikllamacpp.parse_ppl("crashed"))
+
+    def test_fp8_guards_move_to_900_only_for_ada(self):
+        header = "#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 890\n" \
+                 "    return ggml_cuda_highest_compiled_arch(cc) >= CC_ADA_LOVELACE;\n#endif\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in ref_ikllamacpp.FP8_FILES:
+                os.makedirs(os.path.join(tmp, os.path.dirname(name)), exist_ok=True)
+                with open(os.path.join(tmp, name), "w") as handle:
+                    handle.write(header)
+            self.assertEqual(len(ref_ikllamacpp.patch_fp8(89, src=tmp)), 2)
+            with open(os.path.join(tmp, ref_ikllamacpp.FP8_FILES[0])) as handle:
+                patched = handle.read()
+            self.assertIn("__CUDA_ARCH__ >= 900", patched)
+            self.assertIn("highest_compiled_arch(cc) >= 900", patched)
+            self.assertNotIn("CC_ADA_LOVELACE", patched)
+            self.assertEqual(ref_ikllamacpp.patch_fp8(75, src=tmp), [])  # no Ada, no patch
+
+    def test_a_commit_is_fetched_and_a_branch_is_cloned(self):
+        calls = []
+
+        def sh(cmd, **_):
+            calls.append(cmd)
+            return 0, ""
+
+        with tempfile.TemporaryDirectory() as tmp:
+            ref_ikllamacpp.checkout(sh, "2a8ec1ae2525", tmp)
+            self.assertIn("fetch", calls[1])
+            self.assertIn("-C", calls[2])  # the checkout of FETCH_HEAD
+        calls.clear()
+        with tempfile.TemporaryDirectory() as tmp:
+            ref_ikllamacpp.checkout(sh, "main", tmp)
+            self.assertEqual(calls[0][:3], ["git", "clone", "-q"])
+
+    def test_build_pins_the_commit_and_keeps_the_bench_flags(self):
+        calls = []
+
+        def sh(cmd, **_):
+            calls.append(cmd)
+            if cmd[:2] == ["git", "-C"]:
+                return 0, "ba48d932f3d0f52d773b8d955d2d2319a6e7aef7\n"
+            if cmd[0] == "cmake" and "--build" in cmd:
+                return 0, ""
+            return 0, ""
+
+        with tempfile.TemporaryDirectory() as tmp:
+            out = ref_ikllamacpp.build("main", sh=sh, src=tmp, arch="89")
+        self.assertEqual(out["commit"], "ba48d932f3d0")
+        self.assertEqual(out["cuda_arch"], "89")
+        self.assertEqual(out["fp8_patched"], [])  # no source tree: nothing to patch here
+        flags = [a for c in calls for a in c]
+        self.assertIn("-DCMAKE_CUDA_ARCHITECTURES=89", flags)
+        self.assertTrue(any("ikawrakow/ik_llama.cpp" in " ".join(c) for c in calls))
+        build = [c for c in calls if "--build" in c][-1]
+        self.assertEqual(build[build.index("--target") + 1:],
+                         ["llama-bench", "llama-server", "llama-perplexity"])
+
+    def test_server_uses_the_ik_spec_type_and_no_removed_flags(self):
+        cmd = ref_ikllamacpp.server_cmd("m.gguf", ["-ngl", "99", "--n-cpu-moe", "2"])
+        self.assertIn(f"mtp:n_max={ref_ikllamacpp.DRAFT_MAX}", cmd)
+        self.assertNotIn("draft-mtp", cmd)
+        self.assertNotIn("--spec-draft-n-max", cmd)
+        self.assertNotIn("--lazy-mode", cmd)
+        self.assertNotIn("--no-webui", cmd)
+        self.assertEqual(cmd[cmd.index("--host") + 1], "127.0.0.1")
+        self.assertEqual(cmd[cmd.index("--port") + 1], str(ref_ikllamacpp.PORT))
+
+    def test_bench_command_matches_the_llama_cpp_run(self):
+        seen = []
+
+        def sh(cmd, **_):
+            seen.append(cmd)
+            return 0, BENCH_JSON
+
+        out = ref_ikllamacpp.bench("m.gguf", 2, sh=sh)
+        self.assertEqual(set(out), {"pp512", "pp4096", "tg128"})
+        # one repetition more than llama.cpp, and the first sample leaves the average
+        self.assertEqual(out["tg128"]["samples_ts"], [30.0, 30.5])
+        self.assertEqual(out["tg128"]["samples_ts_all"], [29.5, 30.0, 30.5])
+        self.assertEqual(out["tg128"]["avg_ts"], 30.25)
+        self.assertEqual(out["pp512"]["avg_ts"], 302.25)
+        cmd = seen[0]
+        for flag in ("-fa", "-ctk", "-ctv", "--n-cpu-moe", "-ot", "-ngl", "-r", "-o"):
+            self.assertIn(flag, cmd, flag)
+        self.assertEqual(cmd[cmd.index("-r") + 1], str(ref_llamacpp.REPS + 1))
+        self.assertEqual(cmd[cmd.index("-p") + 1], "512,4096")
+
+    def test_main_reuses_the_llamacpp_flow_and_records_the_build(self):
+        deps = {"files": lambda q: [(f"{q}/a-00001-of-00001.gguf", 1000)],
+                "download": lambda repo, name, dest: open(dest, "wb").close(),
+                "bench": lambda model, n: {"tg128": {"avg_ts": 30.0}},
+                "mtp": lambda model, n, prompts, placement=None: {
+                    name: {"decode_median": 50.0} for name in prompts},
+                "ppl": lambda model, n, path: {"ppl": 7.5, "stderr": 0.1},
+                "smi": False, "free_vram_gb": lambda: 13.5,
+                "wikitext": lambda: ("wiki.test.raw", "0" * 64)}
+        with tempfile.TemporaryDirectory() as tmp:
+            old = ref_ikllamacpp.WORK
+            ref_ikllamacpp.WORK = tmp
+            try:
+                result = ref_ikllamacpp.main({"job": "ref-ikllamacpp"}, deps=deps)
+            finally:
+                ref_ikllamacpp.WORK = old
+        self.assertTrue(result["ok"], result.get("error"))
+        self.assertEqual(result["engine"], "ik_llama.cpp")
+        self.assertEqual(result["r3"], "UD-IQ2_M")
+        self.assertEqual(result["build"], {"ref": "main"})
         json.dumps(result)
 
 
@@ -618,11 +735,11 @@ class GcpRunnerCacheTest(unittest.TestCase):
         os.makedirs(os.path.join(self.src, "build", "bin"))
         for name in ("llama-bench", "llama-server", "llama-perplexity"):
             open(os.path.join(self.src, "build", "bin", name), "w").close()
-        old_src, old_models = self.gcp.LLAMA_SRC, self.gcp.LLAMA_MODELS
+        old_src, old_models = self.gcp.LLAMA_SRC, self.gcp.MODELS
         self.gcp.LLAMA_SRC = self.src
-        self.gcp.LLAMA_MODELS = os.path.join(self.tmp.name, "llamacpp")
+        self.gcp.MODELS = os.path.join(self.tmp.name, "llamacpp")
         self.addCleanup(setattr, self.gcp, "LLAMA_SRC", old_src)
-        self.addCleanup(setattr, self.gcp, "LLAMA_MODELS", old_models)
+        self.addCleanup(setattr, self.gcp, "MODELS", old_models)
 
     def test_build_is_reused_when_the_marker_matches(self):
         key = self.gcp.llamacpp_key("v1.2.0")
@@ -702,6 +819,62 @@ class GcpRunnerCacheTest(unittest.TestCase):
             ref_llamacpp.WORK, ref_llamacpp.SRC = old_work, old_src
         self.assertEqual(result["build"]["tag"], "v1.2.0")
         self.assertFalse(result["build"]["cached"])  # a fresh build, not a cache hit
+        self.assertEqual(seen["deps"]["download"], self.gcp.download_cached)
+        self.assertEqual(seen["deps"]["wikitext"], self.gcp.wikitext_cached)
+
+    def test_ik_cache_key_carries_the_commit_and_the_build_is_reused(self):
+        sha = "ba48d932f3d0f52d773b8d955d2d2319a6e7aef7"
+        def no_ls(*_a, **_k):
+            raise AssertionError("a pinned commit needs no ls-remote")
+
+        pinned = self.gcp.ikllamacpp_key("2a8ec1ae2525", ls_remote=no_ls)
+        self.assertTrue(pinned.startswith("2a8ec1ae2525|"))
+        key = self.gcp.ikllamacpp_key("main", ls_remote=lambda cmd, check=False: (0, sha + "\trefs/heads/main\n"))
+        self.assertTrue(key.startswith("ba48d932f3d0|"))
+        self.assertIn("cuda%d|ikllamacpp" % self.gcp.ARCH, key)
+
+        os.makedirs(os.path.join(self.src, "build", "bin"), exist_ok=True)
+        for name in ("llama-bench", "llama-server", "llama-perplexity"):
+            open(os.path.join(self.src, "build", "bin", name), "w").close()
+        with open(os.path.join(self.src, ".llmh_build_key"), "w") as handle:
+            handle.write(key)
+        with open(os.path.join(self.src, ".llmh_build.json"), "w") as handle:
+            json.dump({"ref": "main", "commit": "ba48d932f3d0", "build_s": 3501.8, "cuda_arch": "89"}, handle)
+
+        def boom(*_a, **_k):
+            raise AssertionError("build must not run")
+
+        old_ik = ref_ikllamacpp.build
+        ref_ikllamacpp.build = boom
+        try:
+            result = self.gcp.build_ikllamacpp_cached(
+                "main", src=self.src,
+                ls_remote=lambda cmd, check=False: (0, sha + "\trefs/heads/main\n"))
+        finally:
+            ref_ikllamacpp.build = old_ik
+        self.assertTrue(result["cached"])
+        self.assertEqual(result["build_s"], 0.0)
+        self.assertEqual(result["commit"], "ba48d932f3d0")  # a cache hit keeps the build record
+
+    def test_run_ikllamacpp_shares_the_shards_and_the_wikitext_cache(self):
+        seen = {}
+
+        def fake_main(job, deps=None, prompts_dir=None):
+            seen["deps"] = deps
+            seen["work"] = ref_ikllamacpp.WORK
+            return {"engine": "ik_llama.cpp", "ok": True, "build": {"ref": job.get("ik_ref")}}
+
+        old_main, old_build = ref_ikllamacpp.main, self.gcp.build_ikllamacpp_cached
+        old_work, old_src = ref_ikllamacpp.WORK, ref_ikllamacpp.SRC
+        ref_ikllamacpp.main = fake_main
+        self.gcp.build_ikllamacpp_cached = lambda ref="main": {"ref": ref, "build_s": 0.0, "cached": True}
+        try:
+            result = self.gcp.run_ikllamacpp({"job": "ref-ikllamacpp"})
+        finally:
+            ref_ikllamacpp.main, self.gcp.build_ikllamacpp_cached = old_main, old_build
+            ref_ikllamacpp.WORK, ref_ikllamacpp.SRC = old_work, old_src
+        self.assertTrue(result["ok"])
+        self.assertEqual(seen["work"], self.gcp.MODELS)  # the GGUF shards of the llama.cpp run
         self.assertEqual(seen["deps"]["download"], self.gcp.download_cached)
         self.assertEqual(seen["deps"]["wikitext"], self.gcp.wikitext_cached)
 

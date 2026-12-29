@@ -1,4 +1,5 @@
-"""Run an LH-I002 benchmark job (ref-strata or ref-llamacpp) on a GCP GPU VM with a persistent cache.
+"""Run an LH-I002 benchmark job (ref-strata, ref-llamacpp or ref-ikllamacpp) on a GCP GPU VM
+with a persistent cache.
 
 Inside the VM. The Mac side (`gcp_bench.py`) creates the VM, uploads `scripts/colab/`
 and a job JSON, runs this file, and downloads the result. The cache disk is mounted at
@@ -24,6 +25,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
+import ref_ikllamacpp  # noqa: E402
 import ref_llamacpp  # noqa: E402
 import ref_strata  # noqa: E402
 from common import log, run  # noqa: E402
@@ -38,7 +40,8 @@ MODEL_DIR = os.path.join(WORK, "model")
 KEY_FILE = os.path.join(WORK, ".cache_key")
 # llama.cpp side: its own source tree, GGUF shards and the WikiText-2 raw file
 LLAMA_SRC = os.path.join(WORK, "llama.cpp")
-LLAMA_MODELS = os.path.join(WORK, "llamacpp")
+IK_SRC = os.path.join(WORK, "ik_llama.cpp")
+MODELS = os.path.join(WORK, "llamacpp")  # GGUF shards, shared by llama.cpp and ik_llama.cpp
 WIKITEXT_DIR = os.path.join(WORK, "wikitext")
 
 
@@ -196,13 +199,65 @@ def wikitext_cached():
 def run_llamacpp(job):
     tag = job.get("llamacpp_tag") or ref_llamacpp.DEFAULT_TAG
     os.environ["LLMH_KEEP_MODEL"] = "1"
-    ref_llamacpp.WORK, ref_llamacpp.SRC = LLAMA_MODELS, LLAMA_SRC
+    ref_llamacpp.WORK, ref_llamacpp.SRC = MODELS, LLAMA_SRC
     build_info = build_llamacpp_cached(tag)
     deps = ref_llamacpp.default_deps()
     deps["download"] = download_cached
     deps["wikitext"] = wikitext_cached
     result = ref_llamacpp.main(job, deps=deps)
     result["build"] = build_info  # main() with deps only records the tag
+    return result
+
+
+def ikllamacpp_key(ref="main", ls_remote=None):
+    """ik_llama.cpp has no release tag, so the key carries the commit `ref` points at now."""
+    if ref_ikllamacpp.is_commit(ref):
+        return f"{str(ref)[:12]}|cuda{ARCH}|ikllamacpp|p{PATCH_VERSION}"
+    cmd = ["git", "ls-remote", ref_ikllamacpp.REPO, f"refs/heads/{ref}"]
+    code, out = (ls_remote or run)(cmd, check=False)
+    parts = out.split()
+    commit = parts[0][:12] if code == 0 and parts else ref
+    return f"{commit}|cuda{ARCH}|ikllamacpp|p{PATCH_VERSION}"
+
+
+def build_ikllamacpp_cached(ref="main", sh=run, src=None, ls_remote=None):
+    """Build ik_llama.cpp once per commit; reuse the binaries after that."""
+    src = src or IK_SRC
+    key = ikllamacpp_key(ref, ls_remote=ls_remote)
+    marker = os.path.join(src, ".llmh_build_key")
+    have_bins = all(os.path.isfile(ref_ikllamacpp.binary(name, src))
+                    for name in ("llama-bench", "llama-server", "llama-perplexity"))
+    recorded = os.path.join(src, ".llmh_build.json")
+    if have_bins and os.path.isfile(marker):
+        with open(marker) as handle:
+            if handle.read().strip() == key:
+                log(f"cache: reuse ik_llama.cpp build for {key}")
+                if os.path.isfile(recorded):  # keep the commit of the reused build
+                    with open(recorded) as handle:
+                        result = json.load(handle)
+                    result.update({"build_s": 0.0, "cached": True})
+                    return result
+                return {"ref": ref, "build_s": 0.0, "cuda_arch": str(ARCH), "cached": True}
+    shutil.rmtree(src, ignore_errors=True)
+    result = ref_ikllamacpp.build(ref, sh=sh, src=src, arch=str(ARCH))
+    with open(marker, "w") as handle:
+        handle.write(key)
+    with open(recorded, "w") as handle:
+        json.dump(result, handle)
+    result["cached"] = False
+    return result
+
+
+def run_ikllamacpp(job):
+    ref = job.get("ik_ref") or "main"
+    os.environ["LLMH_KEEP_MODEL"] = "1"
+    ref_ikllamacpp.WORK, ref_ikllamacpp.SRC = MODELS, IK_SRC
+    build_info = build_ikllamacpp_cached(ref)
+    deps = ref_ikllamacpp.default_deps()
+    deps["download"] = download_cached
+    deps["wikitext"] = wikitext_cached
+    result = ref_ikllamacpp.main(job, deps=deps)
+    result["build"] = build_info  # main() with deps only records the ref
     return result
 
 
@@ -238,12 +293,19 @@ def main():
     os.makedirs(WORK, exist_ok=True)
 
     started = time.time()
-    if name == "ref-llamacpp":
-        result = run_llamacpp(job)
-        key = llamacpp_key(job.get("llamacpp_tag") or ref_llamacpp.DEFAULT_TAG)
-    else:
-        result = run_strata(job)
-        key = cache_key(job.get("strata_tag") or ref_strata.DEFAULT_TAG, ARCH)
+    key = "unknown"
+    try:
+        if name == "ref-llamacpp":
+            result = run_llamacpp(job)
+            key = llamacpp_key(job.get("llamacpp_tag") or ref_llamacpp.DEFAULT_TAG)
+        elif name == "ref-ikllamacpp":
+            result = run_ikllamacpp(job)
+            key = ikllamacpp_key(job.get("ik_ref") or "main")
+        else:
+            result = run_strata(job)
+            key = cache_key(job.get("strata_tag") or ref_strata.DEFAULT_TAG, ARCH)
+    except Exception as error:  # a build or download failure still gives a result file
+        result = {"ok": False, "error": f"{type(error).__name__}: {error}"}
     result.update({"job": job.get("job"), "sha": job.get("sha"), "ref": job.get("ref"),
                    "cuda_arch": ARCH, "cache_key": key,
                    "duration_s": round(time.time() - started, 1)})

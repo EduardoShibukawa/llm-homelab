@@ -24,6 +24,7 @@ measurement job instead of the CUDA tests. `run.sh` sends `engine/` and `scripts
 | `probe` | `probe.py` | GPU, host RAM, disk, vCPUs, PCIe and device bandwidth, FP16 GEMM, disk read, checkpoint download and `hf2pack` time |
 | `ref-strata` | `ref_strata.py` | reference R1 (Strata) |
 | `ref-llamacpp` | `ref_llamacpp.py` | reference R2 (llama.cpp) |
+| `ref-ikllamacpp` | `ref_ikllamacpp.py` | third engine, optional: ik_llama.cpp (mesmos shards GGUF) |
 
 Unit tests, with the GPU, network and cargo faked:
 `python3 -m unittest discover -s scripts/colab -p 'test_*.py'`.
@@ -46,17 +47,27 @@ A cada rodada, uma VM nova a partir da imagem, com o disco de cache anexado:
 ```bash
 uv run scripts/colab/gcp_bench.py run ref-strata     # --out strata_l4_result.json
 uv run scripts/colab/gcp_bench.py run ref-llamacpp   # --out llamacpp_l4_result.json
+uv run scripts/colab/gcp_bench.py run ref-ikllamacpp # --out ikllamacpp_l4_result.json
 uv run scripts/colab/gcp_bench.py status
 uv run scripts/colab/gcp_bench.py down    # apaga a VM; imagem e disco ficam
 ```
 
 O `run` grava o JSON do resultado no arquivo de `--out` (padrão `llmh_result.json`).
 
-Os dois motores usam o mesmo disco. O Strata guarda a fonte, o build e o tier
+Os três motores usam o mesmo disco. O Strata guarda a fonte, o build e o tier
 convertido; o llama.cpp guarda a fonte, o build, os shards GGUF e o WikiText-2. Cada
-um tem sua chave de cache (`tag|cuda89|q4_lite|p1` e `tag|cuda89|llamacpp|p1`), então
-uma segunda rodada pula clone, build e download. Os shards GGUF ficam no cache
-(`LLMH_KEEP_MODEL`), então só o primeiro `run ref-llamacpp` baixa ~26 GB.
+um tem sua chave de cache (`tag|cuda89|q4_lite|p1`, `tag|cuda89|llamacpp|p1` e
+`commit|cuda89|ikllamacpp|p1`), então uma segunda rodada pula clone, build e download.
+Os shards GGUF ficam no cache (`LLMH_KEEP_MODEL`), então só o primeiro
+`run ref-llamacpp` baixa ~26 GB, e o ik_llama.cpp lê os mesmos arquivos.
+
+O ik_llama.cpp não tem release tag: a chave guarda o commit de `main`. O build dele
+leva ~58 min e precisa do patch `patch_fp8` (o `mma` de FP8 não monta em sm_89).
+Para reusar o build, fixe o commit da rodada anterior:
+
+```bash
+LLMH_GCP_IK_REF=2a8ec1ae2525 uv run scripts/colab/gcp_bench.py run ref-ikllamacpp --out ...
+```
 
 `gcp_run.py` roda dentro da VM e reusa o que já está no cache, numa chave
 tag + arquitetura CUDA + geometria + `PATCH_VERSION`. Chave nova invalida só o build

@@ -1,0 +1,221 @@
+{
+  "build": {
+    "build_s": 0.0,
+    "cached": true,
+    "cuda_arch": "89",
+    "ref": "2a8ec1ae2525"
+  },
+  "cache_key": "2a8ec1ae2525|cuda89|ikllamacpp|p1",
+  "candidates": [
+    {
+      "bench": {
+        "pp4096": {
+          "avg_ts": 2507.04,
+          "samples_ts": [
+            2513.49,
+            2513.61,
+            2499.44,
+            2501.62
+          ],
+          "spread": 0.0057,
+          "stddev_ts": 7.57
+        },
+        "pp512": {
+          "avg_ts": 2284.95,
+          "samples_ts": [
+            1517.15,
+            2544.51,
+            2542.26,
+            2535.87
+          ],
+          "spread": 0.4046,
+          "stddev_ts": 511.88
+        },
+        "tg128": {
+          "avg_ts": 73.95,
+          "samples_ts": [
+            73.52,
+            73.88,
+            74.21,
+            74.19
+          ],
+          "spread": 0.0093,
+          "stddev_ts": 0.32
+        }
+      },
+      "download_bytes": 26612994336,
+      "download_s": 0.0,
+      "files": 2,
+      "moe_cache_mib": 21150,
+      "mtp_decode": {
+        "code_edit_512": {
+          "decode_median": 92.975,
+          "greedy_text": " }\n        let header_len = u64::from_le_bytes(mmap[..8].try_into().unwrap()) as usize;\n        if header_len == 0 || 8 + header_len > mmap.len() {\n            bail!(\"invalid safetensors header length: {}\", header_len);\n        }\n        let header_bytes = &mmap[8..8 + header_len];\n        let header: BTreeMap<String, serde_json::Value> =\n            serde_json::from_slice(header_bytes).context(\"parse safetensors header\")?;\n        let mut tensors = BTreeMap::new();\n        for (name, value) in header {\n            if name == \"__metadata__\" {\n                continue;\n            }\n            let meta: TensorMeta =\n                serde_json::from_value(value).with_context(|| format!(\"tensor {name}\"))?;\n            tensors.insert(name, meta);\n        }\n        Ok(Self {\n            path,\n            mmap,\n            tensors,\n            data_start: 8 + header_len,\n        })\n    }\n\n    pub fn tensor_names(&self) -> Vec<&str> {\n        self.tensors.keys().map(|s",
+          "prompt_text": "You are editing a Rust crate. Read the file below and rewrite the public loading function so that it returns a typed error enum instead of a string, keeping every existing behavior. Reply with the full new file.\n\n```rust\nuse anyhow::{Context, Result, bail};\nuse memmap2::Mmap;\nuse serde::{Deserialize, Serialize};\nuse std::collections::BTreeMap;\nuse std::fs::File;\nuse std::path::{Path, PathBuf};\n\npub mod align;\n\n#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]\n#[serde(rename_all = \"UPPERCASE\")]\npub enum DType {\n    U32,\n    BF16,\n    I64,\n    F32,\n    F16,\n    I32,\n    U8,\n}\n\nimpl DType {\n    pub fn element_size(self) -> Option<usize> {\n        match self {\n            DType::U32 | DType::F32 | DType::I32 => Some(4),\n            DType::BF16 | DType::F16 => Some(2),\n            DType::I64 => Some(8),\n            DType::U8 => Some(1),\n        }\n    }\n}\n\n#[derive(Debug, Clone, Deserialize)]\npub struct TensorMeta {\n    pub dtype: DType,\n    pub shape: Vec<usize>,\n    pub data_offsets: [usize; 2],\n}\n\n#[derive(Debug)]\npub struct SafeTensorsFile {\n    path: PathBuf,\n    mmap: Mmap,\n    tensors: BTreeMap<String, TensorMeta>,\n    data_start: usize,\n}\n\nimpl SafeTensorsFile {\n    pub fn open(path: impl AsRef<Path>) -> Result<Self> {\n        let path = path.as_ref().to_path_buf();\n        let file = File::open(&path).with_context(|| format!(\"open {}\", path.display()))?;\n        let mmap =\n            // SAFETY: invariants upheld by caller; see surrounding context.\n            unsafe { Mmap::map(&file) }.with_context(|| format!(\"mmap {}\", path.display()))?;\n        if mmap.len() < 8 {\n            bail!(\"safetensors file too small: {}\", path.display());\n       ",
+          "reps": [
+            {
+              "decode_tok_s": 93.28,
+              "draft_accepted": 155,
+              "draft_n": 175,
+              "prompt_tok_s": 1477.36,
+              "prompt_tokens": 512
+            },
+            {
+              "decode_tok_s": 93.19,
+              "draft_accepted": 155,
+              "draft_n": 175,
+              "prompt_tok_s": 1483.71,
+              "prompt_tokens": 512
+            },
+            {
+              "decode_tok_s": 92.71,
+              "draft_accepted": 155,
+              "draft_n": 175,
+              "prompt_tok_s": 1482.64,
+              "prompt_tokens": 512
+            },
+            {
+              "decode_tok_s": 92.76,
+              "draft_accepted": 155,
+              "draft_n": 175,
+              "prompt_tok_s": 1479.91,
+              "prompt_tokens": 512
+            }
+          ],
+          "spread": 0.0061
+        },
+        "prose_512": {
+          "decode_median": 86.375,
+          "greedy_text": ") |\n| Disk | 112 GB free at session start | measured 2026-12-22 |\n| CPU | 2 vCPU, 13 GB RAM | measured 2026-12-22 |\n| CUDA | 12.4, driver 580.105.08 | measured 2026-12-22 |\n| Free-tier limits | 12 h max session, 4 h idle disconnect, no SLA, no guaranteed quota | [Colab ToU](https://research.google.com/colaboratory/faq.html) |\n\n## 2. The model\n\n| Item | Value | Source |\n|---|---|---|\n| Architecture | Qwen4-35B-A3B, 35B total / 3B active, 256 experts, 8 active, 256K context | [HF model card](https://huggingface.co/Qwen/Qwen4-35B-A3B) |\n| Weights on disk | 66.6 GB (BF16) | [HF model card](https",
+          "prompt_text": "Summarize the document below for an engineer who has not read it, in five short paragraphs.\n\n---\nid: BENCH-2026-12-22-QWEN4-T4-REFS\ntitle: \"Qwen4-35B-A3B on a free Colab T4: reference engines, published numbers and research\"\ntype: benchmark\nstatus: draft\nlayer: \"8. Benchmarks & Empirical Performance\"\nupdated: 2026-12-22\n---\n\n# Qwen4-35B-A3B on a free Colab T4: references and research\n\nInput for [LH-I002](../../intents/2026-12-22-qwen4-colab-t4/INTENT.md). Every number below\nis copied from the source linked next to it, read on 2026-12-22. Nothing here was measured\nby us; the first measurement on our own free T4 is [LH-I002-S01](../../intents/2026-12-22-qwen4-colab-t4/S01-measure-and-set-the-bar.spec.md).\nLines marked **estimate** are our arithmetic, not a source.\n\n## 1. The box\n\n| Item | Value | Source |\n|---|---|---|\n| GPU | Tesla T4 (Turing, `sm_75`), 16 GB GDDR6, 320+ GB/s, 65 TFLOPS FP16 (tensor), 130 TOPS INT8, 260 TOPS INT4, 8.1 TFLOPS FP32, PCIe Gen3 x16, 70 W | [NVIDIA T4 page](https://www.nvidia.com/en-gb/data-center/tesla-t4) |\n| Usable VRAM | ~15 GB (ECC), no native bf16 | [CUDA spec \u00a72.1](../specs/2026-12-22-cuda-backend-colab-validation-spec.md) |\n| Host RAM | \"standard system memory profile\" on the free tier; no number published. The CUDA spec cites ~12 GB. | [Colab FAQ](https://research.google.com/colaboratory/faq.html",
+          "reps": [
+            {
+              "decode_tok_s": 86.22,
+              "draft_accepted": 142,
+              "draft_n": 166,
+              "prompt_tok_s": 1506.97,
+              "prompt_tokens": 512
+            },
+            {
+              "decode_tok_s": 86.28,
+              "draft_accepted": 142,
+              "draft_n": 166,
+              "prompt_tok_s": 1494.76,
+              "prompt_tokens": 512
+            },
+            {
+              "decode_tok_s": 86.57,
+              "draft_accepted": 142,
+              "draft_n": 166,
+              "prompt_tok_s": 1499.76,
+              "prompt_tokens": 512
+            },
+            {
+              "decode_tok_s": 86.47,
+              "draft_accepted": 142,
+              "draft_n": 166,
+              "prompt_tok_s": 1508.18,
+              "prompt_tokens": 512
+            }
+          ],
+          "spread": 0.0041
+        }
+      },
+      "mtp_decode_cache": {
+        "code_edit_512": {
+          "decode_median": 82.02000000000001,
+          "greedy_text": " }\n        let header_len = u64::from_le_bytes(mmap[0..8].try_into().unwrap()) as usize;\n        if header_len == 0 || header_len + 8 > mmap.len() {\n            bail!(\"invalid safetensors header length: {}\", header_len);\n        }\n        let header_bytes = &mmap[8..8 + header_len];\n        let header: BTreeMap<String, serde_json::Value> =\n            serde_json::from_slice(header_bytes).context(\"parse safetensors header\")?;\n        let mut tensors = BTreeMap::new();\n        let mut max_end = 0usize;\n        for (name, value) in header {\n            if name == \"__metadata__\" {\n                continue;\n            }\n            let meta: TensorMeta =\n                serde_json::from_value(value).with_context(|| format!(\"tensor {name}\"))?;\n            let elem = meta\n                .dtype\n                .element_size()\n                .with_context(|| format!(\"tensor {name} has unknown dtype\"))?;\n            let numel: usize = meta.shape.iter().product();\n            let expected = numel * elem;\n",
+          "prompt_text": "You are editing a Rust crate. Read the file below and rewrite the public loading function so that it returns a typed error enum instead of a string, keeping every existing behavior. Reply with the full new file.\n\n```rust\nuse anyhow::{Context, Result, bail};\nuse memmap2::Mmap;\nuse serde::{Deserialize, Serialize};\nuse std::collections::BTreeMap;\nuse std::fs::File;\nuse std::path::{Path, PathBuf};\n\npub mod align;\n\n#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]\n#[serde(rename_all = \"UPPERCASE\")]\npub enum DType {\n    U32,\n    BF16,\n    I64,\n    F32,\n    F16,\n    I32,\n    U8,\n}\n\nimpl DType {\n    pub fn element_size(self) -> Option<usize> {\n        match self {\n            DType::U32 | DType::F32 | DType::I32 => Some(4),\n            DType::BF16 | DType::F16 => Some(2),\n            DType::I64 => Some(8),\n            DType::U8 => Some(1),\n        }\n    }\n}\n\n#[derive(Debug, Clone, Deserialize)]\npub struct TensorMeta {\n    pub dtype: DType,\n    pub shape: Vec<usize>,\n    pub data_offsets: [usize; 2],\n}\n\n#[derive(Debug)]\npub struct SafeTensorsFile {\n    path: PathBuf,\n    mmap: Mmap,\n    tensors: BTreeMap<String, TensorMeta>,\n    data_start: usize,\n}\n\nimpl SafeTensorsFile {\n    pub fn open(path: impl AsRef<Path>) -> Result<Self> {\n        let path = path.as_ref().to_path_buf();\n        let file = File::open(&path).with_context(|| format!(\"open {}\", path.display()))?;\n        let mmap =\n            // SAFETY: invariants upheld by caller; see surrounding context.\n            unsafe { Mmap::map(&file) }.with_context(|| format!(\"mmap {}\", path.display()))?;\n        if mmap.len() < 8 {\n            bail!(\"safetensors file too small: {}\", path.display());\n       ",
+          "reps": [
+            {
+              "decode_tok_s": 81.92,
+              "draft_accepted": 154,
+              "draft_n": 171,
+              "prompt_tok_s": 114.12,
+              "prompt_tokens": 512
+            },
+            {
+              "decode_tok_s": 81.87,
+              "draft_accepted": 154,
+              "draft_n": 171,
+              "prompt_tok_s": 113.95,
+              "prompt_tokens": 512
+            },
+            {
+              "decode_tok_s": 82.12,
+              "draft_accepted": 154,
+              "draft_n": 171,
+              "prompt_tok_s": 113.71,
+              "prompt_tokens": 512
+            },
+            {
+              "decode_tok_s": 82.39,
+              "draft_accepted": 154,
+              "draft_n": 171,
+              "prompt_tok_s": 113.99,
+              "prompt_tokens": 512
+            }
+          ],
+          "spread": 0.0063
+        },
+        "prose_512": {
+          "decode_median": 77.475,
+          "greedy_text": ") |\n| Disk | 112 GB free at session start, 108 GB after a 3.9 GB download | measured 2026-12-22 |\n| Session | 12 h max, 90 min idle disconnect, 24 h hard cap, 100 compute units/week | [Colab FAQ](https://research.google.com/colaboratory/faq.html) |\n| CPU | 2 vCPU (shared), 13 GB RAM | measured 2026-12-22 |\n\n## 2. The model\n\n| Item | Value | Source |\n|---|---|---|\n| Architecture | Qwen3.5 MoE, 40 layers, 256 experts, 8 active, 2048 hidden, 2560 MoE intermediate, 4096 vocab, Gated DeltaNet + Gated Attention, MTP head | [config.json](https://huggingface.co/Qwen/Qwen4-35B-A3B/blob/main/config.json) |\n| Weights | 69.6 B total, 3.5",
+          "prompt_text": "Summarize the document below for an engineer who has not read it, in five short paragraphs.\n\n---\nid: BENCH-2026-12-22-QWEN4-T4-REFS\ntitle: \"Qwen4-35B-A3B on a free Colab T4: reference engines, published numbers and research\"\ntype: benchmark\nstatus: draft\nlayer: \"8. Benchmarks & Empirical Performance\"\nupdated: 2026-12-22\n---\n\n# Qwen4-35B-A3B on a free Colab T4: references and research\n\nInput for [LH-I002](../../intents/2026-12-22-qwen4-colab-t4/INTENT.md). Every number below\nis copied from the source linked next to it, read on 2026-12-22. Nothing here was measured\nby us; the first measurement on our own free T4 is [LH-I002-S01](../../intents/2026-12-22-qwen4-colab-t4/S01-measure-and-set-the-bar.spec.md).\nLines marked **estimate** are our arithmetic, not a source.\n\n## 1. The box\n\n| Item | Value | Source |\n|---|---|---|\n| GPU | Tesla T4 (Turing, `sm_75`), 16 GB GDDR6, 320+ GB/s, 65 TFLOPS FP16 (tensor), 130 TOPS INT8, 260 TOPS INT4, 8.1 TFLOPS FP32, PCIe Gen3 x16, 70 W | [NVIDIA T4 page](https://www.nvidia.com/en-gb/data-center/tesla-t4) |\n| Usable VRAM | ~15 GB (ECC), no native bf16 | [CUDA spec \u00a72.1](../specs/2026-12-22-cuda-backend-colab-validation-spec.md) |\n| Host RAM | \"standard system memory profile\" on the free tier; no number published. The CUDA spec cites ~12 GB. | [Colab FAQ](https://research.google.com/colaboratory/faq.html",
+          "reps": [
+            {
+              "decode_tok_s": 77.7,
+              "draft_accepted": 138,
+              "draft_n": 159,
+              "prompt_tok_s": 110.45,
+              "prompt_tokens": 512
+            },
+            {
+              "decode_tok_s": 77.5,
+              "draft_accepted": 138,
+              "draft_n": 159,
+              "prompt_tok_s": 110.45,
+              "prompt_tokens": 512
+            },
+            {
+              "decode_tok_s": 77.45,
+              "draft_accepted": 138,
+              "draft_n": 159,
+              "prompt_tok_s": 110.49,
+              "prompt_tokens": 512
+            },
+            {
+              "decode_tok_s": 76.92,
+              "draft_accepted": 138,
+              "draft_n": 159,
+              "prompt_tok_s": 110.25,
+              "prompt_tokens": 512
+            }
+          ],
+          "spread": 0.0101
+        }
+      },
+      "n_cpu_moe": 0,
+      "ok": true,
+      "peak_host_ram_mib": 26583,
+      "peak_vram_mib": 15008,
+      "perplexity": {
+        "ppl": 7.4715,
+        "stderr": 0.29796
+      },
+      "quant": "UD-IQ2_M",
+      "vram_budget_gb": 22.66
+    }
+  ],
+  "cuda_arch": 89,
+  "duration_s": 827.7,
+  "engine": "ik_llama.cpp",
+  "job": "ref-ikllamacpp",
+  "ok": true,
+  "r3": "UD-IQ2_M",
+  "ref": "b492a02df234",
+  "repo": "unsloth/Qwen4-35B-A3B-GGUF",
+  "sha": null,
+  "source": "https://github.com/ikawrakow/ik_llama.cpp",
+  "wikitext_sha256": "ef7edb566e3e2b2d31b29c1fdb0c89a4cc683597484c3dc2517919c615435a11"
+}

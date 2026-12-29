@@ -208,12 +208,12 @@ def is_oom(error):
     return bool(re.search(r"out of memory|cudaMalloc failed|failed to allocate|CUDA error", str(error), re.I))
 
 
-def wait_ready(get, seconds=900):
+def wait_ready(get, seconds=900, port=PORT):
     started = time.time()
     with Heartbeat("waiting for llama-server"):
         while time.time() - started < seconds:
             try:
-                if get(f"http://127.0.0.1:{PORT}/health").get("status") == "ok":
+                if get(f"http://127.0.0.1:{port}/health").get("status") == "ok":
                     return True
             except Exception:
                 pass
@@ -228,10 +228,10 @@ def http_json(url, payload=None, timeout=900):
         return json.load(response)
 
 
-def cut_tokens(post, text, n):
+def cut_tokens(post, text, n, port=PORT):
     """Cuts `text` to its first `n` tokens with the server's own tokenizer."""
-    tokens = post(f"http://127.0.0.1:{PORT}/tokenize", {"content": text})["tokens"]
-    return post(f"http://127.0.0.1:{PORT}/detokenize", {"tokens": tokens[:n]})["content"]
+    tokens = post(f"http://127.0.0.1:{port}/tokenize", {"content": text})["tokens"]
+    return post(f"http://127.0.0.1:{port}/detokenize", {"tokens": tokens[:n]})["content"]
 
 
 def server_cmd(model, placement):
@@ -315,11 +315,12 @@ def perplexity(model, n_cpu_moe, text_path, sh=run):
 
 # --- one candidate -----------------------------------------------------------------
 
-def measure_candidate(quant, prompts, text_path, deps):
+def measure_candidate(quant, prompts, text_path, deps, work=None):
+    work = work or WORK  # a second engine keeps its shards in the same folder
     files = deps["files"](quant)
     if not files:
         return {"quant": quant, "ok": False, "error": "no GGUF files listed"}
-    model_dir = os.path.join(WORK, quant)
+    model_dir = os.path.join(work, quant)
     os.makedirs(model_dir, exist_ok=True)
     total = sum(size for _, size in files)
     row = {"quant": quant, "files": len(files), "download_bytes": total}
