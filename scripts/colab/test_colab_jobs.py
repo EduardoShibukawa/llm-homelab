@@ -606,5 +606,105 @@ class ColabJobTest(unittest.TestCase):
         self.assertIn("not implemented", result["error"])
 
 
+class GcpRunnerCacheTest(unittest.TestCase):
+    """The GCP runner reuses the llama.cpp build, the GGUF shards and the WikiText raw."""
+
+    def setUp(self):
+        import gcp_run
+        self.gcp = gcp_run
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.src = os.path.join(self.tmp.name, "llama.cpp")
+        os.makedirs(os.path.join(self.src, "build", "bin"))
+        for name in ("llama-bench", "llama-server", "llama-perplexity"):
+            open(os.path.join(self.src, "build", "bin", name), "w").close()
+        old_src, old_models = self.gcp.LLAMA_SRC, self.gcp.LLAMA_MODELS
+        self.gcp.LLAMA_SRC = self.src
+        self.gcp.LLAMA_MODELS = os.path.join(self.tmp.name, "llamacpp")
+        self.addCleanup(setattr, self.gcp, "LLAMA_SRC", old_src)
+        self.addCleanup(setattr, self.gcp, "LLAMA_MODELS", old_models)
+
+    def test_build_is_reused_when_the_marker_matches(self):
+        key = self.gcp.llamacpp_key("v1.2.0")
+        with open(os.path.join(self.src, ".llmh_build_key"), "w") as handle:
+            handle.write(key)
+
+        def boom(*_a, **_k):
+            raise AssertionError("build must not run")
+
+        original = ref_llamacpp.build
+        ref_llamacpp.build = boom
+        try:
+            result = self.gcp.build_llamacpp_cached("v1.2.0", src=self.src)
+        finally:
+            ref_llamacpp.build = original
+        self.assertTrue(result["cached"])
+        self.assertEqual(result["build_s"], 0.0)
+
+    def test_build_runs_and_writes_the_marker_on_a_new_key(self):
+        calls = []
+
+        def fake_build(tag, sh=None, src=None, arch="75"):
+            calls.append((tag, src, arch))
+            return {"tag": tag, "build_s": 1.5, "cuda_arch": str(arch)}
+
+        original = ref_llamacpp.build
+        ref_llamacpp.build = fake_build
+        try:
+            result = self.gcp.build_llamacpp_cached("v1.2.0", src=self.src)
+        finally:
+            ref_llamacpp.build = original
+        self.assertFalse(result["cached"])
+        self.assertEqual(calls[0][2], str(self.gcp.ARCH))
+        with open(os.path.join(self.src, ".llmh_build_key")) as handle:
+            self.assertEqual(handle.read().strip(), self.gcp.llamacpp_key("v1.2.0"))
+
+    def test_wikitext_is_reused_after_the_first_extract(self):
+        folder = os.path.join(self.tmp.name, "wikitext", "wikitext-2-raw")
+        os.makedirs(folder)
+        with open(os.path.join(folder, "wiki.test.raw"), "w") as handle:
+            handle.write("text")
+        with open(os.path.join(self.tmp.name, "wikitext", "raw.sha256"), "w") as handle:
+            handle.write("abc123")
+
+        def boom(*_a, **_k):
+            raise AssertionError("wikitext must not be extracted again")
+
+        original = self.gcp.WIKITEXT_DIR
+        self.gcp.WIKITEXT_DIR = os.path.join(self.tmp.name, "wikitext")
+        old = ref_llamacpp.wikitext
+        ref_llamacpp.wikitext = boom
+        try:
+            path, sha = self.gcp.wikitext_cached()
+        finally:
+            ref_llamacpp.wikitext = old
+            self.gcp.WIKITEXT_DIR = original
+        self.assertTrue(path.endswith("wiki.test.raw"))
+        self.assertEqual(sha, "abc123")
+
+    def test_run_llamacpp_keeps_the_build_record_and_cached_download(self):
+        seen = {}
+
+        def fake_build(tag, sh=None, src=None, arch="75"):
+            return {"tag": tag, "build_s": 0.0, "cuda_arch": str(arch), "cached": True}
+
+        def fake_main(job, deps=None, prompts_dir=None):
+            seen["deps"] = deps
+            return {"engine": "llama.cpp", "build": {"tag": job.get("llamacpp_tag")}, "ok": True}
+
+        old_build, old_main = ref_llamacpp.build, ref_llamacpp.main
+        old_work, old_src = ref_llamacpp.WORK, ref_llamacpp.SRC
+        ref_llamacpp.build, ref_llamacpp.main = fake_build, fake_main
+        try:
+            result = self.gcp.run_llamacpp({"job": "ref-llamacpp", "llamacpp_tag": "v1.2.0"})
+        finally:
+            ref_llamacpp.build, ref_llamacpp.main = old_build, old_main
+            ref_llamacpp.WORK, ref_llamacpp.SRC = old_work, old_src
+        self.assertEqual(result["build"]["tag"], "v1.2.0")
+        self.assertFalse(result["build"]["cached"])  # a fresh build, not a cache hit
+        self.assertEqual(seen["deps"]["download"], self.gcp.download_cached)
+        self.assertEqual(seen["deps"]["wikitext"], self.gcp.wikitext_cached)
+
+
 if __name__ == "__main__":
     unittest.main()

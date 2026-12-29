@@ -44,12 +44,19 @@ uv run scripts/colab/gcp_bench.py image
 A cada rodada, uma VM nova a partir da imagem, com o disco de cache anexado:
 
 ```bash
-uv run scripts/colab/gcp_bench.py run ref-strata   # --out strata_l4_result.json
+uv run scripts/colab/gcp_bench.py run ref-strata     # --out strata_l4_result.json
+uv run scripts/colab/gcp_bench.py run ref-llamacpp   # --out llamacpp_l4_result.json
 uv run scripts/colab/gcp_bench.py status
 uv run scripts/colab/gcp_bench.py down    # apaga a VM; imagem e disco ficam
 ```
 
 O `run` grava o JSON do resultado no arquivo de `--out` (padrão `llmh_result.json`).
+
+Os dois motores usam o mesmo disco. O Strata guarda a fonte, o build e o tier
+convertido; o llama.cpp guarda a fonte, o build, os shards GGUF e o WikiText-2. Cada
+um tem sua chave de cache (`tag|cuda89|q4_lite|p1` e `tag|cuda89|llamacpp|p1`), então
+uma segunda rodada pula clone, build e download. Os shards GGUF ficam no cache
+(`LLMH_KEEP_MODEL`), então só o primeiro `run ref-llamacpp` baixa ~26 GB.
 
 `gcp_run.py` roda dentro da VM e reusa o que já está no cache, numa chave
 tag + arquitetura CUDA + geometria + `PATCH_VERSION`. Chave nova invalida só o build

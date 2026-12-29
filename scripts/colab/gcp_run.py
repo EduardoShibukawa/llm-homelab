@@ -1,4 +1,4 @@
-"""Run an LH-I002 benchmark job on a GCP GPU VM with a persistent cache.
+"""Run an LH-I002 benchmark job (ref-strata or ref-llamacpp) on a GCP GPU VM with a persistent cache.
 
 Inside the VM. The Mac side (`gcp_bench.py`) creates the VM, uploads `scripts/colab/`
 and a job JSON, runs this file, and downloads the result. The cache disk is mounted at
@@ -13,6 +13,7 @@ usage: gcp_run.py --job job.json --out result.json
 """
 
 import argparse
+import hashlib
 import json
 import os
 import shutil
@@ -23,6 +24,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
+import ref_llamacpp  # noqa: E402
 import ref_strata  # noqa: E402
 from common import log, run  # noqa: E402
 from probe import download  # noqa: E402
@@ -34,6 +36,10 @@ WORK = os.path.join(CACHE, "work")
 SRC = os.path.join(WORK, "Strata")
 MODEL_DIR = os.path.join(WORK, "model")
 KEY_FILE = os.path.join(WORK, ".cache_key")
+# llama.cpp side: its own source tree, GGUF shards and the WikiText-2 raw file
+LLAMA_SRC = os.path.join(WORK, "llama.cpp")
+LLAMA_MODELS = os.path.join(WORK, "llamacpp")
+WIKITEXT_DIR = os.path.join(WORK, "wikitext")
 
 
 def cache_key(tag, arch):
@@ -137,18 +143,71 @@ def prepare_main_cached(src, model_dir, compact_strata, ple, mtp_strata, sh=run,
     return prep
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--job", required=True)
-    parser.add_argument("--out", required=True)
-    args = parser.parse_args()
+# --- llama.cpp side ------------------------------------------------------------------
 
-    with open(args.job) as handle:
-        job = json.load(handle)
-    global ARCH
-    ARCH = int(job.get("cuda_arch", 89))
+def llamacpp_key(tag):
+    return f"{tag}|cuda{ARCH}|llamacpp|p{PATCH_VERSION}"
+
+
+def build_llamacpp_cached(tag, sh=run, src=None):
+    """Build llama.cpp once per tag and CUDA architecture; reuse the binaries after that."""
+    src = src or LLAMA_SRC
+    key = llamacpp_key(tag)
+    marker = os.path.join(src, ".llmh_build_key")
+    have_bins = all(os.path.isfile(ref_llamacpp.binary(name, src))
+                    for name in ("llama-bench", "llama-server", "llama-perplexity"))
+    if have_bins and os.path.isfile(marker):
+        with open(marker) as handle:
+            if handle.read().strip() == key:
+                log(f"cache: reuse llama.cpp build for {key}")
+                return {"tag": tag, "build_s": 0.0, "cuda_arch": str(ARCH), "cached": True}
+    result = ref_llamacpp.build(tag, sh=sh, src=src, arch=str(ARCH))
+    with open(marker, "w") as handle:
+        handle.write(key)
+    result["cached"] = False
+    return result
+
+
+def _sha256(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for block in iter(lambda: handle.read(16 * 1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def wikitext_cached():
+    """Extract WikiText-2 once; later runs reuse the raw file and its recorded hash."""
+    sha_file = os.path.join(WIKITEXT_DIR, "raw.sha256")
+    if os.path.isfile(sha_file):
+        with open(sha_file) as handle:
+            sha = handle.read().strip()
+        for root, _dirs, files in os.walk(WIKITEXT_DIR):
+            if "wiki.test.raw" in files:
+                log("cache: reuse WikiText-2 raw")
+                return os.path.join(root, "wiki.test.raw"), sha
+    os.makedirs(WIKITEXT_DIR, exist_ok=True)
+    path, sha = ref_llamacpp.wikitext(WIKITEXT_DIR)
+    with open(sha_file, "w") as handle:
+        handle.write(sha)
+    return path, sha
+
+
+def run_llamacpp(job):
+    tag = job.get("llamacpp_tag") or ref_llamacpp.DEFAULT_TAG
+    os.environ["LLMH_KEEP_MODEL"] = "1"
+    ref_llamacpp.WORK, ref_llamacpp.SRC = LLAMA_MODELS, LLAMA_SRC
+    build_info = build_llamacpp_cached(tag)
+    deps = ref_llamacpp.default_deps()
+    deps["download"] = download_cached
+    deps["wikitext"] = wikitext_cached
+    result = ref_llamacpp.main(job, deps=deps)
+    result["build"] = build_info  # main() with deps only records the tag
+    return result
+
+
+def run_strata(job):
     tag = job.get("strata_tag") or ref_strata.DEFAULT_TAG
-
     os.environ["LLMH_KEEP_MODEL"] = "1"
     ref_strata.WORK, ref_strata.SRC, ref_strata.MODEL_DIR = WORK, SRC, MODEL_DIR
     changed = reset_on_key_change(cache_key(tag, ARCH))
@@ -162,11 +221,31 @@ def main():
     exe = _cached_binary()
     if exe:
         deps["binary"] = exe
+    return ref_strata.main(job, deps=deps)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--job", required=True)
+    parser.add_argument("--out", required=True)
+    args = parser.parse_args()
+
+    with open(args.job) as handle:
+        job = json.load(handle)
+    global ARCH
+    ARCH = int(job.get("cuda_arch", 89))
+    name = job.get("job") or "ref-strata"
+    os.makedirs(WORK, exist_ok=True)
 
     started = time.time()
-    result = ref_strata.main(job, deps=deps)
+    if name == "ref-llamacpp":
+        result = run_llamacpp(job)
+        key = llamacpp_key(job.get("llamacpp_tag") or ref_llamacpp.DEFAULT_TAG)
+    else:
+        result = run_strata(job)
+        key = cache_key(job.get("strata_tag") or ref_strata.DEFAULT_TAG, ARCH)
     result.update({"job": job.get("job"), "sha": job.get("sha"), "ref": job.get("ref"),
-                   "cuda_arch": ARCH, "cache_key": cache_key(tag, ARCH),
+                   "cuda_arch": ARCH, "cache_key": key,
                    "duration_s": round(time.time() - started, 1)})
     with open(args.out, "w") as handle:
         json.dump(result, handle, indent=2, sort_keys=True)

@@ -110,19 +110,21 @@ def checked(sh, cmd):
     return out
 
 
-def build(tag, sh=run, src=SRC):
+def build(tag, sh=run, src=None, arch="75"):
+    src = src or SRC
     shutil.rmtree(src, ignore_errors=True)
     checked(sh, ["git", "clone", "-q", "--depth", "1", "--branch", tag, "https://github.com/ggml-org/llama.cpp", src])
     started = time.perf_counter()
     checked(sh, ["cmake", "-S", src, "-B", os.path.join(src, "build"), "-DCMAKE_BUILD_TYPE=Release", "-DGGML_CUDA=ON",
-        "-DCMAKE_CUDA_ARCHITECTURES=75", "-DBUILD_SHARED_LIBS=OFF", "-DLLAMA_CURL=OFF"])
+        f"-DCMAKE_CUDA_ARCHITECTURES={arch}", "-DBUILD_SHARED_LIBS=OFF", "-DLLAMA_CURL=OFF"])
     checked(sh, ["cmake", "--build", os.path.join(src, "build"), "--config", "Release", "-j", str(os.cpu_count() or 2),
         "--target", "llama-bench", "llama-server", "llama-perplexity"])
-    return {"tag": tag, "build_s": round(time.perf_counter() - started, 1), "cuda_arch": "75"}
+    return {"tag": tag, "build_s": round(time.perf_counter() - started, 1), "cuda_arch": str(arch)}
 
 
-def binary(name, src=SRC):
-    return os.path.join(src, "build", "bin", name)
+def binary(name, src=None):
+    # src resolved at call time: the GCP runner moves SRC onto its cache disk
+    return os.path.join(src or SRC, "build", "bin", name)
 
 
 # --- model files -------------------------------------------------------------------
@@ -344,7 +346,8 @@ def measure_candidate(quant, prompts, text_path, deps):
         row["ok"], row["error"] = False, f"{type(error).__name__}: {error}"
         row["oom"] = is_oom(error)
     finally:
-        shutil.rmtree(model_dir, ignore_errors=True)
+        if not os.environ.get("LLMH_KEEP_MODEL"):  # the GCP runner keeps the shards in its cache disk
+            shutil.rmtree(model_dir, ignore_errors=True)
     return row
 
 
@@ -387,7 +390,7 @@ def main(job, deps=None, prompts_dir=None):
     tag = job.get("llamacpp_tag") or DEFAULT_TAG
     result = {"engine": "llama.cpp", "repo": GGUF_REPO}
     if deps is None:
-        result["build"] = build(tag)
+        result["build"] = build(tag, arch=str(job.get("cuda_arch") or "75"))
         deps = default_deps()
     else:
         result["build"] = {"tag": tag}
