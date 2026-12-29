@@ -19,6 +19,7 @@ Variáveis:
   LLMH_GCP_TAG       tag do Strata (padrão v0.2.40)
   LLMH_GCP_IK_REF    branch ou commit do ik_llama.cpp (padrão main; use o commit
                      da rodada anterior para reusar o build em cache)
+  LLMH_GCP_IK_RTR=1  passa -rtr (run-time repack) ao ik_llama.cpp
 
 A VM se apaga sozinha no fim do tempo máximo (padrão 2 h). Em erro, a VM é apagada.
 """
@@ -41,6 +42,7 @@ SPOT = os.environ.get("LLMH_GCP_SPOT", "0") == "1"
 TAG = os.environ.get("LLMH_GCP_TAG", "v0.2.40")
 MAX_RUN = os.environ.get("LLMH_GCP_MAX_RUN", "2h")
 IK_REF = os.environ.get("LLMH_GCP_IK_REF", "main")
+IK_RTR = os.environ.get("LLMH_GCP_IK_RTR", "0") == "1"
 
 IMAGE = "llmh-bench-base"
 CACHE_DISK = "llmh-bench-cache"
@@ -229,7 +231,7 @@ def cmd_run(job="ref-strata", out="llmh_result.json"):
             job_file = tmp / "job.json"
             job_file.write_text(
                 json.dumps({"job": job, "strata_tag": TAG, "cuda_arch": 89,
-                            "ik_ref": IK_REF, "ref": _git_ref()}) + "\n"
+                            "ik_ref": IK_REF, "ik_rtr": IK_RTR, "ref": _git_ref()}) + "\n"
             )
             print("enviando código e job...")
             scp_up(archive, "/tmp/llmh_src.tgz")

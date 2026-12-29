@@ -253,7 +253,7 @@ def run_ikllamacpp(job):
     os.environ["LLMH_KEEP_MODEL"] = "1"
     ref_ikllamacpp.WORK, ref_ikllamacpp.SRC = MODELS, IK_SRC
     build_info = build_ikllamacpp_cached(ref)
-    deps = ref_ikllamacpp.default_deps()
+    deps = ref_ikllamacpp.default_deps(rtr=bool(job.get("ik_rtr")))
     deps["download"] = download_cached
     deps["wikitext"] = wikitext_cached
     result = ref_ikllamacpp.main(job, deps=deps)

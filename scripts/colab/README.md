@@ -77,7 +77,7 @@ e o tier convertido; os packs baixados ficam. A imagem e o disco ficam na zona
 
 Ajustes por variável: `LLMH_GCP_PROJECT`, `LLMH_GCP_ZONE`, `LLMH_GCP_MACHINE`,
 `LLMH_GCP_CACHE_GB`, `LLMH_GCP_SPOT=1` (Spot, mais barato e interrompível) e
-`LLMH_GCP_TAG`. A VM se apaga sozinha no fim de `LLMH_GCP_MAX_RUN` (padrão 2 h);
+`LLMH_GCP_TAG`. `LLMH_GCP_IK_RTR=1` passa `-rtr` (run-time repack) ao ik_llama.cpp. A VM se apaga sozinha no fim de `LLMH_GCP_MAX_RUN` (padrão 2 h);
 num erro o `trap` apaga a VM e mantém a imagem e o disco.
 
 ## Pelo runner do Mac, sem clicar no Colab

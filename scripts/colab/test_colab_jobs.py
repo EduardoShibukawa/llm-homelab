@@ -339,6 +339,25 @@ class RefIkLlamaCppTest(unittest.TestCase):
         self.assertEqual(cmd[cmd.index("--host") + 1], "127.0.0.1")
         self.assertEqual(cmd[cmd.index("--port") + 1], str(ref_ikllamacpp.PORT))
 
+    def test_rtr_flag_is_optional_in_every_command(self):
+        plain = ref_ikllamacpp.server_cmd("m.gguf", ["-ngl", "99"])
+        rtr = ref_ikllamacpp.server_cmd("m.gguf", ["-ngl", "99"], rtr=True)
+        self.assertNotIn("-rtr", plain)
+        self.assertIn("-rtr", rtr)
+        seen = []
+
+        def sh(cmd, **_):
+            seen.append(cmd)
+            return 0, BENCH_JSON if cmd[0].endswith("llama-bench") else "Final estimate: PPL over 16 chunks = 7.5 +/- 0.1"
+
+        ref_ikllamacpp.bench("m.gguf", 2, sh=sh, rtr=True)
+        ref_ikllamacpp.perplexity("m.gguf", 2, "wiki.test.raw", sh=sh, rtr=True)
+        self.assertIn("-rtr", seen[0])
+        self.assertIn("-rtr", seen[1])
+        seen.clear()
+        ref_ikllamacpp.bench("m.gguf", 2, sh=sh)
+        self.assertNotIn("-rtr", seen[0])
+
     def test_bench_command_matches_the_llama_cpp_run(self):
         seen = []
 

@@ -116,6 +116,11 @@ def build(ref="main", sh=None, src=None, arch="75"):
 
 # --- measurements --------------------------------------------------------------------
 
+def rtr_flags(rtr=False):
+    """Run-time repack: repack tensors to the row-interleaved form while loading."""
+    return ["-rtr"] if rtr else []
+
+
 def common_flags(n_cpu_moe):
     return ["-ngl", "99", "--n-cpu-moe", str(n_cpu_moe), "-ot", "per_layer_token_embd=CPU"]
 
@@ -127,11 +132,11 @@ def drop_first(samples):
     return samples[1:] if len(samples) > 1 else samples
 
 
-def bench(model, n_cpu_moe, sh=None):
+def bench(model, n_cpu_moe, sh=None, rtr=False):
     sh = sh or run
     ref_llamacpp.warm_shards(model)  # never time reads from the cold cache disk
-    cmd = [binary("llama-bench"), "-m", model, *common_flags(n_cpu_moe), "-fa", "1",
-           "-ctk", "q8_0", "-ctv", "q8_0", "-p", "512,4096", "-n", "128",
+    cmd = [binary("llama-bench"), "-m", model, *common_flags(n_cpu_moe), *rtr_flags(rtr),
+           "-fa", "1", "-ctk", "q8_0", "-ctv", "q8_0", "-p", "512,4096", "-n", "128",
            "-r", str(ref_llamacpp.REPS + 1), "-o", "json"]
     code, out = sh(cmd, check=False)
     if code != 0:
@@ -153,28 +158,30 @@ def parse_ppl(text):
     return {"ppl": float(match.group(1)), "stderr": float(match.group(2))} if match else None
 
 
-def perplexity(model, n_cpu_moe, text_path, sh=None):
+def perplexity(model, n_cpu_moe, text_path, sh=None, rtr=False):
     sh = sh or run
-    code, out = sh([binary("llama-perplexity"), "-m", model, *common_flags(n_cpu_moe), "-fa", "on",
-                    "-f", text_path, "-c", "512", "--chunks", "16"], check=False)
+    code, out = sh([binary("llama-perplexity"), "-m", model, *common_flags(n_cpu_moe), *rtr_flags(rtr),
+                    "-fa", "on", "-f", text_path, "-c", "512", "--chunks", "16"], check=False)
     result = parse_ppl(out)
     if code != 0 or result is None:
         raise RuntimeError(f"llama-perplexity exit {code}: {ref_llamacpp.tail(out)}")
     return result
 
 
-def server_cmd(model, placement):
+def server_cmd(model, placement, rtr=False):
     return [binary("llama-server"), "-m", model, *placement, "-ot", "per_layer_token_embd=CPU",
+            *rtr_flags(rtr),
             "--host", "127.0.0.1", "--port", str(PORT), "-fa", "on", "-ctk", "q8_0", "-ctv", "q8_0",
             "-c", "8192", "--spec-type", f"mtp:n_max={DRAFT_MAX}", "-np", "1"]
 
 
-def mtp_decode(model, n_cpu_moe, prompts, popen=subprocess.Popen, get=None, post=None, placement=None):
+def mtp_decode(model, n_cpu_moe, prompts, popen=subprocess.Popen, get=None, post=None, placement=None,
+               rtr=False):
     """The llama.cpp measurement, with ik_llama.cpp's options and port."""
     get = get or ref_llamacpp.http_json
     post = post or ref_llamacpp.http_json
     placement = placement or ["-ngl", "99", "--n-cpu-moe", str(n_cpu_moe)]
-    cmd = server_cmd(model, placement)
+    cmd = server_cmd(model, placement, rtr=rtr)
     log("$ " + " ".join(cmd))
     log_path = os.path.join(WORK, "ik-llama-server.log")
     os.makedirs(WORK, exist_ok=True)
@@ -216,26 +223,32 @@ def mtp_decode(model, n_cpu_moe, prompts, popen=subprocess.Popen, get=None, post
 
 # --- job -----------------------------------------------------------------------------
 
-def mtp_optional(model, n_cpu_moe, prompts, placement=None):
+def mtp_optional(model, n_cpu_moe, prompts, placement=None, rtr=False):
     """MTP decode is an extra here: a failure is recorded, the bench and the PPL still count."""
     try:
-        return mtp_decode(model, n_cpu_moe, prompts, placement=placement)
+        return mtp_decode(model, n_cpu_moe, prompts, placement=placement, rtr=rtr)
     except Exception as error:
         return {"error": f"{type(error).__name__}: {error}"}
 
 
-def default_deps():
+def default_deps(rtr=False):
     files = ref_llamacpp.default_deps()
-    files.update({"bench": bench, "mtp": mtp_optional, "ppl": perplexity})
+    files.update({
+        "bench": lambda model, n: bench(model, n, rtr=rtr),
+        "mtp": lambda model, n, prompts, placement=None: mtp_optional(
+            model, n, prompts, placement=placement, rtr=rtr),
+        "ppl": lambda model, n, path: perplexity(model, n, path, rtr=rtr),
+    })
     return files
 
 
 def main(job, deps=None, prompts_dir=None):
     os.makedirs(WORK, exist_ok=True)
-    result = {"engine": "ik_llama.cpp", "repo": GGUF_REPO, "source": REPO}
+    rtr = bool(job.get("ik_rtr"))
+    result = {"engine": "ik_llama.cpp", "repo": GGUF_REPO, "source": REPO, "rtr": rtr}
     if deps is None:
         result["build"] = build(job.get("ik_ref") or "main", arch=str(job.get("cuda_arch") or "75"))
-        deps = default_deps()
+        deps = default_deps(rtr=rtr)
     else:
         result["build"] = {"ref": job.get("ik_ref") or "main"}
     prompts = ref_llamacpp.load_prompts(
