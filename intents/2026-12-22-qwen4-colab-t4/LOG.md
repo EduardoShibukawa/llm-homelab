@@ -199,3 +199,35 @@ benchmark JSON stays out of git.
 - Result: Strata runs Qwen4 on the free T4. Engine arguments as Strata's own start builds them, MTP as `--mtp rt --spec 2`. Peaks: VRAM 12,315 MiB, host RAM 11,284 MiB (of 12,975 MiB). Strata's own summary of the last code-edit run: without MTP, prefill 511 tokens at 145.8 tok/s and decode 257 tokens at 33.77 tok/s; with MTP, prefill 128.9 tok/s and decode 45.25 tok/s. Perplexity: none, Strata `v0.2.40` has no perplexity tool. The job's own repetitions are not usable: it timed whole runs and subtracted a short run, and the start-up (page-locking the experts took 2.7 s in one run and 11 s in another) swamped the difference, giving decode reps from 7.5 to 369 tok/s and some empty ones.
 - Why: the SPEC asks for Strata's timing output (§4); the wall-clock method was a stand-in from before the engine printed its summary.
 - Decision: each repetition now takes prefill and decode from Strata's own summary lines (wall clock only when a line is missing, marked per rep), needs three runs per repetition instead of six, and adds the fourth repetition G2 asks for when a decode cell spreads more than 5%. Attempt 10 runs on the next Colab day (the four sessions of 2026-12-29 are used); its numbers, not these single samples, go to the results doc.
+
+## 2026-12-28 — LH-I002-S01 — R1 Strata, L4 measure
+- Intent: take the bar off the free T4 (whose host moved between repetitions) and onto one rented L4, where all three engines run on the same GPU and reuse one build cache.
+- Change: new `scripts/colab/gcp_bench.py` and `gcp_run.py` create a `g2-standard-8` (NVIDIA L4, 24 GB) from the machine image `llmh-bench-base` and attach the 120 GB disk `llmh-bench-cache` at `/mnt/llmh-cache`; cache key `v0.2.40|cuda89|q4_lite|p1`, `ARCH = 89` with the same `kernels.cu` 890 -> 900 guard. `ref_strata.py` at `d0a1d0d` (main route: `qwen4_main_prepare` + `main_engine_args`).
+- Run: local `uv run scripts/colab/gcp_bench.py run ref-strata` (`strata_l4_result.json`); NVIDIA L4, cc 8.9, 22,563 MiB, Spot. `duration_s` 717.8 (build cached, conversion 190 s, download 0 s).
+- Result: `--pack pack --native Compact.gguf --native-dense-gguf Compact.gguf --expert-profile profile --ple-io direct --expert-cache auto --kv-grow --prefill 4096 --kv int8 --spec 2`. Prefill 512 **1,568.7** tok/s (spread 19%), prefill 4096 **518.6**; decode **64.8** (code edit) / **75.6** (prose); MTP `--mtp rt --spec 2`: **86.6** / **95.1** (spread 4%). Peak VRAM **19,600 MiB**, host RAM 11,159 MiB. No perplexity: v0.2.40 has no PPL tool.
+- Why: Strata's own requirement is a 6 GB card and no host RAM figure, so it keeps the whole tier on the GPU (19.6 GB of 22.5) and needs no CPU experts. Prefill falls 3x from 512 to 4,096 tokens per request; MTP lifts decode 1.34x on code edit and 1.26x on prose.
+- Decision: R1 = Strata `v0.2.40` main route with `--kv int8 --spec 2`. Prefill 512 has a 19% spread, so quote 4,096 for a stable number.
+
+## 2026-12-28 — LH-I002-S01 — R2 llama.cpp, L4 runs 1 to 3
+- Intent: the same bar on the L4, with the GGUF shards and WikiText-2 kept on the cache disk between runs.
+- Change: `ref_llamacpp.py` reads the shards before `llama-bench` (`warm_shards`, commit `b492a02`) so the cold disk read is not inside the timed prefill; cache key `v1.2.0|cuda89|llamacpp|p1`. UD-IQ2_M, `--cpu-moe --moe-cache-mib 21150`, VRAM budget 22.66 GB.
+- Run: local runs (`llamacpp_l4_result.json`, `_rerun`, `_rerun2`). Run 1 1,379 s (build 1,137 s, download 118 s); rerun 2 274 s, rerun 3 247 s, both cache hits.
+- Result: run 1 pp512 2,454.4, pp4096 2,451.7, tg128 70.2, MTP 101.5 / 92.6. Rerun 2 pp512 **288.4** — the first prefill timed the cold shard read. Rerun 3 with `warm_shards`: pp512 **2,371.8** (spread 2.5%), pp4096 **2,393.0**, tg128 **68.7**, MTP **101.1** / **92.0**, with the GPU expert cache **85.3** / **77.8**. PPL **7.5011 ± 0.2999**. Peak VRAM 14,970 MiB, host RAM 2,852 MiB. `n_cpu_moe` 0.
+- Why: on 8 vCPUs and 22.5 GB of VRAM, no MoE layer needs the host and the expert cache costs throughput instead of saving it (85.3 against 101.1), unlike the 2-vCPU T4. MTP decode beats plain decode by 1.5x.
+- Decision: R2 = llama.cpp `v1.2.0`, UD-IQ2_M `--cpu-moe --moe-cache-mib 21150`: **2,372 / 2,393 tok/s prefill, 68.7 tok/s decode, 101.1 / 92.0 with MTP, PPL 7.5011**. Rerun 3 replaces runs 1 and 2.
+
+## 2026-12-29 — LH-I002-S01 — R3 ik_llama.cpp, L4 runs 1 to 3
+- Intent: the third engine, on the same box and the same shards, to see if its FP8 kernels and MTP path beat llama.cpp at equal quality.
+- Change: new `scripts/colab/ref_ikllamacpp.py` reuses `ref_llamacpp.measure_candidate` and the llama.cpp GGUF shards and WikiText-2 (`MODELS = WORK/llamacpp`). Build pins the commit (`LLMH_GCP_IK_REF`), patches `mm-f8.cuh` / `mmv-f8.cuh` from sm_89 to sm_89+ (FP8 needs cc 9.0), key `2a8ec1ae2525|cuda89|ikllamacpp|p1`. Server `-fa on -ctk q8_0 -ctv q8_0 -c 8192 --spec-type mtp:n_max=2 -np 1` on port 8090; bench drops the first repetition.
+- Run: local runs (`ikllamacpp_l4_result.json`, `_rerun`, `_rerun2`). Run 1 4,189 s (build 3,480 s after two failed builds), reruns 828 s and 706 s, both cache hits.
+- Result (rerun 3, 4 repetitions, first dropped): pp512 **2,549.7** (sd 55.5, spread 4.9%; kept samples 2,594.4 / 2,563.8 / 2,571.7 / 2,468.7, dropped first sample 803.5 — the cold shard read), pp4096 **2,535.2**, tg128 **74.7**, MTP **93.5** / **86.6**, with the GPU expert cache **81.6** / **77.0**. PPL **7.4715 ± 0.2980**. Peak VRAM 15,008 MiB, host RAM **26,593 MiB**.
+
+  | Engine (L4, UD-IQ2_M, 4–5 reps) | pp512 | pp4096 | tg128 | MTP code edit | MTP prose | PPL | VRAM peak |
+  |---|---|---|---|---|---|---|---|
+  | R1 Strata `v0.2.40` | 1,568.7 ¹ | 518.6 | 64.8 | 86.6 | 95.1 | n/a | 19,600 MiB |
+  | R2 llama.cpp `v1.2.0` | 2,371.8 | 2,393.0 | 68.7 | **101.1** | **92.0** | 7.5011 | 14,970 MiB |
+  | R3 ik_llama.cpp `2a8ec1ae` | **2,549.7** | **2,535.2** | **74.7** | 93.5 | 86.6 | **7.4715** | 15,008 MiB |
+
+  ¹ Strata's 512-token prefill has a 19% spread; quote its 4,096 number.
+- Why: ik is 7.5% higher on prefill, 8.8% on plain decode and 0.4% lower perplexity, and it uses 4.5 GB less VRAM than Strata; llama.cpp still wins MTP decode by 8.1% (code edit) and 6.2% (prose). ik peaks at 26.6 GB of host RAM against 2.9 GB for llama.cpp, and its first build is 58 minutes against 19. The first two ik runs also timed the cold shard read (pp512 averages 2,138 and 2,285), so `bench` now drops the first repetition.
+- Decision: R3 = ik_llama.cpp `2a8ec1ae2525` with `--cpu-moe --moe-cache-mib 21150`. The bar for S01 keeps R2 for MTP decode and takes R3 for prefill, decode without MTP and perplexity. Next: `-rtr` (run-time repack) of ik on the same box, if the owner allows another Spot run.
