@@ -175,3 +175,11 @@ benchmark JSON stays out of git.
 - Result: no numbers. The tool check passed, the build and the three downloads finished, and the run stopped at the first step of the conversion with `HTTPError: HTTP Error 404: Not Found` and no file name. That step builds the tokenizer folder and asked the checkpoint repo for four files by name at its root; the 404 is most likely one the repo does not keep there.
 - Why: the file names were fixed in the code instead of read from the repo's file list, and the error did not say which file failed.
 - Decision: the job now reads the checkpoint repo's file list, takes each tokenizer file from where the repo keeps it, skips the two optional ones when absent, names the file in any download error, and checks the list before the compile. Attempt 7 runs on the next free Colab session.
+
+## 2026-12-29 — LH-I002-S01 — R1 Strata, measure attempt 7
+- Intent: measure the Compact tier after the tokenizer fix.
+- Change: `ref_strata.py` at `d546503` (tokenizer files from the repo's file list, checked before the compile).
+- Run: [cuda (Colab T4) ref-strata (lh-i002-s01-strata7)](https://github.com/EduardoShibukawa/llm-homelab/actions/runs/52459716759), 44 min (download 201 s, conversion 308 s).
+- Result: no numbers, but the whole conversion now runs: the dense GGUF, the engine pack, the Q4S expert table and the MTP draft runtime. The first `strata` start refused the pack: `native_experts.txt is v6; this engine reads up to v5`.
+- Why: Strata's source (read at `v0.2.40`) compiles the Q4S expert route, which reads table v6, only into the `q4_lite` model shape (`engine/cmake/strata_geometry.cmake`), and its setup runs Qwen4 on that shape's engine. The job compiled the default shape, `flash_next`.
+- Decision: the build passes `-DSTRATA_GEOMETRY=q4_lite`. Attempt 8 runs the same steps on that engine.

@@ -488,6 +488,20 @@ class RefStrataTest(unittest.TestCase):
         self.assertIsNotNone(out["mtp_rt"])
         self.assertTrue(any(os.path.join("terminal", "tools", "iq_pack.py") in c for c in joined))
 
+    def test_build_compiles_the_q4_lite_shape(self):
+        calls = []
+
+        def sh(cmd, check=True):
+            calls.append(cmd)
+            return 0, ""
+
+        try:
+            ref_strata.build("v0", sh=sh, src=os.path.join(self.tmp.name, "S"))
+        except Exception:  # noqa: BLE001 - only the cmake line matters here
+            pass
+        cmake = next(c for c in calls if c[0] == "cmake" and "-S" in c)
+        self.assertIn("-DSTRATA_GEOMETRY=q4_lite", cmake)
+
     def test_tokenizer_files_are_found_where_the_repo_keeps_them(self):
         # attempt 6: a root-level file that the repo does not have answered 404
         tree = ["config.json", "tokenizer/tokenizer.json", "tokenizer/tokenizer_config.json",

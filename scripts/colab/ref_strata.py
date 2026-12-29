@@ -76,7 +76,10 @@ def build(tag, sh=run, src=None, precheck=None):
         precheck(src)  # fail before the 37-minute compile, not after it
     started = time.perf_counter()
     checked(sh, ["cmake", "-S", os.path.join(src, "engine"), "-B", os.path.join(src, "build"),
-                 "-DCMAKE_BUILD_TYPE=Release", "-DSTRATA_ENABLE_CUDA=ON", "-DCMAKE_CUDA_ARCHITECTURES=75"])
+                 "-DCMAKE_BUILD_TYPE=Release", "-DSTRATA_ENABLE_CUDA=ON", "-DCMAKE_CUDA_ARCHITECTURES=75",
+                 # Qwen4 runs on the q4_lite shape (Strata's setup installs that engine); the default shape
+                 # (flash_next) has no Q4S expert route and refuses the v6 table iq_pack writes (attempt 7)
+                 "-DSTRATA_GEOMETRY=q4_lite"])
     # Strata's setup says Qwen4 `.strata` packs run on a model-shape engine program; build every
     # target whose name mentions qwen4 next to `strata` (attempt 3 built `strata` alone).
     _, targets_text = sh(["cmake", "--build", os.path.join(src, "build"), "--target", "help"], check=False)
