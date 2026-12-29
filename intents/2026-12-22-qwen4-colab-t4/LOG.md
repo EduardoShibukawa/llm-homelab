@@ -167,3 +167,11 @@ benchmark JSON stays out of git.
 - Result: no numbers. The job looked for the conversion tools only in `tools/` at the clone's root, did not find them, and fell back to passing the raw `.strata` file as `--pack`. Strata then said what that file is: the canonical Q2_0 pack, whose CPU expert kernel needs AVX-512, which the free T4's CPU does not have; a pack that runs without AVX-512 carries `native_experts.txt` (the converted pack does). The runtime also printed a warning that it could not read an `HF_TOKEN` Colab secret: the Hugging Face library looks for one by itself; the job passes none, and the downloads are public.
 - Why: the fallback hid the missing tools; Strata's setup resolves them against its own folder (`terminal/`), not the clone's root.
 - Decision: the job now finds each tool under `terminal/tools/`, then `tools/`, then anywhere in the clone; checks them right after the clone, before the 37-minute compile; and stops with the missing tool's name instead of falling back. Attempt 6 runs the converted tier.
+
+## 2026-12-29 — LH-I002-S01 — R1 Strata, measure attempt 6
+- Intent: measure the Compact tier converted on the main route, now that the job finds the conversion tools.
+- Change: `ref_strata.py` at `6d663a9` (tools found under `terminal/tools/`, checked right after the clone).
+- Run: [cuda (Colab T4) ref-strata (lh-i002-s01-strata6)](https://github.com/EduardoShibukawa/llm-homelab/actions/runs/52453845753), 43 min (build 2,280 s, download 238 s).
+- Result: no numbers. The tool check passed, the build and the three downloads finished, and the run stopped at the first step of the conversion with `HTTPError: HTTP Error 404: Not Found` and no file name. That step builds the tokenizer folder and asked the checkpoint repo for four files by name at its root; the 404 is most likely one the repo does not keep there.
+- Why: the file names were fixed in the code instead of read from the repo's file list, and the error did not say which file failed.
+- Decision: the job now reads the checkpoint repo's file list, takes each tokenizer file from where the repo keeps it, skips the two optional ones when absent, names the file in any download error, and checks the list before the compile. Attempt 7 runs on the next free Colab session.

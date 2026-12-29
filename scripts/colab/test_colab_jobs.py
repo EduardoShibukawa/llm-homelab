@@ -488,6 +488,24 @@ class RefStrataTest(unittest.TestCase):
         self.assertIsNotNone(out["mtp_rt"])
         self.assertTrue(any(os.path.join("terminal", "tools", "iq_pack.py") in c for c in joined))
 
+    def test_tokenizer_files_are_found_where_the_repo_keeps_them(self):
+        # attempt 6: a root-level file that the repo does not have answered 404
+        tree = ["config.json", "tokenizer/tokenizer.json", "tokenizer/tokenizer_config.json",
+                "generation_config.json", "a/b/tokenizer.json"]
+        found = ref_strata.tokenizer_paths(tree)
+        self.assertEqual(found["tokenizer.json"], "tokenizer/tokenizer.json")
+        self.assertEqual(found["generation_config.json"], "generation_config.json")
+        self.assertNotIn("chat_template.jinja", found)
+        with self.assertRaises(RuntimeError) as caught:
+            ref_strata.tokenizer_paths(["tokenizer.json"])
+        self.assertIn("tokenizer_config.json", str(caught.exception))
+        fetched = []
+        ref_strata._ensure_hf_dir(self.tmp.name, self.tmp.name,
+                                  fetch=lambda repo, name, dest: fetched.append(name) or open(dest, "w").close(),
+                                  tree=tree)
+        self.assertEqual(sorted(fetched), ["generation_config.json", "tokenizer/tokenizer.json",
+                                           "tokenizer/tokenizer_config.json"])
+
     def test_measure_stops_when_the_conversion_tools_are_missing(self):
         # attempt 5: with the tools not found, the job fell back to the raw AVX-512 pack
         src = os.path.join(self.tmp.name, "Strata")

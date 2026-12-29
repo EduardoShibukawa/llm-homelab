@@ -438,13 +438,41 @@ TOKENIZER_FILES = (
     "chat_template.jinja",
     "generation_config.json",
 )
+REQUIRED_TOKENIZER_FILES = ("tokenizer.json", "tokenizer_config.json")
 
 
-def _ensure_hf_dir(src, model_dir, fetch=download):
+def repo_tree(repo=TOKENIZER_REPO):
+    with urllib.request.urlopen(f"https://huggingface.co/api/models/{repo}/tree/main?recursive=true") as response:
+        return [e["path"] for e in json.load(response) if e.get("type", "file") == "file"]
+
+
+def tokenizer_paths(tree=None):
+    """Where each tokenizer file sits in the checkpoint repo (attempt 6 asked for a file at the root
+    that was not there and got a 404). Optional files that are absent are left out."""
+    tree = repo_tree() if tree is None else tree
+    found = {}
+    for name in TOKENIZER_FILES:
+        hits = sorted((p for p in tree if os.path.basename(p) == name), key=lambda p: (p.count("/"), p))
+        if hits:
+            found[name] = hits[0]
+    missing = [n for n in REQUIRED_TOKENIZER_FILES if n not in found]
+    if missing:
+        raise RuntimeError(f"tokenizer files not in {TOKENIZER_REPO}: {', '.join(missing)}")
+    return found
+
+
+def measure_precheck(src):
+    """Everything the measure run needs that can be checked before the 37-minute compile."""
+    main_tools(src)
+    tokenizer_paths()
+
+
+def _ensure_hf_dir(src, model_dir, fetch=download, tree=None):
     """Build the HF tokenizer directory expected by qwen4_strata_to_gguf.py."""
     hf_dir = os.path.join(model_dir, "hf")
     os.makedirs(hf_dir, exist_ok=True)
     shipped = os.path.join(src, "tests", "data", "qwen4")
+    remote = None
     tok_map = {}
     for name in TOKENIZER_FILES:
         dest = os.path.join(model_dir, name)
@@ -453,7 +481,13 @@ def _ensure_hf_dir(src, model_dir, fetch=download):
             if name != "tokenizer.json" and os.path.isfile(vendored):
                 dest = vendored
             else:
-                fetch(TOKENIZER_REPO, name, dest)
+                remote = tokenizer_paths(tree) if remote is None else remote
+                if name not in remote:
+                    continue  # optional and absent from the repo
+                try:
+                    fetch(TOKENIZER_REPO, remote[name], dest)
+                except Exception as error:  # noqa: BLE001 - name the file; attempt 6 said only "404"
+                    raise RuntimeError(f"fetching {remote[name]} from {TOKENIZER_REPO}: {error}") from error
         tok_map[name] = dest
     term_dir = os.path.join(src, "terminal")
     try:
@@ -682,7 +716,7 @@ def measure(exe, deps, prompts_dir, out=None):
 
 
 def default_deps():
-    precheck = main_tools if MODE == "measure" else None
+    precheck = measure_precheck if MODE == "measure" else None
     return {"build": lambda tag: build(tag, precheck=precheck), "discover": discover, "download": download, "sh": run, "encoder": official_encoder,
             "smi": True}
 
