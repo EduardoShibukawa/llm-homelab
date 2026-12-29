@@ -171,7 +171,27 @@ def parse_bench(text):
     return out
 
 
+def warm_shards(model):
+    """Read the GGUF shards once so the page cache, not the disk, feeds llama-bench.
+
+    Part of the weights stays in host RAM (the VRAM budget is smaller than the file).
+    A cold cache disk cut pp512 on the L4 by 8x, so llama-bench must not time disk reads.
+    """
+    directory = os.path.dirname(os.path.abspath(model))
+    stem = os.path.basename(model).rsplit("-00001-of-", 1)[0]
+    started, total = time.perf_counter(), 0
+    with Heartbeat("warming the page cache"):
+        for name in sorted(os.listdir(directory)):
+            if not (name.endswith(".gguf") and name.startswith(stem)):
+                continue
+            with open(os.path.join(directory, name), "rb") as handle:
+                while block := handle.read(16 * 1024 * 1024):
+                    total += len(block)
+    return {"s": round(time.perf_counter() - started, 1), "bytes": total}
+
+
 def bench(model, n_cpu_moe, sh=run):
+    warm_shards(model)
     cmd = [binary("llama-bench"), "-m", model, *common_flags(n_cpu_moe), "-fa", "1", "-ctk", "q8_0", "-ctv", "q8_0",
            "-p", "512,4096", "-n", "128", "-r", str(REPS), "-o", "json"]
     code, out = sh(cmd, check=False)
